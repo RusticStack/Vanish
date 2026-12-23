@@ -28,6 +28,7 @@ use super::requests::Answer;
 use super::retry::Retry;
 use super::state::{Job, State};
 use super::turns::{Finish, PendingRoot, Phase, Terminal, Turn};
+use crate::decide::policy::{GoalCommand, parse_goal_command};
 use crate::ids;
 use crate::model::{
     BoxFuture, ForkInput, ProviderError, ProviderErrorKind, ProviderResult, ProviderSession,
@@ -97,41 +98,22 @@ enum Step {
     Send(HashMap<String, RunAttemptId>),
 }
 
-enum GoalCommand {
-    Show,
-    Clear,
-    Pause,
-    Resume,
-    Set(String),
-}
-
-/// A `/goal` control message (`parseGoalCommand`). Messages with attachments are prompts.
-fn goal_command(message: &TurnMessage) -> Option<GoalCommand> {
-    if !message.attachments.is_empty() {
-        return None;
-    }
-    let rest = message.text.trim().strip_prefix("/goal")?;
-    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
-        return None;
-    }
-    let argument = rest.trim();
-    Some(match argument.to_lowercase().as_str() {
-        "" | "edit" => GoalCommand::Show,
-        "clear" => GoalCommand::Clear,
-        "pause" => GoalCommand::Pause,
-        "resume" => GoalCommand::Resume,
-        lower => {
-            // Codex cannot edit a goal; setting "edit <text>" would replace the current one.
-            let edit = lower
-                .strip_prefix("edit")
-                .is_some_and(|rest| rest.starts_with(char::is_whitespace));
-            if edit {
-                GoalCommand::Show
-            } else {
-                GoalCommand::Set(argument.to_owned())
-            }
-        }
-    })
+/// The `/goal` command of a message. Codex cannot edit a goal: setting "edit <text>" would
+/// replace the current one, so it shows it.
+fn goal_command(message: &TurnMessage) -> Option<(GoalCommand, String)> {
+    let command = parse_goal_command(&message.text, &message.attachments)?;
+    let argument = message
+        .text
+        .trim()
+        .strip_prefix("/goal")
+        .unwrap_or_default()
+        .trim();
+    let edit = argument
+        .to_lowercase()
+        .strip_prefix("edit")
+        .is_some_and(|rest| rest.starts_with(char::is_whitespace));
+    let command = if edit { GoalCommand::Show } else { command };
+    Some((command, argument.to_owned()))
 }
 
 /// Whether Codex has no goals at all.
@@ -458,8 +440,8 @@ impl CodexSession {
     async fn start(&self, turn: TurnInput) -> Result<(), Cause> {
         let token = self.token;
         let continuation = turn.restart_continuation_of_run_id.is_some() || turn.resume;
-        if !continuation && let Some(command) = goal_command(&turn.message) {
-            return self.run_goal_command(turn, command).await;
+        if !continuation && let Some((command, argument)) = goal_command(&turn.message) {
+            return self.run_goal_command(turn, command, argument).await;
         }
         let restart_goal = self.continues_restart_load(&turn).await?;
         self.set_provider_thread((*turn.provider_thread).clone())
@@ -710,9 +692,14 @@ impl CodexSession {
 
     /// Answers a `/goal` message. Setting or resuming a goal starts its first turn with this
     /// run's settings, since a turn Codex starts on its own reuses the last turn's.
-    async fn run_goal_command(&self, turn: TurnInput, command: GoalCommand) -> Result<(), Cause> {
-        if let GoalCommand::Set(objective) = &command {
-            let length = objective.chars().count();
+    async fn run_goal_command(
+        &self,
+        turn: TurnInput,
+        command: GoalCommand,
+        argument: String,
+    ) -> Result<(), Cause> {
+        if command == GoalCommand::Set {
+            let length = argument.chars().count();
             if length > MAX_GOAL_CHARS {
                 return Err(format!(
                     "The goal objective is {length} characters; Codex supports at most \
@@ -721,7 +708,7 @@ impl CodexSession {
                 ));
             }
         }
-        let result = self.goal_control(Arc::new(turn), command).await;
+        let result = self.goal_control(Arc::new(turn), command, argument).await;
         let token = self.token;
         let released = self
             .with(move |state| {
@@ -736,7 +723,12 @@ impl CodexSession {
         result.and(released)
     }
 
-    async fn goal_control(&self, input: Arc<TurnInput>, command: GoalCommand) -> Result<(), Cause> {
+    async fn goal_control(
+        &self,
+        input: Arc<TurnInput>,
+        command: GoalCommand,
+        argument: String,
+    ) -> Result<(), Cause> {
         let token = self.token;
         self.set_provider_thread((*input.provider_thread).clone())
             .await?;
@@ -747,7 +739,7 @@ impl CodexSession {
         let known = current.clone();
         self.with(move |state| state.record_goal(token, known))
             .await?;
-        if matches!(command, GoalCommand::Show) {
+        if command == GoalCommand::Show {
             let reply = current
                 .as_ref()
                 .map_or_else(|| "No goal is set.".to_owned(), describe);
@@ -786,7 +778,8 @@ impl CodexSession {
                 self.set_goal(json!({ "status": "paused" })).await?;
                 self.complete_goal_command(input, None).await
             }
-            GoalCommand::Set(objective) => {
+            GoalCommand::Set => {
+                let objective = argument;
                 self.with(move |state| {
                     if let Some(session) = state.sessions.get_mut(&token) {
                         session.turns.goals.updates_held = true;
