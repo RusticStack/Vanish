@@ -3,6 +3,8 @@
 // Signatures from package 0. Package D implements them and removes this line.
 #![allow(unused_variables, dead_code)]
 
+pub(crate) mod notes;
+
 use crate::Env;
 use crate::dispatch::Dispatcher;
 use crate::model::Error;
