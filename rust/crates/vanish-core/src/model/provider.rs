@@ -14,7 +14,7 @@ use tokio::sync::mpsc;
 use vanish_contracts::{
     ChatAttachment, CheckpointId, CommandId, DateTimeUtc, MessageId, ModelSelection, NodeId,
     OrchestrationV2AppThread, OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode,
-    OrchestrationV2PendingBackgroundTask, OrchestrationV2PlanArtifact,
+    OrchestrationV2Notification, OrchestrationV2PendingBackgroundTask, OrchestrationV2PlanArtifact,
     OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailure,
     OrchestrationV2ProviderRetry, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread,
     OrchestrationV2ProviderTurn, OrchestrationV2RunStatus, OrchestrationV2RuntimeRequest,
@@ -441,6 +441,19 @@ pub struct TurnTerminal {
     pub retained_runtime_request_ids: Option<Vec<RuntimeRequestId>>,
 }
 
+/// The agent went on by itself after background work. The session holds its output until the
+/// turn of a continuation run starts (today's `ProviderContinuationRequest`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContinuationRequest {
+    pub thread_id: ThreadId,
+    pub provider_thread_id: ProviderThreadId,
+    pub detail: Option<String>,
+    /// What finished, shown in the timeline; absent when the bridge does not know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notification: Option<OrchestrationV2Notification>,
+}
+
 /// `ProviderAdapterV2Event`. Its JSON is what the `ingest` recordings feed in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
@@ -566,6 +579,11 @@ pub enum Update {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thread_id: Option<ThreadId>,
         runtime_request: Box<OrchestrationV2RuntimeRequest>,
+    },
+    #[serde(rename = "continuation.requested", rename_all = "camelCase")]
+    ContinuationRequested {
+        driver: ProviderDriverKind,
+        request: Box<ContinuationRequest>,
     },
     #[serde(rename = "plan.updated")]
     PlanUpdated {
