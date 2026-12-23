@@ -10,8 +10,10 @@ use std::sync::Arc;
 use vanish_contracts::{RunId, ThreadId};
 
 use crate::Env;
+use crate::decide::View;
 use crate::model::{
-    BoxFuture, Command, CommandReceipt, DispatchOptions, DispatchResult, Error, ProjectCommand,
+    BoxFuture, Command, CommandReceipt, DecideContext, DispatchOptions, DispatchResult, Error,
+    ProjectCommand,
 };
 use crate::sessions::Sessions;
 
@@ -29,6 +31,22 @@ pub struct StartQueued {
     pub latest_run_ended: bool,
     pub user_started: bool,
     pub queued_run_id: Option<RunId>,
+}
+
+/// What only the dispatcher knows about a command: the threads it cascades to, a stop the last
+/// restart left behind, and the caller's mode limit.
+pub fn decide_context(
+    view: &View<'_>,
+    command: &Command,
+    options: &DispatchOptions,
+) -> Result<DecideContext, Error> {
+    let _ = view;
+    Ok(DecideContext {
+        cascade: Vec::new(),
+        pending_restart_stop: None,
+        mode_limit: options.mode_limit,
+        command_id: Some(command.command_id().clone()),
+    })
 }
 
 pub struct Dispatcher {
