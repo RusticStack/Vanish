@@ -3,6 +3,14 @@
 //! A message steers or restarts the running turn ([`steer`]), waits in the queue ([`queued`]) or
 //! starts a run ([`start`]). This file decides which.
 
+mod continuations;
+mod join;
+mod queued;
+mod send;
+mod start;
+pub(crate) mod steer;
+
+use std::collections::HashSet;
 use std::ops::ControlFlow;
 use std::rc::Rc;
 
@@ -20,30 +28,37 @@ use vanish_contracts::{
     OrchestrationV2ConversationMessage as Message,
     OrchestrationV2ConversationMessageDelegatedCompletion, OrchestrationV2CreationSource,
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
-    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2IdleCompaction,
+    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ExecutionNode,
+    OrchestrationV2ExecutionNodeKind, OrchestrationV2ExecutionNodeStatus as NodeStatus,
+    OrchestrationV2IdleCompaction, OrchestrationV2LatestVisibleMessageSummaryRole,
     OrchestrationV2ModelSwitch, OrchestrationV2Notification, OrchestrationV2NotificationSource,
     OrchestrationV2PlanArtifact, OrchestrationV2PlanArtifactProposedPlan,
     OrchestrationV2PlanArtifactProposedPlanStatus as PlanStatus,
     OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailureClass,
-    OrchestrationV2ProviderSession, OrchestrationV2ProviderThread,
-    OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus as TurnStatus,
-    OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2RuntimeRequest,
-    OrchestrationV2RuntimeRequestStatus as RequestStatus, OrchestrationV2ThreadHandoff,
-    OrchestrationV2ThreadLaunchWorkspaceStrategy as WorkspaceStrategy, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2UserMessageInputIntent as Intent,
+    OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
+    OrchestrationV2ProviderTurnStatus as TurnStatus, OrchestrationV2Run,
+    OrchestrationV2RunAttempt, OrchestrationV2RunAttemptReason as AttemptReason,
+    OrchestrationV2RunAttemptStatus as AttemptStatus, OrchestrationV2RunSourcePlanRef,
+    OrchestrationV2RunStatus as RunStatus, OrchestrationV2RuntimeRequest,
+    OrchestrationV2RuntimeRequestStatus as RequestStatus, OrchestrationV2Subagent,
+    OrchestrationV2ThreadHandoff, OrchestrationV2ThreadLaunchWorkspaceStrategy as WorkspaceStrategy,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as ItemStatus,
+    OrchestrationV2TurnItemUserMessage, OrchestrationV2UserMessageInputIntent as Intent,
     MonitorNotificationSourcePullRequestSectionOutcome as Outcome, ProviderDriverKind,
-    ProviderInstanceId, ProviderSessionId, RunAttemptId, RunId, SystemNotificationSource,
-    ThreadId, lit,
+    ProviderInstanceId, ProviderSessionId, ProviderThreadId, RunAttemptId, RunId,
+    SystemNotificationSource, ThreadId, TurnItemId, lit,
 };
 
 use super::plan::invalid_id;
 use super::policy::{self, GoalCommand};
-use super::{PlanBuilder, View, idle_compaction, queue, runs, thread_state};
+use super::{PlanBuilder, View, citations, delegation, idle_compaction, queue, runs, thread_state};
 use crate::ids;
 use crate::model::{
     Command, EffectRequest, Error, EventBody, IdRequest, ProviderFacts, TitleKind,
 };
 
+/// The longest message a provider takes (`PROVIDER_SEND_TURN_MAX_INPUT_CHARS`).
+const MAX_INPUT_CHARS: usize = 120_000;
 const WORKSPACE_MISSING_ERROR_CODE: &str = "t3_workspace_missing";
 const WORKSPACE_PREPARATION_INPUT: &str = "Preparing workspace";
 /// An agent's queued message that waited this long stops later ones from steering past it.
@@ -160,8 +175,8 @@ pub(super) fn dispatch(
     preserve_queue_hold: bool,
 ) -> Result<(), Error> {
     refuse_read_only(plan, command)?;
-    send(plan, command, preserve_queue_hold)?;
-    super::delegation::record_followup(plan, command)
+    send::send(plan, command, preserve_queue_hold)?;
+    delegation::record_followup(plan, command)
 }
 
 /// Providers own native subagent conversations, and a moved thread goes on elsewhere.
@@ -1024,17 +1039,422 @@ fn continued_task(
     ))
 }
 
-fn send(
-    plan: &mut PlanBuilder<'_>,
-    command: &MessageDispatch,
-    preserve_queue_hold: bool,
+/// Refused when the message is too long for any provider, counted as the provider will see it.
+pub(super) fn ensure_within_input_limit(
+    command_id: &CommandId,
+    command_type: &str,
+    text: &str,
 ) -> Result<(), Error> {
-    todo!("package C: send paths")
+    // UTF-16 units are never more than the bytes, so a short text needs no expansion count.
+    let length = citations::expand_for_provider(text).encode_utf16().count();
+    if length <= MAX_INPUT_CHARS {
+        return Ok(());
+    }
+    Err(Error::CommandRejected {
+        command_id: command_id.clone(),
+        command_type: command_type.to_owned(),
+        cause: Some(format!(
+            "Message exceeds {} characters after expanding quotes (it has {}). Shorten it and try again.",
+            grouped(MAX_INPUT_CHARS),
+            grouped(length)
+        )),
+    })
 }
 
+/// `1234567` as `1,234,567`.
+fn grouped(value: usize) -> String {
+    let digits = value.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
+fn next_run_ordinal(plan: &PlanBuilder<'_>, thread_id: &ThreadId) -> Result<u64, Error> {
+    Ok(queue::next_run_ordinal(&plan.run_window(thread_id, &[])?))
+}
+
+fn queue_position(run: &OrchestrationV2Run) -> u64 {
+    run.queue_position.flatten().unwrap_or(run.ordinal)
+}
+
+/// Compaction matters only when the thread has used more than one provider.
+fn retired_by_compaction(
+    view: &View<'_>,
+    thread_id: &ThreadId,
+    provider_threads: &[OrchestrationV2ProviderThread],
+    lineage: &Lineage,
+) -> Result<HashSet<ProviderThreadId>, Error> {
+    let instances: HashSet<&str> = provider_threads
+        .iter()
+        .filter(|thread| {
+            thread.app_thread_id.as_ref() == Some(thread_id) && thread.owner_node_id.is_none()
+        })
+        .map(|thread| thread.provider_instance_id.as_str())
+        .collect();
+    if instances.len() < 2 {
+        return Ok(HashSet::new());
+    }
+    let compactions = view.turn_items_of_type(thread_id, "compaction")?;
+    Ok(thread_state::provider_threads_retired_by_compaction(
+        thread_id,
+        provider_threads,
+        &view.runs(thread_id)?,
+        &lineage.prompts,
+        &compactions,
+    ))
+}
+
+/// The directory a new run works and checkpoints in.
+fn run_cwd(
+    plan: &PlanBuilder<'_>,
+    thread: &OrchestrationV2AppThread,
+    selection: &ModelSelection,
+    session_cwd: Option<String>,
+) -> Result<String, Error> {
+    policy::checkpoint_cwd(plan.decision(), thread, selection)?
+        .or(session_cwd)
+        .or_else(|| thread.worktree_path.clone())
+        .ok_or_else(|| Error::Projection {
+            thread_id: thread.id.clone(),
+            cause: Some("the run has no directory".to_owned()),
+        })
+}
+
+/// The run of a new message, before it is queued or started.
+fn new_run(
+    message: &Outgoing<'_>,
+    run_id: &RunId,
+    ordinal: u64,
+    provider_thread_id: &ProviderThreadId,
+    now: DateTimeUtc,
+) -> OrchestrationV2Run {
+    let command = message.command;
+    OrchestrationV2Run {
+        id: run_id.clone(),
+        thread_id: command.thread_id.clone(),
+        ordinal,
+        provider_instance_id: message.model_selection.instance_id.clone(),
+        model_selection: message.model_selection.clone(),
+        provider_thread_id: Some(provider_thread_id.clone()),
+        user_message_id: command.message_id.clone(),
+        root_node_id: None,
+        active_attempt_id: None,
+        status: RunStatus::Queued,
+        queue_position: Some(None),
+        queue_held: None,
+        explicit_queue: None,
+        steer_when_ready_run_id: None,
+        requested_at: now,
+        started_at: None,
+        completed_at: None,
+        checkpoint_id: None,
+        context_handoff_id: None,
+        restart_continuation_of_run_id: command.restart_continuation_of_run_id.clone(),
+        manual_continuation_of_run_id: command.manual_continuation_of_run_id.clone(),
+        usage_limit_continuation_of_run_id: command.usage_limit_continuation_of_run_id.clone(),
+        delegated_task_id: message.continued_task.clone(),
+        work_started_at: None,
+        restart_cancelled_background_work: None,
+        source_plan_ref: command.source_plan_ref.as_ref().map(|plan_ref| {
+            OrchestrationV2RunSourcePlanRef {
+                thread_id: plan_ref.thread_id.clone(),
+                plan_id: plan_ref.plan_id.clone(),
+            }
+        }),
+        delegated_completion: None,
+        workspace_preparation: None,
+        fresh_context: message.fresh_context.then_some(true),
+        output_schema: message.output_schema.clone(),
+        output: None,
+    }
+}
+
+fn new_attempt(
+    id: &RunAttemptId,
+    run_id: &RunId,
+    root_node_id: &NodeId,
+    instance: &ProviderInstanceId,
+    provider_thread_id: &ProviderThreadId,
+    reason: AttemptReason,
+    status: AttemptStatus,
+) -> OrchestrationV2RunAttempt {
+    OrchestrationV2RunAttempt {
+        id: id.clone(),
+        native_thread_id: None,
+        run_id: run_id.clone(),
+        attempt_ordinal: 1,
+        root_node_id: root_node_id.clone(),
+        provider_instance_id: instance.clone(),
+        provider_thread_id: provider_thread_id.clone(),
+        provider_turn_id: None,
+        reason,
+        status,
+        started_at: None,
+        completed_at: None,
+        started_modes: None,
+    }
+}
+
+fn new_root_node(
+    id: &NodeId,
+    thread_id: &ThreadId,
+    run_id: &RunId,
+    provider_thread_id: &ProviderThreadId,
+    status: NodeStatus,
+) -> OrchestrationV2ExecutionNode {
+    OrchestrationV2ExecutionNode {
+        id: id.clone(),
+        thread_id: thread_id.clone(),
+        run_id: Some(run_id.clone()),
+        parent_node_id: None,
+        root_node_id: id.clone(),
+        kind: OrchestrationV2ExecutionNodeKind::RootTurn,
+        status,
+        counts_for_run: true,
+        provider_thread_id: Some(provider_thread_id.clone()),
+        provider_turn_id: None,
+        native_item_ref: None,
+        runtime_request_id: None,
+        checkpoint_scope_id: None,
+        started_at: None,
+        completed_at: None,
+    }
+}
+
+/// The stored message of a command, saying `text`.
+fn conversation_message(
+    command: &MessageDispatch,
+    text: String,
+    delegated_completion: Option<OrchestrationV2ConversationMessageDelegatedCompletion>,
+    notification: Option<OrchestrationV2Notification>,
+    now: DateTimeUtc,
+) -> Message {
+    Message {
+        notification,
+        created_by: command.created_by,
+        creation_source: command.creation_source,
+        scheduled_task_id: command.scheduled_task_id.clone(),
+        follows_thread_selection: None,
+        sender_thread_id: command.sender_thread_id.clone(),
+        linked_sender: command.linked_sender.clone(),
+        idle_compaction: command.idle_compaction.clone(),
+        workflow_script: None,
+        id: command.message_id.clone(),
+        thread_id: command.thread_id.clone(),
+        run_id: None,
+        node_id: None,
+        role: OrchestrationV2LatestVisibleMessageSummaryRole::User,
+        text,
+        context: command.context.clone(),
+        attachments: command.attachments.clone(),
+        media_sizes: None,
+        streaming: false,
+        created_at: now,
+        updated_at: now,
+        delegated_completion,
+    }
+}
+
+/// The message of a run of its own.
+fn new_message(
+    message: &Outgoing<'_>,
+    run_id: &RunId,
+    node_id: &NodeId,
+    now: DateTimeUtc,
+) -> Message {
+    let mut row = conversation_message(
+        message.command,
+        message.text.clone(),
+        message.delegated_completion.clone(),
+        message.notification.clone(),
+        now,
+    );
+    row.follows_thread_selection = message.follows_thread_selection.then(Default::default);
+    row.run_id = Some(run_id.clone());
+    row.node_id = Some(node_id.clone());
+    row
+}
+
+/// The timeline row of a message.
+#[allow(clippy::too_many_arguments)]
+fn user_message_item(
+    message: &Message,
+    id: TurnItemId,
+    run_id: &RunId,
+    node_id: &NodeId,
+    provider_thread_id: &ProviderThreadId,
+    ordinal: u64,
+    intent: Intent,
+    status: ItemStatus,
+    now: DateTimeUtc,
+) -> OrchestrationV2TurnItemUserMessage {
+    OrchestrationV2TurnItemUserMessage {
+        deferred_work: None,
+        tool_non_execution_kind: None,
+        tool_surface: None,
+        tool_icon: None,
+        tool_source: None,
+        id,
+        thread_id: message.thread_id.clone(),
+        run_id: Some(run_id.clone()),
+        node_id: Some(node_id.clone()),
+        provider_thread_id: Some(provider_thread_id.clone()),
+        provider_turn_id: None,
+        native_item_ref: None,
+        parent_item_id: None,
+        ordinal,
+        status,
+        title: None,
+        started_at: Some(now),
+        completed_at: (status == ItemStatus::Completed).then_some(now),
+        updated_at: now,
+        created_by: message.created_by,
+        creation_source: message.creation_source,
+        r#type: lit::UserMessage,
+        message_id: message.id.clone(),
+        scheduled_task_id: message.scheduled_task_id.clone(),
+        sender_thread_id: message.sender_thread_id.clone(),
+        linked_sender: message.linked_sender.clone(),
+        idle_compaction: message.idle_compaction.clone(),
+        workflow_script: None,
+        fresh_context: None,
+        input_intent: intent,
+        text: message.text.clone(),
+        text_omitted: None,
+        context: message.context.clone(),
+        attachments: message.attachments.clone(),
+        model_switch: None,
+    }
+}
+
+/// The tasks a completion's notification row names.
+fn notification_tasks(
+    plan: &PlanBuilder<'_>,
+    thread_id: &ThreadId,
+    message: &Message,
+) -> Result<Vec<OrchestrationV2Subagent>, Error> {
+    match &message.delegated_completion {
+        Some(completion) => plan
+            .decision()
+            .view
+            .run_subagents(thread_id, &completion.parent_run_id),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// The plan the run implements is done with.
+fn complete_source_plan(
+    plan: &mut PlanBuilder<'_>,
+    source: Option<&OrchestrationV2PlanArtifactProposedPlan>,
+) -> Result<(), Error> {
+    let Some(source) = source else {
+        return Ok(());
+    };
+    let mut completed = source.clone();
+    completed.status = PlanStatus::Completed;
+    let mut meta = plan.meta(&source.thread_id)?.node(&source.node_id);
+    meta.run_id = source.run_id.clone();
+    plan.push(
+        meta,
+        EventBody::PlanUpdated(Box::new(OrchestrationV2PlanArtifact::ProposedPlan(completed))),
+    );
+    Ok(())
+}
+
+/// The proposed plan `message.dispatch` implements.
+fn source_plan(
+    plan: &PlanBuilder<'_>,
+    command: &MessageDispatch,
+    thread: &OrchestrationV2AppThread,
+) -> Result<Option<OrchestrationV2PlanArtifactProposedPlan>, Error> {
+    let Some(plan_ref) = &command.source_plan_ref else {
+        return Ok(None);
+    };
+    let found = plan
+        .decision()
+        .view
+        .record::<OrchestrationV2PlanArtifact>("plan", plan_ref.plan_id.as_str())?;
+    let found = match found {
+        Some(OrchestrationV2PlanArtifact::ProposedPlan(found))
+            if found.thread_id == plan_ref.thread_id =>
+        {
+            found
+        }
+        _ => {
+            return Err(refused(
+                command,
+                format!(
+                    "Proposed plan {} does not exist on thread {}.",
+                    plan_ref.plan_id, plan_ref.thread_id
+                ),
+            ));
+        }
+    };
+    if plan
+        .thread(&plan_ref.thread_id)?
+        .is_some_and(|source| source.project_id != thread.project_id)
+    {
+        return Err(refused(
+            command,
+            format!(
+                "Proposed plan {} belongs to a different project.",
+                plan_ref.plan_id
+            ),
+        ));
+    }
+    if found.status != PlanStatus::Active {
+        return Err(refused(
+            command,
+            format!("Proposed plan {} is not active.", found.id),
+        ));
+    }
+    Ok(Some(found))
+}
+
+/// `notification.delivery.accept`: the provider took the wake.
 fn accept_notification(
     plan: &mut PlanBuilder<'_>,
     command: &NotificationDeliveryAccept,
 ) -> Result<(), Error> {
-    todo!("package C")
+    let view = plan.decision().view;
+    let thread_id = &command.thread_id;
+    let Some(thread) = plan.thread(thread_id)? else {
+        return Err(policy::thread_not_found(thread_id));
+    };
+    // A wake whose run ended before this acceptance landed, still unread, stays undelivered so
+    // it is offered again.
+    let host = match plan.message(&command.message_id)?.and_then(|message| message.run_id) {
+        Some(run_id) => view.run(thread_id, &run_id)?,
+        None => None,
+    };
+    let unread_after_end = match host.filter(|run| is_terminal(run)) {
+        Some(host) => view
+            .turn_item(&ids::user_turn_item(&command.message_id))?
+            .is_some_and(|item| {
+                matches!(
+                    &item,
+                    OrchestrationV2TurnItem::Notification(item)
+                        if item.run_id.as_ref() == Some(&host.id)
+                            && matches!(item.status, ItemStatus::Pending | ItemStatus::Cancelled)
+                )
+            }),
+        None => false,
+    };
+    let parent = if unread_after_end {
+        None
+    } else {
+        delegation::accept_completion_delivery(plan, thread_id, &command.message_id)?
+    };
+    match parent {
+        Some(run_id) => {
+            plan.delegated_completion_only(&run_id);
+            Ok(())
+        }
+        None => update_thread(plan, ThreadEvent::ThreadMetadataUpdated, &thread, None),
+    }
 }
