@@ -64,7 +64,10 @@ const TYPES: &[&str] = &[
 ];
 
 /// Recorded cases whose result differs on purpose: (command id, why).
-const ACCEPTED: &[(&str, &str)] = &[];
+const ACCEPTED: &[(&str, &str)] = &[(
+    "dispatch-with-old-history",
+    "the recording's state has an unreadable row whose ordinal (900) only its column held",
+)];
 
 #[derive(Default)]
 struct Tally {
