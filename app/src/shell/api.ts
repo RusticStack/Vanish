@@ -14,6 +14,8 @@ export { activateSurface, closeSurface, openSurface, setPanelOpen, setTerminalOp
 export { Placeholder } from "./Placeholder";
 export { attempt, liveList, liveText, liveValue, type LiveList } from "./live";
 export { registerRegion, type Region } from "./regions";
+export { codeFont, promptFont, terminalFont, type TextFont } from "./appearance";
+export { settingsDetails, settingsLabel, settingsNav } from "./settings-nav";
 export { deviceDefaults, setSetting, setting, ZOOM, type DeviceSettings } from "./settings";
 
 import type { ChatRef } from "./client";

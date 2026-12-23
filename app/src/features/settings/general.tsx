@@ -1,6 +1,4 @@
-// The "general" settings page. A placeholder: whoever builds the page owns this file.
-import { Placeholder } from "../../shell/api";
+// Notifications, the sidebar, confirmations and how things are shown.
+import { CataloguePage } from "./page";
 
-export function GeneralPage() {
-  return <Placeholder name="Settings: general" icon="settings" />;
-}
+export const GeneralPage = () => <CataloguePage page="general" />;
