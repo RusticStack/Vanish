@@ -11,6 +11,7 @@ use serde_json::Value;
 use vanish_contracts::{
     ContextTransferId, DateTimeUtc, MessageId, NodeId, OrchestrationV2Actor,
     OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom,
+    OrchestrationV2AppThreadForkedFromNode,
     OrchestrationV2AppThreadLineage, OrchestrationV2AppThreadLineageRelationshipToParent,
     OrchestrationV2Command as ClientCommand, OrchestrationV2CommandDelegatedTaskRequest,
     OrchestrationV2CommandDelegatedTaskRequestCompletionWake as CompletionWake,
@@ -172,10 +173,16 @@ pub(crate) fn subagent_child_thread(
                 OrchestrationV2AppThreadLineageRelationshipToParent::Subagent,
             ),
             root_thread_id: parent.lineage.root_thread_id.clone(),
+            side_chat: None,
+            side_chat_context_thread_id: None,
+            workflow_step: None,
         },
-        forked_from: Some(OrchestrationV2AppThreadForkedFrom::Node {
-            node_id: parent_node_id,
-        }),
+        forked_from: Some(OrchestrationV2AppThreadForkedFrom::Node(
+            OrchestrationV2AppThreadForkedFromNode {
+                r#type: Default::default(),
+                node_id: parent_node_id,
+            },
+        )),
         created_at: now,
         updated_at: now,
         archived_at: None,
@@ -933,7 +940,7 @@ pub(super) fn record_followup(
         None => None,
     };
     let forked_from = match &child.forked_from {
-        Some(OrchestrationV2AppThreadForkedFrom::Node { node_id, .. }) => Some(node_id.clone()),
+        Some(OrchestrationV2AppThreadForkedFrom::Node(node)) => Some(node.node_id.clone()),
         _ => None,
     };
     let task_of_child = |task: &OrchestrationV2Subagent| {
@@ -1024,21 +1031,13 @@ pub(super) fn record_followup(
         now,
     );
     let item = OrchestrationV2TurnItem::Subagent(Box::new(OrchestrationV2TurnItemSubagent {
-        run_id: Some(owner.id.clone()),
-        node_id: Some(task_id.clone()),
         provider_thread_id: owner.provider_thread_id.clone(),
         provider_turn_id: provider_turn_id(plan, &parent_id, &owner)?,
         ordinal: plan.next_turn_item_ordinal(&parent_id)?,
-        status: queued_status,
-        title: Some(child.title.clone()),
-        subagent_id: task_id.clone(),
-        driver,
-        provider_instance_id: task.provider_instance_id.clone(),
-        child_thread_id: Some(child.id.clone()),
-        prompt: command.text.clone(),
+        remote_child: None,
         ..new_task_item(
             ids::delegated_task_turn_item(&command_id),
-            task_id.clone(),
+            &task,
             parent_id.clone(),
             now,
         )
@@ -1159,10 +1158,10 @@ fn subagent_node(
     }
 }
 
-/// The parts of a new task item that are the same whoever writes it.
+/// An app-owned task's card. Each writer fills what it knows.
 fn new_task_item(
     id: TurnItemId,
-    task_id: NodeId,
+    task: &OrchestrationV2Subagent,
     thread_id: ThreadId,
     now: DateTimeUtc,
 ) -> OrchestrationV2TurnItemSubagent {
@@ -1174,21 +1173,27 @@ fn new_task_item(
         tool_source: None,
         id,
         thread_id,
-        run_id: None,
-        node_id: None,
+        run_id: task.run_id.clone(),
+        node_id: Some(task.id.clone()),
         provider_thread_id: None,
         provider_turn_id: None,
         native_item_ref: None,
         parent_item_id: None,
         ordinal: 0,
-        status: ItemStatus::Running,
-        title: None,
+        status: task.status,
+        title: task.title.clone(),
         started_at: Some(now),
         completed_at: None,
         updated_at: now,
         r#type: Default::default(),
-        subagent_id: task_id,
+        subagent_id: task.id.clone(),
         origin: OrchestrationV2SubagentOrigin::AppOwned,
+        driver: task.driver.clone(),
+        provider_instance_id: task.provider_instance_id.clone(),
+        child_thread_id: task.child_thread_id.clone(),
+        remote_child: task.remote_child.clone(),
+        prompt: task.prompt.clone(),
+        progress: None,
     }
 }
 
@@ -1441,17 +1446,11 @@ fn request_task(
         now,
     );
     let item = OrchestrationV2TurnItem::Subagent(Box::new(OrchestrationV2TurnItemSubagent {
-        run_id: Some(parent_run.id.clone()),
-        node_id: Some(task_id.clone()),
         provider_thread_id: parent_run.provider_thread_id.clone(),
         provider_turn_id: provider_turn_id(plan, parent_id, &parent_run)?,
         ordinal: plan.next_turn_item_ordinal(parent_id)?,
         title: Some(request.title.clone().unwrap_or(title)),
-        driver: driver.clone(),
-        provider_instance_id: instance.clone(),
-        child_thread_id: Some(child_id.clone()),
-        prompt: request.task.clone(),
-        ..new_task_item(item_id.clone(), task_id.clone(), parent_id.clone(), now)
+        ..new_task_item(item_id.clone(), &task, parent_id.clone(), now)
     }));
 
     let mut meta = plan.meta(&child_id)?.driver(&driver).instance(instance);
@@ -1985,19 +1984,11 @@ fn request_remote_task(
         result_omitted: None,
     };
     let item = OrchestrationV2TurnItem::Subagent(Box::new(OrchestrationV2TurnItemSubagent {
-        run_id: Some(parent_run.id.clone()),
-        node_id: Some(task_id.clone()),
         provider_thread_id: parent_run.provider_thread_id.clone(),
         provider_turn_id: provider_turn_id(plan, parent_thread_id, &parent_run)?,
         ordinal: plan.next_turn_item_ordinal(parent_thread_id)?,
-        status,
         title: Some(title.clone().unwrap_or(title_of_task)),
-        driver: driver.clone(),
-        provider_instance_id: instance.clone(),
-        child_thread_id: None,
-        remote_child: Some((**remote_child).clone()),
-        prompt: task.clone(),
-        ..new_task_item(item_id, task_id.clone(), parent_thread_id.clone(), now)
+        ..new_task_item(item_id, &record, parent_thread_id.clone(), now)
     }));
     let common = |plan: &mut PlanBuilder<'_>| {
         Ok::<_, Error>(
