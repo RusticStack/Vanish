@@ -36,7 +36,7 @@ export function useNumberKeys(count: () => number, choose: (index: number) => vo
       inField[`alt+${index + 1}`] = press(index);
     }
     cleanup(keymap.bind(plain, { when: "notEditing" }));
-    cleanup(keymap.bind(inField));
+    cleanup(keymap.bind(inField, { when: "always", overFocused: true }));
   });
 }
 

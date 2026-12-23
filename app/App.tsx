@@ -4,7 +4,6 @@ import { mount } from "nsh";
 import { Live } from "vanish-native";
 import { provideClient } from "./src/shell/client";
 import { nativeClient } from "./src/shell/native-client";
-import { Shell } from "./src/shell/Shell";
 
 if (Live.fixtures()) {
   const { fixtureClient } = await import("./src/fixtures");
@@ -13,4 +12,6 @@ if (Live.fixtures()) {
   provideClient(nativeClient());
 }
 
+// After the client: the areas read it as they load.
+const { Shell } = await import("./src/shell/Shell");
 mount(Shell);

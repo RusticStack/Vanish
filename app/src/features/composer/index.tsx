@@ -1,6 +1,6 @@
 // Where the user writes to the agents, and where the agents' requests are answered.
 import { computed, cleanup, effect, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
-import { Button, cx, Icon, toast } from "../../ui";
+import { Button, cx, editableFocus, Icon, toast } from "../../ui";
 import {
   attempt,
   draft,
@@ -108,6 +108,13 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     gate.release();
     out.send(intent);
   };
+
+  // An open chat is ready to be written to, or its request to be answered.
+  queueMicrotask(() => {
+    if (untracked(editableFocus)) return;
+    if (card && untracked(front)) card.focus();
+    else focusField();
+  });
 
   const attach = (files: readonly NewFile[]) => {
     if (question()) {
