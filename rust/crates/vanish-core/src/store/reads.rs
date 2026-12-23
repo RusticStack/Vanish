@@ -358,6 +358,81 @@ pub fn turn_item(
     )
 }
 
+/// A thread that is not deleted, as a file restore's isolation check sees it.
+#[derive(Debug, Clone)]
+pub struct ThreadPlace {
+    pub id: ThreadId,
+    pub project_id: ProjectId,
+    pub worktree: Option<String>,
+    pub parent_id: Option<ThreadId>,
+    pub subagent: bool,
+}
+
+/// Every thread that is not deleted, live ones first. Only a file restore reads them all.
+pub fn thread_places(conn: &Connection) -> Result<Vec<ThreadPlace>, Error> {
+    let mut statement = conn.prepare_cached(
+        "SELECT id, project_id, worktree, parent_id,
+                json_extract(body, '$.lineage.relationshipToParent') IS 'subagent'
+         FROM threads WHERE deleted_at IS NULL
+         ORDER BY archived_at IS NOT NULL, updated_at, id",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut places = Vec::new();
+    while let Some(row) = rows.next()? {
+        places.push(ThreadPlace {
+            id: thread_id_at(row, 0)?,
+            project_id: record_of_text(row.get(1)?)?,
+            worktree: row.get(2)?,
+            parent_id: row
+                .get::<_, Option<String>>(3)?
+                .map(record_of_text)
+                .transpose()?,
+            subagent: row.get(4)?,
+        });
+    }
+    Ok(places)
+}
+
+fn record_of_text<T: serde::de::DeserializeOwned>(text: String) -> Result<T, Error> {
+    serde_json::from_value(serde_json::Value::String(text)).map_err(|error| Error::StoredRecord {
+        table: "threads",
+        cause: error.to_string(),
+    })
+}
+
+fn folders_by_thread(conn: &Connection, sql: &str) -> Result<Vec<(ThreadId, String)>, Error> {
+    let mut statement = conn.prepare_cached(sql)?;
+    let mut rows = statement.query([])?;
+    let mut folders = Vec::new();
+    while let Some(row) = rows.next()? {
+        if let Some(cwd) = row.get::<_, Option<String>>(1)? {
+            folders.push((thread_id_at(row, 0)?, cwd));
+        }
+    }
+    Ok(folders)
+}
+
+/// The folder of every thread's checkpoint scopes, for a file restore's isolation check.
+pub fn checkpoint_scope_cwds(conn: &Connection) -> Result<Vec<(ThreadId, String)>, Error> {
+    folders_by_thread(
+        conn,
+        "SELECT thread_id, json_extract(body, '$.cwd') FROM records WHERE kind = 'scope'",
+    )
+}
+
+/// The opening folder of every session that is not stopped and runs one thread at a time.
+pub fn live_session_cwds(conn: &Connection) -> Result<Vec<(ThreadId, String)>, Error> {
+    folders_by_thread(
+        conn,
+        "SELECT binding.thread_id, json_extract(session.body, '$.cwd')
+         FROM provider_sessions AS session
+         JOIN session_threads AS binding ON binding.session_id = session.id
+         WHERE session.status <> 'stopped'
+           AND json_extract(session.body,
+                 '$.capabilities.sessions.supportsMultipleProviderThreadsPerSession') = 0",
+    )
+}
+
 /// By position under the parent scope.
 pub fn checkpoint_scopes(
     conn: &Connection,

@@ -35,6 +35,8 @@ vanish-git = { path = "../vanish-git" }
 vanish-rpc = { path = "../vanish-rpc" }
 
 [dev-dependencies]
+# The query plan tests record the statements the reads run.
+rusqlite = { version = "0.44.0", features = ["trace"] }
 tempfile = "3.27.0"
 tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "test-util"] }
 # Integration tests use `vanish_core::testing`.

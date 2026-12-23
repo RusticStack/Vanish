@@ -996,18 +996,19 @@ fn inherited_count(
         return Ok(0);
     }
     seen.push(thread.id.clone());
-    let marker = 1;
     let Some(source) = crate::store::reads::thread(conn, &fork.thread_id)? else {
-        return Ok(marker);
+        return Ok(0);
     };
+    let marker = 1;
     let cut: Option<OrchestrationV2Run> = one(
         conn,
         "run",
         "SELECT body FROM runs WHERE id = ?1 AND thread_id = ?2",
         [fork.run_id.as_str(), source.id.as_str()],
     )?;
+    // The marker stands even if the run it was cut from is not there.
     let Some(cut) = cut else {
-        return Ok(marker);
+        return Ok(marker + inherited_count(conn, &source, seen)?);
     };
     // Runless history exists only in a thread imported from before runs.
     let mut inherited = if source.history_origin.is_some_and(|o| o.as_str() == "v1_import") {

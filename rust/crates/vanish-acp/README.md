@@ -5,8 +5,14 @@ agent Vanish keeps. Nothing here reads a vendor's token files or calls a vendor'
 
 ## What it does
 
-- `launch`, `Profile`: one folder per account, handed to `agy`; the user picks one. The crate
-  creates the folder, writes the sign-in choice to `agy`'s `settings.json` and reads nothing.
+- `launch` with a `Home`: `Home::Profile` is one folder per account, handed to `agy`; the user
+  picks one. The crate creates the folder, writes the sign-in choice to `agy`'s `settings.json`
+  and reads nothing. `Home::Shared` is the folder of the user's own `agy` (accounts and chats
+  taken over from Orca): `agy` uses the sign-in it has there, and nothing is written or read.
+  Both pass `--gemini-dir` and `--app-data-dir`; a chat resumes only with the pair it is in.
+- `Agent`: the program with an open (new, resumed or copied) session, for a caller that runs the
+  turns: requests go out in order, and answers and the agent's own messages arrive in one stream.
+  `Agent::connect` talks to an agent in this process instead.
 - `SignIn`: a Google account, a Gemini API key, or Agent Platform (key and/or project). A key
   reaches `agy` only through its environment; it is not logged, printed or written.
 - `Login`, `logout`: `agy acp --login` (link out, code in) and the ACP `logout` request.
@@ -14,6 +20,17 @@ agent Vanish keeps. Nothing here reads a vendor's token files or calls a vendor'
   confined `fs/read_text_file`, and a bounded stream of provider-neutral `event::Event`s.
   Models and usage are only what ACP reports. `clientInfo` is `vanish`.
 - `prompt_blocks`: text and attachments as ACP content blocks.
+
+## What needs which `agy`
+
+Only documented interfaces are used. Older releases lack them:
+
+| From | What |
+| --- | --- |
+| 1.5.0 | `agy acp` as documented, with a second prompt steering the running turn |
+| 1.5.10 | replies after a turn ended arrive as ordinary updates |
+| 1.5.23 | `session/fork`, announced as `sessionCapabilities.fork` (`SessionInfo::can_fork`) |
+| 1.5.30 | one sign-in per profile; older releases share one for all |
 
 ## Not ported
 

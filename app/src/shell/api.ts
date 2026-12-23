@@ -2,6 +2,7 @@
 export * from "./client";
 export { command, listedCommands, registerCommands, runCommand, type Command } from "./commands";
 export { confirm, prompt } from "./dialogs";
+export * from "./contexts";
 export { draft, setDraft } from "./drafts";
 export { PullRequestBadge } from "./PullRequestBadge";
 export { focusWithin, provideKeyContext, type KeyContext } from "./keys/context";
