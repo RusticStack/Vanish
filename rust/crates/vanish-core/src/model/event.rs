@@ -356,6 +356,8 @@ pub trait EventExt {
     fn occurred_at(&self) -> DateTimeUtc;
     /// The `type` on the wire.
     fn event_type(&self) -> &'static str;
+    /// Marks an event that only tidies up: it does not make its thread look newly active.
+    fn mark_cleanup(&mut self);
 }
 
 impl EventExt for DomainEvent {
@@ -369,6 +371,10 @@ impl EventExt for DomainEvent {
 
     fn occurred_at(&self) -> DateTimeUtc {
         common!(self, e => e.occurred_at)
+    }
+
+    fn mark_cleanup(&mut self) {
+        common!(self, e => e.cleanup = Some(lit::True));
     }
 
     fn event_type(&self) -> &'static str {
