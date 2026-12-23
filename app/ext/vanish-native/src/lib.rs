@@ -6,6 +6,7 @@
 //! (`start`), a list that changes is a `Signal` that a `List` reads (`recent`), and
 //! TSX changes it only through a function (`note`).
 
+mod chat;
 mod log;
 
 use std::sync::Mutex;
@@ -21,6 +22,7 @@ fn native(registry: &mut Registry) {
     // As early as the app loads its modules, so a panic from then on is written down.
     log::install_panic_hook();
     registry.module::<Diagnostics>();
+    chat::register(registry);
 }
 
 /// What the app learns as it starts.

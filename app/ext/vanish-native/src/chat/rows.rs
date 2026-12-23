@@ -1,0 +1,1167 @@
+//! The rows as TSX draws them: every text is ready and every choice about a row is made here.
+
+use std::collections::HashSet;
+
+use nsh_core::prelude::*;
+use serde::Serialize;
+use serde_json::Value;
+use vanish_contracts::OrchestrationV2TurnItem as Item;
+use vanish_timeline::{self as timeline, RowKind as Kind, Timeline};
+
+use super::detail::{self, ChatDetail};
+
+/// One row of a chat.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatRow {
+    /// Stable and unique in the chat.
+    pub key: SharedString,
+    /// Points between this row and the next.
+    pub gap: f64,
+    /// What it shows.
+    pub body: ChatRowBody,
+}
+
+/// What a row shows, by its `kind`.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+#[prop(tag = "kind", content = "data")]
+pub enum ChatRowBody {
+    User(ChatPrompt),
+    Answer(ChatAnswer),
+    AnswerMeta(ChatAnswerMeta),
+    /// Text the agent sent with its own tool.
+    Sent(ChatSent),
+    Work(ChatWork),
+    Live(ChatLive),
+    Group(ChatGroup),
+    Thinking(ChatThinking),
+    Working(ChatWorking),
+    Images(ChatImages),
+    TurnFold(ChatFold),
+    AttemptFold(ChatFold),
+    Marker(ChatMarker),
+    Agents(ChatAgents),
+    Plan(ChatPlan),
+    Page(ChatPage),
+    App(ChatApp),
+    Setup(ChatSetup),
+}
+
+/// The pictures of rows, named as the app's icons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ChatIcon {
+    #[prop(rename = "app-window")]
+    AppWindow,
+    #[prop(rename = "arrow-right-left")]
+    ArrowRightLeft,
+    #[prop(rename = "bot")]
+    Bot,
+    #[prop(rename = "brain")]
+    Brain,
+    #[prop(rename = "check")]
+    Check,
+    #[prop(rename = "circle-alert")]
+    CircleAlert,
+    #[prop(rename = "circle-stop")]
+    CircleStop,
+    #[prop(rename = "code-2")]
+    Code,
+    #[prop(rename = "eraser")]
+    Eraser,
+    #[prop(rename = "eye")]
+    Eye,
+    #[prop(rename = "git-fork")]
+    GitFork,
+    #[prop(rename = "git-pull-request")]
+    PullRequest,
+    #[prop(rename = "globe")]
+    Globe,
+    #[prop(rename = "hammer")]
+    Hammer,
+    #[prop(rename = "key-round")]
+    Key,
+    #[prop(rename = "list-todo")]
+    ListTodo,
+    #[prop(rename = "message-circle")]
+    MessageCircle,
+    #[prop(rename = "message-square")]
+    MessageSquare,
+    #[prop(rename = "minimize-2")]
+    Minimize,
+    #[prop(rename = "monitor-up")]
+    MonitorUp,
+    #[prop(rename = "search")]
+    Search,
+    #[prop(rename = "smartphone")]
+    Smartphone,
+    #[prop(rename = "square-pen")]
+    SquarePen,
+    #[prop(rename = "terminal")]
+    Terminal,
+    #[prop(rename = "wrench")]
+    Wrench,
+    #[prop(rename = "x")]
+    X,
+    #[prop(rename = "zap")]
+    Zap,
+}
+
+/// A time as it stands on a row, and in full for its tooltip.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatTime {
+    /// `3:42 PM`, `yesterday at 3:42 PM`.
+    pub short: SharedString,
+    pub full: SharedString,
+}
+
+/// A link to another chat.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatLink {
+    pub thread: SharedString,
+    /// None when this app does not know the chat.
+    pub title: Option<SharedString>,
+}
+
+/// Who wrote a message of the user's side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ChatAuthor {
+    You,
+    Agent,
+    Vanish,
+    Automation,
+}
+
+/// A file that came with a message.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatFile {
+    pub id: SharedString,
+    pub name: SharedString,
+    pub mime: SharedString,
+    pub kind: ChatFileKind,
+    /// `1.2 MB`.
+    pub size: SharedString,
+}
+
+/// How a file is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ChatFileKind {
+    Image,
+    Video,
+    Audio,
+    File,
+}
+
+/// What became of a message sent into a running turn, or of one that was not sent.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatDelivery {
+    pub steer: bool,
+    /// `waiting to be read`, `Cancelled`, `Not sent`.
+    pub note: Option<SharedString>,
+    pub failed: bool,
+    pub hint: SharedString,
+}
+
+/// A message of the user's side.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatPrompt {
+    /// The message's id.
+    pub id: SharedString,
+    pub author: ChatAuthor,
+    /// The chat an agent's message came from.
+    pub sender: Option<ChatLink>,
+    /// Markdown; empty when it is only files.
+    pub text: SharedString,
+    /// The first line, for a message that is shown folded.
+    pub summary: SharedString,
+    pub files: Vec<ChatFile>,
+    pub time: ChatTime,
+    pub delivery: Option<ChatDelivery>,
+    /// The turn count a rewind to before this message goes back to.
+    pub rewind_to: Option<f64>,
+    /// `gpt-5.5 → gpt-5.5-mini`, when this message changed the model.
+    pub model_switch: Option<SharedString>,
+    /// The conversation started over with this message.
+    pub fresh: bool,
+    pub grouped_with_next: bool,
+    pub grouped_with_previous: bool,
+}
+
+/// An answer of the agent.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatAnswer {
+    /// The message's id.
+    pub id: SharedString,
+    /// Markdown.
+    pub text: SharedString,
+    pub streaming: bool,
+    /// The answer ended and has no text, and nothing else says so.
+    pub empty: bool,
+    /// The line under it, when it stands there.
+    pub meta: Option<ChatAnswerMeta>,
+}
+
+/// The line with the time and the actions of an answer.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatAnswerMeta {
+    /// The answer's message id.
+    pub id: SharedString,
+    /// A state other than done, such as `interrupted`.
+    pub badge: Option<SharedString>,
+    pub time: Option<ChatTime>,
+    pub can_copy: bool,
+    /// The turn to fork from.
+    pub fork_run: Option<SharedString>,
+    pub can_reply: bool,
+}
+
+/// Text the agent sent to the user.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatSent {
+    pub text: SharedString,
+}
+
+/// Lines of work: tool calls, thoughts and notices.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatWork {
+    pub lines: Vec<ChatLine>,
+    /// They belong to an open group.
+    pub grouped: bool,
+}
+
+/// How a line of work looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ChatLineLook {
+    /// A tool call or a thought.
+    Quiet,
+    /// A tool call that failed.
+    FailedCall,
+    /// Something for the user to read.
+    Notice,
+    Warning,
+    Error,
+}
+
+/// One line of work.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatLine {
+    pub id: SharedString,
+    pub label: SharedString,
+    pub icon: ChatIcon,
+    pub look: ChatLineLook,
+    /// The answer after an answered question.
+    pub answer: Option<SharedString>,
+    pub time: Option<ChatTime>,
+    pub expandable: bool,
+    pub open: bool,
+    /// What an open line shows.
+    pub detail: Option<ChatDetail>,
+    /// A pull request on GitHub.
+    pub link: Option<SharedString>,
+    /// Chats the line is about.
+    pub chats: Vec<ChatLink>,
+}
+
+/// The line of the work in progress.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatLive {
+    pub group: SharedString,
+    pub label: SharedString,
+    pub icon: ChatIcon,
+    pub failed: bool,
+    pub active: bool,
+    pub open: bool,
+    /// The newest thought, as plain text.
+    pub thought: Option<SharedString>,
+}
+
+/// The head of a group of tool calls.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatGroup {
+    pub group: SharedString,
+    pub label: SharedString,
+    pub icon: ChatIcon,
+    pub failed: bool,
+    pub open: bool,
+}
+
+/// The agent works and nothing else says so.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatThinking {
+    /// `Waiting on 2 subagents`; none for plain thinking.
+    pub label: Option<SharedString>,
+    pub group: Option<SharedString>,
+    pub open: bool,
+}
+
+/// The line under a turn that is running.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatWorking {
+    /// Epoch milliseconds of the server.
+    pub started_at: Option<f64>,
+    pub compacting: bool,
+    /// Subagents that work, and the group that shows them.
+    pub agents: Option<f64>,
+    pub group: Option<SharedString>,
+    pub open: bool,
+}
+
+/// Images the agent looked at.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatImages {
+    pub images: Vec<ChatViewedImage>,
+}
+
+/// One of them.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatViewedImage {
+    pub path: SharedString,
+    pub pending: bool,
+    pub width: Option<f64>,
+    pub height: Option<f64>,
+}
+
+/// The line that hides a finished turn's work.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatFold {
+    pub fold: SharedString,
+    /// `Worked for 2m 5s`.
+    pub label: SharedString,
+    pub open: bool,
+    /// Subagents of the turn that still work.
+    pub agents: f64,
+}
+
+/// A line that marks a place in the chat: a fork, a handoff, a compaction, a stop.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatMarker {
+    pub icon: ChatIcon,
+    pub label: SharedString,
+    /// Quieter words after the label.
+    pub detail: Option<SharedString>,
+    pub failed: bool,
+    /// The chat a press opens.
+    pub chat: Option<ChatLink>,
+    /// What the press does: `Open source conversation`.
+    pub action: Option<SharedString>,
+    /// Drawn as a card with a button.
+    pub card: bool,
+}
+
+/// Subagents the agent started.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatAgents {
+    pub agents: Vec<ChatAgent>,
+    /// The group that shows the rest.
+    pub group: Option<SharedString>,
+    pub hidden: f64,
+    pub open: bool,
+}
+
+/// How a subagent is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ChatAgentState {
+    Queued,
+    Running,
+    Waiting,
+    Idle,
+    Completed,
+    Failed,
+    Stopped,
+}
+
+/// One subagent.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatAgent {
+    pub id: SharedString,
+    pub title: SharedString,
+    pub provider: SharedString,
+    pub state: ChatAgentState,
+    /// `Needs approval` or `Needs input`.
+    pub needs: Option<SharedString>,
+    /// Its progress or its result, in one line.
+    pub detail: Option<SharedString>,
+    pub started_at: Option<f64>,
+    pub ended_at: Option<f64>,
+    pub thread: Option<SharedString>,
+}
+
+/// A plan the agent proposes.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatPlan {
+    pub id: SharedString,
+    pub title: SharedString,
+    /// Markdown without the title.
+    pub text: SharedString,
+    pub streaming: bool,
+    /// It is long: folded until the user opens it.
+    pub foldable: bool,
+}
+
+/// A web page the agent made.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatPage {
+    pub attachment: SharedString,
+    pub title: SharedString,
+}
+
+/// An app of an MCP server.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatApp {
+    pub server: SharedString,
+    pub tool: SharedString,
+}
+
+/// How one step of a worktree setup went.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatSetupStage {
+    pub label: SharedString,
+    pub status: SharedString,
+    pub detail: Option<SharedString>,
+    pub percent: Option<f64>,
+    pub started_at: Option<f64>,
+    pub ended_at: Option<f64>,
+    /// The last lines the setup script printed.
+    pub output: Option<SharedString>,
+}
+
+/// The new worktree that is prepared for the chat.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatSetup {
+    pub phase: SharedString,
+    pub embedded: bool,
+    pub stages: Vec<ChatSetupStage>,
+    pub error: Option<SharedString>,
+    pub branch: Option<SharedString>,
+    pub base: Option<SharedString>,
+    pub path: Option<SharedString>,
+    pub script: Option<SharedString>,
+    pub started_at: Option<f64>,
+    pub ended_at: Option<f64>,
+}
+
+/// What a row needs besides itself to be put into words.
+pub struct Context<'a> {
+    pub timeline: &'a Timeline,
+    /// Lines the user opened.
+    pub opened: &'a HashSet<String>,
+    /// Epoch milliseconds.
+    pub now: i64,
+    /// The title of a chat this app knows.
+    pub title_of: &'a dyn Fn(&str) -> Option<String>,
+}
+
+pub fn shared(text: impl AsRef<str>) -> SharedString {
+    SharedString::from(text.as_ref().to_owned())
+}
+
+/// A count or a time as JavaScript has numbers.
+#[allow(clippy::cast_precision_loss)]
+pub fn number(value: impl TryInto<i64>) -> f64 {
+    value.try_into().unwrap_or(i64::MAX) as f64
+}
+
+/// The word the protocol has for a value.
+pub fn wire(value: &impl Serialize) -> String {
+    match serde_json::to_value(value) {
+        Ok(Value::String(word)) => word,
+        _ => String::new(),
+    }
+}
+
+fn millis(at: Option<&str>) -> Option<f64> {
+    let at = vanish_contracts::DateTimeUtc::parse(at?)?;
+    Some(number(at.epoch_millis()))
+}
+
+impl Context<'_> {
+    fn time(&self, at: i64) -> ChatTime {
+        ChatTime {
+            short: shared(self.timeline.format_day_aware_time(at, self.now)),
+            full: shared(self.timeline.format_time_with_date(at)),
+        }
+    }
+
+    fn chat(&self, thread: &str) -> ChatLink {
+        ChatLink {
+            thread: shared(thread),
+            title: (self.title_of)(thread).map(shared),
+        }
+    }
+
+    /// A row of the timeline as TSX draws it.
+    pub fn row(&self, row: &timeline::Row) -> ChatRow {
+        ChatRow {
+            key: shared(&row.key),
+            gap: gap(row),
+            body: self.body(&row.kind),
+        }
+    }
+
+    fn body(&self, kind: &Kind) -> ChatRowBody {
+        match kind {
+            Kind::Message(message) if message.role == timeline::Role::User => {
+                ChatRowBody::User(self.prompt(message))
+            }
+            Kind::Message(message) => ChatRowBody::Answer(self.answer(message)),
+            Kind::AssistantMeta(meta) => ChatRowBody::AnswerMeta(self.meta(
+                &meta.source.item,
+                meta.show_copy_button && !meta.copy_streaming,
+            )),
+            Kind::SentMessage(text) => ChatRowBody::Sent(ChatSent { text: shared(text) }),
+            Kind::Work(work) => ChatRowBody::Work(ChatWork {
+                lines: work
+                    .entries
+                    .iter()
+                    .map(|entry| self.line(entry, work.display_label.as_deref()))
+                    .collect(),
+                grouped: work.expanded_tool_group,
+            }),
+            Kind::WorkLive(live) => ChatRowBody::Live(ChatLive {
+                group: shared(&live.group_id),
+                label: shared(&live.label),
+                icon: icon(live.entry.icon),
+                failed: live.entry.failed,
+                active: live.active,
+                open: live.expanded,
+                thought: live.thought.as_ref().map(shared),
+            }),
+            Kind::WorkToggle(group) => ChatRowBody::Group(ChatGroup {
+                group: shared(&group.group_id),
+                label: shared(&group.summary),
+                icon: summary_icon(group),
+                failed: group.has_failure,
+                open: group.expanded,
+            }),
+            Kind::Thinking(thinking) => ChatRowBody::Thinking(ChatThinking {
+                label: thinking.label.as_ref().map(shared),
+                group: thinking.group_id.as_ref().map(shared),
+                open: thinking.expanded,
+            }),
+            Kind::Working(working) => ChatRowBody::Working(ChatWorking {
+                started_at: working.started_at.map(number),
+                compacting: working.compacting,
+                agents: working.agents.as_ref().map(|agents| number(agents.running as i64)),
+                group: working.agents.as_ref().map(|agents| shared(&agents.group_id)),
+                open: working.agents.as_ref().is_some_and(|agents| agents.expanded),
+            }),
+            Kind::ViewedImages(images) => ChatRowBody::Images(ChatImages {
+                images: images
+                    .iter()
+                    .map(|image| ChatViewedImage {
+                        path: shared(&image.path),
+                        pending: image.pending,
+                        width: image.dimensions.map(|(width, _)| number(width)),
+                        height: image.dimensions.map(|(_, height)| number(height)),
+                    })
+                    .collect(),
+            }),
+            Kind::TurnFold(fold) => ChatRowBody::TurnFold(ChatFold {
+                fold: shared(&fold.fold_id),
+                label: shared(&fold.label),
+                open: fold.expanded,
+                agents: number(fold.running_agents.unwrap_or(0) as i64),
+            }),
+            Kind::AttemptFold(fold) => ChatRowBody::AttemptFold(ChatFold {
+                fold: shared(&fold.attempt_id),
+                label: shared(&fold.label),
+                open: fold.expanded,
+                agents: 0.0,
+            }),
+            Kind::Compaction(compaction) => ChatRowBody::Marker(compaction_marker(compaction)),
+            Kind::Event(event) => self.event(event),
+            Kind::ProposedPlan(plan) => ChatRowBody::Plan(plan_row(plan)),
+            Kind::HtmlRender(page) => ChatRowBody::Page(ChatPage {
+                attachment: shared(&page.attachment_id),
+                title: shared(&page.title),
+            }),
+            Kind::McpApp(app) => {
+                let word = |key: &str| shared(app.app.get(key).and_then(Value::as_str).unwrap_or_default());
+                ChatRowBody::App(ChatApp {
+                    server: word("server"),
+                    tool: word("tool"),
+                })
+            }
+            Kind::WorktreeSetup(setup) => ChatRowBody::Setup(setup_row(setup)),
+        }
+    }
+
+    fn prompt(&self, message: &timeline::MessageRow) -> ChatPrompt {
+        let text = message.text();
+        let mut prompt = ChatPrompt {
+            id: SharedString::default(),
+            author: match message.author {
+                timeline::Author::You => ChatAuthor::You,
+                timeline::Author::Agent => ChatAuthor::Agent,
+                timeline::Author::T3Code => ChatAuthor::Vanish,
+                timeline::Author::Automation => ChatAuthor::Automation,
+            },
+            sender: None,
+            text: shared(text),
+            summary: shared(text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default()),
+            files: Vec::new(),
+            time: self.time(message.created_at),
+            delivery: delivery(message),
+            rewind_to: message.revert_turn_count.map(f64::from),
+            model_switch: None,
+            fresh: false,
+            grouped_with_next: message.grouped_with_next,
+            grouped_with_previous: message.grouped_with_previous,
+        };
+        let Item::UserMessage(item) = &message.source.item else {
+            return prompt;
+        };
+        prompt.id = shared(item.message_id.as_str());
+        prompt.files = item.attachments.iter().filter_map(file).collect();
+        prompt.fresh = item.fresh_context == Some(true);
+        prompt.sender = match (&item.sender_thread_id, &item.linked_sender) {
+            (Some(thread), _) => Some(self.chat(thread.as_str())),
+            (None, Some(sender)) => Some(ChatLink {
+                thread: shared(sender.thread_id.as_str()),
+                title: Some(shared(&sender.title)),
+            }),
+            (None, None) => None,
+        };
+        prompt.model_switch = item.model_switch.as_ref().and_then(|switch| {
+            let switch = serde_json::to_value(switch).ok()?;
+            let model = |side: &str| Some(switch.get(side)?.get("model")?.as_str()?.to_owned());
+            let (from, to) = (model("from")?, model("to")?);
+            (from != to).then(|| shared(format!("{from} → {to}")))
+        });
+        prompt
+    }
+
+    fn answer(&self, message: &timeline::MessageRow) -> ChatAnswer {
+        let text = message.text();
+        let id = match &message.source.item {
+            Item::AssistantMessage(item) => item.message_id.as_str(),
+            _ => "",
+        };
+        let interrupted = matches!(&message.source.item, Item::AssistantMessage(item) if wire(&item.status) == "interrupted");
+        let meta = if message.show_assistant_meta && !message.assistant_meta_below {
+            Some(self.meta(
+                &message.source.item,
+                message.show_copy_button && !message.copy_streaming,
+            ))
+        } else if interrupted && !message.assistant_meta_below {
+            Some(ChatAnswerMeta {
+                id: shared(id),
+                badge: Some("interrupted".into()),
+                time: None,
+                can_copy: false,
+                fork_run: None,
+                can_reply: false,
+            })
+        } else {
+            None
+        };
+        ChatAnswer {
+            id: shared(id),
+            text: shared(text),
+            streaming: message.streaming,
+            empty: text.trim().is_empty()
+                && !message.streaming
+                && !message.suppress_empty_response,
+            meta,
+        }
+    }
+
+    fn meta(&self, item: &Item, can_copy: bool) -> ChatAnswerMeta {
+        let Item::AssistantMessage(answer) = item else {
+            return ChatAnswerMeta {
+                id: SharedString::default(),
+                badge: None,
+                time: None,
+                can_copy: false,
+                fork_run: None,
+                can_reply: false,
+            };
+        };
+        let status = wire(&answer.status);
+        let has_text = !answer.text.trim().is_empty();
+        ChatAnswerMeta {
+            id: shared(answer.message_id.as_str()),
+            badge: (status != "completed").then(|| shared(&status)),
+            time: (!answer.streaming).then(|| self.time(answer.updated_at.epoch_millis())),
+            can_copy: can_copy && has_text,
+            fork_run: answer
+                .run_id
+                .as_ref()
+                .filter(|_| status == "completed")
+                .map(|run| shared(run.as_str())),
+            can_reply: has_text && !answer.streaming,
+        }
+    }
+
+    fn line(&self, entry: &timeline::WorkEntry, display_label: Option<&str>) -> ChatLine {
+        let open = entry.expandable && self.opened.contains(&*entry.id);
+        let answer = entry.question.as_ref().map(|card| {
+            let answers: Vec<&str> = card.answers.iter().map(|answer| &*answer.answer).collect();
+            let answers = answers.join(" · ");
+            shared(if answers.trim().is_empty() {
+                "None selected"
+            } else {
+                &answers
+            })
+        });
+        let question = entry.question.as_ref().and_then(|card| card.answers.first());
+        let label = display_label
+            .or(question.map(|answer| &*answer.question))
+            .unwrap_or(&entry.label);
+        let notice = matches!(entry.source.item, Item::SystemNotice(_));
+        ChatLine {
+            id: shared(&entry.id),
+            label: shared(label),
+            icon: icon(entry.icon),
+            look: look(entry),
+            answer,
+            time: (!notice).then(|| self.time(entry.created_at)),
+            expandable: entry.expandable,
+            open,
+            detail: open.then(|| detail::of(self.timeline, entry)),
+            link: entry.link.as_ref().map(shared),
+            chats: self.chats_of(&entry.source.item),
+        }
+    }
+
+    fn chats_of(&self, item: &Item) -> Vec<ChatLink> {
+        let Item::Notification(notice) = item else {
+            return Vec::new();
+        };
+        let threads = notice.threads.iter().flatten();
+        threads
+            .map(|thread| {
+                let link = self.chat(thread.thread_id.as_str());
+                ChatLink {
+                    title: link.title.or_else(|| thread.title.as_ref().map(shared)),
+                    ..link
+                }
+            })
+            .collect()
+    }
+
+    fn event(&self, event: &timeline::EventRow) -> ChatRowBody {
+        if !event.subagents.is_empty() {
+            let disclosure = event.agent_disclosure.as_ref();
+            return ChatRowBody::Agents(ChatAgents {
+                agents: event.subagents.iter().filter_map(|source| self.agent(&source.item)).collect(),
+                group: disclosure.map(|more| shared(&more.group_id)),
+                hidden: disclosure.map_or(0.0, |more| number(more.count as i64)),
+                open: disclosure.is_some_and(|more| more.expanded),
+            });
+        }
+        let mut marker = ChatMarker {
+            icon: ChatIcon::MessageSquare,
+            label: shared(&event.label),
+            detail: None,
+            failed: false,
+            chat: None,
+            action: None,
+            card: false,
+        };
+        match &event.source.item {
+            Item::Fork(fork) => {
+                let source = serde_json::to_value(&fork.source).unwrap_or_default();
+                let made_here = source["type"] != "run";
+                let other = if made_here {
+                    fork.target_thread_id.as_str()
+                } else {
+                    source["threadId"].as_str().unwrap_or_default()
+                };
+                marker.icon = ChatIcon::GitFork;
+                marker.label = if made_here { "Conversation fork" } else { "Forked from conversation" }.into();
+                marker.chat = Some(self.chat(other));
+                marker.action = Some(if made_here { "Open fork" } else { "Open source conversation" }.into());
+            }
+            Item::Handoff(handoff) => {
+                marker.icon = ChatIcon::ArrowRightLeft;
+                marker.label = "Context handoff".into();
+                marker.detail = handoff_models(handoff);
+            }
+            Item::RunInterruptResult(result) => {
+                marker.icon = ChatIcon::CircleStop;
+                marker.label = "Run interrupted".into();
+                marker.detail = Some(shared(&result.message)).filter(|text| !text.is_empty());
+                marker.chat = event.stopped_by.as_ref().map(|by| {
+                    let link = self.chat(by.thread_id.as_str());
+                    ChatLink {
+                        title: link.title.or_else(|| by.title.as_ref().map(shared)),
+                        ..link
+                    }
+                });
+                marker.action = marker.chat.as_ref().map(|_| "Open thread".into());
+            }
+            Item::ThreadCreated(created) => {
+                let title = created.title.as_deref().filter(|title| !title.is_empty());
+                marker.label = match title {
+                    Some(title) if !event.resource_summary => shared(format!("Created thread · {title}")),
+                    Some(title) => shared(title),
+                    None => "Created thread".into(),
+                };
+                marker.chat = Some(self.chat(created.target_thread_id.as_str()));
+                marker.action = Some("Open chat".into());
+                marker.card = event.resource_summary;
+            }
+            Item::SecretRequest(request) => {
+                marker.icon = ChatIcon::Key;
+                marker.label = shared(&request.label);
+                marker.detail = Some(shared(match wire(&request.secret_status).as_str() {
+                    "saved" => "Saved securely and kept private",
+                    "declined" => "Declined",
+                    "pending" => "Waiting for an answer",
+                    _ => "Request ended",
+                }));
+            }
+            Item::HandoffRequest(_) => {
+                marker.icon = ChatIcon::MonitorUp;
+                marker.label = "Move this thread".into();
+            }
+            _ => {}
+        }
+        ChatRowBody::Marker(marker)
+    }
+
+    fn agent(&self, item: &Item) -> Option<ChatAgent> {
+        let Item::Subagent(agent) = item else {
+            return None;
+        };
+        let state = match wire(&agent.status).as_str() {
+            "pending" => ChatAgentState::Queued,
+            "running" => ChatAgentState::Running,
+            "waiting" => ChatAgentState::Waiting,
+            "idle" => ChatAgentState::Idle,
+            "completed" => ChatAgentState::Completed,
+            "failed" => ChatAgentState::Failed,
+            _ => ChatAgentState::Stopped,
+        };
+        let active = matches!(state, ChatAgentState::Queued | ChatAgentState::Running | ChatAgentState::Waiting);
+        let title = agent_title(agent.title.as_deref().unwrap_or_default());
+        let (first, second) = if active {
+            (&agent.progress, &agent.result)
+        } else {
+            (&agent.result, &agent.progress)
+        };
+        let detail = first.as_deref().filter(|text| !text.trim().is_empty()).or(second.as_deref());
+        let detail = detail
+            .map(one_line)
+            .filter(|text| !text.is_empty() && *text != title && !text.starts_with("Child task ended with status"));
+        Some(ChatAgent {
+            id: shared(agent.id.as_str()),
+            title: shared(&title),
+            provider: shared(agent.driver.as_str()),
+            state,
+            needs: None,
+            detail: detail.map(shared),
+            started_at: agent.started_at.map(|at| number(at.epoch_millis())),
+            ended_at: agent.completed_at.map(|at| number(at.epoch_millis())),
+            thread: agent.child_thread_id.as_ref().map(|id| shared(id.as_str())),
+        })
+    }
+}
+
+/// The first 300 characters in one line.
+pub fn one_line(text: &str) -> String {
+    let words = text.split_whitespace();
+    let mut line = String::new();
+    for word in words {
+        if line.len() > 300 {
+            line.push('…');
+            break;
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    line
+}
+
+/// `/root/a/some_name` is `Some Name`; `Subagent: x` is `x`.
+fn agent_title(title: &str) -> String {
+    let title = title.trim();
+    let title = title.strip_prefix("Subagent:").map_or(title, str::trim);
+    if title.is_empty() {
+        return "Subagent".to_owned();
+    }
+    if !title.starts_with('/') || title.contains(char::is_whitespace) {
+        return title.to_owned();
+    }
+    let name = title.rsplit('/').next().unwrap_or(title);
+    let words = name.split(['_', '-']).filter(|word| !word.is_empty());
+    let words = words.map(|word| {
+        let mut letters = word.chars();
+        letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+    });
+    words.collect::<Vec<_>>().join(" ")
+}
+
+fn handoff_models(handoff: &vanish_contracts::OrchestrationV2TurnItemHandoff) -> Option<SharedString> {
+    let value = serde_json::to_value(handoff).ok()?;
+    let from = value.get("fromModelSelections").and_then(Value::as_array);
+    let from = from.into_iter().flatten().filter_map(|model| model.get("model")?.as_str());
+    let mut from: Vec<&str> = from.collect();
+    if from.is_empty() {
+        from = handoff.from_provider_instance_ids.iter().map(|id| id.as_str()).collect();
+    }
+    let to = handoff.to_model.as_deref().unwrap_or(handoff.to_provider_instance_id.as_str());
+    Some(shared(format!("{} → {to}", from.join(", "))))
+}
+
+fn compaction_marker(row: &timeline::CompactionRow) -> ChatMarker {
+    let label = match &row.token_counts {
+        Some(_) => row.title.as_deref().unwrap_or("Context compacted"),
+        None => &row.label,
+    };
+    let counts = row.token_counts.as_ref();
+    let detail = match (counts, &row.failure) {
+        (Some((before, after)), _) => Some(format!("{before} → {after} tokens")),
+        (None, Some(failure)) => Some(failure.to_string()),
+        (None, None) => None,
+    };
+    ChatMarker {
+        icon: if row.failed {
+            ChatIcon::CircleAlert
+        } else {
+            ChatIcon::Minimize
+        },
+        label: shared(label),
+        detail: detail.map(shared),
+        failed: row.failed,
+        chat: None,
+        action: None,
+        card: false,
+    }
+}
+
+/// Longer plans are folded: this many characters or lines.
+const PLAN_FOLD: (usize, usize) = (900, 20);
+
+fn plan_row(row: &timeline::ProposedPlanRow) -> ChatPlan {
+    let (text, streaming) = match &row.source.item {
+        Item::ProposedPlan(plan) => (plan.markdown.as_str(), plan.streaming),
+        _ => ("", false),
+    };
+    let mut title = "Proposed plan";
+    let mut body = text.trim();
+    if let Some(rest) = body.strip_prefix('#') {
+        let (head, after) = rest.split_once('\n').unwrap_or((rest, ""));
+        title = head.trim_start_matches('#').trim();
+        body = after.trim();
+    }
+    if let Some((head, after)) = body.split_once('\n')
+        && head.starts_with('#')
+        && head.trim_start_matches('#').trim().eq_ignore_ascii_case("summary")
+    {
+        body = after.trim();
+    }
+    ChatPlan {
+        id: shared(&row.plan_id),
+        title: shared(title),
+        text: shared(body),
+        streaming,
+        foldable: body.len() > PLAN_FOLD.0 || body.lines().count() > PLAN_FOLD.1,
+    }
+}
+
+fn setup_row(row: &timeline::WorktreeSetupRow) -> ChatSetup {
+    let snapshot = &row.snapshot;
+    // The stages' own fields are optional in the protocol, so they are read by name.
+    let value = serde_json::to_value(&**snapshot).unwrap_or_default();
+    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(shared);
+    let script = value.get("setupScript").cloned().unwrap_or_default();
+    let stages = value.get("stages").and_then(Value::as_array);
+    ChatSetup {
+        phase: text(&value, "phase").unwrap_or_default(),
+        embedded: row.embedded,
+        stages: stages
+            .into_iter()
+            .flatten()
+            .map(|stage| {
+                let id = stage.get("id").and_then(Value::as_str).unwrap_or_default();
+                ChatSetupStage {
+                    label: match id {
+                        "prepare" | "check" => "Check project and base branch".into(),
+                        "fetch" => "Fetch base branch".into(),
+                        "checkout" => "Check out files".into(),
+                        "submodules" => "Init submodules".into(),
+                        "setup" | "setup-script" => text(&script, "name").unwrap_or("Run setup script".into()),
+                        "agent" | "start-agent" => "Start agent".into(),
+                        other => shared(other),
+                    },
+                    status: text(stage, "status").unwrap_or_default(),
+                    detail: text(stage, "detail"),
+                    percent: stage.get("percent").and_then(Value::as_f64),
+                    started_at: millis(stage.get("startedAt").and_then(Value::as_str)),
+                    ended_at: millis(stage.get("endedAt").and_then(Value::as_str)),
+                    output: text(stage, "outputTail").or_else(|| text(stage, "output")),
+                }
+            })
+            .collect(),
+        error: text(&value, "error"),
+        branch: text(&value, "branch"),
+        base: text(&value, "baseRef"),
+        path: text(&value, "worktreePath"),
+        script: text(&script, "command"),
+        started_at: millis(Some(&snapshot.started_at)),
+        ended_at: millis(snapshot.ended_at.as_deref()),
+    }
+}
+
+fn file(attachment: &impl Serialize) -> Option<ChatFile> {
+    let value = serde_json::to_value(attachment).ok()?;
+    let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default();
+    let mime = text("mimeType");
+    Some(ChatFile {
+        id: shared(text("id")),
+        name: shared(text("name")),
+        mime: shared(mime),
+        kind: match mime.split('/').next() {
+            Some("image") => ChatFileKind::Image,
+            Some("video") => ChatFileKind::Video,
+            Some("audio") => ChatFileKind::Audio,
+            _ => ChatFileKind::File,
+        },
+        size: shared(size(value.get("sizeBytes").and_then(Value::as_u64).unwrap_or(0))),
+    })
+}
+
+/// `12 KB`, `1.2 MB`.
+fn size(bytes: u64) -> String {
+    const KB: u64 = 1024;
+    if bytes == 0 {
+        return "0 bytes".to_owned();
+    }
+    if bytes < KB * KB {
+        return format!("{} KB", bytes.div_ceil(KB));
+    }
+    let tenths = |unit: u64| (bytes * 10 + unit / 2) / unit;
+    let (tenths, unit) = if bytes < KB * KB * KB {
+        (tenths(KB * KB), "MB")
+    } else {
+        (tenths(KB * KB * KB), "GB")
+    };
+    format!("{}.{} {unit}", tenths / 10, tenths % 10)
+}
+
+fn delivery(message: &timeline::MessageRow) -> Option<ChatDelivery> {
+    use timeline::Delivery;
+    let state = message.delivery;
+    let bad = matches!(state, Some(Delivery::Failed | Delivery::Cancelled));
+    if !message.steer && state != Some(Delivery::Failed) || message.continues_steer && !bad {
+        return None;
+    }
+    let promoted = matches!(&message.source.item, Item::UserMessage(item)
+        if wire(&item.input_intent) == "promoted_queued_to_steer");
+    let (note, hint) = match state {
+        Some(Delivery::Failed) => (Some("Not sent"), "Not sent"),
+        Some(Delivery::Cancelled) => (
+            Some("Cancelled"),
+            "Stopped before the agent confirmed reading this. It may not have been delivered.",
+        ),
+        Some(Delivery::Unread) => (
+            Some("waiting to be read"),
+            "Waiting for the agent to read this. It reads steers between steps, after a running command finishes.",
+        ),
+        _ if promoted => (None, "Originally queued, then promoted to steer the active turn"),
+        _ => (None, "Steered the active turn"),
+    };
+    Some(ChatDelivery {
+        steer: message.steer,
+        note: note.map(Into::into),
+        failed: bad,
+        hint: hint.into(),
+    })
+}
+
+fn look(entry: &timeline::WorkEntry) -> ChatLineLook {
+    let warning = matches!(&entry.source.item, Item::SystemNotice(notice)
+        if notice.level.as_ref().is_some_and(|level| wire(level) == "warning"));
+    if warning {
+        ChatLineLook::Warning
+    } else if entry.failed && !entry.tool_like || entry.tone == timeline::Tone::Error {
+        ChatLineLook::Error
+    } else if entry.failed {
+        ChatLineLook::FailedCall
+    } else if entry.tool_like {
+        ChatLineLook::Quiet
+    } else {
+        ChatLineLook::Notice
+    }
+}
+
+fn icon(icon: timeline::Icon) -> ChatIcon {
+    use timeline::Icon;
+    match icon {
+        Icon::Bot => ChatIcon::Bot,
+        Icon::Brain => ChatIcon::Brain,
+        Icon::Browser | Icon::Computer => ChatIcon::AppWindow,
+        Icon::Check => ChatIcon::Check,
+        Icon::ListTodo => ChatIcon::ListTodo,
+        Icon::CircleAlert => ChatIcon::CircleAlert,
+        Icon::Code => ChatIcon::Code,
+        Icon::Device => ChatIcon::Smartphone,
+        Icon::Eye => ChatIcon::Eye,
+        Icon::Globe => ChatIcon::Globe,
+        Icon::Hammer => ChatIcon::Hammer,
+        Icon::MessageCircle | Icon::T3Code => ChatIcon::MessageCircle,
+        Icon::Search => ChatIcon::Search,
+        Icon::SquarePen => ChatIcon::SquarePen,
+        Icon::Terminal => ChatIcon::Terminal,
+        Icon::PullRequest => ChatIcon::PullRequest,
+        Icon::Wrench => ChatIcon::Wrench,
+        Icon::X => ChatIcon::X,
+        Icon::Zap => ChatIcon::Zap,
+    }
+}
+
+fn summary_icon(group: &timeline::WorkToggleRow) -> ChatIcon {
+    use timeline::SummaryKind;
+    match group.summary_kind {
+        SummaryKind::Reasoning => ChatIcon::Brain,
+        SummaryKind::PullRequest => ChatIcon::PullRequest,
+        SummaryKind::Command => ChatIcon::Terminal,
+        SummaryKind::Edit => ChatIcon::SquarePen,
+        SummaryKind::Read => ChatIcon::Eye,
+        SummaryKind::Search | SummaryKind::CodeSearch | SummaryKind::FileSearch => ChatIcon::Search,
+        SummaryKind::Browser => ChatIcon::AppWindow,
+        SummaryKind::Device => ChatIcon::Smartphone,
+        SummaryKind::ThreadCreate => ChatIcon::MessageSquare,
+        SummaryKind::AgentTool => ChatIcon::Bot,
+        SummaryKind::DynamicTool
+        | SummaryKind::Tool
+        | SummaryKind::Update
+        | SummaryKind::Other
+        | SummaryKind::Mixed => ChatIcon::Wrench,
+    }
+}
+
+/// Points between a row and the next one.
+fn gap(row: &timeline::Row) -> f64 {
+    let work = if row.continues_work_log { 0.0 } else { 8.0 };
+    match &row.kind {
+        Kind::Work(lines) if lines.expanded_tool_group => 4.0,
+        Kind::WorkToggle(group) if group.expanded => 0.0,
+        Kind::WorkLive(live) if live.expanded => 0.0,
+        Kind::Thinking(thinking) if thinking.expanded => 0.0,
+        Kind::Work(_) | Kind::WorkToggle(_) | Kind::WorkLive(_) | Kind::Thinking(_) => work,
+        Kind::Event(event)
+            if !event.subagents.is_empty() || matches!(event.source.item, Item::RunInterruptResult(_)) =>
+        {
+            work
+        }
+        Kind::TurnFold(_) | Kind::Working(_) => 6.0,
+        Kind::Message(message) if message.grouped_with_next => 4.0,
+        Kind::Message(message)
+            if message.role == timeline::Role::Assistant && !message.show_assistant_meta =>
+        {
+            8.0
+        }
+        Kind::Message(_) | Kind::AssistantMeta(_) | Kind::ProposedPlan(_) => 16.0,
+        Kind::AttemptFold(_)
+        | Kind::Compaction(_)
+        | Kind::Event(_)
+        | Kind::WorktreeSetup(_)
+        | Kind::ViewedImages(_)
+        | Kind::HtmlRender(_)
+        | Kind::SentMessage(_)
+        | Kind::McpApp(_) => 8.0,
+    }
+}
