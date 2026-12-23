@@ -5,12 +5,12 @@ test("an account is added with its own name and signs in with the code of the ve
   const app = await page("providers");
   await app.press("role:button[Add account]");
   await app.waitFor("role:dialog[Add account]");
-  await app.type("label:Name", "Night shift");
+  await app.type("role:dialog[Add account] >> label:Name", "Night shift");
   await app.press("role:dialog[Add account] >> role:button[Add account]");
   await app.waitFor("role:dialog[Sign in to “Night shift”]");
   await app.press("role:dialog[Sign in to “Night shift”] >> role:button[Sign in]");
   await app.waitFor("label:Code");
-  await app.press("role:button[Open browser]");
+  await app.press("role:dialog[Sign in to “Night shift”] >> role:button[Open browser]");
   await app.waitUntil(() => app.openedUrls().some((url) => url.startsWith("https://claude.ai/")));
   await app.type("label:Code", "wrong");
   await app.submit("label:Code");
@@ -26,15 +26,17 @@ test("an account is added with its own name and signs in with the code of the ve
 
 test("a name that is taken and a refused save keep what was typed", async () => {
   const app = await page("providers");
+  const name = "role:dialog[Add account] >> label:Name";
   await app.press("role:button[Add account]");
-  await app.type("label:Name", "Studio");
-  await app.submit("label:Name");
+  await app.waitFor(name);
+  await app.type(name, "Studio");
+  await app.submit(name);
   await app.waitFor("Another account has this name.");
-  await app.clear("label:Name");
-  await app.type("label:Name", "Refused");
-  await app.submit("label:Name");
+  await app.clear(name);
+  await app.type(name, "Refused");
+  await app.submit(name);
   await app.waitFor("Could not add the account");
-  expect(app.value("label:Name")).toBe("Refused");
+  expect(app.value(name)).toBe("Refused");
 });
 
 test("signing out asks first and leaves the account in the list", async () => {
@@ -76,7 +78,7 @@ test("limits say how much is used and when they start over", async () => {
   const app = await page("providers", {}, { clock: { time: new Date(2026, 11, 23, 14, 0) } });
   await app.press("role:button[Claude, Signed in]");
   await app.waitFor("63% used");
-  await app.waitFor("Resets in 2h 15m, today 16:14");
+  await app.waitFor("Resets in 2h 14m, today 16:14");
   await app.waitFor("92% used");
 });
 
