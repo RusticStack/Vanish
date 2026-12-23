@@ -49,6 +49,9 @@ pub fn decide_context(
         worktree_setup_held: false,
         deferred_start: None,
         needs_own_turn: false,
+        restore_shares_workspace: false,
+        restores_task_repositories: false,
+        workspace_retry_stopped: false,
         cancelled_task: options.cancelled_task.clone(),
     })
 }

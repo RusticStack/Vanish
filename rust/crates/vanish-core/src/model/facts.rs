@@ -207,6 +207,13 @@ pub struct DecideContext {
     /// For `queued-message.promote-to-steer`: the agent of the target turn takes this message only
     /// as a turn of its own (a skill, on Claude Code).
     pub needs_own_turn: bool,
+    /// For `checkpoint.rollback` with files: something else works in the thread's checkout.
+    pub restore_shares_workspace: bool,
+    /// For `checkpoint.rollback` with files: the thread works in a task folder whose project folder
+    /// is no worktree, so tracked repositories can restore without a snapshot of it.
+    pub restores_task_repositories: bool,
+    /// For `prepared-run.retry`: Stop reached the retry before it could start.
+    pub workspace_retry_stopped: bool,
     /// [`crate::model::DispatchOptions::cancelled_task`], the last event of the plan.
     pub cancelled_task: Option<Box<OrchestrationV2Subagent>>,
 }
