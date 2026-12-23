@@ -1,0 +1,824 @@
+{
+ "discovery": [
+  {
+   "name": "includes",
+   "files": {
+    "config": "Host devbox devbox-admin\n  HostName 'devbox.example.com'\nHost=equalsbox\nHost *\nInclude=config.d/*.conf\nInclude teams/*/*.conf",
+    "config.d/team.conf": "Host staging\n  HostName staging.example.com\nHost *\n  ServerAliveInterval 30",
+    "teams/one/hosts.conf": "Host fixture\n  HostName fixture.example.com\n",
+    "known_hosts": "devbox.example.com ssh-ed25519 AAAA\nstaging.example.com ssh-ed25519 AAAA\nknown.example.com ssh-ed25519 AAAA\n|1|hashed|entry ssh-ed25519 AAAA\n[bastion.example.com]:2222 ssh-ed25519 AAAA"
+   },
+   "hosts": [
+    {
+     "alias": "bastion.example.com",
+     "hostname": "bastion.example.com",
+     "username": null,
+     "port": 2222,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "devbox",
+     "hostname": "devbox.example.com",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "devbox-admin",
+     "hostname": "devbox.example.com",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "equalsbox",
+     "hostname": "equalsbox",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "fixture",
+     "hostname": "fixture.example.com",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "known.example.com",
+     "hostname": "known.example.com",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "staging",
+     "hostname": "staging.example.com",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    }
+   ]
+  },
+  {
+   "name": "quoting and comments",
+   "files": {
+    "config": "# Host commented\r\nHost \"quoted name\" plain # trailing comment\r\n  HostName quoted.example.com\r\nHost broken\"quote\r\n  HostName broken.example.com\r\nHost hash#inside escaped\\ space\r\nHost \tindented\r\r\n\t HOSTNAME = %h.internal\r\nHost !negated * ?wild tail\r\n  HostName %p.example.com"
+   },
+   "hosts": [
+    {
+     "alias": "escaped space",
+     "hostname": "escaped space",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "hash#inside",
+     "hostname": "hash#inside",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "indented",
+     "hostname": "indented",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "plain",
+     "hostname": "quoted.example.com",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "quoted name",
+     "hostname": "quoted.example.com",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "tail",
+     "hostname": "tail",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    }
+   ]
+  },
+  {
+   "name": "ports and known hosts",
+   "files": {
+    "config": "Host web\n  HostName web.example.com\n  Port 2222\nHost db\n  HostName db.example.com\nHost odd\n  HostName odd.example.com\n  Port 99999\nHost env\n  HostName ${HOST}\nHost twice\n  HostName first.example.com\nHost twice\n  HostName second.example.com",
+    "known_hosts": "# comment\nweb ssh-ed25519 AAAA\nweb.example.com ssh-ed25519 AAAA\n[web.example.com]:2222 ssh-ed25519 AAAA\n[web.example.com]:2200 ssh-ed25519 AAAA\ndb.example.com ssh-ed25519 AAAA\n[db.example.com]:22 ssh-ed25519 AAAA\n[db.example.com]:23 ssh-ed25519 AAAA\n[odd.example.com]:4000 ssh-ed25519 AAAA\nodd.example.com ssh-ed25519 AAAA\nfirst.example.com ssh-ed25519 AAAA\nsecond.example.com ssh-ed25519 AAAA\ngitlab.com,gitlab-alias ssh-ed25519 AAAA\nport.example.com:22 ssh-ed25519 AAAA\n::1 ssh-ed25519 AAAA\n2001:db8::1 ssh-ed25519 AAAA\n*.wild.example.com ssh-ed25519 AAAA\nUpper.example.com ssh-ed25519 AAAA\nupper.example.com ssh-ed25519 AAAA\nunder_score ssh-ed25519 AAAA\nunder-score ssh-ed25519 AAAA\nunder.score ssh-ed25519 AAAA\na10 ssh-ed25519 AAAA\na9 ssh-ed25519 AAAA\nA1 ssh-ed25519 AAAA\n@cert-authority *.ca.example.com ssh-ed25519 D\n@cert-authority ca.example.com ssh-ed25519 I\n@cert-authority @cert-authority double.example.com ssh-ed25519 J\n@revoked revoked.example.com ssh-ed25519 K"
+   },
+   "hosts": [
+    {
+     "alias": "::1",
+     "hostname": "::1",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "2001:db8::1",
+     "hostname": "2001:db8::1",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "A1",
+     "hostname": "A1",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "a10",
+     "hostname": "a10",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "a9",
+     "hostname": "a9",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "ca.example.com",
+     "hostname": "ca.example.com",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "db",
+     "hostname": "db.example.com",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "db.example.com",
+     "hostname": "db.example.com",
+     "username": null,
+     "port": 23,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "env",
+     "hostname": "env",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "gitlab-alias",
+     "hostname": "gitlab-alias",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "gitlab.com",
+     "hostname": "gitlab.com",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "odd",
+     "hostname": "odd.example.com",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "port.example.com",
+     "hostname": "port.example.com",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "second.example.com",
+     "hostname": "second.example.com",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "twice",
+     "hostname": "first.example.com",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "under_score",
+     "hostname": "under_score",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "under-score",
+     "hostname": "under-score",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "under.score",
+     "hostname": "under.score",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "upper.example.com",
+     "hostname": "upper.example.com",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "Upper.example.com",
+     "hostname": "Upper.example.com",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "web",
+     "hostname": "web.example.com",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "web.example.com",
+     "hostname": "web.example.com",
+     "username": null,
+     "port": 2200,
+     "source": "known-hosts"
+    }
+   ]
+  },
+  {
+   "name": "match blocks and conditional includes",
+   "files": {
+    "config": "Match host anything\n  HostName matched.example.com\nHost after\n  HostName after.example.com\nHost scoped\n  Include scoped.conf\nHost other\n  Include scoped.conf\nInclude broken/%h.conf\nHost late\n  HostName late.example.com\nInclude missing.conf nothing/*.conf\nInclude ~/.ssh/tilde.conf",
+    "scoped.conf": "HostName scoped.example.com\nHost inner\n  HostName inner.example.com",
+    "tilde.conf": "Host tilde\n  HostName tilde.example.com",
+    "known_hosts": "after.example.com ssh-ed25519 AAAA\n[after.example.com]:2022 ssh-ed25519 AAAA\nlate.example.com ssh-ed25519 AAAA"
+   },
+   "hosts": [
+    {
+     "alias": "after",
+     "hostname": "after",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "after.example.com",
+     "hostname": "after.example.com",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "after.example.com",
+     "hostname": "after.example.com",
+     "username": null,
+     "port": 2022,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "inner",
+     "hostname": "inner",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "late",
+     "hostname": "late",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "late.example.com",
+     "hostname": "late.example.com",
+     "username": null,
+     "port": null,
+     "source": "known-hosts"
+    },
+    {
+     "alias": "other",
+     "hostname": "other",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "scoped",
+     "hostname": "scoped",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "tilde",
+     "hostname": "tilde",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    }
+   ]
+  },
+  {
+   "name": "no files",
+   "files": {},
+   "hosts": []
+  },
+  {
+   "name": "globs and repeats",
+   "files": {
+    "config": "Include conf.?\nInclude conf.1\nInclude .hidden*\nInclude c*\nHost last",
+    "conf.1": "Host one\n  HostName one.example.com",
+    "conf.2": "Host two",
+    "conf.10": "Host ten",
+    ".hidden.conf": "Host hidden"
+   },
+   "hosts": [
+    {
+     "alias": "hidden",
+     "hostname": "hidden",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "last",
+     "hostname": "last",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "one",
+     "hostname": "one.example.com",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "ten",
+     "hostname": "ten",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    },
+    {
+     "alias": "two",
+     "hostname": "two",
+     "username": null,
+     "port": null,
+     "source": "ssh-config"
+    }
+   ]
+  }
+ ],
+ "manual": [
+  {
+   "input": [
+    "",
+    "",
+    ""
+   ],
+   "error": "SSH host or alias is required."
+  },
+  {
+   "input": [
+    "  devbox ",
+    "",
+    ""
+   ],
+   "ok": {
+    "alias": "devbox",
+    "hostname": "devbox",
+    "username": null,
+    "port": null
+   },
+   "shown": "devbox"
+  },
+  {
+   "input": [
+    "julius@devbox",
+    "",
+    ""
+   ],
+   "ok": {
+    "alias": "devbox",
+    "hostname": "devbox",
+    "username": "julius",
+    "port": null
+   },
+   "shown": "julius@devbox"
+  },
+  {
+   "input": [
+    "julius@devbox",
+    "root",
+    ""
+   ],
+   "ok": {
+    "alias": "devbox",
+    "hostname": "devbox",
+    "username": "root",
+    "port": null
+   },
+   "shown": "root@devbox"
+  },
+  {
+   "input": [
+    "devbox:2222",
+    "",
+    ""
+   ],
+   "ok": {
+    "alias": "devbox",
+    "hostname": "devbox",
+    "username": null,
+    "port": 2222
+   },
+   "shown": "devbox:2222"
+  },
+  {
+   "input": [
+    "devbox:2222",
+    "",
+    "22"
+   ],
+   "ok": {
+    "alias": "devbox",
+    "hostname": "devbox",
+    "username": null,
+    "port": 22
+   },
+   "shown": "devbox:22"
+  },
+  {
+   "input": [
+    "devbox",
+    "",
+    "0"
+   ],
+   "error": "SSH port must be between 1 and 65535."
+  },
+  {
+   "input": [
+    "devbox",
+    "",
+    "65536"
+   ],
+   "error": "SSH port must be between 1 and 65535."
+  },
+  {
+   "input": [
+    "devbox",
+    "",
+    "12a"
+   ],
+   "error": "SSH port must be between 1 and 65535."
+  },
+  {
+   "input": [
+    "devbox:0",
+    "",
+    ""
+   ],
+   "error": "SSH port must be between 1 and 65535."
+  },
+  {
+   "input": [
+    "[::1]:2200",
+    "",
+    ""
+   ],
+   "ok": {
+    "alias": "::1",
+    "hostname": "::1",
+    "username": null,
+    "port": 2200
+   },
+   "shown": "[::1]:2200"
+  },
+  {
+   "input": [
+    "[fe80::1]",
+    "",
+    ""
+   ],
+   "ok": {
+    "alias": "fe80::1",
+    "hostname": "fe80::1",
+    "username": null,
+    "port": null
+   },
+   "shown": "fe80::1"
+  },
+  {
+   "input": [
+    "::1",
+    "",
+    ""
+   ],
+   "ok": {
+    "alias": "::1",
+    "hostname": "::1",
+    "username": null,
+    "port": null
+   },
+   "shown": "::1"
+  },
+  {
+   "input": [
+    "ssh://jul%40ius@example.com:2022/",
+    "",
+    ""
+   ],
+   "ok": {
+    "alias": "example.com",
+    "hostname": "example.com",
+    "username": "jul@ius",
+    "port": 2022
+   },
+   "shown": "jul@ius@example.com:2022"
+  },
+  {
+   "input": [
+    "SSH://bad%zz@example.com",
+    "",
+    ""
+   ],
+   "ok": {
+    "alias": "example.com",
+    "hostname": "example.com",
+    "username": "bad%zz",
+    "port": null
+   },
+   "shown": "bad%zz@example.com"
+  },
+  {
+   "input": [
+    "jul%40ius@example.com",
+    "",
+    ""
+   ],
+   "ok": {
+    "alias": "example.com",
+    "hostname": "example.com",
+    "username": "jul%40ius",
+    "port": null
+   },
+   "shown": "jul%40ius@example.com"
+  },
+  {
+   "input": [
+    "@devbox",
+    "",
+    ""
+   ],
+   "ok": {
+    "alias": "@devbox",
+    "hostname": "@devbox",
+    "username": null,
+    "port": null
+   },
+   "shown": "@devbox"
+  },
+  {
+   "input": [
+    "user@",
+    "",
+    ""
+   ],
+   "error": "SSH host or alias is required."
+  },
+  {
+   "input": [
+    "a@b@c",
+    "",
+    ""
+   ],
+   "ok": {
+    "alias": "c",
+    "hostname": "c",
+    "username": "a@b",
+    "port": null
+   },
+   "shown": "a@b@c"
+  },
+  {
+   "input": [
+    "host:abc",
+    "",
+    ""
+   ],
+   "ok": {
+    "alias": "host:abc",
+    "hostname": "host:abc",
+    "username": null,
+    "port": null
+   },
+   "shown": "host:abc"
+  },
+  {
+   "input": [
+    ":22",
+    "",
+    ""
+   ],
+   "error": "SSH host or alias is required."
+  }
+ ],
+ "resolve": [
+  {
+   "stdout": "hostname devbox.example.com\nuser julius\nport 2222\n",
+   "target": {
+    "alias": "devbox",
+    "hostname": "devbox.example.com",
+    "username": "julius",
+    "port": 2222
+   }
+  },
+  {
+   "stdout": "user root\r\nhostname 10.0.0.1\r\nport 22\r\nidentityfile ~/.ssh/a\r\nidentityfile ~/.ssh/b\r\n",
+   "target": {
+    "alias": "devbox",
+    "hostname": "10.0.0.1",
+    "username": "root",
+    "port": 22
+   }
+  },
+  {
+   "stdout": "",
+   "target": {
+    "alias": "devbox",
+    "hostname": "devbox",
+    "username": null,
+    "port": null
+   }
+  }
+ ],
+ "failures": [
+  {
+   "text": "julius@100.65.180.100: Permission denied (publickey,password,keyboard-interactive).",
+   "auth": true,
+   "agent": false
+  },
+  {
+   "text": "Permission denied (publickey).",
+   "auth": true,
+   "agent": false
+  },
+  {
+   "text": "Permission denied (gssapi-with-mic).",
+   "auth": true,
+   "agent": false
+  },
+  {
+   "text": "Connection timed out",
+   "auth": false,
+   "agent": false
+  },
+  {
+   "text": "mkdir: Permission denied",
+   "auth": false,
+   "agent": false
+  },
+  {
+   "text": "Received disconnect: Too many authentication failures",
+   "auth": true,
+   "agent": false
+  },
+  {
+   "text": "Authentication failed.",
+   "auth": true,
+   "agent": false
+  },
+  {
+   "text": "sign_and_send_pubkey: signing failed for ED25519 key from agent: agent refused operation\nPermission denied (publickey).",
+   "auth": true,
+   "agent": true
+  },
+  {
+   "text": "sign_and_send_pubkey: signing failed: communication with agent failed",
+   "auth": false,
+   "agent": true
+  },
+  {
+   "text": "sign_and_send_pubkey: signing failed: error in libcrypto",
+   "auth": false,
+   "agent": false
+  }
+ ],
+ "hostKey": [
+  {
+   "platform": "linux",
+   "port": null,
+   "hostSpec": "devbox",
+   "stderr": "Host key verification failed.\r\n",
+   "message": "SSH could not verify the host key for devbox. Run `ssh devbox` in a terminal, check that the host key fingerprint is the one you expect, then try again.\n\nHost key verification failed."
+  },
+  {
+   "platform": "linux",
+   "port": null,
+   "hostSpec": "devbox",
+   "stderr": "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.\n",
+   "message": "The host key for devbox has changed since it was trusted. Only if you expect this change, remove the old key with the `ssh-keygen -R` command in the output below, run `ssh devbox` in a terminal, check that the new host key fingerprint is the one you expect, then try again.\n\n@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed."
+  },
+  {
+   "platform": "linux",
+   "port": 2222,
+   "hostSpec": "julius@devbox",
+   "stderr": "Host key verification failed.\r\n",
+   "message": "SSH could not verify the host key for julius@devbox. Run `ssh -p 2222 julius@devbox` in a terminal, check that the host key fingerprint is the one you expect, then try again.\n\nHost key verification failed."
+  },
+  {
+   "platform": "linux",
+   "port": 2222,
+   "hostSpec": "julius@devbox",
+   "stderr": "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.\n",
+   "message": "The host key for julius@devbox has changed since it was trusted. Only if you expect this change, remove the old key with the `ssh-keygen -R` command in the output below, run `ssh -p 2222 julius@devbox` in a terminal, check that the new host key fingerprint is the one you expect, then try again.\n\n@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed."
+  },
+  {
+   "platform": "linux",
+   "port": null,
+   "hostSpec": "-odd name's",
+   "stderr": "Host key verification failed.\r\n",
+   "message": "SSH could not verify the host key for -odd name's. Run `ssh -- '-odd name'\\''s'` in a terminal, check that the host key fingerprint is the one you expect, then try again.\n\nHost key verification failed."
+  },
+  {
+   "platform": "linux",
+   "port": null,
+   "hostSpec": "-odd name's",
+   "stderr": "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.\n",
+   "message": "The host key for -odd name's has changed since it was trusted. Only if you expect this change, remove the old key with the `ssh-keygen -R` command in the output below, run `ssh -- '-odd name'\\''s'` in a terminal, check that the new host key fingerprint is the one you expect, then try again.\n\n@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed."
+  },
+  {
+   "platform": "win32",
+   "port": null,
+   "hostSpec": "devbox",
+   "stderr": "Host key verification failed.\r\n",
+   "message": "SSH could not verify the host key for devbox. Run `ssh devbox` in a terminal, check that the host key fingerprint is the one you expect, then try again.\n\nHost key verification failed."
+  },
+  {
+   "platform": "win32",
+   "port": null,
+   "hostSpec": "devbox",
+   "stderr": "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.\n",
+   "message": "The host key for devbox has changed since it was trusted. Only if you expect this change, remove the old key with the `ssh-keygen -R` command in the output below, run `ssh devbox` in a terminal, check that the new host key fingerprint is the one you expect, then try again.\n\n@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed."
+  },
+  {
+   "platform": "win32",
+   "port": 2222,
+   "hostSpec": "julius@devbox",
+   "stderr": "Host key verification failed.\r\n",
+   "message": "SSH could not verify the host key for julius@devbox. Run `ssh -p 2222 julius@devbox` in a terminal, check that the host key fingerprint is the one you expect, then try again.\n\nHost key verification failed."
+  },
+  {
+   "platform": "win32",
+   "port": 2222,
+   "hostSpec": "julius@devbox",
+   "stderr": "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.\n",
+   "message": "The host key for julius@devbox has changed since it was trusted. Only if you expect this change, remove the old key with the `ssh-keygen -R` command in the output below, run `ssh -p 2222 julius@devbox` in a terminal, check that the new host key fingerprint is the one you expect, then try again.\n\n@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed."
+  },
+  {
+   "platform": "win32",
+   "port": null,
+   "hostSpec": "-odd name's",
+   "stderr": "Host key verification failed.\r\n",
+   "message": "SSH could not verify the host key for -odd name's. Run `ssh -- \"-odd name's\"` in a terminal, check that the host key fingerprint is the one you expect, then try again.\n\nHost key verification failed."
+  },
+  {
+   "platform": "win32",
+   "port": null,
+   "hostSpec": "-odd name's",
+   "stderr": "@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed.\n",
+   "message": "The host key for -odd name's has changed since it was trusted. Only if you expect this change, remove the old key with the `ssh-keygen -R` command in the output below, run `ssh -- \"-odd name's\"` in a terminal, check that the new host key fingerprint is the one you expect, then try again.\n\n@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @\nHost key verification failed."
+  }
+ ]
+}

@@ -1,7 +1,7 @@
 //! The door of the server: where it listens, who is let in, and the limits on what they send.
 //!
-//! There is no sign-in. The server listens on 127.0.0.1 and on this PC's Tailscale address.
-//! Another device is let in when Tailscale says it belongs to the same user as this PC, and web
+//! There is no sign-in. The server listens on 127.0.0.1 and on this PC's Tailscale address, or,
+//! when it is reached over SSH, on one Unix socket instead. Another device is let in when Tailscale says it belongs to the same user as this PC, and web
 //! pages are kept out by the `Host`, `Origin` and [`APP_HEADER`] checks.
 
 mod conditional;
@@ -13,6 +13,8 @@ mod socket;
 mod tailscale;
 #[cfg(feature = "ts-client")]
 mod ts_client;
+#[cfg(unix)]
+mod unix;
 mod watch;
 
 use std::convert::Infallible;

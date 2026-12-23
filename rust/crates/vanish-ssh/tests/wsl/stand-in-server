@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+# Stands in for the Vanish server, which has no Linux build yet: the same command line, a
+# server-runtime.json, and an HTTP answer that says which process and version it is. Started over
+# SSH it listens on a Unix socket; started by hand, on a port.
+import json
+import os
+import signal
+import socketserver
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+VERSION = "@VERSION@"
+
+if sys.argv[1:] == ["--version"]:
+    print(VERSION)
+    sys.exit(0)
+if sys.argv[1:2] != ["serve"]:
+    sys.exit("usage: serve (--socket PATH | --host H --port P) --base-dir D")
+options = dict(zip(sys.argv[2::2], sys.argv[3::2]))
+path = options.get("--socket")
+state = os.path.join(options["--base-dir"], "userdata")
+runtime = os.path.join(state, "server-runtime.json")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.headers.get("x-vanish-app") is None:
+            self.send_error(403)
+            return
+        body = json.dumps({"pid": os.getpid(), "version": VERSION}).encode()
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_):
+        pass
+
+
+class SocketServer(socketserver.ThreadingUnixStreamServer):
+    daemon_threads = True
+
+    def server_bind(self):
+        if os.path.exists(self.server_address):
+            os.remove(self.server_address)
+        super().server_bind()
+        os.chmod(self.server_address, 0o600)
+
+
+if path:
+    server, port = SocketServer(path, Handler), 0
+else:
+    port = int(options["--port"])
+    server = ThreadingHTTPServer((options["--host"], port), Handler)
+os.makedirs(state, exist_ok=True)
+with open(runtime, "w") as file:
+    json.dump(
+        {"version": 1, "pid": os.getpid(), "port": port, "serverVersion": VERSION},
+        file,
+    )
+
+
+def stop(*_):
+    try:
+        os.remove(runtime)
+        if path:
+            os.remove(path)
+    finally:
+        os._exit(0)
+
+
+signal.signal(signal.SIGTERM, stop)
+server.serve_forever()

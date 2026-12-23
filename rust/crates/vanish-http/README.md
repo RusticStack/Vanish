@@ -6,7 +6,12 @@ in the port decisions).
 
 ## Who gets in
 
-- The server listens on 127.0.0.1 and on this PC's Tailscale addresses, nowhere else. It follows
+- A server reached over SSH (Unix only, `Server::bind_socket`) listens on one Unix socket and
+  nowhere else: `0600`, so that other accounts of a shared machine cannot connect. Who does counts
+  as this PC; the `Host`, `Origin` and app header checks below are the same. A socket file is
+  replaced only when nobody listens on it (`<path>.lock` settles two starts at once) and is removed
+  by `shutdown`, which the server program must call when told to end.
+- Otherwise the server listens on 127.0.0.1 and on this PC's Tailscale addresses, nowhere else. It follows
   Tailscale starting, stopping and changing address by the operating system's address notices
   (`netwatcher`), and asks `tailscale status` a few times after each. Nothing runs otherwise.
 - From 127.0.0.1 or this PC's own Tailscale address: accepted. Any program on this PC can use the
@@ -40,7 +45,7 @@ successor.
 
 - Response compression, a "still starting" 503, serving files (the helpers for conditional
   requests are here).
-- Never run on Linux. Real address changes and a real stop of Tailscale were not tried; tests use
+- On Linux only run in WSL (static musl build). Real address changes and a real stop of Tailscale were not tried; tests use
   a stand-in.
 - A forwarder on this PC to the port (`tailscale serve --tcp`, an SSH forward) makes its users
   look local. A web proxy that keeps the `Host` name is refused.
@@ -48,4 +53,5 @@ successor.
 ## Proof
 
 `cargo test`; `cargo test --features ts-client` (needs Node and the repository's `node_modules`);
-`cargo test -- --ignored installed` asks the installed Tailscale, read-only.
+`cargo test -- --ignored installed` asks the installed Tailscale, read-only. The socket tests run on
+Linux; `--test socket -- --ignored` as root shows that another account cannot connect.
