@@ -158,7 +158,6 @@ pub(crate) fn subagent_child_thread(
         title_renamed: Some(false),
         linked_pull_request: Some(None),
         pull_requests: Some(Vec::new()),
-        issues: Some(Vec::new()),
         history_origin: None,
         delegated_from: None,
         launched_from: None,
@@ -198,6 +197,10 @@ pub(crate) fn subagent_child_thread(
         ..parent.clone()
     }
 }
+
+mod finalize;
+
+pub(crate) use finalize::is_unread_steer;
 
 // Reads.
 
@@ -305,7 +308,7 @@ fn run_turn(
     Ok((turns, attempts))
 }
 
-fn provider_turn_id(
+pub(super) fn provider_turn_id(
     plan: &PlanBuilder<'_>,
     thread_id: &ThreadId,
     run: &OrchestrationV2Run,
@@ -1280,6 +1283,29 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
                 };
                 owe_remote_stop(plan, task)
             }
+            ServerCommand::DelegatedTaskFinalize {
+                parent_thread_id,
+                child_thread_id,
+                sync_run_id,
+                settled_continuation_of,
+                ..
+            } => finalize::finalize(
+                plan,
+                parent_thread_id,
+                child_thread_id,
+                sync_run_id.as_ref(),
+                settled_continuation_of.as_ref(),
+            ),
+            ServerCommand::DelegatedTaskDeliverySettle {
+                parent_thread_id,
+                run_id,
+                ..
+            } => finalize::settle_delivery(plan, parent_thread_id, run_id),
+            ServerCommand::DelegatedTaskDeliveryReopen {
+                parent_thread_id,
+                run_id,
+                ..
+            } => finalize::reopen_unread(plan, parent_thread_id, run_id),
             _ => Err(refused(command, "Not a delegated task command.")),
         },
     }

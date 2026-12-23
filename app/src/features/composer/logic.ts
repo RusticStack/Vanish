@@ -1,0 +1,193 @@
+// The composer's rules, without anything drawn: they are the same on a phone.
+import type { Answers, Delivery, Marker, ModelSelection, Model, ModelOption, Question, Turn } from "./data";
+
+/** The most characters one message can have. */
+export const MAX_LENGTH = 120_000;
+/** Pasted text from this length on becomes an attachment. */
+export const LARGE_PASTE = 32_768;
+/** A request that arrives this soon after a keystroke waits, so that typing never answers it. */
+export const TYPING_PAUSE = 1_500;
+
+export interface Trigger {
+  marker: Marker;
+  query: string;
+  /** Where the marker is in its line. */
+  start: number;
+  /** Only the marker's word is typed so far. */
+  atStart: boolean;
+}
+
+const AMOUNT = /^\d[\d.,]*(?:[kKmMbB]|-\d*|\/\w*)?$/;
+
+/** The list that the word before the caret opens. `line` is the caret's line up to the caret. */
+export function triggerAt(line: string, firstLine: boolean): Trigger | null {
+  let start = line.length;
+  while (start > 0 && !/\s/.test(line[start - 1]!)) start -= 1;
+  let word = line.slice(start);
+  if (word.startsWith("(") && word[1] === "@") {
+    start += 1;
+    word = word.slice(1);
+  }
+  const query = word.slice(1);
+  const atStart = firstLine && line.slice(0, start).trim() === "";
+  switch (word[0]) {
+    case "@":
+      return query.includes(")") ? null : { marker: "@", query, start, atStart };
+    case "/":
+      return /[/\\]/.test(query) ? null : { marker: "/", query, start, atStart };
+    case "$":
+      return AMOUNT.test(query) ? null : { marker: "$", query, start, atStart };
+    default:
+      return null;
+  }
+}
+
+/** One line of a text, by its number. */
+export function lineOf(text: string, line: number): string {
+  let start = 0;
+  for (let passed = 0; passed < line; passed++) {
+    const at = text.indexOf("\n", start);
+    if (at < 0) return "";
+    start = at + 1;
+  }
+  const end = text.indexOf("\n", start);
+  return end < 0 ? text.slice(start) : text.slice(start, end);
+}
+
+const ITEM = /^(\s*)(?:([-*+])|(\d{1,9})([.)]))(\s+)(\[[ xX]\]\s+)?/;
+
+/** Whether Tab indents a line rather than moving the focus. */
+export const isListItem = (line: string) => ITEM.test(line);
+
+/**
+ * What a new line starts with after `line`: the next marker of its list. An empty item ends
+ * the list: its marker goes, `clear` characters of it.
+ */
+export function continueList(line: string): { insert: string; clear: number } {
+  const item = ITEM.exec(line);
+  if (!item) return { insert: "\n", clear: 0 };
+  const [marker, indent, bullet, number, dot, space, task] = item;
+  if (line.trim() === marker.trim()) return { insert: "", clear: line.length };
+  return { insert: `\n${indent}${bullet ?? `${Number(number) + 1}${dot}`}${space}${task ? "[ ] " : ""}`, clear: 0 };
+}
+
+/** A part of the text shown as what it means: the file of a link, a skill. */
+export interface Chip {
+  line: number;
+  start: number;
+  end: number;
+  /** Shown in place of the text; null only colors it. */
+  label: string | null;
+}
+
+const CHIPS = /\[((?:[^\]\n\\]|\\.){1,200})\]\([^)\s]+\)|(?<![^\s(])\$[A-Za-z][\w:-]*/g;
+/** The link a caret stands right behind. */
+export const CHIP_BEFORE = /\[(?:[^\]\n\\]|\\.){1,200}\]\([^)\s]+\)$/;
+
+const unescape = (label: string) => label.replace(/\\(.)/g, "$1").replaceAll("&#91;", "[").replaceAll("&#93;", "]");
+
+/** Every chip of a text. It reads all of it: not for every key. */
+export function chipsOf(text: string): Chip[] {
+  const chips: Chip[] = [];
+  let line = 0;
+  let lineStart = 0;
+  CHIPS.lastIndex = 0;
+  for (let match = CHIPS.exec(text); match && chips.length < 500; match = CHIPS.exec(text)) {
+    for (let at = text.indexOf("\n", lineStart); at >= 0 && at < match.index; at = text.indexOf("\n", lineStart)) {
+      line += 1;
+      lineStart = at + 1;
+    }
+    const start = match.index - lineStart;
+    chips.push({ line, start, end: start + match[0].length, label: match[1] === undefined ? null : unescape(match[1]) });
+  }
+  return chips;
+}
+
+/** How a message goes out while a turn runs. */
+export function deliveryFor(turn: Turn, followUp: "steer" | "queue", alternate: boolean): Delivery {
+  if (turn.phase === "idle") return "auto";
+  if (!turn.canSteer) return "queue";
+  if (!alternate) return followUp;
+  return followUp === "steer" ? "queue" : "steer";
+}
+
+export function tooLong(length: number): string | null {
+  const over = length - MAX_LENGTH;
+  if (over <= 0) return null;
+  return `Prompt is ${over.toLocaleString("en-US")} ${over === 1 ? "character" : "characters"} over the 120,000-character limit. Shorten or split it before sending.`;
+}
+
+/** What one question has so far. */
+export interface AnswerDraft {
+  selected: readonly string[];
+  text: string;
+}
+
+export const EMPTY_ANSWER: AnswerDraft = { selected: [], text: "" };
+
+/** The answer of a question; undefined leaves it out, null means it is not complete. */
+export function resolveAnswer(question: Question, draft: AnswerDraft): string | readonly string[] | null | undefined {
+  const mustSelect = question.multiSelect && question.required === true && question.minSelections !== null;
+  const typed = question.initialAnswer === null ? draft.text.trim() : draft.text;
+  if (typed && !mustSelect) return typed;
+  if (question.multiSelect) {
+    if (draft.selected.length === 0) return question.required === false ? undefined : null;
+    return draft.selected.length >= (question.minSelections ?? 1) ? draft.selected : null;
+  }
+  return draft.selected[0] ?? (question.required === false ? undefined : null);
+}
+
+/** Every answer, or null while one is missing. */
+export function resolveAnswers(questions: readonly Question[], drafts: (id: string) => AnswerDraft): Answers | null {
+  const answers: Answers = {};
+  for (const question of questions) {
+    const answer = resolveAnswer(question, drafts(question.id));
+    if (answer === null) return null;
+    if (answer !== undefined) answers[question.id] = answer;
+  }
+  return answers;
+}
+
+export const optionValue = (option: ModelOption, selection: ModelSelection): string | null =>
+  selection.options.find((chosen) => chosen.id === option.id)?.value ?? option.defaultValue;
+
+export function withOption(selection: ModelSelection, id: string, value: string): ModelSelection {
+  return { ...selection, options: [...selection.options.filter((option) => option.id !== id), { id, value }] };
+}
+
+/** The same choice on another model: options that it has too keep their value. */
+export function onModel(selection: ModelSelection | null, instanceId: string, model: Model): ModelSelection {
+  const kept = (selection?.options ?? []).filter(({ id, value }) => {
+    const option = model.options.find((candidate) => candidate.id === id);
+    return option && (option.type === "boolean" || option.choices.some((choice) => choice.id === value));
+  });
+  return { instanceId, model: model.slug, options: kept };
+}
+
+export const reasoningOption = (model: Model | undefined) =>
+  model?.options.find((option) => option.role === "reasoning") ?? model?.options.find((option) => /effort|reasoning/i.test(option.id));
+
+const UNITS = ["B", "KB", "MB", "GB"];
+
+export function sizeText(bytes: number): string {
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${UNITS[unit]}`;
+}
+
+export const tokenText = (tokens: number) =>
+  tokens >= 1_000_000 ? `${+(tokens / 1_000_000).toFixed(1)}M` : tokens >= 1_000 ? `${Math.round(tokens / 1_000)}k` : String(tokens);
+
+/** "in 2 h 10 min", "in 3 days". */
+export function untilText(at: number, now: number): string {
+  const minutes = Math.max(0, Math.round((at - now) / 60_000));
+  if (minutes < 1) return "in less than a minute";
+  if (minutes < 60) return `in ${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return minutes % 60 ? `in ${hours} h ${minutes % 60} min` : `in ${hours} h`;
+  return `in ${Math.round(hours / 24)} days`;
+}

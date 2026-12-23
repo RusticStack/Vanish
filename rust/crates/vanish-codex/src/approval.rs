@@ -260,14 +260,15 @@ impl Session {
         let (Some(turn_id), true) = (turn_id, elicitation::can_accept(&params)) else {
             return Self::decline(out, id);
         };
+        let server = params["serverName"].as_str().unwrap_or_default();
         if self
             .permissions_of(&thread_id)
             .is_some_and(|p| p.access == Access::FullAccess)
+            && !self.ask_servers.iter().any(|name| name == server)
         {
             let response = elicitation::response(&params, Decision::Accept);
             return Self::reply(out, id, response);
         }
-        let server = params["serverName"].as_str().unwrap_or_default();
         let request_id = match params["elicitationId"].as_str() {
             Some(elicitation_id) if params["mode"] == "url" => elicitation_id.to_owned(),
             _ => format!("mcp-elicitation:{server}"),

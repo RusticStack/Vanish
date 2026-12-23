@@ -1,0 +1,1838 @@
+{
+  "thread": {
+    "createdBy": "user",
+    "creationSource": "web",
+    "id": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+    "projectId": "229696b6-b9a7-423b-b13b-761321293422",
+    "title": "Test chat",
+    "providerInstanceId": "devReplay",
+    "modelSelection": {
+      "instanceId": "devReplay",
+      "model": "showcase"
+    },
+    "runtimeMode": "full-access",
+    "interactionMode": "default",
+    "branch": null,
+    "worktreePath": null,
+    "pullRequests": [],
+    "activeProviderThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+    "lineage": {
+      "parentThreadId": null,
+      "relationshipToParent": null,
+      "rootThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd"
+    },
+    "forkedFrom": null,
+    "createdAt": "2026-12-23T20:32:00.829Z",
+    "updatedAt": "2026-12-23T20:32:08.449Z",
+    "archivedAt": null,
+    "settledOverride": null,
+    "settledAt": null,
+    "snoozedUntil": null,
+    "snoozedAt": null,
+    "lastVisitedAt": "2026-12-23T20:32:00.837Z",
+    "deletedAt": null
+  },
+  "runs": [
+    {
+      "id": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "ordinal": 1,
+      "providerInstanceId": "devReplay",
+      "modelSelection": {
+        "instanceId": "devReplay",
+        "model": "showcase"
+      },
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "userMessageId": "1e319acb-d1af-455b-8abc-ebe24b1e95ac",
+      "rootNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "activeAttemptId": "run-attempt:DD9Ko1n9PULEqA4AK6cVU2:1",
+      "status": "completed",
+      "queuePosition": null,
+      "requestedAt": "2026-12-23T20:32:00.854Z",
+      "startedAt": "2026-12-23T20:32:01.860Z",
+      "completedAt": "2026-12-23T20:32:04.059Z",
+      "checkpointId": "checkpoint:scope:checkpoint-scope%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aname%3Aroot:name:1",
+      "contextHandoffId": null,
+      "workspacePreparation": {
+        "type": "root"
+      }
+    },
+    {
+      "id": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "ordinal": 2,
+      "providerInstanceId": "devReplay",
+      "modelSelection": {
+        "instanceId": "devReplay",
+        "model": "showcase"
+      },
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "userMessageId": "900c0cd4-a608-46b9-a6f9-49fed6431030",
+      "rootNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "activeAttemptId": "run-attempt:siNXyPnOfTxOsgiPzFALed:1",
+      "status": "completed",
+      "queuePosition": null,
+      "requestedAt": "2026-12-23T20:32:04.404Z",
+      "startedAt": "2026-12-23T20:32:06.024Z",
+      "completedAt": "2026-12-23T20:32:08.449Z",
+      "checkpointId": null,
+      "contextHandoffId": null
+    }
+  ],
+  "attempts": [
+    {
+      "id": "run-attempt:DD9Ko1n9PULEqA4AK6cVU2:1",
+      "nativeThreadId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "attemptOrdinal": 1,
+      "rootNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "providerInstanceId": "devReplay",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": null,
+      "reason": "initial",
+      "status": "completed",
+      "startedAt": "2026-12-23T20:32:01.860Z",
+      "completedAt": "2026-12-23T20:32:04.059Z",
+      "startedModes": {
+        "runtimeMode": "full-access",
+        "interactionMode": "default"
+      }
+    },
+    {
+      "id": "run-attempt:siNXyPnOfTxOsgiPzFALed:1",
+      "nativeThreadId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "attemptOrdinal": 1,
+      "rootNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "providerInstanceId": "devReplay",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": null,
+      "reason": "initial",
+      "status": "completed",
+      "startedAt": "2026-12-23T20:32:06.024Z",
+      "completedAt": "2026-12-23T20:32:08.449Z",
+      "startedModes": {
+        "runtimeMode": "full-access",
+        "interactionMode": "default"
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "id": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "parentNodeId": null,
+      "rootNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "kind": "root_turn",
+      "status": "completed",
+      "countsForRun": true,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": null,
+      "nativeItemRef": null,
+      "runtimeRequestId": null,
+      "checkpointScopeId": "checkpoint-scope:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:name:root",
+      "startedAt": "2026-12-23T20:32:01.860Z",
+      "completedAt": "2026-12-23T20:32:04.059Z"
+    },
+    {
+      "id": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Areasoning%3A0",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "parentNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "rootNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "kind": "reasoning",
+      "status": "completed",
+      "countsForRun": false,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:1:reasoning:0",
+        "strength": "weak"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-12-23T20:32:01.994Z",
+      "completedAt": "2026-12-23T20:32:02.255Z"
+    },
+    {
+      "id": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aplan%3Alegacy",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "parentNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "rootNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "kind": "todo_list",
+      "status": "completed",
+      "countsForRun": false,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:1:plan:legacy",
+        "strength": "weak"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-12-23T20:32:02.255Z",
+      "completedAt": "2026-12-23T20:32:02.775Z"
+    },
+    {
+      "id": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-read",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "parentNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "rootNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "kind": "tool_call",
+      "status": "completed",
+      "countsForRun": true,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-read",
+        "strength": "strong"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-12-23T20:32:02.291Z",
+      "completedAt": "2026-12-23T20:32:02.318Z"
+    },
+    {
+      "id": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A0",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "parentNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "rootNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "kind": "assistant_message",
+      "status": "completed",
+      "countsForRun": false,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:1:assistant:0",
+        "strength": "weak"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-12-23T20:32:02.455Z",
+      "completedAt": "2026-12-23T20:32:02.569Z"
+    },
+    {
+      "id": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-edit",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "parentNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "rootNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "kind": "tool_call",
+      "status": "completed",
+      "countsForRun": true,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-edit",
+        "strength": "strong"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-12-23T20:32:02.567Z",
+      "completedAt": "2026-12-23T20:32:02.651Z"
+    },
+    {
+      "id": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-test",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "parentNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "rootNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "kind": "tool_call",
+      "status": "completed",
+      "countsForRun": true,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-test",
+        "strength": "strong"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-12-23T20:32:02.707Z",
+      "completedAt": "2026-12-23T20:32:02.738Z"
+    },
+    {
+      "id": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A1",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "parentNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "rootNodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "kind": "assistant_message",
+      "status": "completed",
+      "countsForRun": false,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:1:assistant:1",
+        "strength": "weak"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-12-23T20:32:02.805Z",
+      "completedAt": "2026-12-23T20:32:03.788Z"
+    },
+    {
+      "id": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "parentNodeId": null,
+      "rootNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "kind": "root_turn",
+      "status": "completed",
+      "countsForRun": true,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": null,
+      "nativeItemRef": null,
+      "runtimeRequestId": null,
+      "checkpointScopeId": "checkpoint-scope:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:name:root",
+      "startedAt": "2026-12-23T20:32:06.024Z",
+      "completedAt": "2026-12-23T20:32:08.449Z"
+    },
+    {
+      "id": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Areasoning%3A0",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "parentNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "rootNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "kind": "reasoning",
+      "status": "completed",
+      "countsForRun": false,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:2:reasoning:0",
+        "strength": "weak"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-12-23T20:32:06.435Z",
+      "completedAt": "2026-12-23T20:32:06.688Z"
+    },
+    {
+      "id": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aplan%3Alegacy",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "parentNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "rootNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "kind": "todo_list",
+      "status": "completed",
+      "countsForRun": false,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:2:plan:legacy",
+        "strength": "weak"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-12-23T20:32:06.688Z",
+      "completedAt": "2026-12-23T20:32:07.170Z"
+    },
+    {
+      "id": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-read",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "parentNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "rootNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "kind": "tool_call",
+      "status": "completed",
+      "countsForRun": true,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "cddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-read",
+        "strength": "strong"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-12-23T20:32:06.719Z",
+      "completedAt": "2026-12-23T20:32:06.750Z"
+    },
+    {
+      "id": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A0",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "parentNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "rootNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "kind": "assistant_message",
+      "status": "completed",
+      "countsForRun": false,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:2:assistant:0",
+        "strength": "weak"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-12-23T20:32:06.808Z",
+      "completedAt": "2026-12-23T20:32:06.965Z"
+    },
+    {
+      "id": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-edit",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "parentNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "rootNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "kind": "tool_call",
+      "status": "completed",
+      "countsForRun": true,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "cddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-edit",
+        "strength": "strong"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-12-23T20:32:06.965Z",
+      "completedAt": "2026-12-23T20:32:07.042Z"
+    },
+    {
+      "id": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-test",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "parentNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "rootNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "kind": "tool_call",
+      "status": "completed",
+      "countsForRun": true,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "cddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-test",
+        "strength": "strong"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-12-23T20:32:07.104Z",
+      "completedAt": "2026-12-23T20:32:07.136Z"
+    },
+    {
+      "id": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A1",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "parentNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "rootNodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "kind": "assistant_message",
+      "status": "completed",
+      "countsForRun": false,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:2:assistant:1",
+        "strength": "weak"
+      },
+      "runtimeRequestId": null,
+      "checkpointScopeId": null,
+      "startedAt": "2026-12-23T20:32:07.196Z",
+      "completedAt": "2026-12-23T20:32:08.167Z"
+    }
+  ],
+  "subagents": [],
+  "providerSessions": [
+    {
+      "id": "provider-session:provider-instance:devReplay:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:9137a624-ab1c-474b-b4d7-e9b39fbad75d",
+      "driver": "devReplay",
+      "providerInstanceId": "devReplay",
+      "status": "ready",
+      "cwd": "/fixture\\project",
+      "model": "showcase",
+      "capabilities": {
+        "sessions": {
+          "supportsMultipleProviderThreadsPerSession": false,
+          "supportsModelSwitchInSession": true,
+          "supportsProviderSwitchingViaHandoff": true,
+          "supportsRuntimeModeSwitchInSession": false,
+          "pendingRequestsSurviveRestart": false
+        },
+        "threads": {
+          "canCreateEmptyThread": true,
+          "canReadThreadSnapshot": true,
+          "canRollbackThread": true,
+          "canForkThread": false,
+          "canForkFromTurn": false,
+          "canForkFromSubagentThread": false,
+          "exposesNativeThreadId": true
+        },
+        "turns": {
+          "exposesNativeTurnId": false,
+          "emitsTurnStarted": true,
+          "emitsTurnCompleted": true,
+          "supportsInterrupt": true,
+          "supportsNativeResume": false,
+          "supportsActiveSteering": false,
+          "supportsSteeringByInterruptRestart": true,
+          "supportsQueuedMessages": true,
+          "terminalStatusQuality": "strong"
+        },
+        "streaming": {
+          "streamsAssistantText": true,
+          "streamsReasoning": true,
+          "streamsToolOutput": true,
+          "streamsPlanText": false,
+          "emitsMessageCompleted": true
+        },
+        "tools": {
+          "exposesToolItemIds": true,
+          "emitsToolStarted": true,
+          "emitsToolCompleted": true,
+          "emitsToolOutput": true,
+          "supportsMcpTools": true,
+          "supportsDynamicToolCallbacks": false
+        },
+        "approvals": {
+          "supportsCommandApproval": true,
+          "supportsFileReadApproval": true,
+          "supportsFileChangeApproval": true,
+          "supportsApplyPatchApproval": false,
+          "approvalsHaveNativeRequestIds": false,
+          "approvalCallbacksAreLiveOnly": true,
+          "approvalsCanOriginateFromSubagents": false
+        },
+        "planning": {
+          "emitsPlanUpdated": true,
+          "emitsTodoList": true,
+          "emitsProposedPlan": false,
+          "supportsStructuredQuestions": true,
+          "planDeltasHaveItemIds": false
+        },
+        "subagents": {
+          "supportsSubagents": false,
+          "exposesSubagentThreadIds": false,
+          "emitsSubagentLifecycle": false,
+          "canWaitForSubagents": false,
+          "canCloseSubagents": false,
+          "canForkSubagentThread": false
+        },
+        "context": {
+          "acceptsSystemContext": false,
+          "acceptsDeveloperContext": false,
+          "acceptsSyntheticUserContext": true,
+          "canGenerateSummaries": true,
+          "canConsumeHandoffSummaries": true,
+          "supportsDeltaHandoff": true,
+          "supportsFullThreadHandoff": true,
+          "maxRecommendedHandoffChars": null
+        },
+        "checkpointing": {
+          "appCanCheckpointFilesystem": true,
+          "supportsNestedCheckpointScopes": true,
+          "providerCanRollbackConversation": false,
+          "providerRollbackReturnsSnapshot": true,
+          "providerCanReadConversationSnapshot": true
+        },
+        "identity": {
+          "nativeThreadIds": "strong",
+          "nativeTurnIds": "weak",
+          "nativeItemIds": "weak",
+          "nativeRequestIds": "weak"
+        },
+        "runtimePolicy": {
+          "enforcement": "client-boundary"
+        }
+      },
+      "createdAt": "2026-12-23T20:32:01.818Z",
+      "updatedAt": "2026-12-23T20:32:01.818Z",
+      "lastError": null
+    }
+  ],
+  "providerThreads": [
+    {
+      "id": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "driver": "devReplay",
+      "providerInstanceId": "devReplay",
+      "providerSessionId": "provider-session:provider-instance:devReplay:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:9137a624-ab1c-474b-b4d7-e9b39fbad75d",
+      "appThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "ownerNodeId": null,
+      "nativeThreadRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e",
+        "strength": "strong"
+      },
+      "nativeConversationHeadRef": null,
+      "status": "idle",
+      "firstRunOrdinal": 1,
+      "lastRunOrdinal": 2,
+      "handoffIds": [],
+      "forkedFrom": null,
+      "pendingBackgroundTasks": [],
+      "contextUsage": null,
+      "nativeMetadata": {
+        "itemIdentityVersion": 2
+      },
+      "goal": null,
+      "createdAt": "2026-12-23T20:32:00.854Z",
+      "updatedAt": "2026-12-23T20:32:08.449Z"
+    }
+  ],
+  "providerTurns": [
+    {
+      "id": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "nodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "runAttemptId": "run-attempt:DD9Ko1n9PULEqA4AK6cVU2:1",
+      "nativeTurnRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:1",
+        "strength": "weak"
+      },
+      "ordinal": 1,
+      "status": "completed",
+      "startedAt": "2026-12-23T20:32:01.927Z",
+      "completedAt": "2026-12-23T20:32:03.791Z",
+      "turnTokenUsage": {
+        "usageScope": "main_agent",
+        "hasSubagents": false,
+        "usageStatus": "unavailable"
+      }
+    },
+    {
+      "id": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "nodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "runAttemptId": "run-attempt:siNXyPnOfTxOsgiPzFALed:1",
+      "nativeTurnRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:2",
+        "strength": "weak"
+      },
+      "ordinal": 2,
+      "status": "completed",
+      "startedAt": "2026-12-23T20:32:06.384Z",
+      "completedAt": "2026-12-23T20:32:08.167Z",
+      "turnTokenUsage": {
+        "usageScope": "main_agent",
+        "hasSubagents": false,
+        "usageStatus": "unavailable"
+      }
+    }
+  ],
+  "runtimeRequests": [],
+  "messages": [
+    {
+      "createdBy": "user",
+      "creationSource": "web",
+      "id": "1e319acb-d1af-455b-8abc-ebe24b1e95ac",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "role": "user",
+      "text": "Show me what you can do",
+      "attachments": [],
+      "streaming": false,
+      "createdAt": "2026-12-23T20:32:00.854Z",
+      "updatedAt": "2026-12-23T20:32:00.854Z"
+    },
+    {
+      "createdBy": "agent",
+      "creationSource": "provider",
+      "id": "message:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A0",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A0",
+      "role": "assistant",
+      "text": "The project has a single math module. I will add a `clamp` helper beside `sum`.\n\n",
+      "attachments": [],
+      "streaming": false,
+      "createdAt": "2026-12-23T20:32:02.455Z",
+      "updatedAt": "2026-12-23T20:32:02.569Z"
+    },
+    {
+      "createdBy": "agent",
+      "creationSource": "provider",
+      "id": "message:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A1",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A1",
+      "role": "assistant",
+      "text": "## Done\n\nI added `clamp` next to `sum` and the tests pass.\n\n- Reads the manifest first\n- Asks before it writes\n- Streams a terminal result\n\n```ts\nclamp(12, 0, 10); // 10\nclamp(-3, 0, 10); // 0\n```\n\n| Step | Tool | Result |\n| --- | --- | --- |\n| Read | `read` | 1 file |\n| Edit | `edit` | +4 lines |\n| Test | `execute` | 12 passed |\n\nThis turn is a replay. It costs nothing, so send it again as often as you need.",
+      "attachments": [],
+      "streaming": false,
+      "createdAt": "2026-12-23T20:32:02.805Z",
+      "updatedAt": "2026-12-23T20:32:03.788Z"
+    },
+    {
+      "createdBy": "user",
+      "creationSource": "web",
+      "followsThreadSelection": true,
+      "id": "900c0cd4-a608-46b9-a6f9-49fed6431030",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "nodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "role": "user",
+      "text": "And again",
+      "attachments": [],
+      "streaming": false,
+      "createdAt": "2026-12-23T20:32:04.404Z",
+      "updatedAt": "2026-12-23T20:32:04.404Z"
+    },
+    {
+      "createdBy": "agent",
+      "creationSource": "provider",
+      "id": "message:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A0",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A0",
+      "role": "assistant",
+      "text": "The project has a single math module. I will add a `clamp` helper beside `sum`.\n\n",
+      "attachments": [],
+      "streaming": false,
+      "createdAt": "2026-12-23T20:32:06.808Z",
+      "updatedAt": "2026-12-23T20:32:06.965Z"
+    },
+    {
+      "createdBy": "agent",
+      "creationSource": "provider",
+      "id": "message:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A1",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A1",
+      "role": "assistant",
+      "text": "## Done\n\nI added `clamp` next to `sum` and the tests pass.\n\n- Reads the manifest first\n- Asks before it writes\n- Streams a terminal result\n\n```ts\nclamp(12, 0, 10); // 10\nclamp(-3, 0, 10); // 0\n```\n\n| Step | Tool | Result |\n| --- | --- | --- |\n| Read | `read` | 1 file |\n| Edit | `edit` | +4 lines |\n| Test | `execute` | 12 passed |\n\nThis turn is a replay. It costs nothing, so send it again as often as you need.",
+      "attachments": [],
+      "streaming": false,
+      "createdAt": "2026-12-23T20:32:07.196Z",
+      "updatedAt": "2026-12-23T20:32:08.167Z"
+    }
+  ],
+  "plans": [
+    {
+      "id": "plan:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:provider:devReplay:run:run%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aordinal%3A1:36dbe25d-60a3-40b4-ba5f-02ee6b5c76a8",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aplan%3Alegacy",
+      "status": "completed",
+      "detailInTurnItem": true,
+      "kind": "todo_list",
+      "steps": [
+        {
+          "id": "acp-step-1",
+          "text": "Read the package manifest",
+          "status": "completed",
+          "durationMs": 209
+        },
+        {
+          "id": "acp-step-2",
+          "text": "Add a clamp helper",
+          "status": "completed",
+          "durationMs": 200
+        },
+        {
+          "id": "acp-step-3",
+          "text": "Run the tests",
+          "status": "completed",
+          "durationMs": 98
+        }
+      ],
+      "reportedByRunId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1"
+    },
+    {
+      "id": "plan:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:provider:devReplay:run:run%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aordinal%3A2:cb2d5030-8e99-4458-b2a2-9232a6effc63",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aplan%3Alegacy",
+      "status": "completed",
+      "kind": "todo_list",
+      "steps": [
+        {
+          "id": "acp-step-1",
+          "text": "Read the package manifest",
+          "status": "completed",
+          "durationMs": 141
+        },
+        {
+          "id": "acp-step-2",
+          "text": "Add a clamp helper",
+          "status": "completed",
+          "durationMs": 391
+        },
+        {
+          "id": "acp-step-3",
+          "text": "Run the tests",
+          "status": "completed",
+          "durationMs": 210
+        }
+      ],
+      "reportedByRunId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2"
+    }
+  ],
+  "turnItems": [
+    {
+      "id": "turn-item:message:1e319acb-d1af-455b-8abc-ebe24b1e95ac",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": null,
+      "nativeItemRef": null,
+      "parentItemId": null,
+      "ordinal": 1000001,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-12-23T20:32:00.854Z",
+      "completedAt": "2026-12-23T20:32:00.854Z",
+      "updatedAt": "2026-12-23T20:32:00.854Z",
+      "createdBy": "user",
+      "creationSource": "web",
+      "type": "user_message",
+      "messageId": "1e319acb-d1af-455b-8abc-ebe24b1e95ac",
+      "inputIntent": "turn_start",
+      "text": "Show me what you can do",
+      "attachments": []
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:workspace-preparation%3Arun%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aordinal%3A1",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": null,
+      "nativeItemRef": null,
+      "parentItemId": null,
+      "ordinal": 1000002,
+      "status": "completed",
+      "title": "Workspace ready",
+      "startedAt": "2026-12-23T20:32:00.854Z",
+      "completedAt": "2026-12-23T20:32:01.213Z",
+      "updatedAt": "2026-12-23T20:32:01.213Z",
+      "type": "command_execution",
+      "input": "Preparing workspace",
+      "outputOmitted": true,
+      "exitCode": 0
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Areasoning%3A0",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Areasoning%3A0",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:1:reasoning:0",
+        "strength": "weak"
+      },
+      "parentItemId": null,
+      "ordinal": 1000003,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-12-23T20:32:01.994Z",
+      "completedAt": "2026-12-23T20:32:02.255Z",
+      "updatedAt": "2026-12-23T20:32:02.255Z",
+      "type": "reasoning",
+      "text": "The user wants a short tour. I will read the manifest, add a small helper, run the tests, and then summarize with some markdown.",
+      "streaming": false
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aplan%3Alegacy",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aplan%3Alegacy",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:1:plan:legacy",
+        "strength": "weak"
+      },
+      "parentItemId": null,
+      "ordinal": 1000004,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-12-23T20:32:02.255Z",
+      "completedAt": "2026-12-23T20:32:02.775Z",
+      "updatedAt": "2026-12-23T20:32:02.775Z",
+      "type": "todo_list",
+      "planId": "plan:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:provider:devReplay:run:run%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aordinal%3A1:36dbe25d-60a3-40b4-ba5f-02ee6b5c76a8",
+      "steps": [
+        {
+          "id": "acp-step-1",
+          "text": "Read the package manifest",
+          "status": "completed"
+        },
+        {
+          "id": "acp-step-2",
+          "text": "Add a clamp helper",
+          "status": "completed"
+        },
+        {
+          "id": "acp-step-3",
+          "text": "Run the tests",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-read",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-read",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-read",
+        "strength": "strong"
+      },
+      "parentItemId": null,
+      "ordinal": 1000005,
+      "status": "completed",
+      "title": "Read /fixture\\project/package.json",
+      "startedAt": "2026-12-23T20:32:02.291Z",
+      "completedAt": "2026-12-23T20:32:02.318Z",
+      "updatedAt": "2026-12-23T20:32:02.318Z",
+      "type": "dynamic_tool",
+      "toolName": "Read",
+      "input": {
+        "path": "/fixture\\project/package.json"
+      },
+      "outputOmitted": true
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A0",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A0",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:1:assistant:0",
+        "strength": "weak"
+      },
+      "parentItemId": null,
+      "ordinal": 1000006,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-12-23T20:32:02.455Z",
+      "completedAt": "2026-12-23T20:32:02.569Z",
+      "updatedAt": "2026-12-23T20:32:02.569Z",
+      "type": "assistant_message",
+      "messageId": "message:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A0",
+      "text": "The project has a single math module. I will add a `clamp` helper beside `sum`.\n\n",
+      "streaming": false
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-edit",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-edit",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-edit",
+        "strength": "strong"
+      },
+      "parentItemId": null,
+      "ordinal": 1000007,
+      "status": "completed",
+      "title": "Changed files",
+      "startedAt": "2026-12-23T20:32:02.567Z",
+      "completedAt": "2026-12-23T20:32:02.651Z",
+      "updatedAt": "2026-12-23T20:32:02.651Z",
+      "type": "file_change",
+      "fileName": "/fixture\\project/src/math.ts",
+      "operation": "edit"
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-test",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-test",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-test",
+        "strength": "strong"
+      },
+      "parentItemId": null,
+      "ordinal": 1000008,
+      "status": "completed",
+      "title": "Ran command",
+      "startedAt": "2026-12-23T20:32:02.707Z",
+      "completedAt": "2026-12-23T20:32:02.738Z",
+      "updatedAt": "2026-12-23T20:32:02.738Z",
+      "type": "command_execution",
+      "input": "vp test run",
+      "outputOmitted": true
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A1",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A1",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:1:assistant:1",
+        "strength": "weak"
+      },
+      "parentItemId": null,
+      "ordinal": 1000009,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-12-23T20:32:02.805Z",
+      "completedAt": "2026-12-23T20:32:03.788Z",
+      "updatedAt": "2026-12-23T20:32:03.788Z",
+      "type": "assistant_message",
+      "messageId": "message:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A1",
+      "text": "## Done\n\nI added `clamp` next to `sum` and the tests pass.\n\n- Reads the manifest first\n- Asks before it writes\n- Streams a terminal result\n\n```ts\nclamp(12, 0, 10); // 10\nclamp(-3, 0, 10); // 0\n```\n\n| Step | Tool | Result |\n| --- | --- | --- |\n| Read | `read` | 1 file |\n| Edit | `edit` | +4 lines |\n| Test | `execute` | 12 passed |\n\nThis turn is a replay. It costs nothing, so send it again as often as you need.",
+      "streaming": false
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253A13e8ae80-d2c3-4a65-9505-67e09044b0cd%253Aname%253Aroot%3Aname%3A1",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": null,
+      "nativeItemRef": null,
+      "parentItemId": null,
+      "ordinal": 1000010,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-12-23T20:32:04.222Z",
+      "completedAt": "2026-12-23T20:32:04.222Z",
+      "updatedAt": "2026-12-23T20:32:04.222Z",
+      "type": "checkpoint",
+      "checkpointId": "checkpoint:scope:checkpoint-scope%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aname%3Aroot:name:1",
+      "scopeId": "checkpoint-scope:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:name:root",
+      "files": []
+    },
+    {
+      "id": "turn-item:message:900c0cd4-a608-46b9-a6f9-49fed6431030",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "nodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": null,
+      "nativeItemRef": null,
+      "parentItemId": null,
+      "ordinal": 2000001,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-12-23T20:32:05.232Z",
+      "completedAt": "2026-12-23T20:32:05.232Z",
+      "updatedAt": "2026-12-23T20:32:05.232Z",
+      "createdBy": "user",
+      "creationSource": "web",
+      "type": "user_message",
+      "messageId": "900c0cd4-a608-46b9-a6f9-49fed6431030",
+      "inputIntent": "queued_turn",
+      "text": "And again",
+      "attachments": []
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Areasoning%3A0",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Areasoning%3A0",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:2:reasoning:0",
+        "strength": "weak"
+      },
+      "parentItemId": null,
+      "ordinal": 2000002,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-12-23T20:32:06.435Z",
+      "completedAt": "2026-12-23T20:32:06.688Z",
+      "updatedAt": "2026-12-23T20:32:06.688Z",
+      "type": "reasoning",
+      "text": "The user wants a short tour. I will read the manifest, add a small helper, run the tests, and then summarize with some markdown.",
+      "streaming": false
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aplan%3Alegacy",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aplan%3Alegacy",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:2:plan:legacy",
+        "strength": "weak"
+      },
+      "parentItemId": null,
+      "ordinal": 2000003,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-12-23T20:32:06.688Z",
+      "completedAt": "2026-12-23T20:32:07.170Z",
+      "updatedAt": "2026-12-23T20:32:07.170Z",
+      "type": "todo_list",
+      "planId": "plan:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:provider:devReplay:run:run%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aordinal%3A2:cb2d5030-8e99-4458-b2a2-9232a6effc63",
+      "steps": [
+        {
+          "id": "acp-step-1",
+          "text": "Read the package manifest",
+          "status": "completed"
+        },
+        {
+          "id": "acp-step-2",
+          "text": "Add a clamp helper",
+          "status": "completed"
+        },
+        {
+          "id": "acp-step-3",
+          "text": "Run the tests",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-read",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-read",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "cddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-read",
+        "strength": "strong"
+      },
+      "parentItemId": null,
+      "ordinal": 2000004,
+      "status": "completed",
+      "title": "Read /fixture\\project/package.json",
+      "startedAt": "2026-12-23T20:32:06.719Z",
+      "completedAt": "2026-12-23T20:32:06.750Z",
+      "updatedAt": "2026-12-23T20:32:06.750Z",
+      "type": "dynamic_tool",
+      "toolName": "Read",
+      "input": {
+        "path": "/fixture\\project/package.json"
+      },
+      "outputOmitted": true
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A0",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A0",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:2:assistant:0",
+        "strength": "weak"
+      },
+      "parentItemId": null,
+      "ordinal": 2000005,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-12-23T20:32:06.808Z",
+      "completedAt": "2026-12-23T20:32:06.965Z",
+      "updatedAt": "2026-12-23T20:32:06.965Z",
+      "type": "assistant_message",
+      "messageId": "message:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A0",
+      "text": "The project has a single math module. I will add a `clamp` helper beside `sum`.\n\n",
+      "streaming": false
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-edit",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-edit",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "cddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-edit",
+        "strength": "strong"
+      },
+      "parentItemId": null,
+      "ordinal": 2000006,
+      "status": "completed",
+      "title": "Changed files",
+      "startedAt": "2026-12-23T20:32:06.965Z",
+      "completedAt": "2026-12-23T20:32:07.042Z",
+      "updatedAt": "2026-12-23T20:32:07.042Z",
+      "type": "file_change",
+      "fileName": "/fixture\\project/src/math.ts",
+      "operation": "edit"
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-test",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-test",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "cddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-test",
+        "strength": "strong"
+      },
+      "parentItemId": null,
+      "ordinal": 2000007,
+      "status": "completed",
+      "title": "Ran command",
+      "startedAt": "2026-12-23T20:32:07.104Z",
+      "completedAt": "2026-12-23T20:32:07.136Z",
+      "updatedAt": "2026-12-23T20:32:07.136Z",
+      "type": "command_execution",
+      "input": "vp test run",
+      "outputOmitted": true
+    },
+    {
+      "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A1",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A1",
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+      "nativeItemRef": {
+        "driver": "devReplay",
+        "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:2:assistant:1",
+        "strength": "weak"
+      },
+      "parentItemId": null,
+      "ordinal": 2000008,
+      "status": "completed",
+      "title": null,
+      "startedAt": "2026-12-23T20:32:07.196Z",
+      "completedAt": "2026-12-23T20:32:08.167Z",
+      "updatedAt": "2026-12-23T20:32:08.167Z",
+      "type": "assistant_message",
+      "messageId": "message:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A1",
+      "text": "## Done\n\nI added `clamp` next to `sum` and the tests pass.\n\n- Reads the manifest first\n- Asks before it writes\n- Streams a terminal result\n\n```ts\nclamp(12, 0, 10); // 10\nclamp(-3, 0, 10); // 0\n```\n\n| Step | Tool | Result |\n| --- | --- | --- |\n| Read | `read` | 1 file |\n| Edit | `edit` | +4 lines |\n| Test | `execute` | 12 passed |\n\nThis turn is a replay. It costs nothing, so send it again as often as you need.",
+      "streaming": false
+    }
+  ],
+  "checkpointScopes": [
+    {
+      "id": "checkpoint-scope:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:name:root",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+      "nodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+      "parentScopeId": null,
+      "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+      "kind": "root_run",
+      "ordinalWithinParent": 0,
+      "advancesAppRunCount": true,
+      "cwd": "/fixture\\project",
+      "createdAt": "2026-12-23T20:32:04.404Z"
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "checkpoint:scope:checkpoint-scope%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aname%3Aroot:name:0",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "scopeId": "checkpoint-scope:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:name:root",
+      "runId": null,
+      "nodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "parentCheckpointId": null,
+      "ordinalWithinScope": 0,
+      "appRunOrdinal": null,
+      "ref": "refs/t3/orchestration-v2/checkpoints/NTZiZDRkZTAxNjZiZDEyY2ZkOGMyMTlmNDg1MmJkZTI/ordinal/0",
+      "status": "missing",
+      "files": [],
+      "capturedAt": "2026-12-23T20:32:00.854Z"
+    },
+    {
+      "id": "checkpoint:scope:checkpoint-scope%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aname%3Aroot:name:1",
+      "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "scopeId": "checkpoint-scope:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:name:root",
+      "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+      "nodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+      "parentCheckpointId": "checkpoint:scope:checkpoint-scope%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aname%3Aroot:name:0",
+      "ordinalWithinScope": 1,
+      "appRunOrdinal": 1,
+      "ref": "refs/t3/orchestration-v2/checkpoints/NTZiZDRkZTAxNjZiZDEyY2ZkOGMyMTlmNDg1MmJkZTI/ordinal/1",
+      "status": "missing",
+      "files": [],
+      "capturedAt": "2026-12-23T20:32:04.222Z"
+    }
+  ],
+  "contextHandoffs": [],
+  "contextTransfers": [],
+  "visibleTurnItems": [
+    {
+      "position": 0,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:message:1e319acb-d1af-455b-8abc-ebe24b1e95ac",
+      "item": {
+        "id": "turn-item:message:1e319acb-d1af-455b-8abc-ebe24b1e95ac",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+        "nodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 1000001,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-12-23T20:32:00.854Z",
+        "completedAt": "2026-12-23T20:32:00.854Z",
+        "updatedAt": "2026-12-23T20:32:00.854Z",
+        "createdBy": "user",
+        "creationSource": "web",
+        "type": "user_message",
+        "messageId": "1e319acb-d1af-455b-8abc-ebe24b1e95ac",
+        "inputIntent": "turn_start",
+        "text": "Show me what you can do",
+        "attachments": []
+      }
+    },
+    {
+      "position": 1,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:workspace-preparation%3Arun%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aordinal%3A1",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:workspace-preparation%3Arun%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aordinal%3A1",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+        "nodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 1000002,
+        "status": "completed",
+        "title": "Workspace ready",
+        "startedAt": "2026-12-23T20:32:00.854Z",
+        "completedAt": "2026-12-23T20:32:01.213Z",
+        "updatedAt": "2026-12-23T20:32:01.213Z",
+        "type": "command_execution",
+        "input": "Preparing workspace",
+        "outputOmitted": true,
+        "exitCode": 0
+      }
+    },
+    {
+      "position": 2,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Areasoning%3A0",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Areasoning%3A0",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+        "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Areasoning%3A0",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+        "nativeItemRef": {
+          "driver": "devReplay",
+          "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:1:reasoning:0",
+          "strength": "weak"
+        },
+        "parentItemId": null,
+        "ordinal": 1000003,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-12-23T20:32:01.994Z",
+        "completedAt": "2026-12-23T20:32:02.255Z",
+        "updatedAt": "2026-12-23T20:32:02.255Z",
+        "type": "reasoning",
+        "text": "The user wants a short tour. I will read the manifest, add a small helper, run the tests, and then summarize with some markdown.",
+        "streaming": false
+      }
+    },
+    {
+      "position": 3,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aplan%3Alegacy",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aplan%3Alegacy",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+        "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aplan%3Alegacy",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+        "nativeItemRef": {
+          "driver": "devReplay",
+          "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:1:plan:legacy",
+          "strength": "weak"
+        },
+        "parentItemId": null,
+        "ordinal": 1000004,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-12-23T20:32:02.255Z",
+        "completedAt": "2026-12-23T20:32:02.775Z",
+        "updatedAt": "2026-12-23T20:32:02.775Z",
+        "type": "todo_list",
+        "planId": "plan:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:provider:devReplay:run:run%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aordinal%3A1:36dbe25d-60a3-40b4-ba5f-02ee6b5c76a8",
+        "steps": [
+          {
+            "id": "acp-step-1",
+            "text": "Read the package manifest",
+            "status": "completed"
+          },
+          {
+            "id": "acp-step-2",
+            "text": "Add a clamp helper",
+            "status": "completed"
+          },
+          {
+            "id": "acp-step-3",
+            "text": "Run the tests",
+            "status": "completed"
+          }
+        ]
+      }
+    },
+    {
+      "position": 4,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-read",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-read",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+        "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-read",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+        "nativeItemRef": {
+          "driver": "devReplay",
+          "nativeId": "1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-read",
+          "strength": "strong"
+        },
+        "parentItemId": null,
+        "ordinal": 1000005,
+        "status": "completed",
+        "title": "Read /fixture\\project/package.json",
+        "startedAt": "2026-12-23T20:32:02.291Z",
+        "completedAt": "2026-12-23T20:32:02.318Z",
+        "updatedAt": "2026-12-23T20:32:02.318Z",
+        "type": "dynamic_tool",
+        "toolName": "Read",
+        "input": {
+          "path": "/fixture\\project/package.json"
+        },
+        "outputOmitted": true
+      }
+    },
+    {
+      "position": 5,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A0",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A0",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+        "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A0",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+        "nativeItemRef": {
+          "driver": "devReplay",
+          "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:1:assistant:0",
+          "strength": "weak"
+        },
+        "parentItemId": null,
+        "ordinal": 1000006,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-12-23T20:32:02.455Z",
+        "completedAt": "2026-12-23T20:32:02.569Z",
+        "updatedAt": "2026-12-23T20:32:02.569Z",
+        "type": "assistant_message",
+        "messageId": "message:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A0",
+        "text": "The project has a single math module. I will add a `clamp` helper beside `sum`.\n\n",
+        "streaming": false
+      }
+    },
+    {
+      "position": 6,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-edit",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-edit",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+        "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-edit",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+        "nativeItemRef": {
+          "driver": "devReplay",
+          "nativeId": "1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-edit",
+          "strength": "strong"
+        },
+        "parentItemId": null,
+        "ordinal": 1000007,
+        "status": "completed",
+        "title": "Changed files",
+        "startedAt": "2026-12-23T20:32:02.567Z",
+        "completedAt": "2026-12-23T20:32:02.651Z",
+        "updatedAt": "2026-12-23T20:32:02.651Z",
+        "type": "file_change",
+        "fileName": "/fixture\\project/src/math.ts",
+        "operation": "edit"
+      }
+    },
+    {
+      "position": 7,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-test",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-test",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+        "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3A1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-test",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+        "nativeItemRef": {
+          "driver": "devReplay",
+          "nativeId": "1340a055-63f4-4761-bfdf-06f13ca53d46-showcase-test",
+          "strength": "strong"
+        },
+        "parentItemId": null,
+        "ordinal": 1000008,
+        "status": "completed",
+        "title": "Ran command",
+        "startedAt": "2026-12-23T20:32:02.707Z",
+        "completedAt": "2026-12-23T20:32:02.738Z",
+        "updatedAt": "2026-12-23T20:32:02.738Z",
+        "type": "command_execution",
+        "input": "vp test run",
+        "outputOmitted": true
+      }
+    },
+    {
+      "position": 8,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A1",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A1",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+        "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A1",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1",
+        "nativeItemRef": {
+          "driver": "devReplay",
+          "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:1:assistant:1",
+          "strength": "weak"
+        },
+        "parentItemId": null,
+        "ordinal": 1000009,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-12-23T20:32:02.805Z",
+        "completedAt": "2026-12-23T20:32:03.788Z",
+        "updatedAt": "2026-12-23T20:32:03.788Z",
+        "type": "assistant_message",
+        "messageId": "message:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A1%3Aassistant%3A1",
+        "text": "## Done\n\nI added `clamp` next to `sum` and the tests pass.\n\n- Reads the manifest first\n- Asks before it writes\n- Streams a terminal result\n\n```ts\nclamp(12, 0, 10); // 10\nclamp(-3, 0, 10); // 0\n```\n\n| Step | Tool | Result |\n| --- | --- | --- |\n| Read | `read` | 1 file |\n| Edit | `edit` | +4 lines |\n| Test | `execute` | 12 passed |\n\nThis turn is a replay. It costs nothing, so send it again as often as you need.",
+        "streaming": false
+      }
+    },
+    {
+      "position": 9,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253A13e8ae80-d2c3-4a65-9505-67e09044b0cd%253Aname%253Aroot%3Aname%3A1",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253A13e8ae80-d2c3-4a65-9505-67e09044b0cd%253Aname%253Aroot%3Aname%3A1",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:1",
+        "nodeId": "node:run:DD9Ko1n9PULEqA4AK6cVU2",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 1000010,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-12-23T20:32:04.222Z",
+        "completedAt": "2026-12-23T20:32:04.222Z",
+        "updatedAt": "2026-12-23T20:32:04.222Z",
+        "type": "checkpoint",
+        "checkpointId": "checkpoint:scope:checkpoint-scope%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aname%3Aroot:name:1",
+        "scopeId": "checkpoint-scope:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:name:root",
+        "files": []
+      }
+    },
+    {
+      "position": 10,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:message:900c0cd4-a608-46b9-a6f9-49fed6431030",
+      "item": {
+        "id": "turn-item:message:900c0cd4-a608-46b9-a6f9-49fed6431030",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+        "nodeId": "node:run:siNXyPnOfTxOsgiPzFALed",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": null,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": 2000001,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-12-23T20:32:05.232Z",
+        "completedAt": "2026-12-23T20:32:05.232Z",
+        "updatedAt": "2026-12-23T20:32:05.232Z",
+        "createdBy": "user",
+        "creationSource": "web",
+        "type": "user_message",
+        "messageId": "900c0cd4-a608-46b9-a6f9-49fed6431030",
+        "inputIntent": "queued_turn",
+        "text": "And again",
+        "attachments": []
+      }
+    },
+    {
+      "position": 11,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Areasoning%3A0",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Areasoning%3A0",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+        "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Areasoning%3A0",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+        "nativeItemRef": {
+          "driver": "devReplay",
+          "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:2:reasoning:0",
+          "strength": "weak"
+        },
+        "parentItemId": null,
+        "ordinal": 2000002,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-12-23T20:32:06.435Z",
+        "completedAt": "2026-12-23T20:32:06.688Z",
+        "updatedAt": "2026-12-23T20:32:06.688Z",
+        "type": "reasoning",
+        "text": "The user wants a short tour. I will read the manifest, add a small helper, run the tests, and then summarize with some markdown.",
+        "streaming": false
+      }
+    },
+    {
+      "position": 12,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aplan%3Alegacy",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aplan%3Alegacy",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+        "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aplan%3Alegacy",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+        "nativeItemRef": {
+          "driver": "devReplay",
+          "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:2:plan:legacy",
+          "strength": "weak"
+        },
+        "parentItemId": null,
+        "ordinal": 2000003,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-12-23T20:32:06.688Z",
+        "completedAt": "2026-12-23T20:32:07.170Z",
+        "updatedAt": "2026-12-23T20:32:07.170Z",
+        "type": "todo_list",
+        "planId": "plan:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:provider:devReplay:run:run%3Athread%3A13e8ae80-d2c3-4a65-9505-67e09044b0cd%3Aordinal%3A2:cb2d5030-8e99-4458-b2a2-9232a6effc63",
+        "steps": [
+          {
+            "id": "acp-step-1",
+            "text": "Read the package manifest",
+            "status": "completed"
+          },
+          {
+            "id": "acp-step-2",
+            "text": "Add a clamp helper",
+            "status": "completed"
+          },
+          {
+            "id": "acp-step-3",
+            "text": "Run the tests",
+            "status": "completed"
+          }
+        ]
+      }
+    },
+    {
+      "position": 13,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-read",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-read",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+        "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-read",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+        "nativeItemRef": {
+          "driver": "devReplay",
+          "nativeId": "cddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-read",
+          "strength": "strong"
+        },
+        "parentItemId": null,
+        "ordinal": 2000004,
+        "status": "completed",
+        "title": "Read /fixture\\project/package.json",
+        "startedAt": "2026-12-23T20:32:06.719Z",
+        "completedAt": "2026-12-23T20:32:06.750Z",
+        "updatedAt": "2026-12-23T20:32:06.750Z",
+        "type": "dynamic_tool",
+        "toolName": "Read",
+        "input": {
+          "path": "/fixture\\project/package.json"
+        },
+        "outputOmitted": true
+      }
+    },
+    {
+      "position": 14,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A0",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A0",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+        "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A0",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+        "nativeItemRef": {
+          "driver": "devReplay",
+          "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:2:assistant:0",
+          "strength": "weak"
+        },
+        "parentItemId": null,
+        "ordinal": 2000005,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-12-23T20:32:06.808Z",
+        "completedAt": "2026-12-23T20:32:06.965Z",
+        "updatedAt": "2026-12-23T20:32:06.965Z",
+        "type": "assistant_message",
+        "messageId": "message:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A0",
+        "text": "The project has a single math module. I will add a `clamp` helper beside `sum`.\n\n",
+        "streaming": false
+      }
+    },
+    {
+      "position": 15,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-edit",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-edit",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+        "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-edit",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+        "nativeItemRef": {
+          "driver": "devReplay",
+          "nativeId": "cddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-edit",
+          "strength": "strong"
+        },
+        "parentItemId": null,
+        "ordinal": 2000006,
+        "status": "completed",
+        "title": "Changed files",
+        "startedAt": "2026-12-23T20:32:06.965Z",
+        "completedAt": "2026-12-23T20:32:07.042Z",
+        "updatedAt": "2026-12-23T20:32:07.042Z",
+        "type": "file_change",
+        "fileName": "/fixture\\project/src/math.ts",
+        "operation": "edit"
+      }
+    },
+    {
+      "position": 16,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-test",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-test",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+        "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Atool%3Acddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-test",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+        "nativeItemRef": {
+          "driver": "devReplay",
+          "nativeId": "cddecc52-c9aa-4717-82e9-3782a9dbd3d1-showcase-test",
+          "strength": "strong"
+        },
+        "parentItemId": null,
+        "ordinal": 2000007,
+        "status": "completed",
+        "title": "Ran command",
+        "startedAt": "2026-12-23T20:32:07.104Z",
+        "completedAt": "2026-12-23T20:32:07.136Z",
+        "updatedAt": "2026-12-23T20:32:07.136Z",
+        "type": "command_execution",
+        "input": "vp test run",
+        "outputOmitted": true
+      }
+    },
+    {
+      "position": 17,
+      "visibility": "local",
+      "sourceThreadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+      "sourceItemId": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A1",
+      "item": {
+        "id": "turn-item:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A1",
+        "threadId": "13e8ae80-d2c3-4a65-9505-67e09044b0cd",
+        "runId": "run:thread:13e8ae80-d2c3-4a65-9505-67e09044b0cd:ordinal:2",
+        "nodeId": "node:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A1",
+        "providerThreadId": "provider-thread:3yvkRh2t53C8MQE-TlStVI",
+        "providerTurnId": "provider-turn:provider:devReplay:native-turn:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2",
+        "nativeItemRef": {
+          "driver": "devReplay",
+          "nativeId": "9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e:turn:2:assistant:1",
+          "strength": "weak"
+        },
+        "parentItemId": null,
+        "ordinal": 2000008,
+        "status": "completed",
+        "title": null,
+        "startedAt": "2026-12-23T20:32:07.196Z",
+        "completedAt": "2026-12-23T20:32:08.167Z",
+        "updatedAt": "2026-12-23T20:32:08.167Z",
+        "type": "assistant_message",
+        "messageId": "message:provider:devReplay:native-item:provider-instance%3AdevReplay%3A9ab5ce8e-b9a1-4e1f-9947-2571d56a2f5e%3Aturn%3A2%3Aassistant%3A1",
+        "text": "## Done\n\nI added `clamp` next to `sum` and the tests pass.\n\n- Reads the manifest first\n- Asks before it writes\n- Streams a terminal result\n\n```ts\nclamp(12, 0, 10); // 10\nclamp(-3, 0, 10); // 0\n```\n\n| Step | Tool | Result |\n| --- | --- | --- |\n| Read | `read` | 1 file |\n| Edit | `edit` | +4 lines |\n| Test | `execute` | 12 passed |\n\nThis turn is a replay. It costs nothing, so send it again as often as you need.",
+        "streaming": false
+      }
+    }
+  ],
+  "updatedAt": "2026-12-23T20:32:08.449Z"
+}

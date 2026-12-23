@@ -24,6 +24,8 @@ use crate::ws::{Compression, Message, ReadError, Reader, WebSocket, Writer, clos
 /// How long after the last write the server says it is still there. Reverse proxies close a
 /// socket after 60 seconds without upstream bytes.
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(20);
+/// The longest heartbeat a client may ask for.
+const MAX_HEARTBEAT: Duration = Duration::from_secs(30 * 60);
 /// Frames waiting for the socket, beyond which request handlers wait.
 const OUTBOUND_FRAMES: usize = 16;
 /// Frames are written together up to about this size.
@@ -56,8 +58,9 @@ pub struct ServeOptions {
     pub ack_window: u32,
     /// Whether to split long messages, set by the `frameParts` query parameter.
     pub frame_parts: bool,
-    /// See [`HEARTBEAT_INTERVAL`]. It is also how long a connection is quiet before its
-    /// compressor is freed.
+    /// See [`HEARTBEAT_INTERVAL`]; zero sends none. A quiet connection's compressor is freed
+    /// after this long, or after [`HEARTBEAT_INTERVAL`] if that is shorter. Set by the
+    /// `heartbeatSeconds` query parameter, up to 30 minutes, for a phone that must not be woken.
     pub heartbeat: Duration,
     /// Requests that may run at once. The TypeScript server has no limit; this only stops a
     /// broken client from using up memory.
@@ -85,6 +88,11 @@ impl ServeOptions {
             match key {
                 "ackWindow" => options.ack_window = parse_ack_window(value),
                 "frameParts" => options.frame_parts = true,
+                "heartbeatSeconds" => {
+                    if let Some(heartbeat) = parse_heartbeat(value) {
+                        options.heartbeat = heartbeat;
+                    }
+                }
                 _ => {}
             }
         }
@@ -101,6 +109,16 @@ fn parse_ack_window(value: &str) -> u32 {
         .parse()
         .unwrap_or(u32::MAX)
         .clamp(1, crate::window::MAX_ACK_WINDOW)
+}
+
+/// `None` for anything but whole seconds, which leaves the default.
+fn parse_heartbeat(value: &str) -> Option<Duration> {
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    // Only a huge number fails to parse.
+    let seconds = value.parse().unwrap_or(u64::MAX);
+    Some(Duration::from_secs(seconds).min(MAX_HEARTBEAT))
 }
 
 /// Why a connection ended.
@@ -275,11 +293,15 @@ async fn write_loop<W: AsyncWrite + Unpin>(
 ) -> std::io::Result<()> {
     let mut last_write = Instant::now();
     let mut last_data = last_write;
+    let compressor_idle = match heartbeat.min(HEARTBEAT_INTERVAL) {
+        Duration::ZERO => HEARTBEAT_INTERVAL,
+        idle => idle,
+    };
     let mut timer = std::pin::pin!(tokio::time::sleep(heartbeat));
     loop {
         let next = tokio::select! {
             next = queued.recv() => next,
-            () = &mut timer => {
+            () = &mut timer, if !heartbeat.is_zero() => {
                 let due = last_write + heartbeat;
                 if Instant::now() < due {
                     timer.as_mut().reset(due);
@@ -326,7 +348,7 @@ async fn write_loop<W: AsyncWrite + Unpin>(
         }
         writer.flush().await?;
         last_write = Instant::now();
-        if writer.holds_compressor() && last_write.duration_since(last_data) >= heartbeat {
+        if writer.holds_compressor() && last_write.duration_since(last_data) >= compressor_idle {
             writer.release_compressor();
         }
     }
@@ -547,5 +569,24 @@ mod tests {
         }
         assert!(ServeOptions::from_query("a=1&frameParts=1").frame_parts);
         assert_eq!(ServeOptions::from_query("").ack_window, 1);
+    }
+
+    #[test]
+    fn reads_the_heartbeat_a_client_asks_for() {
+        let cases = [
+            ("", 20),
+            ("x", 20),
+            ("-1", 20),
+            ("1.5", 20),
+            ("0", 0),
+            ("600", 600),
+            ("1800", 1800),
+            ("1801", 1800),
+            ("99999999999999999999", 1800),
+        ];
+        for (value, seconds) in cases {
+            let options = ServeOptions::from_query(&format!("heartbeatSeconds={value}"));
+            assert_eq!(options.heartbeat, Duration::from_secs(seconds), "{value}");
+        }
     }
 }

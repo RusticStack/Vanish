@@ -206,7 +206,9 @@ impl Workspaces {
             return on_disk(cwd, move || list_folder(&*git, &root, &directory))?;
         }
         let (view, _) = self.indexes.get(&root, &Cancel::default());
-        Ok(view.listing.get_or_init(|| whole_listing(&view)).clone())
+        let mut listing = view.listing.get_or_init(|| whole_listing(&view)).clone();
+        listing.truncated |= view.behind;
+        Ok(listing)
     }
 
     /// The ignored files of a workspace, leaving out folders that hold nothing else.
@@ -342,7 +344,8 @@ fn browse(home: &str, partial_path: &str, cwd: Option<&str>) -> Result<Browse, B
     let prefix = prefix.to_lowercase();
     let mut entries = Vec::new();
     let mut links = Vec::new();
-    for entry in listing.into_iter().flatten().flatten() {
+    for entry in listing.into_iter().flatten() {
+        let entry = entry.map_err(|e| read_error(&parent_path, e))?;
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
@@ -669,9 +672,10 @@ fn ignored_files(git: &dyn Git, root: &str, query: Option<&str>) -> IgnoredFiles
         pending.drain(..start);
     });
     if !matches!(code, Ok(0)) {
+        // Git refusing means no repository; a Git that did not finish means unknown.
         return IgnoredFiles {
             files: Vec::new(),
-            truncated: false,
+            truncated: code.is_err(),
         };
     }
     keep_smallest(&mut kept, &mut truncated);

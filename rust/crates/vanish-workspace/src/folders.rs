@@ -273,7 +273,8 @@ struct Child {
 /// The entries of a folder that may be folders, in UTF-16 order.
 fn child_folders(folder: &str) -> std::io::Result<Vec<Child>> {
     let mut children: Vec<Child> = fs::read_dir(folder)?
-        .filter_map(Result::ok)
+        .collect::<std::io::Result<Vec<_>>>()?
+        .into_iter()
         .filter_map(|entry| {
             let kind = entry.file_type().ok()?;
             let name = entry.file_name().into_string().ok()?;
@@ -331,8 +332,9 @@ fn code_workspace(root: &str, file: &str) -> Option<Vec<(String, String)>> {
 fn scan_with(probe: &mut Probe, root: &str, ignored: Option<&[String]>) -> Result<Scan, ScanError> {
     let unreadable = || ScanError(root.to_owned());
     let names: Vec<String> = fs::read_dir(root)
+        .and_then(Iterator::collect::<std::io::Result<Vec<_>>>)
         .map_err(|_| unreadable())?
-        .filter_map(Result::ok)
+        .into_iter()
         .filter_map(|entry| entry.file_name().into_string().ok())
         .collect();
     let mut workspace_files: Vec<&String> = names

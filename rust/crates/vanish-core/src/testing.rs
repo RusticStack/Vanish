@@ -53,6 +53,10 @@ pub struct DecisionCase {
     pub state: Records,
     pub facts: Facts,
     pub ids: RecordedIds,
+    /// [`DecideContext::restore_shares_workspace`], which the dispatcher reads from disk.
+    pub restore_shares_workspace: bool,
+    /// What the caller handed the dispatcher along with the command.
+    pub options: DispatchOptions,
 }
 
 impl Fixture {
@@ -73,6 +77,7 @@ impl Fixture {
             let mut value: Value = serde_json::from_str(&line).map_err(|error| fail(&error))?;
             match value["k"].as_str() {
                 Some("row") => {
+                    drop_issue_links(&mut value);
                     let id = value["id"]
                         .as_u64()
                         .ok_or_else(|| fail(&"a row without id"))?;
@@ -80,7 +85,15 @@ impl Fixture {
                     fixture.rows.insert(id, (table, value["row"].take()));
                 }
                 Some("schema") => {}
-                _ => fixture.cases.push(value),
+                // The recordings hold thread issue links, which were dropped: their commands
+                // are skipped and the links are taken out of everything else.
+                _ => {
+                    let kind = value["command"]["type"].as_str().unwrap_or_default();
+                    if !kind.starts_with("thread.issue.") {
+                        drop_issue_links(&mut value);
+                        fixture.cases.push(value);
+                    }
+                }
             }
         }
         Ok(fixture)
@@ -244,13 +257,59 @@ impl Fixture {
             held_for_limit_reset: BTreeSet::new(),
             runtime_policy: Arc::new(policy),
         };
+        let cancelled_task = cancelled_task(case)?;
+        let mut ids = case["ids"].as_array().cloned().unwrap_or_default();
+        // The marker's event is made outside the recorded id allocator.
+        if cancelled_task.is_some()
+            && let Some(event) = case["out"]["events"].as_array().and_then(|events| events.last())
+        {
+            ids.push(json!({"kind": "event", "id": event["id"]}));
+        }
+        // The recorder kept no file system answers; this refusal is the only place one shows.
+        let restore_shares_workspace = case["out"]["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("requires an isolated worktree"));
         Ok(DecisionCase {
+            restore_shares_workspace,
+            options: DispatchOptions {
+                cancelled_task,
+                ..DispatchOptions::default()
+            },
             command,
             now: time(&case["now"])?,
             state,
             facts,
-            ids: RecordedIds::new(&case["ids"]),
+            ids: RecordedIds::new(&Value::Array(ids)),
         })
+    }
+}
+
+/// The task `cancel_task` marked: the recorder kept the event it became, not the argument.
+fn cancelled_task(
+    case: &Value,
+) -> Result<Option<Box<vanish_contracts::OrchestrationV2Subagent>>, LoadError> {
+    let last = case["out"]["events"].as_array().and_then(|events| events.last());
+    match last {
+        Some(event)
+            if case["command"]["type"] == "thread.stop"
+                && event["type"] == "subagent.updated"
+                && event["threadId"] != case["command"]["threadId"]
+                && event["payload"]["cancelledRunId"].is_string() =>
+        {
+            decode(&event["payload"], "the cancelled task").map(Some)
+        }
+        _ => Ok(None),
+    }
+}
+
+fn drop_issue_links(value: &mut Value) {
+    match value {
+        Value::Object(members) => {
+            members.remove("issues");
+            members.values_mut().for_each(drop_issue_links);
+        }
+        Value::Array(items) => items.iter_mut().for_each(drop_issue_links),
+        _ => {}
     }
 }
 
@@ -586,9 +645,12 @@ pub async fn decide_case(store: &Store, case: DecisionCase) -> Result<Result<Pla
             let context = match crate::dispatch::decide_context(
                 &view,
                 &case.command,
-                &DispatchOptions::default(),
+                &case.options,
             ) {
-                Ok(context) => context,
+                Ok(context) => crate::model::DecideContext {
+                    restore_shares_workspace: case.restore_shares_workspace,
+                    ..context
+                },
                 Err(error) => return Ok(Err(error)),
             };
             let decision = Decision {

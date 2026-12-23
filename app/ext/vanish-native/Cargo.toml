@@ -1,0 +1,17 @@
+[package]
+name = "vanish-native"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+indexmap = "2"
+nsh-base = "0.11.0"
+nsh-core = "0.11.0"
+serde = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["sync"] }
+vanish-client = { path = "../../../rust/crates/vanish-client" }
+vanish-timeline = { path = "../../../rust/crates/vanish-timeline" }
