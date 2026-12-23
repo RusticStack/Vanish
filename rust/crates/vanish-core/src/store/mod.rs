@@ -52,6 +52,10 @@ struct Signals {
 
 impl Store {
     /// Creates the tables this database does not have yet (DESIGN.md section 2).
+    pub async fn close(&self) -> Result<(), Error> {
+        Ok(self.db.close().await?)
+    }
+
     pub async fn open(db: Database) -> Result<Self, Error> {
         db.migrate(schema::SCHEMA).await?;
         Ok(Self {

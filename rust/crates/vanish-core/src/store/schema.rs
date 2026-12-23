@@ -50,6 +50,7 @@ CREATE TABLE outbox (
 );
 CREATE INDEX outbox_pending ON outbox (lane, available_at) WHERE status = 'pending';
 CREATE INDEX outbox_open ON outbox (thread_id) WHERE status IN ('pending', 'running');
+CREATE INDEX outbox_failed ON outbox (thread_id) WHERE status = 'failed';
 CREATE INDEX outbox_settled ON outbox (completed_at) WHERE status IN ('succeeded', 'cancelled');
 CREATE INDEX outbox_command ON outbox (command_id);
 CREATE INDEX outbox_steers ON outbox (thread_id) WHERE type = 'provider-turn.steer';
