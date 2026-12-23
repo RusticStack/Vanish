@@ -278,12 +278,12 @@ fn is_maintenance_command(text: &str, attachments: &[ChatAttachment]) -> bool {
         && (text.eq_ignore_ascii_case("/compact") || text.eq_ignore_ascii_case("/logout"))
 }
 
-fn is_maintenance(message: &Message) -> bool {
+pub(crate) fn is_maintenance(message: &Message) -> bool {
     is_maintenance_command(&message.text, &message.attachments)
 }
 
 /// A wake the provider's own buffered output is drained by.
-fn is_buffered_provider_notification(
+pub(crate) fn is_buffered_provider_notification(
     created_by: OrchestrationV2Actor,
     source: OrchestrationV2CreationSource,
     notification: Option<&OrchestrationV2Notification>,
