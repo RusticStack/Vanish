@@ -125,8 +125,7 @@ export function outbox(options: {
 
   const fork = async () => {
     setDraft(key, "");
-    const chat = await attempt("Could not fork the chat", data.fork());
-    if (chat) navigate({ name: "chat", chat });
+    await attempt("Could not fork the chat", data.fork().then((chat) => navigate({ name: "chat", chat })));
   };
 
   const saveEdit = async (runId: string, intent: Intent) => {
