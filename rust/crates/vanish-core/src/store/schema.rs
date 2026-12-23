@@ -75,6 +75,8 @@ CREATE TABLE threads (
   updated_at INTEGER NOT NULL,
   origin TEXT,
   origin_fork INTEGER NOT NULL DEFAULT 0,
+  -- An imported thread that has taken a turn here; a later import leaves it alone.
+  ran_here INTEGER NOT NULL DEFAULT 0,
   -- For a fork of a run: the source's run ids it shows, fixed when it was made.
   fork_runs TEXT,
   body TEXT NOT NULL
