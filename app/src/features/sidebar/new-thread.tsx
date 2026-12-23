@@ -1,7 +1,7 @@
 // A chat not yet started: the question over the composer with the project it goes to, and
 // the screen before there is any project. The server is chosen in the composer.
-import { computed, Scroll, signal, Text, untracked, View } from "nsh";
-import { draft, replace, runCommand, setDraft } from "../../shell/api";
+import { computed, Scroll, signal, Text, View } from "nsh";
+import { moveDraft, replace, runCommand } from "../../shell/api";
 import { Button, cx, EmptyState, focusRing, Icon, Input, Popover, ProjectIcon } from "../../ui";
 import { sidebarData, type ProjectEntry } from "./data";
 import { addProject } from "./menus";
@@ -17,12 +17,7 @@ const entryOf = (at: Target) => sidebarData().projects().find((project) => holds
 
 /** Moves what is being written to another project; its text goes along. */
 function moveTo(from: Target, to: Target) {
-  const text = untracked(() => draft(draftKey(from)));
-  // A text already waiting there is not written over.
-  if (text && !untracked(() => draft(draftKey(to)))) {
-    setDraft(draftKey(to), text);
-    setDraft(draftKey(from), "");
-  }
+  moveDraft(draftKey(from), draftKey(to));
   replace({ name: "draft", server: to.server, projectId: to.projectId });
 }
 
