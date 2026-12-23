@@ -238,7 +238,8 @@ for (const scenario of scenarios) {
               `${JSON.stringify({ k: "scenario", name: scenario.name, settings: (scenario as any).settings ?? {} })}\n${text}\n`
                 .replaceAll(home.replaceAll("\\", "\\\\"), "<root>")
                 .replaceAll(home, "<root>")
-                .replaceAll(root.replaceAll("\\", "/"), "<root>"),
+                .replaceAll(root.replaceAll("\\", "/"), "<root>")
+                .replaceAll(/[A-Z]:(?:\\+[\w.-]+)+?\\+t3-orchestrator-v2-mcp-record-\w+/g, "<server>"),
             );
           }),
         ),
