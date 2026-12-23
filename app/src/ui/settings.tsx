@@ -47,8 +47,9 @@ export function SettingsRow(props: {
         props.class,
       )}
     >
+      {/* A wide control moves under the text where the row is narrow. */}
       <View class="flex-row flex-wrap items-center gap-x-4 gap-y-2">
-        <View class="min-w-0 grow basis-56 gap-0.5">
+        <View class="min-w-40 flex-1 gap-0.5">
           <View class="min-h-6 flex-row items-center gap-1.5">
             <Text class="min-w-0 shrink text-sm font-medium text-foreground">{props.title}</Text>
             {props.mark}

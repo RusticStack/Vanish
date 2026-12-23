@@ -24,7 +24,7 @@ export function ScopeBar(props: { projects?: boolean }) {
           accessibilityLabel="Project"
           value={scope().project ? `${scope().server}/${scope().project}` : ALL}
           options={[
-            { value: ALL, label: "All projects", icon: "folders" as never },
+            { value: ALL, label: "All projects" },
             ...projects().map((project) => ({
               value: `${project.server}/${project.id}`,
               label: project.title,

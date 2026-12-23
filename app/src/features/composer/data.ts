@@ -1,0 +1,414 @@
+// What the composer reads and asks, by names of packages/contracts. A module of vanish-native
+// fills it in; `fixture.ts` does with invented data for tests and pictures.
+import type { ChatRef, DraftContext, Provider } from "../../shell/api";
+import type { WorkspaceChoice } from "../../shell/git";
+
+export type RuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
+export type InteractionMode = "default" | "plan";
+
+/** A chat, or the new chat of a project. */
+export interface Target {
+  chat: ChatRef | null;
+  server: string;
+  projectId: string | null;
+}
+
+// Models
+
+export interface OptionChoice {
+  id: string;
+  label: string;
+  description: string | null;
+}
+
+/** Something a model lets one choose. The value of a boolean option is "true" or "false". */
+export interface ModelOption {
+  id: string;
+  label: string;
+  type: "select" | "boolean";
+  /** `mode` is the agent's own session mode, which can skip approvals. */
+  role: "reasoning" | "mode" | null;
+  choices: readonly OptionChoice[];
+  defaultValue: string | null;
+}
+
+export interface Model {
+  slug: string;
+  name: string;
+  /** The vendor behind a model that a provider resells. */
+  subProvider: string | null;
+  isNew: boolean;
+  isLegacy: boolean;
+  options: readonly ModelOption[];
+}
+
+/** A provider signed in with one account. */
+export interface ProviderInstance {
+  instanceId: string;
+  driver: Provider;
+  label: string;
+  /** Why its models cannot be used now: "Not signed in". */
+  problem: string | null;
+  models: readonly Model[];
+  runtimeModes: readonly RuntimeMode[];
+  supportsPlan: boolean;
+  limits: readonly UsageWindow[];
+}
+
+export interface OptionValue {
+  id: string;
+  value: string;
+}
+
+export interface ModelSelection {
+  instanceId: string;
+  model: string;
+  options: readonly OptionValue[];
+}
+
+/** A limit of the account, as the official program reports it. */
+export interface UsageWindow {
+  id: string;
+  label: string;
+  usedPercent: number;
+  /** Epoch milliseconds. */
+  resetsAt: number | null;
+}
+
+export interface ContextUse {
+  usedTokens: number;
+  maxTokens: number | null;
+}
+
+// The turn and what waits behind it
+
+export type TurnPhase = "idle" | "starting" | "running" | "stopping";
+
+export interface Turn {
+  phase: TurnPhase;
+  runId: string | null;
+  /** A message can reach the running turn. */
+  canSteer: boolean;
+  /** Stop did not work for a while: it can be pressed again. */
+  stopTimedOut: boolean;
+  /** The last turn was cut off, or the queue is held: Send with nothing typed goes on. */
+  canResume: boolean;
+}
+
+export interface QueuedMessage {
+  runId: string;
+  text: string;
+  attachments: readonly Attachment[];
+  /** Who wrote it, when not the user: an automation or another agent. */
+  from: string | null;
+  /** Null when it can be sent now, else why not. */
+  held: string | null;
+  /** Still on its way to the server. */
+  saving: boolean;
+}
+
+export interface Goal {
+  title: string;
+  objective: string;
+  /** "12k / 200k tokens · 5m · 3 checks". */
+  progress: string;
+  active: boolean;
+  canResume: boolean;
+  canClear: boolean;
+}
+
+/** Something to know before sending, with what can be done about it. */
+export interface Notice {
+  id: string;
+  tone: "info" | "warning" | "error";
+  title: string;
+  detail: string | null;
+  actions: readonly { id: string; label: string }[];
+  dismissible: boolean;
+}
+
+// What the agent asks
+
+export type ApprovalDecision = "accept" | "acceptForSession" | "acceptAlways" | "decline" | "cancel";
+
+export interface ApprovalOption {
+  decision: ApprovalDecision;
+  label: string;
+  warning: string | null;
+}
+
+/** A part of a text shown as a label in its place: an invisible character by its name. */
+export interface TextMark {
+  line: number;
+  start: number;
+  end: number;
+  label: string;
+}
+
+export interface Approval {
+  /** "Command approval". */
+  title: string;
+  /** The app or background task that asks. */
+  appName: string | null;
+  text: string;
+  /** Draws the text as code, in this language. */
+  language: string | null;
+  marks: readonly TextMark[];
+  /** The change as a unified diff, when the provider sent it. */
+  patch: string | null;
+  reason: string | null;
+  /** Why it asks although everything is allowed. */
+  whyAsked: string | null;
+  options: readonly ApprovalOption[];
+  /** A decline can carry what the user typed. */
+  supportsFeedback: boolean;
+}
+
+export interface QuestionChoice {
+  label: string;
+  description: string;
+  value: string;
+  /** Markdown shown under the choice. */
+  preview: string | null;
+}
+
+export interface Question {
+  id: string;
+  header: string;
+  question: string;
+  options: readonly QuestionChoice[];
+  multiSelect: boolean;
+  minSelections: number | null;
+  allowCustomAnswer: boolean;
+  initialAnswer: string | null;
+  required: boolean | null;
+}
+
+export interface QuestionSet {
+  questions: readonly Question[];
+  /** It can be closed without an answer. */
+  dismissible: boolean;
+}
+
+export interface ProposedPlan {
+  title: string;
+  markdown: string;
+}
+
+export interface SecretField {
+  name: string;
+  label: string;
+  placeholder: string | null;
+  secret: boolean;
+  optional: boolean;
+}
+
+export interface SecretAsk {
+  label: string;
+  reason: string;
+  /** The page where the secret is made. */
+  url: string | null;
+  fields: readonly SecretField[];
+  /** The agent's commands can read it from a private file; else it never sees it. */
+  toFile: boolean;
+}
+
+export interface HandoffPlace {
+  environmentId: string;
+  label: string;
+  /** Why the chat cannot move there. */
+  problem: string | null;
+  /** Empty when the project is there already. */
+  projects: readonly { id: string; title: string; path: string }[];
+}
+
+export interface HandoffAsk {
+  /** Null while the machines are being asked. */
+  places: readonly HandoffPlace[] | null;
+}
+
+/** One thing the agent waits for. Exactly one of the parts after `problem` is set. */
+export interface AgentRequest {
+  id: string;
+  chat: ChatRef;
+  /** The title of the child chat that asks; null for this one. */
+  from: string | null;
+  /** Why it can no longer be answered: its process is gone. */
+  problem: string | null;
+  approval: Approval | null;
+  question: QuestionSet | null;
+  plan: ProposedPlan | null;
+  secret: SecretAsk | null;
+  handoff: HandoffAsk | null;
+}
+
+/** Answers by question id. A question left out was not answered. */
+export type Answers = Record<string, string | readonly string[]>;
+
+// What is written
+
+export interface Attachment {
+  id: string;
+  name: string;
+  kind: "image" | "file";
+  sizeBytes: number;
+  /** A picture to show: an address for `Image`. */
+  preview: string | null;
+  state: "preparing" | "uploading" | "ready" | "failed";
+  /** 0 to 100 while uploading. */
+  progress: number | null;
+  problem: string | null;
+}
+
+export type SuggestionKind = "file" | "folder" | "thread" | "skill" | "command" | "app";
+
+export interface Suggestion {
+  id: string;
+  kind: SuggestionKind;
+  label: string;
+  detail: string | null;
+  badge: string | null;
+  /** What takes the place of the typed word. */
+  insert: string;
+  /** What the app does instead of inserting. */
+  action: "model" | "side" | "fork" | "clear" | null;
+  /** Why it cannot be chosen now. */
+  disabled: string | null;
+}
+
+export type Delivery = "auto" | "queue" | "steer";
+
+export interface Outgoing {
+  text: string;
+  attachments: readonly string[];
+  selection: ModelSelection | null;
+  runtimeMode: RuntimeMode;
+  interactionMode: InteractionMode;
+  delivery: Delivery;
+  /** The agent starts without the earlier messages. */
+  freshContext: boolean;
+  /** Comments, terminal excerpts and files that go with it. */
+  contexts: readonly DraftContext[];
+  /** Where a new chat works; null for a chat that has begun. */
+  workspace: WorkspaceChoice | null;
+}
+
+/** A message put aside, with its attachments. */
+export interface Stashed {
+  id: string;
+  /** The start of its text. */
+  snippet: string;
+  files: number;
+  /** Epoch milliseconds. */
+  at: number;
+}
+
+/** A machine a new chat can start on. */
+export interface Machine {
+  server: string;
+  label: string;
+  connected: boolean;
+  /** The same repository on that machine; null when it has none. */
+  projectId: string | null;
+}
+
+/** Everything the composer needs of one target. Reads are signals; a command rejects with the
+ *  text to show. */
+export interface Composing {
+  /** False while the server cannot be reached. */
+  connected(): boolean;
+  /** Why nothing can be sent now: "Messages loading". */
+  blocked(): string | null;
+  turn(): Turn;
+  /** What a message does while the agent runs. */
+  followUp(): "steer" | "queue";
+  requests(): readonly AgentRequest[];
+  queue(): readonly QueuedMessage[];
+  goal(): Goal | null;
+  notices(): readonly Notice[];
+  context(): ContextUse | null;
+  providers(): readonly ProviderInstance[];
+  /** Models marked with a star, as `instance/slug`. */
+  favorites(): readonly string[];
+  setFavorite(model: string, on: boolean): Promise<void>;
+  selection(): ModelSelection | null;
+  runtimeMode(): RuntimeMode;
+  interactionMode(): InteractionMode;
+  /** Every machine, for a new chat. */
+  machines(): readonly Machine[];
+  /** Before a new chat goes to another machine: its attachments go along. */
+  moveTo(target: Target): Promise<void>;
+  /** The chat has begun: its provider stays, unless the session can be handed over. */
+  started(): boolean;
+  /** Whether this chat can go on with another account or provider. */
+  canSwitchTo(instanceId: string): boolean;
+  /** What the user wrote in this chat, newest first. */
+  history(before: number): Promise<string | null>;
+
+  attachments(): readonly Attachment[];
+  attach(files: readonly NewFile[]): Promise<void>;
+  detach(id: string): void;
+  retryAttachment(id: string): void;
+
+  /** `marker` is the character that opened the list, `query` what follows it. */
+  suggest(marker: Marker, query: string, atStart: boolean): Promise<readonly Suggestion[]>;
+
+  setSelection(selection: ModelSelection): Promise<void>;
+  setRuntimeMode(mode: RuntimeMode): Promise<void>;
+  setInteractionMode(mode: InteractionMode): Promise<void>;
+
+  /** Resolves to the chat: a new one when the target was a new chat. */
+  send(message: Outgoing): Promise<ChatRef>;
+  stop(): Promise<void>;
+  resume(): Promise<void>;
+
+  sendQueued(runId: string): Promise<void>;
+  editQueued(runId: string, text: string): Promise<void>;
+  /** In front of another one, or null for the end. */
+  moveQueued(runId: string, before: string | null): Promise<void>;
+  removeQueued(runId: string): Promise<void>;
+
+  decide(request: AgentRequest, decision: ApprovalDecision, feedback: string | null): Promise<void>;
+  answer(request: AgentRequest, answers: Answers): Promise<void>;
+  dismissQuestion(request: AgentRequest): Promise<void>;
+  /** Starts the work a plan describes, here or in a new chat. */
+  implement(request: AgentRequest, newChat: boolean): Promise<void>;
+  /** Puts a plan away; it stays in the chat. */
+  dismissPlan(request: AgentRequest): Promise<void>;
+  /** Null declines. */
+  answerSecret(request: AgentRequest, values: Record<string, string> | null): Promise<void>;
+  /** Null declines. */
+  answerHandoff(request: AgentRequest, place: { environmentId: string; projectId: string | null } | null): Promise<void>;
+
+  act(notice: string, action: string | null): Promise<void>;
+  setGoal(action: "resume" | "clear"): Promise<void>;
+
+  /** Newest first, the same for all chats. */
+  stashed(): readonly Stashed[];
+  /** Puts the text and the attachments aside. */
+  stash(text: string): Promise<void>;
+  /** Takes one back: its attachments are here again, its text is the answer. */
+  unstash(id: string): Promise<string>;
+  dropStashed(id: string): Promise<void>;
+
+  /** Opens a chat beside this one with its context. */
+  startSideChat(text: string): Promise<ChatRef>;
+  fork(): Promise<ChatRef>;
+}
+
+export type Marker = "@" | "$" | "/";
+
+/** A file of this computer, picked or pasted bytes, or a text too long for the message. */
+export type NewFile = { path: string } | { file: File } | { name: string; text: string };
+
+let open: ((target: Target) => Composing) | null = null;
+
+/** Set once at startup. */
+export function provideComposing(source: (target: Target) => Composing) {
+  open = source;
+}
+
+export function composing(target: Target): Composing {
+  if (!open) throw new Error("no composer data provided");
+  return open(target);
+}

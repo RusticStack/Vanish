@@ -361,7 +361,7 @@ fn apply_one(
         }
         DomainEvent::ProviderSessionAttached(event) => {
             touches = false;
-            rows::provider_session(conn, &event.payload)?;
+            rows::provider_session(conn, Some(thread_id.as_str()), &event.payload)?;
             if event.r#type
                 == OrchestrationV2DomainEventProviderSessionAttachedType::ProviderSessionAttached
             {

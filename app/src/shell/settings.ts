@@ -12,6 +12,8 @@ export interface DeviceSettings {
   threadPopoutWindowsEnabled: boolean;
   composerRequiresModifier: boolean;
   introSeen: boolean;
+  /** The steps after the first intro are not finished. */
+  firstRunPending: boolean;
 
   // The pages of `features/settings` show these; the screen that a setting changes reads it.
   notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
@@ -60,6 +62,7 @@ export interface DeviceSettings {
   fontSizeCode: number;
   fontSizeTerminal: number;
   wordWrap: boolean;
+  /** The sidebar as folders of projects instead of one list. */
   boringSidebarEnabled: boolean;
   boringSidebarMultilineRows: boolean;
   sidebarThreadGroupTint: boolean;
@@ -77,6 +80,7 @@ export const deviceDefaults: DeviceSettings = {
   threadPopoutWindowsEnabled: true,
   composerRequiresModifier: false,
   introSeen: false,
+  firstRunPending: false,
 
   notificationMode: "off",
   notificationsOnlyWhenNeeded: false,
