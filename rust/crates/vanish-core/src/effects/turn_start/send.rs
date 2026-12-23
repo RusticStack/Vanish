@@ -11,6 +11,7 @@ use vanish_contracts::{
 
 use crate::decide::thread_state::is_scheduled_fresh_run;
 use crate::decide::view::View;
+use crate::recovery::{TurnNotes, turn_context_notes};
 use crate::model::{
     DomainEvent, Error, EventBody, ProviderError, ProviderErrorKind, TurnInput, TurnMessage, Write,
 };
@@ -22,7 +23,7 @@ use super::super::delivery::{
     self, BUDGET_EXCEEDED, Delivery, Refused, UNCERTAIN_DELIVERY, native_thread_id, quote_slash_commands, wire,
 };
 use super::super::start_context::{self, Handoffs, Native, signal_item_id};
-use super::super::{Effects, Failure, control, pending, prompt};
+use super::super::{Effects, Failure, control, prompt};
 use super::history::Retry;
 use super::{Opened, RESUME_PROMPT, Start, is_slash, with_recovery};
 
@@ -227,12 +228,12 @@ impl Effects {
         Ok(text)
     }
 
-    async fn turn_notes(&self, start: &Start) -> Result<pending::TurnNotes, Error> {
+    async fn turn_notes(&self, start: &Start) -> Result<TurnNotes, Error> {
         let loaded = Arc::clone(&start.loaded);
         self.inner
             .env
             .store
-            .read(move |conn| pending::turn_context_notes(conn, &loaded.thread, &loaded.run))
+            .read(move |conn| turn_context_notes(conn, &loaded.thread, &loaded.run))
             .await
     }
 
