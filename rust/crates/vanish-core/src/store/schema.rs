@@ -141,6 +141,9 @@ CREATE INDEX items_thread_run ON items (thread_id, run_id);
 CREATE INDEX items_open ON items (thread_id, ordinal)
   WHERE status IN ('pending', 'running', 'waiting');
 CREATE INDEX items_user ON items (thread_id, ordinal) WHERE type = 'user_message';
+CREATE INDEX items_node ON items (node_id) WHERE node_id IS NOT NULL;
+CREATE INDEX items_message ON items (thread_id, json_extract(body, '$.messageId'), ordinal)
+  WHERE type IN ('user_message', 'assistant_message');
 
 -- Positions taken for items that are not written yet. An item that is stored keeps its
 -- position in `items`, and its row here is removed.
@@ -191,6 +194,17 @@ CREATE INDEX records_open ON records (thread_id, kind)
 CREATE INDEX records_run ON records (run_id, kind) WHERE run_id IS NOT NULL;
 CREATE INDEX records_owner ON records (owner_id) WHERE owner_id IS NOT NULL;
 CREATE INDEX records_native ON records (native_id) WHERE native_id IS NOT NULL;
+CREATE INDEX records_node ON records (json_extract(body, '$.nodeId'), kind)
+  WHERE kind IN ('provider_turn', 'checkpoint');
+CREATE INDEX records_turn_requests ON records (json_extract(body, '$.providerTurnId'))
+  WHERE kind = 'request';
+CREATE INDEX records_runless ON records (thread_id, json_extract(body, '$.startedAt'), id)
+  WHERE kind = 'node' AND run_id IS NULL;
+CREATE INDEX records_ready ON records (thread_id, json_extract(body, '$.appRunOrdinal'))
+  WHERE kind = 'checkpoint' AND status = 'ready';
+CREATE INDEX records_baseline ON records (thread_id) WHERE kind = 'checkpoint' AND run_id IS NULL;
+CREATE INDEX records_capturing ON records (thread_id)
+  WHERE kind = 'checkpoint' AND status IN ('pending', 'capturing');
 
 CREATE TABLE subagents (
   id TEXT NOT NULL UNIQUE,
