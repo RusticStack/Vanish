@@ -40,7 +40,7 @@ pub use event::{
     UsageWindow, UsageWindowKind,
 };
 pub use home::{HomeError, HomeLayout};
-pub use launch::Launch;
+pub use launch::{Launch, tokenize};
 pub use models::{Capabilities, Choice, Model, OptionDescriptor};
 pub use permissions::{Access, Permissions};
 pub use usage::{AccountUsage, ResetCredits};

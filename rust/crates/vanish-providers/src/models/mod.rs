@@ -145,7 +145,7 @@ impl Catalog {
 
     /// Marks the models of the program's own list that this list calls old, and moves the
     /// default to the model this list prefers. `family` names a model without its vendor's prefix.
-    pub(crate) fn apply(&self, models: &mut [ServerProviderModel], family: fn(&str) -> &str) {
+    pub(crate) fn apply(&self, models: &mut [ServerProviderModel], family: impl Fn(&str) -> &str) {
         for model in models.iter_mut().filter(|model| !model.is_custom) {
             let entry = self
                 .models
