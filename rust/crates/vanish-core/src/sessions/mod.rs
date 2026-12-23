@@ -4,10 +4,14 @@
 // Signatures from package 0. Package F implements them and removes this line.
 #![allow(unused_variables, dead_code)]
 
+pub mod bridge;
+pub mod claude;
+pub mod codex;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use vanish_contracts::{ProviderInstanceId, ProviderSessionId};
+use vanish_contracts::{ProviderInstanceId, ProviderSessionId, ProviderThreadId, ThreadId};
 
 // The bridges use these crates.
 use vanish_acp as _;
@@ -75,6 +79,16 @@ impl Sessions {
         session_id: &ProviderSessionId,
         turn: TurnInput,
     ) -> Result<(), Error> {
+        todo!("package F")
+    }
+
+    /// No run will ever start for the continuation a session asked for: tells the session of
+    /// that provider thread ([`ProviderSession::release_continuation`]).
+    pub async fn release_continuation(
+        &self,
+        thread_id: &ThreadId,
+        provider_thread_id: &ProviderThreadId,
+    ) {
         todo!("package F")
     }
 
