@@ -12,6 +12,8 @@ export interface DeviceSettings {
   threadPopoutWindowsEnabled: boolean;
   composerRequiresModifier: boolean;
   introSeen: boolean;
+  /** The steps after the first intro are not finished. */
+  firstRunPending: boolean;
 }
 
 export const ZOOM = { min: 80, max: 150, step: 10 };
@@ -26,6 +28,7 @@ const defaults: DeviceSettings = {
   threadPopoutWindowsEnabled: true,
   composerRequiresModifier: false,
   introSeen: false,
+  firstRunPending: false,
 };
 
 const KEY = "vanish.settings";
