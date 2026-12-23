@@ -1,7 +1,7 @@
 // The thread panel over invented servers, scripts and limits.
 import { signal } from "nsh";
 import type { Limit, PanelData, Script } from "./data";
-import { client } from "../../shell/api";
+import { client, findProject, findThread } from "../../shell/api";
 
 const HOUR = 3_600_000;
 const limit = (id: string, label: string, left: number, rest: Partial<Limit> = {}): Limit => ({
@@ -13,10 +13,10 @@ export function fixturePanel(): PanelData {
   let made = 0;
   return {
     panel: (chat) => {
-      const thread = client().threads().find((item) => item.server === chat.server && item.id === chat.thread);
+      const thread = findThread(chat);
       const connection = client().connections().find((item) => item.server === chat.server);
       if (!thread || !connection) return null;
-      const project = client().projects().find((item) => item.server === chat.server && item.id === thread.projectId);
+      const project = findProject(chat.server, thread.projectId);
       const fiveHours = limit("5h", "5h", 58, { pace: "on", timeLeft: 55, tick: 55, resetsAt: Date.now() + 2.7 * HOUR });
       const weekly = limit("weekly", "Weekly", 17, { pace: "ahead", timeLeft: 41, tick: 41, resetsAt: Date.now() + 69 * HOUR });
       return {
@@ -30,7 +30,7 @@ export function fixturePanel(): PanelData {
         usage: {
           showUsed: false,
           unavailable: null,
-          groups: [{ key: "claude", provider: thread.provider, label: thread.provider === "codex" ? "Codex" : "Claude", account: null, accounts: 1, weekly: true, summary: [weekly], more: 0, limits: [fiveHours, weekly] }],
+          groups: [{ key: "claude", provider: thread.provider ?? null, label: thread.provider === "codex" ? "Codex" : "Claude", account: null, accounts: 1, weekly: true, summary: [weekly], more: 0, limits: [fiveHours, weekly] }],
         },
         context: { used: 84_200, max: 200_000, percent: 42, compactAt: 167_000, input: 82_900, cached: 79_400, output: 1_300 },
       };

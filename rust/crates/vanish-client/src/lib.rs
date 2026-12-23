@@ -16,6 +16,7 @@ mod connection;
 mod core;
 mod errors;
 mod feed;
+pub mod files;
 mod http;
 mod mode;
 mod model;
@@ -24,6 +25,7 @@ pub mod settings;
 mod shell;
 mod shell_sync;
 mod snapshot;
+pub mod terminal;
 #[cfg(test)]
 mod tests;
 mod time;

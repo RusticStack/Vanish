@@ -116,6 +116,16 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     }
     void attempt("Could not attach the file", data.attach(files));
   };
+  /** A pasted key never stands in the text: a private file does. */
+  const secure = async (pasted: string) => {
+    const asText = { label: "Paste it as text", onPress: () => field?.insert(pasted) };
+    try {
+      field?.insert(await data.secure(pasted));
+      toast({ type: "info", title: "The key is kept out of the chat", description: "This chat's commands can read it from a private file for 24 hours." });
+    } catch (error) {
+      toast({ type: "error", title: "The key was not pasted", description: error instanceof Error ? error.message : String(error), actions: [asText] });
+    }
+  };
   const onPaste = (paste: PasteEvent, plain: boolean) => {
     if (plain) return false;
     for (const file of paste.tooLarge) toast({ type: "error", title: `${file.name} is too large`, description: "A file can have up to 50 MB." });
@@ -123,6 +133,10 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     // A program that copies a picture and its text means the text.
     if (files.length > 0 && !(paste.text && paste.uris.length === 0)) {
       attach(files);
+      return true;
+    }
+    if (!question() && data.hasKey(paste.text)) {
+      void secure(paste.text);
       return true;
     }
     if (paste.text.length < LARGE_PASTE || question()) return false;

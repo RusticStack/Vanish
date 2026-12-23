@@ -5,7 +5,7 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
 use std::thread::JoinHandle;
@@ -25,6 +25,7 @@ use crate::feed::{self, FeedEvent};
 use crate::mode::Mode;
 use crate::shell::ShellStore;
 use crate::snapshot::{ChatSnapshot, ServerSnapshot};
+use crate::terminal::{self, Printer};
 use crate::{
     Changes, ChatKey, ConnectionStatus, Id, ServerKey, ServerTarget, Wake, attention, connection,
     shell_sync,
@@ -33,7 +34,7 @@ use crate::{
 /// Requests from the UI waiting for the client thread.
 const QUEUE: usize = 4096;
 
-type Job = Box<dyn FnOnce(&Rc<Core>) + Send>;
+pub(crate) type Job = Box<dyn FnOnce(&Rc<Core>) + Send>;
 
 pub struct Options {
     /// Where the list, config and opened chats are kept between runs; `None` keeps nothing.
@@ -128,7 +129,7 @@ impl<T> Drop for Feed<T> {
 }
 
 /// Queues work for the client thread. A full queue drains in microseconds, so waiting is brief.
-fn submit(jobs: &mpsc::Sender<Job>, mut job: Job) {
+pub(crate) fn submit(jobs: &mpsc::Sender<Job>, mut job: Job) {
     loop {
         match jobs.try_send(job) {
             Ok(()) | Err(mpsc::error::TrySendError::Closed(_)) => return,
@@ -144,7 +145,9 @@ pub struct Client {
     shared: Arc<Shared>,
     stop: watch::Sender<bool>,
     thread: Option<JoinHandle<()>>,
-    feeds: AtomicU64,
+    feeds: Arc<AtomicU64>,
+    /// Starts with the first terminal.
+    printer: OnceLock<Option<Printer>>,
     #[cfg(test)]
     runtime: tokio::runtime::Handle,
 }
@@ -194,7 +197,8 @@ impl Client {
             shared,
             stop,
             thread: Some(thread),
-            feeds: AtomicU64::new(0),
+            feeds: Arc::new(AtomicU64::new(0)),
+            printer: OnceLock::new(),
             #[cfg(test)]
             runtime: handle,
         })
@@ -204,6 +208,19 @@ impl Client {
     #[cfg(test)]
     pub(crate) fn wakeups(&self) -> u64 {
         self.runtime.metrics().worker_park_count(0)
+    }
+
+    /// The queue of the client thread, for handles that outlive a borrow of the client.
+    pub(crate) fn jobs(&self) -> mpsc::Sender<Job> {
+        self.jobs.clone().unwrap_or_else(|| mpsc::channel(1).0)
+    }
+
+    pub(crate) fn feed_ids(&self) -> Arc<AtomicU64> {
+        self.feeds.clone()
+    }
+
+    pub(crate) fn printer(&self) -> Option<Printer> {
+        self.printer.get_or_init(terminal::start_printer).clone()
     }
 
     fn run(&self, job: impl FnOnce(&Rc<Core>) + Send + 'static) {
@@ -384,7 +401,7 @@ impl Client {
         Feed {
             id,
             values,
-            jobs: self.jobs.clone().unwrap_or_else(|| mpsc::channel(1).0),
+            jobs: self.jobs(),
         }
     }
 }

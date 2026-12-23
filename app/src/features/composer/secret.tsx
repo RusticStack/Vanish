@@ -29,6 +29,7 @@ export function SecretCard(props: RequestCardProps) {
     <RequestFrame
       icon="key-round"
       title={secret().label}
+      onFold={props.onFold}
       note={secret().toFile ? "The agent's commands can read it for 24 hours" : "The agent never sees it"}
       problem={props.request.problem ?? props.state.failures().get(props.request.id)}
       footer={

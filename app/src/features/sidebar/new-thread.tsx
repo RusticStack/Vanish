@@ -1,10 +1,10 @@
 // A chat not yet started: the question over the composer with the project it goes to, and
 // the screen before there is any project. The server is chosen in the composer.
-import { computed, Scroll, signal, Text, untracked, View } from "nsh";
-import { draft, replace, runCommand, setDraft } from "../../shell/api";
+import { computed, Scroll, signal, Text, View } from "nsh";
+import { moveDraft, replace, runCommand } from "../../shell/api";
 import { Button, cx, EmptyState, focusRing, Icon, Input, Popover, ProjectIcon } from "../../ui";
+import { addProject } from "./add-project";
 import { sidebarData, type ProjectEntry } from "./data";
-import { addProject } from "./menus";
 
 interface Target {
   server: string;
@@ -17,12 +17,7 @@ const entryOf = (at: Target) => sidebarData().projects().find((project) => holds
 
 /** Moves what is being written to another project; its text goes along. */
 function moveTo(from: Target, to: Target) {
-  const text = untracked(() => draft(draftKey(from)));
-  // A text already waiting there is not written over.
-  if (text && !untracked(() => draft(draftKey(to)))) {
-    setDraft(draftKey(to), text);
-    setDraft(draftKey(from), "");
-  }
+  moveDraft(draftKey(from), draftKey(to));
   replace({ name: "draft", server: to.server, projectId: to.projectId });
 }
 
@@ -119,6 +114,9 @@ export function NewThreadHero(props: Target) {
   );
 }
 
+/** True once a server said so, not while its list is still to come. */
+export const hasNoProjects = () => sidebarData().summary().empty === "noProjects";
+
 /** Before there is any project: the two ways to begin. */
 export function NoProjects() {
   return (
@@ -127,7 +125,7 @@ export function NoProjects() {
       description="Add a project, or start without one."
       actions={
         <>
-          <Button size="sm" icon="plus" label="Add project" onPress={addProject} />
+          <Button size="sm" icon="plus" label="Add project" onPress={() => addProject()} />
           <Button size="sm" variant="outline" icon="message-square" label="Start without a project" onPress={() => runCommand("chat.newWithoutProject")} />
         </>
       }

@@ -2,6 +2,7 @@
 // much of the limits and of its context is used.
 import { Text, View } from "nsh";
 import type { ChatRef } from "../../shell/api";
+import { GitSection } from "../../shell/git";
 import { ContextMenu, Icon, toast } from "../../ui";
 import { panelData, type Panel } from "./data";
 import { Scripts } from "./scripts";
@@ -64,6 +65,7 @@ export function ThreadPanel(props: { chat: ChatRef }) {
               {shows("server") ? <Server panel={panel()} /> : null}
               {shows("editor") && panel().folder !== null ? <OpenIn chat={props.chat} panel={panel()} /> : null}
               {shows("scripts") && panel().folder !== null ? <Scripts chat={props.chat} scripts={panel().scripts} /> : null}
+              {shows("git") ? <GitSection chat={props.chat} /> : null}
               {rule(panel()) ? <View class="mx-2 my-1 h-px bg-border" /> : null}
               {shows("usage") && panel().usage ? <UsageRows usage={panel().usage!} /> : null}
               {shows("context") && panel().context ? <ContextRow context={panel().context!} /> : null}

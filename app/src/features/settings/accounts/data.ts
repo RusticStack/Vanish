@@ -63,7 +63,8 @@ export interface Account {
   color: string | null;
   enabled: boolean;
   /** New chats with this provider use it. */
-  isDefault: boolean;
+  /** The model new chats start with, when they start with this account; null for the other accounts. */
+  defaultModel: string | null;
   /** The provider's own first account: always there, so it is reset and not removed. */
   builtIn: boolean;
   /** Something differs from how it came, so a reset does something. */
@@ -163,7 +164,9 @@ export interface AccountsData {
   add(server: string, account: NewAccount): Promise<string>;
   change(server: string, id: string, change: AccountChange): Promise<void>;
   changeModels(server: string, id: string, change: ModelChange): Promise<void>;
-  setDefault(server: string, id: string): Promise<void>;
+  /** One account for all new chats of the server, whatever its provider; null lets Vanish choose.
+   *  A model comes with it: the one in use when the provider stays the same, else the account's first favorite or shown one. */
+  setDefault(server: string, id: string | null): Promise<void>;
   reset(server: string, id: string): Promise<void>;
   remove(server: string, id: string): Promise<void>;
   changePreferences(server: string, change: Partial<ProviderPreferences>): Promise<void>;
