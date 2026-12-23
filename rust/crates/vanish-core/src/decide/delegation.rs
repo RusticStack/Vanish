@@ -199,6 +199,10 @@ pub(crate) fn subagent_child_thread(
     }
 }
 
+mod finalize;
+
+pub(crate) use finalize::is_unread_steer;
+
 // Reads.
 
 fn thread(
@@ -1280,6 +1284,29 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
                 };
                 owe_remote_stop(plan, task)
             }
+            ServerCommand::DelegatedTaskFinalize {
+                parent_thread_id,
+                child_thread_id,
+                sync_run_id,
+                settled_continuation_of,
+                ..
+            } => finalize::finalize(
+                plan,
+                parent_thread_id,
+                child_thread_id,
+                sync_run_id.as_ref(),
+                settled_continuation_of.as_ref(),
+            ),
+            ServerCommand::DelegatedTaskDeliverySettle {
+                parent_thread_id,
+                run_id,
+                ..
+            } => finalize::settle_delivery(plan, parent_thread_id, run_id),
+            ServerCommand::DelegatedTaskDeliveryReopen {
+                parent_thread_id,
+                run_id,
+                ..
+            } => finalize::reopen_unread(plan, parent_thread_id, run_id),
             _ => Err(refused(command, "Not a delegated task command.")),
         },
     }

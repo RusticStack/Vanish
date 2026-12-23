@@ -168,6 +168,37 @@ server_commands! {
         parent_thread_id: ThreadId,
         task_id: NodeId,
     }
+    /// A reaction: gives the child's finished tasks to the parent.
+    DelegatedTaskFinalize("delegated_task.finalize", parent_thread_id) {
+        parent_thread_id: ThreadId,
+        child_thread_id: ThreadId,
+        /// The child's run that just changed: an open follow-up's task reads as it does.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        sync_run_id: Option<RunId>,
+        /// A continuation just declined, so the task no longer waits for it.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        settled_continuation_of: Option<RunId>,
+    }
+    /// A reaction: the run that carried a completion wake ended.
+    DelegatedTaskDeliverySettle("delegated_task.completion-delivery.settle", parent_thread_id) {
+        parent_thread_id: ThreadId,
+        run_id: RunId,
+    }
+    /// A reaction: a run ended without reading a wake steered into it.
+    DelegatedTaskDeliveryReopen("delegated_task.completion-delivery.reopen", parent_thread_id) {
+        parent_thread_id: ThreadId,
+        run_id: RunId,
+    }
+    /// A reaction: a completed run releases held messages nobody reviews.
+    ThreadHoldsRelease("thread.holds.release", thread_id) {
+        thread_id: ThreadId,
+        completed_run_id: RunId,
+    }
+    /// A reaction: a restart continuation failed before its prompt landed.
+    RestartContinuationRetry("thread.restart-continuation.retry", thread_id) {
+        thread_id: ThreadId,
+        run_id: RunId,
+    }
     CheckpointRollbackFail("checkpoint.rollback.fail", thread_id) {
         thread_id: ThreadId,
         request_id: CommandId,
