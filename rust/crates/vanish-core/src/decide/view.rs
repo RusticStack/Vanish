@@ -462,6 +462,64 @@ impl<'c> View<'c> {
         Ok(())
     }
 
+    /// The newest run that is not a queued one dropped before it could start.
+    pub fn latest_counted_run(
+        &self,
+        thread_id: &ThreadId,
+    ) -> Result<Option<OrchestrationV2Run>, Error> {
+        Ok(self
+            .bodies(
+                "runs",
+                "SELECT body FROM runs WHERE thread_id = ?1
+                   AND NOT (status = 'cancelled' AND json_extract(body, '$.startedAt') IS NULL)
+                 ORDER BY ordinal DESC LIMIT 1",
+                [thread_id.as_str()],
+            )?
+            .pop())
+    }
+
+    /// Whether a task this thread runs as a child of its own is `child`.
+    pub fn has_app_owned_child(
+        &self,
+        thread_id: &ThreadId,
+        child: &ThreadId,
+    ) -> Result<bool, Error> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT 1 FROM subagents WHERE thread_id = ?1
+               AND json_extract(body, '$.childThreadId') = ?2
+               AND json_extract(body, '$.origin') = 'app_owned' LIMIT 1",
+        )?;
+        Ok(statement.exists([thread_id.as_str(), child.as_str()])?)
+    }
+
+    /// The messages that open delegated completions are being delivered with.
+    pub fn open_delivery_messages(&self, thread_id: &ThreadId) -> Result<Vec<MessageId>, Error> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT json_extract(body, '$.delegatedCompletion.delivery.messageId') FROM runs
+             WHERE thread_id = ?1
+               AND json_extract(body, '$.delegatedCompletion.disposition') = 'open'
+               AND json_extract(body, '$.delegatedCompletion.delivery.messageId') IS NOT NULL",
+        )?;
+        let mut rows = statement.query([thread_id.as_str()])?;
+        let mut messages = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            messages.push(MessageId::new(id.as_str()).map_err(|error| Error::StoredRecord {
+                table: "runs",
+                cause: error.to_string(),
+            })?);
+        }
+        Ok(messages)
+    }
+
+    /// The turn items that have not settled.
+    pub fn open_turn_items(
+        &self,
+        thread_id: &ThreadId,
+    ) -> Result<Vec<OrchestrationV2TurnItem>, Error> {
+        reads::open_turn_items(self.conn, thread_id)
+    }
+
     /// Records from the JSON `body` column of a query.
     pub fn bodies<T: DeserializeOwned>(
         &self,
