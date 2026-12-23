@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use regex::Regex;
 
 use crate::assets::decode_component;
+use crate::blocking;
 use crate::paths;
 use crate::root::{normalize_root, resolve_within};
 
@@ -689,16 +690,26 @@ impl Favicons {
             .get(&key)
             .filter(|(_, until)| *until > Instant::now())
             .map(|(found, _)| found.clone());
-        match cached {
-            Some(None) => return Ok(None),
-            Some(Some(found)) if is_file(&found)? => return Ok(Some(found)),
-            _ => {}
+        if cached == Some(None) {
+            return Ok(None);
         }
-        let found = match normalize_root(cwd, &self.home, false) {
-            Ok(root) => find(&root, override_path)?,
-            Err(crate::root::RootError::NotExists(_)) => None,
-            Err(error) => return Err(io::Error::other(error)),
-        };
+        let ((cwd, override_path), home) = (key.clone(), self.home.clone());
+        let (found, hit) = blocking::run(&paths::expand_home(&cwd, &home), move || {
+            if let Some(Some(found)) = cached
+                && is_file(&found)?
+            {
+                return Ok((Some(found), true));
+            }
+            let found = match normalize_root(&cwd, &home, false) {
+                Ok(root) => find(&root, override_path.as_deref())?,
+                Err(crate::root::RootError::NotExists(_)) => None,
+                Err(error) => return Err(io::Error::other(error)),
+            };
+            Ok((found, false))
+        })??;
+        if hit {
+            return Ok(found);
+        }
         let ttl = if found.is_some() {
             FOUND_TTL
         } else {

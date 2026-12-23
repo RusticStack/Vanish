@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use flate2::read::GzDecoder;
@@ -13,10 +13,13 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use vanish_contracts::{DateTimeUtc, ServerSettings};
 
+use crate::decide::{self, Decision, View};
 use crate::model::{
-    Clock, Command, Effect, Error, Facts, IdRequest, IdSource, PolicyInput, ProjectRecord,
-    ProviderFacts, Records, ResolveRuntimePolicy, RuntimePolicy, SessionFacts, SettingsSource,
+    Clock, Command, DispatchOptions, DomainEvent, Effect, EffectCancellation, Error, Facts,
+    IdRequest, IdSource, PendingEffect, Plan, PolicyInput, ProjectRecord, ProviderFacts, Records,
+    ResolveRuntimePolicy, RuntimePolicy, SessionFacts, SettingsSource,
 };
+use crate::store::Store;
 
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
@@ -193,9 +196,16 @@ impl Fixture {
                             provider_session.id.clone(),
                             SessionFacts {
                                 provider_session,
-                                background_tasks_end_with_process: false,
+                                background_tasks_end_with_process: result
+                                    ["backgroundTasksEndWithProcess"]
+                                    .as_bool()
+                                    .unwrap_or(false),
                                 idle_timeout: None,
                                 running_detached_command: None,
+                                has_background_work: false,
+                                reports_steer_acceptance: result["reportsSteerAcceptance"]
+                                    .as_bool()
+                                    .unwrap_or(false),
                             },
                         );
                     }
@@ -549,5 +559,96 @@ fn short(value: &Value) -> String {
     match text.char_indices().nth(120) {
         Some((end, _)) => format!("{}…", &text[..end]),
         None => text,
+    }
+}
+
+/// An empty store in a database file of its own under `dir`.
+///
+/// # Errors
+/// When the database cannot be opened.
+pub async fn empty_store(dir: &Path, name: &str) -> Result<Store, Error> {
+    let path: PathBuf = dir.join(format!("{name}.sqlite"));
+    Store::open(vanish_db::Database::open(path)?).await
+}
+
+/// Decides one recorded case: its state goes into `store`, which must be empty, and the
+/// decision reads it there. The outer error is the harness's, the inner one the decision's.
+///
+/// # Errors
+/// When the state cannot be loaded.
+pub async fn decide_case(store: &Store, case: DecisionCase) -> Result<Result<Plan, Error>, Error> {
+    store
+        .transact(move |tx| {
+            tx.load(&case.state)?;
+            let view = View::new(tx.conn());
+            let context = match crate::dispatch::decide_context(
+                &view,
+                &case.command,
+                &DispatchOptions::default(),
+            ) {
+                Ok(context) => context,
+                Err(error) => return Ok(Err(error)),
+            };
+            let decision = Decision {
+                view: &view,
+                facts: &case.facts,
+                context: &context,
+                now: case.now,
+                ids: &case.ids,
+            };
+            Ok(decide::decide(&case.command, &decision))
+        })
+        .await
+}
+
+/// Where a decision differs from its recording: events, effects, cancellations, or the error's
+/// tag and message. `None` when it matches.
+#[must_use]
+pub fn check_decision(case: &Value, result: &Result<Plan, Error>) -> Option<String> {
+    let out = &case["out"];
+    let recorded_error = out["error"].is_object();
+    match result {
+        Err(error) if recorded_error => {
+            let message = if out["receipt"] == "rejected" {
+                error.receipt_message()
+            } else {
+                error.to_string()
+            };
+            diff(
+                &json!({"tag": out["error"]["tag"], "message": out["error"]["message"]}),
+                &json!({"tag": error.tag(), "message": message}),
+                &[],
+            )
+        }
+        Err(error) => Some(format!(
+            "refused with {}: {}",
+            error.tag(),
+            error.receipt_message()
+        )),
+        Ok(_) if recorded_error => Some(format!("expected the error {}", short(&out["error"]))),
+        Ok(plan) => {
+            let empty = Value::Array(Vec::new());
+            let list = |name: &str| if out[name].is_null() { &empty } else { &out[name] };
+            let parts = [
+                compare::<Vec<DomainEvent>>(list("events"), &plan.events, &[])
+                    .map(|diff| format!("events:\n{diff}")),
+                compare::<Vec<PendingEffect>>(list("effects"), &plan.effects, &[])
+                    .map(|diff| format!("effects:\n{diff}")),
+                compare::<Option<EffectCancellation>>(
+                    &out["cancelEffects"],
+                    &plan.cancel_effects,
+                    &[],
+                )
+                .map(|diff| format!("cancelEffects:\n{diff}")),
+                diff(
+                    &out["delegatedCompletionOnlyRunId"],
+                    &json!(plan.delegated_completion_only_run_id),
+                    &[],
+                )
+                .map(|diff| format!("delegatedCompletionOnlyRunId: {diff}")),
+            ];
+            let parts: Vec<String> = parts.into_iter().flatten().collect();
+            (!parts.is_empty()).then(|| parts.join("\n"))
+        }
     }
 }

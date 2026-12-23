@@ -127,6 +127,11 @@ pub struct SessionFacts {
     pub idle_timeout: Option<Duration>,
     /// Absent when the provider cannot tell.
     pub running_detached_command: Option<bool>,
+    /// Background work runs in the session (for a shared session: in a provider thread of the
+    /// command's thread). A failed probe counts as work.
+    pub has_background_work: bool,
+    /// The provider confirms it read a steer; until then the steer's item stays pending.
+    pub reports_steer_acceptance: bool,
 }
 
 /// The policy a turn runs under (`ProviderAdapterRuntimePolicy`).
@@ -187,4 +192,9 @@ pub struct DecideContext {
     pub mode_limit: Option<(RuntimeMode, ProviderInteractionMode)>,
     /// The command the ids of new events are allocated for.
     pub command_id: Option<CommandId>,
+    /// The thread's worktree is being set up: a message may not start a run in it yet
+    /// (`WorktreeSetupTracker.workspaceIsHeld`, state of the running setup).
+    pub worktree_setup_held: bool,
+    /// The queued run that starts once a rewind of the thread is done. New sends queue behind it.
+    pub deferred_start: Option<RunId>,
 }

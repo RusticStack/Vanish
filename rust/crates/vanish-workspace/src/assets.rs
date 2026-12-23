@@ -9,6 +9,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::attachments::{Attachments, digest, id_extension};
+use crate::blocking;
 use crate::dimensions::image_dimensions;
 use crate::favicon::{FALLBACK_MARKER, Favicons};
 use crate::media::{self, extension, is_project_icon_path, preview_mime_type};
@@ -330,6 +331,7 @@ pub(crate) fn decode_component(value: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
+#[derive(Clone)]
 pub struct Assets {
     signer: Signer,
     server: ServerPaths,
@@ -678,6 +680,28 @@ impl Assets {
         context: &IssueContext,
         now_ms: u64,
     ) -> Result<IssuedUrl, AssetError> {
+        let named = match resource {
+            Resource::MediaFile { path, .. } => Some(path),
+            Resource::DraftWorkspaceFile { cwd, .. } => Some(cwd),
+            Resource::ProjectFavicon { cwd } => Some(cwd),
+            Resource::WorkspaceFile { .. } => context.workspace_root.as_ref(),
+            Resource::Attachment { .. } => None,
+        };
+        let disk = named
+            .filter(|path| paths::is_absolute(path))
+            .or(context.workspace_root.as_ref())
+            .unwrap_or(&self.server.state_dir);
+        let (this, resource, context) = (self.clone(), resource.clone(), context.clone());
+        blocking::run(disk, move || this.issue_now(&resource, &context, now_ms))
+            .unwrap_or(Err(AssetError::Inspection))
+    }
+
+    fn issue_now(
+        &self,
+        resource: &Resource,
+        context: &IssueContext,
+        now_ms: u64,
+    ) -> Result<IssuedUrl, AssetError> {
         let expires_at = now_ms + TOKEN_TTL_MS;
         let home = &self.server.home;
         let normalized = |root: &str| {
@@ -773,6 +797,27 @@ impl Assets {
         if claims.expires_at() <= now_ms {
             return None;
         }
+        let disk = match &claims {
+            Claims::WorkspaceFile { workspace_root, .. }
+            | Claims::WorkspaceFileExact { workspace_root, .. }
+            | Claims::ProjectFavicon { workspace_root, .. } => workspace_root,
+            Claims::MediaFileExact { file_path, .. }
+            | Claims::ProjectFaviconExternal { file_path, .. } => file_path,
+            Claims::Attachment { .. } => &self.server.state_dir,
+        }
+        .clone();
+        let (this, token, relative) = (self.clone(), token.to_owned(), relative_path.to_owned());
+        blocking::run(&disk, move || this.resolve_now(claims, &token, &relative))
+            .inspect_err(|error| tracing::warn!(%error, "asset not served"))
+            .ok()?
+    }
+
+    fn resolve_now(
+        &self,
+        claims: Claims,
+        token: &str,
+        relative_path: &str,
+    ) -> Option<ResolvedAsset> {
         let plain = |path: String| ResolvedAsset {
             path,
             ..ResolvedAsset::default()
