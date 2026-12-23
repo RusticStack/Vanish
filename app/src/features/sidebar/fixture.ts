@@ -1,5 +1,5 @@
 // The sidebar over the invented threads, for tests and pictures. Real lists come from Rust.
-import { computed, signal } from "nsh";
+import { signal } from "nsh";
 import { chatKey, client, type ChatRef, type Thread } from "../../shell/api";
 import type { Options, PullRequestLink, Row, RowStatus, Section, SidebarData, ThreadRow } from "./data";
 
@@ -28,7 +28,7 @@ export function fixtureSidebar(): SidebarData {
   const sectionOf = (thread: Thread): Section =>
     snoozed().has(keyOf(thread)) ? "snoozed" : thread.settled ? "settled" : thread.pinned ? "pinned" : "active";
   const title = (thread: Thread) => client().projects().find((item) => item.server === thread.server && item.id === thread.projectId)?.title ?? null;
-  const present = computed(() => threads().filter((thread) => !archived().has(keyOf(thread))));
+  const present = () => threads().filter((thread) => !archived().has(keyOf(thread)));
   const rowOf = (thread: Thread): ThreadRow => {
     const section = sectionOf(thread);
     const open = options()?.open ?? null;
@@ -62,7 +62,7 @@ export function fixtureSidebar(): SidebarData {
       lastInGroup: false,
     };
   };
-  const rows = computed(() => {
+  const rows = () => {
     const now = options();
     const made = new Map<string, Row>();
     const shown = present()
@@ -81,8 +81,8 @@ export function fixtureSidebar(): SidebarData {
       if (open ?? true) threads.forEach(add);
     }
     return made;
-  });
-  const keys = computed(() => [...rows().keys()]);
+  };
+  const keys = () => [...rows().keys()];
   const find = (chat: ChatRef) => threads().find((thread) => keyOf(thread) === chatKey(chat));
   const each = async (chats: readonly ChatRef[], change: (chat: ChatRef) => Promise<void>) => void (await Promise.all(chats.map(change)));
   return {
@@ -92,7 +92,7 @@ export function fixtureSidebar(): SidebarData {
       empty: rows().size > 0 ? null : client().projects().length === 0 ? "noProjects" : (options()?.scope.length ?? 0) > 0 ? "noneInScope" : "noThreads",
       older: "none",
     }),
-    projects: computed(() =>
+    projects: () =>
       client().projects().map((project) => ({
         key: `${project.server}/${project.id}`,
         title: project.title,
@@ -101,7 +101,6 @@ export function fixtureSidebar(): SidebarData {
         icon: null,
         picture: null,
       })),
-    ),
     setOptions: options.set,
     menu: (chats) => {
       const threads = chats.flatMap((chat) => find(chat) ?? []);

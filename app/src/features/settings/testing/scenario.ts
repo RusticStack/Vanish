@@ -14,7 +14,7 @@ export interface Scenario {
 }
 
 export const start = (scenario: Scenario = {}, options: OpenOptions = {}) =>
-  open("./app.tsx", {
+  open("../../../../Scenario.tsx", {
     platform: "windows",
     width: 1280,
     height: 800,

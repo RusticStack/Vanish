@@ -1,6 +1,3 @@
-// The "worktrees" settings page. A placeholder: whoever builds the page owns this file.
-import { Placeholder } from "../../shell/api";
+import { CataloguePage } from "./page";
 
-export function WorktreesPage() {
-  return <Placeholder name="Settings: worktrees" icon="settings" />;
-}
+export const WorktreesPage = () => <CataloguePage page="worktrees" scoped="projects" />;

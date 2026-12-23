@@ -14,12 +14,12 @@ pub struct ChatFileLink {
     pub column: Option<u32>,
 }
 
-/// The text of messages.
+/// Links of messages.
 #[module]
-pub struct ChatText;
+pub struct ChatLinks;
 
 #[module]
-impl ChatText {
+impl ChatLinks {
     /// The file a link's address names, or null when it leads elsewhere.
     pub fn file_link(url: String) -> Option<ChatFileLink> {
         file_link(&url)
