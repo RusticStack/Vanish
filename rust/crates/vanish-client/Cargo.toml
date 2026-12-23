@@ -17,6 +17,8 @@ hyper-util = { version = "0.1.22", features = ["tokio"] }
 indexmap = { version = "2", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+regex = "1"
+sha2 = "0.11"
 thiserror = "2"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 vanish-contracts = { path = "../vanish-contracts" }

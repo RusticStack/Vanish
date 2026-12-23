@@ -16,6 +16,7 @@ mod connection;
 mod core;
 mod errors;
 mod feed;
+pub mod files;
 mod http;
 mod mode;
 mod model;
