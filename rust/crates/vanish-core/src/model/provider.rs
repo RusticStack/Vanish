@@ -265,6 +265,13 @@ pub trait ProviderSession: Send + Sync {
     ) -> BoxFuture<'_, ProviderResult<OrchestrationV2ProviderThread>>;
     fn close(&self) -> BoxFuture<'_, ProviderResult<()>>;
 
+    /// No run will ever start for the continuation this session asked for: drop what it buffered
+    /// and let it ask again.
+    fn release_continuation(&self, provider_thread_id: ProviderThreadId) -> BoxFuture<'_, ()> {
+        let _ = provider_thread_id;
+        Box::pin(async {})
+    }
+
     fn compact(&self, turn: TurnInput) -> BoxFuture<'_, ProviderResult<()>> {
         let _ = turn;
         unsupported(ProviderErrorKind::CompactionUnsupported, "compaction")
