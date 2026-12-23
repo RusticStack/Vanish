@@ -14,7 +14,11 @@ const INTERNAL_ERROR: i64 = -32603;
 const NOT_FOUND: i64 = -32002;
 
 /// The result of a read, or the JSON-RPC error code and message to answer with.
-pub(crate) async fn read_text_file(
+///
+/// # Errors
+///
+/// When the path is outside `cwd` and `roots`, or is not a readable text file.
+pub async fn read_text_file(
     params: Value,
     cwd: PathBuf,
     roots: Vec<PathBuf>,
