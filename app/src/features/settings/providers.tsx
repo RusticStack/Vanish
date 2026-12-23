@@ -115,7 +115,7 @@ export function ProvidersPage() {
           <View class={wide() ? "flex-row overflow-hidden rounded-2xl border border-border bg-card" : "overflow-hidden rounded-2xl border border-border bg-card"}>
             <AccountList class={wide() ? "w-68 border-r border-border" : ""} server={id()} accounts={accounts()} selected={selected()?.id ?? null} onSelect={select} onAdd={() => adding.set(true)} />
             <Each of={selected() ? [selected()!] : []} key={(account) => account.id}>
-              {(account) => <AccountDetails server={id()} account={account()} siblings={accounts().filter((other) => other.provider === account().provider).length > 1} now={now()} />}
+              {(account) => <AccountDetails server={id()} account={account()} several={accounts().length > 1} starting={accounts().find((other) => other.defaultModel !== null)?.name ?? null} now={now()} />}
             </Each>
           </View>
           <Text class="px-1 text-xs text-muted-foreground">Signing in and out is done by each vendor's own program. Vanish never reads or stores a login, and never changes the account by itself.</Text>
