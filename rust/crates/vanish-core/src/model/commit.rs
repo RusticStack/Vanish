@@ -175,6 +175,17 @@ pub struct ImportedThread {
     pub records: Records,
 }
 
+/// A chat the store already holds: imported earlier, or a session started here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedChat {
+    pub thread_id: ThreadId,
+    pub project_id: ProjectId,
+    /// The thread's `updated_at` as the last import gave it. Absent for one started here.
+    pub updated_at: Option<DateTimeUtc>,
+    /// A turn has run here: its history is now ours and an import never replaces it.
+    pub ran_here: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Imported {
     /// The stored thread: the earlier one when this origin was imported before.
