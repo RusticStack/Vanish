@@ -6,6 +6,7 @@ import { openPullRequest } from "./PullRequestBadge";
 import { toast } from "../ui";
 import { confirm, prompt } from "./dialogs";
 import { provideKeyContext } from "./keys/context";
+import { attempt } from "./live";
 import { canGoBack, canGoForward, currentChat, goBack, goForward, navigate, replace, route } from "./navigation";
 import { canReopen, closeSurface, openSurface, panel, panelKey, reopenSurface, setPanelOpen, showSurfaceList, toggleMaximized, togglePanel, toggleTerminal, type SurfaceKind } from "./panels";
 import { openPalette, togglePalette } from "./Palette";
@@ -138,7 +139,7 @@ export function useShellCommands() {
       run: async () => {
         const chat = currentChat()!;
         const title = await prompt({ title: "Rename thread", label: "Thread name", value: thread()?.title ?? "", confirmLabel: "Rename" });
-        if (title) client().renameThread(chat, title);
+        if (title) await attempt("Could not rename the thread", client().renameThread(chat, title));
       },
     },
     {
@@ -148,7 +149,10 @@ export function useShellCommands() {
       },
       icon: "pin",
       enabled: inChat,
-      run: () => client().setThreadPinned(currentChat()!, !thread()?.pinned),
+      run: () => {
+        const pinned = thread()?.pinned;
+        void attempt(pinned ? "Could not unpin the thread" : "Could not pin the thread", client().setThreadPinned(currentChat()!, !pinned));
+      },
     },
     {
       id: "thread.settle",
@@ -157,7 +161,10 @@ export function useShellCommands() {
       },
       icon: "check",
       enabled: inChat,
-      run: () => client().setThreadSettled(currentChat()!, !thread()?.settled),
+      run: () => {
+        const settled = thread()?.settled;
+        void attempt(settled ? "Could not reopen the thread" : "Could not settle the thread", client().setThreadSettled(currentChat()!, !settled));
+      },
     },
     {
       id: "thread.popout",
@@ -187,8 +194,7 @@ export function useShellCommands() {
           destructive: true,
         });
         if (!ok) return;
-        client().deleteThread(chat);
-        replace({ name: "home" });
+        if (await attempt("Could not delete the thread", client().deleteThread(chat))) replace({ name: "home" });
       },
     },
     { id: "gallery.open", title: "Open control gallery", icon: "panels-top-left", enabled: () => appInfo().development, run: () => navigate({ name: "gallery" }) },
