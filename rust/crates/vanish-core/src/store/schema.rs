@@ -146,6 +146,7 @@ CREATE INDEX items_user ON items (thread_id, ordinal) WHERE type = 'user_message
 CREATE INDEX items_node ON items (node_id) WHERE node_id IS NOT NULL;
 CREATE INDEX items_message ON items (thread_id, json_extract(body, '$.messageId'), ordinal)
   WHERE type IN ('user_message', 'assistant_message');
+CREATE INDEX items_failed ON items (thread_id) WHERE type = 'error' AND status = 'failed';
 
 -- Positions taken for items that are not written yet. An item that is stored keeps its
 -- position in `items`, and its row here is removed.
@@ -245,11 +246,13 @@ CREATE INDEX transfers_target ON transfers (target_thread_id, status);
 
 CREATE TABLE provider_sessions (
   id TEXT NOT NULL UNIQUE,
+  -- The thread it was last written for. A detach removes the binding and leaves this.
+  thread_id TEXT,
   status TEXT NOT NULL,
   updated_at INTEGER NOT NULL,
   body TEXT NOT NULL
 );
-CREATE INDEX provider_sessions_live ON provider_sessions (id)
+CREATE INDEX provider_sessions_live ON provider_sessions (thread_id)
   WHERE status NOT IN ('stopped', 'error');
 CREATE TABLE session_threads (
   session_id TEXT NOT NULL,

@@ -33,8 +33,9 @@ export function SettingsRow(props: {
 }) {
   return (
     <View class={cx("gap-3 border-t border-border px-4 py-3 first:border-t-0", props.class)}>
-      <View class="flex-row items-center gap-4">
-        <View class="min-w-0 flex-1 gap-0.5">
+      {/* A wide control moves under the text where the row is narrow. */}
+      <View class="flex-row flex-wrap items-center gap-x-4 gap-y-2">
+        <View class="min-w-40 flex-1 gap-0.5">
           <Text class="text-sm font-medium text-foreground">{props.title}</Text>
           {props.description ? <Text class="text-xs text-muted-foreground">{props.description}</Text> : null}
         </View>

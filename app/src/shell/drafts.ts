@@ -40,6 +40,14 @@ function entry(key: string) {
 /** The draft under a key (a chat, or a project's new chat). Reactive. */
 export const draft = (key: string) => entry(key)();
 
+/** What is typed goes to another key, under what is there already. */
+export function moveDraft(from: string, to: string) {
+  const text = untracked(() => draft(from));
+  if (!text || from === to) return;
+  setDraft(to, [untracked(() => draft(to)).trimEnd(), text].filter(Boolean).join("\n\n"));
+  setDraft(from, "");
+}
+
 export function setDraft(key: string, text: string) {
   const value = entry(key);
   if (untracked(value) === text) return;

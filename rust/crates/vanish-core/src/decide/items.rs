@@ -63,6 +63,9 @@ pub trait TurnItemExt {
 
     /// Sets the status and `updatedAt`; a settled status also `completedAt`.
     fn settle(&mut self, status: OrchestrationV2TurnItemStatus, completed_at: Option<DateTimeUtc>, now: DateTimeUtc);
+
+    /// Sets the status and `updatedAt`, leaving `completedAt`.
+    fn set_status(&mut self, status: OrchestrationV2TurnItemStatus, now: DateTimeUtc);
 }
 
 impl TurnItemExt for OrchestrationV2TurnItem {
@@ -149,6 +152,13 @@ impl TurnItemExt for OrchestrationV2TurnItem {
         each!(self, item => {
             item.status = status;
             item.completed_at = completed_at;
+            item.updated_at = now;
+        });
+    }
+
+    fn set_status(&mut self, status: OrchestrationV2TurnItemStatus, now: DateTimeUtc) {
+        each!(self, item => {
+            item.status = status;
             item.updated_at = now;
         });
     }

@@ -81,6 +81,7 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `Switch` | On or off, at once | `<Switch accessibilityLabel="Wrap lines" checked={wrap()} onChange={wrap.set} />` |
 | `Checkbox` | A choice that applies later, or several | `<Checkbox label="Include untracked" checked={all()} onChange={all.set} />` |
 | `RadioGroup` | One of a few, all visible | `<RadioGroup accessibilityLabel="Mode" options={[{value:"a",label:"Ask"}]} value={m()} onChange={m.set} />` |
+| `ChoiceCards` | One of two to four, each with a mark and a line | `<ChoiceCards accessibilityLabel="Provider" options={[{value:"codex",label:"Codex"}]} value={v()} onChange={v.set} />` |
 | `Slider` | A number on a range | `<Slider accessibilityLabel="Size" min={1} max={10} value={n()} onChange={n.set} />` |
 | `Badge` | A short state or count; with `onPress` it is a small button | `<Badge label="Failed" variant="error" />` |
 | `Kbd` | Key caps | `<Kbd keys="mod+k" />` |
@@ -97,6 +98,7 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `Table` | Virtualized rows with columns | `<Table accessibilityLabel="Branches" columns={cols} rows={rows()} rowKey={(r) => r.name} />` |
 | `Calendar` | A day or a range | `<Calendar value={day()} onChange={day.set} />` |
 | `Avatar` | A person or account | `<Avatar name="Ada Lovelace" size="lg" />` |
+| `ProviderIcon` | A provider's own mark (`providerLabels` has the names) | `<ProviderIcon provider="claude" size="sm" />` |
 | `ProjectIcon` | A project's mark | `<ProjectIcon name={project.title} />` |
 | `SettingsGroup`, `SettingsRow` | A settings page | `<SettingsGroup title="General"><SettingsRow title="Wrap"><Switch … /></SettingsRow></SettingsGroup>` |
 | `CodeBlock` | Highlighted code with copy | `<CodeBlock language="rust" code={source} />` |

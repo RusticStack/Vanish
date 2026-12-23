@@ -86,6 +86,8 @@ export interface MenuProps {
   align?: "start" | "center" | "end";
   placement?: "top" | "bottom" | "left" | "right";
   class?: string;
+  /** Set it to open the menu from elsewhere, such as a shortcut. */
+  open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
 
@@ -94,6 +96,7 @@ export function Menu(props: MenuProps) {
   return (
     <Base
       trigger={props.trigger}
+      open={props.open ?? null}
       align={props.align ?? "start"}
       placement={props.placement ?? "bottom"}
       offset={4}
