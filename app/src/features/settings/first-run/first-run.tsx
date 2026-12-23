@@ -2,6 +2,7 @@
 // skipped, and all of it is in the settings later.
 import { computed, signal, Text, untracked, View } from "nsh";
 import { client, navigate, setSetting, type Provider } from "../../../shell/api";
+import { AddProjectDialog } from "../../../shell/projects";
 import { Button, Checkbox, Dialog, Icon, Progress, ScrollArea, SettingsRow, Spinner, type IconName } from "../../../ui";
 import type { Account } from "../accounts/data";
 import { attempt } from "../accounts/parts";
@@ -10,7 +11,6 @@ import { SignInRow } from "../accounts/sign-in";
 import { accountsData } from "../accounts/source";
 import { choicesOf, planOf, reportTotals, totalsText } from "../orca/plan";
 import { orcaData } from "../orca/source";
-import { AddProjectDialog } from "./add-project";
 
 type Step = "agents" | "orca" | "project";
 
