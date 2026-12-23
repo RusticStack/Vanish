@@ -13,6 +13,17 @@ pub(crate) fn key(path: &Path) -> String {
     }
 }
 
+/// A short key that is the same on every scan, so a path is not sent twice.
+pub(crate) fn project_key(path: &Path) -> String {
+    // FNV-1a.
+    let hash = key(path)
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("project:{hash:016x}")
+}
+
 pub(crate) fn name(path: &Path) -> String {
     path.file_name()
         .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy())
