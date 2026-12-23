@@ -1,6 +1,3 @@
-// The "source-control" settings page. A placeholder: whoever builds the page owns this file.
-import { Placeholder } from "../../shell/api";
+import { CataloguePage } from "./page";
 
-export function SourceControlPage() {
-  return <Placeholder name="Settings: source-control" icon="settings" />;
-}
+export const SourceControlPage = () => <CataloguePage page="source-control" scoped="projects" />;
