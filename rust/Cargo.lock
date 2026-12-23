@@ -1940,6 +1940,7 @@ dependencies = [
  "tokio",
  "vanish-contracts",
  "vanish-rpc",
+ "vanish-settings",
 ]
 
 [[package]]
