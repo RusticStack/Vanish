@@ -147,6 +147,10 @@ impl Batcher {
         let _ = self.viewed.set(viewed);
     }
 
+    pub fn is_viewed(&self, thread_id: &ThreadId) -> bool {
+        self.viewed.get().is_some_and(|viewed| viewed(thread_id))
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }

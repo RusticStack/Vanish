@@ -554,40 +554,19 @@ impl Events<'_> {
             terminal.retained_runtime_request_ids.as_deref(),
         )?;
         self.end_root_turn(tx, terminal)?;
-        let (TerminalStatus::Failed, Some(failure)) = (terminal.status, &terminal.failure) else {
+        if terminal.status != TerminalStatus::Failed {
+            return Ok(());
+        }
+        let Some(item) = failure_item(
+            &self.driver,
+            terminal,
+            &input.thread_id,
+            input.run_id.as_ref(),
+            input.node_id.as_ref(),
+            self.now,
+        ) else {
             return Ok(());
         };
-        let title = if failure.class == OrchestrationV2ProviderFailureClass::UsageLimit {
-            "Usage limit reached"
-        } else {
-            "Provider error"
-        };
-        let base = ItemBase {
-            id: terminal.failure_item_id.clone().unwrap_or_else(|| {
-                bridge::failure_item_id(&self.driver, &terminal.provider_turn_id)
-            }),
-            thread_id: input.thread_id.clone(),
-            run_id: input.run_id.clone(),
-            node_id: input.node_id.clone(),
-            provider_thread_id: Some(terminal.provider_thread_id.clone()),
-            provider_turn_id: Some(terminal.provider_turn_id.clone()),
-            native_item_ref: None,
-            parent_item_id: None,
-            ordinal: terminal.failure_item_ordinal.unwrap_or_default(),
-            status: OrchestrationV2TurnItemStatus::Failed,
-            title: Some(title.to_owned()),
-            started_at: Some(terminal.retry_started_at.unwrap_or(self.now)),
-            completed_at: Some(self.now),
-            updated_at: self.now,
-            tool_non_execution_kind: None,
-            tool_surface: None,
-            tool_icon: None,
-            tool_source: None,
-        };
-        let item = turn_item!(base, Error(OrchestrationV2TurnItemError) {
-            failure: failure.as_ref().clone(),
-            retry: terminal.retry.as_deref().cloned(),
-        });
         self.turn_item(None, item)
     }
 
@@ -1040,4 +1019,47 @@ fn step_durations(
             }
         }
     }
+}
+
+/// The one failure row of a failed turn (`makeProviderFailureTurnItem`).
+pub(super) fn failure_item(
+    driver: &ProviderDriverKind,
+    terminal: &TurnTerminal,
+    thread_id: &ThreadId,
+    run_id: Option<&RunId>,
+    node_id: Option<&NodeId>,
+    now: DateTimeUtc,
+) -> Option<OrchestrationV2TurnItem> {
+    let failure = terminal.failure.as_deref()?;
+    let title = if failure.class == OrchestrationV2ProviderFailureClass::UsageLimit {
+        "Usage limit reached"
+    } else {
+        "Provider error"
+    };
+    let base = ItemBase {
+        id: terminal.failure_item_id.clone().unwrap_or_else(|| {
+            bridge::failure_item_id(driver, &terminal.provider_turn_id)
+        }),
+        thread_id: thread_id.clone(),
+        run_id: run_id.cloned(),
+        node_id: node_id.cloned(),
+        provider_thread_id: Some(terminal.provider_thread_id.clone()),
+        provider_turn_id: Some(terminal.provider_turn_id.clone()),
+        native_item_ref: None,
+        parent_item_id: None,
+        ordinal: terminal.failure_item_ordinal.unwrap_or_default(),
+        status: OrchestrationV2TurnItemStatus::Failed,
+        title: Some(title.to_owned()),
+        started_at: Some(terminal.retry_started_at.unwrap_or(now)),
+        completed_at: Some(now),
+        updated_at: now,
+        tool_non_execution_kind: None,
+        tool_surface: None,
+        tool_icon: None,
+        tool_source: None,
+    };
+    Some(turn_item!(base, Error(OrchestrationV2TurnItemError) {
+        failure: failure.clone(),
+        retry: terminal.retry.as_deref().cloned(),
+    }))
 }

@@ -10,6 +10,7 @@ pub mod codex;
 pub mod instructions;
 mod batch;
 mod ingest;
+mod run;
 mod trim;
 
 use std::collections::BTreeMap;
