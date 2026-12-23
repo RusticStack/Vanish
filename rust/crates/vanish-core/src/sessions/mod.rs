@@ -8,6 +8,7 @@ pub mod bridge;
 pub mod claude;
 pub mod codex;
 pub mod instructions;
+pub mod mcp;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
