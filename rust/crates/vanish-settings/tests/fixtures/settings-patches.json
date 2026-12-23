@@ -1,0 +1,1022 @@
+{
+ "start": {
+  "favorites": null,
+  "providerModelPreferences": null,
+  "worktreeCleanup": null,
+  "storageCleanup": {
+   "worktreeKeepWhen": "uncommitted-changes",
+   "worktreeAfterDays": null,
+   "worktreeSettledAfterDays": null,
+   "worktreeOnMerge": false,
+   "worktreeOnDelete": false,
+   "worktreeUnchanged": false,
+   "browserArtifactsAfterDays": null,
+   "logsAfterDays": null
+  },
+  "worktreesDirectory": "",
+  "fastWorktreeCheckout": false,
+  "deleteOldToolCalls": false,
+  "previousWorktreesDirectories": [],
+  "responseStreamingMode": "paragraph",
+  "enableProviderUpdateChecks": true,
+  "autoUpdateProviders": false,
+  "continueThreadsAfterServerUpdate": true,
+  "keepAwakeWhileAgentsWork": true,
+  "enableAgentBrowserAccess": true,
+  "enablePreviewTunnel": true,
+  "projectAgentBrowserAccessOverrides": {},
+  "defaultAutoPull": false,
+  "defaultProjectScripts": [],
+  "projectScriptOverrides": {},
+  "projectAutoPullOverrides": {},
+  "defaultModelSelection": null,
+  "fallbackModelSelection": null,
+  "defaultRuntimeMode": "full-access",
+  "projectSettingsOverrides": {},
+  "projectSettingsFolded": false,
+  "enableAgentDeviceAccess": false,
+  "enableDeviceSupport": false,
+  "deviceOnboardingCompleted": false,
+  "githubStarPromptDismissed": false,
+  "deviceHosts": [],
+  "easDeviceHosts": [],
+  "simlockDeviceHosts": [],
+  "simlockDeviceHostsEnabled": false,
+  "sidebarAutoSettleAfterDays": 7,
+  "compactIdleThreads": false,
+  "snoozeLimitedThreads": false,
+  "autoResumeLimitedThreads": false,
+  "snoozePresets": [
+   {
+    "kind": "after",
+    "minutes": 60
+   },
+   {
+    "kind": "after",
+    "minutes": 180
+   },
+   {
+    "kind": "at",
+    "day": "today",
+    "time": "18:00"
+   },
+   {
+    "kind": "at",
+    "day": "tomorrow",
+    "time": "09:00"
+   },
+   {
+    "kind": "at",
+    "day": "monday",
+    "time": "09:00"
+   }
+  ],
+  "hiddenThreadTags": [],
+  "hideTaggedThreads": false,
+  "threadGroupsEnabled": false,
+  "workflowsEnabled": false,
+  "workflowSkippedRunsKept": 500,
+  "promptSuggestionsEnabled": true,
+  "backgroundCompactionEnabled": false,
+  "mcpGatewayEnabled": false,
+  "eagerMcpServers": [],
+  "dismissedMcpSignIns": [],
+  "disabledAgentMcpServers": [],
+  "sidebarAutoSettleKeepPullRequests": false,
+  "sidebarAutoSettleOnMerge": true,
+  "backgroundActivity": {
+   "schemaVersion": 1,
+   "profile": "balanced",
+   "overrides": {}
+  },
+  "automaticGitFetchInterval": 30000,
+  "providerHealthRefreshInterval": 300000,
+  "backgroundActivityProfile": "balanced",
+  "defaultTheme": "",
+  "defaultThemeSetAt": "",
+  "defaultAppearance": "",
+  "defaultAppearanceSetAt": "",
+  "defaultSidebarRowLayout": {},
+  "defaultSidebarRowLayoutSetAt": "",
+  "environmentIcon": null,
+  "environmentName": "",
+  "newWorktreesStartFromOrigin": true,
+  "worktreeSubmodules": null,
+  "addProjectBaseDirectory": "",
+  "ghqCloneLayout": false,
+  "textGenerationModelSelection": {
+   "instanceId": "codex",
+   "model": "gpt-6-luna",
+   "options": [
+    {
+     "id": "reasoningEffort",
+     "value": "low"
+    }
+   ]
+  },
+  "threadTitleInstructions": "",
+  "branchNamingMode": "static",
+  "branchNamePrefix": "t3",
+  "branchNameInstructions": "",
+  "removeAgentCreditsOnMerge": false,
+  "sourceControlWritingStyle": {
+   "mode": "repo_conventions",
+   "customInstructions": "",
+   "followChangeRequestTemplates": true
+  },
+  "sourceControlWriterModelSelection": null,
+  "reviewGuidesEnabled": false,
+  "reviewGuideModelSelection": null,
+  "reviewGuideInstructions": "",
+  "pullRequestMergeMethod": null,
+  "providerInstances": {},
+  "observability": {
+   "otlpTracesUrl": "",
+   "otlpMetricsUrl": "",
+   "otlpLogsUrl": ""
+  },
+  "sourceControlHosts": {},
+  "offeredSourceControlProviders": {},
+  "usageLimitSources": {},
+  "textGenerators": {},
+  "secretProviders": {},
+  "usageHistoryRetentionDays": 92,
+  "usagePriceOverrides": {},
+  "usageModelAliases": {},
+  "mcpServers": {},
+  "codexMcpToolApprovals": [],
+  "disabledSkills": []
+ },
+ "steps": [
+  {
+   "patch": {
+    "enableProviderUpdateChecks": false,
+    "addProjectBaseDirectory": "~/code"
+   },
+   "changed": {
+    "enableProviderUpdateChecks": false,
+    "idleCompaction": "onReturn",
+    "addProjectBaseDirectory": "~/code"
+   }
+  },
+  {
+   "patch": {
+    "providerInstances": {
+     "codex": {
+      "driver": "codex",
+      "enabled": true,
+      "config": {}
+     },
+     "work": {
+      "driver": "codex",
+      "config": {
+       "homePath": "~/w"
+      }
+     }
+    }
+   },
+   "changed": {
+    "providerInstances": {
+     "codex": {
+      "driver": "codex",
+      "enabled": true,
+      "config": {}
+     },
+     "work": {
+      "driver": "codex",
+      "config": {
+       "homePath": "~/w"
+      }
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "backgroundActivityProfile": "performance"
+   },
+   "changed": {
+    "backgroundActivity": {
+     "schemaVersion": 1,
+     "profile": "performance",
+     "overrides": {}
+    },
+    "automaticGitFetchInterval": 15000,
+    "providerHealthRefreshInterval": 60000,
+    "backgroundActivityProfile": "performance"
+   }
+  },
+  {
+   "patch": {
+    "automaticGitFetchInterval": 45000
+   },
+   "changed": {
+    "backgroundActivity": {
+     "schemaVersion": 1,
+     "profile": "custom",
+     "baseProfile": "performance",
+     "overrides": {
+      "automaticGitFetchInterval": 45000
+     }
+    },
+    "automaticGitFetchInterval": 45000
+   }
+  },
+  {
+   "patch": {
+    "backgroundActivity": {
+     "schemaVersion": 1,
+     "profile": "custom",
+     "baseProfile": "battery-saver",
+     "overrides": {
+      "pauseWhenOnBattery": false
+     }
+    }
+   },
+   "changed": {
+    "backgroundActivity": {
+     "schemaVersion": 1,
+     "profile": "custom",
+     "baseProfile": "battery-saver",
+     "overrides": {
+      "pauseWhenOnBattery": false
+     }
+    },
+    "automaticGitFetchInterval": 0,
+    "providerHealthRefreshInterval": 900000,
+    "backgroundActivityProfile": "battery-saver"
+   }
+  },
+  {
+   "patch": {
+    "backgroundActivity": {
+     "overrides": {
+      "automaticGitFetchInterval": 0
+     }
+    }
+   },
+   "changed": {
+    "backgroundActivity": {
+     "schemaVersion": 1,
+     "profile": "battery-saver",
+     "overrides": {}
+    }
+   }
+  },
+  {
+   "patch": {
+    "providerHealthRefreshInterval": 900000
+   },
+   "changed": {}
+  },
+  {
+   "patch": {
+    "backgroundActivityProfile": "balanced"
+   },
+   "changed": {
+    "backgroundActivity": {
+     "schemaVersion": 1,
+     "profile": "balanced",
+     "overrides": {}
+    },
+    "automaticGitFetchInterval": 30000,
+    "providerHealthRefreshInterval": 300000,
+    "backgroundActivityProfile": "balanced"
+   }
+  },
+  {
+   "patch": {
+    "textGenerationModelSelection": {
+     "instanceId": "work",
+     "model": "gpt-x",
+     "options": [
+      {
+       "id": "effort",
+       "value": "low"
+      }
+     ]
+    }
+   },
+   "changed": {
+    "textGenerationModelSelection": {
+     "instanceId": "work",
+     "model": "gpt-x",
+     "options": [
+      {
+       "id": "effort",
+       "value": "low"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "patch": {
+    "textGenerationModelSelection": {
+     "options": [
+      {
+       "id": "fast",
+       "value": true
+      }
+     ]
+    }
+   },
+   "changed": {
+    "textGenerationModelSelection": {
+     "instanceId": "work",
+     "model": "gpt-x",
+     "options": [
+      {
+       "id": "effort",
+       "value": "low"
+      },
+      {
+       "id": "fast",
+       "value": true
+      }
+     ]
+    }
+   }
+  },
+  {
+   "patch": {
+    "textGenerationModelSelection": {
+     "options": []
+    }
+   },
+   "changed": {
+    "textGenerationModelSelection": {
+     "instanceId": "work",
+     "model": "gpt-x"
+    }
+   }
+  },
+  {
+   "patch": {
+    "textGenerationModelSelection": {
+     "instanceId": "claudeAgent"
+    }
+   },
+   "changed": {
+    "textGenerationModelSelection": {
+     "instanceId": "claudeAgent",
+     "model": "gpt-x"
+    }
+   }
+  },
+  {
+   "patch": {
+    "setModelFavorites": [
+     {
+      "provider": "codex",
+      "model": "a",
+      "favorite": true
+     },
+     {
+      "provider": "work",
+      "model": "b",
+      "favorite": true
+     }
+    ]
+   },
+   "changed": {
+    "favorites": [
+     {
+      "provider": "codex",
+      "model": "a"
+     },
+     {
+      "provider": "work",
+      "model": "b"
+     }
+    ]
+   }
+  },
+  {
+   "patch": {
+    "setModelFavorites": [
+     {
+      "provider": "codex",
+      "model": "a",
+      "favorite": false
+     }
+    ]
+   },
+   "changed": {
+    "favorites": [
+     {
+      "provider": "work",
+      "model": "b"
+     }
+    ]
+   }
+  },
+  {
+   "patch": {
+    "setModelsHidden": [
+     {
+      "provider": "codex",
+      "model": "m1",
+      "hidden": true
+     },
+     {
+      "provider": "codex",
+      "model": "m2",
+      "hidden": true
+     }
+    ]
+   },
+   "changed": {
+    "providerModelPreferences": {
+     "codex": {
+      "hiddenModels": [
+       "m1",
+       "m2"
+      ],
+      "modelOrder": []
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "setModelsHidden": [
+     {
+      "provider": "codex",
+      "model": "m1",
+      "hidden": false
+     }
+    ]
+   },
+   "changed": {
+    "providerModelPreferences": {
+     "codex": {
+      "hiddenModels": [
+       "m2"
+      ],
+      "modelOrder": []
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "setProviderModelOrder": {
+     "provider": "codex",
+     "modelOrder": [
+      "m2",
+      "m1"
+     ]
+    }
+   },
+   "changed": {
+    "providerModelPreferences": {
+     "codex": {
+      "hiddenModels": [
+       "m2"
+      ],
+      "modelOrder": [
+       "m2",
+       "m1"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "setAgentMcpServerOff": {
+     "name": "git",
+     "off": true
+    },
+    "setMcpServerEager": {
+     "name": "db",
+     "eager": true
+    }
+   },
+   "changed": {
+    "eagerMcpServers": [
+     "db"
+    ],
+    "disabledAgentMcpServers": [
+     "git"
+    ]
+   }
+  },
+  {
+   "patch": {
+    "setAgentMcpServerOff": {
+     "name": "git",
+     "off": false
+    }
+   },
+   "changed": {
+    "disabledAgentMcpServers": []
+   }
+  },
+  {
+   "patch": {
+    "mcpServers": {
+     "db": {
+      "transport": {
+       "type": "stdio",
+       "command": "db",
+       "args": [],
+       "env": []
+      }
+     }
+    }
+   },
+   "changed": {
+    "mcpServers": {
+     "db": {
+      "enabled": true,
+      "transport": {
+       "type": "stdio",
+       "command": "db",
+       "args": [],
+       "env": []
+      }
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "mcpServers": {
+     "db": null
+    }
+   },
+   "changed": {
+    "mcpServers": {}
+   }
+  },
+  {
+   "patch": {
+    "rememberCodexMcpToolApproval": {
+     "projectId": "p1",
+     "instanceId": "codex",
+     "server": "t3-code",
+     "tool": "t"
+    }
+   },
+   "changed": {
+    "codexMcpToolApprovals": [
+     {
+      "projectId": "p1",
+      "instanceId": "codex",
+      "server": "t3-code",
+      "tool": "t"
+     }
+    ]
+   }
+  },
+  {
+   "patch": {
+    "rememberCodexMcpToolApproval": {
+     "projectId": "p1",
+     "instanceId": "codex",
+     "server": "t3-code",
+     "tool": "t"
+    }
+   },
+   "changed": {}
+  },
+  {
+   "patch": {
+    "revokeCodexMcpToolApprovals": [
+     {
+      "projectId": "p1",
+      "instanceId": "codex",
+      "server": "t3-code",
+      "tool": "t"
+     }
+    ]
+   },
+   "changed": {
+    "codexMcpToolApprovals": []
+   }
+  },
+  {
+   "patch": {
+    "compactIdleThreads": true
+   },
+   "changed": {
+    "compactIdleThreads": true,
+    "idleCompaction": "beforeCacheExpires"
+   }
+  },
+  {
+   "patch": {
+    "compactIdleThreads": false
+   },
+   "changed": {
+    "compactIdleThreads": false,
+    "idleCompaction": "onReturn"
+   }
+  },
+  {
+   "patch": {
+    "idleCompaction": "off"
+   },
+   "changed": {
+    "idleCompaction": "off"
+   }
+  },
+  {
+   "patch": {
+    "compactIdleThreads": false
+   },
+   "changed": {}
+  },
+  {
+   "patch": {
+    "worktreesDirectory": "~/trees"
+   },
+   "changed": {
+    "worktreesDirectory": "~/trees"
+   }
+  },
+  {
+   "patch": {
+    "worktreesDirectory": "/other"
+   },
+   "changed": {
+    "worktreesDirectory": "/other",
+    "previousWorktreesDirectories": [
+     "~/trees"
+    ]
+   }
+  },
+  {
+   "patch": {
+    "worktreesDirectory": "~/trees"
+   },
+   "changed": {
+    "worktreesDirectory": "~/trees",
+    "previousWorktreesDirectories": [
+     "/other"
+    ]
+   }
+  },
+  {
+   "patch": {
+    "storageCleanup": {
+     "worktreeAfterDays": 3
+    }
+   },
+   "changed": {
+    "storageCleanup": {
+     "worktreeKeepWhen": "uncommitted-changes",
+     "worktreeAfterDays": 3,
+     "worktreeSettledAfterDays": null,
+     "worktreeOnMerge": false,
+     "worktreeOnDelete": false,
+     "worktreeUnchanged": false,
+     "browserArtifactsAfterDays": null,
+     "logsAfterDays": null
+    }
+   }
+  },
+  {
+   "patch": {
+    "worktreeCleanup": {
+     "mode": "custom",
+     "rules": {
+      "worktreeKeepWhen": "uncommitted-changes",
+      "worktreeAfterDays": null,
+      "worktreeSettledAfterDays": null,
+      "worktreeOnMerge": true,
+      "worktreeOnDelete": false,
+      "worktreeUnchanged": false,
+      "browserArtifactsAfterDays": null,
+      "logsAfterDays": null
+     }
+    }
+   },
+   "changed": {
+    "worktreeCleanup": {
+     "mode": "custom",
+     "rules": {
+      "worktreeKeepWhen": "uncommitted-changes",
+      "worktreeAfterDays": null,
+      "worktreeSettledAfterDays": null,
+      "worktreeOnMerge": true,
+      "worktreeOnDelete": false,
+      "worktreeUnchanged": false
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "worktreeCleanup": {
+     "mode": "off"
+    }
+   },
+   "changed": {
+    "worktreeCleanup": {
+     "mode": "off"
+    }
+   }
+  },
+  {
+   "patch": {
+    "worktreeCleanup": null
+   },
+   "changed": {
+    "worktreeCleanup": null
+   }
+  },
+  {
+   "patch": {
+    "projectAutoPullOverrides": {
+     "p1": true
+    }
+   },
+   "changed": {
+    "projectAutoPullOverrides": {
+     "p1": true
+    },
+    "projectSettingsOverrides": {
+     "p1": {
+      "defaultAutoPull": true
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "projectAgentBrowserAccessOverrides": {
+     "p1": false,
+     "p2": true
+    }
+   },
+   "changed": {
+    "projectAgentBrowserAccessOverrides": {
+     "p1": false,
+     "p2": true
+    },
+    "projectSettingsOverrides": {
+     "p1": {
+      "defaultAutoPull": true,
+      "enableAgentBrowserAccess": false
+     },
+     "p2": {
+      "enableAgentBrowserAccess": true
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "projectSettingsOverrides": {
+     "p1": {
+      "defaultAutoPull": false
+     }
+    }
+   },
+   "changed": {
+    "projectAgentBrowserAccessOverrides": {
+     "p2": true
+    },
+    "projectAutoPullOverrides": {
+     "p1": false
+    },
+    "projectSettingsOverrides": {
+     "p1": {
+      "defaultAutoPull": false
+     },
+     "p2": {
+      "enableAgentBrowserAccess": true
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "projectAutoPullOverrides": {
+     "p1": null
+    }
+   },
+   "changed": {
+    "projectAutoPullOverrides": {},
+    "projectSettingsOverrides": {
+     "p2": {
+      "enableAgentBrowserAccess": true
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "projectSettingsOverrides": {
+     "p3": {
+      "providerInstances": {
+       "codex": {
+        "enabled": false
+       }
+      }
+     }
+    }
+   },
+   "changed": {
+    "projectSettingsOverrides": {
+     "p2": {
+      "enableAgentBrowserAccess": true
+     },
+     "p3": {
+      "providerInstances": {
+       "codex": {
+        "enabled": false
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "projectSettingsOverrides": {
+     "p3": {
+      "defaultAutoPull": true
+     }
+    }
+   },
+   "changed": {
+    "projectAutoPullOverrides": {
+     "p3": true
+    },
+    "projectSettingsOverrides": {
+     "p2": {
+      "enableAgentBrowserAccess": true
+     },
+     "p3": {
+      "defaultAutoPull": true,
+      "providerInstances": {
+       "codex": {
+        "enabled": false
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "projectSettingsOverrides": {
+     "p3": null,
+     "p1": {}
+    }
+   },
+   "changed": {
+    "projectAutoPullOverrides": {},
+    "projectSettingsOverrides": {
+     "p2": {
+      "enableAgentBrowserAccess": true
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "sourceControlHosts": {
+     "github": {
+      "hosts": "github.com",
+      "tokens": {
+       " GHE.Example ": "one"
+      }
+     }
+    }
+   },
+   "changed": {
+    "sourceControlHosts": {
+     "github": {
+      "hosts": "github.com",
+      "tokens": {
+       "ghe.example": "one"
+      }
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "sourceControlHosts": {
+     "github": {
+      "tokens": {
+       "github.com": "two"
+      }
+     }
+    }
+   },
+   "changed": {
+    "sourceControlHosts": {
+     "github": {
+      "hosts": "github.com",
+      "tokens": {
+       "ghe.example": "one",
+       "github.com": "two"
+      }
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "sourceControlHosts": {
+     "github": {
+      "tokens": {}
+     }
+    }
+   },
+   "changed": {
+    "sourceControlHosts": {
+     "github": {
+      "hosts": "github.com",
+      "tokens": {}
+     }
+    }
+   }
+  },
+  {
+   "patch": {
+    "usageModelAliases": {
+     "a": "b",
+     "c": "d"
+    }
+   },
+   "changed": {
+    "usageModelAliases": {
+     "a": "b",
+     "c": "d"
+    }
+   }
+  },
+  {
+   "patch": {
+    "usageModelAliases": {
+     "a": null
+    }
+   },
+   "changed": {
+    "usageModelAliases": {
+     "c": "d"
+    }
+   }
+  },
+  {
+   "patch": {
+    "disabledSkills": [
+     "codex:a",
+     "codex:b"
+    ]
+   },
+   "changed": {
+    "disabledSkills": [
+     "codex:a",
+     "codex:b"
+    ]
+   }
+  },
+  {
+   "patch": {
+    "disabledSkills": []
+   },
+   "changed": {
+    "disabledSkills": []
+   }
+  },
+  {
+   "patch": {
+    "defaultModelSelection": {
+     "instanceId": "codex",
+     "model": "m"
+    }
+   },
+   "changed": {
+    "defaultModelSelection": {
+     "instanceId": "codex",
+     "model": "m"
+    }
+   }
+  },
+  {
+   "patch": {
+    "defaultModelSelection": null
+   },
+   "changed": {
+    "defaultModelSelection": null
+   }
+  },
+  {
+   "patch": {
+    "removeProjectMcpServer": {
+     "projectId": "p9",
+     "name": "none"
+    }
+   },
+   "changed": {}
+  }
+ ]
+}

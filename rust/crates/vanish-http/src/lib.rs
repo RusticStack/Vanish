@@ -30,9 +30,13 @@ pub use conditional::{matches_conditional_headers, matches_if_none_match, weak_f
 pub use server::{ListenError, Server, ServerOptions};
 pub use tailscale::{Cli, Run, Tailscale};
 
-/// The header every request must carry, with any value. A web page cannot add it to a request
+/// The header every request must carry, with any value, except reads below [`ASSETS`]. A web page cannot add it to a request
 /// to another origin without asking first, and no such asking is ever answered.
 pub const APP_HEADER: &str = "x-vanish-app";
+
+/// Files read by a signed, expiring address. Whoever answers these paths must check the
+/// signature: the door lets them in without [`APP_HEADER`].
+pub const ASSETS: &str = "/api/assets/";
 
 /// The orchestration protocol a socket must ask for.
 pub const ORCHESTRATION_PROTOCOL: u32 = 2;

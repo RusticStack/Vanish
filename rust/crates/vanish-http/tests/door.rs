@@ -142,6 +142,18 @@ async fn a_request_without_the_app_header_is_refused() {
     }
     let (reply, _) = websocket("127.0.0.1", live.local, SOCKET, &[]).await;
     refused(&reply, "app_header_missing", APP_HEADER);
+    // Nothing that only looks like a signed address gets by.
+    for (method, path) in [
+        ("POST", "/api/assets/token/a.png"),
+        ("GET", "/api/assets/"),
+        ("GET", "/api/assets//echo"),
+        ("GET", "/api/assets/../echo"),
+        ("GET", "/api/assets/token/../../../echo"),
+        ("GET", "/api/assetsx/token/a.png"),
+    ] {
+        let reply = exactly("127.0.0.1", live.local, method, path, &[], "").await;
+        refused(&reply, "app_header_missing", APP_HEADER);
+    }
     // There is no sign-in to answer for.
     let reply = exactly(
         "127.0.0.1",
@@ -153,6 +165,25 @@ async fn a_request_without_the_app_header_is_refused() {
     )
     .await;
     assert_eq!(reply.status, 404);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_signed_address_needs_no_app_header_but_every_other_check() {
+    let live = live().await;
+    let path = "/api/assets/token/my%20picture.png";
+    // 404 comes from the app behind the door.
+    for method in ["GET", "HEAD"] {
+        let reply = exactly("127.0.0.1", live.local, method, path, &[], "").await;
+        assert_eq!(reply.status, 404);
+    }
+    let foreign = [("Origin", "http://evil.example")];
+    let reply = exactly("127.0.0.1", live.local, "GET", path, &foreign, "").await;
+    refused(&reply, "origin_refused", "Web pages");
+    let renamed = [("Host", "evil.example")];
+    let reply = exactly("127.0.0.1", live.local, "GET", path, &renamed, "").await;
+    refused(&reply, "host_refused", "Host");
+    let reply = exactly(STRANGER, live.tailnet, "GET", path, &[], "").await;
+    assert_eq!(reply.status, 403);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -15,6 +15,8 @@ in the port decisions).
   tags. An answer is reused for 30 s. No answer means no.
 - Every request: exactly one `Host`, naming the listener; no `Origin` but the server's own; and the
   header `x-vanish-app` (any value). Clients, and the MCP settings written for agents, must send it.
+  Only GET and HEAD below `/api/assets/` go without the header, because image and video views
+  cannot add one; the signature in that address, which `vanish-workspace` checks, stands in for it.
 
 Refusals are 403 with `{ "code", "message" }`, the message in plain words.
 

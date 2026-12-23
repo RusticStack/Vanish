@@ -20,7 +20,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use crate::tailscale::{Tailnet, Tailscale};
 use crate::watch::{Phase, Watched};
 use crate::{
-    APP_HEADER, App, Body, Limits, ORCHESTRATION_PROTOCOL, closing, empty, json_response, socket,
+    APP_HEADER, ASSETS, App, Body, Limits, ORCHESTRATION_PROTOCOL, closing, empty, json_response,
+    socket,
 };
 
 const BACKLOG: i32 = 511;
@@ -337,7 +338,12 @@ fn refused(code: &str, message: &str) -> Response<Body> {
 
 /// Keeps web pages from sending commands: one that reaches this server through its own name
 /// fails on `Host`, one from elsewhere on `Origin`, and none can add the app header.
-fn check(headers: &HeaderMap, host: &str, names: &[String]) -> Result<(), Response<Body>> {
+fn check(
+    headers: &HeaderMap,
+    host: &str,
+    names: &[String],
+    signed: bool,
+) -> Result<(), Response<Body>> {
     let named = host.parse::<http::uri::Authority>().is_ok_and(|authority| {
         !host.contains('@')
             && names
@@ -358,13 +364,25 @@ fn check(headers: &HeaderMap, host: &str, names: &[String]) -> Result<(), Respon
             "Web pages cannot use this server.",
         ));
     }
-    if !cfg!(feature = "ts-client") && !headers.contains_key(APP_HEADER) {
+    if !cfg!(feature = "ts-client") && !signed && !headers.contains_key(APP_HEADER) {
         return Err(refused(
             "app_header_missing",
             "This request does not come from the Vanish app: it has no x-vanish-app header.",
         ));
     }
     Ok(())
+}
+
+/// Whether this reads a file by its signed address. Image and video views cannot add a header,
+/// and the signature in the path says that the app was given this file.
+fn by_signed_address(request: &Request<Incoming>) -> bool {
+    let path = request.uri().path();
+    matches!(*request.method(), Method::GET | Method::HEAD)
+        && path.strip_prefix(ASSETS).is_some_and(|rest| {
+            !rest.starts_with('/')
+                && !rest.is_empty()
+                && !rest.split('/').any(|part| part == "." || part == "..")
+        })
 }
 
 async fn handle<A: App>(
@@ -393,7 +411,8 @@ async fn handle<A: App>(
         }
         Side::Tailnet => &own.names[..],
     };
-    if let Err(response) = check(request.headers(), host, names) {
+    let signed = by_signed_address(&request);
+    if let Err(response) = check(request.headers(), host, names, signed) {
         return response;
     }
     #[cfg(feature = "ts-client")]
