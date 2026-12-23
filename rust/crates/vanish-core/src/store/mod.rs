@@ -2,6 +2,7 @@
 //! published. No clock and no decisions here. Package A.
 
 mod apply;
+mod attachments;
 mod commit;
 mod import;
 mod load;

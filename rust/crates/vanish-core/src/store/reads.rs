@@ -3,6 +3,7 @@
 
 use std::borrow::Borrow;
 
+pub use super::attachments::thread_attachment_ids;
 use vanish_contracts::{
     CommandId, ContextHandoffId, DateTimeUtc, MessageId, NodeId, OrchestrationV2AppThread,
     OrchestrationV2Checkpoint,
@@ -834,6 +835,25 @@ pub fn imported_chat(
         ran_here: ran_here || updated_at.is_none(),
         updated_at,
     }))
+}
+
+/// Deleted threads that still have content, for a purge that had to wait.
+pub fn unpurged_thread_ids(conn: &Connection) -> Result<Vec<ThreadId>, Error> {
+    let mut statement = conn.prepare_cached(
+        "SELECT id FROM threads WHERE deleted_at IS NOT NULL
+           AND json_extract(body, '$.title') <> 'Deleted thread'",
+    )?;
+    let ids = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    ids.into_iter()
+        .map(|id| {
+            ThreadId::new(id).map_err(|error| Error::StoredRecord {
+                table: "thread",
+                cause: error.to_string(),
+            })
+        })
+        .collect()
 }
 
 /// True for an imported thread that has to continue in a copy ([`crate::model::ImportedThread::fork`]).
