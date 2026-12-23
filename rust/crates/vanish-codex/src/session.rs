@@ -120,6 +120,8 @@ pub(crate) struct Session {
     pub(crate) running: Vec<Running>,
     pub(crate) pending: Vec<Pending>,
     pub(crate) allowances: Allowances,
+    /// MCP servers whose confirmations reach the user even with full access.
+    pub(crate) ask_servers: Vec<String>,
     /// Permissions of the latest turn or load of each thread.
     pub(crate) permissions: HashMap<String, Permissions>,
     /// Subagent threads and the thread that started them.
@@ -139,6 +141,7 @@ impl Session {
             running: Vec::new(),
             pending: Vec::new(),
             allowances: Allowances::new(),
+            ask_servers: Vec::new(),
             permissions: HashMap::new(),
             parents: HashMap::new(),
             closed_threads: HashSet::new(),
