@@ -113,6 +113,8 @@ pub enum Error {
         thread_id: ThreadId,
         request_ids: Vec<RuntimeRequestId>,
     },
+    #[error("Invalid thread history cursor.")]
+    InvalidHistoryCursor,
     /// `ProjectionStoreThreadNotFoundError`.
     #[error("Orchestration V2 thread {thread_id} was not found.")]
     ThreadNotFound { thread_id: ThreadId },
@@ -163,6 +165,7 @@ impl Error {
             Self::ThreadAboveModeLimit { .. } => "OrchestratorThreadAboveModeLimitError",
             Self::ProviderSelectionBusy { .. } => "OrchestratorProviderSelectionBusyError",
             Self::SteerBlockedByQuestion { .. } => "OrchestratorSteerBlockedByQuestionError",
+            Self::InvalidHistoryCursor => "InvalidThreadHistoryCursorError",
             Self::ThreadNotFound { .. } => "ProjectionStoreThreadNotFoundError",
             Self::EventSinkWrite { .. } => "EventSinkWriteError",
             Self::EffectOutbox { .. } => "EffectOutboxError",

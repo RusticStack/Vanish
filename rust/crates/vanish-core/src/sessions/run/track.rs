@@ -271,6 +271,7 @@ pub(in crate::sessions) fn end_item(
     match item {
         OrchestrationV2TurnItem::AssistantMessage(item) => item.streaming = false,
         OrchestrationV2TurnItem::Reasoning(item) => item.streaming = false,
+        OrchestrationV2TurnItem::ProposedPlan(item) => item.streaming = false,
         _ => {}
     }
     every_item!(item, item => {
