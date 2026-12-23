@@ -1,0 +1,791 @@
+{
+ "linking": "<pull_request_linking>\nLink each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch. When pull_request_* tools are listed, use them, ci_logs and ci_rerun for PRs and checks, not forge CLIs, unless the user asks. pull_request_create links for you.\nIf available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.\n</pull_request_linking>",
+ "orchestration": "\n\n## T3 Code orchestration\n\nOrdinary coding tasks need no T3 tools.\n\n- Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude `Agent`, `run_in_background:false`; Codex `spawn_agent`, then wait). Use `delegate_task` for another provider's model (native types too), user-asked settings, children past native slots, a separate checkout (`isolation:\"worktree\"`), or `delegate_task` by name. Background agent: `delegate_task`, never a background `Agent`. Workflow only when asked.\n- Call `orchestrator_capabilities` once per thread, before the first `delegate_task`. Again only after an error or a user-named provider change. Settings go in `target.options`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in `task`.\n- Start a new `delegate_task` by default for reviews and re-checks. Include the original brief, prior findings and objections.\n- User wants to keep working with a reviewer: `t3_thread_send` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.\n- Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local `git diff --binary` against their base into the task or follow-up, with relevant new files and uncommitted edits.\n- Fix small findings yourself. Asked for fewer delegates or none: `task_cancel` the extras, no replacements.\n- Follow a running delegate's `next`. Don't poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with `task_cancel`, never `t3_thread_interrupt` on a `childThreadId`.\n- As a subagent or child, do the work yourself. Start no subagents unless your task says to.\n\n- `t3_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. \"Subagent\", \"delegate\", and \"parallel\" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.\n- Given a thread id, `t3_thread_read` it before you answer about it. To look back past a compaction, `t3_thread_read` this thread (id: `t3_thread_list`), never a transcript file, even if the summary names it. Asked to settle a thread, this one too: `t3_thread_organize`.\n- Another machine: `t3_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to T3 tools. Continuing this thread there: `t3_thread_handoff`, not a delegate.\n- Unlinked (\"delegate this to my vps\"): `t3_environment_link` with a `hint` from the user's words, never a pairing code in chat.\n- In your reply, mention a thread by its `link`, verbatim, never a plain title or bare id.\n- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. If `sudo -n` needs a password, reuse this thread's valid sudo file (<24h, same user@host), else `delivery: \"file\"`. `sudo -S -p '' <cmd> < \"$file\"` (other input: file arg). Asked only to schedule: `schedule_task` without running its prompt.\n- Adding or changing an MCP server for T3 Code's agents: `t3_mcp_server_update`, never settings.json.\n- `t3_theme_set` also arranges T3 Code's own sidebar thread rows. Asked by name to change what they show: use it, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.\n- T3 tools may load late. Try the name once before calling it absent.\n\n### Visuals and preview\n\n- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_preview`, then `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a `.png` file path, never `html_render`.\n- Never use `preview_*` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.\n",
+ "orchestrationRouted": "\n\n## T3 Code orchestration\n\nOrdinary coding tasks need no T3 tools.\n\n- Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude `Agent`, `run_in_background:false`; Codex `spawn_agent`, then wait). Use `delegate_task` for another provider's model (native types too), user-asked settings, children past native slots, a separate checkout (`isolation:\"worktree\"`), or `delegate_task` by name. Background agent: `delegate_task`, never a background `Agent`. Workflow only when asked.\n- Call `orchestrator_capabilities` once per thread, before the first `delegate_task`. Again only after an error or a user-named provider change. Settings go in `target.options`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in `task`.\n- Start a new `delegate_task` by default for reviews and re-checks. Include the original brief, prior findings and objections.\n- User wants to keep working with a reviewer: `t3_thread_send` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.\n- Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local `git diff --binary` against their base into the task or follow-up, with relevant new files and uncommitted edits.\n- Fix small findings yourself. Asked for fewer delegates or none: `task_cancel` the extras, no replacements.\n- Follow a running delegate's `next`. Don't poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with `task_cancel`, never `t3_thread_interrupt` on a `childThreadId`.\n- As a subagent or child, do the work yourself. Start no subagents unless your task says to.\n\n- `t3_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. \"Subagent\", \"delegate\", and \"parallel\" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.\n- Given a thread id, `t3_thread_read` it before you answer about it. To look back past a compaction, `t3_thread_read` this thread (id: `t3_thread_list`), never a transcript file, even if the summary names it. Asked to settle a thread, this one too: `t3_thread_organize`.\n- Another machine: `t3_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to T3 tools. Continuing this thread there: `t3_thread_handoff`, not a delegate.\n- Unlinked (\"delegate this to my vps\"): `t3_environment_link` with a `hint` from the user's words, never a pairing code in chat.\n- In your reply, mention a thread by its `link`, verbatim, never a plain title or bare id.\n- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. If `sudo -n` needs a password, reuse this thread's valid sudo file (<24h, same user@host), else `delivery: \"file\"`. `sudo -S -p '' <cmd> < \"$file\"` (other input: file arg). Asked only to schedule: `schedule_task` without running its prompt.\n- Adding or changing an MCP server for T3 Code's agents: `t3_mcp_server_update`, never settings.json.\n- A widget for the user's own phone Home Screen: `t3_widget_set`, never widget code. Code only for a widget their project's app ships.\n- A user who asks by name to restyle T3 Code itself means the app they run: `t3_theme_read`, then `t3_theme_set`. One who says they are working on T3 Code's source, or on a project's own styles, wants a file edit.\n- Asked by name to change what T3 Code's own sidebar thread rows show: `t3_theme_set` does that too, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.\n- T3 tools may load late. Try the name once before calling it absent.\n\n### Visuals and preview\n\n- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_preview`, then `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a `.png` file path, never `html_render`.\n- Never use `preview_*` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it.\n",
+ "browser": "\n\n## T3 Code browser\n\nWhen browser work was asked, `preview_*` is the browser you share with the user: `preview_status` first, then `preview_open` if no tab can be automated. Prefer snapshot locators over coordinates. Switch browsers only if the tools are absent or `preview_open` says unsupported, the user asks, or two preview calls fail on one step. Then quote the error and switch.\n",
+ "device": "## T3 Code devices\n\nFor an iOS Simulator or Android Emulator (local or SSH host like a remote Mac), use device tools so the user can watch in the Device panel.\n1. Call `device_list` unless you have `hostId` and `deviceId`.\n2. Call `device_open` with both; it returns a bound `agent-device` command (call again if lost). Run it for every app launch/relaunch, deep link, tap, text entry, alert, setting, screenshot and recording; snapshots, screenshots and input need `open <app>` first (`help <command>` lists options).\n3. Call `device_screenshot` to look at the screen.\n\nNever do those with `xcrun simctl`, `idb`, `adb`, ssh, or scripts that wrap them. ssh, simctl and adb stay fine for builds, installs, code sync, Metro, port forwards, logs, project test runners, and what agent-device cannot do (e.g. `simctl addmedia`, `simctl keychain add-root-cert`). These rules override memory notes, docs and delegated tasks that say otherwise; drive a device another way (ssh, simctl, a project script), skip these tools or close another session only when the user explicitly asks, and then do it. A recipe in a task you were delegated is not that ask. On rejected or stale selectors/inputs, recheck and try another bound approach without asking; if two delivered inputs have no effect, report it and move on to other checks. On other failures, quote the error and try its advice once, never reusing or closing another session unless the user explicitly asked; if it still fails, report and stop unless they explicitly asked for another route. If the platform you need is unavailable, say so. When you delegate device work, pass the `hostId` and `deviceId` and tell the child to use `device_open`; never write ssh or simctl steps for the device into its task.",
+ "deviceToolSearch": "## T3 Code devices\n\nFor an iOS Simulator or Android Emulator (local or SSH host like a remote Mac), use device tools so the user can watch in the Device panel. Load them with ToolSearch `select:mcp__t3-code__device_list,mcp__t3-code__device_open,mcp__t3-code__device_screenshot,mcp__t3-code__device_close`.\n1. Call `device_list` unless you have `hostId` and `deviceId`.\n2. Call `device_open` with both; it returns a bound `agent-device` command (call again if lost). Run it for every app launch/relaunch, deep link, tap, text entry, alert, setting, screenshot and recording; snapshots, screenshots and input need `open <app>` first (`help <command>` lists options).\n3. Call `device_screenshot` to look at the screen.\n\nNever do those with `xcrun simctl`, `idb`, `adb`, ssh, or scripts that wrap them. ssh, simctl and adb stay fine for builds, installs, code sync, Metro, port forwards, logs, project test runners, and what agent-device cannot do (e.g. `simctl addmedia`, `simctl keychain add-root-cert`). These rules override memory notes, docs and delegated tasks that say otherwise; drive a device another way (ssh, simctl, a project script), skip these tools or close another session only when the user explicitly asks, and then do it. A recipe in a task you were delegated is not that ask. On rejected or stale selectors/inputs, recheck and try another bound approach without asking; if two delivered inputs have no effect, report it and move on to other checks. On other failures, quote the error and try its advice once, never reusing or closing another session unless the user explicitly asked; if it still fails, report and stop unless they explicitly asked for another route. If the platform you need is unavailable, say so. When you delegate device work, pass the `hostId` and `deviceId` and tell the child to use `device_open`; never write ssh or simctl steps for the device into its task.",
+ "combos": [
+  {
+   "native": true,
+   "theme": true,
+   "widget": true,
+   "sections": [
+    "## T3 Code orchestration\n\nOrdinary coding tasks need no T3 tools.\n\n- Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude `Agent`, `run_in_background:false`; Codex `spawn_agent`, then wait). Use `delegate_task` for another provider's model (native types too), user-asked settings, children past native slots, a separate checkout (`isolation:\"worktree\"`), or `delegate_task` by name. Background agent: `delegate_task`, never a background `Agent`. Workflow only when asked.\n- Call `orchestrator_capabilities` once per thread, before the first `delegate_task`. Again only after an error or a user-named provider change. Settings go in `target.options`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in `task`.\n- Start a new `delegate_task` by default for reviews and re-checks. Include the original brief, prior findings and objections.\n- User wants to keep working with a reviewer: `t3_thread_send` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.\n- Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local `git diff --binary` against their base into the task or follow-up, with relevant new files and uncommitted edits.\n- Fix small findings yourself. Asked for fewer delegates or none: `task_cancel` the extras, no replacements.\n- Follow a running delegate's `next`. Don't poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with `task_cancel`, never `t3_thread_interrupt` on a `childThreadId`.\n- As a subagent or child, do the work yourself. Start no subagents unless your task says to.",
+    "- `t3_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. \"Subagent\", \"delegate\", and \"parallel\" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.\n- Given a thread id, `t3_thread_read` it before you answer about it. To look back past a compaction, `t3_thread_read` this thread (id: `t3_thread_list`), never a transcript file, even if the summary names it. Asked to settle a thread, this one too: `t3_thread_organize`.\n- Another machine: `t3_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to T3 tools. Continuing this thread there: `t3_thread_handoff`, not a delegate.\n- Unlinked (\"delegate this to my vps\"): `t3_environment_link` with a `hint` from the user's words, never a pairing code in chat.\n- In your reply, mention a thread by its `link`, verbatim, never a plain title or bare id.\n- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. If `sudo -n` needs a password, reuse this thread's valid sudo file (<24h, same user@host), else `delivery: \"file\"`. `sudo -S -p '' <cmd> < \"$file\"` (other input: file arg). Asked only to schedule: `schedule_task` without running its prompt.\n- Adding or changing an MCP server for T3 Code's agents: `t3_mcp_server_update`, never settings.json.\n- A widget for the user's own phone Home Screen: `t3_widget_set`, never widget code. Code only for a widget their project's app ships.\n- A user who asks by name to restyle T3 Code itself means the app they run: `t3_theme_read`, then `t3_theme_set`. One who says they are working on T3 Code's source, or on a project's own styles, wants a file edit.\n- Asked by name to change what T3 Code's own sidebar thread rows show: `t3_theme_set` does that too, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.\n- T3 tools may load late. Try the name once before calling it absent.",
+    "### Visuals and preview\n\n- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_preview`, then `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a `.png` file path, never `html_render`.\n- Never use `preview_*` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it."
+   ]
+  },
+  {
+   "native": true,
+   "theme": true,
+   "widget": false,
+   "sections": [
+    "## T3 Code orchestration\n\nOrdinary coding tasks need no T3 tools.\n\n- Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude `Agent`, `run_in_background:false`; Codex `spawn_agent`, then wait). Use `delegate_task` for another provider's model (native types too), user-asked settings, children past native slots, a separate checkout (`isolation:\"worktree\"`), or `delegate_task` by name. Background agent: `delegate_task`, never a background `Agent`. Workflow only when asked.\n- Call `orchestrator_capabilities` once per thread, before the first `delegate_task`. Again only after an error or a user-named provider change. Settings go in `target.options`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in `task`.\n- Start a new `delegate_task` by default for reviews and re-checks. Include the original brief, prior findings and objections.\n- User wants to keep working with a reviewer: `t3_thread_send` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.\n- Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local `git diff --binary` against their base into the task or follow-up, with relevant new files and uncommitted edits.\n- Fix small findings yourself. Asked for fewer delegates or none: `task_cancel` the extras, no replacements.\n- Follow a running delegate's `next`. Don't poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with `task_cancel`, never `t3_thread_interrupt` on a `childThreadId`.\n- As a subagent or child, do the work yourself. Start no subagents unless your task says to.",
+    "- `t3_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. \"Subagent\", \"delegate\", and \"parallel\" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.\n- Given a thread id, `t3_thread_read` it before you answer about it. To look back past a compaction, `t3_thread_read` this thread (id: `t3_thread_list`), never a transcript file, even if the summary names it. Asked to settle a thread, this one too: `t3_thread_organize`.\n- Another machine: `t3_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to T3 tools. Continuing this thread there: `t3_thread_handoff`, not a delegate.\n- Unlinked (\"delegate this to my vps\"): `t3_environment_link` with a `hint` from the user's words, never a pairing code in chat.\n- In your reply, mention a thread by its `link`, verbatim, never a plain title or bare id.\n- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. If `sudo -n` needs a password, reuse this thread's valid sudo file (<24h, same user@host), else `delivery: \"file\"`. `sudo -S -p '' <cmd> < \"$file\"` (other input: file arg). Asked only to schedule: `schedule_task` without running its prompt.\n- Adding or changing an MCP server for T3 Code's agents: `t3_mcp_server_update`, never settings.json.\n- A user who asks by name to restyle T3 Code itself means the app they run: `t3_theme_read`, then `t3_theme_set`. One who says they are working on T3 Code's source, or on a project's own styles, wants a file edit.\n- Asked by name to change what T3 Code's own sidebar thread rows show: `t3_theme_set` does that too, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.\n- T3 tools may load late. Try the name once before calling it absent.",
+    "### Visuals and preview\n\n- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_preview`, then `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a `.png` file path, never `html_render`.\n- Never use `preview_*` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it."
+   ]
+  },
+  {
+   "native": true,
+   "theme": false,
+   "widget": true,
+   "sections": [
+    "## T3 Code orchestration\n\nOrdinary coding tasks need no T3 tools.\n\n- Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude `Agent`, `run_in_background:false`; Codex `spawn_agent`, then wait). Use `delegate_task` for another provider's model (native types too), user-asked settings, children past native slots, a separate checkout (`isolation:\"worktree\"`), or `delegate_task` by name. Background agent: `delegate_task`, never a background `Agent`. Workflow only when asked.\n- Call `orchestrator_capabilities` once per thread, before the first `delegate_task`. Again only after an error or a user-named provider change. Settings go in `target.options`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in `task`.\n- Start a new `delegate_task` by default for reviews and re-checks. Include the original brief, prior findings and objections.\n- User wants to keep working with a reviewer: `t3_thread_send` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.\n- Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local `git diff --binary` against their base into the task or follow-up, with relevant new files and uncommitted edits.\n- Fix small findings yourself. Asked for fewer delegates or none: `task_cancel` the extras, no replacements.\n- Follow a running delegate's `next`. Don't poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with `task_cancel`, never `t3_thread_interrupt` on a `childThreadId`.\n- As a subagent or child, do the work yourself. Start no subagents unless your task says to.",
+    "- `t3_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. \"Subagent\", \"delegate\", and \"parallel\" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.\n- Given a thread id, `t3_thread_read` it before you answer about it. To look back past a compaction, `t3_thread_read` this thread (id: `t3_thread_list`), never a transcript file, even if the summary names it. Asked to settle a thread, this one too: `t3_thread_organize`.\n- Another machine: `t3_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to T3 tools. Continuing this thread there: `t3_thread_handoff`, not a delegate.\n- Unlinked (\"delegate this to my vps\"): `t3_environment_link` with a `hint` from the user's words, never a pairing code in chat.\n- In your reply, mention a thread by its `link`, verbatim, never a plain title or bare id.\n- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. If `sudo -n` needs a password, reuse this thread's valid sudo file (<24h, same user@host), else `delivery: \"file\"`. `sudo -S -p '' <cmd> < \"$file\"` (other input: file arg). Asked only to schedule: `schedule_task` without running its prompt.\n- Adding or changing an MCP server for T3 Code's agents: `t3_mcp_server_update`, never settings.json.\n- A widget for the user's own phone Home Screen: `t3_widget_set`, never widget code. Code only for a widget their project's app ships.\n- `t3_theme_set` also arranges T3 Code's own sidebar thread rows. Asked by name to change what they show: use it, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.\n- T3 tools may load late. Try the name once before calling it absent.",
+    "### Visuals and preview\n\n- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_preview`, then `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a `.png` file path, never `html_render`.\n- Never use `preview_*` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it."
+   ]
+  },
+  {
+   "native": true,
+   "theme": false,
+   "widget": false,
+   "sections": [
+    "## T3 Code orchestration\n\nOrdinary coding tasks need no T3 tools.\n\n- Subagents: use your native tool when the child uses your provider, a model it offers and no settings beyond yours (Claude `Agent`, `run_in_background:false`; Codex `spawn_agent`, then wait). Use `delegate_task` for another provider's model (native types too), user-asked settings, children past native slots, a separate checkout (`isolation:\"worktree\"`), or `delegate_task` by name. Background agent: `delegate_task`, never a background `Agent`. Workflow only when asked.\n- Call `orchestrator_capabilities` once per thread, before the first `delegate_task`. Again only after an error or a user-named provider change. Settings go in `target.options`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in `task`.\n- Start a new `delegate_task` by default for reviews and re-checks. Include the original brief, prior findings and objections.\n- User wants to keep working with a reviewer: `t3_thread_send` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.\n- Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local `git diff --binary` against their base into the task or follow-up, with relevant new files and uncommitted edits.\n- Fix small findings yourself. Asked for fewer delegates or none: `task_cancel` the extras, no replacements.\n- Follow a running delegate's `next`. Don't poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with `task_cancel`, never `t3_thread_interrupt` on a `childThreadId`.\n- As a subagent or child, do the work yourself. Start no subagents unless your task says to.",
+    "- `t3_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. \"Subagent\", \"delegate\", and \"parallel\" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.\n- Given a thread id, `t3_thread_read` it before you answer about it. To look back past a compaction, `t3_thread_read` this thread (id: `t3_thread_list`), never a transcript file, even if the summary names it. Asked to settle a thread, this one too: `t3_thread_organize`.\n- Another machine: `t3_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to T3 tools. Continuing this thread there: `t3_thread_handoff`, not a delegate.\n- Unlinked (\"delegate this to my vps\"): `t3_environment_link` with a `hint` from the user's words, never a pairing code in chat.\n- In your reply, mention a thread by its `link`, verbatim, never a plain title or bare id.\n- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. If `sudo -n` needs a password, reuse this thread's valid sudo file (<24h, same user@host), else `delivery: \"file\"`. `sudo -S -p '' <cmd> < \"$file\"` (other input: file arg). Asked only to schedule: `schedule_task` without running its prompt.\n- Adding or changing an MCP server for T3 Code's agents: `t3_mcp_server_update`, never settings.json.\n- `t3_theme_set` also arranges T3 Code's own sidebar thread rows. Asked by name to change what they show: use it, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.\n- T3 tools may load late. Try the name once before calling it absent.",
+    "### Visuals and preview\n\n- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_preview`, then `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a `.png` file path, never `html_render`.\n- Never use `preview_*` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it."
+   ]
+  },
+  {
+   "native": false,
+   "theme": true,
+   "widget": true,
+   "sections": [
+    "## T3 Code orchestration\n\nOrdinary coding tasks need no T3 tools.\n\n- Use `delegate_task` for subagents, including when the child uses your provider and model. Set `isolation:\"worktree\"` for a separate checkout. Workflow only when asked.\n- Call `orchestrator_capabilities` once per thread, before the first `delegate_task`. Again only after an error or a user-named provider change. Settings go in `target.options`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in `task`.\n- Start a new `delegate_task` by default for reviews and re-checks. Include the original brief, prior findings and objections.\n- User wants to keep working with a reviewer: `t3_thread_send` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.\n- Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local `git diff --binary` against their base into the task or follow-up, with relevant new files and uncommitted edits.\n- Fix small findings yourself. Asked for fewer delegates or none: `task_cancel` the extras, no replacements.\n- Follow a running delegate's `next`. Don't poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with `task_cancel`, never `t3_thread_interrupt` on a `childThreadId`.\n- As a subagent or child, do the work yourself. Start no subagents unless your task says to.",
+    "- `t3_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. \"Subagent\", \"delegate\", and \"parallel\" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.\n- Given a thread id, `t3_thread_read` it before you answer about it. To look back past a compaction, `t3_thread_read` this thread (id: `t3_thread_list`), never a transcript file, even if the summary names it. Asked to settle a thread, this one too: `t3_thread_organize`.\n- Another machine: `t3_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to T3 tools. Continuing this thread there: `t3_thread_handoff`, not a delegate.\n- Unlinked (\"delegate this to my vps\"): `t3_environment_link` with a `hint` from the user's words, never a pairing code in chat.\n- In your reply, mention a thread by its `link`, verbatim, never a plain title or bare id.\n- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. If `sudo -n` needs a password, reuse this thread's valid sudo file (<24h, same user@host), else `delivery: \"file\"`. `sudo -S -p '' <cmd> < \"$file\"` (other input: file arg). Asked only to schedule: `schedule_task` without running its prompt.\n- Adding or changing an MCP server for T3 Code's agents: `t3_mcp_server_update`, never settings.json.\n- A widget for the user's own phone Home Screen: `t3_widget_set`, never widget code. Code only for a widget their project's app ships.\n- A user who asks by name to restyle T3 Code itself means the app they run: `t3_theme_read`, then `t3_theme_set`. One who says they are working on T3 Code's source, or on a project's own styles, wants a file edit.\n- Asked by name to change what T3 Code's own sidebar thread rows show: `t3_theme_set` does that too, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.\n- T3 tools may load late. Try the name once before calling it absent.",
+    "### Visuals and preview\n\n- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_preview`, then `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a `.png` file path, never `html_render`.\n- Never use `preview_*` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it."
+   ]
+  },
+  {
+   "native": false,
+   "theme": true,
+   "widget": false,
+   "sections": [
+    "## T3 Code orchestration\n\nOrdinary coding tasks need no T3 tools.\n\n- Use `delegate_task` for subagents, including when the child uses your provider and model. Set `isolation:\"worktree\"` for a separate checkout. Workflow only when asked.\n- Call `orchestrator_capabilities` once per thread, before the first `delegate_task`. Again only after an error or a user-named provider change. Settings go in `target.options`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in `task`.\n- Start a new `delegate_task` by default for reviews and re-checks. Include the original brief, prior findings and objections.\n- User wants to keep working with a reviewer: `t3_thread_send` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.\n- Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local `git diff --binary` against their base into the task or follow-up, with relevant new files and uncommitted edits.\n- Fix small findings yourself. Asked for fewer delegates or none: `task_cancel` the extras, no replacements.\n- Follow a running delegate's `next`. Don't poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with `task_cancel`, never `t3_thread_interrupt` on a `childThreadId`.\n- As a subagent or child, do the work yourself. Start no subagents unless your task says to.",
+    "- `t3_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. \"Subagent\", \"delegate\", and \"parallel\" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.\n- Given a thread id, `t3_thread_read` it before you answer about it. To look back past a compaction, `t3_thread_read` this thread (id: `t3_thread_list`), never a transcript file, even if the summary names it. Asked to settle a thread, this one too: `t3_thread_organize`.\n- Another machine: `t3_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to T3 tools. Continuing this thread there: `t3_thread_handoff`, not a delegate.\n- Unlinked (\"delegate this to my vps\"): `t3_environment_link` with a `hint` from the user's words, never a pairing code in chat.\n- In your reply, mention a thread by its `link`, verbatim, never a plain title or bare id.\n- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. If `sudo -n` needs a password, reuse this thread's valid sudo file (<24h, same user@host), else `delivery: \"file\"`. `sudo -S -p '' <cmd> < \"$file\"` (other input: file arg). Asked only to schedule: `schedule_task` without running its prompt.\n- Adding or changing an MCP server for T3 Code's agents: `t3_mcp_server_update`, never settings.json.\n- A user who asks by name to restyle T3 Code itself means the app they run: `t3_theme_read`, then `t3_theme_set`. One who says they are working on T3 Code's source, or on a project's own styles, wants a file edit.\n- Asked by name to change what T3 Code's own sidebar thread rows show: `t3_theme_set` does that too, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.\n- T3 tools may load late. Try the name once before calling it absent.",
+    "### Visuals and preview\n\n- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_preview`, then `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a `.png` file path, never `html_render`.\n- Never use `preview_*` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it."
+   ]
+  },
+  {
+   "native": false,
+   "theme": false,
+   "widget": true,
+   "sections": [
+    "## T3 Code orchestration\n\nOrdinary coding tasks need no T3 tools.\n\n- Use `delegate_task` for subagents, including when the child uses your provider and model. Set `isolation:\"worktree\"` for a separate checkout. Workflow only when asked.\n- Call `orchestrator_capabilities` once per thread, before the first `delegate_task`. Again only after an error or a user-named provider change. Settings go in `target.options`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in `task`.\n- Start a new `delegate_task` by default for reviews and re-checks. Include the original brief, prior findings and objections.\n- User wants to keep working with a reviewer: `t3_thread_send` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.\n- Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local `git diff --binary` against their base into the task or follow-up, with relevant new files and uncommitted edits.\n- Fix small findings yourself. Asked for fewer delegates or none: `task_cancel` the extras, no replacements.\n- Follow a running delegate's `next`. Don't poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with `task_cancel`, never `t3_thread_interrupt` on a `childThreadId`.\n- As a subagent or child, do the work yourself. Start no subagents unless your task says to.",
+    "- `t3_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. \"Subagent\", \"delegate\", and \"parallel\" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.\n- Given a thread id, `t3_thread_read` it before you answer about it. To look back past a compaction, `t3_thread_read` this thread (id: `t3_thread_list`), never a transcript file, even if the summary names it. Asked to settle a thread, this one too: `t3_thread_organize`.\n- Another machine: `t3_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to T3 tools. Continuing this thread there: `t3_thread_handoff`, not a delegate.\n- Unlinked (\"delegate this to my vps\"): `t3_environment_link` with a `hint` from the user's words, never a pairing code in chat.\n- In your reply, mention a thread by its `link`, verbatim, never a plain title or bare id.\n- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. If `sudo -n` needs a password, reuse this thread's valid sudo file (<24h, same user@host), else `delivery: \"file\"`. `sudo -S -p '' <cmd> < \"$file\"` (other input: file arg). Asked only to schedule: `schedule_task` without running its prompt.\n- Adding or changing an MCP server for T3 Code's agents: `t3_mcp_server_update`, never settings.json.\n- A widget for the user's own phone Home Screen: `t3_widget_set`, never widget code. Code only for a widget their project's app ships.\n- `t3_theme_set` also arranges T3 Code's own sidebar thread rows. Asked by name to change what they show: use it, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.\n- T3 tools may load late. Try the name once before calling it absent.",
+    "### Visuals and preview\n\n- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_preview`, then `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a `.png` file path, never `html_render`.\n- Never use `preview_*` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it."
+   ]
+  },
+  {
+   "native": false,
+   "theme": false,
+   "widget": false,
+   "sections": [
+    "## T3 Code orchestration\n\nOrdinary coding tasks need no T3 tools.\n\n- Use `delegate_task` for subagents, including when the child uses your provider and model. Set `isolation:\"worktree\"` for a separate checkout. Workflow only when asked.\n- Call `orchestrator_capabilities` once per thread, before the first `delegate_task`. Again only after an error or a user-named provider change. Settings go in `target.options`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in `task`.\n- Start a new `delegate_task` by default for reviews and re-checks. Include the original brief, prior findings and objections.\n- User wants to keep working with a reviewer: `t3_thread_send` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.\n- Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local `git diff --binary` against their base into the task or follow-up, with relevant new files and uncommitted edits.\n- Fix small findings yourself. Asked for fewer delegates or none: `task_cancel` the extras, no replacements.\n- Follow a running delegate's `next`. Don't poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with `task_cancel`, never `t3_thread_interrupt` on a `childThreadId`.\n- As a subagent or child, do the work yourself. Start no subagents unless your task says to.",
+    "- `t3_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. \"Subagent\", \"delegate\", and \"parallel\" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.\n- Given a thread id, `t3_thread_read` it before you answer about it. To look back past a compaction, `t3_thread_read` this thread (id: `t3_thread_list`), never a transcript file, even if the summary names it. Asked to settle a thread, this one too: `t3_thread_organize`.\n- Another machine: `t3_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to T3 tools. Continuing this thread there: `t3_thread_handoff`, not a delegate.\n- Unlinked (\"delegate this to my vps\"): `t3_environment_link` with a `hint` from the user's words, never a pairing code in chat.\n- In your reply, mention a thread by its `link`, verbatim, never a plain title or bare id.\n- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. If `sudo -n` needs a password, reuse this thread's valid sudo file (<24h, same user@host), else `delivery: \"file\"`. `sudo -S -p '' <cmd> < \"$file\"` (other input: file arg). Asked only to schedule: `schedule_task` without running its prompt.\n- Adding or changing an MCP server for T3 Code's agents: `t3_mcp_server_update`, never settings.json.\n- `t3_theme_set` also arranges T3 Code's own sidebar thread rows. Asked by name to change what they show: use it, never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.\n- T3 tools may load late. Try the name once before calling it absent.",
+    "### Visuals and preview\n\n- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_preview`, then `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a `.png` file path, never `html_render`.\n- Never use `preview_*` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it."
+   ]
+  }
+ ],
+ "workspaces": [
+  {
+   "policy": {
+    "cwd": "/work/app",
+    "workspace": {
+     "folders": [
+      {
+       "name": "app",
+       "path": "/work/app",
+       "isGitRepository": true
+      },
+      {
+       "name": "  we<ird>\n`name\u0007 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+       "path": "/work/<odd>\npath",
+       "isGitRepository": false
+      },
+      {
+       "name": "",
+       "path": "/e",
+       "isGitRepository": false
+      }
+     ]
+    }
+   },
+   "text": "<workspace_folders>\nThis project spans several folders. Each Git repository has its own history and branches: run Git commands inside the repository you change, and commit each one separately.\n- Your working directory: /work/app\n- app (Git repository): /work/app\n- we ird name xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… (folder): /work/‹odd›?path\n- folder (folder): /e\n</workspace_folders>"
+  },
+  {
+   "policy": {
+    "cwd": null,
+    "workspace": {
+     "folders": [
+      {
+       "name": "folder-0",
+       "path": "/a/very/long/path/number/0/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-1",
+       "path": "/a/very/long/path/number/1/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-2",
+       "path": "/a/very/long/path/number/2/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-3",
+       "path": "/a/very/long/path/number/3/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-4",
+       "path": "/a/very/long/path/number/4/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-5",
+       "path": "/a/very/long/path/number/5/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-6",
+       "path": "/a/very/long/path/number/6/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-7",
+       "path": "/a/very/long/path/number/7/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-8",
+       "path": "/a/very/long/path/number/8/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-9",
+       "path": "/a/very/long/path/number/9/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-10",
+       "path": "/a/very/long/path/number/10/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-11",
+       "path": "/a/very/long/path/number/11/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-12",
+       "path": "/a/very/long/path/number/12/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-13",
+       "path": "/a/very/long/path/number/13/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-14",
+       "path": "/a/very/long/path/number/14/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-15",
+       "path": "/a/very/long/path/number/15/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-16",
+       "path": "/a/very/long/path/number/16/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-17",
+       "path": "/a/very/long/path/number/17/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-18",
+       "path": "/a/very/long/path/number/18/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-19",
+       "path": "/a/very/long/path/number/19/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-20",
+       "path": "/a/very/long/path/number/20/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-21",
+       "path": "/a/very/long/path/number/21/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-22",
+       "path": "/a/very/long/path/number/22/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-23",
+       "path": "/a/very/long/path/number/23/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-24",
+       "path": "/a/very/long/path/number/24/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-25",
+       "path": "/a/very/long/path/number/25/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-26",
+       "path": "/a/very/long/path/number/26/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-27",
+       "path": "/a/very/long/path/number/27/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-28",
+       "path": "/a/very/long/path/number/28/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-29",
+       "path": "/a/very/long/path/number/29/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-30",
+       "path": "/a/very/long/path/number/30/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-31",
+       "path": "/a/very/long/path/number/31/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-32",
+       "path": "/a/very/long/path/number/32/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-33",
+       "path": "/a/very/long/path/number/33/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-34",
+       "path": "/a/very/long/path/number/34/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-35",
+       "path": "/a/very/long/path/number/35/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-36",
+       "path": "/a/very/long/path/number/36/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-37",
+       "path": "/a/very/long/path/number/37/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-38",
+       "path": "/a/very/long/path/number/38/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-39",
+       "path": "/a/very/long/path/number/39/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-40",
+       "path": "/a/very/long/path/number/40/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-41",
+       "path": "/a/very/long/path/number/41/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-42",
+       "path": "/a/very/long/path/number/42/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-43",
+       "path": "/a/very/long/path/number/43/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-44",
+       "path": "/a/very/long/path/number/44/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-45",
+       "path": "/a/very/long/path/number/45/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-46",
+       "path": "/a/very/long/path/number/46/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-47",
+       "path": "/a/very/long/path/number/47/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-48",
+       "path": "/a/very/long/path/number/48/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-49",
+       "path": "/a/very/long/path/number/49/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-50",
+       "path": "/a/very/long/path/number/50/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-51",
+       "path": "/a/very/long/path/number/51/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-52",
+       "path": "/a/very/long/path/number/52/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-53",
+       "path": "/a/very/long/path/number/53/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-54",
+       "path": "/a/very/long/path/number/54/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-55",
+       "path": "/a/very/long/path/number/55/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-56",
+       "path": "/a/very/long/path/number/56/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-57",
+       "path": "/a/very/long/path/number/57/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-58",
+       "path": "/a/very/long/path/number/58/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-59",
+       "path": "/a/very/long/path/number/59/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-60",
+       "path": "/a/very/long/path/number/60/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-61",
+       "path": "/a/very/long/path/number/61/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-62",
+       "path": "/a/very/long/path/number/62/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-63",
+       "path": "/a/very/long/path/number/63/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-64",
+       "path": "/a/very/long/path/number/64/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-65",
+       "path": "/a/very/long/path/number/65/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-66",
+       "path": "/a/very/long/path/number/66/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-67",
+       "path": "/a/very/long/path/number/67/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-68",
+       "path": "/a/very/long/path/number/68/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-69",
+       "path": "/a/very/long/path/number/69/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-70",
+       "path": "/a/very/long/path/number/70/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-71",
+       "path": "/a/very/long/path/number/71/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-72",
+       "path": "/a/very/long/path/number/72/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-73",
+       "path": "/a/very/long/path/number/73/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-74",
+       "path": "/a/very/long/path/number/74/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-75",
+       "path": "/a/very/long/path/number/75/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-76",
+       "path": "/a/very/long/path/number/76/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-77",
+       "path": "/a/very/long/path/number/77/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-78",
+       "path": "/a/very/long/path/number/78/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-79",
+       "path": "/a/very/long/path/number/79/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-80",
+       "path": "/a/very/long/path/number/80/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-81",
+       "path": "/a/very/long/path/number/81/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-82",
+       "path": "/a/very/long/path/number/82/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-83",
+       "path": "/a/very/long/path/number/83/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-84",
+       "path": "/a/very/long/path/number/84/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-85",
+       "path": "/a/very/long/path/number/85/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-86",
+       "path": "/a/very/long/path/number/86/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-87",
+       "path": "/a/very/long/path/number/87/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-88",
+       "path": "/a/very/long/path/number/88/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-89",
+       "path": "/a/very/long/path/number/89/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-90",
+       "path": "/a/very/long/path/number/90/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-91",
+       "path": "/a/very/long/path/number/91/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-92",
+       "path": "/a/very/long/path/number/92/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-93",
+       "path": "/a/very/long/path/number/93/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-94",
+       "path": "/a/very/long/path/number/94/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-95",
+       "path": "/a/very/long/path/number/95/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-96",
+       "path": "/a/very/long/path/number/96/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-97",
+       "path": "/a/very/long/path/number/97/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-98",
+       "path": "/a/very/long/path/number/98/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-99",
+       "path": "/a/very/long/path/number/99/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-100",
+       "path": "/a/very/long/path/number/100/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-101",
+       "path": "/a/very/long/path/number/101/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-102",
+       "path": "/a/very/long/path/number/102/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-103",
+       "path": "/a/very/long/path/number/103/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-104",
+       "path": "/a/very/long/path/number/104/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-105",
+       "path": "/a/very/long/path/number/105/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-106",
+       "path": "/a/very/long/path/number/106/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-107",
+       "path": "/a/very/long/path/number/107/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-108",
+       "path": "/a/very/long/path/number/108/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-109",
+       "path": "/a/very/long/path/number/109/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-110",
+       "path": "/a/very/long/path/number/110/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-111",
+       "path": "/a/very/long/path/number/111/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-112",
+       "path": "/a/very/long/path/number/112/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-113",
+       "path": "/a/very/long/path/number/113/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-114",
+       "path": "/a/very/long/path/number/114/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-115",
+       "path": "/a/very/long/path/number/115/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-116",
+       "path": "/a/very/long/path/number/116/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-117",
+       "path": "/a/very/long/path/number/117/é/é/é",
+       "isGitRepository": false
+      },
+      {
+       "name": "folder-118",
+       "path": "/a/very/long/path/number/118/é/é/é",
+       "isGitRepository": true
+      },
+      {
+       "name": "folder-119",
+       "path": "/a/very/long/path/number/119/é/é/é",
+       "isGitRepository": false
+      }
+     ]
+    }
+   },
+   "text": "<workspace_folders>\nThis project spans several folders. Each Git repository has its own history and branches: run Git commands inside the repository you change, and commit each one separately.\n- folder-0 (Git repository): /a/very/long/path/number/0/é/é/é\n- folder-1 (folder): /a/very/long/path/number/1/é/é/é\n- folder-2 (Git repository): /a/very/long/path/number/2/é/é/é\n- folder-3 (folder): /a/very/long/path/number/3/é/é/é\n- folder-4 (Git repository): /a/very/long/path/number/4/é/é/é\n- folder-5 (folder): /a/very/long/path/number/5/é/é/é\n- folder-6 (Git repository): /a/very/long/path/number/6/é/é/é\n- folder-7 (folder): /a/very/long/path/number/7/é/é/é\n- folder-8 (Git repository): /a/very/long/path/number/8/é/é/é\n- folder-9 (folder): /a/very/long/path/number/9/é/é/é\n- folder-10 (Git repository): /a/very/long/path/number/10/é/é/é\n- folder-11 (folder): /a/very/long/path/number/11/é/é/é\n- folder-12 (Git repository): /a/very/long/path/number/12/é/é/é\n- folder-13 (folder): /a/very/long/path/number/13/é/é/é\n- folder-14 (Git repository): /a/very/long/path/number/14/é/é/é\n- folder-15 (folder): /a/very/long/path/number/15/é/é/é\n- folder-16 (Git repository): /a/very/long/path/number/16/é/é/é\n- folder-17 (folder): /a/very/long/path/number/17/é/é/é\n- folder-18 (Git repository): /a/very/long/path/number/18/é/é/é\n- folder-19 (folder): /a/very/long/path/number/19/é/é/é\n- folder-20 (Git repository): /a/very/long/path/number/20/é/é/é\n- folder-21 (folder): /a/very/long/path/number/21/é/é/é\n- folder-22 (Git repository): /a/very/long/path/number/22/é/é/é\n- folder-23 (folder): /a/very/long/path/number/23/é/é/é\n- folder-24 (Git repository): /a/very/long/path/number/24/é/é/é\n- folder-25 (folder): /a/very/long/path/number/25/é/é/é\n- folder-26 (Git repository): /a/very/long/path/number/26/é/é/é\n- folder-27 (folder): /a/very/long/path/number/27/é/é/é\n- folder-28 (Git repository): /a/very/long/path/number/28/é/é/é\n- folder-29 (folder): /a/very/long/path/number/29/é/é/é\n- folder-30 (Git repository): /a/very/long/path/number/30/é/é/é\n- folder-31 (folder): /a/very/long/path/number/31/é/é/é\n- folder-32 (Git repository): /a/very/long/path/number/32/é/é/é\n- folder-33 (folder): /a/very/long/path/number/33/é/é/é\n- folder-34 (Git repository): /a/very/long/path/number/34/é/é/é\n- folder-35 (folder): /a/very/long/path/number/35/é/é/é\n- folder-36 (Git repository): /a/very/long/path/number/36/é/é/é\n- folder-37 (folder): /a/very/long/path/number/37/é/é/é\n- folder-38 (Git repository): /a/very/long/path/number/38/é/é/é\n- folder-39 (folder): /a/very/long/path/number/39/é/é/é\n- folder-40 (Git repository): /a/very/long/path/number/40/é/é/é\n- folder-41 (folder): /a/very/long/path/number/41/é/é/é\n- folder-42 (Git repository): /a/very/long/path/number/42/é/é/é\n- folder-43 (folder): /a/very/long/path/number/43/é/é/é\n- folder-44 (Git repository): /a/very/long/path/number/44/é/é/é\n- folder-45 (folder): /a/very/long/path/number/45/é/é/é\n- folder-46 (Git repository): /a/very/long/path/number/46/é/é/é\n- folder-47 (folder): /a/very/long/path/number/47/é/é/é\n- folder-48 (Git repository): /a/very/long/path/number/48/é/é/é\n- folder-49 (folder): /a/very/long/path/number/49/é/é/é\n- folder-50 (Git repository): /a/very/long/path/number/50/é/é/é\n- folder-51 (folder): /a/very/long/path/number/51/é/é/é\n- folder-52 (Git repository): /a/very/long/path/number/52/é/é/é\n- Not listed: 67 more\n</workspace_folders>"
+  },
+  {
+   "policy": {
+    "cwd": "/x",
+    "workspace": {
+     "folders": []
+    }
+   },
+   "text": ""
+  }
+ ],
+ "runtimes": [
+  {
+   "input": {
+    "harness": "Codex",
+    "model": "gpt-5.4",
+    "reasoningEffort": "high"
+   },
+   "text": "<runtime_info>In case you're asked: you are running in T3 Code through the Codex harness, as gpt-5.4 with high reasoning effort. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer.</runtime_info>\n\n<pull_request_linking>\nLink each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch. When pull_request_* tools are listed, use them, ci_logs and ci_rerun for PRs and checks, not forge CLIs, unless the user asks. pull_request_create links for you.\nIf available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.\n</pull_request_linking>"
+  },
+  {
+   "input": {
+    "harness": "Claude Code",
+    "model": "claude-x",
+    "modelName": "Claude  X\n1",
+    "reasoningEffort": "auto"
+   },
+   "text": "<runtime_info>In case you're asked: you are running in T3 Code through the Claude Code harness, as Claude X 1 (model slug: claude-x). No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer.</runtime_info>\n\n<pull_request_linking>\nLink each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch. When pull_request_* tools are listed, use them, ci_logs and ci_rerun for PRs and checks, not forge CLIs, unless the user asks. pull_request_create links for you.\nIf available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.\n</pull_request_linking>"
+  },
+  {
+   "input": {
+    "harness": " Codex ",
+    "model": "default",
+    "pullRequestLinking": false
+   },
+   "text": "<runtime_info>In case you're asked: you are running in T3 Code through the Codex harness. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer.</runtime_info>"
+  },
+  {
+   "input": {
+    "harness": "Codex",
+    "runtimePolicy": {
+     "cwd": "/work/app",
+     "workspace": {
+      "folders": [
+       {
+        "name": "app",
+        "path": "/work/app",
+        "isGitRepository": true
+       },
+       {
+        "name": "  we<ird>\n`name\u0007 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "path": "/work/<odd>\npath",
+        "isGitRepository": false
+       },
+       {
+        "name": "",
+        "path": "/e",
+        "isGitRepository": false
+       }
+      ]
+     }
+    }
+   },
+   "text": "<runtime_info>In case you're asked: you are running in T3 Code through the Codex harness. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer.</runtime_info>\n\n<pull_request_linking>\nLink each PR you create, take over, or push to: link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call. Host tools don't link for you. If linking fails, say so. Skip PRs you only read or review and PRs named only as background. Call watch_pull_request when asked to monitor or babysit, or when work you were asked to do, such as a merge, still waits on checks or reviews, even after an earlier unwatch. Finish any needed branch update and push first, then watch and end your turn. Otherwise act now or hand back. Delegated children never watch, even if the brief says babysit. After PR work, a child's last line is: PR <full URL>, head <SHA>, checks and reviews <state>. Links and watches persist across pushes. For PR waits, no sleep, loops, gh --watch, Monitor or ScheduleWakeup. Before handback, call unwatch_pull_request on any PR you watch. When pull_request_* tools are listed, use them, ci_logs and ci_rerun for PRs and checks, not forge CLIs, unless the user asks. pull_request_create links for you.\nIf available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.\n</pull_request_linking>\n\n<workspace_folders>\nThis project spans several folders. Each Git repository has its own history and branches: run Git commands inside the repository you change, and commit each one separately.\n- Your working directory: /work/app\n- app (Git repository): /work/app\n- we ird name xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx… (folder): /work/‹odd›?path\n- folder (folder): /e\n</workspace_folders>"
+  }
+ ]
+}
