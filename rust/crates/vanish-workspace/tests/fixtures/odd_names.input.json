@@ -1,0 +1,182 @@
+{
+ "files": {
+  ".gitignore": "*.log\nbuild/\n!keep.log\nnode_modules/\n",
+  "a b/c d.txt": "needle in a spaced path\n",
+  "app/[id]/page.tsx": "export const needle = 1\n",
+  "src/{x}.ts": "const Needle = 2\n",
+  "#hash.md": "# needle\n",
+  "%20.txt": "needles\n",
+  "naïve.ts": "const néedle = \"ü needle\"\n",
+  "Ünïcode/ß.txt": "straße needle\n",
+  "日本語.md": "針 needle 針\n",
+  ".hidden/.env": "needle=1\n",
+  ".env.local": "NEEDLE=2\n",
+  "UPPER.TXT": "needle\r\nsecond needle\r\n",
+  "upper-lower/Mixed.Case.Ts": "x\n",
+  "x..y": "x\n",
+  "emoji🚀.txt": "🚀 needle 🚀\n",
+  "(paren).js": "needle()\n",
+  "semi;colon's&.js": "needle\n",
+  "tilde~.txt": "x\n",
+  "!bang.txt": "x\n",
+  "-dash/_under.txt": "x\n",
+  "build/out.js": "needle\n",
+  "a.log": "needle\n",
+  "keep.log": "needle\n",
+  "sub/.gitignore": "local/\n",
+  "sub/local/skip.txt": "needle\n",
+  "sub/kept.txt": "needle\n",
+  "node_modules/p/i.js": "needle\n",
+  "README.md": "read me\n",
+  "docs/readme.txt": "needle_word needle-word\n",
+  "binary.bin": "needle\u0000needle\n"
+ },
+ "search": [
+  [
+   "",
+   null
+  ],
+  [
+   "page",
+   null
+  ],
+  [
+   "id",
+   null
+  ],
+  [
+   "[id]",
+   null
+  ],
+  [
+   "naïve",
+   null
+  ],
+  [
+   "NAIVE",
+   null
+  ],
+  [
+   "upper",
+   null
+  ],
+  [
+   "case",
+   null
+  ],
+  [
+   "日本",
+   null
+  ],
+  [
+   "x..y",
+   null
+  ],
+  [
+   "env",
+   null
+  ],
+  [
+   ".md",
+   "file"
+  ],
+  [
+   "*.md",
+   null
+  ],
+  [
+   "c d",
+   null
+  ],
+  [
+   "{x}",
+   null
+  ],
+  [
+   "hash",
+   null
+  ],
+  [
+   "keep",
+   null
+  ],
+  [
+   "sub/",
+   null
+  ],
+  [
+   "!md",
+   "file"
+  ],
+  [
+   "readme",
+   null
+  ],
+  [
+   "🚀",
+   null
+  ],
+  [
+   "(paren",
+   null
+  ],
+  [
+   "ß",
+   null
+  ],
+  [
+   "dash",
+   "directory"
+  ],
+  [
+   "%20",
+   null
+  ],
+  [
+   "skip",
+   null
+  ],
+  [
+   "out.js",
+   null
+  ]
+ ],
+ "content": [
+  [
+   "needle",
+   ""
+  ],
+  [
+   "NEEDLE",
+   "c"
+  ],
+  [
+   "néedle",
+   ""
+  ],
+  [
+   "nee.le\\b",
+   "r"
+  ],
+  [
+   "needle",
+   "w"
+  ],
+  [
+   "*.txt needle",
+   ""
+  ],
+  [
+   "needle!(",
+   "r"
+  ],
+  [
+   "針",
+   ""
+  ],
+  [
+   "🚀 needle",
+   ""
+  ]
+ ]
+}

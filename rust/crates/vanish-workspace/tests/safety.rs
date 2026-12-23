@@ -21,7 +21,7 @@ fn files(home: &str) -> Files {
 
 fn write(files: &Files, cwd: &str, path: &str, contents: &str) -> Result<bool, FileError> {
     files
-        .write(&roots(cwd), &SystemGit, cwd, path, contents, None)
+        .write(&roots(cwd), &git(), cwd, path, contents, None)
         .map(|written| written.created)
 }
 
@@ -70,7 +70,11 @@ fn metadata_types_scripts_by_their_first_line() {
     for (name, contents, expected) in cases {
         let path = put(p, name, contents);
         let found = files(p).metadata(std::slice::from_ref(&path));
-        assert_eq!(found[&path].as_ref().unwrap().mime_type, expected, "{name}");
+        assert_eq!(
+            found[&path].as_ref().unwrap().mime_type.as_deref(),
+            expected,
+            "{name}"
+        );
     }
 }
 
@@ -131,7 +135,7 @@ fn absolute_paths_outside_the_project_can_be_read() {
     let read = files(&project.path)
         .read(&project.path, &outside, false)
         .unwrap();
-    assert!(!read.read_only);
+    assert_eq!(read.read_only, None);
     assert_eq!((read.contents.as_str(), read.byte_length), ("outside", 7));
 }
 
@@ -217,7 +221,7 @@ fn a_link_out_of_the_project_is_readable_but_marked_read_only() {
     link_dir(&at(&other.path, "shared"), &at(&project.path, "linked"));
     let files = files(&project.path);
     let read = files.read(&project.path, "linked/a.md", false).unwrap();
-    assert!(read.read_only);
+    assert_eq!(read.read_only, Some(true));
     assert_eq!(read.contents, "shared");
     let missing = files.read(&project.path, "linked/new.md", true).unwrap();
     assert_eq!(missing.exists, Some(false));
@@ -255,7 +259,7 @@ fn writes_need_a_known_workspace_and_a_relative_path() {
     let error = files
         .write(
             &roots(&project.path),
-            &SystemGit,
+            &git(),
             &other.path,
             "a.txt",
             "x",
@@ -276,7 +280,7 @@ fn revisions_guard_saves() {
     let p = &project.path;
     let files = files(p);
     let save = |path: &str, contents: &str, revisions: &[String]| {
-        files.write(&roots(p), &SystemGit, p, path, contents, Some(revisions))
+        files.write(&roots(p), &git(), p, path, contents, Some(revisions))
     };
     put(p, "a.txt", "one");
     assert_eq!(
@@ -491,7 +495,7 @@ fn git_folders_cannot_be_written() {
         (".bare/worktrees/main", "commondir"),
     ] {
         let cwd = at(p, cwd);
-        let result = files.write(&roots(p), &SystemGit, &cwd, path, "y", None);
+        let result = files.write(&roots(p), &git(), &cwd, path, "y", None);
         assert!(result.is_err(), "{cwd} {path}");
     }
     assert_eq!(std::fs::read(at(p, ".git/config")).unwrap(), b"x");
@@ -515,7 +519,7 @@ fn files_beside_git_folders_can_be_written() {
         ".github/CODEOWNERS",
     ] {
         files
-            .write(&roots(p), &SystemGit, &main, path, "x", None)
+            .write(&roots(p), &git(), &main, path, "x", None)
             .unwrap_or_else(|error| panic!("{path}: {error}"));
     }
     write(&files, p, "main/plan.md", "x").unwrap();

@@ -1,51 +1,68 @@
 # vanish-github
 
-Everything the server does with GitHub, through the user's own `gh` and its login. Every REST and
-GraphQL request is one `gh api` process; the crate never reads or stores a token. Git is
-`vanish-git`.
+What Vanish does with GitHub that an agent's own `gh` cannot. Every request is one `gh api`
+process of the user's `gh`; the crate never reads or stores a token. Git is `vanish-git`.
 
-## What is here
+## Waiting on a pull request
+
+`PullApi`, `Target` and `ProjectRepository` are gone. The public functions:
+
+```rust
+use vanish_github::{GhProgram, GitHub, Error, Result};
+use vanish_github::pull::{PullRef, PullRequest, Detail};
+use vanish_github::model::{Check, CheckStatus, Mergeability, State}; // unchanged
+
+PullRef::new(host, "owner/name", number)          // was Target::new
+PullRef::from_url("https://host/o/n/pull/12")     // Option<PullRef>
+
+GitHub::detail(&self, &PullRef) -> Result<Detail>             // was PullApi::detail
+    // detail.pull_request.{state, title, url, mergeability, is_draft, head_sha, ..}
+    // detail.checks: Vec<Check>                               (was found.checks)
+GitHub::pull_request(&self, &PullRef) -> Result<PullRequest>  // state only, no check list
+GitHub::pull_requests(&self, &[PullRef]) -> Vec<Result<PullRequest>>  // one request per 25
+```
+
+A clone of `GitHub` shares quota and pauses: `Error::is_rate_limited`, `Error::retry_at`. To poll
+many, ask `pull_requests` and call `detail` only for those whose `fingerprint.status` changed.
+
+## The rest
 
 | Module | Covers |
 | --- | --- |
-| `api`, `gh`, `limits`, `cache`, `flight` | requests, 10% quota reserve and pauses, batching, caches |
-| `pr` | list, detail, activity, diff, checks, logs, reviews, actions, stacks, pickers, change breakdown, tool targets; events clients subscribe to |
-| `issue` | list, detail, comments, templates, create, edit, state, reactions |
-| `source` | a checkout's repository, a branch's pull request, open and check out one, PR template, look up, clone and publish repositories |
-| `watch` | the pure rules and messages of pull request watches |
+| `api`, `gh`, `limits` | `gh api`, the 10% quota reserve, pauses, conditional REST requests |
+| `pull`, `checks` | the state of pull requests in one batch, checks, new remarks, naming one for a tool call |
+| `watch` | what a sweep reads (`plan_read`), what it tells the agent (`evaluate`), the message |
+| `source` | a checkout's repository and a branch's pull request, for `StatusHost` |
+| `checkout` | a chat from a pull request: in place or in a worktree |
+| `clone` | looking up and cloning a repository, with progress, cancel and retry |
 
-The caller supplies the repositories of the user's projects (`set_projects`). The reactors that tie
-this to chats belong to the core; they call `PullRequests` (`summary`, `detail`, `activity`,
-`checks`, `watch_fingerprint`, `thread_comments`, `stack`, `invalidate`) and `watch::evaluate`.
-
-## Not here
-
-- Accounts other than `gh`'s active one per host, saved tokens and GitHub App sign-in (and so the
-  event streams that only the App had).
-- The read cache on disk: after a restart the first screens ask GitHub again.
-- Review guide, placing review comments on diff lines, linked threads, media fetch, the
-  environment for agents' own `gh`, source control discovery for Settings, preparing a worktree
-  from a pull request, project clone tracking.
+The reactors that tie this to chats belong to the core. It calls `pull_requests` once per sweep
+for every watched and linked pull request, `watch::plan_read`, then `detail`, `remarks` and
+`watch::evaluate`; it keeps `WatchState` across restarts and `Seen` in memory.
+`Error::ends_watch` says which failures count towards giving a watch up.
 
 ## Requests
 
-Measured by `tests/record.rs` on `cli/cli`: pull request list 2 (account id and search), again 0;
-pull request page 3, its activity 3, diff 1, reopened 0; issue list, issue page and templates 1
-each. Ten watched pull requests cost one request per two-minute sweep.
+One hour of watching ten pull requests (`tests/github.rs`): 30 batched GraphQL requests, 21 full
+reads, 20 comment reads and 42 REST reads (those are conditional), 113 `gh` calls. The sweep also
+carries the linked pull requests of all chats, which the TypeScript server read separately.
+
+## Not here
+
+- Pull request and issue pages, creating pull requests, publishing: agents use `gh` themselves.
+- Tokens, direct HTTP, accounts other than `gh`'s active one per host.
+- Project records and setup scripts: `CloneTracker::claim` comes before the core creates the
+  project; `PreparedThread::run_setup_script` asks the core to run the script.
 
 ## Tests
 
-`cargo test` uses `examples/fake_gh.rs` and needs `git` and `sh`. Run the whole package, or
-`cargo build --examples` first: a single test target does not build the fake. `--ignored` runs
-read-only reads of `cli/cli` (`live`) and records `fixtures/recorded.jsonl` again (`record`).
-`fixtures/decoded.json`, `kinds.json` and `watch.json` are output of the TypeScript functions;
-after recording again `decoded.json` has to be produced again from the new answers. The GraphQL
-documents in `src/queries` are the strings the TypeScript client sends.
+`cargo test` uses `examples/fake_gh.rs` and needs `git` and `sh`; nothing goes to GitHub. Run
+the whole package: a single test target does not build the fake. `fixtures/watch.json` is output of the TypeScript functions.
 
 ## Replaces
 
-`packages/source-control-github/src/server/` (except sign-in, credentials, app access, events,
-discovery, media fetch, agent environment), and in `apps/server/src`: `pullRequest/PullRequestService.ts`,
-`pullRequestTarget.ts`, `pullRequestSyncKey.ts`, `pullRequestViewedFiles.ts`, `issue/IssueService.ts`,
-`sourceControl/SourceControlRepositoryService.ts`, `orchestration-v2/pullRequestWatch.ts`, and the
-GitHub parts of `git/GitManager.ts` and `project/gitCloneProgress.ts`.
+In `apps/server/src`: `orchestration-v2/pullRequestWatch.ts` and `planRead` of its reactor,
+`project/ProjectCloneTracker.ts`, `project/gitCloneProgress.ts`, the clone and lookup parts of
+`sourceControl/SourceControlRepositoryService.ts`, `preparePullRequestThread` and the branch
+lookup of `git/GitManager.ts`, `pullRequest/pullRequestTarget.ts`; and the matching parts of
+`packages/source-control-github/src/server/`.
