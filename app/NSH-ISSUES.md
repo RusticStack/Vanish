@@ -9,3 +9,4 @@ One entry per problem: what happens, the workaround. None of them has a repro ap
 5. **`ToastStack` takes room in the flow**, margins included: place it in an absolute view.
 6. **Headless tests did not run `quit` listeners** on `app.window("main").pressClose()` or `app.quit()`. The quit path was checked in a release build.
 7. **The Windows release runner has no `--background`**, so a measuring build needs `<Window activate={false}>` to leave the keyboard alone. `nsh test --target windows --headless` needs nothing.
+8. **`nsh test <folder>` takes the folder for an app** ("no App.tsx"), although its help says it runs the folder's tests. Name the test file.
