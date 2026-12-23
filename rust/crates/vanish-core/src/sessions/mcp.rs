@@ -5,12 +5,14 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use vanish_contracts::{McpServerTransport, Redacted, ThreadId};
+use vanish_contracts::{
+    McpServerTransport, ProviderInstanceId, ProviderThreadId, Redacted, ThreadId,
+};
 
 use crate::model::BoxFuture;
 
 /// T3's MCP server as one thread reaches it, with the user's settings that go with it.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct McpSession {
     pub endpoint: String,
     /// The `Authorization` header.
@@ -31,6 +33,22 @@ pub struct McpSession {
     pub disabled_agent_servers: Vec<String>,
 }
 
+impl Default for McpSession {
+    fn default() -> Self {
+        Self {
+            endpoint: String::new(),
+            authorization: Redacted::new(String::new()),
+            browser_tools: false,
+            device_tools: false,
+            home_widgets: false,
+            device_environment: BTreeMap::new(),
+            servers: Vec::new(),
+            disabled_skills: Vec::new(),
+            disabled_agent_servers: Vec::new(),
+        }
+    }
+}
+
 /// One of the user's MCP servers.
 #[derive(Clone, PartialEq)]
 pub struct McpServer {
@@ -47,9 +65,30 @@ impl fmt::Debug for McpServer {
     }
 }
 
+/// An MCP server that did not start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpStartupFailure {
+    /// The user can switch it off for this agent.
+    pub can_disable: bool,
+    /// Signing in may fix it: the provider thread to sign in from.
+    pub sign_in: Option<ProviderThreadId>,
+}
+
 pub trait McpSessions: Send + Sync {
     /// `None` when the thread gets no MCP server.
     fn mcp_session<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, Option<McpSession>>;
+
+    /// How the start of one of the thread's MCP servers went, as the provider said it.
+    /// `None` when it started.
+    fn report_mcp_startup(
+        &self,
+        thread_id: &ThreadId,
+        instance_id: &ProviderInstanceId,
+        server: &str,
+        failure: Option<McpStartupFailure>,
+    ) {
+        let _ = (thread_id, instance_id, server, failure);
+    }
 
     /// A delegated task this thread started will wake it with its result.
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
