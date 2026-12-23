@@ -1,0 +1,129 @@
+//! A child and everything it starts, ended together: a job object on Windows, a process group
+//! elsewhere.
+
+use std::io;
+use std::time::Duration;
+
+use tokio::process::{Child, Command};
+
+/// SIGTERM to SIGKILL, so a program can remove its lock files (Linux).
+const FORCE_KILL_AFTER: Duration = Duration::from_secs(1);
+/// A child in uninterruptible sleep survives SIGKILL; stop waiting for it.
+const RELEASE_AFTER: Duration = Duration::from_secs(3);
+
+/// The handle to a started tree. Dropping it leaves the processes running.
+#[derive(Debug)]
+pub struct ProcessTree {
+    #[cfg(windows)]
+    job: crate::sys::Job,
+    #[cfg(unix)]
+    group: rustix::process::Pid,
+}
+
+#[derive(Debug)]
+pub struct TreeChild {
+    pub child: Child,
+    pub tree: ProcessTree,
+}
+
+impl ProcessTree {
+    /// Starts `command` without a console window, so that its descendants can be ended with it.
+    pub fn spawn(command: &mut Command) -> io::Result<TreeChild> {
+        #[cfg(windows)]
+        {
+            const CREATE_SUSPENDED: u32 = 0x4;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let job = crate::sys::Job::new()?;
+            // Suspended, so that nothing can be started before the child is in the job.
+            command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
+            let mut child = command.spawn()?;
+            let joined = match (child.raw_handle(), child.id()) {
+                (Some(handle), Some(pid)) => {
+                    job.assign(handle).and_then(|()| crate::sys::resume(pid))
+                }
+                _ => Err(io::Error::other("the process exited before it started")),
+            };
+            if let Err(error) = joined {
+                let _ = child.start_kill();
+                return Err(error);
+            }
+            Ok(TreeChild {
+                child,
+                tree: Self { job },
+            })
+        }
+        #[cfg(unix)]
+        {
+            command.process_group(0);
+            let child = command.spawn()?;
+            let group = child
+                .id()
+                .and_then(|pid| i32::try_from(pid).ok())
+                .and_then(rustix::process::Pid::from_raw)
+                .ok_or_else(|| io::Error::other("the process exited before it started"))?;
+            Ok(TreeChild {
+                child,
+                tree: Self { group },
+            })
+        }
+    }
+
+    /// The processes of the tree that are still running.
+    pub fn pids(&self) -> Vec<u32> {
+        #[cfg(windows)]
+        {
+            self.job.pids()
+        }
+        #[cfg(unix)]
+        {
+            let group = self.group.as_raw_nonzero().get().to_string();
+            crate::process::process_table()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|p| {
+                    crate::process::table::read_stat(p.pid)
+                        .and_then(|stat| {
+                            crate::process::table::parse_stat(&stat)
+                                .map(|(_, f)| f.get(2) == Some(&group.as_str()))
+                        })
+                        .unwrap_or(false)
+                })
+                .map(|p| p.pid)
+                .collect()
+        }
+    }
+
+    /// Ends every process of the tree at once.
+    pub fn kill(&self) {
+        #[cfg(windows)]
+        let result = self.job.terminate();
+        #[cfg(unix)]
+        let result = rustix::process::kill_process_group(self.group, rustix::process::Signal::KILL)
+            .map_err(io::Error::from);
+        if let Err(error) = result {
+            tracing::debug!(%error, "failed to kill a process tree");
+        }
+    }
+
+    /// Ends the tree, asking first where the system can, and waits for the child.
+    pub async fn end(&self, child: &mut Child) {
+        #[cfg(unix)]
+        {
+            let asked =
+                rustix::process::kill_process_group(self.group, rustix::process::Signal::TERM);
+            if asked.is_ok()
+                && tokio::time::timeout(FORCE_KILL_AFTER, child.wait())
+                    .await
+                    .is_ok()
+            {
+                // Descendants that ignore SIGTERM outlive the child.
+                self.kill();
+                return;
+            }
+        }
+        #[cfg(windows)]
+        let _ = FORCE_KILL_AFTER;
+        self.kill();
+        let _ = tokio::time::timeout(RELEASE_AFTER, child.wait()).await;
+    }
+}
