@@ -1,14 +1,13 @@
 //! Types of `packages/contracts/src/environmentHttp.ts`.
 
-use serde::{Serialize, Deserialize, Deserializer};
-use serde::de::Error as _;
-#[allow(unused_imports)]
-use crate::*;
-use crate::custom;
 use crate::check::{self, Rule};
-use crate::json;
+use crate::custom;
 use crate::de;
 use crate::lit;
+#[allow(unused_imports)]
+use crate::*;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 
 string_enum! {
 pub enum EnvironmentAuthCredentialFailureReason {
@@ -61,43 +60,31 @@ SessionKeyRequired = "session_key_required",
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AuthClientSessionRevokeResult {
-pub revoked: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AuthOtherClientSessionsRevokeResult {
-#[serde(serialize_with = "json::numbers")]
-pub revoked_count: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AuthPairingLinkRevokeResult {
-pub revoked: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct EnvironmentAuthInvalidError {
-#[serde(rename = "_tag")]
-pub tag: lit::EnvironmentAuthInvalidError,
-pub code: lit::AuthInvalid,
-pub reason: EnvironmentAuthInvalidReason,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de_lenient_option_environment_auth_credential_failu")]
-pub credential_failure_reason: Option<EnvironmentAuthCredentialFailureReason>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub dpop_failure_reason: Option<DpopFailureReason>,
-#[serde(deserialize_with = "de_string")]
-pub trace_id: String,
+    #[serde(rename = "_tag")]
+    pub tag: lit::EnvironmentAuthInvalidError,
+    pub code: lit::AuthInvalid,
+    pub reason: EnvironmentAuthInvalidReason,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de_lenient_option_environment_auth_credential_failu"
+    )]
+    pub credential_failure_reason: Option<EnvironmentAuthCredentialFailureReason>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub dpop_failure_reason: Option<DpopFailureReason>,
+    #[serde(deserialize_with = "de_string")]
+    pub trace_id: String,
 }
 
 tagged_union! {
 pub enum EnvironmentHttpCommonError: "_tag" {
 EnvironmentRequestInvalidError(EnvironmentRequestInvalidError) = Some("EnvironmentRequestInvalidError"),
 EnvironmentAuthInvalidError(EnvironmentAuthInvalidError) = Some("EnvironmentAuthInvalidError"),
-EnvironmentScopeRequiredError(EnvironmentScopeRequiredError) = Some("EnvironmentScopeRequiredError"),
 EnvironmentOperationForbiddenError(EnvironmentOperationForbiddenError) = Some("EnvironmentOperationForbiddenError"),
 EnvironmentResourceNotFoundError(EnvironmentResourceNotFoundError) = Some("EnvironmentResourceNotFoundError"),
 EnvironmentInternalError(EnvironmentInternalError) = Some("EnvironmentInternalError"),
@@ -107,145 +94,220 @@ EnvironmentInternalError(EnvironmentInternalError) = Some("EnvironmentInternalEr
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentRequestInvalidError {
-#[serde(rename = "_tag")]
-pub tag: lit::EnvironmentRequestInvalidError,
-pub code: lit::InvalidRequest,
-pub reason: EnvironmentRequestInvalidReason,
-#[serde(deserialize_with = "de_string")]
-pub trace_id: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EnvironmentScopeRequiredError {
-#[serde(rename = "_tag")]
-pub tag: lit::EnvironmentScopeRequiredError,
-pub code: lit::InsufficientScope,
-pub required_scope: AuthEnvironmentScope,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub required_permission: Option<String>,
-#[serde(deserialize_with = "de_string")]
-pub trace_id: String,
+    #[serde(rename = "_tag")]
+    pub tag: lit::EnvironmentRequestInvalidError,
+    pub code: lit::InvalidRequest,
+    pub reason: EnvironmentRequestInvalidReason,
+    #[serde(deserialize_with = "de_string")]
+    pub trace_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentOperationForbiddenError {
-#[serde(rename = "_tag")]
-pub tag: lit::EnvironmentOperationForbiddenError,
-pub code: lit::OperationForbidden,
-pub reason: lit::CurrentSessionRevokeNotAllowed,
-#[serde(deserialize_with = "de_string")]
-pub trace_id: String,
+    #[serde(rename = "_tag")]
+    pub tag: lit::EnvironmentOperationForbiddenError,
+    pub code: lit::OperationForbidden,
+    pub reason: lit::CurrentSessionRevokeNotAllowed,
+    #[serde(deserialize_with = "de_string")]
+    pub trace_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentResourceNotFoundError {
-#[serde(rename = "_tag")]
-pub tag: lit::EnvironmentResourceNotFoundError,
-pub code: lit::NotFound,
-pub reason: lit::ThreadNotFound,
-#[serde(deserialize_with = "de_string")]
-pub trace_id: String,
+    #[serde(rename = "_tag")]
+    pub tag: lit::EnvironmentResourceNotFoundError,
+    pub code: lit::NotFound,
+    pub reason: lit::ThreadNotFound,
+    #[serde(deserialize_with = "de_string")]
+    pub trace_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentInternalError {
-#[serde(rename = "_tag")]
-pub tag: lit::EnvironmentInternalError,
-pub code: lit::InternalError,
-pub reason: EnvironmentInternalErrorReason,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub detail: Option<String>,
-#[serde(deserialize_with = "de_string")]
-pub trace_id: String,
+    #[serde(rename = "_tag")]
+    pub tag: lit::EnvironmentInternalError,
+    pub code: lit::InternalError,
+    pub reason: EnvironmentInternalErrorReason,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub detail: Option<String>,
+    #[serde(deserialize_with = "de_string")]
+    pub trace_id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentHttpForbiddenError {
-#[serde(rename = "_tag")]
-pub tag: lit::EnvironmentHttpForbiddenError,
-pub message: String,
+    #[serde(rename = "_tag")]
+    pub tag: lit::EnvironmentHttpForbiddenError,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentHttpInternalServerError {
-#[serde(rename = "_tag")]
-pub tag: lit::EnvironmentHttpInternalServerError,
-pub message: String,
+    #[serde(rename = "_tag")]
+    pub tag: lit::EnvironmentHttpInternalServerError,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentHttpUnauthorizedError {
-#[serde(rename = "_tag")]
-pub tag: lit::EnvironmentHttpUnauthorizedError,
-pub message: String,
+    #[serde(rename = "_tag")]
+    pub tag: lit::EnvironmentHttpUnauthorizedError,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentOrchestrationShellSnapshotQuery {
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub omit_idle_subagents: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub omit_older_settled: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub resume_from: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub compact_shell: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub compact_ids: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub omit_idle_subagents: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub omit_older_settled: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub resume_from: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub compact_shell: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub compact_ids: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentOrchestrationThreadBoundedSnapshotQuery {
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub defer_work: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub defer_turns: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub compact_turn_items: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub dedupe_bodies: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub compact_ids: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub compact_item_bodies: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub prune_off_window_messages: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub history_gap: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub defer_work: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub defer_turns: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub compact_turn_items: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub dedupe_bodies: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub compact_ids: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub compact_item_bodies: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub prune_off_window_messages: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub history_gap: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentOrchestrationThreadHistoryQuery {
-#[serde(deserialize_with = "de_string")]
-pub cursor: String,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de_option_string")]
-pub through_entry_id: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub through_start: Option<lit::N12>,
-#[serde(default, skip_serializing_if = "Option::is_none")]
-pub view: Option<EnvironmentOrchestrationThreadHistoryQueryView>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub defer_work: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub defer_turns: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub detach: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub dedupe_bodies: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub compact_ids: Option<String>,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub compact_item_bodies: Option<String>,
+    #[serde(deserialize_with = "de_string")]
+    pub cursor: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de_option_string"
+    )]
+    pub through_entry_id: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub through_start: Option<lit::N12>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<EnvironmentOrchestrationThreadHistoryQueryView>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub defer_work: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub defer_turns: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub detach: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub dedupe_bodies: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub compact_ids: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub compact_item_bodies: Option<String>,
 }
 
 string_enum! {
@@ -259,54 +321,64 @@ Work = "work",
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentPreviewOpenRequest {
-pub thread_id: ThreadId,
-#[serde(deserialize_with = "de_string_2")]
-pub url: String,
+    pub thread_id: ThreadId,
+    #[serde(deserialize_with = "de_string_2")]
+    pub url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentPreviewOpenResult {
-pub target: BrowserLinkTarget,
+    pub target: BrowserLinkTarget,
 }
 
 pub type EnvironmentPreviewOpenUrl = String;
 
-fn de_lenient_option_environment_auth_credential_failu<'de, D: Deserializer<'de>>(d: D) -> Result<Option<EnvironmentAuthCredentialFailureReason>, D::Error> {
-Ok(de::lenient(d, |_| Ok(()))?)
+fn de_lenient_option_environment_auth_credential_failu<'de, D: Deserializer<'de>>(
+    d: D,
+) -> Result<Option<EnvironmentAuthCredentialFailureReason>, D::Error> {
+    de::lenient(d, |_| Ok(()))
 }
 
 fn check_string(v: &mut String) -> check::Checked {
-check::text(v, &[Rule::Trim, Rule::NonBlank])?;
-Ok(())
+    check::text(v, &[Rule::Trim, Rule::NonBlank])?;
+    Ok(())
 }
 
 fn de_string<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-let mut value = <String>::deserialize(d)?;
-check_string(&mut value).map_err(D::Error::custom)?;
-Ok(value)
+    let mut value = <String>::deserialize(d)?;
+    check_string(&mut value).map_err(D::Error::custom)?;
+    Ok(value)
 }
 
 fn check_option_string(v: &mut Option<String>) -> check::Checked {
-if let Some(x0) = v.as_mut() {
-check::text(x0, &[Rule::Trim, Rule::NonBlank])?;
-}
-Ok(())
+    if let Some(x0) = v.as_mut() {
+        check::text(x0, &[Rule::Trim, Rule::NonBlank])?;
+    }
+    Ok(())
 }
 
 fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-let mut value = <Option<String>>::deserialize(d)?;
-check_option_string(&mut value).map_err(D::Error::custom)?;
-Ok(value)
+    let mut value = <Option<String>>::deserialize(d)?;
+    check_option_string(&mut value).map_err(D::Error::custom)?;
+    Ok(value)
 }
 
 fn check_string_2(v: &mut String) -> check::Checked {
-check::text(v, &[Rule::Trim, Rule::NonBlank, Rule::Max(2048), Rule::Custom(custom::http_url)])?;
-Ok(())
+    check::text(
+        v,
+        &[
+            Rule::Trim,
+            Rule::NonBlank,
+            Rule::Max(2048),
+            Rule::Custom(custom::http_url),
+        ],
+    )?;
+    Ok(())
 }
 
 fn de_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-let mut value = <String>::deserialize(d)?;
-check_string_2(&mut value).map_err(D::Error::custom)?;
-Ok(value)
+    let mut value = <String>::deserialize(d)?;
+    check_string_2(&mut value).map_err(D::Error::custom)?;
+    Ok(value)
 }

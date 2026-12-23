@@ -1,527 +1,521 @@
-//! Every RPC method with its types and the scope a caller needs.
+//! Every RPC method with its input, output, stream and error types.
 
 use crate::*;
 use indexmap::IndexMap;
 
 rpc_methods! {
 /// `issues.list`
-IssuesList = "issues.list", Unary, OrchestrationRead, IssueListInput => IssueListResult, IssuesListError;
+IssuesList = "issues.list", Unary, IssueListInput => IssueListResult, IssuesListError;
 /// `issues.summaries`
-IssuesSummaries = "issues.summaries", Unary, OrchestrationRead, IssueSummariesInput => Vec<IssueSummary>, IssuesListError;
+IssuesSummaries = "issues.summaries", Unary, IssueSummariesInput => Vec<IssueSummary>, IssuesListError;
 /// `issues.detail`
-IssuesDetail = "issues.detail", Unary, OrchestrationRead, IssueDetailInput => IssueDetail, IssuesListError;
+IssuesDetail = "issues.detail", Unary, IssueDetailInput => IssueDetail, IssuesListError;
 /// `issues.comments`
-IssuesComments = "issues.comments", Unary, OrchestrationRead, IssueCommentsPageInput => IssueCommentsPage, IssuesListError;
+IssuesComments = "issues.comments", Unary, IssueCommentsPageInput => IssueCommentsPage, IssuesListError;
 /// `issues.templates`
-IssuesTemplates = "issues.templates", Unary, OrchestrationRead, IssueScopeRef => IssueTemplateList, IssuesListError;
+IssuesTemplates = "issues.templates", Unary, IssueScopeRef => IssueTemplateList, IssuesListError;
 /// `issues.candidates`
-IssuesCandidates = "issues.candidates", Unary, OrchestrationRead, IssueCandidatesInput => IssueCandidates, IssuesListError;
+IssuesCandidates = "issues.candidates", Unary, IssueCandidatesInput => IssueCandidates, IssuesListError;
 /// `issues.linkedThreads`
-IssuesLinkedThreads = "issues.linkedThreads", Unary, OrchestrationRead, ThreadIssueKey => IssueLinkedThreadsResult, IssuesListError;
+IssuesLinkedThreads = "issues.linkedThreads", Unary, ThreadIssueKey => IssueLinkedThreadsResult, IssuesListError;
 /// `issues.create`
-IssuesCreate = "issues.create", Unary, SourceControlWrite, IssueCreateInput => IssueCreateResult, IssuesListError;
+IssuesCreate = "issues.create", Unary, IssueCreateInput => IssueCreateResult, IssuesListError;
 /// `issues.comment`
-IssuesComment = "issues.comment", Unary, SourceControlWrite, IssueCommentInput => (), IssuesListError;
+IssuesComment = "issues.comment", Unary, IssueCommentInput => (), IssuesListError;
 /// `issues.update`
-IssuesUpdate = "issues.update", Unary, SourceControlWrite, IssueUpdateInput => (), IssuesListError;
+IssuesUpdate = "issues.update", Unary, IssueUpdateInput => (), IssuesListError;
 /// `issues.setState`
-IssuesSetState = "issues.setState", Unary, SourceControlWrite, IssueSetStateInput => (), IssuesListError;
+IssuesSetState = "issues.setState", Unary, IssueSetStateInput => (), IssuesListError;
 /// `issues.react`
-IssuesReact = "issues.react", Unary, SourceControlWrite, IssueReactionInput => (), IssuesListError;
+IssuesReact = "issues.react", Unary, IssueReactionInput => (), IssuesListError;
 /// `server.probe`
-ServerProbe = "server.probe", Unary, OrchestrationRead, Empty => ServerProbeOutput, EnvironmentAuthorizationError;
+ServerProbe = "server.probe", Unary, Empty => ServerProbeOutput, Never;
 /// `server.getConfig`
-ServerGetConfig = "server.getConfig", Unary, OrchestrationRead, Empty => ServerConfig, ServerGetConfigError;
+ServerGetConfig = "server.getConfig", Unary, Empty => ServerConfig, ServerGetConfigError;
 /// `server.refreshProviders`
-ServerRefreshProviders = "server.refreshProviders", Unary, OrchestrationRead, ServerRefreshProvidersInput => ServerProviderUpdatedPayload, ServerRefreshProvidersError;
+ServerRefreshProviders = "server.refreshProviders", Unary, ServerRefreshProvidersInput => ServerProviderUpdatedPayload, ProviderSetupError;
 /// `tools.list`
-ToolsList = "tools.list", Unary, OrchestrationRead, AgentToolsListInput => AgentToolsList, ToolsListError;
+ToolsList = "tools.list", Unary, AgentToolsListInput => AgentToolsList, ToolsListError;
 /// `tools.agentMcpServers`
-ToolsAgentMcpServers = "tools.agentMcpServers", Unary, ProvidersManage, Empty => AgentMcpServers, EnvironmentAuthorizationError;
+ToolsAgentMcpServers = "tools.agentMcpServers", Unary, Empty => AgentMcpServers, Never;
 /// `server.updateProvider`
-ServerUpdateProvider = "server.updateProvider", Unary, ProvidersManage, ServerProviderUpdateInput => ServerProviderUpdatedPayload, ServerUpdateProviderError;
+ServerUpdateProvider = "server.updateProvider", Unary, ServerProviderUpdateInput => ServerProviderUpdatedPayload, ServerProviderUpdateError;
 /// `provider.consumeResetCredit`
-ProviderConsumeResetCredit = "provider.consumeResetCredit", Unary, ProvidersManage, ProviderConsumeResetCreditInput => ProviderConsumeResetCreditResult, ServerRefreshProvidersError;
+ProviderConsumeResetCredit = "provider.consumeResetCredit", Unary, ProviderConsumeResetCreditInput => ProviderConsumeResetCreditResult, ProviderSetupError;
 /// `provider.auth.start`
-ProviderAuthStart = "provider.auth.start", Unary, ProvidersManage, ProviderAuthStartInput => ProviderAuthState, ServerRefreshProvidersError;
+ProviderAuthStart = "provider.auth.start", Unary, ProviderAuthStartInput => ProviderAuthState, ProviderSetupError;
 /// `provider.auth.complete`
-ProviderAuthComplete = "provider.auth.complete", Unary, ProvidersManage, ProviderAuthCompleteInput => ProviderAuthState, ServerRefreshProvidersError;
+ProviderAuthComplete = "provider.auth.complete", Unary, ProviderAuthCompleteInput => ProviderAuthState, ProviderSetupError;
 /// `provider.chatgpt.reconnect-profile`
-ChatGptReconnectProfile = "provider.chatgpt.reconnect-profile", Unary, ProvidersManage, ChatGptReconnectProfileInput => Option<ChatGptReconnectProfile>, ServerRefreshProvidersError;
+ChatGptReconnectProfile = "provider.chatgpt.reconnect-profile", Unary, ChatGptReconnectProfileInput => Option<ChatGptReconnectProfile>, ProviderSetupError;
 /// `provider.chatgpt.import-profile`
-ChatGptImportProfile = "provider.chatgpt.import-profile", Unary, ProvidersManage, ChatGptImportProfileInput => ProviderAuthState, ServerRefreshProvidersError;
+ChatGptImportProfile = "provider.chatgpt.import-profile", Unary, ChatGptImportProfileInput => ProviderAuthState, ProviderSetupError;
 /// `provider.chatgpt.handoff.subscribe`
-ChatGptHandoffSubscribe = "provider.chatgpt.handoff.subscribe", Stream, ProvidersManage, ChatGptHandoffInput => ChatGptHandoffState, ServerRefreshProvidersError;
+ChatGptHandoffSubscribe = "provider.chatgpt.handoff.subscribe", Stream, ChatGptHandoffInput => ChatGptHandoffState, ProviderSetupError;
 /// `provider.auth.respond`
-ProviderAuthRespond = "provider.auth.respond", Unary, ProvidersManage, ProviderAuthRespondInput => ProviderAuthState, ServerRefreshProvidersError;
+ProviderAuthRespond = "provider.auth.respond", Unary, ProviderAuthRespondInput => ProviderAuthState, ProviderSetupError;
 /// `provider.auth.cancel`
-ProviderAuthCancel = "provider.auth.cancel", Unary, ProvidersManage, ProviderAuthCancelInput => ProviderAuthState, ServerRefreshProvidersError;
+ProviderAuthCancel = "provider.auth.cancel", Unary, ProviderAuthCancelInput => ProviderAuthState, ProviderSetupError;
 /// `provider.auth.removeMethod`
-ProviderAuthRemoveMethod = "provider.auth.removeMethod", Unary, ProvidersManage, ProviderAuthRemoveMethodInput => ProviderAuthState, ServerRefreshProvidersError;
+ProviderAuthRemoveMethod = "provider.auth.removeMethod", Unary, ProviderAuthRemoveMethodInput => ProviderAuthState, ProviderSetupError;
 /// `provider.auth.logout`
-ProviderAuthLogout = "provider.auth.logout", Unary, ProvidersManage, ProviderSetupInput => ProviderAuthState, ServerRefreshProvidersError;
+ProviderAuthLogout = "provider.auth.logout", Unary, ProviderSetupInput => ProviderAuthState, ProviderSetupError;
 /// `provider.auth.subscribe`
-ProviderAuthSubscribe = "provider.auth.subscribe", Stream, ProvidersManage, ProviderSetupInput => ProviderAuthState, ServerRefreshProvidersError;
+ProviderAuthSubscribe = "provider.auth.subscribe", Stream, ProviderSetupInput => ProviderAuthState, ProviderSetupError;
 /// `provider.install.start`
-ProviderInstallStart = "provider.install.start", Unary, ProvidersManage, ProviderSetupInput => ProviderInstallState, ServerRefreshProvidersError;
+ProviderInstallStart = "provider.install.start", Unary, ProviderSetupInput => ProviderInstallState, ProviderSetupError;
 /// `provider.install.cancel`
-ProviderInstallCancel = "provider.install.cancel", Unary, ProvidersManage, ProviderInstallCancelInput => ProviderInstallState, ServerRefreshProvidersError;
+ProviderInstallCancel = "provider.install.cancel", Unary, ProviderInstallCancelInput => ProviderInstallState, ProviderSetupError;
 /// `provider.install.subscribe`
-ProviderInstallSubscribe = "provider.install.subscribe", Stream, OrchestrationRead, ProviderSetupInput => ProviderInstallState, ServerRefreshProvidersError;
+ProviderInstallSubscribe = "provider.install.subscribe", Stream, ProviderSetupInput => ProviderInstallState, ProviderSetupError;
 /// `provider.install.remove`
-ProviderInstallRemove = "provider.install.remove", Unary, ProvidersManage, ProviderSetupInput => ProviderInstallState, ServerRefreshProvidersError;
+ProviderInstallRemove = "provider.install.remove", Unary, ProviderSetupInput => ProviderInstallState, ProviderSetupError;
 /// `server.updateServer`
-ServerUpdateServer = "server.updateServer", Unary, EnvironmentMaintain, ServerSelfUpdateInput => ServerSelfUpdateResult, ServerUpdateServerError;
+ServerUpdateServer = "server.updateServer", Unary, ServerSelfUpdateInput => ServerSelfUpdateResult, ServerSelfUpdateError;
 /// `server.getNpmRelease`
-ServerGetNpmRelease = "server.getNpmRelease", Unary, OrchestrationRead, ServerNpmReleaseInput => Option<ServerNpmRelease>, ServerGetNpmReleaseError;
+ServerGetNpmRelease = "server.getNpmRelease", Unary, ServerNpmReleaseInput => Option<ServerNpmRelease>, ServerNpmReleaseError;
 /// `server.updateServerWithProgress`
-ServerUpdateServerWithProgress = "server.updateServerWithProgress", Stream, EnvironmentMaintain, ServerSelfUpdateInput => ServerSelfUpdateProgressEvent, ServerUpdateServerError;
+ServerUpdateServerWithProgress = "server.updateServerWithProgress", Stream, ServerSelfUpdateInput => ServerSelfUpdateProgressEvent, ServerSelfUpdateError;
 /// `server.commitDesktopUpdate`
-ServerCommitDesktopUpdate = "server.commitDesktopUpdate", Unary, EnvironmentMaintain, DesktopUpdateCommitInput => ServerSelfUpdateResult, ServerUpdateServerError;
+ServerCommitDesktopUpdate = "server.commitDesktopUpdate", Unary, DesktopUpdateCommitInput => ServerSelfUpdateResult, ServerSelfUpdateError;
 /// `server.upsertKeybinding`
-ServerUpsertKeybinding = "server.upsertKeybinding", Unary, SettingsWrite, ServerUpsertKeybindingInput => ServerRemoveKeybindingResult, ServerUpsertKeybindingError;
+ServerUpsertKeybinding = "server.upsertKeybinding", Unary, ServerUpsertKeybindingInput => ServerRemoveKeybindingResult, KeybindingsConfigError;
 /// `server.removeKeybinding`
-ServerRemoveKeybinding = "server.removeKeybinding", Unary, SettingsWrite, ServerRemoveKeybindingInput => ServerRemoveKeybindingResult, ServerUpsertKeybindingError;
+ServerRemoveKeybinding = "server.removeKeybinding", Unary, ServerRemoveKeybindingInput => ServerRemoveKeybindingResult, KeybindingsConfigError;
 /// `server.runStorageCleanup`
-ServerRunStorageCleanup = "server.runStorageCleanup", Unary, SettingsWrite, Empty => StorageCleanupReport, ServerRunStorageCleanupError;
+ServerRunStorageCleanup = "server.runStorageCleanup", Unary, Empty => StorageCleanupReport, ServerSettingsError;
 /// `server.getStorageCleanupReport`
-ServerGetStorageCleanupReport = "server.getStorageCleanupReport", Stream, OrchestrationRead, Empty => Option<StorageCleanupReport>, EnvironmentAuthorizationError;
+ServerGetStorageCleanupReport = "server.getStorageCleanupReport", Stream, Empty => Option<StorageCleanupReport>, Never;
 /// `server.getDatabaseStorage`
-ServerGetDatabaseStorage = "server.getDatabaseStorage", Stream, OrchestrationRead, Empty => Option<DatabaseStorageStatus>, EnvironmentAuthorizationError;
+ServerGetDatabaseStorage = "server.getDatabaseStorage", Stream, Empty => Option<DatabaseStorageStatus>, Never;
 /// `server.getSettings`
-ServerGetSettings = "server.getSettings", Unary, OrchestrationRead, Empty => ServerSettings, ServerRunStorageCleanupError;
+ServerGetSettings = "server.getSettings", Unary, Empty => ServerSettings, ServerSettingsError;
 /// `server.reclaimDatabaseSpace`
-ServerReclaimDatabaseSpace = "server.reclaimDatabaseSpace", Unary, EnvironmentMaintain, Empty => (), ServerReclaimDatabaseSpaceError;
+ServerReclaimDatabaseSpace = "server.reclaimDatabaseSpace", Unary, Empty => (), DatabaseReclaimError;
 /// `server.updateSettings`
-ServerUpdateSettings = "server.updateSettings", Unary, SettingsWrite, ServerUpdateSettingsInput => ServerSettingsUpdateResult, ServerRunStorageCleanupError;
+ServerUpdateSettings = "server.updateSettings", Unary, ServerUpdateSettingsInput => ServerSettingsUpdateResult, ServerSettingsError;
 /// `peerLinks.list`
-PeerLinksList = "peerLinks.list", Unary, AccessRead, Empty => PeerLinksListOutput, PeerLinksListError;
+PeerLinksList = "peerLinks.list", Unary, Empty => PeerLinksListOutput, PeerLinkError;
 /// `peerLinks.names`
-PeerLinksNames = "peerLinks.names", Unary, OrchestrationRead, Empty => PeerLinksNamesOutput, PeerLinksListError;
+PeerLinksNames = "peerLinks.names", Unary, Empty => PeerLinksNamesOutput, PeerLinkError;
 /// `threadHandoff.options`
-ThreadHandoffOptions = "threadHandoff.options", Unary, OrchestrationRead, ThreadHandoffOptionsInput => ThreadHandoffOptionsOutput, ThreadHandoffOptionsError;
+ThreadHandoffOptions = "threadHandoff.options", Unary, ThreadHandoffOptionsInput => ThreadHandoffOptionsOutput, ThreadHandoffError;
 /// `threadHandoff.start`
-ThreadHandoffStart = "threadHandoff.start", Unary, OrchestrationOperate, ThreadHandoffStartInput => OrchestrationV2ThreadHandoff, ThreadHandoffOptionsError;
+ThreadHandoffStart = "threadHandoff.start", Unary, ThreadHandoffStartInput => OrchestrationV2ThreadHandoff, ThreadHandoffError;
 /// `threadHandoff.cancel`
-ThreadHandoffCancel = "threadHandoff.cancel", Unary, OrchestrationOperate, ThreadHandoffCancelInput => Empty, ThreadHandoffOptionsError;
+ThreadHandoffCancel = "threadHandoff.cancel", Unary, ThreadHandoffCancelInput => Empty, ThreadHandoffError;
 /// `threadHandoff.adopt`
-ThreadHandoffAdopt = "threadHandoff.adopt", Unary, OrchestrationOperate, ThreadHandoffAdoptInput => Empty, ThreadHandoffOptionsError;
+ThreadHandoffAdopt = "threadHandoff.adopt", Unary, ThreadHandoffAdoptInput => Empty, ThreadHandoffError;
 /// `peerLinks.link`
-PeerLinksLink = "peerLinks.link", Unary, AccessWrite, PeerLinkCreateInput => PeerLink, PeerLinksListError;
+PeerLinksLink = "peerLinks.link", Unary, PeerLinkCreateInput => PeerLink, PeerLinkError;
 /// `peerLinks.unlink`
-PeerLinksUnlink = "peerLinks.unlink", Unary, AccessWrite, PeerLinkRemoveInput => PeerLinkRemoveResult, PeerLinksListError;
+PeerLinksUnlink = "peerLinks.unlink", Unary, PeerLinkRemoveInput => PeerLinkRemoveResult, PeerLinkError;
 /// `peerLinks.answerRequest`
-PeerLinksAnswerRequest = "peerLinks.answerRequest", Unary, AccessWrite, PeerLinkRequestAnswerInput => (), PeerLinksAnswerRequestError;
+PeerLinksAnswerRequest = "peerLinks.answerRequest", Unary, PeerLinkRequestAnswerInput => (), PeerLinkRequestError;
 /// `peerLinks.subscribeThread`
-PeerLinksSubscribeThread = "peerLinks.subscribeThread", Stream, OrchestrationRead, PeerLinkSubscribeThreadInput => OrchestrationV2ThreadStreamItem, PeerLinksSubscribeThreadError;
+PeerLinksSubscribeThread = "peerLinks.subscribeThread", Stream, PeerLinkSubscribeThreadInput => OrchestrationV2ThreadStreamItem, PeerLinkThreadReadError;
 /// `peerLinks.threadHistoryPage`
-PeerLinksThreadHistoryPage = "peerLinks.threadHistoryPage", Unary, OrchestrationRead, PeerLinkThreadHistoryInput => OrchestrationV2ThreadHistoryPage, PeerLinksSubscribeThreadError;
+PeerLinksThreadHistoryPage = "peerLinks.threadHistoryPage", Unary, PeerLinkThreadHistoryInput => OrchestrationV2ThreadHistoryPage, PeerLinkThreadReadError;
 /// `peerLinks.threadItem`
-PeerLinksThreadItem = "peerLinks.threadItem", Unary, OrchestrationRead, PeerLinkThreadItemInput => OrchestrationV2GetTurnItemResult, PeerLinksSubscribeThreadError;
-/// `peerLinks.pairClient`
-PeerLinksPairClient = "peerLinks.pairClient", Unary, AccessWrite, PeerLinkClientPairingInput => PeerLinkClientPairingResult, PeerLinksListError;
-/// `peerLinks.pairLink`
-PeerLinksPairLink = "peerLinks.pairLink", Unary, AccessWrite, PeerLinkLinkPairingInput => PeerLinkClientPairingResult, PeerLinksListError;
+PeerLinksThreadItem = "peerLinks.threadItem", Unary, PeerLinkThreadItemInput => OrchestrationV2GetTurnItemResult, PeerLinkThreadReadError;
 /// `server.discoverSourceControl`
-ServerDiscoverSourceControl = "server.discoverSourceControl", Unary, OrchestrationRead, Empty => SourceControlDiscoveryResult, EnvironmentAuthorizationError;
+ServerDiscoverSourceControl = "server.discoverSourceControl", Unary, Empty => SourceControlDiscoveryResult, Never;
 /// `server.checkSecretSource`
-ServerCheckSecretSource = "server.checkSecretSource", Unary, SettingsWrite, ServerCheckSecretSourceInput => SecretSourceCheckResult, EnvironmentAuthorizationError;
+ServerCheckSecretSource = "server.checkSecretSource", Unary, ServerCheckSecretSourceInput => SecretSourceCheckResult, Never;
 /// `server.getProviderRuntimeModeLimits`
-ServerGetProviderRuntimeModeLimits = "server.getProviderRuntimeModeLimits", Unary, OrchestrationRead, ProviderRuntimeModeLimitsInput => ProviderRuntimeModeLimitsResult, EnvironmentAuthorizationError;
+ServerGetProviderRuntimeModeLimits = "server.getProviderRuntimeModeLimits", Unary, ProviderRuntimeModeLimitsInput => ProviderRuntimeModeLimitsResult, Never;
 /// `server.getTraceDiagnostics`
-ServerGetTraceDiagnostics = "server.getTraceDiagnostics", Unary, DiagnosticsRead, Empty => ServerTraceDiagnosticsResult, EnvironmentAuthorizationError;
+ServerGetTraceDiagnostics = "server.getTraceDiagnostics", Unary, Empty => ServerTraceDiagnosticsResult, Never;
 /// `server.getProcessDiagnostics`
-ServerGetProcessDiagnostics = "server.getProcessDiagnostics", Unary, DiagnosticsRead, Empty => ServerProcessDiagnosticsResult, EnvironmentAuthorizationError;
+ServerGetProcessDiagnostics = "server.getProcessDiagnostics", Unary, Empty => ServerProcessDiagnosticsResult, Never;
 /// `server.getHostResources`
-ServerGetHostResources = "server.getHostResources", Unary, OrchestrationRead, Empty => HostResourcesSnapshot, EnvironmentAuthorizationError;
+ServerGetHostResources = "server.getHostResources", Unary, Empty => HostResourcesSnapshot, Never;
 /// `server.getProcessResourceHistory`
-ServerGetProcessResourceHistory = "server.getProcessResourceHistory", Unary, DiagnosticsRead, ServerProcessResourceHistoryInput => ServerProcessResourceHistoryResult, EnvironmentAuthorizationError;
+ServerGetProcessResourceHistory = "server.getProcessResourceHistory", Unary, ServerProcessResourceHistoryInput => ServerProcessResourceHistoryResult, Never;
 /// `server.getResourceTelemetryHistory`
-ServerGetResourceTelemetryHistory = "server.getResourceTelemetryHistory", Unary, DiagnosticsRead, ResourceTelemetryHistoryInput => ResourceTelemetryHistory, EnvironmentAuthorizationError;
+ServerGetResourceTelemetryHistory = "server.getResourceTelemetryHistory", Unary, ResourceTelemetryHistoryInput => ResourceTelemetryHistory, Never;
 /// `server.retryResourceTelemetry`
-ServerRetryResourceTelemetry = "server.retryResourceTelemetry", Unary, DiagnosticsRead, Empty => ResourceTelemetryRetryResult, EnvironmentAuthorizationError;
+ServerRetryResourceTelemetry = "server.retryResourceTelemetry", Unary, Empty => ResourceTelemetryRetryResult, Never;
 /// `server.checkOtlpEndpoint`
-ServerCheckOtlpEndpoint = "server.checkOtlpEndpoint", Unary, SettingsWrite, OtlpEndpointCheckInput => OtlpEndpointCheckResult, EnvironmentAuthorizationError;
+ServerCheckOtlpEndpoint = "server.checkOtlpEndpoint", Unary, OtlpEndpointCheckInput => OtlpEndpointCheckResult, Never;
 /// `server.listTextGeneratorModels`
-ServerListTextGeneratorModels = "server.listTextGeneratorModels", Unary, SettingsWrite, ListTextGeneratorModelsInput => ListTextGeneratorModelsResult, ServerListTextGeneratorModelsError;
+ServerListTextGeneratorModels = "server.listTextGeneratorModels", Unary, ListTextGeneratorModelsInput => ListTextGeneratorModelsResult, TextGeneratorError;
 /// `server.prepareTriage`
-ServerPrepareTriage = "server.prepareTriage", Unary, OrchestrationOperate, ServerPrepareTriageInput => ServerPrepareTriageResult, ServerPrepareTriageError2;
+ServerPrepareTriage = "server.prepareTriage", Unary, ServerPrepareTriageInput => ServerPrepareTriageResult, ServerPrepareTriageError;
 /// `server.getUsageSummary`
-ServerGetUsageSummary = "server.getUsageSummary", Unary, DiagnosticsRead, UsageSummaryInput => UsageSummary, ServerGetUsageSummaryError;
+ServerGetUsageSummary = "server.getUsageSummary", Unary, UsageSummaryInput => UsageSummary, UsageReadError;
 /// `server.refreshUsageRates`
-ServerRefreshUsageRates = "server.refreshUsageRates", Unary, DiagnosticsRead, Empty => UsagePricing, EnvironmentAuthorizationError;
+ServerRefreshUsageRates = "server.refreshUsageRates", Unary, Empty => UsagePricing, Never;
 /// `server.signalProcess`
-ServerSignalProcess = "server.signalProcess", Unary, EnvironmentMaintain, ServerSignalProcessInput => ServerSignalProcessResult, EnvironmentAuthorizationError;
+ServerSignalProcess = "server.signalProcess", Unary, ServerSignalProcessInput => ServerSignalProcessResult, Never;
 /// `workflows.subscribe`
-WorkflowsSubscribe = "workflows.subscribe", Stream, OrchestrationRead, WorkflowRunsSubscribeInput => WorkflowRunsUpdate, EnvironmentAuthorizationError;
+WorkflowsSubscribe = "workflows.subscribe", Stream, WorkflowRunsSubscribeInput => WorkflowRunsUpdate, Never;
 /// `workflows.counts`
-WorkflowsCounts = "workflows.counts", Stream, OrchestrationRead, WorkflowRunsSubscribeInput => WorkflowCounts, EnvironmentAuthorizationError;
+WorkflowsCounts = "workflows.counts", Stream, WorkflowRunsSubscribeInput => WorkflowCounts, Never;
 /// `workflows.get`
-WorkflowsGet = "workflows.get", Unary, OrchestrationRead, WorkflowRunGetInput => WorkflowRunDetail, WorkflowsGetError;
+WorkflowsGet = "workflows.get", Unary, WorkflowRunGetInput => WorkflowRunDetail, WorkflowRequestError;
 /// `workflows.about`
-WorkflowsAbout = "workflows.about", Unary, OrchestrationRead, WorkflowRunsAboutInput => WorkflowRunsAbout, WorkflowsGetError;
+WorkflowsAbout = "workflows.about", Unary, WorkflowRunsAboutInput => WorkflowRunsAbout, WorkflowRequestError;
 /// `workflows.answer`
-WorkflowsAnswer = "workflows.answer", Unary, OrchestrationOperate, WorkflowAnswerInput => (), WorkflowsGetError;
+WorkflowsAnswer = "workflows.answer", Unary, WorkflowAnswerInput => (), WorkflowRequestError;
 /// `workflows.resume`
-WorkflowsResume = "workflows.resume", Unary, OrchestrationOperate, WorkflowRunResumeInput => (), WorkflowsGetError;
+WorkflowsResume = "workflows.resume", Unary, WorkflowRunResumeInput => (), WorkflowRequestError;
 /// `workflows.cancel`
-WorkflowsCancel = "workflows.cancel", Unary, OrchestrationOperate, WorkflowRunCancelInput => (), WorkflowsGetError;
+WorkflowsCancel = "workflows.cancel", Unary, WorkflowRunCancelInput => (), WorkflowRequestError;
 /// `workflows.getDefinition`
-WorkflowsGetDefinition = "workflows.getDefinition", Unary, FilesystemRead, Empty => WorkflowDefinitionFiles, EnvironmentAuthorizationError;
+WorkflowsGetDefinition = "workflows.getDefinition", Unary, Empty => WorkflowDefinitionFiles, Never;
 /// `workflows.saveDefinition`
-WorkflowsSaveDefinition = "workflows.saveDefinition", Unary, TerminalOperate, WorkflowDefinitionSaveInput => WorkflowDefinitionChangeResult, EnvironmentAuthorizationError;
+WorkflowsSaveDefinition = "workflows.saveDefinition", Unary, WorkflowDefinitionSaveInput => WorkflowDefinitionChangeResult, Never;
 /// `workflows.deleteDefinition`
-WorkflowsDeleteDefinition = "workflows.deleteDefinition", Unary, TerminalOperate, WorkflowDefinitionDeleteInput => WorkflowDefinitionChangeResult, EnvironmentAuthorizationError;
+WorkflowsDeleteDefinition = "workflows.deleteDefinition", Unary, WorkflowDefinitionDeleteInput => WorkflowDefinitionChangeResult, Never;
 /// `scheduledTasks.subscribe`
-ScheduledTasksSubscribe = "scheduledTasks.subscribe", Stream, OrchestrationRead, Empty => ScheduledTaskListResult, ScheduledTasksSubscribeError;
+ScheduledTasksSubscribe = "scheduledTasks.subscribe", Stream, Empty => ScheduledTaskListResult, ScheduledTaskError;
 /// `scheduledTasks.upsert`
-ScheduledTasksUpsert = "scheduledTasks.upsert", Unary, OrchestrationOperate, ScheduledTaskUpsertInput => ScheduledTaskMutationResult, ScheduledTasksSubscribeError;
+ScheduledTasksUpsert = "scheduledTasks.upsert", Unary, ScheduledTaskUpsertInput => ScheduledTaskMutationResult, ScheduledTaskError;
 /// `scheduledTasks.setEnabled`
-ScheduledTasksSetEnabled = "scheduledTasks.setEnabled", Unary, OrchestrationOperate, ScheduledTaskSetEnabledInput => ScheduledTaskMutationResult, ScheduledTasksSubscribeError;
+ScheduledTasksSetEnabled = "scheduledTasks.setEnabled", Unary, ScheduledTaskSetEnabledInput => ScheduledTaskMutationResult, ScheduledTaskError;
 /// `scheduledTasks.delete`
-ScheduledTasksDelete = "scheduledTasks.delete", Unary, OrchestrationOperate, ScheduledTaskDeleteInput => ScheduledTaskDeleteResult, ScheduledTasksSubscribeError;
+ScheduledTasksDelete = "scheduledTasks.delete", Unary, ScheduledTaskDeleteInput => ScheduledTaskDeleteResult, ScheduledTaskError;
 /// `scheduledTasks.runNow`
-ScheduledTasksRunNow = "scheduledTasks.runNow", Unary, OrchestrationOperate, ScheduledTaskRunNowInput => ScheduledTaskRunNowResult, ScheduledTasksSubscribeError;
+ScheduledTasksRunNow = "scheduledTasks.runNow", Unary, ScheduledTaskRunNowInput => ScheduledTaskRunNowResult, ScheduledTaskError;
 /// `scheduledTasks.rotateWebhookToken`
-ScheduledTasksRotateWebhookToken = "scheduledTasks.rotateWebhookToken", Unary, OrchestrationOperate, ScheduledTaskRotateWebhookTokenInput => ScheduledTaskMutationResult, ScheduledTasksSubscribeError;
+ScheduledTasksRotateWebhookToken = "scheduledTasks.rotateWebhookToken", Unary, ScheduledTaskRotateWebhookTokenInput => ScheduledTaskMutationResult, ScheduledTaskError;
 /// `secrets.answerRequest`
-SecretsAnswerRequest = "secrets.answerRequest", Unary, OrchestrationOperate, SecretRequestAnswerInput => (), SecretsAnswerRequestError;
+SecretsAnswerRequest = "secrets.answerRequest", Unary, SecretRequestAnswerInput => (), SecretRequestError;
 /// `secrets.storePasted`
-SecretsStorePasted = "secrets.storePasted", Unary, OrchestrationOperate, SecretStorePastedInput => SecretStorePastedResult, SecretsAnswerRequestError;
+SecretsStorePasted = "secrets.storePasted", Unary, SecretStorePastedInput => SecretStorePastedResult, SecretRequestError;
 /// `scheduledTasks.listWebhookDeliveries`
-ScheduledTasksListWebhookDeliveries = "scheduledTasks.listWebhookDeliveries", Unary, OrchestrationOperate, ScheduledTaskListWebhookDeliveriesInput => ScheduledTaskListWebhookDeliveriesResult, ScheduledTasksSubscribeError;
+ScheduledTasksListWebhookDeliveries = "scheduledTasks.listWebhookDeliveries", Unary, ScheduledTaskListWebhookDeliveriesInput => ScheduledTaskListWebhookDeliveriesResult, ScheduledTaskError;
 /// `scheduledTasks.getWebhookDelivery`
-ScheduledTasksGetWebhookDelivery = "scheduledTasks.getWebhookDelivery", Unary, OrchestrationOperate, ScheduledTaskGetWebhookDeliveryInput => ScheduledTaskGetWebhookDeliveryResult, ScheduledTasksSubscribeError;
+ScheduledTasksGetWebhookDelivery = "scheduledTasks.getWebhookDelivery", Unary, ScheduledTaskGetWebhookDeliveryInput => ScheduledTaskGetWebhookDeliveryResult, ScheduledTaskError;
 /// `server.reportClientActivity`
-ServerReportClientActivity = "server.reportClientActivity", Unary, OrchestrationRead, ClientActivityReportInput => (), EnvironmentAuthorizationError;
+ServerReportClientActivity = "server.reportClientActivity", Unary, ClientActivityReportInput => (), Never;
 /// `pullRequests.list`
-PullRequestsList = "pullRequests.list", Unary, OrchestrationRead, PullRequestListInput => PullRequestListResult, PullRequestsListError;
+PullRequestsList = "pullRequests.list", Unary, PullRequestListInput => PullRequestListResult, PullRequestsListError;
 /// `pullRequests.listStats`
-PullRequestsListStats = "pullRequests.listStats", Unary, OrchestrationRead, PullRequestListStatsInput => PullRequestListStatsResult, PullRequestsListError;
+PullRequestsListStats = "pullRequests.listStats", Unary, PullRequestListStatsInput => PullRequestListStatsResult, PullRequestsListError;
 /// `pullRequests.filterOptions`
-PullRequestsFilterOptions = "pullRequests.filterOptions", Unary, OrchestrationRead, PullRequestFilterOptionsInput => PullRequestFilterOptions, PullRequestsListError;
+PullRequestsFilterOptions = "pullRequests.filterOptions", Unary, PullRequestFilterOptionsInput => PullRequestFilterOptions, PullRequestsListError;
 /// `pullRequests.summary`
-PullRequestsSummary = "pullRequests.summary", Unary, OrchestrationRead, PullRequestRef => PullRequestSummary, PullRequestsListError;
+PullRequestsSummary = "pullRequests.summary", Unary, PullRequestRef => PullRequestSummary, PullRequestsListError;
 /// `pullRequests.routing`
-PullRequestsRouting = "pullRequests.routing", Unary, OrchestrationRead, PullRequestRef => PullRequestRoutingResult, PullRequestsListError;
+PullRequestsRouting = "pullRequests.routing", Unary, PullRequestRef => PullRequestRoutingResult, PullRequestsListError;
 /// `pullRequests.routingIdentity`
-PullRequestsRoutingIdentity = "pullRequests.routingIdentity", Unary, OrchestrationRead, PullRequestRoutingIdentityInput => PullRequestRoutingIdentityResult, PullRequestsListError;
+PullRequestsRoutingIdentity = "pullRequests.routingIdentity", Unary, PullRequestRoutingIdentityInput => PullRequestRoutingIdentityResult, PullRequestsListError;
 /// `pullRequests.stack`
-PullRequestsStack = "pullRequests.stack", Unary, OrchestrationRead, PullRequestRef => Option<PullRequestStack>, PullRequestsListError;
+PullRequestsStack = "pullRequests.stack", Unary, PullRequestRef => Option<PullRequestStack>, PullRequestsListError;
 /// `pullRequests.linkedThreads`
-PullRequestsLinkedThreads = "pullRequests.linkedThreads", Unary, OrchestrationRead, PullRequestRef => PullRequestLinkedThreadsResult, PullRequestsListError;
+PullRequestsLinkedThreads = "pullRequests.linkedThreads", Unary, PullRequestRef => PullRequestLinkedThreadsResult, PullRequestsListError;
 /// `pullRequests.detail`
-PullRequestsDetail = "pullRequests.detail", Unary, OrchestrationRead, PullRequestRef => PullRequestDetail, PullRequestsListError;
+PullRequestsDetail = "pullRequests.detail", Unary, PullRequestRef => PullRequestDetail, PullRequestsListError;
 /// `pullRequests.preview`
-PullRequestsPreview = "pullRequests.preview", Unary, OrchestrationRead, PullRequestRef => PullRequestPreview, PullRequestsListError;
+PullRequestsPreview = "pullRequests.preview", Unary, PullRequestRef => PullRequestPreview, PullRequestsListError;
 /// `pullRequests.checks`
-PullRequestsChecks = "pullRequests.checks", Unary, OrchestrationRead, PullRequestRef => Option<PullRequestChecks>, PullRequestsListError;
+PullRequestsChecks = "pullRequests.checks", Unary, PullRequestRef => Option<PullRequestChecks>, PullRequestsListError;
 /// `pullRequests.activity`
-PullRequestsActivity = "pullRequests.activity", Unary, OrchestrationRead, PullRequestRef => PullRequestActivity, PullRequestsListError;
+PullRequestsActivity = "pullRequests.activity", Unary, PullRequestRef => PullRequestActivity, PullRequestsListError;
 /// `pullRequests.artifacts`
-PullRequestsArtifacts = "pullRequests.artifacts", Unary, OrchestrationRead, PullRequestArtifactsInput => PullRequestArtifacts, PullRequestsListError;
+PullRequestsArtifacts = "pullRequests.artifacts", Unary, PullRequestArtifactsInput => PullRequestArtifacts, PullRequestsListError;
 /// `pullRequests.reviewGuide`
-PullRequestsReviewGuide = "pullRequests.reviewGuide", Unary, OrchestrationRead, PullRequestRef => PullRequestReviewGuideResult, PullRequestsListError;
+PullRequestsReviewGuide = "pullRequests.reviewGuide", Unary, PullRequestRef => PullRequestReviewGuideResult, PullRequestsListError;
 /// `pullRequests.generateReviewGuide`
-PullRequestsGenerateReviewGuide = "pullRequests.generateReviewGuide", Unary, OrchestrationOperate, PullRequestRef => PullRequestReviewGuideResult, PullRequestsListError;
+PullRequestsGenerateReviewGuide = "pullRequests.generateReviewGuide", Unary, PullRequestRef => PullRequestReviewGuideResult, PullRequestsListError;
 /// `pullRequests.threadComments`
-PullRequestsThreadComments = "pullRequests.threadComments", Unary, OrchestrationRead, PullRequestThreadCommentsInput => PullRequestThreadCommentsResult, PullRequestsListError;
+PullRequestsThreadComments = "pullRequests.threadComments", Unary, PullRequestThreadCommentsInput => PullRequestThreadCommentsResult, PullRequestsListError;
 /// `pullRequests.diffFileContents`
-PullRequestsDiffFileContents = "pullRequests.diffFileContents", Unary, OrchestrationRead, PullRequestDiffFileContentsInput => PullRequestDiffFileContentsResult, PullRequestsListError;
+PullRequestsDiffFileContents = "pullRequests.diffFileContents", Unary, PullRequestDiffFileContentsInput => PullRequestDiffFileContentsResult, PullRequestsListError;
 /// `pullRequests.filesViewed`
-PullRequestsFilesViewed = "pullRequests.filesViewed", Unary, OrchestrationRead, PullRequestRef => PullRequestFilesViewedResult, PullRequestsListError;
+PullRequestsFilesViewed = "pullRequests.filesViewed", Unary, PullRequestRef => PullRequestFilesViewedResult, PullRequestsListError;
 /// `pullRequests.changeBreakdown`
-PullRequestsChangeBreakdown = "pullRequests.changeBreakdown", Unary, OrchestrationRead, PullRequestRef => Option<PullRequestChangeBreakdown>, PullRequestsListError;
+PullRequestsChangeBreakdown = "pullRequests.changeBreakdown", Unary, PullRequestRef => Option<PullRequestChangeBreakdown>, PullRequestsListError;
 /// `pullRequests.setFilesViewed`
-PullRequestsSetFilesViewed = "pullRequests.setFilesViewed", Unary, SourceControlWrite, PullRequestSetFilesViewedInput => (), PullRequestsListError;
+PullRequestsSetFilesViewed = "pullRequests.setFilesViewed", Unary, PullRequestSetFilesViewedInput => (), PullRequestsListError;
 /// `pullRequests.runAction`
-PullRequestsRunAction = "pullRequests.runAction", Unary, SourceControlWrite, PullRequestActionInput => PullRequestSummary, PullRequestsListError;
+PullRequestsRunAction = "pullRequests.runAction", Unary, PullRequestActionInput => PullRequestSummary, PullRequestsListError;
 /// `pullRequests.update`
-PullRequestsUpdate = "pullRequests.update", Unary, SourceControlWrite, PullRequestUpdateInput => (), PullRequestsListError;
+PullRequestsUpdate = "pullRequests.update", Unary, PullRequestUpdateInput => (), PullRequestsListError;
 /// `pullRequests.comment`
-PullRequestsComment = "pullRequests.comment", Unary, SourceControlWrite, PullRequestCommentInput => (), PullRequestsListError;
+PullRequestsComment = "pullRequests.comment", Unary, PullRequestCommentInput => (), PullRequestsListError;
 /// `pullRequests.updateComment`
-PullRequestsUpdateComment = "pullRequests.updateComment", Unary, SourceControlWrite, PullRequestCommentUpdateInput => (), PullRequestsListError;
+PullRequestsUpdateComment = "pullRequests.updateComment", Unary, PullRequestCommentUpdateInput => (), PullRequestsListError;
 /// `pullRequests.submitReview`
-PullRequestsSubmitReview = "pullRequests.submitReview", Unary, SourceControlWrite, PullRequestSubmitReviewInput => (), PullRequestsListError;
+PullRequestsSubmitReview = "pullRequests.submitReview", Unary, PullRequestSubmitReviewInput => (), PullRequestsListError;
 /// `pullRequests.replyToThread`
-PullRequestsReplyToThread = "pullRequests.replyToThread", Unary, SourceControlWrite, PullRequestThreadReplyInput => (), PullRequestsListError;
+PullRequestsReplyToThread = "pullRequests.replyToThread", Unary, PullRequestThreadReplyInput => (), PullRequestsListError;
 /// `pullRequests.setThreadResolution`
-PullRequestsSetThreadResolution = "pullRequests.setThreadResolution", Unary, SourceControlWrite, PullRequestThreadResolutionInput => (), PullRequestsListError;
+PullRequestsSetThreadResolution = "pullRequests.setThreadResolution", Unary, PullRequestThreadResolutionInput => (), PullRequestsListError;
 /// `pullRequests.setReaction`
-PullRequestsSetReaction = "pullRequests.setReaction", Unary, SourceControlWrite, PullRequestReactionInput => (), PullRequestsListError;
+PullRequestsSetReaction = "pullRequests.setReaction", Unary, PullRequestReactionInput => (), PullRequestsListError;
 /// `pullRequests.invalidate`
-PullRequestsInvalidate = "pullRequests.invalidate", Unary, OrchestrationRead, PullRequestInvalidateInput => (), PullRequestsListError;
+PullRequestsInvalidate = "pullRequests.invalidate", Unary, PullRequestInvalidateInput => (), PullRequestsListError;
 /// `pullRequests.reportState`
-PullRequestsReportState = "pullRequests.reportState", Unary, OrchestrationRead, PullRequestReportStateInput => (), PullRequestsListError;
+PullRequestsReportState = "pullRequests.reportState", Unary, PullRequestReportStateInput => (), PullRequestsListError;
 /// `pullRequests.subscribeRefreshes`
-PullRequestsSubscribeRefreshes = "pullRequests.subscribeRefreshes", Stream, OrchestrationRead, PullRequestSubscribeRefreshesInput => PullRequestRefreshSignal, EnvironmentAuthorizationError;
+PullRequestsSubscribeRefreshes = "pullRequests.subscribeRefreshes", Stream, PullRequestSubscribeRefreshesInput => PullRequestRefreshSignal, Never;
 /// `pullRequests.subscribeLinkedThreadRefreshes`
-PullRequestsSubscribeLinkedThreadRefreshes = "pullRequests.subscribeLinkedThreadRefreshes", Stream, OrchestrationRead, Empty => u64, EnvironmentAuthorizationError;
+PullRequestsSubscribeLinkedThreadRefreshes = "pullRequests.subscribeLinkedThreadRefreshes", Stream, Empty => u64, Never;
 /// `pullRequests.reviewerCandidates`
-PullRequestsReviewerCandidates = "pullRequests.reviewerCandidates", Unary, OrchestrationRead, PullRequestReviewerCandidatesInput => PullRequestReviewerCandidateList, PullRequestsListError;
+PullRequestsReviewerCandidates = "pullRequests.reviewerCandidates", Unary, PullRequestReviewerCandidatesInput => PullRequestReviewerCandidateList, PullRequestsListError;
 /// `pullRequests.requestReviewers`
-PullRequestsRequestReviewers = "pullRequests.requestReviewers", Unary, SourceControlWrite, PullRequestReviewerRequestInput => (), PullRequestsListError;
+PullRequestsRequestReviewers = "pullRequests.requestReviewers", Unary, PullRequestReviewerRequestInput => (), PullRequestsListError;
 /// `pullRequests.labelCandidates`
-PullRequestsLabelCandidates = "pullRequests.labelCandidates", Unary, OrchestrationRead, PullRequestRef => PullRequestLabelCandidateList, PullRequestsListError;
+PullRequestsLabelCandidates = "pullRequests.labelCandidates", Unary, PullRequestRef => PullRequestLabelCandidateList, PullRequestsListError;
 /// `pullRequests.setLabels`
-PullRequestsSetLabels = "pullRequests.setLabels", Unary, SourceControlWrite, PullRequestLabelChangeInput => (), PullRequestsListError;
+PullRequestsSetLabels = "pullRequests.setLabels", Unary, PullRequestLabelChangeInput => (), PullRequestsListError;
 /// `sourceControl.lookupRepository`
-SourceControlLookupRepository = "sourceControl.lookupRepository", Unary, OrchestrationRead, SourceControlRepositoryLookupInput => SourceControlRepositoryInfo, SourceControlLookupRepositoryError;
+SourceControlLookupRepository = "sourceControl.lookupRepository", Unary, SourceControlRepositoryLookupInput => SourceControlRepositoryInfo, SourceControlRepositoryError;
 /// `sourceControl.cloneRepository`
-SourceControlCloneRepository = "sourceControl.cloneRepository", Unary, SourceControlWrite, SourceControlCloneRepositoryInput => SourceControlCloneRepositoryResult, SourceControlLookupRepositoryError;
+SourceControlCloneRepository = "sourceControl.cloneRepository", Unary, SourceControlCloneRepositoryInput => SourceControlCloneRepositoryResult, SourceControlRepositoryError;
 /// `sourceControl.publishRepository`
-SourceControlPublishRepository = "sourceControl.publishRepository", Unary, SourceControlWrite, SourceControlPublishRepositoryInput => SourceControlPublishRepositoryResult, SourceControlLookupRepositoryError;
+SourceControlPublishRepository = "sourceControl.publishRepository", Unary, SourceControlPublishRepositoryInput => SourceControlPublishRepositoryResult, SourceControlRepositoryError;
 /// `sourceControl.publishHost`
-SourceControlPublishHost = "sourceControl.publishHost", Unary, OrchestrationRead, SourceControlPublishHostInput => SourceControlPublishHostResult, SourceControlLookupRepositoryError;
+SourceControlPublishHost = "sourceControl.publishHost", Unary, SourceControlPublishHostInput => SourceControlPublishHostResult, SourceControlRepositoryError;
 /// `sourceControl.signInStart`
-SourceControlSignInStart = "sourceControl.signInStart", Unary, SettingsWrite, SourceControlSignInInput => SourceControlSignInPrompt, SourceControlSignInStartError;
+SourceControlSignInStart = "sourceControl.signInStart", Unary, SourceControlSignInInput => SourceControlSignInPrompt, SourceControlSignInError;
 /// `sourceControl.signInWait`
-SourceControlSignInWait = "sourceControl.signInWait", Unary, SettingsWrite, SourceControlSignInInput => SourceControlSignInResult, SourceControlSignInStartError;
+SourceControlSignInWait = "sourceControl.signInWait", Unary, SourceControlSignInInput => SourceControlSignInResult, SourceControlSignInError;
 /// `sourceControl.signInCancel`
-SourceControlSignInCancel = "sourceControl.signInCancel", Unary, SettingsWrite, SourceControlSignInInput => (), SourceControlSignInStartError;
+SourceControlSignInCancel = "sourceControl.signInCancel", Unary, SourceControlSignInInput => (), SourceControlSignInError;
 /// `sourceControl.appAccess`
-SourceControlAppAccess = "sourceControl.appAccess", Unary, OrchestrationRead, SourceControlAppAccessInput => SourceControlAppAccess, EnvironmentAuthorizationError;
+SourceControlAppAccess = "sourceControl.appAccess", Unary, SourceControlAppAccessInput => SourceControlAppAccess, Never;
 /// `sourceControl.starred`
-SourceControlStarred = "sourceControl.starred", Unary, OrchestrationRead, SourceControlStarredInput => bool, EnvironmentAuthorizationError;
+SourceControlStarred = "sourceControl.starred", Unary, SourceControlStarredInput => bool, Never;
 /// `sourceControl.star`
-SourceControlStar = "sourceControl.star", Unary, SourceControlWrite, SourceControlStarredInput => bool, EnvironmentAuthorizationError;
+SourceControlStar = "sourceControl.star", Unary, SourceControlStarredInput => bool, Never;
 /// `projectClone.start`
-ProjectCloneStart = "projectClone.start", Unary, SourceControlWrite, ProjectCloneStartInput => ProjectCloneStartResult, ProjectCloneStartError;
+ProjectCloneStart = "projectClone.start", Unary, ProjectCloneStartInput => ProjectCloneStartResult, ProjectCloneStartError;
 /// `projectClone.cancel`
-ProjectCloneCancel = "projectClone.cancel", Unary, SourceControlWrite, ProjectCloneActionInput => ProjectCloneActionResult, EnvironmentAuthorizationError;
+ProjectCloneCancel = "projectClone.cancel", Unary, ProjectCloneActionInput => ProjectCloneActionResult, Never;
 /// `projectClone.retry`
-ProjectCloneRetry = "projectClone.retry", Unary, SourceControlWrite, ProjectCloneActionInput => ProjectCloneActionResult, SourceControlLookupRepositoryError;
+ProjectCloneRetry = "projectClone.retry", Unary, ProjectCloneActionInput => ProjectCloneActionResult, SourceControlRepositoryError;
 /// `subscribeProjectClones`
-SubscribeProjectClones = "subscribeProjectClones", Stream, OrchestrationRead, Empty => Vec<ProjectCloneSnapshot>, EnvironmentAuthorizationError;
+SubscribeProjectClones = "subscribeProjectClones", Stream, Empty => Vec<ProjectCloneSnapshot>, Never;
 /// `projects.listEntries`
-ProjectsListEntries = "projects.listEntries", Unary, FilesystemRead, ProjectListEntriesInput => ProjectListEntriesResult, ProjectsListEntriesError;
+ProjectsListEntries = "projects.listEntries", Unary, ProjectListEntriesInput => ProjectListEntriesResult, ProjectListEntriesError;
 /// `projects.listIgnoredFiles`
-ProjectsListIgnoredFiles = "projects.listIgnoredFiles", Unary, FilesystemRead, ProjectListIgnoredFilesInput => ProjectListIgnoredFilesResult, ProjectsListEntriesError;
+ProjectsListIgnoredFiles = "projects.listIgnoredFiles", Unary, ProjectListIgnoredFilesInput => ProjectListIgnoredFilesResult, ProjectListEntriesError;
 /// `projects.readFile`
-ProjectsReadFile = "projects.readFile", Unary, FilesystemRead, ProjectReadFileInput => ProjectReadFileResult, ProjectsReadFileError;
+ProjectsReadFile = "projects.readFile", Unary, ProjectReadFileInput => ProjectReadFileResult, ProjectReadFileError;
 /// `projects.searchContents`
-ProjectsSearchContents = "projects.searchContents", Unary, FilesystemRead, ProjectSearchContentsInput => ProjectSearchContentsResult, ProjectsSearchContentsError;
+ProjectsSearchContents = "projects.searchContents", Unary, ProjectSearchContentsInput => ProjectSearchContentsResult, ProjectSearchContentsError;
 /// `projects.searchEntries`
-ProjectsSearchEntries = "projects.searchEntries", Unary, FilesystemRead, ProjectSearchEntriesInput => ProjectSearchEntriesResult, ProjectsSearchEntriesError;
+ProjectsSearchEntries = "projects.searchEntries", Unary, ProjectSearchEntriesInput => ProjectSearchEntriesResult, ProjectSearchEntriesError;
 /// `projects.ensureScratch`
-ProjectsEnsureScratch = "projects.ensureScratch", Unary, OrchestrationOperate, Empty => ProjectEnsureScratchResult, ProjectsEnsureScratchError;
+ProjectsEnsureScratch = "projects.ensureScratch", Unary, Empty => ProjectEnsureScratchResult, OrchestrationDispatchCommandError;
 /// `projects.createNew`
-ProjectsCreateNew = "projects.createNew", Unary, OrchestrationOperate, ProjectCreateNewInput => ProjectCreateNewResult, ProjectsEnsureScratchError;
+ProjectsCreateNew = "projects.createNew", Unary, ProjectCreateNewInput => ProjectCreateNewResult, OrchestrationDispatchCommandError;
 /// `projects.createFromThread`
-ProjectsCreateFromThread = "projects.createFromThread", Unary, OrchestrationOperate, ProjectCreateFromThreadInput => ProjectCreateFromThreadResult, ProjectsEnsureScratchError;
+ProjectsCreateFromThread = "projects.createFromThread", Unary, ProjectCreateFromThreadInput => ProjectCreateFromThreadResult, OrchestrationDispatchCommandError;
 /// `threads.moveWorkspace`
-ThreadsMoveWorkspace = "threads.moveWorkspace", Unary, OrchestrationOperate, ThreadsMoveWorkspaceInput => ThreadsMoveWorkspaceOutput, ProjectsEnsureScratchError;
+ThreadsMoveWorkspace = "threads.moveWorkspace", Unary, ThreadsMoveWorkspaceInput => ThreadsMoveWorkspaceOutput, OrchestrationDispatchCommandError;
 /// `projects.writeFile`
-ProjectsWriteFile = "projects.writeFile", Unary, FilesystemWrite, ProjectWriteFileInput => ProjectWriteFileResult, ProjectsWriteFileError;
+ProjectsWriteFile = "projects.writeFile", Unary, ProjectWriteFileInput => ProjectWriteFileResult, ProjectWriteFileError;
 /// `projects.mutate`
-ProjectsMutate = "projects.mutate", Unary, OrchestrationOperate, ProjectMutation => Project, ProjectsMutateError;
+ProjectsMutate = "projects.mutate", Unary, ProjectMutation => Project, ProjectMutationError;
 /// `shell.openInEditor`
-ShellOpenInEditor = "shell.openInEditor", Unary, OrchestrationOperate, LaunchEditorInput => (), ShellOpenInEditorError;
+ShellOpenInEditor = "shell.openInEditor", Unary, LaunchEditorInput => (), ShellOpenInEditorError;
 /// `filesystem.browse`
-FilesystemBrowse = "filesystem.browse", Unary, FilesystemRead, FilesystemBrowseInput => FilesystemBrowseResult, FilesystemBrowseError2;
+FilesystemBrowse = "filesystem.browse", Unary, FilesystemBrowseInput => FilesystemBrowseResult, FilesystemBrowseError;
 /// `workspace.listFolders`
-WorkspaceListFolders = "workspace.listFolders", Unary, FilesystemRead, WorkspaceListFoldersInput => WorkspaceListFoldersResult, WorkspaceListFoldersError;
+WorkspaceListFolders = "workspace.listFolders", Unary, WorkspaceListFoldersInput => WorkspaceListFoldersResult, WorkspaceFoldersError;
 /// `workspace.scanFolders`
-WorkspaceScanFolders = "workspace.scanFolders", Unary, FilesystemRead, WorkspaceScanFoldersInput => WorkspaceScanFoldersResult, WorkspaceListFoldersError;
+WorkspaceScanFolders = "workspace.scanFolders", Unary, WorkspaceScanFoldersInput => WorkspaceScanFoldersResult, WorkspaceFoldersError;
 /// `workspace.taskFolder`
-WorkspaceTaskFolder = "workspace.taskFolder", Unary, FilesystemRead, WorkspaceTaskFolderInput => WorkspaceTaskFolderResult, WorkspaceTaskFolderError;
+WorkspaceTaskFolder = "workspace.taskFolder", Unary, WorkspaceTaskFolderInput => WorkspaceTaskFolderResult, TaskFolderError;
 /// `workspace.addTaskFolderRepository`
-WorkspaceAddTaskFolderRepository = "workspace.addTaskFolderRepository", Unary, SourceControlWrite, WorkspaceAddTaskFolderRepositoryInput => TaskFolder, WorkspaceTaskFolderError;
+WorkspaceAddTaskFolderRepository = "workspace.addTaskFolderRepository", Unary, WorkspaceAddTaskFolderRepositoryInput => TaskFolder, TaskFolderError;
 /// `workspace.layoutCommands`
-WorkspaceLayoutCommands = "workspace.layoutCommands", Unary, FilesystemRead, WorkspaceLayoutCommandsInput => WorkspaceLayoutCommandsResult, WorkspaceTaskFolderError;
+WorkspaceLayoutCommands = "workspace.layoutCommands", Unary, WorkspaceLayoutCommandsInput => WorkspaceLayoutCommandsResult, TaskFolderError;
 /// `workspace.approveLayoutCommands`
-WorkspaceApproveLayoutCommands = "workspace.approveLayoutCommands", Unary, TerminalOperate, WorkspaceApproveLayoutCommandsInput => WorkspaceLayoutCommandsResult, WorkspaceTaskFolderError;
+WorkspaceApproveLayoutCommands = "workspace.approveLayoutCommands", Unary, WorkspaceApproveLayoutCommandsInput => WorkspaceLayoutCommandsResult, TaskFolderError;
 /// `filesystem.getMetadata`
-FilesystemGetMetadata = "filesystem.getMetadata", Unary, FilesystemRead, FilesystemGetMetadataInput => FilesystemGetMetadataResult, EnvironmentAuthorizationError;
+FilesystemGetMetadata = "filesystem.getMetadata", Unary, FilesystemGetMetadataInput => FilesystemGetMetadataResult, Never;
 /// `agentSessions.scan`
-AgentSessionsScan = "agentSessions.scan", Unary, OrchestrationRead, Empty => AgentSessionScanResult, AgentSessionsScanError;
+AgentSessionsScan = "agentSessions.scan", Unary, Empty => AgentSessionScanResult, AgentSessionScanError;
 /// `agentSessions.import`
-AgentSessionsImport = "agentSessions.import", Unary, OrchestrationOperate, AgentSessionImportInput => AgentSessionImportResult, AgentSessionsImportError;
+AgentSessionsImport = "agentSessions.import", Unary, AgentSessionImportInput => AgentSessionImportResult, AgentSessionsImportError;
 /// `assets.createUrl`
-AssetsCreateUrl = "assets.createUrl", Unary, OrchestrationRead, AssetCreateUrlInput => AssetCreateUrlResult, AssetsCreateUrlError;
+AssetsCreateUrl = "assets.createUrl", Unary, AssetCreateUrlInput => AssetCreateUrlResult, AssetsCreateUrlError;
 /// `assets.persistChatAttachments`
-AssetsPersistChatAttachments = "assets.persistChatAttachments", Unary, OrchestrationOperate, PersistChatAttachmentsInput => PersistChatAttachmentsResult, AssetsPersistChatAttachmentsError;
+AssetsPersistChatAttachments = "assets.persistChatAttachments", Unary, PersistChatAttachmentsInput => PersistChatAttachmentsResult, PersistChatAttachmentsError;
 /// `attachments.createUploadUrl`
-AttachmentsCreateUploadUrl = "attachments.createUploadUrl", Unary, OrchestrationOperate, AttachmentCreateUploadUrlInput => AttachmentCreateUploadUrlResult, AttachmentsCreateUploadUrlError;
+AttachmentsCreateUploadUrl = "attachments.createUploadUrl", Unary, AttachmentCreateUploadUrlInput => AttachmentCreateUploadUrlResult, AttachmentUploadSigningKeyError;
 /// `attachments.delete`
-AttachmentsDelete = "attachments.delete", Unary, OrchestrationOperate, AttachmentDeleteInput => (), EnvironmentAuthorizationError;
+AttachmentsDelete = "attachments.delete", Unary, AttachmentDeleteInput => (), Never;
 /// `mcpApps.callTool`
-McpAppsCallTool = "mcpApps.callTool", Unary, OrchestrationOperate, McpAppCallToolInput => McpAppCallToolResult, McpAppsCallToolError;
+McpAppsCallTool = "mcpApps.callTool", Unary, McpAppCallToolInput => McpAppCallToolResult, McpAppRequestError;
 /// `mcpApps.toolInfo`
-McpAppsToolInfo = "mcpApps.toolInfo", Unary, OrchestrationRead, McpAppToolInfoInput => McpAppToolInfo, McpAppsCallToolError;
+McpAppsToolInfo = "mcpApps.toolInfo", Unary, McpAppToolInfoInput => McpAppToolInfo, McpAppRequestError;
 /// `mcpApps.readResource`
-McpAppsReadResource = "mcpApps.readResource", Unary, OrchestrationRead, McpAppReadResourceInput => McpAppReadResourceResult, McpAppsCallToolError;
+McpAppsReadResource = "mcpApps.readResource", Unary, McpAppReadResourceInput => McpAppReadResourceResult, McpAppRequestError;
 /// `mcpApps.updateModelContext`
-McpAppsUpdateModelContext = "mcpApps.updateModelContext", Unary, OrchestrationOperate, McpAppUpdateModelContextInput => (), McpAppsCallToolError;
+McpAppsUpdateModelContext = "mcpApps.updateModelContext", Unary, McpAppUpdateModelContextInput => (), McpAppRequestError;
 /// `provider.uploadFeedback`
-ProviderUploadFeedback = "provider.uploadFeedback", Unary, OrchestrationOperate, ProviderUploadFeedbackInput => ProviderUploadFeedbackResult, ProviderUploadFeedbackError2;
+ProviderUploadFeedback = "provider.uploadFeedback", Unary, ProviderUploadFeedbackInput => ProviderUploadFeedbackResult, ProviderUploadFeedbackError;
 /// `provider.mcpSignIn.start`
-ProviderMcpSignInStart = "provider.mcpSignIn.start", Unary, ProvidersManage, ProviderMcpSignInStartInput => ProviderMcpSignInStartResult, ProviderMcpSignInStartError;
+ProviderMcpSignInStart = "provider.mcpSignIn.start", Unary, ProviderMcpSignInStartInput => ProviderMcpSignInStartResult, ProviderMcpSignInError;
 /// `provider.mcpSignIn.complete`
-ProviderMcpSignInComplete = "provider.mcpSignIn.complete", Unary, ProvidersManage, ProviderMcpSignInCompleteInput => ProviderMcpSignInCompleteResult, ProviderMcpSignInStartError;
+ProviderMcpSignInComplete = "provider.mcpSignIn.complete", Unary, ProviderMcpSignInCompleteInput => ProviderMcpSignInCompleteResult, ProviderMcpSignInError;
 /// `mcpGateway.servers`
-McpGatewayServers = "mcpGateway.servers", Unary, OrchestrationRead, McpGatewayServersInput => McpGatewayServers, ServerRunStorageCleanupError;
+McpGatewayServers = "mcpGateway.servers", Unary, McpGatewayServersInput => McpGatewayServers, ServerSettingsError;
 /// `mcpGateway.serverIcons`
-McpServerIcons = "mcpGateway.serverIcons", Unary, OrchestrationRead, Empty => McpServerIcons, ServerRunStorageCleanupError;
+McpServerIcons = "mcpGateway.serverIcons", Unary, Empty => McpServerIcons, ServerSettingsError;
 /// `mcpGateway.signIn.start`
-McpGatewaySignInStart = "mcpGateway.signIn.start", Unary, ProvidersManage, McpGatewayServerInput => McpGatewaySignInStartResult, ProviderMcpSignInStartError;
+McpGatewaySignInStart = "mcpGateway.signIn.start", Unary, McpGatewayServerInput => McpGatewaySignInStartResult, ProviderMcpSignInError;
 /// `mcpGateway.signIn.complete`
-McpGatewaySignInComplete = "mcpGateway.signIn.complete", Unary, ProvidersManage, McpGatewaySignInCompleteInput => ProviderMcpSignInCompleteResult, ProviderMcpSignInStartError;
+McpGatewaySignInComplete = "mcpGateway.signIn.complete", Unary, McpGatewaySignInCompleteInput => ProviderMcpSignInCompleteResult, ProviderMcpSignInError;
 /// `mcpGateway.signOut`
-McpGatewaySignOut = "mcpGateway.signOut", Unary, ProvidersManage, McpGatewaySignOutInput => (), ProviderMcpSignInStartError;
+McpGatewaySignOut = "mcpGateway.signOut", Unary, McpGatewaySignOutInput => (), ProviderMcpSignInError;
 /// `subscribeVcsStatus`
-SubscribeVcsStatus = "subscribeVcsStatus", Stream, OrchestrationRead, VcsStatusSubscriptionInput => VcsStatusStreamEvent, SubscribeVcsStatusError;
+SubscribeVcsStatus = "subscribeVcsStatus", Stream, VcsStatusSubscriptionInput => VcsStatusStreamEvent, SubscribeVcsStatusError;
 /// `subscribeVcsBranch`
-SubscribeVcsBranch = "subscribeVcsBranch", Stream, OrchestrationRead, VcsStatusInput => VcsBranchStatus, SubscribeVcsStatusError;
+SubscribeVcsBranch = "subscribeVcsBranch", Stream, VcsStatusInput => VcsBranchStatus, SubscribeVcsStatusError;
 /// `vcs.refreshBranch`
-VcsRefreshBranch = "vcs.refreshBranch", Unary, OrchestrationRead, VcsStatusInput => (), SubscribeVcsStatusError;
+VcsRefreshBranch = "vcs.refreshBranch", Unary, VcsStatusInput => (), SubscribeVcsStatusError;
 /// `subscribeWorktreeSetup`
-SubscribeWorktreeSetup = "subscribeWorktreeSetup", Stream, OrchestrationRead, WorktreeSetupSubscribeInput => Option<WorktreeSetupSnapshot>, EnvironmentAuthorizationError;
+SubscribeWorktreeSetup = "subscribeWorktreeSetup", Stream, WorktreeSetupSubscribeInput => Option<WorktreeSetupSnapshot>, Never;
 /// `worktreeSetup.cancel`
-WorktreeSetupCancel = "worktreeSetup.cancel", Unary, OrchestrationOperate, WorktreeSetupCancelInput => WorktreeSetupCancelResult, EnvironmentAuthorizationError;
+WorktreeSetupCancel = "worktreeSetup.cancel", Unary, WorktreeSetupCancelInput => WorktreeSetupCancelResult, Never;
 /// `vcs.pull`
-VcsPull = "vcs.pull", Unary, SourceControlWrite, VcsPullInput => VcsPullResult, VcsPullError;
+VcsPull = "vcs.pull", Unary, VcsPullInput => VcsPullResult, GitCommandError;
 /// `vcs.refreshStatus`
-VcsRefreshStatus = "vcs.refreshStatus", Unary, OrchestrationRead, VcsRefreshStatusInput => VcsRefreshStatusResponse, SubscribeVcsStatusError;
+VcsRefreshStatus = "vcs.refreshStatus", Unary, VcsRefreshStatusInput => VcsRefreshStatusResponse, SubscribeVcsStatusError;
 /// `git.runStackedAction`
-GitRunStackedAction = "git.runStackedAction", Stream, SourceControlWrite, GitRunStackedActionInput => GitActionProgressEvent, SubscribeVcsStatusError;
+GitRunStackedAction = "git.runStackedAction", Stream, GitRunStackedActionInput => GitActionProgressEvent, SubscribeVcsStatusError;
 /// `git.resolvePullRequest`
-GitResolvePullRequest = "git.resolvePullRequest", Unary, OrchestrationRead, GitPullRequestRefInput => GitResolvePullRequestResult, SubscribeVcsStatusError;
+GitResolvePullRequest = "git.resolvePullRequest", Unary, GitPullRequestRefInput => GitResolvePullRequestResult, SubscribeVcsStatusError;
 /// `git.preparePullRequestThread`
-GitPreparePullRequestThread = "git.preparePullRequestThread", Unary, SourceControlWrite, GitPreparePullRequestThreadInput => GitPreparePullRequestThreadResult, SubscribeVcsStatusError;
+GitPreparePullRequestThread = "git.preparePullRequestThread", Unary, GitPreparePullRequestThreadInput => GitPreparePullRequestThreadResult, SubscribeVcsStatusError;
 /// `vcs.listRefs`
-VcsListRefs = "vcs.listRefs", Unary, OrchestrationRead, VcsListRefsInput => VcsListRefsResult, VcsPullError;
+VcsListRefs = "vcs.listRefs", Unary, VcsListRefsInput => VcsListRefsResult, GitCommandError;
 /// `vcs.createWorktree`
-VcsCreateWorktree = "vcs.createWorktree", Unary, SourceControlWrite, VcsCreateWorktreeInput2 => VcsCreateWorktreeResult, VcsPullError;
+VcsCreateWorktree = "vcs.createWorktree", Unary, VcsCreateWorktreeInput2 => VcsCreateWorktreeResult, GitCommandError;
 /// `vcs.removeWorktree`
-VcsRemoveWorktree = "vcs.removeWorktree", Unary, SourceControlWrite, VcsRemoveWorktreeInput => (), VcsPullError;
+VcsRemoveWorktree = "vcs.removeWorktree", Unary, VcsRemoveWorktreeInput => (), GitCommandError;
 /// `vcs.createRef`
-VcsCreateRef = "vcs.createRef", Unary, SourceControlWrite, VcsCreateRefInput => VcsCreateRefResult, VcsPullError;
+VcsCreateRef = "vcs.createRef", Unary, VcsCreateRefInput => VcsCreateRefResult, GitCommandError;
 /// `vcs.switchRef`
-VcsSwitchRef = "vcs.switchRef", Unary, SourceControlWrite, VcsSwitchRefInput => VcsSwitchRefResult, VcsPullError;
+VcsSwitchRef = "vcs.switchRef", Unary, VcsSwitchRefInput => VcsSwitchRefResult, GitCommandError;
 /// `vcs.init`
-VcsInit = "vcs.init", Unary, SourceControlWrite, VcsInitInput => (), VcsInitError;
+VcsInit = "vcs.init", Unary, VcsInitInput => (), VcsInitError;
 /// `review.getBranchCommits`
-ReviewGetBranchCommits = "review.getBranchCommits", Unary, FilesystemRead, ReviewBranchCommitsInput => ReviewBranchCommitsResult, ReviewGetBranchCommitsError;
+ReviewGetBranchCommits = "review.getBranchCommits", Unary, ReviewBranchCommitsInput => ReviewBranchCommitsResult, ReviewGetBranchCommitsError;
 /// `review.getDiffPreview`
-ReviewGetDiffPreview = "review.getDiffPreview", Unary, FilesystemRead, ReviewDiffPreviewInput => ReviewDiffPreviewResult, ReviewGetBranchCommitsError;
+ReviewGetDiffPreview = "review.getDiffPreview", Unary, ReviewDiffPreviewInput => ReviewDiffPreviewResult, ReviewGetBranchCommitsError;
 /// `review.getDiffFileContents`
-ReviewGetDiffFileContents = "review.getDiffFileContents", Unary, FilesystemRead, ReviewDiffFileContentsInput => ReviewDiffFileContentsResult, ReviewGetBranchCommitsError;
+ReviewGetDiffFileContents = "review.getDiffFileContents", Unary, ReviewDiffFileContentsInput => ReviewDiffFileContentsResult, ReviewGetBranchCommitsError;
 /// `terminal.open`
-TerminalOpen = "terminal.open", Unary, TerminalOperate, TerminalOpenInput => TerminalSessionSnapshot, TerminalOpenError;
+TerminalOpen = "terminal.open", Unary, TerminalOpenInput => TerminalSessionSnapshot, TerminalOpenError;
 /// `terminal.attach`
-TerminalAttach = "terminal.attach", Stream, TerminalOperate, TerminalAttachInput => TerminalAttachStreamEvent, TerminalOpenError;
+TerminalAttach = "terminal.attach", Stream, TerminalAttachInput => TerminalAttachStreamEvent, TerminalOpenError;
 /// `terminal.observe`
-TerminalObserve = "terminal.observe", Stream, TerminalRead, TerminalObserveInput => TerminalAttachStreamEvent, TerminalOpenError;
+TerminalObserve = "terminal.observe", Stream, TerminalObserveInput => TerminalAttachStreamEvent, TerminalOpenError;
 /// `terminal.write`
-TerminalWrite = "terminal.write", Unary, TerminalOperate, TerminalWriteInput => (), TerminalOpenError;
+TerminalWrite = "terminal.write", Unary, TerminalWriteInput => (), TerminalOpenError;
 /// `terminal.resize`
-TerminalResize = "terminal.resize", Unary, TerminalOperate, TerminalResizeInput => (), TerminalOpenError;
+TerminalResize = "terminal.resize", Unary, TerminalResizeInput => (), TerminalOpenError;
 /// `terminal.clear`
-TerminalClear = "terminal.clear", Unary, TerminalOperate, TerminalClearInput => (), TerminalOpenError;
+TerminalClear = "terminal.clear", Unary, TerminalClearInput => (), TerminalOpenError;
 /// `terminal.close`
-TerminalClose = "terminal.close", Unary, TerminalOperate, TerminalCloseInput => (), TerminalOpenError;
+TerminalClose = "terminal.close", Unary, TerminalCloseInput => (), TerminalOpenError;
 /// `subscribeTerminalMetadata`
-SubscribeTerminalMetadata = "subscribeTerminalMetadata", Stream, TerminalRead, Empty => TerminalMetadataStreamEvent, EnvironmentAuthorizationError;
+SubscribeTerminalMetadata = "subscribeTerminalMetadata", Stream, Empty => TerminalMetadataStreamEvent, Never;
 /// `preview.open`
-PreviewOpen = "preview.open", Unary, PreviewOperate, PreviewOpenInput => PreviewSessionSnapshot, PreviewOpenError;
+PreviewOpen = "preview.open", Unary, PreviewOpenInput => PreviewSessionSnapshot, PreviewOpenError;
 /// `preview.resize`
-PreviewResize = "preview.resize", Unary, PreviewOperate, PreviewResizeInput => PreviewSessionSnapshot, PreviewOpenError;
+PreviewResize = "preview.resize", Unary, PreviewResizeInput => PreviewSessionSnapshot, PreviewOpenError;
 /// `preview.adjust`
-PreviewAdjust = "preview.adjust", Unary, PreviewOperate, PreviewAdjustInput => PreviewSessionSnapshot, PreviewOpenError;
+PreviewAdjust = "preview.adjust", Unary, PreviewAdjustInput => PreviewSessionSnapshot, PreviewOpenError;
 /// `preview.close`
-PreviewClose = "preview.close", Unary, PreviewOperate, PreviewCloseInput => (), PreviewOpenError;
+PreviewClose = "preview.close", Unary, PreviewCloseInput => (), PreviewOpenError;
 /// `preview.list`
-PreviewList = "preview.list", Unary, OrchestrationRead, PreviewListInput => PreviewListResult, EnvironmentAuthorizationError;
+PreviewList = "preview.list", Unary, PreviewListInput => PreviewListResult, Never;
 /// `preview.clearProfile`
-PreviewClearProfile = "preview.clearProfile", Unary, PreviewOperate, PreviewClearProfileInput => (), PreviewClearProfileError2;
+PreviewClearProfile = "preview.clearProfile", Unary, PreviewClearProfileInput => (), PreviewClearProfileError;
 /// `preview.reportProfiles`
-PreviewReportProfiles = "preview.reportProfiles", Unary, PreviewOperate, PreviewReportProfilesInput => (), EnvironmentAuthorizationError;
+PreviewReportProfiles = "preview.reportProfiles", Unary, PreviewReportProfilesInput => (), Never;
 /// `preview.reportStatus`
-PreviewReportStatus = "preview.reportStatus", Unary, PreviewOperate, PreviewReportStatusInput => (), PreviewOpenError;
+PreviewReportStatus = "preview.reportStatus", Unary, PreviewReportStatusInput => (), PreviewOpenError;
 /// `subscribePreviewEvents`
-SubscribePreviewEvents = "subscribePreviewEvents", Stream, OrchestrationRead, Empty => PreviewEvent, EnvironmentAuthorizationError;
+SubscribePreviewEvents = "subscribePreviewEvents", Stream, Empty => PreviewEvent, Never;
 /// `subscribeHtmlPreviewTheme`
-SubscribeHtmlPreviewTheme = "subscribeHtmlPreviewTheme", Stream, OrchestrationRead, SubscribeHtmlPreviewThemeInput => lit::True, EnvironmentAuthorizationError;
+SubscribeHtmlPreviewTheme = "subscribeHtmlPreviewTheme", Stream, SubscribeHtmlPreviewThemeInput => lit::True, Never;
 /// `preview.stopLocalServer`
-PreviewStopLocalServer = "preview.stopLocalServer", Unary, TerminalOperate, PreviewStopLocalServerInput => (), PreviewStopLocalServerError2;
+PreviewStopLocalServer = "preview.stopLocalServer", Unary, PreviewStopLocalServerInput => (), PreviewStopLocalServerError;
 /// `subscribeDiscoveredLocalServers`
-SubscribeDiscoveredLocalServers = "subscribeDiscoveredLocalServers", Stream, OrchestrationRead, SubscribeDiscoveredLocalServersInput => DiscoveredLocalServerList, EnvironmentAuthorizationError;
+SubscribeDiscoveredLocalServers = "subscribeDiscoveredLocalServers", Stream, SubscribeDiscoveredLocalServersInput => DiscoveredLocalServerList, Never;
 /// `device.configure`
-DeviceConfigure = "device.configure", Unary, SettingsWrite, DeviceConfigureInput => DeviceServiceState, DeviceConfigureError;
+DeviceConfigure = "device.configure", Unary, DeviceConfigureInput => DeviceServiceState, DeviceConfigureError;
 /// `device.list`
-DeviceList = "device.list", Unary, OrchestrationRead, DeviceListInput => DeviceServiceState, DeviceConfigureError;
+DeviceList = "device.list", Unary, DeviceListInput => DeviceServiceState, DeviceConfigureError;
 /// `device.testHost`
-DeviceTestHost = "device.testHost", Unary, SettingsWrite, SshDeviceHostConfig => DeviceHostSummary, DeviceConfigureError;
+DeviceTestHost = "device.testHost", Unary, SshDeviceHostConfig => DeviceHostSummary, DeviceConfigureError;
 /// `device.easAccount`
-DeviceEasAccount = "device.easAccount", Unary, SettingsWrite, DeviceEasAccountInput => DeviceEasAccount, DeviceEasAccountError2;
+DeviceEasAccount = "device.easAccount", Unary, DeviceEasAccountInput => DeviceEasAccount, DeviceEasAccountError;
 /// `device.simlockIdentity`
-DeviceSimlockIdentity = "device.simlockIdentity", Unary, SettingsWrite, DeviceSimlockIdentityInput => DeviceSimlockIdentity, DeviceSimlockIdentityError2;
+DeviceSimlockIdentity = "device.simlockIdentity", Unary, DeviceSimlockIdentityInput => DeviceSimlockIdentity, DeviceSimlockIdentityError;
 /// `device.open`
-DeviceOpen = "device.open", Unary, OrchestrationOperate, DeviceOpenInput => DeviceSession, DeviceConfigureError;
+DeviceOpen = "device.open", Unary, DeviceOpenInput => DeviceSession, DeviceConfigureError;
 /// `device.close`
-DeviceClose = "device.close", Unary, OrchestrationOperate, DeviceCloseInput => (), DeviceConfigureError;
+DeviceClose = "device.close", Unary, DeviceCloseInput => (), DeviceConfigureError;
 /// `device.shutdown`
-DeviceShutdown = "device.shutdown", Unary, OrchestrationOperate, DeviceShutdownInput => (), DeviceConfigureError;
+DeviceShutdown = "device.shutdown", Unary, DeviceShutdownInput => (), DeviceConfigureError;
 /// `device.detail`
-DeviceDetail = "device.detail", Unary, OrchestrationRead, DeviceDetailInput => DeviceDetail, DeviceConfigureError;
+DeviceDetail = "device.detail", Unary, DeviceDetailInput => DeviceDetail, DeviceConfigureError;
 /// `device.action`
-DeviceAction = "device.action", Unary, OrchestrationOperate, DeviceActionInput => DeviceDetail, DeviceConfigureError;
+DeviceAction = "device.action", Unary, DeviceActionInput => DeviceDetail, DeviceConfigureError;
 /// `subscribeDeviceState`
-SubscribeDeviceState = "subscribeDeviceState", Stream, OrchestrationRead, Empty => DeviceServiceState, EnvironmentAuthorizationError;
+SubscribeDeviceState = "subscribeDeviceState", Stream, Empty => DeviceServiceState, Never;
 /// `subscribeServerConfig`
-SubscribeServerConfig = "subscribeServerConfig", Stream, OrchestrationRead, SubscribeServerConfigInput => ServerConfigStreamEvent, ServerGetConfigError;
+SubscribeServerConfig = "subscribeServerConfig", Stream, SubscribeServerConfigInput => ServerConfigStreamEvent, ServerGetConfigError;
 /// `subscribeServerLifecycle`
-SubscribeServerLifecycle = "subscribeServerLifecycle", Stream, OrchestrationRead, Empty => ServerLifecycleStreamEvent, EnvironmentAuthorizationError;
-/// `subscribeAuthAccess`
-SubscribeAuthAccess = "subscribeAuthAccess", Stream, AccessRead, Empty => AuthAccessStreamEvent, SubscribeAuthAccessError;
+SubscribeServerLifecycle = "subscribeServerLifecycle", Stream, Empty => ServerLifecycleStreamEvent, Never;
 /// `subscribeResourceTelemetry`
-SubscribeResourceTelemetry = "subscribeResourceTelemetry", Stream, DiagnosticsRead, Empty => ResourceTelemetrySnapshot, EnvironmentAuthorizationError;
+SubscribeResourceTelemetry = "subscribeResourceTelemetry", Stream, Empty => ResourceTelemetrySnapshot, Never;
 /// `orchestration.dispatchCommand`
-DispatchCommand = "orchestration.dispatchCommand", Unary, OrchestrationOperate, OrchestrationV2Command => OrchestrationV2DispatchCommandResult, DispatchCommandError;
+DispatchCommand = "orchestration.dispatchCommand", Unary, OrchestrationV2Command => OrchestrationV2DispatchCommandResult, OrchestrationV2DispatchCommandError;
 /// `orchestration.getWorkflowScript`
-GetWorkflowScript = "orchestration.getWorkflowScript", Unary, OrchestrationRead, OrchestrationV2GetWorkflowScriptInput => OrchestrationV2GetWorkflowScriptResult, GetWorkflowScriptError;
+GetWorkflowScript = "orchestration.getWorkflowScript", Unary, OrchestrationV2GetWorkflowScriptInput => OrchestrationV2GetWorkflowScriptResult, OrchestrationGetWorkflowScriptError;
 /// `orchestration.getNativeChildWork`
-GetNativeChildWork = "orchestration.getNativeChildWork", Unary, OrchestrationRead, OrchestrationV2GetNativeChildWorkInput => OrchestrationV2GetNativeChildWorkResult, GetNativeChildWorkError;
+GetNativeChildWork = "orchestration.getNativeChildWork", Unary, OrchestrationV2GetNativeChildWorkInput => OrchestrationV2GetNativeChildWorkResult, OrchestrationV2GetNativeChildWorkError;
 /// `orchestration.stopWorkflow`
-StopWorkflow = "orchestration.stopWorkflow", Unary, OrchestrationOperate, OrchestrationV2StopWorkflowInput => (), StopWorkflowError;
+StopWorkflow = "orchestration.stopWorkflow", Unary, OrchestrationV2StopWorkflowInput => (), OrchestrationV2StopWorkflowError;
 /// `orchestration.forceStopThread`
-ForceStopThread = "orchestration.forceStopThread", Unary, OrchestrationOperate, OrchestrationV2ForceStopThreadInput => OrchestrationV2ForceStopThreadResult, ForceStopThreadError;
+ForceStopThread = "orchestration.forceStopThread", Unary, OrchestrationV2ForceStopThreadInput => OrchestrationV2ForceStopThreadResult, OrchestrationV2ForceStopThreadError;
 /// `orchestration.getTurnItem`
-GetTurnItem = "orchestration.getTurnItem", Unary, OrchestrationRead, OrchestrationV2GetTurnItemInput => OrchestrationV2GetTurnItemResult, GetTurnItemError;
+GetTurnItem = "orchestration.getTurnItem", Unary, OrchestrationV2GetTurnItemInput => OrchestrationV2GetTurnItemResult, OrchestrationV2GetThreadProjectionError;
 /// `orchestration.getTurnDiff`
-GetTurnDiff = "orchestration.getTurnDiff", Unary, OrchestrationRead, OrchestrationGetTurnDiffInput => OrchestrationGetFullThreadDiffResult, GetTurnDiffError;
+GetTurnDiff = "orchestration.getTurnDiff", Unary, OrchestrationGetTurnDiffInput => OrchestrationGetFullThreadDiffResult, OrchestrationGetTurnDiffError;
 /// `orchestration.getFullThreadDiff`
-GetFullThreadDiff = "orchestration.getFullThreadDiff", Unary, OrchestrationRead, OrchestrationGetFullThreadDiffInput => OrchestrationGetFullThreadDiffResult, GetFullThreadDiffError;
+GetFullThreadDiff = "orchestration.getFullThreadDiff", Unary, OrchestrationGetFullThreadDiffInput => OrchestrationGetFullThreadDiffResult, OrchestrationGetFullThreadDiffError;
 /// `orchestration.searchThreads`
-SearchThreads = "orchestration.searchThreads", Unary, OrchestrationRead, OrchestrationV2SearchThreadsInput => OrchestrationV2SearchThreadsResult, SearchThreadsError;
+SearchThreads = "orchestration.searchThreads", Unary, OrchestrationV2SearchThreadsInput => OrchestrationV2SearchThreadsResult, OrchestrationSearchThreadsError;
 /// `orchestration.searchThread`
-SearchThread = "orchestration.searchThread", Unary, OrchestrationRead, OrchestrationV2SearchThreadInput => OrchestrationV2SearchThreadResult, SearchThreadError;
+SearchThread = "orchestration.searchThread", Unary, OrchestrationV2SearchThreadInput => OrchestrationV2SearchThreadResult, OrchestrationV2SearchThreadError;
 /// `orchestration.searchThreadStream`
-SearchThreadStream = "orchestration.searchThreadStream", Stream, OrchestrationRead, OrchestrationV2SearchThreadInput => OrchestrationV2SearchThreadResult, SearchThreadError;
+SearchThreadStream = "orchestration.searchThreadStream", Stream, OrchestrationV2SearchThreadInput => OrchestrationV2SearchThreadResult, OrchestrationV2SearchThreadError;
 /// `orchestration.getArchivedShellSnapshot`
-GetArchivedShellSnapshot = "orchestration.getArchivedShellSnapshot", Unary, OrchestrationRead, OrchestrationV2GetArchivedShellSnapshotInput => OrchestrationV2ArchivedShellSnapshot, GetArchivedShellSnapshotError;
+GetArchivedShellSnapshot = "orchestration.getArchivedShellSnapshot", Unary, OrchestrationV2GetArchivedShellSnapshotInput => OrchestrationV2ArchivedShellSnapshot, OrchestrationV2GetShellSnapshotError;
 /// `orchestration.getThreadFamily`
-GetThreadFamily = "orchestration.getThreadFamily", Unary, OrchestrationRead, OrchestrationV2GetThreadFamilyInput => OrchestrationV2ThreadFamily, GetArchivedShellSnapshotError;
+GetThreadFamily = "orchestration.getThreadFamily", Unary, OrchestrationV2GetThreadFamilyInput => OrchestrationV2ThreadFamily, OrchestrationV2GetShellSnapshotError;
 /// `orchestration.getThreadTitles`
-GetThreadTitles = "orchestration.getThreadTitles", Unary, OrchestrationRead, OrchestrationV2GetThreadTitlesInput => IndexMap<ThreadId, String>, GetArchivedShellSnapshotError;
+GetThreadTitles = "orchestration.getThreadTitles", Unary, OrchestrationV2GetThreadTitlesInput => IndexMap<ThreadId, String>, OrchestrationV2GetShellSnapshotError;
 /// `orchestration.getThreadLinkMetadata`
-GetThreadLinkMetadata = "orchestration.getThreadLinkMetadata", Unary, OrchestrationRead, OrchestrationV2GetThreadTitlesInput => IndexMap<ThreadId, OrchestrationV2ThreadLinkMetadata>, GetArchivedShellSnapshotError;
+GetThreadLinkMetadata = "orchestration.getThreadLinkMetadata", Unary, OrchestrationV2GetThreadTitlesInput => IndexMap<ThreadId, OrchestrationV2ThreadLinkMetadata>, OrchestrationV2GetShellSnapshotError;
 /// `orchestration.getWorktreeThreadIds`
-GetWorktreeThreadIds = "orchestration.getWorktreeThreadIds", Unary, OrchestrationRead, OrchestrationV2GetWorktreeThreadIdsInput => OrchestrationV2WorktreeThreadIds, GetArchivedShellSnapshotError;
+GetWorktreeThreadIds = "orchestration.getWorktreeThreadIds", Unary, OrchestrationV2GetWorktreeThreadIdsInput => OrchestrationV2WorktreeThreadIds, OrchestrationV2GetShellSnapshotError;
 /// `orchestration.getOlderSettledThreads`
-GetOlderSettledThreads = "orchestration.getOlderSettledThreads", Unary, OrchestrationRead, OrchestrationV2GetOlderSettledThreadsInput => OrchestrationV2OlderSettledThreadsPage, GetArchivedShellSnapshotError;
+GetOlderSettledThreads = "orchestration.getOlderSettledThreads", Unary, OrchestrationV2GetOlderSettledThreadsInput => OrchestrationV2OlderSettledThreadsPage, OrchestrationV2GetShellSnapshotError;
 /// `orchestration.getThreadProjection`
-GetThreadProjection = "orchestration.getThreadProjection", Unary, OrchestrationRead, OrchestrationV2GetThreadProjectionInput => OrchestrationV2ThreadProjection, GetTurnItemError;
+GetThreadProjection = "orchestration.getThreadProjection", Unary, OrchestrationV2GetThreadProjectionInput => OrchestrationV2ThreadProjection, OrchestrationV2GetThreadProjectionError;
 /// `orchestration.launchThread`
-LaunchThread = "orchestration.launchThread", Unary, OrchestrationOperate, OrchestrationV2ThreadLaunchInput => OrchestrationV2ThreadLaunchResult, LaunchThreadError;
+LaunchThread = "orchestration.launchThread", Unary, OrchestrationV2ThreadLaunchInput => OrchestrationV2ThreadLaunchResult, OrchestrationV2ThreadLaunchError;
 /// `orchestration.subscribeShell`
-SubscribeShell = "orchestration.subscribeShell", Stream, OrchestrationRead, OrchestrationV2SubscribeShellInput => OrchestrationV2ShellStreamItem, GetArchivedShellSnapshotError;
+SubscribeShell = "orchestration.subscribeShell", Stream, OrchestrationV2SubscribeShellInput => OrchestrationV2ShellStreamItem, OrchestrationV2GetShellSnapshotError;
 /// `orchestration.subscribeThread`
-SubscribeThread = "orchestration.subscribeThread", Stream, OrchestrationRead, OrchestrationV2SubscribeThreadInput => OrchestrationV2ThreadStreamItem, GetTurnItemError;
+SubscribeThread = "orchestration.subscribeThread", Stream, OrchestrationV2SubscribeThreadInput => OrchestrationV2ThreadStreamItem, OrchestrationV2GetThreadProjectionError;
 /// `orchestration.subscribeCommandOutput`
-SubscribeCommandOutput = "orchestration.subscribeCommandOutput", Stream, OrchestrationRead, OrchestrationV2SubscribeCommandOutputInput => OrchestrationV2CommandOutputFrame, SubscribeCommandOutputError;
+SubscribeCommandOutput = "orchestration.subscribeCommandOutput", Stream, OrchestrationV2SubscribeCommandOutputInput => OrchestrationV2CommandOutputFrame, OrchestrationV2CommandOutputError;
 /// `orchestration.subscribePromptSuggestion`
-SubscribePromptSuggestion = "orchestration.subscribePromptSuggestion", Stream, OrchestrationRead, OrchestrationV2SubscribePromptSuggestionInput => Option<OrchestrationV2PromptSuggestion>, EnvironmentAuthorizationError;
+SubscribePromptSuggestion = "orchestration.subscribePromptSuggestion", Stream, OrchestrationV2SubscribePromptSuggestionInput => Option<OrchestrationV2PromptSuggestion>, Never;
 }

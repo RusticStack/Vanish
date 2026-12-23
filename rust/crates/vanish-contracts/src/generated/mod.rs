@@ -1,5 +1,9 @@
 //! Generated from the Effect schemas of `packages/contracts`, then maintained by hand.
-#![allow(clippy::enum_variant_names, clippy::struct_field_names, clippy::module_name_repetitions)]
+#![allow(
+    clippy::enum_variant_names,
+    clippy::struct_field_names,
+    clippy::module_name_repetitions
+)]
 
 mod agent_sessions;
 mod agent_tools;
@@ -27,8 +31,12 @@ mod git;
 mod ipc;
 mod issue;
 mod keybindings;
+#[cfg(feature = "legacy-client")]
+mod legacy_client;
+pub mod lit;
 mod managed_policy;
 mod mcp_apps;
+mod method_table;
 mod milestones;
 mod model;
 mod orchestration_dispatch;
@@ -49,7 +57,6 @@ mod provider_setup;
 mod provider_usage_limits;
 mod pull_request;
 mod pull_request_review_guide;
-mod remote_access;
 mod resource_telemetry;
 mod review;
 mod rpc;
@@ -74,10 +81,7 @@ mod workflow;
 mod workspace_folders;
 mod worktree_mcp;
 mod worktree_setup;
-pub mod lit;
-mod method_table;
 
-pub use method_table::{Method, methods};
 pub use agent_sessions::*;
 pub use agent_tools::*;
 pub use application_event::*;
@@ -104,8 +108,11 @@ pub use git::*;
 pub use ipc::*;
 pub use issue::*;
 pub use keybindings::*;
+#[cfg(feature = "legacy-client")]
+pub use legacy_client::*;
 pub use managed_policy::*;
 pub use mcp_apps::*;
+pub use method_table::{Method, methods};
 pub use milestones::*;
 pub use model::*;
 pub use orchestration_dispatch::*;
@@ -126,7 +133,6 @@ pub use provider_setup::*;
 pub use provider_usage_limits::*;
 pub use pull_request::*;
 pub use pull_request_review_guide::*;
-pub use remote_access::*;
 pub use resource_telemetry::*;
 pub use review::*;
 pub use rpc::*;

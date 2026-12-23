@@ -394,7 +394,8 @@ macro_rules! wire_form {
 
         impl<'de> serde::Deserialize<'de> for $name {
             fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-                let mut value = <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
+                let mut value =
+                    <serde_json::Value as serde::Deserialize>::deserialize(deserializer)?;
                 ($wire.expand)(&mut value);
                 $name::deserialize(value).map_err(serde::de::Error::custom)
             }
@@ -425,7 +426,7 @@ macro_rules! checked {
 macro_rules! rpc_methods {
     ($(
         $(#[$doc:meta])*
-        $name:ident = $method:literal, $kind:ident, $scope:ident, $input:ty => $output:ty, $error:ty;
+        $name:ident = $method:literal, $kind:ident, $input:ty => $output:ty, $error:ty;
     )+) => {
         /// Every method of the WebSocket RPC group.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -457,15 +458,6 @@ macro_rules! rpc_methods {
             pub const fn kind(self) -> crate::RpcKind {
                 match self {
                     $(Self::$name => crate::RpcKind::$kind,)+
-                }
-            }
-
-            /// The scope every call needs. Some payloads need more: see
-            /// [`crate::required_scopes`].
-            #[must_use]
-            pub const fn scope(self) -> crate::AuthEnvironmentScope {
-                match self {
-                    $(Self::$name => crate::AuthEnvironmentScope::$scope,)+
                 }
             }
         }

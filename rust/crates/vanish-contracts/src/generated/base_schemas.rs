@@ -1,8 +1,8 @@
 //! Types of `packages/contracts/src/baseSchemas.ts`.
 
+use crate::check::Rule;
 #[allow(unused_imports)]
 use crate::*;
-use crate::check::{Rule};
 
 string_enum! {
 pub enum ClientConnectionMethod {
@@ -137,4 +137,3 @@ pub type PositiveInt = u64;
 pub type TrimmedNonEmptyString = String;
 
 pub type TrimmedString = String;
-

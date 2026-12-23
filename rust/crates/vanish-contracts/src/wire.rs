@@ -77,8 +77,11 @@ id_table!(THREAD_BOUNDED_SNAPSHOT, |_| id_table::Container::Field(
 
 id_table!(THREAD_HISTORY_PAGE, |_| id_table::Container::Whole);
 
-id_table!(THREAD_STREAM_ITEM, |item| if kind(item) == Some("snapshot") {
-    id_table::Container::Field("projection")
-} else {
-    id_table::Container::Absent
-});
+id_table!(
+    THREAD_STREAM_ITEM,
+    |item| if kind(item) == Some("snapshot") {
+        id_table::Container::Field("projection")
+    } else {
+        id_table::Container::Absent
+    }
+);

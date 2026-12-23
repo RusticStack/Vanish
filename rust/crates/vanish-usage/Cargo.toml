@@ -1,0 +1,33 @@
+[package]
+name = "vanish-usage"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+dunce = "1.0.5"
+file-id = "0.2.3"
+indexmap = { version = "2", features = ["serde"] }
+jiff = "1.1"
+memchr = "2.8"
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+ruzstd = "0.9.1"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+sha2 = "0.11.0"
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["rt", "sync", "time"] }
+tracing = "0.1.45"
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+url = "2.5.9"
+vanish-codex = { path = "../vanish-codex" }
+vanish-contracts = { path = "../vanish-contracts" }
+vanish-db = { path = "../vanish-db" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread"] }

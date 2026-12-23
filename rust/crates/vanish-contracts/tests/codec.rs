@@ -3,6 +3,9 @@
 //! A line is `{"t": type, "i": input}`: with `"e"` the input is rejected, otherwise
 //! writing what was read gives `"o"`, or the input itself when `"o"` is absent.
 
+// Clippy allows these only inside test functions; the helpers here are test code too.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+
 use std::collections::BTreeMap;
 use std::io::{BufRead as _, BufReader};
 
@@ -63,7 +66,9 @@ fn check(codec: Codec, case: &Value) -> Option<String> {
     let input = case["i"].to_string();
     let written = codec(&input);
     if case.get("e").is_some() {
-        return written.ok().map(|output| format!("accepted {input} as {output}"));
+        return written
+            .ok()
+            .map(|output| format!("accepted {input} as {output}"));
     }
     let expected = case.get("o").unwrap_or(&case["i"]);
     match written {
@@ -76,12 +81,23 @@ fn check(codec: Codec, case: &Value) -> Option<String> {
             if let Some(difference) = first_difference(&read, expected) {
                 return Some(format!("differs {difference} for {input}"));
             }
-            match codec(&output) {
-                Ok(again) if again == output => None,
-                Ok(again) => Some(format!("{output} was rewritten as {again}")),
-                Err(error) => Some(format!("cannot read back {output}: {error}")),
-            }
+            settles(codec, &output)
         }
+    }
+}
+
+/// What was written must be readable, and reading it again must change nothing. A
+/// compact or sparse form does not carry the flag that asked for it, so the second
+/// write may be the plain form; from then on the text stays the same.
+fn settles(codec: Codec, output: &str) -> Option<String> {
+    let again = match codec(output) {
+        Ok(again) => again,
+        Err(error) => return Some(format!("cannot read back {output}: {error}")),
+    };
+    match codec(&again) {
+        Ok(third) if third == again => None,
+        Ok(third) => Some(format!("{again} was rewritten as {third}")),
+        Err(error) => Some(format!("cannot read back {again}: {error}")),
     }
 }
 

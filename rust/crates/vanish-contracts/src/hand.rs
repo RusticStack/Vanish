@@ -42,7 +42,11 @@ struct ChatFileAttachmentWire {
     full_size_bytes: Option<u64>,
 }
 
-const FILE_SIZE_RULES: &[Rule] = &[Rule::SafeInt, Rule::Ge(1.0), Rule::Le(MAX_FILE_BYTES as f64)];
+const FILE_SIZE_RULES: &[Rule] = &[
+    Rule::SafeInt,
+    Rule::Ge(1.0),
+    Rule::Le(MAX_FILE_BYTES as f64),
+];
 
 impl ChatFileAttachment {
     fn validate(&mut self) -> Checked {
@@ -55,8 +59,14 @@ impl ChatFileAttachment {
                 Rule::Pattern("(?i)^[a-z0-9_-]+$"),
             ],
         )?;
-        check::text(&mut self.name, &[Rule::Trim, Rule::NonBlank, Rule::Max(255)])?;
-        check::text(&mut self.mime_type, &[Rule::Trim, Rule::NonBlank, Rule::Max(100)])?;
+        check::text(
+            &mut self.name,
+            &[Rule::Trim, Rule::NonBlank, Rule::Max(255)],
+        )?;
+        check::text(
+            &mut self.mime_type,
+            &[Rule::Trim, Rule::NonBlank, Rule::Max(100)],
+        )?;
         check::int(self.size_bytes, FILE_SIZE_RULES)
     }
 }
@@ -303,7 +313,9 @@ impl<'de> Deserialize<'de> for DeviceServiceState {
             match object.shift_remove(field) {
                 Some(Value::Array(list)) => {
                     if list.iter().any(|host| !kinds.contains(&host_kind(host))) {
-                        return Err(D::Error::custom(format_args!("unexpected host kind in {field}")));
+                        return Err(D::Error::custom(format_args!(
+                            "unexpected host kind in {field}"
+                        )));
                     }
                     hosts.extend(list);
                 }
@@ -328,7 +340,9 @@ impl Serialize for DeviceServiceState {
             let mut lists: [Vec<Value>; 3] = Default::default();
             for host in hosts {
                 let kind = host_kind(&host);
-                let list = HOST_LISTS.iter().position(|(_, kinds)| kinds.contains(&kind));
+                let list = HOST_LISTS
+                    .iter()
+                    .position(|(_, kinds)| kinds.contains(&kind));
                 lists[list.unwrap_or_default()].push(host);
             }
             for ((field, _), list) in HOST_LISTS.into_iter().zip(lists) {
@@ -424,9 +438,7 @@ impl<'de> Deserialize<'de> for OrchestrationV2NotificationSource {
                 Ok(SubagentNotificationSource::deserialize(value)
                     .map_or(Self::BackgroundTask, Self::Subagent))
             }
-            Some("subagent") => {
-                SubagentNotificationSource::deserialize(value).map(Self::Subagent)
-            }
+            Some("subagent") => SubagentNotificationSource::deserialize(value).map(Self::Subagent),
             Some("command" | "background_command") => {
                 value["kind"] = "command".into();
                 CommandNotificationSource::deserialize(value).map(Self::Command)
@@ -442,14 +454,15 @@ impl<'de> Deserialize<'de> for OrchestrationV2NotificationSource {
 
 impl Serialize for OrchestrationV2NotificationSource {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let rewritten = |source: Result<Value, serde_json::Error>, kind: &str, work: Option<&str>| {
-            let mut value = source.map_err(S::Error::custom)?;
-            value["kind"] = kind.into();
-            if let Some(work) = work {
-                value["work"] = work.into();
-            }
-            Ok(value)
-        };
+        let rewritten =
+            |source: Result<Value, serde_json::Error>, kind: &str, work: Option<&str>| {
+                let mut value = source.map_err(S::Error::custom)?;
+                value["kind"] = kind.into();
+                if let Some(work) = work {
+                    value["work"] = work.into();
+                }
+                Ok(value)
+            };
         match self {
             Self::DelegatedTask(source) => source.serialize(serializer),
             Self::Subagent(source) => rewritten(
@@ -482,7 +495,9 @@ pub struct OrchestrationV2UnknownThreadStreamEvent {
 
 impl Serialize for OrchestrationV2UnknownThreadStreamEvent {
     fn serialize<S: Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
-        Err(S::Error::custom("Servers never send unknown thread events."))
+        Err(S::Error::custom(
+            "Servers never send unknown thread events.",
+        ))
     }
 }
 

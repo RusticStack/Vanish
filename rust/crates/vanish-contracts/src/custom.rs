@@ -140,7 +140,9 @@ pub(crate) fn iso_with_offset(value: &str) -> Checked {
 fn is_iso_with_offset(value: &str) -> bool {
     let field = |range: std::ops::Range<usize>| -> Option<u32> {
         let text = value.get(range)?;
-        text.bytes().all(|b| b.is_ascii_digit()).then(|| text.parse().ok())?
+        text.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| text.parse().ok())?
     };
     let (Some(year), Some(month), Some(day)) = (field(0..4), field(5..7), field(8..10)) else {
         return false;
@@ -150,7 +152,11 @@ fn is_iso_with_offset(value: &str) -> bool {
     } else {
         let tail = value.len().checked_sub(6).and_then(|at| value.get(at..));
         match tail.map(str::as_bytes) {
-            Some([b'+' | b'-', a, b, b':', c, d]) if [a, b, c, d].iter().all(|b| b.is_ascii_digit()) => 6,
+            Some([b'+' | b'-', a, b, b':', c, d])
+                if [a, b, c, d].iter().all(|b| b.is_ascii_digit()) =>
+            {
+                6
+            }
             _ => return false,
         }
     };
@@ -258,11 +264,17 @@ pub(crate) fn turn_count_range(from: u64, to: u64) -> Checked {
 }
 
 pub(crate) fn line_range(start: u64, end: u64) -> Checked {
-    require(end >= start, "The last line must not come before the first.")
+    require(
+        end >= start,
+        "The last line must not come before the first.",
+    )
 }
 
 pub(crate) fn index_range(start: u64, end: u64) -> Checked {
-    require(end >= start, "The end index must not come before the start.")
+    require(
+        end >= start,
+        "The end index must not come before the start.",
+    )
 }
 
 pub(crate) fn idle_below_session(idle: u64, session: u64) -> Checked {
@@ -307,7 +319,9 @@ pub(crate) fn unique_field_names<'a>(names: impl Iterator<Item = &'a str>) -> Ch
 pub(crate) fn unique_context_ids(records: &[ComposerContextRecord]) -> Checked {
     let mut seen = HashSet::new();
     require(
-        records.iter().all(|record| seen.insert(record.context_id())),
+        records
+            .iter()
+            .all(|record| seen.insert(record.context_id())),
         "Context ids must be unique.",
     )
 }
@@ -413,10 +427,7 @@ pub(crate) fn shortcut_modifier(modified: bool) -> Checked {
     require(modified, "Snapshot shortcut requires a modifier.")
 }
 
-pub(crate) fn plain_write(
-    phase: Option<&TerminalWriteInputBracketedPaste>,
-    data: &str,
-) -> Checked {
+pub(crate) fn plain_write(phase: Option<&TerminalWriteInputBracketedPaste>, data: &str) -> Checked {
     require(
         (phase == Some(&TerminalWriteInputBracketedPaste::Abort)) == data.is_empty(),
         "Only an aborted write may be empty.",
@@ -539,13 +550,11 @@ pub(crate) fn orchestration_v2_pending_background_task_fallback(
     use serde::Deserialize as _;
 
     // Every shared field must still be valid, even the ones that are then dropped.
-    let task = OrchestrationV2PendingBackgroundTaskBackgroundTask::deserialize(
-        &{
-            let mut value = value.clone();
-            value["kind"] = "background_task".into();
-            value
-        },
-    )?;
+    let task = OrchestrationV2PendingBackgroundTaskBackgroundTask::deserialize(&{
+        let mut value = value.clone();
+        value["kind"] = "background_task".into();
+        value
+    })?;
     Ok(OrchestrationV2PendingBackgroundTask::BackgroundTask(
         Box::new(OrchestrationV2PendingBackgroundTaskBackgroundTask {
             command: None,

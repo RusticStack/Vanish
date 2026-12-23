@@ -1,0 +1,295 @@
+{
+ "settings": {
+  "usageHistoryRetentionDays": "unlimited",
+  "usagePriceOverrides": {
+   "my-local-model": {
+    "inputCostPerMillionTokens": 2,
+    "outputCostPerMillionTokens": 8,
+    "cacheReadCostPerMillionTokens": 0.5
+   }
+  },
+  "usageModelAliases": {
+   "claude-alias-x": "claude-fable-5"
+  },
+  "providerInstances": {
+   "claudeAgent": {
+    "driver": "claudeAgent",
+    "enabled": true,
+    "usageAccess": "allowed",
+    "config": {
+     "homePath": "$HOME/claude"
+    }
+   },
+   "claude_work": {
+    "driver": "claudeAgent",
+    "enabled": true,
+    "usageAccess": "allowed",
+    "config": {
+     "homePath": "$HOME/claude-work"
+    }
+   },
+   "claude_same": {
+    "driver": "claudeAgent",
+    "enabled": true,
+    "usageAccess": "allowed",
+    "config": {
+     "homePath": "$HOME/claude"
+    }
+   },
+   "claude_env": {
+    "driver": "claudeAgent",
+    "enabled": true,
+    "usageAccess": "allowed",
+    "config": {},
+    "environment": [
+     {
+      "name": "CLAUDE_CONFIG_DIR",
+      "value": "$HOME/claude-env",
+      "sensitive": false
+     }
+    ]
+   },
+   "claude_denied": {
+    "driver": "claudeAgent",
+    "enabled": true,
+    "usageAccess": "denied",
+    "config": {
+     "homePath": "$HOME/claude-denied"
+    }
+   },
+   "claude_unasked": {
+    "driver": "claudeAgent",
+    "enabled": true,
+    "config": {
+     "homePath": "$HOME/claude-unasked"
+    }
+   },
+   "claude_gone": {
+    "driver": "claudeAgent",
+    "enabled": true,
+    "usageAccess": "allowed",
+    "config": {
+     "homePath": "$HOME/claude-gone"
+    }
+   },
+   "codex": {
+    "driver": "codex",
+    "enabled": true,
+    "usageAccess": "allowed",
+    "config": {
+     "homePath": "$HOME/codex"
+    }
+   },
+   "codex_other": {
+    "driver": "codex",
+    "enabled": true,
+    "usageAccess": "allowed",
+    "config": {
+     "homePath": "$HOME/codex-other"
+    }
+   },
+   "antigravity": {
+    "driver": "antigravity",
+    "enabled": true,
+    "usageAccess": "allowed",
+    "config": {}
+   }
+  }
+ },
+ "rates": {
+  "claude-fable-5": {
+   "litellm_provider": "anthropic",
+   "input_cost_per_token": 0.00001,
+   "output_cost_per_token": 0.00005,
+   "cache_read_input_token_cost": 0.000001,
+   "cache_creation_input_token_cost": 0.0000125,
+   "provider_specific_entry": {
+    "fast": 6
+   }
+  },
+  "claude-fable-5-1": {
+   "input_cost_per_token": 0.00001,
+   "output_cost_per_token": 0.00005
+  },
+  "anthropic/claude-opus-5-5": {
+   "input_cost_per_token": 0.000005,
+   "output_cost_per_token": 0.000025,
+   "cache_read_input_token_cost": 5e-7
+  },
+  "bedrock/claude-opus-5-5": {
+   "input_cost_per_token": 0.000009,
+   "output_cost_per_token": 0.00009
+  },
+  "claude-opus-4-5-20251101": {
+   "input_cost_per_token": 0.000005,
+   "output_cost_per_token": 0.000025,
+   "cache_read_input_token_cost": 5e-7,
+   "cache_creation_input_token_cost": 0.00000625,
+   "cache_creation_input_token_cost_above_1hr": 0.00001
+  },
+  "claude-sonnet-5": {
+   "alias_of": "claude-fable-5-1"
+  },
+  "gpt-6-astra": {
+   "input_cost_per_token": 0.000002,
+   "output_cost_per_token": 0.00001,
+   "cache_read_input_token_cost": 2e-7,
+   "input_cost_per_token_priority": 0.000004,
+   "output_cost_per_token_priority": 0.00002,
+   "input_cost_per_token_ultrafast": 0.000008,
+   "output_cost_per_token_ultrafast": 0.00004,
+   "input_cost_per_token_above_272k_tokens": 0.000004,
+   "output_cost_per_token_above_272k_tokens": 0.000015
+  },
+  "gpt-6-sol": {
+   "input_cost_per_token": 0.000001,
+   "output_cost_per_token": 0.000004
+  },
+  "gemini-3-pro": {
+   "input_cost_per_token": 0.000002,
+   "output_cost_per_token": 0.000012,
+   "cache_read_input_token_cost": 2e-7
+  },
+  "claude-opus-4-6": {
+   "input_cost_per_token": 0.000005,
+   "output_cost_per_token": 0.000025
+  },
+  "gemini-3.5-flash": {
+   "input_cost_per_token": 3e-7,
+   "output_cost_per_token": 0.0000025
+  }
+ },
+ "turns": [
+  {
+   "nativeTurnId": "turn-a",
+   "nativeThreadId": "session",
+   "selection": {
+    "instanceId": "codex",
+    "model": "gpt-6-astra",
+    "options": [
+     {
+      "id": "serviceTier",
+      "value": "priority"
+     }
+    ]
+   }
+  }
+ ],
+ "steps": [
+  {
+   "write": {
+    "claude/projects/p/basic.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_1\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":2,\"cache_read_input_tokens\":67934,\"cache_creation_input_tokens\":1097,\"output_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_1\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":2,\"cache_read_input_tokens\":67934,\"cache_creation_input_tokens\":1097,\"output_tokens\":264,\"output_tokens_details\":{\"thinking_tokens\":120}}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_adv\",\"sessionId\":\"claude-session-claude-opus-5-5\",\"message\":{\"id\":\"msg_adv\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":4,\"cache_read_input_tokens\":118320,\"cache_creation_input_tokens\":2676,\"output_tokens\":4506,\"output_tokens_details\":{\"thinking_tokens\":1700},\"speed\":\"standard\",\"iterations\":[{\"type\":\"message\",\"input_tokens\":2,\"output_tokens\":141},{\"type\":\"advisor_message\",\"model\":\"claude-fable-5-1\",\"input_tokens\":54204,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":500,\"cache_creation\":{\"ephemeral_5m_input_tokens\":200,\"ephemeral_1h_input_tokens\":300},\"output_tokens\":4229,\"output_tokens_details\":{\"thinking_tokens\":5000}}]}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_fast\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_fast\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":100,\"output_tokens\":50,\"speed\":\"fast\"}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_ttl\",\"sessionId\":\"claude-session-claude-opus-4-5-20251101\",\"message\":{\"id\":\"msg_ttl\",\"model\":\"claude-opus-4-5-20251101\",\"usage\":{\"input_tokens\":0,\"cache_creation_input_tokens\":1000000,\"cache_creation\":{\"ephemeral_5m_input_tokens\":400000,\"ephemeral_1h_input_tokens\":600000},\"output_tokens\":0}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_cost\",\"sessionId\":\"claude-session-claude-unknown-model\",\"message\":{\"id\":\"msg_cost\",\"model\":\"claude-unknown-model\",\"usage\":{\"input_tokens\":7,\"output_tokens\":9}},\"costUSD\":0.125}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_synth\",\"sessionId\":\"claude-session-<synthetic>\",\"message\":{\"id\":\"msg_synth\",\"model\":\"<synthetic>\",\"usage\":{\"input_tokens\":5,\"output_tokens\":5}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":11,\"output_tokens\":13}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":11,\"output_tokens\":13}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-02T03:30:00.250+02:00\",\"requestId\":\"req_late\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_late\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":1,\"output_tokens\":2}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-05-01T00:00:00Z\",\"requestId\":\"req_outside\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_outside\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":999,\"output_tokens\":999}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_bad\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_bad\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":\"x\",\"output_tokens\":1}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_negative\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_negative\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":-4,\"output_tokens\":3.5}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_nomodel\",\"sessionId\":\"claude-session-\",\"message\":{\"id\":\"msg_nomodel\",\"model\":\"\",\"usage\":{\"input_tokens\":4,\"output_tokens\":3}}}\n{\"type\":\"assistant\",\"usage\": broken\n{\"type\":\"user\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"message\":{\"content\":\"no tokens here\"}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_tail\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_tail\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":10,\"output_tokens\":20}}}",
+    "claude/projects/p/nested/old.jsonl.zst": {
+     "zstd": "{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_1\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":2,\"cache_read_input_tokens\":67934,\"cache_creation_input_tokens\":1097,\"output_tokens\":264}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_z\",\"sessionId\":\"claude-session-claude-sonnet-5\",\"message\":{\"id\":\"msg_z\",\"model\":\"claude-sonnet-5\",\"usage\":{\"input_tokens\":300,\"output_tokens\":400}}}\n"
+    },
+    "claude/projects/p/ignored.txt": "usage",
+    "claude-work/projects/q/w.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_w\",\"sessionId\":\"claude-session-claude-alias-x\",\"message\":{\"id\":\"msg_w\",\"model\":\"claude-alias-x\",\"usage\":{\"input_tokens\":40,\"output_tokens\":2}}}\n",
+    "claude-env/projects/r/e.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_e\",\"sessionId\":\"claude-session-my-local-model\",\"message\":{\"id\":\"msg_e\",\"model\":\"my-local-model\",\"usage\":{\"input_tokens\":1000,\"cache_read_input_tokens\":200,\"output_tokens\":300}}}\n",
+    "claude-denied/projects/r/d.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_d\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_d\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":77,\"output_tokens\":77}}}\n",
+    "claude-unasked/projects/r/u.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_u\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_u\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":88,\"output_tokens\":88}}}\n",
+    "codex/sessions/2026/08/01/rollout-a.jsonl": "{\"type\":\"session_meta\",\"timestamp\":\"2026-08-01T05:00:00.000Z\",\"payload\":{\"type\":\"session_meta\",\"id\":\"session\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-6-astra\",\"turn_id\":\"turn-a\"}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":19239,\"cached_input_tokens\":11008,\"cache_write_input_tokens\":0,\"output_tokens\":299,\"reasoning_output_tokens\":116,\"total_tokens\":19538},\"total_token_usage\":{\"input_tokens\":19239,\"cached_input_tokens\":11008,\"cache_write_input_tokens\":0,\"output_tokens\":299,\"reasoning_output_tokens\":116,\"total_tokens\":19538}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.500Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":19239,\"cached_input_tokens\":11008,\"cache_write_input_tokens\":0,\"output_tokens\":299,\"reasoning_output_tokens\":116,\"total_tokens\":19538},\"total_token_usage\":{\"input_tokens\":19239,\"cached_input_tokens\":11008,\"cache_write_input_tokens\":0,\"output_tokens\":299,\"reasoning_output_tokens\":116,\"total_tokens\":19538}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:04.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":300000,\"cached_input_tokens\":100000,\"cache_write_input_tokens\":50,\"output_tokens\":1000,\"reasoning_output_tokens\":0,\"total_tokens\":301000},\"total_token_usage\":{\"input_tokens\":319239,\"cached_input_tokens\":111008,\"cache_write_input_tokens\":50,\"output_tokens\":1299,\"reasoning_output_tokens\":116,\"total_tokens\":320538}}}}\n",
+    "codex/sessions/2026/08/01/rollout-ledger.jsonl": "{\"type\":\"session_meta\",\"timestamp\":\"2026-08-01T05:00:00.000Z\",\"payload\":{\"type\":\"session_meta\",\"id\":\"session-ledger\",\"model_provider\":\"openai\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-6-sol\",\"turn_id\":\"turn-1\"}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:05.000Z\",\"payload\":{\"usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":20,\"reasoning_output_tokens\":0,\"total_tokens\":120}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:06.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":20,\"reasoning_output_tokens\":0,\"total_tokens\":120},\"total_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":20,\"reasoning_output_tokens\":0,\"total_tokens\":120}}}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:07.000Z\",\"payload\":{\"usage\":{\"input_tokens\":150,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":10,\"reasoning_output_tokens\":0,\"total_tokens\":160}}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:08.000Z\",\"payload\":{\"usage\":{\"input_tokens\":50,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":5,\"reasoning_output_tokens\":0,\"total_tokens\":55}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:01.500Z\",\"payload\":{\"type\":\"thread_settings_applied\",\"thread_settings\":{\"service_tier\":\"priority\"}}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-6-astra\",\"turn_id\":\"turn-2\"}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:09.000Z\",\"payload\":{\"usage\":{\"input_tokens\":50,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":5,\"reasoning_output_tokens\":0,\"total_tokens\":55}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:01.500Z\",\"payload\":{\"type\":\"thread_settings_applied\",\"thread_settings\":{\"service_tier\":\"ultrafast\"}}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:10.000Z\",\"payload\":{\"usage\":{\"input_tokens\":30,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":5,\"reasoning_output_tokens\":0,\"total_tokens\":35}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:01.500Z\",\"payload\":{\"type\":\"thread_settings_applied\",\"thread_settings\":{\"service_tier\":\"default\"}}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-6-sol\",\"turn_id\":\"turn-3\"}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:11.000Z\",\"payload\":{\"usage\":{\"input_tokens\":200,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":30,\"reasoning_output_tokens\":0,\"total_tokens\":230}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:12.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":200,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":30,\"reasoning_output_tokens\":0,\"total_tokens\":230},\"total_token_usage\":{\"input_tokens\":580,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":75,\"reasoning_output_tokens\":0,\"total_tokens\":655}}}}\n",
+    "codex/sessions/2026/08/01/rollout-resume.jsonl": "{\"type\":\"session_meta\",\"timestamp\":\"2026-08-01T05:00:00.000Z\",\"payload\":{\"type\":\"session_meta\",\"id\":\"session-resume\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-resume\"}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":20,\"reasoning_output_tokens\":0,\"total_tokens\":120},\"total_token_usage\":{\"input_tokens\":1000,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":200,\"reasoning_output_tokens\":0,\"total_tokens\":1200}}}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:03.000Z\",\"payload\":{\"response_id\":\"response-1\",\"usage\":{\"input_tokens\":80,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":10,\"reasoning_output_tokens\":0,\"total_tokens\":90}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":80,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":10,\"reasoning_output_tokens\":0,\"total_tokens\":90},\"total_token_usage\":{\"input_tokens\":580,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":110,\"reasoning_output_tokens\":0,\"total_tokens\":690}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":80,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":10,\"reasoning_output_tokens\":0,\"total_tokens\":90},\"total_token_usage\":{\"input_tokens\":580,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":110,\"reasoning_output_tokens\":0,\"total_tokens\":690}}}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:03.000Z\",\"payload\":{\"response_id\":\"compaction\",\"usage\":{\"input_tokens\":90,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":15,\"reasoning_output_tokens\":0,\"total_tokens\":105}}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-resume\"}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":0,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":0,\"reasoning_output_tokens\":0,\"total_tokens\":40},\"total_token_usage\":{\"input_tokens\":580,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":110,\"reasoning_output_tokens\":0,\"total_tokens\":690}}}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:03.000Z\",\"payload\":{\"response_id\":\"response-2\",\"usage\":{\"input_tokens\":30,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":5,\"reasoning_output_tokens\":0,\"total_tokens\":35}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":30,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":5,\"reasoning_output_tokens\":0,\"total_tokens\":35},\"total_token_usage\":{\"input_tokens\":610,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":115,\"reasoning_output_tokens\":0,\"total_tokens\":725}}}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-resume\"}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":20,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":2,\"reasoning_output_tokens\":0,\"total_tokens\":22},\"total_token_usage\":{\"input_tokens\":630,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":117,\"reasoning_output_tokens\":0,\"total_tokens\":747}}}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:03.000Z\",\"payload\":{\"response_id\":\"interrupted\",\"usage\":{\"input_tokens\":40,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":4,\"reasoning_output_tokens\":0,\"total_tokens\":44}}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-resume\"}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":10,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":1,\"reasoning_output_tokens\":0,\"total_tokens\":11},\"total_token_usage\":{\"input_tokens\":680,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":122,\"reasoning_output_tokens\":0,\"total_tokens\":802}}}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:03.000Z\",\"payload\":{\"response_id\":\"\",\"usage\":{\"input_tokens\":15,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":3,\"reasoning_output_tokens\":0,\"total_tokens\":18}}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-resume\"}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:03.000Z\",\"payload\":{\"response_id\":\"upgraded\",\"usage\":{\"input_tokens\":25,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":5,\"reasoning_output_tokens\":0,\"total_tokens\":30}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":25,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":5,\"reasoning_output_tokens\":0,\"total_tokens\":30},\"total_token_usage\":{\"input_tokens\":720,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":130,\"reasoning_output_tokens\":0,\"total_tokens\":850}}}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:03.000Z\",\"payload\":{\"response_id\":\"\",\"usage\":{\"input_tokens\":10,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":1,\"reasoning_output_tokens\":0,\"total_tokens\":11}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":10,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":1,\"reasoning_output_tokens\":0,\"total_tokens\":11},\"total_token_usage\":{\"input_tokens\":730,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":131,\"reasoning_output_tokens\":0,\"total_tokens\":861}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":10,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":1,\"reasoning_output_tokens\":0,\"total_tokens\":11},\"total_token_usage\":{\"input_tokens\":730,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":131,\"reasoning_output_tokens\":0,\"total_tokens\":861}}}}\n",
+    "codex/sessions/2026/08/01/rollout-fork.jsonl": "{\"type\":\"session_meta\",\"timestamp\":\"2026-08-01T05:00:00.000Z\",\"payload\":{\"type\":\"session_meta\",\"id\":\"child\",\"forked_from_id\":\"parent\"}}\n{\"type\":\"session_meta\",\"timestamp\":\"2026-08-01T05:00:00.000Z\",\"payload\":{\"type\":\"session_meta\",\"id\":\"parent\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:00.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-fork\"}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:00.001Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":10,\"reasoning_output_tokens\":0,\"total_tokens\":110},\"total_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":10,\"reasoning_output_tokens\":0,\"total_tokens\":110}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:00.002Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":200,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":20,\"reasoning_output_tokens\":0,\"total_tokens\":220},\"total_token_usage\":{\"input_tokens\":300,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":30,\"reasoning_output_tokens\":0,\"total_tokens\":330}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:06.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":200,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":20,\"reasoning_output_tokens\":0,\"total_tokens\":220},\"total_token_usage\":{\"input_tokens\":500,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":50,\"reasoning_output_tokens\":0,\"total_tokens\":550}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:06.100Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":400,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":40,\"reasoning_output_tokens\":0,\"total_tokens\":440},\"total_token_usage\":{\"input_tokens\":900,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":90,\"reasoning_output_tokens\":0,\"total_tokens\":990}}}}\n",
+    "codex/sessions/2026/08/01/rollout-spawn.jsonl": "{\"type\":\"session_meta\",\"timestamp\":\"2026-08-01T05:00:00.000Z\",\"payload\":{\"type\":\"session_meta\",\"id\":\"spawned\",\"source\":{\"subagent\":{\"thread_spawn\":{\"parent_thread_id\":\"parent\"}}}}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:00.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-spawn\"}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:00.001Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":10,\"reasoning_output_tokens\":0,\"total_tokens\":110}}}}\n",
+    "codex/sessions/2026/08/01/rollout-restart.jsonl": "{\"type\":\"session_meta\",\"timestamp\":\"2026-08-01T05:00:00.000Z\",\"payload\":{\"type\":\"session_meta\",\"id\":\"restart\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-restart\"}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":20,\"reasoning_output_tokens\":0,\"total_tokens\":120},\"total_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":20,\"reasoning_output_tokens\":0,\"total_tokens\":120}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":30,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":5,\"reasoning_output_tokens\":0,\"total_tokens\":35},\"total_token_usage\":{\"input_tokens\":30,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":5,\"reasoning_output_tokens\":0,\"total_tokens\":35}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":10,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":2,\"reasoning_output_tokens\":0,\"total_tokens\":12},\"total_token_usage\":{\"input_tokens\":40,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":7,\"reasoning_output_tokens\":0,\"total_tokens\":47}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:09.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":5},\"total_token_usage\":{\"input_tokens\":1,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":1,\"reasoning_output_tokens\":0,\"total_tokens\":2}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:10.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":\"many\",\"output_tokens\":1}}}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:11.000Z\",\"payload\":{\"response_id\":\"impossible\",\"usage\":{\"input_tokens\":1,\"cached_input_tokens\":5,\"cache_write_input_tokens\":0,\"output_tokens\":1,\"reasoning_output_tokens\":0,\"total_tokens\":2}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:12.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":12,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":3,\"reasoning_output_tokens\":0,\"total_tokens\":15},\"total_token_usage\":{\"input_tokens\":52,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":10,\"reasoning_output_tokens\":0,\"total_tokens\":62}}}}\n",
+    "codex/archived_sessions/rollout-a.jsonl": "{\"type\":\"session_meta\",\"timestamp\":\"2026-08-01T05:00:00.000Z\",\"payload\":{\"type\":\"session_meta\",\"id\":\"session\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-6-astra\",\"turn_id\":\"turn-a\"}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":19239,\"cached_input_tokens\":11008,\"cache_write_input_tokens\":0,\"output_tokens\":299,\"reasoning_output_tokens\":116,\"total_tokens\":19538},\"total_token_usage\":{\"input_tokens\":19239,\"cached_input_tokens\":11008,\"cache_write_input_tokens\":0,\"output_tokens\":299,\"reasoning_output_tokens\":116,\"total_tokens\":19538}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.500Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":19239,\"cached_input_tokens\":11008,\"cache_write_input_tokens\":0,\"output_tokens\":299,\"reasoning_output_tokens\":116,\"total_tokens\":19538},\"total_token_usage\":{\"input_tokens\":19239,\"cached_input_tokens\":11008,\"cache_write_input_tokens\":0,\"output_tokens\":299,\"reasoning_output_tokens\":116,\"total_tokens\":19538}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:04.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":300000,\"cached_input_tokens\":100000,\"cache_write_input_tokens\":50,\"output_tokens\":1000,\"reasoning_output_tokens\":0,\"total_tokens\":301000},\"total_token_usage\":{\"input_tokens\":319239,\"cached_input_tokens\":111008,\"cache_write_input_tokens\":50,\"output_tokens\":1299,\"reasoning_output_tokens\":116,\"total_tokens\":320538}}}}\n",
+    "codex-other/sessions/other.jsonl.zst": {
+     "zstd": "{\"type\":\"session_meta\",\"timestamp\":\"2026-08-01T05:00:00.000Z\",\"payload\":{\"type\":\"session_meta\",\"id\":\"other-account\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-6-sol\"}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":500,\"cached_input_tokens\":100,\"cache_write_input_tokens\":0,\"output_tokens\":70,\"reasoning_output_tokens\":0,\"total_tokens\":570}}}}\n"
+    },
+    "antigravity/conversations/session-1.db": {
+     "sqlite": [
+      [
+       "gen_metadata",
+       0,
+       "0a3122161064182820052814480a5a0a726573706f6e73652d319a010c47656d696e6920332050726f4a08220608c0bfb7d306"
+      ],
+      [
+       "steps",
+       0,
+       "4a161064182820052814480a5a0a726573706f6e73652d31420608c0bfb7d306e201121210088208100c18035a0772657472792d31"
+      ],
+      [
+       "steps",
+       1,
+       "4a1408a30910e807181e5a0a726573706f6e73652d32420608c0bfb7d306"
+      ]
+     ]
+    }
+   },
+   "reads": [
+    {
+     "timeZone": "UTC",
+     "sinceDay": "2026-07-31",
+     "untilDay": "2026-08-02"
+    },
+    {
+     "timeZone": "America/Los_Angeles",
+     "sinceDay": "2026-07-31",
+     "untilDay": "2026-08-02"
+    },
+    {
+     "timeZone": "UTC",
+     "sinceDay": "2026-07-31",
+     "untilDay": "2026-08-02",
+     "resolution": "hour",
+     "sinceTime": "2026-08-01T04:00:00Z",
+     "untilTime": "2026-08-01T11:00:00Z"
+    },
+    {
+     "timeZone": "UTC",
+     "sinceDay": "2026-07-31",
+     "untilDay": "2026-08-02",
+     "modelFilter": {
+      "include": [
+       {
+        "provider": "codex",
+        "model": "gpt-6-astra"
+       },
+       {
+        "provider": "claude",
+        "model": "claude-fable-5"
+       }
+      ]
+     }
+    },
+    {
+     "timeZone": "UTC",
+     "sinceDay": "2026-07-31",
+     "untilDay": "2026-08-02",
+     "modelFilter": {
+      "exclude": [
+       {
+        "provider": "claude",
+        "model": "claude-fable-5"
+       }
+      ]
+     }
+    },
+    {
+     "timeZone": "UTC",
+     "sinceDay": "2026-06-01",
+     "untilDay": "2026-06-02"
+    }
+   ]
+  },
+  {
+   "write": {
+    "claude/projects/p/basic.jsonl": "{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_1\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":2,\"cache_read_input_tokens\":67934,\"cache_creation_input_tokens\":1097,\"output_tokens\":3}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_1\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":2,\"cache_read_input_tokens\":67934,\"cache_creation_input_tokens\":1097,\"output_tokens\":264,\"output_tokens_details\":{\"thinking_tokens\":120}}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_adv\",\"sessionId\":\"claude-session-claude-opus-5-5\",\"message\":{\"id\":\"msg_adv\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":4,\"cache_read_input_tokens\":118320,\"cache_creation_input_tokens\":2676,\"output_tokens\":4506,\"output_tokens_details\":{\"thinking_tokens\":1700},\"speed\":\"standard\",\"iterations\":[{\"type\":\"message\",\"input_tokens\":2,\"output_tokens\":141},{\"type\":\"advisor_message\",\"model\":\"claude-fable-5-1\",\"input_tokens\":54204,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":500,\"cache_creation\":{\"ephemeral_5m_input_tokens\":200,\"ephemeral_1h_input_tokens\":300},\"output_tokens\":4229,\"output_tokens_details\":{\"thinking_tokens\":5000}}]}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_fast\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_fast\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":100,\"output_tokens\":50,\"speed\":\"fast\"}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_ttl\",\"sessionId\":\"claude-session-claude-opus-4-5-20251101\",\"message\":{\"id\":\"msg_ttl\",\"model\":\"claude-opus-4-5-20251101\",\"usage\":{\"input_tokens\":0,\"cache_creation_input_tokens\":1000000,\"cache_creation\":{\"ephemeral_5m_input_tokens\":400000,\"ephemeral_1h_input_tokens\":600000},\"output_tokens\":0}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_cost\",\"sessionId\":\"claude-session-claude-unknown-model\",\"message\":{\"id\":\"msg_cost\",\"model\":\"claude-unknown-model\",\"usage\":{\"input_tokens\":7,\"output_tokens\":9}},\"costUSD\":0.125}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_synth\",\"sessionId\":\"claude-session-<synthetic>\",\"message\":{\"id\":\"msg_synth\",\"model\":\"<synthetic>\",\"usage\":{\"input_tokens\":5,\"output_tokens\":5}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":11,\"output_tokens\":13}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":11,\"output_tokens\":13}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-02T03:30:00.250+02:00\",\"requestId\":\"req_late\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_late\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":1,\"output_tokens\":2}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-05-01T00:00:00Z\",\"requestId\":\"req_outside\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_outside\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":999,\"output_tokens\":999}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_bad\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_bad\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":\"x\",\"output_tokens\":1}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_negative\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_negative\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":-4,\"output_tokens\":3.5}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_nomodel\",\"sessionId\":\"claude-session-\",\"message\":{\"id\":\"msg_nomodel\",\"model\":\"\",\"usage\":{\"input_tokens\":4,\"output_tokens\":3}}}\n{\"type\":\"assistant\",\"usage\": broken\n{\"type\":\"user\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"message\":{\"content\":\"no tokens here\"}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_tail\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_tail\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":10,\"output_tokens\":20}}}\n{\"type\":\"assistant\",\"timestamp\":\"2026-08-01T10:00:00Z\",\"requestId\":\"req_new\",\"sessionId\":\"claude-session-claude-fable-5\",\"message\":{\"id\":\"msg_new\",\"model\":\"claude-fable-5\",\"usage\":{\"input_tokens\":123,\"output_tokens\":45}}}\n",
+    "codex/sessions/2026/08/01/rollout-a.jsonl": "{\"type\":\"session_meta\",\"timestamp\":\"2026-08-01T05:00:00.000Z\",\"payload\":{\"type\":\"session_meta\",\"id\":\"session\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-6-astra\",\"turn_id\":\"turn-a\"}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":19239,\"cached_input_tokens\":11008,\"cache_write_input_tokens\":0,\"output_tokens\":299,\"reasoning_output_tokens\":116,\"total_tokens\":19538},\"total_token_usage\":{\"input_tokens\":19239,\"cached_input_tokens\":11008,\"cache_write_input_tokens\":0,\"output_tokens\":299,\"reasoning_output_tokens\":116,\"total_tokens\":19538}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.500Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":19239,\"cached_input_tokens\":11008,\"cache_write_input_tokens\":0,\"output_tokens\":299,\"reasoning_output_tokens\":116,\"total_tokens\":19538},\"total_token_usage\":{\"input_tokens\":19239,\"cached_input_tokens\":11008,\"cache_write_input_tokens\":0,\"output_tokens\":299,\"reasoning_output_tokens\":116,\"total_tokens\":19538}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:04.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":300000,\"cached_input_tokens\":100000,\"cache_write_input_tokens\":50,\"output_tokens\":1000,\"reasoning_output_tokens\":0,\"total_tokens\":301000},\"total_token_usage\":{\"input_tokens\":319239,\"cached_input_tokens\":111008,\"cache_write_input_tokens\":50,\"output_tokens\":1299,\"reasoning_output_tokens\":116,\"total_tokens\":320538}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:20.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":1000,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":100,\"reasoning_output_tokens\":0,\"total_tokens\":1100},\"total_token_usage\":{\"input_tokens\":320239,\"cached_input_tokens\":111008,\"cache_write_input_tokens\":50,\"output_tokens\":1399,\"reasoning_output_tokens\":116,\"total_tokens\":321638}}}}\n",
+    "codex/sessions/2026/08/01/rollout-ledger.jsonl": "{\"type\":\"session_meta\",\"timestamp\":\"2026-08-01T05:00:00.000Z\",\"payload\":{\"type\":\"session_meta\",\"id\":\"session-ledger\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-6-sol\"}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:03.000Z\",\"payload\":{\"response_id\":\"r\",\"usage\":{\"input_tokens\":1,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":1,\"reasoning_output_tokens\":0,\"total_tokens\":2}}}\n",
+    "codex/sessions/2026/08/01/rollout-restart.jsonl": "{\"type\":\"session_meta\",\"timestamp\":\"2026-08-01T05:00:00.000Z\",\"payload\":{\"type\":\"session_meta\",\"id\":\"restart\"}}\n{\"type\":\"turn_context\",\"timestamp\":\"2026-08-01T05:00:01.000Z\",\"payload\":{\"type\":\"turn_context\",\"model\":\"gpt-restart\"}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":20,\"reasoning_output_tokens\":0,\"total_tokens\":120},\"total_token_usage\":{\"input_tokens\":100,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":20,\"reasoning_output_tokens\":0,\"total_tokens\":120}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":30,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":5,\"reasoning_output_tokens\":0,\"total_tokens\":35},\"total_token_usage\":{\"input_tokens\":30,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":5,\"reasoning_output_tokens\":0,\"total_tokens\":35}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:02.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":10,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":2,\"reasoning_output_tokens\":0,\"total_tokens\":12},\"total_token_usage\":{\"input_tokens\":40,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":7,\"reasoning_output_tokens\":0,\"total_tokens\":47}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:09.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":5},\"total_token_usage\":{\"input_tokens\":1,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":1,\"reasoning_output_tokens\":0,\"total_tokens\":2}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:10.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":\"many\",\"output_tokens\":1}}}}\n{\"type\":\"token_usage_record\",\"timestamp\":\"2026-08-01T05:00:11.000Z\",\"payload\":{\"response_id\":\"impossible\",\"usage\":{\"input_tokens\":1,\"cached_input_tokens\":5,\"cache_write_input_tokens\":0,\"output_tokens\":1,\"reasoning_output_tokens\":0,\"total_tokens\":2}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:12.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":12,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":3,\"reasoning_output_tokens\":0,\"total_tokens\":15},\"total_token_usage\":{\"input_tokens\":52,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":10,\"reasoning_output_tokens\":0,\"total_tokens\":62}}}}\n{\"type\":\"event_msg\",\"timestamp\":\"2026-08-01T05:00:13.000Z\",\"payload\":{\"type\":\"token_count\",\"info\":{\"last_token_usage\":{\"input_tokens\":9,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":9,\"reasoning_output_tokens\":0,\"total_tokens\":18},\"total_token_usage\":{\"input_tokens\":61,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":19,\"reasoning_output_tokens\":0,\"total_tokens\":80}}}}\n"
+   },
+   "remove": [
+    "claude-work/projects/q/w.jsonl"
+   ],
+   "reads": [
+    {
+     "timeZone": "UTC",
+     "sinceDay": "2026-07-31",
+     "untilDay": "2026-08-02"
+    }
+   ]
+  }
+ ]
+}

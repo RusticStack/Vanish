@@ -1,0 +1,2990 @@
+[
+ {
+  "buckets": [
+   {
+    "day": "2026-08-01",
+    "provider": "antigravity",
+    "model": "claude-opus-4-6",
+    "sourcePath": "$HOME/antigravity/conversations",
+    "totals": {
+     "uncachedInputTokens": 12,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 3,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.00013500000000000003,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.00006,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.000075
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "antigravity",
+    "model": "gemini-3-pro",
+    "sourcePath": "$HOME/antigravity/conversations",
+    "totals": {
+     "uncachedInputTokens": 100,
+     "cachedInputTokens": 20,
+     "cacheCreationTokens": 5,
+     "outputTokens": 40,
+     "reasoningTokens": 10
+    },
+    "costUsd": 0.000694,
+    "cacheSavingsUsd": 0.000036,
+    "pricedCachedInputTokens": 20,
+    "categoryCostUsd": {
+     "input": 0.0002,
+     "cacheRead": 0.000004,
+     "cacheWrite": 0.00001,
+     "output": 0.00048
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "antigravity",
+    "model": "gemini-3.5-flash-extra-low",
+    "sourcePath": "$HOME/antigravity/conversations",
+    "totals": {
+     "uncachedInputTokens": 1000,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 30,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.000375,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.0003,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.000075
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-fable-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 134,
+     "cachedInputTokens": 67934,
+     "cacheCreationTokens": 1097,
+     "outputTokens": 364,
+     "reasoningTokens": 120
+    },
+    "costUsd": 0.1186865,
+    "cacheSavingsUsd": 0.611406,
+    "pricedCachedInputTokens": 67934,
+    "categoryCostUsd": {
+     "input": 0.00634,
+     "cacheRead": 0.067934,
+     "cacheWrite": 0.013713,
+     "output": 0.0307
+    },
+    "fastCostUsd": 0.021,
+    "speedPremiumUsd": 0.0175,
+    "costSource": "modelPriced",
+    "records": 7,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-fable-5",
+    "sourcePath": "$HOME/claude-work/projects",
+    "totals": {
+     "uncachedInputTokens": 40,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 2,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0005,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.0004,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.0001
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-fable-5-1",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 54204,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 500,
+     "outputTokens": 4229,
+     "reasoningTokens": 4229
+    },
+    "costUsd": 0.7584900000000001,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.54204,
+     "cacheRead": 0,
+     "cacheWrite": 0.005,
+     "output": 0.21145
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-opus-4-5-20251101",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 0,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 1000000,
+     "outputTokens": 0,
+     "reasoningTokens": 0
+    },
+    "costUsd": 8.5,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0,
+     "cacheRead": 0,
+     "cacheWrite": 8.5,
+     "output": 0
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-opus-5-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 4,
+     "cachedInputTokens": 118320,
+     "cacheCreationTokens": 2676,
+     "outputTokens": 4506,
+     "reasoningTokens": 1700
+    },
+    "costUsd": 0.18520999999999999,
+    "cacheSavingsUsd": 0.53244,
+    "pricedCachedInputTokens": 118320,
+    "categoryCostUsd": {
+     "input": 0.00002,
+     "cacheRead": 0.05916,
+     "cacheWrite": 0.01338,
+     "output": 0.11265
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-sonnet-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 300,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 400,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.023,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.003,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.02
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-unknown-model",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 7,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 9,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.125,
+    "cacheSavingsUsd": 0,
+    "costSource": "providerReported",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "my-local-model",
+    "sourcePath": "$HOME/claude-env/projects",
+    "totals": {
+     "uncachedInputTokens": 1000,
+     "cachedInputTokens": 200,
+     "cacheCreationTokens": 0,
+     "outputTokens": 300,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0045,
+    "cacheSavingsUsd": 0.00030000000000000003,
+    "pricedCachedInputTokens": 200,
+    "categoryCostUsd": {
+     "input": 0.002,
+     "cacheRead": 0.0001,
+     "cacheWrite": 0,
+     "output": 0.0024
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-6-astra",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 208261,
+     "cachedInputTokens": 111008,
+     "cacheCreationTokens": 50,
+     "outputTokens": 1309,
+     "reasoningTokens": 116
+    },
+    "costUsd": 0.8773936,
+    "cacheSavingsUsd": 0.3798144,
+    "pricedCachedInputTokens": 111008,
+    "categoryCostUsd": {
+     "input": 0.816702,
+     "cacheRead": 0.042202,
+     "cacheWrite": 0.0002,
+     "output": 0.01829
+    },
+    "fastCostUsd": 0.0003,
+    "ultrafastCostUsd": 0.00044,
+    "speedPremiumUsd": 0.00048,
+    "costSource": "modelPriced",
+    "records": 4,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 2
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-6-sol",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 500,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 65,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0007599999999999999,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.0005,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.00026
+    },
+    "costSource": "modelPriced",
+    "records": 4,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-6-sol",
+    "sourcePath": "$HOME/codex-other/sessions",
+    "totals": {
+     "uncachedInputTokens": 400,
+     "cachedInputTokens": 100,
+     "cacheCreationTokens": 0,
+     "outputTokens": 70,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.00078,
+    "cacheSavingsUsd": 0,
+    "pricedCachedInputTokens": 0,
+    "categoryCostUsd": {
+     "input": 0.0004,
+     "cacheRead": 0.0001,
+     "cacheWrite": 0,
+     "output": 0.00028
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-fork",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 600,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 60,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 2,
+    "unpricedRecords": 2,
+    "unpricedTokens": 660,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-restart",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 140,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 27,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 3,
+    "unpricedRecords": 3,
+    "unpricedTokens": 167,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-resume",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 420,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 66,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 10,
+    "unpricedRecords": 10,
+    "unpricedTokens": 486,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-02",
+    "provider": "claude",
+    "model": "claude-fable-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 1,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 2,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.00011,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.00001,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.0001
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   }
+  ],
+  "sources": [
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 2,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 5,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-work/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-env/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-gone/projects"
+    },
+    "status": "missing",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": "No transcript directory on this environment."
+   },
+   {
+    "fingerprint": {
+     "provider": "codex",
+     "resolvedHomePath": "$HOME/codex/sessions"
+    },
+    "status": "partial",
+    "scannedFiles": 6,
+    "skippedFiles": 0,
+    "malformedRecords": 3,
+    "distinctSessions": 5,
+    "message": "3 malformed or inconsistent usage record(s) were skipped; usage may be incomplete."
+   },
+   {
+    "fingerprint": {
+     "provider": "codex",
+     "resolvedHomePath": "$HOME/codex-other/sessions"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "antigravity",
+     "resolvedHomePath": "$HOME/antigravity/conversations"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "antigravity",
+     "resolvedHomePath": "$HOME/state/userdata/providers/antigravity/<antigravity>/antigravity-acp"
+    },
+    "status": "missing",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": "No transcript directory on this environment."
+   }
+  ],
+  "accessRequests": [
+   {
+    "instanceId": "claude_unasked",
+    "driver": "claudeAgent",
+    "provider": "claude",
+    "paths": [
+     "$HOME/claude-unasked/projects"
+    ]
+   }
+  ]
+ },
+ {
+  "buckets": [
+   {
+    "day": "2026-07-31",
+    "provider": "codex",
+    "model": "gpt-6-astra",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 208261,
+     "cachedInputTokens": 111008,
+     "cacheCreationTokens": 50,
+     "outputTokens": 1309,
+     "reasoningTokens": 116
+    },
+    "costUsd": 0.8773936,
+    "cacheSavingsUsd": 0.3798144,
+    "pricedCachedInputTokens": 111008,
+    "categoryCostUsd": {
+     "input": 0.816702,
+     "cacheRead": 0.042202,
+     "cacheWrite": 0.0002,
+     "output": 0.01829
+    },
+    "fastCostUsd": 0.0003,
+    "ultrafastCostUsd": 0.00044,
+    "speedPremiumUsd": 0.00048,
+    "costSource": "modelPriced",
+    "records": 4,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 2
+   },
+   {
+    "day": "2026-07-31",
+    "provider": "codex",
+    "model": "gpt-6-sol",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 500,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 65,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0007599999999999999,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.0005,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.00026
+    },
+    "costSource": "modelPriced",
+    "records": 4,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-07-31",
+    "provider": "codex",
+    "model": "gpt-6-sol",
+    "sourcePath": "$HOME/codex-other/sessions",
+    "totals": {
+     "uncachedInputTokens": 400,
+     "cachedInputTokens": 100,
+     "cacheCreationTokens": 0,
+     "outputTokens": 70,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.00078,
+    "cacheSavingsUsd": 0,
+    "pricedCachedInputTokens": 0,
+    "categoryCostUsd": {
+     "input": 0.0004,
+     "cacheRead": 0.0001,
+     "cacheWrite": 0,
+     "output": 0.00028
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-07-31",
+    "provider": "codex",
+    "model": "gpt-fork",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 600,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 60,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 2,
+    "unpricedRecords": 2,
+    "unpricedTokens": 660,
+    "sessions": 1
+   },
+   {
+    "day": "2026-07-31",
+    "provider": "codex",
+    "model": "gpt-restart",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 140,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 27,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 3,
+    "unpricedRecords": 3,
+    "unpricedTokens": 167,
+    "sessions": 1
+   },
+   {
+    "day": "2026-07-31",
+    "provider": "codex",
+    "model": "gpt-resume",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 420,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 66,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 10,
+    "unpricedRecords": 10,
+    "unpricedTokens": 486,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "antigravity",
+    "model": "claude-opus-4-6",
+    "sourcePath": "$HOME/antigravity/conversations",
+    "totals": {
+     "uncachedInputTokens": 12,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 3,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.00013500000000000003,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.00006,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.000075
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "antigravity",
+    "model": "gemini-3-pro",
+    "sourcePath": "$HOME/antigravity/conversations",
+    "totals": {
+     "uncachedInputTokens": 100,
+     "cachedInputTokens": 20,
+     "cacheCreationTokens": 5,
+     "outputTokens": 40,
+     "reasoningTokens": 10
+    },
+    "costUsd": 0.000694,
+    "cacheSavingsUsd": 0.000036,
+    "pricedCachedInputTokens": 20,
+    "categoryCostUsd": {
+     "input": 0.0002,
+     "cacheRead": 0.000004,
+     "cacheWrite": 0.00001,
+     "output": 0.00048
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "antigravity",
+    "model": "gemini-3.5-flash-extra-low",
+    "sourcePath": "$HOME/antigravity/conversations",
+    "totals": {
+     "uncachedInputTokens": 1000,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 30,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.000375,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.0003,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.000075
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-fable-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 135,
+     "cachedInputTokens": 67934,
+     "cacheCreationTokens": 1097,
+     "outputTokens": 366,
+     "reasoningTokens": 120
+    },
+    "costUsd": 0.1187965,
+    "cacheSavingsUsd": 0.611406,
+    "pricedCachedInputTokens": 67934,
+    "categoryCostUsd": {
+     "input": 0.00635,
+     "cacheRead": 0.067934,
+     "cacheWrite": 0.013713,
+     "output": 0.0308
+    },
+    "fastCostUsd": 0.021,
+    "speedPremiumUsd": 0.0175,
+    "costSource": "modelPriced",
+    "records": 8,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-fable-5",
+    "sourcePath": "$HOME/claude-work/projects",
+    "totals": {
+     "uncachedInputTokens": 40,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 2,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0005,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.0004,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.0001
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-fable-5-1",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 54204,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 500,
+     "outputTokens": 4229,
+     "reasoningTokens": 4229
+    },
+    "costUsd": 0.7584900000000001,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.54204,
+     "cacheRead": 0,
+     "cacheWrite": 0.005,
+     "output": 0.21145
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-opus-4-5-20251101",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 0,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 1000000,
+     "outputTokens": 0,
+     "reasoningTokens": 0
+    },
+    "costUsd": 8.5,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0,
+     "cacheRead": 0,
+     "cacheWrite": 8.5,
+     "output": 0
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-opus-5-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 4,
+     "cachedInputTokens": 118320,
+     "cacheCreationTokens": 2676,
+     "outputTokens": 4506,
+     "reasoningTokens": 1700
+    },
+    "costUsd": 0.18520999999999999,
+    "cacheSavingsUsd": 0.53244,
+    "pricedCachedInputTokens": 118320,
+    "categoryCostUsd": {
+     "input": 0.00002,
+     "cacheRead": 0.05916,
+     "cacheWrite": 0.01338,
+     "output": 0.11265
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-sonnet-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 300,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 400,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.023,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.003,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.02
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-unknown-model",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 7,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 9,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.125,
+    "cacheSavingsUsd": 0,
+    "costSource": "providerReported",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "my-local-model",
+    "sourcePath": "$HOME/claude-env/projects",
+    "totals": {
+     "uncachedInputTokens": 1000,
+     "cachedInputTokens": 200,
+     "cacheCreationTokens": 0,
+     "outputTokens": 300,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0045,
+    "cacheSavingsUsd": 0.00030000000000000003,
+    "pricedCachedInputTokens": 200,
+    "categoryCostUsd": {
+     "input": 0.002,
+     "cacheRead": 0.0001,
+     "cacheWrite": 0,
+     "output": 0.0024
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   }
+  ],
+  "sources": [
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 2,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 5,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-work/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-env/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-gone/projects"
+    },
+    "status": "missing",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": "No transcript directory on this environment."
+   },
+   {
+    "fingerprint": {
+     "provider": "codex",
+     "resolvedHomePath": "$HOME/codex/sessions"
+    },
+    "status": "partial",
+    "scannedFiles": 6,
+    "skippedFiles": 0,
+    "malformedRecords": 3,
+    "distinctSessions": 5,
+    "message": "3 malformed or inconsistent usage record(s) were skipped; usage may be incomplete."
+   },
+   {
+    "fingerprint": {
+     "provider": "codex",
+     "resolvedHomePath": "$HOME/codex-other/sessions"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "antigravity",
+     "resolvedHomePath": "$HOME/antigravity/conversations"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "antigravity",
+     "resolvedHomePath": "$HOME/state/userdata/providers/antigravity/<antigravity>/antigravity-acp"
+    },
+    "status": "missing",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": "No transcript directory on this environment."
+   }
+  ],
+  "accessRequests": [
+   {
+    "instanceId": "claude_unasked",
+    "driver": "claudeAgent",
+    "provider": "claude",
+    "paths": [
+     "$HOME/claude-unasked/projects"
+    ]
+   }
+  ]
+ },
+ {
+  "buckets": [
+   {
+    "day": "2026-08-01",
+    "hourStart": "2026-08-01T05:00:00.000Z",
+    "provider": "codex",
+    "model": "gpt-6-astra",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 208261,
+     "cachedInputTokens": 111008,
+     "cacheCreationTokens": 50,
+     "outputTokens": 1309,
+     "reasoningTokens": 116
+    },
+    "costUsd": 0.8773936,
+    "cacheSavingsUsd": 0.3798144,
+    "pricedCachedInputTokens": 111008,
+    "categoryCostUsd": {
+     "input": 0.816702,
+     "cacheRead": 0.042202,
+     "cacheWrite": 0.0002,
+     "output": 0.01829
+    },
+    "fastCostUsd": 0.0003,
+    "ultrafastCostUsd": 0.00044,
+    "speedPremiumUsd": 0.00048,
+    "costSource": "modelPriced",
+    "records": 4,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 2
+   },
+   {
+    "day": "2026-08-01",
+    "hourStart": "2026-08-01T05:00:00.000Z",
+    "provider": "codex",
+    "model": "gpt-6-sol",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 500,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 65,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0007599999999999999,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.0005,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.00026
+    },
+    "costSource": "modelPriced",
+    "records": 4,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "hourStart": "2026-08-01T05:00:00.000Z",
+    "provider": "codex",
+    "model": "gpt-6-sol",
+    "sourcePath": "$HOME/codex-other/sessions",
+    "totals": {
+     "uncachedInputTokens": 400,
+     "cachedInputTokens": 100,
+     "cacheCreationTokens": 0,
+     "outputTokens": 70,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.00078,
+    "cacheSavingsUsd": 0,
+    "pricedCachedInputTokens": 0,
+    "categoryCostUsd": {
+     "input": 0.0004,
+     "cacheRead": 0.0001,
+     "cacheWrite": 0,
+     "output": 0.00028
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "hourStart": "2026-08-01T05:00:00.000Z",
+    "provider": "codex",
+    "model": "gpt-fork",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 600,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 60,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 2,
+    "unpricedRecords": 2,
+    "unpricedTokens": 660,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "hourStart": "2026-08-01T05:00:00.000Z",
+    "provider": "codex",
+    "model": "gpt-restart",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 140,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 27,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 3,
+    "unpricedRecords": 3,
+    "unpricedTokens": 167,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "hourStart": "2026-08-01T05:00:00.000Z",
+    "provider": "codex",
+    "model": "gpt-resume",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 420,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 66,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 10,
+    "unpricedRecords": 10,
+    "unpricedTokens": 486,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "hourStart": "2026-08-01T10:00:00.000Z",
+    "provider": "claude",
+    "model": "claude-fable-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 134,
+     "cachedInputTokens": 67934,
+     "cacheCreationTokens": 1097,
+     "outputTokens": 364,
+     "reasoningTokens": 120
+    },
+    "costUsd": 0.1186865,
+    "cacheSavingsUsd": 0.611406,
+    "pricedCachedInputTokens": 67934,
+    "categoryCostUsd": {
+     "input": 0.00634,
+     "cacheRead": 0.067934,
+     "cacheWrite": 0.013713,
+     "output": 0.0307
+    },
+    "fastCostUsd": 0.021,
+    "speedPremiumUsd": 0.0175,
+    "costSource": "modelPriced",
+    "records": 7,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "hourStart": "2026-08-01T10:00:00.000Z",
+    "provider": "claude",
+    "model": "claude-fable-5",
+    "sourcePath": "$HOME/claude-work/projects",
+    "totals": {
+     "uncachedInputTokens": 40,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 2,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0005,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.0004,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.0001
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "hourStart": "2026-08-01T10:00:00.000Z",
+    "provider": "claude",
+    "model": "claude-fable-5-1",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 54204,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 500,
+     "outputTokens": 4229,
+     "reasoningTokens": 4229
+    },
+    "costUsd": 0.7584900000000001,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.54204,
+     "cacheRead": 0,
+     "cacheWrite": 0.005,
+     "output": 0.21145
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "hourStart": "2026-08-01T10:00:00.000Z",
+    "provider": "claude",
+    "model": "claude-opus-4-5-20251101",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 0,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 1000000,
+     "outputTokens": 0,
+     "reasoningTokens": 0
+    },
+    "costUsd": 8.5,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0,
+     "cacheRead": 0,
+     "cacheWrite": 8.5,
+     "output": 0
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "hourStart": "2026-08-01T10:00:00.000Z",
+    "provider": "claude",
+    "model": "claude-opus-5-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 4,
+     "cachedInputTokens": 118320,
+     "cacheCreationTokens": 2676,
+     "outputTokens": 4506,
+     "reasoningTokens": 1700
+    },
+    "costUsd": 0.18520999999999999,
+    "cacheSavingsUsd": 0.53244,
+    "pricedCachedInputTokens": 118320,
+    "categoryCostUsd": {
+     "input": 0.00002,
+     "cacheRead": 0.05916,
+     "cacheWrite": 0.01338,
+     "output": 0.11265
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "hourStart": "2026-08-01T10:00:00.000Z",
+    "provider": "claude",
+    "model": "claude-sonnet-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 300,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 400,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.023,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.003,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.02
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "hourStart": "2026-08-01T10:00:00.000Z",
+    "provider": "claude",
+    "model": "claude-unknown-model",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 7,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 9,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.125,
+    "cacheSavingsUsd": 0,
+    "costSource": "providerReported",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "hourStart": "2026-08-01T10:00:00.000Z",
+    "provider": "claude",
+    "model": "my-local-model",
+    "sourcePath": "$HOME/claude-env/projects",
+    "totals": {
+     "uncachedInputTokens": 1000,
+     "cachedInputTokens": 200,
+     "cacheCreationTokens": 0,
+     "outputTokens": 300,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0045,
+    "cacheSavingsUsd": 0.00030000000000000003,
+    "pricedCachedInputTokens": 200,
+    "categoryCostUsd": {
+     "input": 0.002,
+     "cacheRead": 0.0001,
+     "cacheWrite": 0,
+     "output": 0.0024
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   }
+  ],
+  "sources": [
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 2,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 5,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-work/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-env/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-gone/projects"
+    },
+    "status": "missing",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": "No transcript directory on this environment."
+   },
+   {
+    "fingerprint": {
+     "provider": "codex",
+     "resolvedHomePath": "$HOME/codex/sessions"
+    },
+    "status": "partial",
+    "scannedFiles": 6,
+    "skippedFiles": 0,
+    "malformedRecords": 3,
+    "distinctSessions": 5,
+    "message": "3 malformed or inconsistent usage record(s) were skipped; usage may be incomplete."
+   },
+   {
+    "fingerprint": {
+     "provider": "codex",
+     "resolvedHomePath": "$HOME/codex-other/sessions"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "antigravity",
+     "resolvedHomePath": "$HOME/antigravity/conversations"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "antigravity",
+     "resolvedHomePath": "$HOME/state/userdata/providers/antigravity/<antigravity>/antigravity-acp"
+    },
+    "status": "missing",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": "No transcript directory on this environment."
+   }
+  ],
+  "accessRequests": [
+   {
+    "instanceId": "claude_unasked",
+    "driver": "claudeAgent",
+    "provider": "claude",
+    "paths": [
+     "$HOME/claude-unasked/projects"
+    ]
+   }
+  ]
+ },
+ {
+  "buckets": [
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-fable-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 134,
+     "cachedInputTokens": 67934,
+     "cacheCreationTokens": 1097,
+     "outputTokens": 364,
+     "reasoningTokens": 120
+    },
+    "costUsd": 0.1186865,
+    "cacheSavingsUsd": 0.611406,
+    "pricedCachedInputTokens": 67934,
+    "categoryCostUsd": {
+     "input": 0.00634,
+     "cacheRead": 0.067934,
+     "cacheWrite": 0.013713,
+     "output": 0.0307
+    },
+    "fastCostUsd": 0.021,
+    "speedPremiumUsd": 0.0175,
+    "costSource": "modelPriced",
+    "records": 7,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-6-astra",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 208261,
+     "cachedInputTokens": 111008,
+     "cacheCreationTokens": 50,
+     "outputTokens": 1309,
+     "reasoningTokens": 116
+    },
+    "costUsd": 0.8773936,
+    "cacheSavingsUsd": 0.3798144,
+    "pricedCachedInputTokens": 111008,
+    "categoryCostUsd": {
+     "input": 0.816702,
+     "cacheRead": 0.042202,
+     "cacheWrite": 0.0002,
+     "output": 0.01829
+    },
+    "fastCostUsd": 0.0003,
+    "ultrafastCostUsd": 0.00044,
+    "speedPremiumUsd": 0.00048,
+    "costSource": "modelPriced",
+    "records": 4,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 2
+   },
+   {
+    "day": "2026-08-02",
+    "provider": "claude",
+    "model": "claude-fable-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 1,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 2,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.00011,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.00001,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.0001
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   }
+  ],
+  "sources": [
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 2,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-work/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-env/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-gone/projects"
+    },
+    "status": "missing",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": "No transcript directory on this environment."
+   },
+   {
+    "fingerprint": {
+     "provider": "codex",
+     "resolvedHomePath": "$HOME/codex/sessions"
+    },
+    "status": "partial",
+    "scannedFiles": 6,
+    "skippedFiles": 0,
+    "malformedRecords": 3,
+    "distinctSessions": 2,
+    "message": "3 malformed or inconsistent usage record(s) were skipped; usage may be incomplete."
+   },
+   {
+    "fingerprint": {
+     "provider": "codex",
+     "resolvedHomePath": "$HOME/codex-other/sessions"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "antigravity",
+     "resolvedHomePath": "$HOME/antigravity/conversations"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "antigravity",
+     "resolvedHomePath": "$HOME/state/userdata/providers/antigravity/<antigravity>/antigravity-acp"
+    },
+    "status": "missing",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": "No transcript directory on this environment."
+   }
+  ],
+  "accessRequests": [
+   {
+    "instanceId": "claude_unasked",
+    "driver": "claudeAgent",
+    "provider": "claude",
+    "paths": [
+     "$HOME/claude-unasked/projects"
+    ]
+   }
+  ],
+  "modelFilter": {
+   "include": [
+    {
+     "provider": "claude",
+     "model": "claude-fable-5"
+    },
+    {
+     "provider": "codex",
+     "model": "gpt-6-astra"
+    }
+   ]
+  }
+ },
+ {
+  "buckets": [
+   {
+    "day": "2026-08-01",
+    "provider": "antigravity",
+    "model": "claude-opus-4-6",
+    "sourcePath": "$HOME/antigravity/conversations",
+    "totals": {
+     "uncachedInputTokens": 12,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 3,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.00013500000000000003,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.00006,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.000075
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "antigravity",
+    "model": "gemini-3-pro",
+    "sourcePath": "$HOME/antigravity/conversations",
+    "totals": {
+     "uncachedInputTokens": 100,
+     "cachedInputTokens": 20,
+     "cacheCreationTokens": 5,
+     "outputTokens": 40,
+     "reasoningTokens": 10
+    },
+    "costUsd": 0.000694,
+    "cacheSavingsUsd": 0.000036,
+    "pricedCachedInputTokens": 20,
+    "categoryCostUsd": {
+     "input": 0.0002,
+     "cacheRead": 0.000004,
+     "cacheWrite": 0.00001,
+     "output": 0.00048
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "antigravity",
+    "model": "gemini-3.5-flash-extra-low",
+    "sourcePath": "$HOME/antigravity/conversations",
+    "totals": {
+     "uncachedInputTokens": 1000,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 30,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.000375,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.0003,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.000075
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-fable-5",
+    "sourcePath": "$HOME/claude-work/projects",
+    "totals": {
+     "uncachedInputTokens": 40,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 2,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0005,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.0004,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.0001
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-fable-5-1",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 54204,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 500,
+     "outputTokens": 4229,
+     "reasoningTokens": 4229
+    },
+    "costUsd": 0.7584900000000001,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.54204,
+     "cacheRead": 0,
+     "cacheWrite": 0.005,
+     "output": 0.21145
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-opus-4-5-20251101",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 0,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 1000000,
+     "outputTokens": 0,
+     "reasoningTokens": 0
+    },
+    "costUsd": 8.5,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0,
+     "cacheRead": 0,
+     "cacheWrite": 8.5,
+     "output": 0
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-opus-5-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 4,
+     "cachedInputTokens": 118320,
+     "cacheCreationTokens": 2676,
+     "outputTokens": 4506,
+     "reasoningTokens": 1700
+    },
+    "costUsd": 0.18520999999999999,
+    "cacheSavingsUsd": 0.53244,
+    "pricedCachedInputTokens": 118320,
+    "categoryCostUsd": {
+     "input": 0.00002,
+     "cacheRead": 0.05916,
+     "cacheWrite": 0.01338,
+     "output": 0.11265
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-sonnet-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 300,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 400,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.023,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.003,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.02
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-unknown-model",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 7,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 9,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.125,
+    "cacheSavingsUsd": 0,
+    "costSource": "providerReported",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "my-local-model",
+    "sourcePath": "$HOME/claude-env/projects",
+    "totals": {
+     "uncachedInputTokens": 1000,
+     "cachedInputTokens": 200,
+     "cacheCreationTokens": 0,
+     "outputTokens": 300,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0045,
+    "cacheSavingsUsd": 0.00030000000000000003,
+    "pricedCachedInputTokens": 200,
+    "categoryCostUsd": {
+     "input": 0.002,
+     "cacheRead": 0.0001,
+     "cacheWrite": 0,
+     "output": 0.0024
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-6-astra",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 208261,
+     "cachedInputTokens": 111008,
+     "cacheCreationTokens": 50,
+     "outputTokens": 1309,
+     "reasoningTokens": 116
+    },
+    "costUsd": 0.8773936,
+    "cacheSavingsUsd": 0.3798144,
+    "pricedCachedInputTokens": 111008,
+    "categoryCostUsd": {
+     "input": 0.816702,
+     "cacheRead": 0.042202,
+     "cacheWrite": 0.0002,
+     "output": 0.01829
+    },
+    "fastCostUsd": 0.0003,
+    "ultrafastCostUsd": 0.00044,
+    "speedPremiumUsd": 0.00048,
+    "costSource": "modelPriced",
+    "records": 4,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 2
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-6-sol",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 500,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 65,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0007599999999999999,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.0005,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.00026
+    },
+    "costSource": "modelPriced",
+    "records": 4,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-6-sol",
+    "sourcePath": "$HOME/codex-other/sessions",
+    "totals": {
+     "uncachedInputTokens": 400,
+     "cachedInputTokens": 100,
+     "cacheCreationTokens": 0,
+     "outputTokens": 70,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.00078,
+    "cacheSavingsUsd": 0,
+    "pricedCachedInputTokens": 0,
+    "categoryCostUsd": {
+     "input": 0.0004,
+     "cacheRead": 0.0001,
+     "cacheWrite": 0,
+     "output": 0.00028
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-fork",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 600,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 60,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 2,
+    "unpricedRecords": 2,
+    "unpricedTokens": 660,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-restart",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 140,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 27,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 3,
+    "unpricedRecords": 3,
+    "unpricedTokens": 167,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-resume",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 420,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 66,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 10,
+    "unpricedRecords": 10,
+    "unpricedTokens": 486,
+    "sessions": 1
+   }
+  ],
+  "sources": [
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 2,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 4,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-work/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-env/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-gone/projects"
+    },
+    "status": "missing",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": "No transcript directory on this environment."
+   },
+   {
+    "fingerprint": {
+     "provider": "codex",
+     "resolvedHomePath": "$HOME/codex/sessions"
+    },
+    "status": "partial",
+    "scannedFiles": 6,
+    "skippedFiles": 0,
+    "malformedRecords": 3,
+    "distinctSessions": 5,
+    "message": "3 malformed or inconsistent usage record(s) were skipped; usage may be incomplete."
+   },
+   {
+    "fingerprint": {
+     "provider": "codex",
+     "resolvedHomePath": "$HOME/codex-other/sessions"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "antigravity",
+     "resolvedHomePath": "$HOME/antigravity/conversations"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "antigravity",
+     "resolvedHomePath": "$HOME/state/userdata/providers/antigravity/<antigravity>/antigravity-acp"
+    },
+    "status": "missing",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": "No transcript directory on this environment."
+   }
+  ],
+  "accessRequests": [
+   {
+    "instanceId": "claude_unasked",
+    "driver": "claudeAgent",
+    "provider": "claude",
+    "paths": [
+     "$HOME/claude-unasked/projects"
+    ]
+   }
+  ],
+  "modelFilter": {
+   "exclude": [
+    {
+     "provider": "claude",
+     "model": "claude-fable-5"
+    }
+   ]
+  }
+ },
+ {
+  "buckets": [],
+  "sources": [
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 2,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-work/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-env/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-gone/projects"
+    },
+    "status": "missing",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": "No transcript directory on this environment."
+   },
+   {
+    "fingerprint": {
+     "provider": "codex",
+     "resolvedHomePath": "$HOME/codex/sessions"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "codex",
+     "resolvedHomePath": "$HOME/codex-other/sessions"
+    },
+    "status": "ok",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "antigravity",
+     "resolvedHomePath": "$HOME/antigravity/conversations"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "antigravity",
+     "resolvedHomePath": "$HOME/state/userdata/providers/antigravity/<antigravity>/antigravity-acp"
+    },
+    "status": "missing",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": "No transcript directory on this environment."
+   }
+  ],
+  "accessRequests": [
+   {
+    "instanceId": "claude_unasked",
+    "driver": "claudeAgent",
+    "provider": "claude",
+    "paths": [
+     "$HOME/claude-unasked/projects"
+    ]
+   }
+  ]
+ },
+ {
+  "buckets": [
+   {
+    "day": "2026-08-01",
+    "provider": "antigravity",
+    "model": "claude-opus-4-6",
+    "sourcePath": "$HOME/antigravity/conversations",
+    "totals": {
+     "uncachedInputTokens": 12,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 3,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.00013500000000000003,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.00006,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.000075
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "antigravity",
+    "model": "gemini-3-pro",
+    "sourcePath": "$HOME/antigravity/conversations",
+    "totals": {
+     "uncachedInputTokens": 100,
+     "cachedInputTokens": 20,
+     "cacheCreationTokens": 5,
+     "outputTokens": 40,
+     "reasoningTokens": 10
+    },
+    "costUsd": 0.000694,
+    "cacheSavingsUsd": 0.000036,
+    "pricedCachedInputTokens": 20,
+    "categoryCostUsd": {
+     "input": 0.0002,
+     "cacheRead": 0.000004,
+     "cacheWrite": 0.00001,
+     "output": 0.00048
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "antigravity",
+    "model": "gemini-3.5-flash-extra-low",
+    "sourcePath": "$HOME/antigravity/conversations",
+    "totals": {
+     "uncachedInputTokens": 1000,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 30,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.000375,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.0003,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.000075
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-fable-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 257,
+     "cachedInputTokens": 67934,
+     "cacheCreationTokens": 1097,
+     "outputTokens": 409,
+     "reasoningTokens": 120
+    },
+    "costUsd": 0.1221665,
+    "cacheSavingsUsd": 0.611406,
+    "pricedCachedInputTokens": 67934,
+    "categoryCostUsd": {
+     "input": 0.00757,
+     "cacheRead": 0.067934,
+     "cacheWrite": 0.013713,
+     "output": 0.03295
+    },
+    "fastCostUsd": 0.021,
+    "speedPremiumUsd": 0.0175,
+    "costSource": "modelPriced",
+    "records": 8,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-fable-5",
+    "sourcePath": "$HOME/claude-work/projects",
+    "totals": {
+     "uncachedInputTokens": 40,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 2,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0005,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.0004,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.0001
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-fable-5-1",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 54204,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 500,
+     "outputTokens": 4229,
+     "reasoningTokens": 4229
+    },
+    "costUsd": 0.7584900000000001,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.54204,
+     "cacheRead": 0,
+     "cacheWrite": 0.005,
+     "output": 0.21145
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-opus-4-5-20251101",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 0,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 1000000,
+     "outputTokens": 0,
+     "reasoningTokens": 0
+    },
+    "costUsd": 8.5,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0,
+     "cacheRead": 0,
+     "cacheWrite": 8.5,
+     "output": 0
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-opus-5-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 4,
+     "cachedInputTokens": 118320,
+     "cacheCreationTokens": 2676,
+     "outputTokens": 4506,
+     "reasoningTokens": 1700
+    },
+    "costUsd": 0.18520999999999999,
+    "cacheSavingsUsd": 0.53244,
+    "pricedCachedInputTokens": 118320,
+    "categoryCostUsd": {
+     "input": 0.00002,
+     "cacheRead": 0.05916,
+     "cacheWrite": 0.01338,
+     "output": 0.11265
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-sonnet-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 300,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 400,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.023,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.003,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.02
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "claude-unknown-model",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 7,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 9,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.125,
+    "cacheSavingsUsd": 0,
+    "costSource": "providerReported",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "claude",
+    "model": "my-local-model",
+    "sourcePath": "$HOME/claude-env/projects",
+    "totals": {
+     "uncachedInputTokens": 1000,
+     "cachedInputTokens": 200,
+     "cacheCreationTokens": 0,
+     "outputTokens": 300,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0045,
+    "cacheSavingsUsd": 0.00030000000000000003,
+    "pricedCachedInputTokens": 200,
+    "categoryCostUsd": {
+     "input": 0.002,
+     "cacheRead": 0.0001,
+     "cacheWrite": 0,
+     "output": 0.0024
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-6-astra",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 209181,
+     "cachedInputTokens": 111008,
+     "cacheCreationTokens": 50,
+     "outputTokens": 1399,
+     "reasoningTokens": 116
+    },
+    "costUsd": 0.8796536,
+    "cacheSavingsUsd": 0.3798144,
+    "pricedCachedInputTokens": 111008,
+    "categoryCostUsd": {
+     "input": 0.818262,
+     "cacheRead": 0.042202,
+     "cacheWrite": 0.0002,
+     "output": 0.01899
+    },
+    "costSource": "modelPriced",
+    "records": 3,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-6-sol",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 1,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 1,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.0000049999999999999996,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.000001,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.000004
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-6-sol",
+    "sourcePath": "$HOME/codex-other/sessions",
+    "totals": {
+     "uncachedInputTokens": 400,
+     "cachedInputTokens": 100,
+     "cacheCreationTokens": 0,
+     "outputTokens": 70,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.00078,
+    "cacheSavingsUsd": 0,
+    "pricedCachedInputTokens": 0,
+    "categoryCostUsd": {
+     "input": 0.0004,
+     "cacheRead": 0.0001,
+     "cacheWrite": 0,
+     "output": 0.00028
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-fork",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 600,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 60,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 2,
+    "unpricedRecords": 2,
+    "unpricedTokens": 660,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-restart",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 149,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 36,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 4,
+    "unpricedRecords": 4,
+    "unpricedTokens": 185,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-01",
+    "provider": "codex",
+    "model": "gpt-resume",
+    "sourcePath": "$HOME/codex/sessions",
+    "totals": {
+     "uncachedInputTokens": 420,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 66,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0,
+    "cacheSavingsUsd": 0,
+    "costSource": "unpriced",
+    "records": 10,
+    "unpricedRecords": 10,
+    "unpricedTokens": 486,
+    "sessions": 1
+   },
+   {
+    "day": "2026-08-02",
+    "provider": "claude",
+    "model": "claude-fable-5",
+    "sourcePath": "$HOME/claude/projects",
+    "totals": {
+     "uncachedInputTokens": 1,
+     "cachedInputTokens": 0,
+     "cacheCreationTokens": 0,
+     "outputTokens": 2,
+     "reasoningTokens": 0
+    },
+    "costUsd": 0.00011,
+    "cacheSavingsUsd": 0,
+    "categoryCostUsd": {
+     "input": 0.00001,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "output": 0.0001
+    },
+    "costSource": "modelPriced",
+    "records": 1,
+    "unpricedRecords": 0,
+    "unpricedTokens": 0,
+    "sessions": 1
+   }
+  ],
+  "sources": [
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 2,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 5,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-work/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-env/projects"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "claude",
+     "resolvedHomePath": "$HOME/claude-gone/projects"
+    },
+    "status": "missing",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": "No transcript directory on this environment."
+   },
+   {
+    "fingerprint": {
+     "provider": "codex",
+     "resolvedHomePath": "$HOME/codex/sessions"
+    },
+    "status": "partial",
+    "scannedFiles": 6,
+    "skippedFiles": 0,
+    "malformedRecords": 3,
+    "distinctSessions": 5,
+    "message": "3 malformed or inconsistent usage record(s) were skipped; usage may be incomplete."
+   },
+   {
+    "fingerprint": {
+     "provider": "codex",
+     "resolvedHomePath": "$HOME/codex-other/sessions"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "antigravity",
+     "resolvedHomePath": "$HOME/antigravity/conversations"
+    },
+    "status": "ok",
+    "scannedFiles": 1,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 1,
+    "message": null
+   },
+   {
+    "fingerprint": {
+     "provider": "antigravity",
+     "resolvedHomePath": "$HOME/state/userdata/providers/antigravity/<antigravity>/antigravity-acp"
+    },
+    "status": "missing",
+    "scannedFiles": 0,
+    "skippedFiles": 0,
+    "malformedRecords": 0,
+    "distinctSessions": 0,
+    "message": "No transcript directory on this environment."
+   }
+  ],
+  "accessRequests": [
+   {
+    "instanceId": "claude_unasked",
+    "driver": "claudeAgent",
+    "provider": "claude",
+    "paths": [
+     "$HOME/claude-unasked/projects"
+    ]
+   }
+  ]
+ }
+]

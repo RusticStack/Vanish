@@ -23,6 +23,6 @@ mod wire;
 pub use digest::canonical_json_digest;
 pub use generated::*;
 pub use hand::*;
-pub use rpc::{Rpc, RpcKind, contains_secret_reference, required_scopes};
+pub use rpc::{Rpc, RpcKind};
 pub use sparse::server_settings_defaults_digest;
 pub use types::{DateTimeUtc, DurationMillis, EffectOption, Empty, JsonText, Never, Redacted};

@@ -251,6 +251,12 @@ impl<T> Redacted<T> {
     pub const fn expose(&self) -> &T {
         &self.0
     }
+
+    /// For the rules that normalise a secret while it is read.
+    #[cfg(feature = "legacy-client")]
+    pub(crate) const fn expose_mut(&mut self) -> &mut T {
+        &mut self.0
+    }
 }
 
 impl<T> std::fmt::Debug for Redacted<T> {
@@ -333,6 +339,14 @@ pub struct Empty {}
 /// The type of a value that cannot exist, such as the error of a method that cannot fail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Never {}
+
+impl std::fmt::Display for Never {
+    fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match *self {}
+    }
+}
+
+impl std::error::Error for Never {}
 
 impl Serialize for Never {
     fn serialize<S: Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {

@@ -1,9 +1,12 @@
-//! Digests, sparse settings and scopes against `fixtures/extra.json`, produced by the TypeScript.
+//! Digests and sparse settings against `fixtures/extra.json`, produced by the TypeScript.
+
+// Clippy allows these only inside test functions; the helpers here are test code too.
+#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
 use serde_json::{Value, json};
 use vanish_contracts::{
-    AuthEnvironmentScope as Scope, Method, ServerConfig, ServerSettings, ServerSettingsWirePatch,
-    canonical_json_digest, required_scopes, server_settings_defaults_digest,
+    Method, ServerConfig, ServerSettings, ServerSettingsWirePatch, canonical_json_digest,
+    server_settings_defaults_digest,
 };
 
 fn fixtures() -> Value {
@@ -29,8 +32,14 @@ fn digests_match() {
 
 #[test]
 fn settings_defaults_match() {
-    assert_eq!(read::<ServerSettings>(&json!({})), ServerSettings::default());
-    assert_eq!(server_settings_defaults_digest(), fixtures()["settingsDefaultsDigest"]);
+    assert_eq!(
+        read::<ServerSettings>(&json!({})),
+        ServerSettings::default()
+    );
+    assert_eq!(
+        server_settings_defaults_digest(),
+        fixtures()["settingsDefaultsDigest"]
+    );
 }
 
 #[test]
@@ -44,7 +53,8 @@ fn server_config_digest_matches() {
             "{}",
             case["input"]
         );
-        let unchanged = serde_json::to_value(config.snapshot_unchanged()).expect("an event is JSON");
+        let unchanged =
+            serde_json::to_value(config.snapshot_unchanged()).expect("an event is JSON");
         assert_eq!(unchanged, case["unchanged"], "{}", case["input"]);
     }
 }
@@ -67,54 +77,8 @@ fn sparse_settings_match() {
 }
 
 #[test]
-fn every_method_needs_the_original_scope() {
-    let fixtures = fixtures();
+fn every_method_is_found_by_its_name() {
     for method in Method::ALL {
-        assert_eq!(
-            json!(method.scope()),
-            fixtures["scopes"][method.name()],
-            "{}",
-            method.name()
-        );
         assert_eq!(Method::from_name(method.name()), Some(*method));
     }
-}
-
-/// The payload rules of `apps/server/src/auth/RpcAuthorization.ts`.
-#[test]
-fn payloads_raise_the_scope() {
-    let scopes = |method: &str, payload: Value| {
-        let method = Method::from_name(method).expect("a known method");
-        required_scopes(method, &payload).expect("a valid payload")
-    };
-    let patch = |patch: Value| scopes("server.updateSettings", json!({ "patch": patch }));
-
-    assert_eq!(patch(json!({})), [Scope::SettingsWrite]);
-    assert_eq!(
-        patch(json!({ "enableAssistantStreaming": true, "enablePreviewTunnel": true })),
-        [Scope::SettingsWrite, Scope::AccessWrite]
-    );
-    assert_eq!(patch(json!({ "mcpServers": {} })), [Scope::ProvidersManage]);
-    assert_eq!(
-        patch(json!({ "defaultProjectScripts": [] })),
-        [Scope::SettingsWrite, Scope::OrchestrationOperate]
-    );
-    assert_eq!(
-        scopes(
-            "git.preparePullRequestThread",
-            json!({ "cwd": "/w", "reference": "1", "mode": "local" })
-        ),
-        [Scope::SourceControlWrite]
-    );
-    assert_eq!(
-        scopes(
-            "git.preparePullRequestThread",
-            json!({ "cwd": "/w", "reference": "1", "mode": "worktree", "threadId": "t" })
-        ),
-        [Scope::SourceControlWrite, Scope::OrchestrationOperate]
-    );
-    assert_eq!(
-        scopes("server.retryResourceTelemetry", json!({})),
-        [Scope::EnvironmentMaintain, Scope::DiagnosticsRead]
-    );
 }

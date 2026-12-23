@@ -1,17 +1,17 @@
 //! Types of `packages/contracts/src/previewCapture.ts`.
 
-use serde::{Serialize, Deserialize};
+use crate::lit;
 #[allow(unused_imports)]
 use crate::*;
-use crate::lit;
+use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewCaptureFailure {
-#[serde(rename = "_tag")]
-pub tag: lit::PreviewCaptureFailure,
-pub reason: PreviewCaptureFailureReason,
-pub stage: PreviewCaptureFailureStage,
+    #[serde(rename = "_tag")]
+    pub tag: lit::PreviewCaptureFailure,
+    pub reason: PreviewCaptureFailureReason,
+    pub stage: PreviewCaptureFailureStage,
 }
 
 string_enum! {
@@ -31,4 +31,3 @@ CapturePage = "capture-page",
 RecordingStart = "recording-start",
 }
 }
-

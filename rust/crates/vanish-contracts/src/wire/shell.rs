@@ -424,7 +424,11 @@ pub(super) fn compact(mut value: Value, target: TargetOf) -> Value {
                     rows(container, "threads", &mut compact_thread);
                     rows(container, "archivedThreads", &mut compact_thread);
                     for name in empty_arrays {
-                        if container.get(*name).and_then(Value::as_array).is_some_and(Vec::is_empty) {
+                        if container
+                            .get(*name)
+                            .and_then(Value::as_array)
+                            .is_some_and(Vec::is_empty)
+                        {
                             container.shift_remove(*name);
                         }
                     }

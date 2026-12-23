@@ -29,16 +29,20 @@ const LEGACY_PROJECT_OVERRIDES: [(&str, &str); 3] = [
 const SPARSE_TAG: &str = "SparseServerSettings";
 
 /// The defaults as they are written. A failure here fails every use and is caught by the tests.
-static DEFAULTS: LazyLock<Object> = LazyLock::new(|| match serde_json::to_value(ServerSettings::default()) {
-    Ok(Value::Object(defaults)) => defaults,
-    _ => Object::new(),
-});
+static DEFAULTS: LazyLock<Object> =
+    LazyLock::new(|| match serde_json::to_value(ServerSettings::default()) {
+        Ok(Value::Object(defaults)) => defaults,
+        _ => Object::new(),
+    });
 
 /// What a client sends to say which defaults it has.
 #[must_use]
 pub fn server_settings_defaults_digest() -> &'static str {
     static DIGEST: LazyLock<String> = LazyLock::new(|| {
-        let legacy: Vec<&str> = LEGACY_PROJECT_OVERRIDES.iter().map(|(key, _)| *key).collect();
+        let legacy: Vec<&str> = LEGACY_PROJECT_OVERRIDES
+            .iter()
+            .map(|(key, _)| *key)
+            .collect();
         canonical_json_digest(&serde_json::json!({
             "defaults": Value::Object(DEFAULTS.clone()),
             "nested": NESTED_KEYS,

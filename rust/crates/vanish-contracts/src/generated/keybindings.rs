@@ -1,19 +1,20 @@
 //! Types of `packages/contracts/src/keybindings.ts`.
 
-use serde::{Serialize, Deserialize, Deserializer};
-use serde::de::Error as _;
-use serde_json::Value;
-#[allow(unused_imports)]
-use crate::*;
 use crate::check::{self, Rule};
 use crate::de;
 use crate::lit;
+#[allow(unused_imports)]
+use crate::*;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum KeybindingCommand {
-Member0(KeybindingCommandMember0),
-Member1(String),
+    Member0(KeybindingCommandMember0),
+    #[serde(deserialize_with = "de_string")]
+    Member1(String),
 }
 
 string_enum! {
@@ -122,23 +123,27 @@ ThreadJump9 = "thread.jump.9",
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeybindingRule {
-#[serde(deserialize_with = "de_string")]
-pub key: String,
-pub command: KeybindingCommand,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de_option_string")]
-pub when: Option<String>,
+    #[serde(deserialize_with = "de_string_2")]
+    pub key: String,
+    pub command: KeybindingCommand,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de_option_string"
+    )]
+    pub when: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeybindingShortcut {
-#[serde(deserialize_with = "de_string_2")]
-pub key: String,
-pub meta_key: bool,
-pub ctrl_key: bool,
-pub shift_key: bool,
-pub alt_key: bool,
-pub mod_key: bool,
+    #[serde(deserialize_with = "de_string_3")]
+    pub key: String,
+    pub meta_key: bool,
+    pub ctrl_key: bool,
+    pub shift_key: bool,
+    pub alt_key: bool,
+    pub mod_key: bool,
 }
 
 tagged_union! {
@@ -153,59 +158,63 @@ Or(Box<KeybindingWhenNodeOr>) = Some("or"),
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeybindingWhenNodeIdentifier {
-pub r#type: lit::Identifier,
-#[serde(deserialize_with = "de_string_3")]
-pub name: String,
+    pub r#type: lit::Identifier,
+    #[serde(deserialize_with = "de_string_4")]
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeybindingWhenNodeNot {
-pub r#type: lit::Not,
-pub node: KeybindingWhenNode,
+    pub r#type: lit::Not,
+    pub node: KeybindingWhenNode,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeybindingWhenNodeAnd {
-pub r#type: lit::And,
-pub left: KeybindingWhenNode,
-pub right: KeybindingWhenNode,
+    pub r#type: lit::And,
+    pub left: KeybindingWhenNode,
+    pub right: KeybindingWhenNode,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeybindingWhenNodeOr {
-pub r#type: lit::Or,
-pub left: KeybindingWhenNode,
-pub right: KeybindingWhenNode,
+    pub r#type: lit::Or,
+    pub left: KeybindingWhenNode,
+    pub right: KeybindingWhenNode,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeybindingsConfigError {
-#[serde(rename = "_tag")]
-pub tag: lit::KeybindingsConfigParseError,
-pub config_path: String,
-pub detail: String,
-#[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "de::some")]
-pub cause: Option<Value>,
+    #[serde(rename = "_tag")]
+    pub tag: lit::KeybindingsConfigParseError,
+    pub config_path: String,
+    pub detail: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub cause: Option<Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewForwardedShortcut {
-pub command: KeybindingCommand,
-pub shortcut: KeybindingShortcut,
+    pub command: KeybindingCommand,
+    pub shortcut: KeybindingShortcut,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedKeybindingRule {
-pub command: KeybindingCommand,
-pub shortcut: KeybindingShortcut,
-#[serde(default, skip_serializing_if = "Option::is_none")]
-pub when_ast: Option<KeybindingWhenNode>,
+    pub command: KeybindingCommand,
+    pub shortcut: KeybindingShortcut,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when_ast: Option<KeybindingWhenNode>,
 }
 
 pub type KeybindingValue = String;
@@ -219,47 +228,61 @@ pub type ResolvedKeybindingsConfig = Vec<ResolvedKeybindingRule>;
 pub type ScriptRunCommandPattern = String;
 
 fn check_string(v: &mut String) -> check::Checked {
-check::text(v, &[Rule::Trim, Rule::Min(1), Rule::Max(64)])?;
-Ok(())
+    check::text(
+        v,
+        &[Rule::Pattern("^script\\.[a-z0-9][a-z0-9-]{0,23}\\.run$")],
+    )?;
+    Ok(())
 }
 
 fn de_string<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-let mut value = <String>::deserialize(d)?;
-check_string(&mut value).map_err(D::Error::custom)?;
-Ok(value)
-}
-
-fn check_option_string(v: &mut Option<String>) -> check::Checked {
-if let Some(x0) = v.as_mut() {
-check::text(x0, &[Rule::Trim, Rule::Min(1), Rule::Max(256)])?;
-}
-Ok(())
-}
-
-fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-let mut value = <Option<String>>::deserialize(d)?;
-check_option_string(&mut value).map_err(D::Error::custom)?;
-Ok(value)
+    let mut value = <String>::deserialize(d)?;
+    check_string(&mut value).map_err(D::Error::custom)?;
+    Ok(value)
 }
 
 fn check_string_2(v: &mut String) -> check::Checked {
-check::text(v, &[Rule::Min(1), Rule::Max(64)])?;
-Ok(())
+    check::text(v, &[Rule::Trim, Rule::Min(1), Rule::Max(64)])?;
+    Ok(())
 }
 
 fn de_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-let mut value = <String>::deserialize(d)?;
-check_string_2(&mut value).map_err(D::Error::custom)?;
-Ok(value)
+    let mut value = <String>::deserialize(d)?;
+    check_string_2(&mut value).map_err(D::Error::custom)?;
+    Ok(value)
+}
+
+fn check_option_string(v: &mut Option<String>) -> check::Checked {
+    if let Some(x0) = v.as_mut() {
+        check::text(x0, &[Rule::Trim, Rule::Min(1), Rule::Max(256)])?;
+    }
+    Ok(())
+}
+
+fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let mut value = <Option<String>>::deserialize(d)?;
+    check_option_string(&mut value).map_err(D::Error::custom)?;
+    Ok(value)
 }
 
 fn check_string_3(v: &mut String) -> check::Checked {
-check::text(v, &[Rule::Min(1)])?;
-Ok(())
+    check::text(v, &[Rule::Min(1), Rule::Max(64)])?;
+    Ok(())
 }
 
 fn de_string_3<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-let mut value = <String>::deserialize(d)?;
-check_string_3(&mut value).map_err(D::Error::custom)?;
-Ok(value)
+    let mut value = <String>::deserialize(d)?;
+    check_string_3(&mut value).map_err(D::Error::custom)?;
+    Ok(value)
+}
+
+fn check_string_4(v: &mut String) -> check::Checked {
+    check::text(v, &[Rule::Min(1)])?;
+    Ok(())
+}
+
+fn de_string_4<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let mut value = <String>::deserialize(d)?;
+    check_string_4(&mut value).map_err(D::Error::custom)?;
+    Ok(value)
 }
