@@ -19,7 +19,7 @@ use vanish_contracts::{
     OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus, OrchestrationV2Run,
     OrchestrationV2RunStatus, OrchestrationV2RuntimeRequestResponseCapability,
     OrchestrationV2RuntimeRequestStatus, OrchestrationV2Subagent, OrchestrationV2SubagentOrigin,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemError, OrchestrationV2TurnItemStatus,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus,
     ProviderDriverKind, ProviderOptionSelectionValue, ProviderThreadId, ProviderTurnId, RunId,
     RuntimeRequestId, ThreadId, TurnItemId,
 };
