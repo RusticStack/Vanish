@@ -1,0 +1,572 @@
+//! Runs driven by a scripted provider: what a turn's updates leave in the store, how a session
+//! closes, and what a failing provider does to its run.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::sync::mpsc;
+use vanish_contracts::{
+    OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderSession,
+    OrchestrationV2ProviderThread, OrchestrationV2RunStatus, OrchestrationV2TurnItem,
+    ProviderDriverKind, ProviderInstanceId, ProviderSessionId, ProviderTurnId,
+};
+use vanish_core::Env;
+use vanish_core::model::{
+    BoxFuture, ForkInput, IngestInput, OpenSession, Opened, ProviderAdapter, ProviderError,
+    ProviderErrorKind, ProviderResult, ProviderSession, Records, RequestAnswer, RollbackTarget,
+    RuntimePolicy, SteerInput, TerminalStatus, ThreadDisposition, TurnInput, TurnMessage,
+    TurnTerminal, Update,
+};
+use vanish_core::sessions::Sessions;
+use vanish_core::store::{Store, reads};
+use vanish_core::streams::Live;
+use vanish_core::testing::{FixedClock, FixedSettings, Fixture, decode, time};
+use vanish_db::Database;
+
+type Outcome = Result<(), Box<dyn std::error::Error>>;
+type Sender = mpsc::Sender<ProviderResult<Update>>;
+
+/// What the scripted provider does with a turn.
+#[derive(Clone, Copy)]
+enum Script {
+    Answer,
+    LostThread,
+    Refuse,
+    Crash,
+}
+
+struct Fake {
+    script: Script,
+    running: Value,
+    thread: OrchestrationV2ProviderThread,
+    session: OrchestrationV2ProviderSession,
+    instance_id: ProviderInstanceId,
+    driver: ProviderDriverKind,
+    idle: Duration,
+    closed: Arc<AtomicUsize>,
+}
+
+struct FakeSession {
+    script: Script,
+    running: Value,
+    idle: Duration,
+    updates: Mutex<Option<Sender>>,
+    closed: Arc<AtomicUsize>,
+}
+
+impl ProviderAdapter for Fake {
+    fn instance_id(&self) -> &ProviderInstanceId {
+        &self.instance_id
+    }
+
+    fn driver(&self) -> &ProviderDriverKind {
+        &self.driver
+    }
+
+    fn capabilities(&self) -> OrchestrationV2ProviderCapabilities {
+        self.session.capabilities.clone()
+    }
+
+    fn open(&self, request: OpenSession) -> BoxFuture<'_, ProviderResult<Opened>> {
+        let (updates, receiver) = mpsc::channel(16);
+        let session = FakeSession {
+            script: self.script,
+            running: self.running.clone(),
+            idle: self.idle,
+            updates: Mutex::new(Some(updates)),
+            closed: Arc::clone(&self.closed),
+        };
+        let mut record = self.session.clone();
+        record.id = request.provider_session_id;
+        Box::pin(async move {
+            Ok(Opened {
+                session: Arc::new(session),
+                provider_thread: Box::new(self.thread.clone()),
+                provider_session: Box::new(record),
+                updates: receiver,
+            })
+        })
+    }
+}
+
+fn unsupported<'a, T: Send + 'a>() -> BoxFuture<'a, ProviderResult<T>> {
+    Box::pin(async {
+        Err(ProviderError::new(
+            ProviderErrorKind::Protocol,
+            "not scripted",
+        ))
+    })
+}
+
+impl ProviderSession for FakeSession {
+    fn start_turn(&self, turn: TurnInput) -> BoxFuture<'_, ProviderResult<()>> {
+        let updates = self.updates.lock().ok().and_then(|held| held.clone());
+        Box::pin(async move {
+            let Some(updates) = updates else {
+                return Err(ProviderError::new(ProviderErrorKind::SessionStopped, "gone"));
+            };
+            match self.script {
+                Script::LostThread => Err(ProviderError::new(
+                    ProviderErrorKind::ResumeThread,
+                    "The session no longer exists.",
+                )),
+                Script::Refuse => Err(ProviderError::new(
+                    ProviderErrorKind::TurnStart,
+                    "The model is not available.",
+                )),
+                Script::Answer | Script::Crash => {
+                    let running: Update = serde_json::from_value(self.running.clone())
+                        .map_err(|error| {
+                            ProviderError::new(ProviderErrorKind::Protocol, error.to_string())
+                        })?;
+                    let script = self.script;
+                    tokio::spawn(async move {
+                        answer(script, turn, running, updates).await;
+                    });
+                    Ok(())
+                }
+            }
+        })
+    }
+
+    fn steer(&self, _: SteerInput) -> BoxFuture<'_, ProviderResult<()>> {
+        unsupported()
+    }
+
+    fn interrupt(&self, _: ProviderTurnId, _: bool) -> BoxFuture<'_, ProviderResult<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn respond(&self, _: RequestAnswer) -> BoxFuture<'_, ProviderResult<()>> {
+        unsupported()
+    }
+
+    fn fork(
+        &self,
+        _: ForkInput,
+    ) -> BoxFuture<'_, ProviderResult<OrchestrationV2ProviderThread>> {
+        unsupported()
+    }
+
+    fn rollback(
+        &self,
+        _: RollbackTarget,
+        _: Vec<vanish_contracts::OrchestrationV2ProviderTurn>,
+    ) -> BoxFuture<'_, ProviderResult<OrchestrationV2ProviderThread>> {
+        unsupported()
+    }
+
+    fn close(&self) -> BoxFuture<'_, ProviderResult<()>> {
+        self.closed.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut held) = self.updates.lock() {
+            *held = None;
+        }
+        Box::pin(async { Ok(()) })
+    }
+
+    fn idle_timeout(&self) -> Option<Duration> {
+        Some(self.idle)
+    }
+}
+
+/// The turn starts, says one thing and completes, or the provider dies after starting.
+async fn answer(script: Script, turn: TurnInput, mut running: Update, updates: Sender) {
+    let Update::ProviderTurnUpdated { provider_turn, .. } = &mut running else {
+        return;
+    };
+    let turn_id = provider_turn.id.clone();
+    let node_id = provider_turn.node_id.clone();
+    let driver = turn.provider_thread.driver.clone();
+    if updates.send(Ok(running)).await.is_err() {
+        return;
+    }
+    if matches!(script, Script::Crash) {
+        let lost = ProviderError::new(ProviderErrorKind::EventStream, "The program exited.");
+        let _ = updates.send(Err(lost)).await;
+        return;
+    }
+    let item: OrchestrationV2TurnItem = match serde_json::from_value(json!({
+        "type": "assistant_message",
+        "id": "turn-item:fake:answer",
+        "threadId": turn.app_thread.id,
+        "runId": turn.run_id,
+        "nodeId": node_id,
+        "providerThreadId": turn.provider_thread.id,
+        "providerTurnId": turn_id,
+        "nativeItemRef": null,
+        "parentItemId": null,
+        "ordinal": turn.provider_turn_ordinal * 100 + 1,
+        "status": "completed",
+        "title": null,
+        "startedAt": "1970-01-01T00:00:00.001Z",
+        "completedAt": "1970-01-01T00:00:00.002Z",
+        "updatedAt": "1970-01-01T00:00:00.002Z",
+        "messageId": "message:fake:answer",
+        "text": "Done.",
+        "streaming": false,
+    })) {
+        Ok(item) => item,
+        Err(_) => return,
+    };
+    let answered = Update::TurnItemUpdated {
+        driver: driver.clone(),
+        turn_item: Box::new(item),
+        rate_limited: None,
+        retry_model: None,
+        session_scoped: None,
+    };
+    let ended = Update::TurnTerminal(Box::new(TurnTerminal {
+        driver,
+        provider_thread_id: turn.provider_thread.id.clone(),
+        provider_turn_id: turn_id,
+        run_ordinal: turn.run_ordinal,
+        status: TerminalStatus::Completed,
+        failure: None,
+        reason: None,
+        thread_disposition: ThreadDisposition::Reusable,
+        failure_item_ordinal: None,
+        failure_item_id: None,
+        rate_limited: None,
+        model_cooldown: None,
+        retry: None,
+        retry_started_at: None,
+        prompt_dropped: None,
+        child_turns_continue: None,
+        retained_runtime_request_ids: None,
+    }));
+    if updates.send(Ok(answered)).await.is_ok() {
+        let _ = updates.send(Ok(ended)).await;
+    }
+}
+
+struct Setup {
+    sessions: Arc<Sessions>,
+    store: Store,
+    turn: TurnInput,
+    instance_id: ProviderInstanceId,
+    session_id: ProviderSessionId,
+    closed: Arc<AtomicUsize>,
+    _dir: tempfile::TempDir,
+}
+
+/// The state of a recorded run whose provider turn is just starting.
+fn recorded_start(fixture: &Fixture) -> Result<(Value, IngestInput, Records), Box<dyn std::error::Error>> {
+    for case in &fixture.cases {
+        if case["input"]["event"]["type"] != "provider_turn.updated"
+            || case["input"]["event"]["providerTurn"]["status"] != "running"
+        {
+            continue;
+        }
+        let input: IngestInput = decode(&case["input"], "input")?;
+        let records = fixture.state(&case["state"])?;
+        let starting = records.provider_turns.is_empty()
+            && records.runs.iter().any(|run| {
+                Some(&run.id) == input.run_id.as_ref()
+                    && run.status == OrchestrationV2RunStatus::Running
+            });
+        if starting {
+            return Ok((case.clone(), input, records));
+        }
+    }
+    Err("no recorded start of a run".into())
+}
+
+async fn setup(script: Script, idle: Duration) -> Result<Setup, Box<dyn std::error::Error>> {
+    let fixture = Fixture::load("ingest")?;
+    let (case, input, records) = recorded_start(&fixture)?;
+    let run = records
+        .runs
+        .iter()
+        .find(|run| Some(&run.id) == input.run_id.as_ref())
+        .ok_or("run")?
+        .clone();
+    let thread = records.threads.first().ok_or("thread")?.clone();
+    let attempt_id = run.active_attempt_id.clone().ok_or("attempt")?;
+    let root_node_id = run.root_node_id.clone().ok_or("root node")?;
+    let provider_thread = records.provider_threads.first().ok_or("provider thread")?.clone();
+    let session = records.provider_sessions.first().ok_or("session")?.clone();
+    let message = records
+        .messages
+        .iter()
+        .find(|message| message.run_id.as_ref() == Some(&run.id))
+        .ok_or("message")?
+        .clone();
+    let turn = TurnInput {
+        run_id: run.id.clone(),
+        run_ordinal: run.ordinal,
+        attempt_id,
+        root_node_id,
+        provider_thread: Box::new(provider_thread.clone()),
+        provider_turn_ordinal: 1,
+        native_thread_has_turns: false,
+        restart_continuation_of_run_id: None,
+        resume: false,
+        message: TurnMessage {
+            message_id: message.id.clone(),
+            text: message.text.clone(),
+            attachments: Vec::new(),
+            carried_steer_message_ids: Vec::new(),
+            origin: Box::new(message),
+        },
+        inline_context_length: 0,
+        model_selection: run.model_selection.clone(),
+        runtime_policy: RuntimePolicy {
+            runtime_mode: thread.runtime_mode.clone(),
+            interaction_mode: thread.interaction_mode.clone(),
+            cwd: None,
+            approval_policy: None,
+            sandbox_policy: None,
+            workspace: None,
+            environment: Default::default(),
+        },
+        app_context: Vec::new(),
+        app_thread: Box::new(thread),
+    };
+    let dir = tempfile::tempdir()?;
+    let database = Database::open(dir.path().join("core.sqlite"))?;
+    let store = Store::open(database).await?;
+    store.transact(move |tx| tx.load(&records)).await?;
+    let clock = Arc::new(FixedClock(time(&case["now"])?));
+    let env = Env {
+        store: store.clone(),
+        ids: Arc::new(vanish_core::ids::RandomIds::new(Arc::clone(&clock) as _)),
+        clock,
+        settings: Arc::new(FixedSettings(fixture.settings(&case)?)),
+    };
+    let closed = Arc::new(AtomicUsize::new(0));
+    let instance_id = run.provider_instance_id.clone();
+    let adapter = Fake {
+        script,
+        running: case["input"]["event"].clone(),
+        thread: provider_thread,
+        driver: session.driver.clone(),
+        session: session.clone(),
+        instance_id: instance_id.clone(),
+        idle,
+        closed: Arc::clone(&closed),
+    };
+    let sessions = Sessions::new(env, Arc::new(Live::default()), vec![Arc::new(adapter)]);
+    Ok(Setup {
+        sessions,
+        store,
+        turn,
+        instance_id,
+        session_id: session.id,
+        closed,
+        _dir: dir,
+    })
+}
+
+impl Setup {
+    async fn open(&self) -> Result<(), Box<dyn std::error::Error>> {
+        self.sessions
+            .open(
+                &self.instance_id,
+                OpenSession {
+                    thread_id: self.turn.app_thread.id.clone(),
+                    provider_session_id: self.session_id.clone(),
+                    model_selection: self.turn.model_selection.clone(),
+                    runtime_policy: self.turn.runtime_policy.clone(),
+                    title: None,
+                    provider_thread: None,
+                    resume_from_session: None,
+                    initial_native_thread_id: None,
+                    imported_native_session: false,
+                    fork_native_session: false,
+                    restart_continuation_run_id: None,
+                },
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn start(&self) -> Result<(), vanish_core::model::Error> {
+        self.sessions
+            .start_turn(&self.session_id, self.turn.clone(), Vec::new())
+            .await
+    }
+
+    async fn run_status(&self) -> Result<OrchestrationV2RunStatus, vanish_core::model::Error> {
+        let run_id = self.turn.run_id.clone();
+        let run = self
+            .store
+            .read(move |conn| reads::run(conn, &run_id))
+            .await?;
+        Ok(run.map_or(OrchestrationV2RunStatus::Queued, |run| run.status))
+    }
+
+    /// The text of each turn item of the run.
+    async fn items(&self) -> Result<Vec<Value>, Box<dyn std::error::Error>> {
+        let thread_id = self.turn.app_thread.id.clone();
+        let items = self
+            .store
+            .read(move |conn| reads::turn_items(conn, &thread_id))
+            .await?;
+        let run_id = json!(self.turn.run_id);
+        let mut values = Vec::new();
+        for item in items {
+            let value = serde_json::to_value(item)?;
+            if value["runId"] == run_id {
+                values.push(value);
+            }
+        }
+        Ok(values)
+    }
+
+    async fn session_status(&self) -> Result<Value, Box<dyn std::error::Error>> {
+        let thread_id = self.turn.app_thread.id.clone();
+        let sessions = self
+            .store
+            .read(move |conn| reads::provider_sessions(conn, &thread_id))
+            .await?;
+        let found = sessions.iter().find(|session| session.id == self.session_id);
+        Ok(serde_json::to_value(found)?)
+    }
+}
+
+async fn until<F: Future<Output = bool>>(mut condition: impl FnMut() -> F) -> Outcome {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !condition().await {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .map_err(|_| "the condition did not come true")?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_turn_completes_its_run_and_the_idle_session_closes() -> Outcome {
+    let setup = setup(Script::Answer, Duration::from_millis(100)).await?;
+    setup.open().await?;
+    assert_eq!(setup.session_status().await?["status"], "ready");
+    setup.start().await?;
+    until(async || {
+        matches!(setup.run_status().await, Ok(OrchestrationV2RunStatus::Completed))
+    })
+    .await?;
+    let items = setup.items().await?;
+    assert!(
+        items.iter().any(|item| item["text"] == "Done."),
+        "{items:?}"
+    );
+    until(async || !setup.sessions.is_live(&setup.session_id)).await?;
+    until(async || {
+        setup
+            .session_status()
+            .await
+            .is_ok_and(|session| session["status"] == "stopped")
+    })
+    .await?;
+    assert_eq!(setup.closed.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+/// A session that waits for its next turn has one timer, its idle deadline: nothing polls. The
+/// few wake-ups are tokio's timer wheel moving a long deadline down its levels.
+#[tokio::test]
+async fn an_open_idle_session_wakes_nothing() -> Outcome {
+    let setup = setup(Script::Answer, Duration::from_secs(600)).await?;
+    setup.open().await?;
+    setup.start().await?;
+    until(async || {
+        matches!(setup.run_status().await, Ok(OrchestrationV2RunStatus::Completed))
+    })
+    .await?;
+    // What the turn left behind: the last snapshot batch and the release of its run.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let metrics = tokio::runtime::Handle::current().metrics();
+    let parks = metrics.worker_park_count(0);
+    let busy = metrics.worker_total_busy_duration(0);
+    let quiet = std::env::var("IDLE_SECONDS")
+        .ok()
+        .and_then(|seconds| seconds.parse().ok())
+        .unwrap_or(2);
+    tokio::time::sleep(Duration::from_secs(quiet)).await;
+    let parks = metrics.worker_park_count(0) - parks;
+    let busy = metrics.worker_total_busy_duration(0) - busy;
+    println!("idle for {quiet} s: {parks} parks, {busy:?} busy");
+    assert!(setup.sessions.is_live(&setup.session_id));
+    assert!(parks <= 6, "the runtime was woken {parks} times");
+    assert!(busy < Duration::from_millis(5), "busy for {busy:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_lost_native_thread_leaves_the_run_to_the_caller() -> Outcome {
+    let setup = setup(Script::LostThread, Duration::from_secs(600)).await?;
+    setup.open().await?;
+    let error = setup.start().await.err().ok_or("accepted")?;
+    assert!(
+        matches!(
+            &error,
+            vanish_core::model::Error::Provider(error)
+                if error.kind == ProviderErrorKind::ResumeThread
+        ),
+        "{error}"
+    );
+    assert_eq!(setup.run_status().await?, OrchestrationV2RunStatus::Running);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_refused_turn_fails_the_run_with_what_the_provider_said() -> Outcome {
+    let setup = setup(Script::Refuse, Duration::from_secs(600)).await?;
+    setup.open().await?;
+    setup.start().await?;
+    assert_eq!(setup.run_status().await?, OrchestrationV2RunStatus::Failed);
+    let items = setup.items().await?;
+    assert!(
+        items.iter().any(|item| {
+            item["type"] == "error" && item["failure"]["message"] == "The model is not available."
+        }),
+        "{items:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_dead_provider_fails_its_run_and_records_the_session_error() -> Outcome {
+    let setup = setup(Script::Crash, Duration::from_secs(600)).await?;
+    setup.open().await?;
+    setup.start().await?;
+    until(async || {
+        matches!(setup.run_status().await, Ok(OrchestrationV2RunStatus::Failed))
+    })
+    .await?;
+    let items = setup.items().await?;
+    assert!(
+        items
+            .iter()
+            .any(|item| item["failure"]["message"] == "The program exited."),
+        "{items:?}"
+    );
+    until(async || {
+        setup
+            .session_status()
+            .await
+            .is_ok_and(|session| session["status"] == "error")
+    })
+    .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn detaching_and_shutting_down_close_the_session() -> Outcome {
+    let setup = setup(Script::Answer, Duration::from_secs(600)).await?;
+    setup.open().await?;
+    let thread_id = setup.turn.app_thread.id.clone();
+    setup
+        .sessions
+        .detach(&setup.session_id, &thread_id, None)
+        .await?;
+    assert!(!setup.sessions.is_live(&setup.session_id));
+    assert_eq!(setup.session_status().await?, Value::Null);
+    setup.open().await?;
+    setup.sessions.shutdown().await;
+    assert!(!setup.sessions.is_live(&setup.session_id));
+    assert_eq!(setup.closed.load(Ordering::SeqCst), 2);
+    Ok(())
+}
