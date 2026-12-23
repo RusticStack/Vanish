@@ -1,21 +1,11 @@
-//! Runs the user's `gh`. Every GitHub request goes through it, so this crate never holds a token.
+//! Runs the user's `gh`, which holds the login and sends the request.
 
-use std::collections::HashMap;
-use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::process::Stdio;
+use std::time::Duration;
 
-use tokio::sync::Semaphore;
-
-use crate::error::{Error, Result};
-use crate::process::{self, Failure, Output, Spec};
-
-/// A burst of `gh` processes trips GitHub's secondary rate limit, and each holds tens of MB.
-const CONCURRENCY: usize = 4;
-const ACCOUNT_TTL: Duration = Duration::from_secs(5 * 60);
-/// A missing login is asked about again sooner; a hung keyring must not stall every reader.
-const MISSING_TTL: Duration = Duration::from_secs(10);
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::process::Command;
 
 /// How to start `gh`.
 #[derive(Debug, Clone)]
@@ -34,153 +24,110 @@ impl Default for GhProgram {
     }
 }
 
-#[derive(Debug)]
-struct Shared {
-    program: GhProgram,
-    permits: Semaphore,
-    accounts: Mutex<HashMap<String, (Instant, Option<String>)>>,
-}
-
-#[derive(Debug, Clone)]
-pub struct Gh {
-    shared: Arc<Shared>,
-}
-
-/// One invocation.
-pub(crate) struct Run {
-    pub args: Vec<OsString>,
-    pub cwd: Option<PathBuf>,
-    pub stdin: Option<Vec<u8>>,
-    pub timeout: Duration,
-    pub max_output_bytes: usize,
-}
-
-impl Run {
-    pub fn new<S: Into<OsString>>(args: impl IntoIterator<Item = S>) -> Self {
-        Self {
-            args: args.into_iter().map(Into::into).collect(),
-            cwd: None,
-            stdin: None,
-            timeout: Duration::from_secs(30),
-            max_output_bytes: 8 * 1024 * 1024,
-        }
-    }
+pub(crate) struct Output {
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub truncated: bool,
+    pub stderr: String,
 }
 
 pub(crate) enum RunError {
     Missing,
-    Spawn(String),
+    Failed(String),
     Timeout,
 }
 
-impl Gh {
-    #[must_use]
-    pub fn new(program: GhProgram) -> Self {
-        Self {
-            shared: Arc::new(Shared {
-                program,
-                permits: Semaphore::new(CONCURRENCY),
-                accounts: Mutex::default(),
-            }),
+/// Keeps the first `max` bytes and drains the rest, so the child never blocks on a full pipe.
+async fn collect<R: AsyncRead + Unpin>(
+    pipe: Option<R>,
+    max: usize,
+) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut bytes = Vec::new();
+    let mut truncated = false;
+    let Some(mut pipe) = pipe else {
+        return Ok((bytes, truncated));
+    };
+    let mut buffer = vec![0_u8; 16 * 1024];
+    loop {
+        let length = pipe.read(&mut buffer).await?;
+        if length == 0 {
+            return Ok((bytes, truncated));
         }
-    }
-
-    /// The program as configured, for telling git to ask it for credentials.
-    #[must_use]
-    pub fn program(&self) -> String {
-        self.shared.program.program.to_string_lossy().into_owned()
-    }
-
-    /// Runs `gh` to completion, whatever it exits with.
-    pub(crate) async fn run(&self, run: Run) -> Result<Output, RunError> {
-        let mut env: Vec<(&'static str, String)> = vec![
-            // A debug log would hold the Authorization header.
-            ("GH_DEBUG", String::new()),
-            ("GH_PROMPT_DISABLED", "1".into()),
-            ("GH_NO_UPDATE_NOTIFIER", "1".into()),
-            ("GH_PAGER", String::new()),
-            ("NO_COLOR", "1".into()),
-        ];
-        env.extend(disabled_session_bus().map(|value| ("DBUS_SESSION_BUS_ADDRESS", value)));
-        env.extend(self.shared.program.env.iter().cloned());
-        let spec = Spec {
-            program: self.shared.program.program.clone().into_os_string(),
-            args: run.args,
-            cwd: run.cwd,
-            env,
-            stdin: run.stdin,
-            timeout: run.timeout,
-            max_output_bytes: run.max_output_bytes,
-        };
-        // The semaphore is never closed, so a failed acquire cannot happen.
-        let _permit = self.shared.permits.acquire().await;
-        process::run(spec).await.map_err(|failure| match failure {
-            Failure::Spawn(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                RunError::Missing
-            }
-            Failure::Spawn(error) | Failure::Read(error) => RunError::Spawn(error.to_string()),
-            Failure::Timeout => RunError::Timeout,
-        })
-    }
-
-    /// The login `gh` uses for `host`, read from its configuration without a request.
-    pub(crate) async fn account(&self, host: &str) -> Result<Option<String>> {
-        {
-            let accounts = self
-                .shared
-                .accounts
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
-            if let Some((at, account)) = accounts.get(host) {
-                let ttl = if account.is_some() {
-                    ACCOUNT_TTL
-                } else {
-                    MISSING_TTL
-                };
-                if at.elapsed() < ttl {
-                    return Ok(account.clone());
-                }
-            }
-        }
-        let mut run = Run::new(["config", "get", "user", "--host", host]);
-        run.timeout = Duration::from_secs(10);
-        let account = match self.run(run).await {
-            Ok(output) if output.code == Some(0) => {
-                Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
-                    .filter(|login| is_login(login))
-            }
-            Ok(_) | Err(RunError::Timeout | RunError::Spawn(_)) => None,
-            Err(RunError::Missing) => {
-                return Err(Error::CliMissing {
-                    host: host.to_owned(),
-                });
-            }
-        };
-        self.shared
-            .accounts
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(host.to_owned(), (Instant::now(), account.clone()));
-        Ok(account)
-    }
-
-    /// Forgets the login of `host`: the user may have switched accounts.
-    pub fn forget_account(&self, host: &str) {
-        self.shared
-            .accounts
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(host);
+        let room = max - bytes.len();
+        truncated |= length > room;
+        bytes.extend_from_slice(&buffer[..length.min(room)]);
     }
 }
 
-/// A GitHub login, with the underscore enterprise-managed ones carry.
-fn is_login(text: &str) -> bool {
-    (1..=39).contains(&text.len())
-        && text.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+/// Runs `gh` to completion, whatever it exits with; dropping the future kills it.
+pub(crate) async fn run(
+    gh: &GhProgram,
+    args: Vec<String>,
+    input: Option<Vec<u8>>,
+    timeout: Duration,
+    max_output_bytes: usize,
+) -> Result<Output, RunError> {
+    let mut command = Command::new(&gh.program);
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+        .args(args)
+        // A debug log would hold the Authorization header.
+        .env("GH_DEBUG", "")
+        .env("GH_PROMPT_DISABLED", "1")
+        .env("GH_NO_UPDATE_NOTIFIER", "1")
+        .env("GH_PAGER", "")
+        .env("NO_COLOR", "1")
+        .envs(disabled_session_bus().map(|value| ("DBUS_SESSION_BUS_ADDRESS", value)))
+        .envs(gh.env.iter().map(|(name, value)| (name, value)))
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    let mut child = command.spawn().map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            RunError::Missing
+        } else {
+            RunError::Failed(error.to_string())
+        }
+    })?;
+    let stdin = child.stdin.take();
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let failed = |error: std::io::Error| RunError::Failed(error.to_string());
+    let run = async {
+        // A child that exits before reading all of stdin breaks the pipe; its status says why.
+        let write = async move {
+            if let (Some(mut pipe), Some(input)) = (stdin, input) {
+                let _ = pipe.write_all(&input).await;
+                let _ = pipe.shutdown().await;
+            }
+        };
+        let (out, err, ()) = tokio::join!(
+            collect(stdout, max_output_bytes),
+            collect(stderr, 64 * 1024),
+            write
+        );
+        let (stdout, truncated) = out.map_err(failed)?;
+        let (stderr, _) = err.map_err(failed)?;
+        let status = child.wait().await.map_err(failed)?;
+        Ok(Output {
+            code: status.code(),
+            stdout,
+            truncated,
+            stderr: String::from_utf8_lossy(&stderr).into_owned(),
+        })
+    };
+    tokio::time::timeout(timeout, run)
+        .await
+        .unwrap_or(Err(RunError::Timeout))
 }
 
 /// `gh` reads its keyring through godbus, which autolaunches a `dbus-launch` daemon that outlives

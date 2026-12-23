@@ -3,6 +3,9 @@
 
 use std::cmp::Ordering;
 
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
+
 /// DUCET order of the ASCII punctuation and symbols.
 const PUNCTUATION: &str = "_-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
 
@@ -32,13 +35,34 @@ fn case_order(left: &str, right: &str) -> Ordering {
 /// `left.localeCompare(right)`.
 pub(crate) fn locale_compare(left: &str, right: &str) -> Ordering {
     // Compared as they are read: a listing sorts tens of thousands of paths.
-    fn weights(text: &str) -> impl Iterator<Item = u32> {
-        text.chars()
-            .filter(|c| !c.is_control() || c.is_whitespace())
+    fn weights(chars: impl Iterator<Item = char>) -> impl Iterator<Item = u32> {
+        chars
+            .filter(|c| !is_combining_mark(*c) && (!c.is_control() || c.is_whitespace()))
             .map(primary)
     }
-    weights(left)
-        .cmp(weights(right))
+    if left.is_ascii() && right.is_ascii() {
+        // Paths under one folder share a long start, which decides nothing.
+        let shared = left
+            .bytes()
+            .zip(right.bytes())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let (left, right) = (&left[shared..], &right[shared..]);
+        return weights(left.chars())
+            .cmp(weights(right.chars()))
+            .then_with(|| case_order(left, right));
+    }
+    // An accented letter sorts as its base letter, after the plain one.
+    weights(left.nfd())
+        .cmp(weights(right.nfd()))
+        .then_with(|| {
+            let marks = |text: &str| {
+                text.nfd()
+                    .filter(|c| is_combining_mark(*c))
+                    .collect::<String>()
+            };
+            marks(left).cmp(&marks(right))
+        })
         .then_with(|| case_order(left, right))
 }
 

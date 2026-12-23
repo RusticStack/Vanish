@@ -5,6 +5,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use crate::blocking;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -269,7 +270,8 @@ pub fn parse(text: &str) -> Option<ProjectFile> {
 #[must_use]
 pub fn load(workspace_root: &str) -> Option<ProjectFile> {
     let path = Path::new(workspace_root).join(FILE_NAME);
-    let text = match fs::read(&path) {
+    let read = path.clone();
+    let text = match blocking::run(workspace_root, move || fs::read(&read)).flatten() {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(error) => {
             if error.kind() != io::ErrorKind::NotFound {
