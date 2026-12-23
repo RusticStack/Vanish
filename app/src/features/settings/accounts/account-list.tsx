@@ -8,19 +8,18 @@ import { attempt } from "./parts";
 import { accountsData } from "./source";
 import { statusLabel, statusTone, versionLabel } from "./words";
 
-function StatusLine(props: { account: Account; siblings: boolean }) {
+function StatusLine(props: { account: Account }) {
   return (
     <View class="min-w-0 flex-row items-center gap-1">
       {statusTone(props.account) === "attention" ? <Icon name="triangle-alert" size="xs" tone="warning" /> : null}
       <Text class="min-w-0 shrink text-xs text-muted-foreground truncate">{statusLabel(props.account)}</Text>
-      {props.siblings && props.account.isDefault ? <Text class="text-xs text-muted-foreground">· Default</Text> : null}
+      {props.account.defaultModel !== null ? <Text class="text-xs text-muted-foreground">· New chats</Text> : null}
     </View>
   );
 }
 
 export function AccountList(props: { server: string; accounts: readonly Account[]; selected: string | null; onSelect: (id: string) => void; onAdd: () => void; class?: string }) {
   const data = accountsData();
-  const siblings = (account: Account) => props.accounts.filter((other) => other.provider === account.provider).length > 1;
   return (
     <View class={cx("shrink-0", props.class)} role="list" accessibilityLabel="Accounts">
       <Each of={props.accounts} key={(account) => account.id}>
@@ -43,7 +42,7 @@ export function AccountList(props: { server: string; accounts: readonly Account[
                     </View>
                   ) : null}
                 </View>
-                <StatusLine account={account()} siblings={siblings(account())} />
+                <StatusLine account={account()} />
               </View>
             </Press>
             <Switch checked={account().enabled} accessibilityLabel={`Use ${account().name}`} onChange={(enabled) => void attempt("Could not change the account", () => data.change(props.server, account().id, { enabled }))} />

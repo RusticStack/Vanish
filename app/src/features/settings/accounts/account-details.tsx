@@ -1,7 +1,7 @@
 // Everything about one account.
 import { computed, Text, View } from "nsh";
 import { confirm } from "../../../shell/api";
-import { Badge, Button, Icon, Select, SettingsRow, Spinner, Switch } from "../../../ui";
+import { Button, Icon, Select, SettingsRow, Spinner, Switch } from "../../../ui";
 import { AccountIcon, ColorPicker } from "./color";
 import type { Account } from "./data";
 import { DraftInput } from "./draft-input";
@@ -30,19 +30,27 @@ function StatusRow(props: { account: Account }) {
   );
 }
 
-function DefaultRow(props: { server: string; account: Account }) {
+/** One account for all new chats, whatever the provider: choosing it here replaces the one before. */
+function DefaultRow(props: { server: string; account: Account; starting: string | null }) {
   const data = accountsData();
-  const isDefault = computed(() => props.account.isDefault);
+  const isDefault = computed(() => props.account.defaultModel !== null);
+  const usable = computed(() => props.account.enabled && props.account.models.some((model) => !model.hidden));
   const words = () => {
-    if (!isDefault()) return `New chats with ${programNames[props.account.provider]} start with another account.`;
-    return props.account.enabled ? `New chats with ${programNames[props.account.provider]} start with this account.` : "It is off. Turn it on, or make another account the default.";
+    if (isDefault()) {
+      return props.account.enabled
+        ? `They start with this account and ${props.account.defaultModel}, unless a project has its own choice.`
+        : "They should start with this account, but it is off. Turn it on, or let Vanish choose.";
+    }
+    if (!usable()) return props.account.enabled ? "Sign in first to start new chats with this account." : "Turn this account on first to start new chats with it.";
+    return props.starting ? `They start with “${props.starting}” now.` : "Vanish chooses the account now.";
   };
+  const set = (id: string | null) => void attempt("Could not change the account for new chats", () => data.setDefault(props.server, id));
   return (
     <SettingsRow title="New chats" description={words()}>
       {isDefault() ? (
-        <Badge label="Default" variant="secondary" size="lg" />
+        <Button size="sm" variant="outline" label="Let Vanish choose" onPress={() => set(null)} />
       ) : (
-        <Button size="sm" variant="outline" label="Make default" disabled={!props.account.enabled} onPress={() => void attempt("Could not change the default account", () => data.setDefault(props.server, props.account.id))} />
+        <Button size="sm" variant="outline" label="Use for new chats" disabled={!usable()} onPress={() => set(props.account.id)} />
       )}
     </SettingsRow>
   );
@@ -81,7 +89,7 @@ function ProgramSettings(props: { server: string; account: Account }) {
   );
 }
 
-export function AccountDetails(props: { server: string; account: Account; siblings: boolean; now: number }) {
+export function AccountDetails(props: { server: string; account: Account; several: boolean; starting: string | null; now: number }) {
   const data = accountsData();
   const resettable = computed(() => props.account.builtIn && props.account.changed);
   const reset = async () => {
@@ -115,8 +123,8 @@ export function AccountDetails(props: { server: string; account: Account; siblin
             <DraftInput accessibilityLabel="Name" value={props.account.name} check={(value) => (value ? null : "Enter a name.")} onCommit={(name) => void attempt("Could not rename the account", () => data.change(props.server, props.account.id, { name }))} />
           </View>
         </SettingsRow>
-        <If when={props.siblings}>
-          <DefaultRow server={props.server} account={props.account} />
+        <If when={props.several}>
+          <DefaultRow server={props.server} account={props.account} starting={props.starting} />
         </If>
         <SettingsRow title="Usage access" description={`Lets Vanish read what ${programNames[props.account.provider]} wrote about past use, for the usage page.`}>
           <Switch checked={props.account.usageAccess} accessibilityLabel="Usage access" onChange={(usageAccess) => void attempt("Could not change the usage access", () => data.change(props.server, props.account.id, { usageAccess }))} />
