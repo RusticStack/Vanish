@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use vanish_contracts::{
-    CommandId, ModelSelection, OrchestrationV2AppThread, OrchestrationV2NativeRefStrength,
+    ChatAttachment, CommandId, ModelSelection, OrchestrationV2AppThread, OrchestrationV2NativeRefStrength,
     OrchestrationV2ProviderCapabilities, OrchestrationV2RunStatus,
     OrchestrationV2TurnCapabilities as Turns, ProjectId, ProviderInteractionMode, ProviderInstanceId, ProviderSessionId, Redacted, RuntimeMode, ThreadId,
 };
@@ -406,6 +406,35 @@ pub(super) fn checkpoint_cwd(
 }
 
 /// The thread id a command is about, in errors that name one.
+/// What a `/goal` message asks of the provider's goal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoalCommand {
+    Show,
+    Clear,
+    Pause,
+    Resume,
+    Set,
+}
+
+/// `None` for a message that is no `/goal` command (`parseGoalCommand`).
+#[must_use]
+pub fn parse_goal_command(text: &str, attachments: &[ChatAttachment]) -> Option<GoalCommand> {
+    if !attachments.is_empty() {
+        return None;
+    }
+    let rest = text.trim().strip_prefix("/goal")?;
+    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    Some(match rest.trim().to_lowercase().as_str() {
+        "" | "edit" => GoalCommand::Show,
+        "clear" => GoalCommand::Clear,
+        "pause" => GoalCommand::Pause,
+        "resume" => GoalCommand::Resume,
+        _ => GoalCommand::Set,
+    })
+}
+
 pub(super) fn thread_not_found(thread_id: &ThreadId) -> Error {
     Error::ThreadNotFound {
         thread_id: thread_id.clone(),
