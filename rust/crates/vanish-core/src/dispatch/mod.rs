@@ -46,6 +46,8 @@ pub fn decide_context(
         pending_restart_stop: None,
         mode_limit: options.mode_limit,
         command_id: Some(command.command_id().clone()),
+        worktree_setup_held: false,
+        deferred_start: None,
     })
 }
 

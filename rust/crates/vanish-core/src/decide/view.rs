@@ -5,18 +5,28 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::ops::ControlFlow;
 use std::rc::Rc;
 
 use serde::de::DeserializeOwned;
 use vanish_contracts::{
-    MessageId, OrchestrationV2AppThread, OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2ExecutionNode, OrchestrationV2Subagent, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2RuntimeRequest, OrchestrationV2ConversationMessage, OrchestrationV2PlanArtifact, OrchestrationV2CheckpointScope, OrchestrationV2Checkpoint, OrchestrationV2ContextHandoff, OrchestrationV2ContextTransfer,
+    MessageId, NodeId, OrchestrationV2AppThread, OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2ExecutionNode, OrchestrationV2Subagent, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2RuntimeRequest, OrchestrationV2ConversationMessage, OrchestrationV2PlanArtifact, OrchestrationV2CheckpointScope, OrchestrationV2Checkpoint, OrchestrationV2ContextHandoff, OrchestrationV2ContextTransfer,
     OrchestrationV2RunStatus, OrchestrationV2TurnItem, ProjectId, RunId, ThreadId, TurnItemId,
 };
 use vanish_db::rusqlite::{Connection, Params};
 
+use super::items::TurnItemExt;
 use super::queue;
+use crate::ids;
 use crate::model::{Effect, EffectStatus, Error, ProjectRecord};
 use crate::store::reads;
+
+fn decode<T: DeserializeOwned>(table: &'static str, body: &str) -> Result<T, Error> {
+    serde_json::from_str(body).map_err(|error| Error::StoredRecord {
+        table,
+        cause: error.to_string(),
+    })
+}
 
 /// Records of one kind, by thread.
 type Cache<T> = RefCell<BTreeMap<ThreadId, Rc<[T]>>>;
@@ -225,6 +235,233 @@ impl<'c> View<'c> {
         )
     }
 
+    /// The runs a dispatch reads: those queued or working, the newest, the last that ran and
+    /// those named. By ordinal, with the capture hold of [`Self::command_runs`].
+    pub fn run_window(
+        &self,
+        thread_id: &ThreadId,
+        keep: &[&RunId],
+    ) -> Result<Vec<OrchestrationV2Run>, Error> {
+        // Ids are strings, so the list is always writable.
+        let keep = serde_json::to_string(&keep.iter().map(|id| id.as_str()).collect::<Vec<_>>())
+            .unwrap_or_else(|_| "[]".to_owned());
+        let mut runs: Vec<OrchestrationV2Run> = self.bodies(
+            "runs",
+            "SELECT body FROM runs WHERE thread_id = ?1 AND id IN (
+               SELECT id FROM runs WHERE thread_id = ?1
+                 AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+               UNION SELECT id FROM (
+                 SELECT id FROM runs WHERE thread_id = ?1 ORDER BY ordinal DESC LIMIT 1)
+               UNION SELECT id FROM (
+                 SELECT id FROM runs WHERE thread_id = ?1 AND status <> 'queued'
+                   AND NOT (status = 'cancelled' AND json_extract(body, '$.startedAt') IS NULL)
+                 ORDER BY completed_at IS NULL DESC, completed_at DESC, ordinal DESC LIMIT 1)
+               UNION SELECT value FROM json_each(?2)
+             ) ORDER BY ordinal",
+            [thread_id.as_str(), keep.as_str()],
+        )?;
+        if let Some(latest) = queue::latest_started_run(&runs)
+            && self.awaits_checkpoint_capture(latest)?
+        {
+            let id = latest.id.clone();
+            for run in runs.iter_mut().filter(|run| run.id == id) {
+                run.status = OrchestrationV2RunStatus::Waiting;
+                run.completed_at = None;
+            }
+        }
+        Ok(runs)
+    }
+
+    /// The thread's records of one kind that belong to a run.
+    pub fn run_records<T: DeserializeOwned>(
+        &self,
+        thread_id: &ThreadId,
+        kind: &str,
+        run_id: &RunId,
+    ) -> Result<Vec<T>, Error> {
+        self.bodies(
+            "records",
+            "SELECT body FROM records WHERE run_id = ?1 AND kind = ?2 AND thread_id = ?3",
+            [run_id.as_str(), kind, thread_id.as_str()],
+        )
+    }
+
+    /// The thread's records of one kind that are not settled (the `records_open` index).
+    pub fn open_records<T: DeserializeOwned>(
+        &self,
+        thread_id: &ThreadId,
+        kind: &str,
+    ) -> Result<Vec<T>, Error> {
+        self.bodies(
+            "records",
+            "SELECT body FROM records WHERE thread_id = ?1 AND kind = ?2
+               AND status IN ('pending', 'starting', 'running', 'waiting', 'active')",
+            [thread_id.as_str(), kind],
+        )
+    }
+
+    /// One record of a kind.
+    pub fn record<T: DeserializeOwned>(&self, kind: &str, id: &str) -> Result<Option<T>, Error> {
+        Ok(self
+            .bodies(
+                "records",
+                "SELECT body FROM records WHERE id = ?1 AND kind = ?2",
+                [id, kind],
+            )?
+            .pop())
+    }
+
+    pub fn subagent(&self, task_id: &NodeId) -> Result<Option<OrchestrationV2Subagent>, Error> {
+        Ok(self
+            .bodies(
+                "subagents",
+                "SELECT body FROM subagents WHERE id = ?1",
+                [task_id.as_str()],
+            )?
+            .pop())
+    }
+
+    /// The tasks a run started.
+    pub fn run_subagents(
+        &self,
+        thread_id: &ThreadId,
+        run_id: &RunId,
+    ) -> Result<Vec<OrchestrationV2Subagent>, Error> {
+        self.bodies(
+            "subagents",
+            "SELECT body FROM subagents WHERE thread_id = ?1 AND run_id = ?2",
+            [thread_id.as_str(), run_id.as_str()],
+        )
+    }
+
+    /// Whether Stop reached the run: it keeps reading as running until its provider stops.
+    pub fn stop_reached(&self, thread_id: &ThreadId, run_id: &RunId) -> Result<bool, Error> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT 1 FROM items WHERE run_id = ?2 AND thread_id = ?1
+               AND type = 'run_interrupt_request' AND status <> 'cancelled' LIMIT 1",
+        )?;
+        Ok(statement.exists([thread_id.as_str(), run_id.as_str()])?)
+    }
+
+    /// The items of one type one run made.
+    pub fn run_items_of_type(
+        &self,
+        thread_id: &ThreadId,
+        run_id: &RunId,
+        item_type: &str,
+    ) -> Result<Vec<OrchestrationV2TurnItem>, Error> {
+        self.bodies(
+            "items",
+            "SELECT body FROM items WHERE run_id = ?1 AND thread_id = ?2 AND type = ?3
+             ORDER BY ordinal",
+            [run_id.as_str(), thread_id.as_str(), item_type],
+        )
+    }
+
+    /// The runs the context boundary and a provider thread's history turn on: those with a fresh
+    /// context and those at `ordinals`, with the prompts of each.
+    pub fn context_lineage(
+        &self,
+        thread_id: &ThreadId,
+        ordinals: &[u64],
+    ) -> Result<(Vec<OrchestrationV2Run>, Vec<OrchestrationV2TurnItem>), Error> {
+        let ordinals = serde_json::to_string(ordinals).unwrap_or_else(|_| "[]".to_owned());
+        let runs: Vec<OrchestrationV2Run> = self.bodies(
+            "runs",
+            "SELECT body FROM runs WHERE thread_id = ?1
+               AND (json_extract(body, '$.freshContext') = 1
+                    OR ordinal IN (SELECT value FROM json_each(?2)))
+             ORDER BY ordinal",
+            [thread_id.as_str(), ordinals.as_str()],
+        )?;
+        let mut prompts = Vec::new();
+        // Without a fresh run there is no boundary and no scheduled fresh session to tell apart.
+        if runs.iter().any(|run| run.fresh_context == Some(true)) {
+            for run in &runs {
+                prompts.extend(self.run_items_of_type(thread_id, &run.id, "user_message")?);
+                if let Some(item) = self.turn_item(&ids::user_turn_item(&run.user_message_id))?
+                    && !prompts.iter().any(|known| known.item_id() == item.item_id())
+                {
+                    prompts.push(item);
+                }
+            }
+        }
+        Ok((runs, prompts))
+    }
+
+    /// A run whose worktree preparation failed or was stopped before the run could start.
+    pub fn has_unprepared_worktree_run(&self, thread_id: &ThreadId) -> Result<bool, Error> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT 1 FROM runs WHERE thread_id = ?1 AND status IN ('failed', 'interrupted')
+               AND json_extract(body, '$.startedAt') IS NULL
+               AND json_extract(body, '$.workspacePreparation.type') = 'worktree' LIMIT 1",
+        )?;
+        Ok(statement.exists([thread_id.as_str()])?)
+    }
+
+    /// The run that started last.
+    pub fn last_started_run(
+        &self,
+        thread_id: &ThreadId,
+    ) -> Result<Option<OrchestrationV2Run>, Error> {
+        Ok(self
+            .bodies(
+                "runs",
+                "SELECT body FROM runs WHERE thread_id = ?1
+                   AND json_extract(body, '$.startedAt') IS NOT NULL
+                 ORDER BY json_extract(body, '$.startedAt') DESC, ordinal DESC LIMIT 1",
+                [thread_id.as_str()],
+            )?
+            .pop())
+    }
+
+    /// The runs that are neither queued nor rewound, the one that ran last first.
+    pub fn each_run_from_latest(
+        &self,
+        thread_id: &ThreadId,
+        mut visit: impl FnMut(&OrchestrationV2Run) -> Result<ControlFlow<()>, Error>,
+    ) -> Result<(), Error> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT body FROM runs WHERE thread_id = ?1
+               AND status NOT IN ('queued', 'rolled_back')
+             ORDER BY completed_at IS NULL DESC, completed_at DESC, ordinal DESC",
+        )?;
+        let mut rows = statement.query([thread_id.as_str()])?;
+        while let Some(row) = rows.next()? {
+            let run = decode("runs", row.get_ref(0)?.as_str().unwrap_or_default())?;
+            if visit(&run)?.is_break() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn has_message(&self, thread_id: &ThreadId) -> Result<bool, Error> {
+        let mut statement = self
+            .conn
+            .prepare_cached("SELECT 1 FROM messages WHERE thread_id = ?1 LIMIT 1")?;
+        Ok(statement.exists([thread_id.as_str()])?)
+    }
+
+    /// The thread's messages newest first, until `visit` has seen enough.
+    pub fn each_message_from_latest(
+        &self,
+        thread_id: &ThreadId,
+        mut visit: impl FnMut(&OrchestrationV2ConversationMessage) -> ControlFlow<()>,
+    ) -> Result<(), Error> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT body FROM messages WHERE thread_id = ?1 ORDER BY created_at DESC",
+        )?;
+        let mut rows = statement.query([thread_id.as_str()])?;
+        while let Some(row) = rows.next()? {
+            let message = decode("messages", row.get_ref(0)?.as_str().unwrap_or_default())?;
+            if visit(&message).is_break() {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// Records from the JSON `body` column of a query.
     pub fn bodies<T: DeserializeOwned>(
         &self,
@@ -237,12 +474,7 @@ impl<'c> View<'c> {
         let mut records = Vec::new();
         while let Some(row) = rows.next()? {
             let body: String = row.get(0)?;
-            records.push(
-                serde_json::from_str(&body).map_err(|error| Error::StoredRecord {
-                    table,
-                    cause: error.to_string(),
-                })?,
-            );
+            records.push(decode(table, &body)?);
         }
         Ok(records)
     }

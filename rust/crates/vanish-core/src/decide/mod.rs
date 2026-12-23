@@ -9,12 +9,14 @@
 //! Package D plans with C's [`PlanBuilder`], and reuses C's commands by calling the module's
 //! `decide` with a command it builds, or the helpers in [`queue`].
 
+pub mod citations;
 pub mod delegation;
 pub mod fork;
 pub mod handoff;
 pub mod items;
 pub mod messages;
 pub mod metadata;
+pub mod notification;
 pub mod plan;
 pub mod policy;
 pub mod project;

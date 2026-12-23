@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use vanish_contracts::{
-    EventId, NodeId, OrchestrationV2AppThread, OrchestrationV2ContextTransfer,
+    EventId, MessageId, NodeId, OrchestrationV2AppThread, OrchestrationV2ContextTransfer,
     OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode, OrchestrationV2ProviderThread,
     OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2RuntimeRequest,
     OrchestrationV2Subagent, OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId, RunId,
@@ -218,6 +218,61 @@ impl<'a> PlanBuilder<'a> {
     planned!(provider_threads: OrchestrationV2ProviderThread, provider_threads, ProviderThreadUpdated);
     planned!(runtime_requests: OrchestrationV2RuntimeRequest, runtime_requests, RuntimeRequestUpdated);
     planned!(messages: OrchestrationV2ConversationMessage, messages, MessageUpdated);
+    /// [`View::run_window`](super::View::run_window) with the planned runs.
+    pub fn run_window(
+        &self,
+        thread_id: &ThreadId,
+        keep: &[&RunId],
+    ) -> Result<Vec<OrchestrationV2Run>, Error> {
+        let stored = self.decision.view.run_window(thread_id, keep)?;
+        Ok(overlay(
+            &stored,
+            self.plan.events.iter().filter_map(|event| match event {
+                DomainEvent::RunCreated(event) if event.thread_id == *thread_id => {
+                    Some(event.payload.clone())
+                }
+                DomainEvent::RunUpdated(event) if event.thread_id == *thread_id => {
+                    Some(event.payload.clone())
+                }
+                _ => None,
+            }),
+            |a, b| a.id == b.id,
+        ))
+    }
+
+    /// A message as the planned events leave it.
+    pub fn message(
+        &self,
+        message_id: &MessageId,
+    ) -> Result<Option<OrchestrationV2ConversationMessage>, Error> {
+        let planned = self.plan.events.iter().rev().find_map(|event| match event {
+            DomainEvent::MessageUpdated(event) if event.payload.id == *message_id => {
+                Some(event.payload.clone())
+            }
+            _ => None,
+        });
+        match planned {
+            Some(message) => Ok(Some(message)),
+            None => self.decision.view.message(message_id),
+        }
+    }
+
+    /// Where the plan is now, to take back what a step added.
+    #[must_use]
+    pub fn mark(&self) -> (usize, usize, Option<EffectCancellation>) {
+        (
+            self.plan.events.len(),
+            self.plan.effects.len(),
+            self.plan.cancel_effects.clone(),
+        )
+    }
+
+    pub fn rewind(&mut self, mark: (usize, usize, Option<EffectCancellation>)) {
+        self.plan.events.truncate(mark.0);
+        self.plan.effects.truncate(mark.1);
+        self.plan.cancel_effects = mark.2;
+    }
+
     /// Every turn item of the thread with the planned ones. Loads the whole thread.
     pub fn turn_items(&self, thread_id: &ThreadId) -> Result<Vec<OrchestrationV2TurnItem>, Error> {
         let stored = self.decision.view.turn_items(thread_id)?;

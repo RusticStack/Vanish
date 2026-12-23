@@ -196,9 +196,16 @@ impl Fixture {
                             provider_session.id.clone(),
                             SessionFacts {
                                 provider_session,
-                                background_tasks_end_with_process: false,
+                                background_tasks_end_with_process: result
+                                    ["backgroundTasksEndWithProcess"]
+                                    .as_bool()
+                                    .unwrap_or(false),
                                 idle_timeout: None,
                                 running_detached_command: None,
+                                has_background_work: false,
+                                reports_steer_acceptance: result["reportsSteerAcceptance"]
+                                    .as_bool()
+                                    .unwrap_or(false),
                             },
                         );
                     }
