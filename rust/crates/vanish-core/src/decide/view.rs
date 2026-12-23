@@ -268,6 +268,34 @@ impl<'c> View<'c> {
         Ok(runs)
     }
 
+    /// The runs that are queued or working as they are stored, by ordinal: without the capture
+    /// hold, for the rules that do not start or steer a turn.
+    pub fn live_runs(&self, thread_id: &ThreadId) -> Result<Vec<OrchestrationV2Run>, Error> {
+        self.bodies(
+            "runs",
+            "SELECT body FROM runs WHERE thread_id = ?1
+               AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+             ORDER BY ordinal",
+            [thread_id.as_str()],
+        )
+    }
+
+    /// The run with the highest ordinal, or of those that left the queue.
+    pub fn newest_run(
+        &self,
+        thread_id: &ThreadId,
+        with_queued: bool,
+    ) -> Result<Option<OrchestrationV2Run>, Error> {
+        Ok(self
+            .bodies(
+                "runs",
+                "SELECT body FROM runs WHERE thread_id = ?1 AND (?2 OR status <> 'queued')
+                 ORDER BY ordinal DESC LIMIT 1",
+                (thread_id.as_str(), with_queued),
+            )?
+            .pop())
+    }
+
     /// The thread's records of one kind that belong to a run.
     pub fn run_records<T: DeserializeOwned>(
         &self,

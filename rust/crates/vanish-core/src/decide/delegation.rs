@@ -304,7 +304,7 @@ fn run_turn(
     Ok((turns, attempts))
 }
 
-fn provider_turn_id(
+pub(super) fn provider_turn_id(
     plan: &PlanBuilder<'_>,
     thread_id: &ThreadId,
     run: &OrchestrationV2Run,

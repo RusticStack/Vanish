@@ -4,12 +4,13 @@ use std::collections::HashMap;
 
 use vanish_contracts::{
     MessageId, OrchestrationV2AppThread, OrchestrationV2ConversationMessage,
-    OrchestrationV2ExecutionNodeStatus, OrchestrationV2Run, OrchestrationV2RunAttemptStatus,
+    OrchestrationV2ExecutionNodeStatus, OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2RunAttemptStatus,
     OrchestrationV2RunStatus, RunId, ThreadId,
 };
 
 use super::{PlanBuilder, pull_requests};
 use crate::model::{Command, Error, EventBody};
+use crate::store::reads;
 
 /// Plans the commands [`super::decide`] sends here.
 pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
@@ -143,18 +144,20 @@ pub fn cancel_queued_run(
 ) -> Result<(), Error> {
     let view = plan.decision().view;
     let now = plan.decision().now;
-    let Some(mut run) = plan.runs(thread_id)?.into_iter().find(|run| run.id == *run_id) else {
+    let Some(mut run) = plan
+        .run_window(thread_id, &[])?
+        .into_iter()
+        .find(|run| run.id == *run_id) else {
         return Ok(());
     };
-    let root = plan
-        .nodes(thread_id)?
-        .into_iter()
-        .find(|node| Some(&node.id) == run.root_node_id.as_ref());
+    let root = match &run.root_node_id {
+        Some(id) => reads::node(view.conn(), id)?,
+        None => None,
+    };
     let attempt = view
-        .run_attempts(thread_id)?
-        .iter()
-        .find(|attempt| Some(&attempt.id) == run.active_attempt_id.as_ref())
-        .cloned();
+        .run_records::<OrchestrationV2RunAttempt>(thread_id, "attempt", run_id)?
+        .into_iter()
+        .find(|attempt| Some(&attempt.id) == run.active_attempt_id.as_ref());
     run.status = OrchestrationV2RunStatus::Cancelled;
     run.queue_position = Some(None);
     run.completed_at = Some(now);

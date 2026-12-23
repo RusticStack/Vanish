@@ -179,6 +179,15 @@ pub(super) fn dispatch(
     delegation::record_followup(plan, command)
 }
 
+/// The message alone, for a command that checked the thread itself and does more than send.
+pub(super) fn send(
+    plan: &mut PlanBuilder<'_>,
+    command: &MessageDispatch,
+    preserve_queue_hold: bool,
+) -> Result<(), Error> {
+    send::send(plan, command, preserve_queue_hold)
+}
+
 /// Providers own native subagent conversations, and a moved thread goes on elsewhere.
 fn refuse_read_only(plan: &PlanBuilder<'_>, command: &MessageDispatch) -> Result<(), Error> {
     let Some(thread) = plan.thread(&command.thread_id)? else {
