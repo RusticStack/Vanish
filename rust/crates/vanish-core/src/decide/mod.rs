@@ -12,12 +12,14 @@
 pub mod delegation;
 pub mod fork;
 pub mod handoff;
+pub mod items;
 pub mod messages;
 pub mod metadata;
 pub mod plan;
 pub mod policy;
 pub mod project;
 pub mod provider_switch;
+pub mod pull_requests;
 pub mod queue;
 pub mod requests;
 pub mod runs;
