@@ -217,6 +217,7 @@ fn prepare(
         cwd,
         message,
         attachments,
+        model_selection: thread.model_selection.clone(),
         previous_title: (*kind == TitleKind::Regenerate).then(|| thread.title.clone()),
         fork_source,
     })))
