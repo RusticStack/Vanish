@@ -10,6 +10,7 @@ export { canGoBack, canGoForward, currentChat, goBack, goForward, navigate, repl
 export { notify } from "./notify";
 export { activateSurface, closeSurface, openSurface, setPanelOpen, setTerminalOpen, type Surface, type SurfaceKind } from "./panels";
 export { Placeholder } from "./Placeholder";
+export { attempt, liveList, liveText, liveValue, type LiveList } from "./live";
 export { registerRegion, type Region } from "./regions";
 export { setSetting, setting, type DeviceSettings } from "./settings";
 

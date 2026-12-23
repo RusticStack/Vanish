@@ -20,8 +20,9 @@ A feature may add files, tests and data of its own inside its folder, and never 
 
 | For | Use |
 | --- | --- |
-| Server data | `client()`: `projects()`, `threads()`, `rows(chat)`, `connections()` and its commands. Keep no copy of what it returns |
-| Data `Client` does not have yet | a small interface and invented data in your folder (`data.ts`); list it in your report so it moves into `Client` when the Rust client is wired in |
+| Server data | `client()`: `projects()`, `connections()`, `threads.keys()`, `threads.row(key)`, `findThread(chat)` and its commands. Keep no copy of what it returns |
+| A command | `await attempt("Could not rename the thread", client().renameThread(chat, title))`: false when it failed, and a notice said why |
+| Data only your area needs | a module of your own in `ext/vanish-native` (its README has one example of each kind), turned into signals by `liveValue`, `liveList` and `liveText`; invented data for tests in your folder |
 | Where the app is | `route()`, `currentChat()`, `navigate()`, `goBack()` |
 | Right panel and drawer | `openSurface(kind, { resource, title })`, `closeSurface`, `setTerminalOpen` |
 | A named action (palette, menu, shortcut) | `registerCommands([{ id, title, icon, run, enabled }])` in your component; it lasts while the component does. Use the ids of the original's shortcuts and the key works by itself; `shortcutFor(id)` gives its text |
