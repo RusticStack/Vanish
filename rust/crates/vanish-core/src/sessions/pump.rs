@@ -485,6 +485,7 @@ impl Pump {
             detached: close.detach,
             others_live: self.shared.is_live(&self.key.0),
         };
+        self.shared.deps.batcher.barrier(&self.key.1).await;
         release::write_records(&self.shared.deps.store, &self.shared.deps.ingest, released).await;
     }
 }

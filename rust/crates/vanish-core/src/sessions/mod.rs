@@ -623,6 +623,12 @@ impl Sessions {
         Ok(())
     }
 
+    /// Waits until the provider snapshots queued for the thread are stored. A write that changes
+    /// the thread's records comes after them.
+    pub async fn barrier(&self, thread_id: &ThreadId) {
+        self.shared.deps.batcher.barrier(thread_id).await;
+    }
+
     /// Stores one update (`ingestNormalized`).
     pub async fn ingest(&self, input: IngestInput) -> Result<Vec<StoredEvent>, Error> {
         self.shared.deps.ingest_input(input).await
