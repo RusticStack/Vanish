@@ -25,4 +25,5 @@ pub use generated::*;
 pub use hand::*;
 pub use rpc::{Rpc, RpcKind};
 pub use sparse::server_settings_defaults_digest;
+pub use wire::shell::{compact_shell_project_row, compact_shell_thread_row};
 pub use types::{DateTimeUtc, DurationMillis, EffectOption, Empty, JsonText, Never, Redacted};

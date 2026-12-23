@@ -649,7 +649,7 @@ pub(crate) fn search(
             (result, next) = fallback;
         }
     }
-    result.truncated |= view.index.truncated;
+    result.truncated |= view.partial() || (view.facts.status_unknown && filters.reads_status());
     result.regex_fallback_error = fallback_error;
     (result, next)
 }

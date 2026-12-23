@@ -1,30 +1,94 @@
-//! Client queries (`ProjectionStore.ts` reads, paging, search, find, `WireProjection.ts`)
-//! and the read tables only they use: `shell` and `search`. Package B.
-// Signatures from package 0. Package B implements them and removes this line.
-#![allow(unused_variables, dead_code)]
+//! Reading what the store holds as contract values: thread shells, thread histories and search.
+//! Nothing here writes, except [`apply_derived`] and [`rebuild_derived`], which the writer runs
+//! inside the commit that changed the records.
 
-use vanish_contracts::{DateTimeUtc, ThreadId};
+mod items;
+mod rows;
+pub(crate) mod search;
+pub(crate) mod shell;
+pub(crate) mod text;
+pub(crate) mod tool;
+pub(crate) mod wire;
+
+use indexmap::IndexSet;
+use vanish_contracts::{DateTimeUtc, OrchestrationV2ThreadShell, ThreadId};
 use vanish_db::rusqlite::Connection;
 
-use crate::model::{Error, StoredEvent};
+use crate::model::{DomainEvent, Error, EventExt as _, StoredEvent};
+use crate::store::one;
 
-/// Brings the shell and search rows of these events up to date. [`crate::store::Tx::commit`]
-/// and `write` call it in their transaction, after the record rows are written.
+/// The shell row of one thread.
+///
+/// # Errors
+///
+/// A stored row that cannot be read.
+pub fn thread_shell(
+    conn: &Connection,
+    thread_id: &ThreadId,
+) -> Result<Option<OrchestrationV2ThreadShell>, Error> {
+    one(
+        conn,
+        "shell",
+        "SELECT s.body FROM shell s JOIN threads t ON t.id = s.thread_id
+         WHERE s.thread_id = ?1 AND t.deleted_at IS NULL",
+        [thread_id.as_str()],
+    )
+}
+
+/// Brings the shell rows and the search index up to date with events already applied.
+///
+/// # Errors
+///
+/// A stored record that cannot be read, or a failed write.
 pub fn apply_derived(
     conn: &Connection,
     events: &[StoredEvent],
-    now: DateTimeUtc,
+    _now: DateTimeUtc,
 ) -> Result<(), Error> {
-    // Package B fills this in. Until then there is nothing to derive, so commits run.
-    Ok(())
+    let mut threads = IndexSet::new();
+    for stored in events {
+        let event = &stored.event;
+        threads.insert(event.event_thread_id().clone());
+        // A record can belong to another thread than the one its event names.
+        match event {
+            DomainEvent::MessageUpdated(update) => {
+                threads.insert(update.payload.thread_id.clone());
+                search::index_message(conn, &update.payload)?;
+            }
+            DomainEvent::RunCreated(update) => {
+                threads.insert(update.payload.thread_id.clone());
+            }
+            DomainEvent::RunUpdated(update) => {
+                threads.insert(update.payload.thread_id.clone());
+            }
+            DomainEvent::TurnItemUpdated(update) => {
+                threads.insert(items::thread_id(&update.payload).clone());
+            }
+            DomainEvent::ProviderThreadUpdated(update) => {
+                threads.extend(update.payload.app_thread_id.clone());
+            }
+            // A session's error shows on every thread it serves.
+            DomainEvent::ProviderSessionAttached(update) => {
+                threads.extend(rows::threads_of_session(conn, update.payload.id.as_str())?);
+            }
+            _ => {}
+        }
+    }
+    rows::refresh(conn, threads)
 }
 
-/// The same for whole threads written without events ([`crate::store::Tx::load`], imports).
+/// Derives again what [`apply_derived`] keeps, for threads whose records were written directly.
+///
+/// # Errors
+///
+/// A stored record that cannot be read, or a failed write.
 pub fn rebuild_derived(
     conn: &Connection,
     thread_ids: &[ThreadId],
-    now: DateTimeUtc,
+    _now: DateTimeUtc,
 ) -> Result<(), Error> {
-    // Package B fills this in. Until then there is nothing to derive, so loads run.
-    Ok(())
+    for thread_id in thread_ids {
+        search::index_thread(conn, thread_id, search::is_searchable(conn, thread_id)?)?;
+    }
+    rows::refresh(conn, thread_ids.iter().cloned().collect())
 }

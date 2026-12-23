@@ -402,6 +402,16 @@ pub(super) fn expand(value: &mut Value, target: TargetOf) {
     }
 }
 
+/// A thread row as a compact shell snapshot sends it, for a caller that keeps rows ready to send.
+pub fn compact_shell_thread_row(row: &mut Object) {
+    compact_thread(row);
+}
+
+/// A project row as a compact shell snapshot sends it.
+pub fn compact_shell_project_row(row: &mut Object) {
+    compact_project(row);
+}
+
 pub(super) fn compact(mut value: Value, target: TargetOf) -> Value {
     let Value::Object(object) = &mut value else {
         return value;

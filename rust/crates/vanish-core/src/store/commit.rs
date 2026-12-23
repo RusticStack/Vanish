@@ -275,7 +275,7 @@ impl Tx<'_> {
         if let Some(run_id) = &plan.delegated_completion_only_run_id {
             apply::delegated_completion_only(self.conn, &mut events, Some(run_id))?;
         }
-        apply::normalize(self.conn, &mut events, None, false)?;
+        apply::normalize(self.conn, &mut events, None, None, false)?;
         let stored = append(self.conn, Some(&command_id), events)?;
         receipt.result_sequence = match stored.last() {
             Some(last) => last.sequence,
@@ -449,6 +449,7 @@ impl Tx<'_> {
             self.conn,
             &mut events,
             write.move_turn_item_to_end.as_ref(),
+            write.run_start_item.as_ref(),
             write.keep_stored_context_usage,
         )?;
         let stored = append(self.conn, write.command_id.as_ref(), events)?;
