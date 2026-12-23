@@ -22,6 +22,7 @@ pub mod plan;
 pub mod policy;
 pub mod project;
 pub mod provider_switch;
+pub(crate) mod reactions;
 pub mod pull_requests;
 pub mod queue;
 pub mod requests;
@@ -29,6 +30,7 @@ pub mod restart_note;
 pub mod runs;
 pub mod settlement;
 pub mod stop;
+pub(crate) mod task_result;
 pub(crate) mod text;
 pub mod background;
 pub(crate) mod limit_recovery;
@@ -140,7 +142,11 @@ fn route(command: &Command) -> Planner {
             | S::DelegatedTaskRemoteRequest { .. }
             | S::DelegatedTaskRemoteStart { .. }
             | S::DelegatedTaskRemoteComplete { .. }
-            | S::DelegatedTaskRemoteStop { .. } => delegation::decide,
+            | S::DelegatedTaskRemoteStop { .. }
+            | S::DelegatedTaskFinalize { .. }
+            | S::DelegatedTaskDeliverySettle { .. }
+            | S::DelegatedTaskDeliveryReopen { .. } => delegation::decide,
+            S::ThreadHoldsRelease { .. } | S::RestartContinuationRetry { .. } => reactions::decide,
             S::ThreadHandoffUpdate { .. } => handoff::decide,
         },
     }
