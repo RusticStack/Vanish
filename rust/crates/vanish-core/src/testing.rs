@@ -261,6 +261,8 @@ fn encode_durations(value: &mut Value) {
 fn no_provider() -> ProviderFacts {
     ProviderFacts {
         driver: None,
+        continuation_key: None,
+        enabled: true,
         capabilities: None,
         supported_runtime_modes: Vec::new(),
     }
