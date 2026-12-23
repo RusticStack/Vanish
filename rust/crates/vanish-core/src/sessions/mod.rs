@@ -7,6 +7,7 @@
 pub mod bridge;
 pub mod claude;
 pub mod codex;
+mod batch;
 mod ingest;
 mod trim;
 

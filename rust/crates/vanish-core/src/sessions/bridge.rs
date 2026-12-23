@@ -20,13 +20,13 @@ use vanish_contracts::{
     OrchestrationV2ConversationMessage, OrchestrationV2CreationSource,
     OrchestrationV2ExecutionNode, OrchestrationV2ExecutionNodeKind,
     OrchestrationV2ExecutionNodeStatus, OrchestrationV2LatestVisibleMessageSummaryRole,
-    OrchestrationV2NativeRefStrength, OrchestrationV2ProviderFailure,
+    OrchestrationV2NativeRefStrength, OrchestrationV2PlanArtifact, OrchestrationV2ProviderFailure,
     OrchestrationV2ProviderFailureClass, OrchestrationV2ProviderRef, OrchestrationV2ProviderRetry,
     OrchestrationV2Subagent, OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
     OrchestrationV2TurnItemAssistantMessage, OrchestrationV2TurnItemAssistantMessagePhase,
     OrchestrationV2TurnItemError, OrchestrationV2TurnItemReasoning, OrchestrationV2TurnItemStatus,
     OrchestrationV2TurnItemSubagent, OrchestrationV2TurnItemUserMessage,
-    OrchestrationV2UserMessageInputIntent, ProviderDriverKind, ProviderInstanceId,
+    OrchestrationV2UserMessageInputIntent, PlanId, ProviderDriverKind, ProviderInstanceId,
     ProviderThreadId, ProviderTurnId, RunId, ThreadId, ToolActivityIcon, ToolActivitySource,
     ToolActivitySurface, TurnItemId, lit,
 };
@@ -1174,6 +1174,28 @@ pub fn item_scope(item: &OrchestrationV2TurnItem) -> (&ThreadId, Option<&RunId>,
         };
     }
     scope!(Notification UserMessage AssistantMessage Reasoning ProposedPlan TodoList UserInputRequest FileChange CommandExecution FileSearch WebSearch ApprovalRequest Checkpoint RunInterruptRequest RunInterruptResult SystemNotice Error Compaction Handoff Fork ThreadCreated SecretRequest LinkRequest HandoffRequest Subagent DynamicTool)
+}
+
+/// The id of an item of any kind.
+#[must_use]
+pub fn item_id(item: &OrchestrationV2TurnItem) -> &TurnItemId {
+    macro_rules! id {
+        ($($variant:ident)*) => {
+            match item {
+                $(OrchestrationV2TurnItem::$variant(item) => &item.id,)*
+            }
+        };
+    }
+    id!(Notification UserMessage AssistantMessage Reasoning ProposedPlan TodoList UserInputRequest FileChange CommandExecution FileSearch WebSearch ApprovalRequest Checkpoint RunInterruptRequest RunInterruptResult SystemNotice Error Compaction Handoff Fork ThreadCreated SecretRequest LinkRequest HandoffRequest Subagent DynamicTool)
+}
+
+/// The thread and id of a plan.
+#[must_use]
+pub fn plan_scope(plan: &OrchestrationV2PlanArtifact) -> (&ThreadId, &PlanId) {
+    match plan {
+        OrchestrationV2PlanArtifact::ProposedPlan(plan) => (&plan.thread_id, &plan.id),
+        OrchestrationV2PlanArtifact::TodoList(plan) => (&plan.thread_id, &plan.id),
+    }
 }
 
 /// The id of a turn's single failure row.
