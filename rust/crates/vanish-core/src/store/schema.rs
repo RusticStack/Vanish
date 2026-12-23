@@ -88,10 +88,21 @@ CREATE INDEX threads_settled ON threads (settled_at) WHERE settled_at IS NOT NUL
 CREATE INDEX threads_parent ON threads (parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX threads_origin ON threads (origin) WHERE origin IS NOT NULL;
 
+-- The thread's shell row, derived after every write that can change it.
 CREATE TABLE shell (
   thread_id TEXT PRIMARY KEY,
-  body TEXT NOT NULL
+  body TEXT NOT NULL,
+  -- The row as a compact snapshot sends it, with a slot for each string it may intern, and
+  -- those strings as JSON. A list of thousands is put together without reading `body`.
+  wire TEXT NOT NULL,
+  slots TEXT NOT NULL,
+  -- For a fork that shows the source's items: a change there changes this row.
+  source TEXT,
+  items INTEGER NOT NULL,
+  -- Whether the thread's messages are in the search index.
+  searched INTEGER NOT NULL
 );
+CREATE INDEX shell_source ON shell (source) WHERE source IS NOT NULL;
 
 CREATE TABLE runs (
   id TEXT NOT NULL UNIQUE,
@@ -105,6 +116,9 @@ CREATE TABLE runs (
 );
 CREATE INDEX runs_owing ON runs (thread_id) WHERE owes = 1;
 CREATE INDEX runs_thread ON runs (thread_id, ordinal);
+CREATE INDEX runs_ended ON runs (thread_id, completed_at, ordinal);
+CREATE INDEX runs_hidden ON runs (thread_id, status)
+  WHERE status IN ('queued', 'cancelled', 'rolled_back');
 CREATE INDEX runs_live ON runs (thread_id, ordinal)
   WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting');
 
@@ -122,6 +136,8 @@ CREATE TABLE items (
 );
 CREATE INDEX items_thread ON items (thread_id, ordinal);
 CREATE INDEX items_run ON items (run_id, ordinal) WHERE run_id IS NOT NULL;
+CREATE INDEX items_run_type ON items (run_id, type, ordinal) WHERE run_id IS NOT NULL;
+CREATE INDEX items_thread_run ON items (thread_id, run_id);
 CREATE INDEX items_open ON items (thread_id, ordinal)
   WHERE status IN ('pending', 'running', 'waiting');
 CREATE INDEX items_user ON items (thread_id, ordinal) WHERE type = 'user_message';
@@ -145,6 +161,9 @@ CREATE TABLE messages (
   body TEXT NOT NULL
 );
 CREATE INDEX messages_thread ON messages (thread_id, created_at, id);
+CREATE INDEX messages_run ON messages (run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX messages_user ON messages (thread_id, json_extract(body, '$.updatedAt'), id)
+  WHERE json_extract(body, '$.role') = 'user';
 
 -- Attempts, nodes, provider threads and turns, requests, plans, checkpoint scopes,
 -- checkpoints and handoffs.

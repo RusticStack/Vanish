@@ -24,6 +24,7 @@ use crate::model::{
 };
 
 pub use positions::ItemPlacement;
+pub(crate) use rows::{decode, many, one};
 
 /// Publications a subscriber may fall behind by before it resumes from the database.
 const PUBLICATIONS_BUFFERED: usize = 1024;
