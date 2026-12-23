@@ -218,3 +218,68 @@ test("a prompt put aside comes back", async () => {
   await app.press("label:Take back: for later");
   await app.waitUntil(() => text(app) === "for later");
 });
+
+test("the first message makes the chat, opens it and carries where it works", async () => {
+  const app = await start();
+  await app.waitFor("id:strip");
+  await app.type(message, "Write the setup guide");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "send").length === 1);
+  expect(sentOf(app, "send")[0].workspace).not.toBe(null);
+  await app.waitUntil(() => !app.shows("id:strip"));
+  expect(text(app)).toBe("");
+});
+
+test("a pasted key stays out of the message", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.paste(message, { text: "OPENAI_API_KEY=sk-abcdefghijklmnop1234" });
+  await app.waitUntil(() => text(app)!.includes("key-1"));
+  expect(text(app)).not.toContain("sk-abcdefghijklmnop1234");
+});
+
+test("a request folds away and comes back with its keys", async () => {
+  const app = await start();
+  await openChat(app, "Add rate limits to the public routes");
+  await app.waitFor("Allow once");
+  await app.press("label:Fold away");
+  await app.waitUntil(() => !app.shows("Allow once"));
+  await app.wait(500);
+  await app.keyboard.press("alt+1");
+  expect(sentOf(app, "decide").length).toBe(0);
+  await app.press("label:Command approval, show");
+  await app.waitFor("Allow once");
+});
+
+test("a plan starts in a new chat by its key", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await change(app, { thread: "queue", ask: "plan" });
+  await app.waitFor("Implement in a new chat");
+  await app.wait(500);
+  await app.keyboard.press("alt+2");
+  await app.waitUntil(() => sentOf(app, "implement").length === 1);
+  expect(sentOf(app, "implement")[0].value.newChat).toBe(true);
+});
+
+test("a secret goes out once and never through the text", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await change(app, { thread: "queue", ask: "secret" });
+  await app.waitFor("Save securely");
+  await app.type("label:STRIPE_TEST_KEY", "hunter22");
+  await app.press("role:button[Save securely]");
+  await app.waitUntil(() => sentOf(app, "answerSecret").length === 1);
+  expect(JSON.stringify(app.storage())).not.toContain("hunter22");
+  expect(text(app)).toBe("");
+});
+
+test("dropped files are attached and Tab leaves the field", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.dropFiles("id:composer", ["file:///C:/work/shot.png", "file:///C:/work/notes.txt"]);
+  await app.waitFor("notes.txt");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("x");
+  expect(text(app)).toBe("");
+});

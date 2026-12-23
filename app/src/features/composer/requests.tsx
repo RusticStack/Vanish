@@ -51,7 +51,8 @@ export function Requests(props: {
             cleanup(() => props.onCard(null));
           }}
           style={createMotion({ enter: "fadeIn", duration: 150 }).style}
-          class="mx-5.5 overflow-hidden rounded-t-2xl border border-b-0 border-border bg-card focus-visible:ring-2 focus-visible:ring-ring"          focusable
+          class="mx-5.5 overflow-hidden rounded-t-2xl border border-b-0 border-border bg-card focus-visible:ring-2 focus-visible:ring-ring"
+          focusable
           accessible={false}
           role="group"
           accessibilityLabel={`${kindName(request())}${props.requests.length > 1 ? `, ${at() + 1} of ${props.requests.length}` : ""}`}
