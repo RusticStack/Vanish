@@ -3,6 +3,7 @@
 
 use std::borrow::Borrow;
 
+pub use super::attachments::thread_attachment_ids;
 use vanish_contracts::{
     CommandId, ContextHandoffId, DateTimeUtc, MessageId, NodeId, OrchestrationV2AppThread,
     OrchestrationV2Checkpoint,
@@ -18,8 +19,8 @@ use vanish_db::rusqlite::{Connection, OptionalExtension as _, Row, params};
 use super::outbox;
 use super::rows::{self, many, one};
 use crate::model::{
-    ClaimOptions, CommandReceipt, Effect, Error, ImportOrigin, ProjectRecord, ReceiptStatus,
-    SessionBinding, StoredEvent,
+    ClaimOptions, CommandReceipt, Effect, Error, ImportOrigin, ImportedChat, ProjectRecord,
+    ReceiptStatus, SessionBinding, StoredEvent,
 };
 
 pub fn thread(
@@ -805,6 +806,54 @@ pub fn thread_by_native_session(
             table: "thread",
             cause: error.to_string(),
         })
+}
+
+/// What an import needs to know about a session it may hold already.
+pub fn imported_chat(
+    conn: &Connection,
+    origin: &ImportOrigin,
+) -> Result<Option<ImportedChat>, Error> {
+    let Some(thread_id) = thread_by_native_session(conn, origin)? else {
+        return Ok(None);
+    };
+    let (project_id, imported, ran_here): (String, Option<String>, bool) = conn
+        .prepare_cached("SELECT project_id, origin_import, ran_here FROM threads WHERE id = ?1")?
+        .query_row([thread_id.as_str()], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+    let updated_at = imported
+        .map(|body| rows::decode::<OrchestrationV2AppThread>("thread", &body))
+        .transpose()?
+        .map(|thread| thread.updated_at);
+    Ok(Some(ImportedChat {
+        thread_id,
+        project_id: ProjectId::new(project_id).map_err(|error| Error::StoredRecord {
+            table: "thread",
+            cause: error.to_string(),
+        })?,
+        // One that was not imported was started here.
+        ran_here: ran_here || updated_at.is_none(),
+        updated_at,
+    }))
+}
+
+/// Deleted threads that still have content, for a purge that had to wait.
+pub fn unpurged_thread_ids(conn: &Connection) -> Result<Vec<ThreadId>, Error> {
+    let mut statement = conn.prepare_cached(
+        "SELECT id FROM threads WHERE deleted_at IS NOT NULL
+           AND json_extract(body, '$.title') <> 'Deleted thread'",
+    )?;
+    let ids = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    ids.into_iter()
+        .map(|id| {
+            ThreadId::new(id).map_err(|error| Error::StoredRecord {
+                table: "thread",
+                cause: error.to_string(),
+            })
+        })
+        .collect()
 }
 
 /// True for an imported thread that has to continue in a copy ([`crate::model::ImportedThread::fork`]).

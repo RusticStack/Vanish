@@ -7,6 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::Models;
 use crate::transcript::{self, History};
 use crate::types::{Account, Chat, Continuation, Project, Provider, Scan, Server};
 
@@ -23,11 +24,16 @@ pub enum Lookup<'a> {
     Account(&'a Account),
     Server(&'a Server),
     Project(&'a Path),
-    /// Including a session that was started in Vanish itself.
-    Chat {
-        provider: Provider,
-        session_id: &'a str,
-    },
+}
+
+/// A chat the core already holds: imported earlier, or a session started in Vanish itself.
+#[derive(Debug, Clone)]
+pub struct Existing {
+    pub project_id: String,
+    /// The time the vendor's transcript had when it was imported, as [`Chat::updated_at`] writes it.
+    pub updated_at: Option<String>,
+    /// A turn has run in Vanish. Its history is then Vanish's own and is never replaced.
+    pub ran_here: bool,
 }
 
 /// A chat to create. It must be stored with its history in one step, or not at all.
@@ -58,6 +64,15 @@ pub trait Host: Sync {
         &self,
         project: &Project,
     ) -> impl Future<Output = Result<String, HostError>> + Send;
+    fn find_chat(
+        &self,
+        provider: Provider,
+        session_id: &str,
+    ) -> impl Future<Output = Result<Option<Existing>, HostError>> + Send;
+    /// The models that can be chosen now.
+    fn models(&self) -> &Models;
+    /// Adds the chat, or brings an imported one up to date ([`Existing`]). What the user changed in
+    /// Vanish, such as its title, stays.
     fn add_chat(&self, chat: NewChat<'_>)
     -> impl Future<Output = Result<String, HostError>> + Send;
 }
@@ -85,7 +100,7 @@ pub struct Choices {
     pub copy_open_chats: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Kind {
     Account,
@@ -94,19 +109,29 @@ pub enum Kind {
     Chat,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "type", content = "detail")]
 pub enum Outcome {
     Added,
+    /// Imported before, and now brought up to date.
+    Refreshed,
     AlreadyThere,
     Skipped(String),
     Failed(String),
 }
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportItem {
+    pub kind: Kind,
+    pub key: String,
+    pub outcome: Outcome,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
-    pub items: Vec<(Kind, String, Outcome)>,
+    pub items: Vec<ReportItem>,
 }
 
 impl Report {
@@ -114,12 +139,16 @@ impl Report {
     pub fn count(&self, kind: Kind, matches: impl Fn(&Outcome) -> bool) -> usize {
         self.items
             .iter()
-            .filter(|(k, _, outcome)| *k == kind && matches(outcome))
+            .filter(|item| item.kind == kind && matches(&item.outcome))
             .count()
     }
 
     fn push(&mut self, kind: Kind, key: &str, outcome: Outcome) {
-        self.items.push((kind, key.to_owned(), outcome));
+        self.items.push(ReportItem {
+            kind,
+            key: key.to_owned(),
+            outcome,
+        });
     }
 }
 
@@ -248,33 +277,45 @@ async fn import_chat<H: Host>(
     projects: &HashMap<&str, String>,
     accounts: &HashMap<&str, String>,
 ) -> Outcome {
-    let lookup = Lookup::Chat {
-        provider: chat.provider,
-        session_id: &chat.session_id,
-    };
     // Before anything else, so a chat imported earlier is never reported as skipped.
-    match host.find(lookup).await {
-        Ok(Some(_)) => return Outcome::AlreadyThere,
-        Ok(None) => {}
+    let existing = match host.find_chat(chat.provider, &chat.session_id).await {
+        Ok(existing) => existing,
         Err(error) => return Outcome::Failed(error.0),
-    }
-    let fork = match decide(chat, choices) {
-        Ok(fork) => fork,
-        Err(reason) => return Outcome::Skipped(reason),
     };
-    let Some(project_id) = chat.project.as_deref().and_then(|key| projects.get(key)) else {
-        // Its folder, and so its project, may be gone.
-        return Outcome::Skipped(match &chat.continuation {
-            Continuation::HistoryOnly { reason } => reason.clone(),
-            _ => "Its project was not taken.".to_owned(),
-        });
+    let (project_id, fork) = if let Some(existing) = &existing {
+        let choice = choices.items.get(&chat.key).copied();
+        let newer = existing
+            .updated_at
+            .as_deref()
+            .is_none_or(|imported| chat.updated_at.as_str() > imported);
+        // An open one is written again even when unchanged, so that it is continued as a copy.
+        let forks = chat.provider != Provider::Antigravity;
+        let fork = forks && (chat.open || choice == Some(Choice::Copy));
+        if existing.ran_here || choice == Some(Choice::Skip) || !(newer || chat.open && forks) {
+            return Outcome::AlreadyThere;
+        }
+        (existing.project_id.as_str(), fork)
+    } else {
+        let fork = match decide(chat, choices) {
+            Ok(fork) => fork,
+            Err(reason) => return Outcome::Skipped(reason),
+        };
+        let Some(project_id) = chat.project.as_deref().and_then(|key| projects.get(key)) else {
+            // Its folder, and so its project, may be gone.
+            return Outcome::Skipped(match &chat.continuation {
+                Continuation::HistoryOnly { reason } => reason.clone(),
+                _ => "Its project was not taken.".to_owned(),
+            });
+        };
+        (project_id.as_str(), fork)
     };
-    let (provider, path) = (chat.provider, chat.transcript.clone());
-    let history = match tokio::task::spawn_blocking(move || {
-        transcript::read_history(provider, &path)
-    })
-    .await
-    {
+    let (provider, path, models) = (
+        chat.provider,
+        chat.transcript.clone(),
+        host.models().clone(),
+    );
+    let read = move || transcript::read_history(provider, &path, &models);
+    let history = match tokio::task::spawn_blocking(read).await {
         Ok(Ok(history)) => history,
         Ok(Err(error)) => return Outcome::Failed(format!("Its transcript: {error}.")),
         Err(error) => return Outcome::Failed(error.to_string()),
@@ -291,6 +332,7 @@ async fn import_chat<H: Host>(
         history,
     };
     match host.add_chat(new).await {
+        Ok(_) if existing.is_some() => Outcome::Refreshed,
         Ok(_) => Outcome::Added,
         Err(error) => Outcome::Failed(error.0),
     }
