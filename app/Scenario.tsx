@@ -2,8 +2,7 @@
 // It lies beside nsh.json because NSH takes the folder of the opened file as the app, with its theme and assets.
 import "./src/ui/fonts";
 import { mount, signal, Storage } from "nsh";
-import { fixtureClient } from "./src/fixtures";
-import { provideClient } from "./src/shell/client";
+import { hasProjects } from "./src/features/settings/testing/client";
 import { Shell } from "./src/shell/Shell";
 import { fixtureAccounts } from "./src/features/settings/accounts/fixture";
 import { provideAccounts } from "./src/features/settings/accounts/source";
@@ -12,10 +11,6 @@ import { provideConnections } from "./src/features/settings/connections/source";
 import { fixtureOrca } from "./src/features/settings/orca/fixture";
 import { provideOrca } from "./src/features/settings/orca/source";
 import type { Scenario } from "./src/features/settings/testing/scenario";
-
-const client = fixtureClient();
-const hasProjects = signal(true);
-provideClient({ ...client, projects: () => (hasProjects() ? client.projects() : []) });
 
 function App() {
   const ready = signal(false);
