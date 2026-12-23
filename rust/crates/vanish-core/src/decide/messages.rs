@@ -870,7 +870,7 @@ fn is_undelivered_mailbox_steer(
     let Some(run_id) = &message.run_id else {
         return Ok(false);
     };
-    let Some(run) = view.run(run_id)? else {
+    let Some(run) = view.run(thread_id, run_id)? else {
         return Ok(false);
     };
     if run.user_message_id == message.id {
@@ -1012,7 +1012,7 @@ fn continued_task(
     }
     let mut owner: Option<Rc<OrchestrationV2Run>> = None;
     for id in started {
-        if let Some(run) = view.run(id)?.map(Rc::new)
+        if let Some(run) = view.run(&command.thread_id, id)?.map(Rc::new)
             && owner.as_ref().is_none_or(|owner| run.ordinal > owner.ordinal)
         {
             owner = Some(run);
