@@ -10,12 +10,18 @@ mod claude;
 mod codex;
 mod files;
 mod folders;
+mod models;
 mod orca;
 mod scan;
 mod transcript;
 mod types;
+pub mod wire;
 
-pub use apply::{Choice, Choices, Host, HostError, Kind, Lookup, NewChat, Outcome, Report, apply};
+pub use apply::{
+    Choice, Choices, Existing, Host, HostError, Kind, Lookup, NewChat, Outcome, Report, ReportItem,
+    apply,
+};
+pub use models::Models;
 pub use orca::{TESTED_ORCA_VERSION, clean_environment};
 pub use scan::{ScanOptions, scan};
 pub use transcript::{History, Message, Role, read_history};

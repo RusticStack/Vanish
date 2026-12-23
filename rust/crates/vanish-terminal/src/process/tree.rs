@@ -11,7 +11,8 @@ const FORCE_KILL_AFTER: Duration = Duration::from_secs(1);
 /// A child in uninterruptible sleep survives SIGKILL; stop waiting for it.
 const RELEASE_AFTER: Duration = Duration::from_secs(3);
 
-/// The handle to a started tree. Dropping it leaves the processes running.
+/// The handle to a started tree. Dropping it leaves the processes running. On Windows they end
+/// when this process dies without dropping it, so that work a restart repeats does not run twice.
 #[derive(Debug)]
 pub struct ProcessTree {
     #[cfg(windows)]
@@ -34,6 +35,7 @@ impl ProcessTree {
             const CREATE_SUSPENDED: u32 = 0x4;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             let job = crate::sys::Job::new()?;
+            job.kill_on_close(true)?;
             // Suspended, so that nothing can be started before the child is in the job.
             command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
             let mut child = command.spawn()?;
@@ -125,5 +127,47 @@ impl ProcessTree {
         let _ = FORCE_KILL_AFTER;
         self.kill();
         let _ = tokio::time::timeout(RELEASE_AFTER, child.wait()).await;
+    }
+}
+
+#[cfg(windows)]
+impl Drop for ProcessTree {
+    fn drop(&mut self) {
+        if let Err(error) = self.job.kill_on_close(false) {
+            tracing::debug!(%error, "failed to let go of a process tree");
+        }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    fn waiting() -> Command {
+        let mut command = Command::new("ping");
+        command
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null());
+        command
+    }
+
+    #[tokio::test]
+    async fn a_dropped_tree_goes_on_and_a_lost_one_ends() {
+        let TreeChild { mut child, tree } = ProcessTree::spawn(&mut waiting()).unwrap();
+        drop(tree);
+        let ended = tokio::time::timeout(Duration::from_millis(500), child.wait()).await;
+        assert!(ended.is_err(), "a dropped tree keeps running");
+        child.kill().await.unwrap();
+
+        // A crash closes the handle without the drop above.
+        let job = crate::sys::Job::new().unwrap();
+        job.kill_on_close(true).unwrap();
+        let mut child = waiting().spawn().unwrap();
+        job.assign(child.raw_handle().unwrap()).unwrap();
+        drop(job);
+        tokio::time::timeout(Duration::from_secs(5), child.wait())
+            .await
+            .expect("the child ends with its job")
+            .unwrap();
     }
 }

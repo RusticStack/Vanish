@@ -28,7 +28,13 @@ token exchange, WebSocket ticket). A server that serves that client must enable 
 - Not ported: dropped features (Linear and Jira, home widgets, Claude reset credits, CLIProxyAPI
   usage sources), the desktop shell's IPC contract (`ipc.ts`, except the desktop update state) and
   the contract helper functions a server does not need. Usage limit sources therefore have no
-  accounts and only the `http` kind. GitHub issues are here.
+  accounts and only the `http` kind.
+- GitHub is only the small part: no methods, types or settings of the pull request and issue pages,
+  no thread issue links, no publishing and no sign-in to a source control host. Pull request links,
+  watches and a chat's pull request state are here. The `thread.issue-synced` event type stays, so
+  that recorded events still read.
+- Also gone: peer link methods and types that carry link tokens or access levels, simulator hosts
+  over SSH and the preview tunnel setting.
 - SSH servers (see DECISIONS.md) have no types here: today's are in `ipc.ts`.
 - Legacy inputs are not read: boolean `confirmQuit`, string writing style, lucide + monogram icon.
 - Non-finite numbers (`"NaN"`, `"Infinity"`) are written as today but not read.
@@ -45,7 +51,8 @@ Keybinding defaults and their digest (`packages/shared/src/keybindings.ts`) are 
 `tests/fixtures` comes from the TypeScript codecs: `codec.jsonl.gz` (lines
 `{"t": type, "i": input, "o": output}` or `"e": 1` for a rejection; read it with `gzip -dc`),
 `registry.rs` (the types it names) and `extra.json` (digests and sparse settings). The listed
-differences are left out of the corpus.
+differences are left out of the corpus. The removed settings, thread members and commands were
+taken out of a copy of the schemas first, so the digests are those of the TypeScript without them.
 
 ## Replaces
 

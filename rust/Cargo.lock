@@ -45,6 +45,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "arraydeque"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7d902e3d592a523def97af8f317b08ce16b7ab854c1985a0c671e6f15cebc236"
+
+[[package]]
 name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1420,6 +1426,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "saphyr-parser"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8af5472a0fd13242ab1e30a2ae6290d5b875a095dd17b21c26d01d556cf766bd"
+dependencies = [
+ "arraydeque",
+ "thiserror",
+]
+
+[[package]]
 name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1939,14 +1955,18 @@ dependencies = [
  "flate2",
  "getrandom 0.4.4",
  "indexmap",
+ "regex",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "thiserror",
  "tokio",
+ "tokio-util",
  "tracing",
+ "unicode-normalization",
  "unicode-segmentation",
+ "url",
  "vanish-acp",
  "vanish-claude",
  "vanish-codex",
@@ -2148,6 +2168,33 @@ dependencies = [
  "vanish-codex",
  "vanish-contracts",
  "vanish-db",
+]
+
+[[package]]
+name = "vanish-workflows"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "form_urlencoded",
+ "getrandom 0.4.4",
+ "hmac",
+ "indexmap",
+ "jiff",
+ "notify",
+ "regex",
+ "saphyr-parser",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
+ "vanish-contracts",
+ "vanish-db",
+ "vanish-github",
+ "vanish-terminal",
 ]
 
 [[package]]

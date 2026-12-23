@@ -31,7 +31,7 @@ pub(super) fn encode<T: Serialize + ?Sized>(table: &'static str, value: &T) -> R
     })
 }
 
-pub(super) fn decode<T: DeserializeOwned>(table: &'static str, body: &str) -> Result<T, Error> {
+pub(crate) fn decode<T: DeserializeOwned>(table: &'static str, body: &str) -> Result<T, Error> {
     serde_json::from_str(body).map_err(|error| Error::StoredRecord {
         table,
         cause: error.to_string(),
@@ -39,7 +39,7 @@ pub(super) fn decode<T: DeserializeOwned>(table: &'static str, body: &str) -> Re
 }
 
 /// The first column of the first row, decoded.
-pub(super) fn one<T: DeserializeOwned>(
+pub(crate) fn one<T: DeserializeOwned>(
     conn: &Connection,
     table: &'static str,
     sql: &str,
@@ -55,7 +55,7 @@ pub(super) fn one<T: DeserializeOwned>(
 }
 
 /// The first column of every row, decoded.
-pub(super) fn many<T: DeserializeOwned>(
+pub(crate) fn many<T: DeserializeOwned>(
     conn: &Connection,
     table: &'static str,
     sql: &str,

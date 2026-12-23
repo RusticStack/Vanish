@@ -4,9 +4,13 @@ Moving over from Orca ADE ("Moving over from Orca" in DECISIONS.md). A new featu
 Read only: nothing of Orca's or a vendor's is written, and no login file is opened.
 
 - `scan(ScanOptions)`: accounts, SSH servers, projects with worktrees, chats, what was left out and why.
-- `apply(&Scan, &Choices, &impl Host)`: each item is looked up (`Host::find`) before it is added, so a
-  repeated or interrupted import only adds what is missing. Returns a per-item report.
-- `read_history(provider, path)`: the last 200 messages (first request kept), bounded.
+- `apply(&Scan, &Choices, &impl Host)`: each item is looked up before it is added, so a repeated or
+  interrupted import only adds what is missing. An imported chat is brought up to date when its
+  transcript is newer and it has not run in Vanish. Returns a per-item report.
+- `read_history(provider, path, &Models)`: the last 200 messages (first request kept), bounded, with
+  the last model and reasoning level (absent when the model is not in `Models`: the manifest plus
+  what a program lists itself). Orca's own notes are removed from prompts where clearly marked.
+- `wire`: the shapes of the import screen, to move into `vanish-contracts`.
 - `clean_environment`: what a vendor program should be started with.
 
 ## Continuing a chat
@@ -26,9 +30,10 @@ between account folders (settings can drift apart after the move).
 
 ## The core provides (`Host`)
 
-`find`, `add_account`, `add_server`, `add_project`, `add_chat` (chat and history in one step), and
-settings to hold the accounts' folders and the choices. Vendor programs are started with the chat's
-`cwd`, its folder from `Continuation`, and `NewChat::fork`.
+`find`, `add_account`, `add_server`, `add_project`, `find_chat`, `add_chat` (chat and history in one
+step, `Tx::import_thread` with `NewChat::fork`), `models`, and settings to hold the accounts' folders
+and the choices. Vendor programs are started with the chat's `cwd` and its folder from
+`Continuation`.
 
 ## Check after Orca updates (tested: 1.4.320)
 
@@ -43,7 +48,7 @@ settings to hold the accounts' folders and the choices. Vendor programs are star
 
 WSL accounts; projects and chats that live on an SSH or remote Orca server; OpenCode and other
 agents; titles Orca itself gave a chat; reasoning and tool calls in history; Antigravity
-transcripts split into chunks; removing `[Orca: …]` context from prompts. Linux is not tested
+transcripts split into chunks; Orca notes without an end mark. Linux is not tested
 (Orca's program there is `orca-ide`; its data folder is assumed to be `~/.config/orca`).
 
 ## TypeScript

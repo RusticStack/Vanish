@@ -131,6 +131,15 @@ pub(crate) struct View {
     pub facts: Arc<Facts>,
     /// The whole listing, made when first asked for.
     pub listing: Arc<OnceLock<Entries>>,
+    /// Files have been added or removed since, and reading them took too long to wait.
+    pub behind: bool,
+}
+
+impl View {
+    /// Whether files may be missing from it.
+    pub(crate) fn partial(&self) -> bool {
+        self.behind || self.index.truncated
+    }
 }
 
 struct Walked {
@@ -174,6 +183,12 @@ fn link_target(real_root: &str, path: &Path) -> Option<std::fs::Metadata> {
     std::fs::metadata(&real).ok()
 }
 
+/// A failure that says nothing about the file: not a refusal, and not a deletion.
+fn may_read_later(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{NotFound, PermissionDenied};
+    !matches!(error.kind(), NotFound | PermissionDenied)
+}
+
 fn walk(root: &Path, real_root: &str, in_repository: bool) -> Walked {
     let mut builder = WalkBuilder::new(root);
     builder
@@ -202,8 +217,14 @@ fn walk(root: &Path, real_root: &str, in_repository: bool) -> Walked {
     builder.build_parallel().run(|| {
         let collected = &collected;
         Box::new(move |entry| {
-            let Ok(entry) = entry else {
-                return WalkState::Continue;
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    if error.io_error().is_some_and(may_read_later) {
+                        lock(collected).truncated = true;
+                    }
+                    return WalkState::Continue;
+                }
             };
             if entry.depth() == 0 {
                 return WalkState::Continue;
@@ -219,7 +240,14 @@ fn walk(root: &Path, real_root: &str, in_repository: bool) -> Walked {
             } else if file_type.is_symlink() {
                 link_target(real_root, entry.path())
             } else if file_type.is_file() {
-                entry.metadata().ok()
+                entry
+                    .metadata()
+                    .inspect_err(|error| {
+                        if error.io_error().is_some_and(may_read_later) {
+                            lock(collected).truncated = true;
+                        }
+                    })
+                    .ok()
             } else {
                 None
             };
@@ -251,7 +279,7 @@ fn walk(root: &Path, real_root: &str, in_repository: bool) -> Walked {
 
 /// What Git ignores that the walk does not know of (`info/exclude`, a repository's own
 /// `core.excludesFile`), less what a `.ignore` file takes back.
-fn git_ignored(root: &str, git: &dyn Git) -> HashSet<String> {
+fn git_ignored(root: &str, git: &dyn Git) -> Option<HashSet<String>> {
     let args = [
         "-c",
         "core.fsmonitor=false",
@@ -263,14 +291,17 @@ fn git_ignored(root: &str, git: &dyn Git) -> HashSet<String> {
         "-z",
     ];
     let limit = 16 * 1024 * 1024;
-    let output = git::collect(git, root, &args, b"", Duration::from_secs(10), limit)
-        .filter(|output| output.code == 0 && !output.truncated);
-    let Some(output) = output else {
-        return HashSet::new();
-    };
+    // `None` when it did not run, or ran out of time.
+    let output = git::collect(git, root, &args, b"", Duration::from_secs(10), limit)?;
+    if output.code != 0 {
+        return Some(HashSet::new());
+    }
+    if output.truncated {
+        return None;
+    }
     let mut rules: HashMap<String, Option<Gitignore>> = HashMap::new();
     let root = PathBuf::from(root);
-    git::records(&output.stdout)
+    let hidden = git::records(&output.stdout)
         .filter_map(|entry| {
             let is_dir = entry.ends_with('/');
             let path = entry.trim_end_matches('/');
@@ -294,7 +325,8 @@ fn git_ignored(root: &str, git: &dyn Git) -> HashSet<String> {
             }
             Some(path.to_owned())
         })
-        .collect()
+        .collect();
+    Some(hidden)
 }
 
 fn is_hidden(ignored: &HashSet<String>, path: &str) -> bool {
@@ -472,6 +504,8 @@ struct State {
     working: bool,
     /// Updates finished.
     passes: u64,
+    /// The update under way reads the folder again.
+    rebuilding: bool,
 }
 
 struct Shared {
@@ -571,7 +605,7 @@ fn build(shared: &Shared, commits: Option<HashMap<Box<str>, u16>>) -> View {
             if in_repository {
                 git_ignored(root, git)
             } else {
-                HashSet::new()
+                Some(HashSet::new())
             }
         });
         let status = scope.spawn(|| {
@@ -585,18 +619,27 @@ fn build(shared: &Shared, commits: Option<HashMap<Box<str>, u16>>) -> View {
         let walked = walk(Path::new(root), &real_root, in_repository);
         (
             walked,
-            ignored.join().unwrap_or_default(),
-            status.join().ok().flatten().unwrap_or_default(),
+            ignored.join().ok().flatten(),
+            status.join().ok().flatten(),
             recency.join().ok().flatten().unwrap_or_default(),
         )
     });
-    let (index, entered) = index_of(walked, &ignored);
+    let mut walked = walked;
+    // Without the list, what is excluded would stand among the files.
+    walked.truncated |= ignored.is_none();
+    let status_unknown = in_repository && status.is_none();
+    let (index, entered) = index_of(walked, &ignored.unwrap_or_default());
     watch_more(shared, &entered, repository.as_ref());
     *lock(&shared.events.entered) = Some(entered);
     View {
         index: Arc::new(index),
-        facts: Arc::new(Facts { status, recency }),
+        facts: Arc::new(Facts {
+            status: status.unwrap_or_default(),
+            recency,
+            status_unknown,
+        }),
         listing: Arc::default(),
+        behind: false,
     }
 }
 
@@ -621,21 +664,30 @@ fn update(shared: &Shared, view: View, pending: Pending) -> View {
     if written.is_empty() && !pending.status && !pending.commits {
         return view;
     }
-    let Some(repository) = gitfacts::repository(git, root) else {
-        return view;
-    };
     let mut facts = (*view.facts).clone();
+    let Some(repository) = gitfacts::repository(git, root) else {
+        facts.status_unknown = in_repository(root);
+        return View {
+            facts: Arc::new(facts),
+            ..view
+        };
+    };
     if pending.status {
-        if let Some(status) = gitfacts::status(git, root, &repository, &[]) {
+        let status = gitfacts::status(git, root, &repository, &[]);
+        facts.status_unknown = status.is_none();
+        if let Some(status) = status {
             facts.status = status;
         }
-    } else if !written.is_empty()
-        && let Some(status) = gitfacts::status(git, root, &repository, &written)
-    {
-        for path in &written {
-            facts.status.remove(path.as_str());
+    } else if !written.is_empty() {
+        match gitfacts::status(git, root, &repository, &written) {
+            Some(status) => {
+                for path in &written {
+                    facts.status.remove(path.as_str());
+                }
+                facts.status.extend(status);
+            }
+            None => facts.status_unknown = true,
         }
-        facts.status.extend(status);
     }
     if pending.commits {
         facts.recency = gitfacts::recency(git, root);
@@ -644,6 +696,7 @@ fn update(shared: &Shared, view: View, pending: Pending) -> View {
         index: view.index,
         facts: Arc::new(facts),
         listing: Arc::default(),
+        behind: false,
     }
 }
 
@@ -658,6 +711,7 @@ fn work(shared: &Shared) {
                 shared.changed.notify_all();
                 return;
             }
+            state.rebuilding = pending.rebuild;
             (pending, state.view.clone())
         };
         let view = match view {
@@ -669,6 +723,7 @@ fn work(shared: &Shared) {
         state.view = Some(view);
         state.built = Instant::now();
         state.passes += 1;
+        state.rebuilding = false;
         shared.changed.notify_all();
     }
 }
@@ -690,6 +745,7 @@ impl Shared {
                 built: Instant::now(),
                 working: false,
                 passes: 0,
+                rebuilding: false,
             }),
             changed: Condvar::new(),
             events,
@@ -697,8 +753,8 @@ impl Shared {
         })
     }
 
-    /// The view after what is known to have changed, or the one at hand if that takes
-    /// long. `wait` is for the whole update, after an explicit refresh or a first use.
+    /// The view after what is known to have changed, or the one at hand, marked as
+    /// behind, if that takes long. `wait` is for the whole update, after an explicit refresh or a first use.
     fn view(self: &Arc<Self>, wait: bool, cancel: &Cancel) -> View {
         // A try-lock: while folders are being added the folder is watched.
         let unwatched = self
@@ -739,14 +795,16 @@ impl Shared {
                 .unwrap_or_else(PoisonError::into_inner)
                 .0;
         }
-        state.view.clone().unwrap_or_else(|| View {
+        let behind = (state.passes < target || !state.working)
+            && (state.rebuilding || lock(&self.events.pending).rebuild);
+        let view = state.view.clone().unwrap_or_else(|| View {
             index: Arc::new(Index {
                 truncated: true,
                 ..Index::default()
             }),
-            facts: Arc::default(),
-            listing: Arc::default(),
-        })
+            ..View::default()
+        });
+        View { behind, ..view }
     }
 }
 

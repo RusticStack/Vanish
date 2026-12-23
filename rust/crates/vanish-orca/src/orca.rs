@@ -566,7 +566,7 @@ fn projects(
                 }
             })
             .collect();
-        let key = format!("project:{own}");
+        let key = crate::folders::project_key(&path);
         found.past_worktrees.extend(
             documents
                 .get("worktreeMeta")

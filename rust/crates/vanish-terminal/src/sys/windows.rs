@@ -24,8 +24,10 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JOBOBJECT_BASIC_PROCESS_ID_LIST,
-    JobObjectBasicProcessIdList, QueryInformationJobObject, TerminateJobObject,
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+    SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
@@ -64,6 +66,24 @@ impl Job {
     pub(crate) fn new() -> io::Result<Self> {
         // SAFETY: no attributes, no name.
         owned(unsafe { CreateJobObjectW(null(), null()) }).map(Self)
+    }
+
+    /// Whether Windows ends the processes when the last handle to the job closes, which it also
+    /// does for a server that crashed.
+    pub(crate) fn kill_on_close(&self, kill: bool) -> io::Result<()> {
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        if kill {
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        }
+        // SAFETY: `limits` is the structure this class takes, with its size.
+        check(unsafe {
+            SetInformationJobObject(
+                raw(&self.0),
+                JobObjectExtendedLimitInformation,
+                std::ptr::from_ref(&limits).cast(),
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        })
     }
 
     pub(crate) fn assign(&self, process: RawHandle) -> io::Result<()> {

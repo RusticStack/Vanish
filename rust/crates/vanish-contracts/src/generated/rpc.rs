@@ -46,13 +46,6 @@ pub struct ThreadWorkspaceDestinationProjectDirectory {
     pub path: String,
 }
 
-tagged_union! {
-pub enum IssuesListError: "_tag" {
-IssueUnavailableError(IssueUnavailableError) = Some("IssueUnavailableError"),
-IssueOperationError(IssueOperationError) = Some("IssueOperationError"),
-}
-}
-
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProbeOutput {
@@ -133,12 +126,6 @@ pub struct ServerUpdateSettingsInput {
         deserialize_with = "de_option_string_2"
     )]
     pub settings_defaults_digest: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PeerLinksListOutput {
-    pub links: Vec<PeerLinkSummary>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -233,13 +220,6 @@ pub struct ThreadHandoffAdoptInput {
 #[serde(rename_all = "camelCase")]
 pub struct ServerCheckSecretSourceInput {
     pub source: SecretReference,
-}
-
-tagged_union! {
-pub enum PullRequestsListError: "_tag" {
-PullRequestUnavailableError(Box<PullRequestUnavailableError>) = Some("PullRequestUnavailableError"),
-PullRequestOperationError(Box<PullRequestOperationError>) = Some("PullRequestOperationError"),
-}
 }
 
 tagged_union! {

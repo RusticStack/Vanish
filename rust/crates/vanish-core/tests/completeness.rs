@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use vanish_core::testing::{DecisionCase, Fixture};
 
-/// No recording at all (`tests/record/README.md`); 67 of 76 types have one.
+/// No recording at all (`tests/record/README.md`); 65 of 74 types have one.
 const NEVER_RECORDED: [&str; 9] = [
     "handoff_request.record",
     "notification.delivery.accept",
@@ -36,7 +36,7 @@ const INCOMPLETE: [&str; 5] = [
 ];
 
 /// Types whose every otherwise complete case has a thread without its project row.
-const WITHOUT_PROJECT: [&str; 39] = [
+const WITHOUT_PROJECT: [&str; 37] = [
     "checkpoint.rollback.fail",
     "delegated_task.completion-delivery.acknowledge",
     "delegated_task.completion-delivery.dispose",
@@ -58,8 +58,6 @@ const WITHOUT_PROJECT: [&str; 39] = [
     "thread.created.record",
     "thread.handoff.update",
     "thread.interaction-mode.set",
-    "thread.issue.link",
-    "thread.issue.unlink",
     "thread.mark-unread",
     "thread.model-selection.set",
     "thread.pull-request-link.sync",
@@ -291,7 +289,7 @@ fn every_recorded_command_type_has_a_case_that_loads_completely() {
         println!("{kind}: {:?}", types[*kind].gaps);
     }
     println!("without a project row: {without_project:?}");
-    assert_eq!(types.len(), 67);
+    assert_eq!(types.len(), 65);
     assert!(NEVER_RECORDED.iter().all(|kind| !types.contains_key(*kind)));
     assert_eq!(incomplete, INCOMPLETE, "see the list above");
     assert_eq!(without_project, WITHOUT_PROJECT, "see the list above");

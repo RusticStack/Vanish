@@ -357,65 +357,6 @@ error_message!(SourceControlRepositoryError, |this, f| {
         this.operation, this.provider, this.detail
     )
 });
-error_message!(SourceControlSignInError, |this, f| {
-    f.write_str(&this.detail)
-});
-error_message!(PullRequestOperationError, |this, f| {
-    write!(
-        f,
-        "Pull request operation {} failed: {}",
-        this.operation, this.detail
-    )
-});
-error_message!(PullRequestUnavailableError, |this, f| {
-    match this.reason {
-        PullRequestUnavailableReason::CliMissing => f.write_str(
-            this.requirement
-                .as_deref()
-                .unwrap_or("The tool this host is read through is not installed or set up."),
-        ),
-        PullRequestUnavailableReason::CliUnauthenticated => f.write_str(
-            this.requirement
-                .as_deref()
-                .unwrap_or("This host has no working credentials."),
-        ),
-        PullRequestUnavailableReason::ProviderUnsupported => {
-            f.write_str("Change requests cannot be browsed for this project's host yet.")
-        }
-        PullRequestUnavailableReason::RepositoryWithoutProject => match &this.host {
-            Some(host) => write!(
-                f,
-                "No project in T3 Code is on {host}. Add any {host} project to read its change requests."
-            ),
-            None => write!(
-                f,
-                "{} is not a project in T3 Code. Add it as a project to read its change requests.",
-                this.repository.as_deref().unwrap_or("This repository")
-            ),
-        },
-    }
-});
-error_message!(IssueOperationError, |this, f| {
-    write!(
-        f,
-        "Issue operation {} failed: {}",
-        this.operation, this.detail
-    )
-});
-error_message!(IssueTrackerConnectionError, |this, f| {
-    write!(f, "{} connection failed: {}", this.tracker, this.detail)
-});
-error_message!(IssueUnavailableError, |this, f| {
-    f.write_str(match this.reason {
-        IssueUnavailableReason::ToolMissing => {
-            "The tool this tracker is read through is not installed or set up."
-        }
-        IssueUnavailableReason::Unauthenticated => "This tracker has no working credentials.",
-        IssueUnavailableReason::TrackerUnsupported => {
-            "Issues cannot be browsed for this project yet."
-        }
-    })
-});
 error_message!(OrchestrationDispatchCommandError, |this, f| {
     f.write_str(&this.message)
 });
@@ -512,14 +453,6 @@ error_message!(OrchestratorMcpFailure, |this, f| {
     f.write_str(&this.message)
 });
 error_message!(PeerLinkError, |this, f| f.write_str(&this.message));
-error_message!(PeerLinkRequestError, |this, f| {
-    f.write_str(match this.reason {
-        PeerLinkRequestFailureReason::LoadFailed => "Could not load the link request.",
-        PeerLinkRequestFailureReason::NotFound => "This link request no longer exists.",
-        PeerLinkRequestFailureReason::AlreadyAnswered => "This link request was already answered.",
-        PeerLinkRequestFailureReason::RecordFailed => "Could not update the link request.",
-    })
-});
 error_message!(PeerLinkThreadReadError, |this, f| {
     f.write_str(&this.message)
 });
@@ -1158,10 +1091,6 @@ error_message!(PreviewAutomationError, |this, f| match this {
     PreviewAutomationError::PreviewAutomationMalformedResponseError(error) =>
         fmt::Display::fmt(error, f),
 });
-error_message!(IssuesListError, |this, f| match this {
-    IssuesListError::IssueUnavailableError(error) => fmt::Display::fmt(error, f),
-    IssuesListError::IssueOperationError(error) => fmt::Display::fmt(error, f),
-});
 error_message!(ServerGetConfigError, |this, f| match this {
     ServerGetConfigError::KeybindingsConfigParseError(error) => fmt::Display::fmt(error, f),
     ServerGetConfigError::ServerSettingsError(error) => fmt::Display::fmt(error, f),
@@ -1169,10 +1098,6 @@ error_message!(ServerGetConfigError, |this, f| match this {
 error_message!(ToolsListError, |this, f| match this {
     ToolsListError::AgentToolsListError(error) => fmt::Display::fmt(error, f),
     ToolsListError::ServerSettingsError(error) => fmt::Display::fmt(error, f),
-});
-error_message!(PullRequestsListError, |this, f| match this {
-    PullRequestsListError::PullRequestUnavailableError(error) => fmt::Display::fmt(error, f),
-    PullRequestsListError::PullRequestOperationError(error) => fmt::Display::fmt(error, f),
 });
 error_message!(ProjectCloneStartError, |this, f| match this {
     ProjectCloneStartError::SourceControlRepositoryError(error) => fmt::Display::fmt(error, f),
