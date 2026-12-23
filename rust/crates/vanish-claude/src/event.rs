@@ -48,6 +48,13 @@ pub enum Event {
     /// The `usage` object of the main agent's request that streams now; `start` marks a new
     /// request.
     Usage { usage: Value, start: bool },
+    /// What became of a prompt or steer sent with a `uuid`: the program started on it, or
+    /// dropped it unread. `before_result` when it said so before the turn's result.
+    PromptState {
+        uuid: String,
+        read: bool,
+        before_result: bool,
+    },
     /// A whole message of the main agent: where its conversation can be resumed or forked, and
     /// the model it came from.
     AssistantMessage { uuid: String, model: Option<String> },

@@ -46,7 +46,6 @@ const IGNORED_SYSTEM: &[&str] = &[
 ];
 const IGNORED_TYPES: &[&str] = &[
     "auth_status",
-    "command_lifecycle",
     "keep_alive",
     "prompt_suggestion",
     "tool_progress",
@@ -147,6 +146,8 @@ pub(crate) struct Translator {
     stopped_tools: HashSet<String>,
     /// The prompt whose result has not arrived, and the steers sent after it.
     awaiting: Vec<String>,
+    /// Prompts and steers the program has not yet said anything about.
+    unread: Vec<String>,
     /// This CLI names the prompts it was given, and already in the frames before the result.
     echoes_prompts: bool,
     echoes_early: bool,
@@ -272,6 +273,7 @@ impl Translator {
             subagents: Vec::new(),
             stopped_tools: HashSet::new(),
             awaiting: Vec::new(),
+            unread: Vec::new(),
             echoes_prompts: false,
             echoes_early: false,
             pending_children: HashMap::new(),
@@ -288,7 +290,37 @@ impl Translator {
         self.turn.active = true;
         if let Some(uuid) = message["uuid"].as_str() {
             self.awaiting.push(uuid.to_owned());
+            self.unread.push(uuid.to_owned());
         }
+    }
+
+    /// Reports the prompts `message` names as started or dropped.
+    fn prompt_states(&mut self, message: &Value, out: &mut Out) {
+        if self.unread.is_empty() {
+            return;
+        }
+        let lifecycle = (str_of(message, "type") == "command_lifecycle")
+            .then(|| message["command_uuid"].as_str())
+            .flatten();
+        let read = match str_of(message, "state") {
+            "cancelled" | "discarded" | "refused" if lifecycle.is_some() => false,
+            "started" if lifecycle.is_some() => true,
+            _ if lifecycle.is_some() => return,
+            _ => true,
+        };
+        let before_result = str_of(message, "type") != "result";
+        let named: Vec<&str> = echoed(message).chain(lifecycle).collect();
+        self.unread.retain(|uuid| {
+            if !named.contains(&uuid.as_str()) {
+                return true;
+            }
+            out.events.push_back(Event::PromptState {
+                uuid: uuid.clone(),
+                read,
+                before_result,
+            });
+            false
+        });
     }
 
     pub(crate) fn interrupting(&mut self) {
@@ -388,6 +420,7 @@ impl Translator {
 
     pub(crate) fn message(&mut self, message: Value, out: &mut Out) {
         self.watch(&message);
+        self.prompt_states(&message, out);
         let parent = owned(&message, "parent_tool_use_id");
         let ours = |uuid: &str| self.awaiting.iter().any(|a| a == uuid);
         let in_frame = echoed(&message).any(ours);
@@ -412,6 +445,7 @@ impl Translator {
             "result" => self.result(&message, out),
             "rate_limit_event" => self.rate_limit(&message, out),
             "conversation_reset" => out.events.push_back(Event::Context { used_tokens: 0 }),
+            "command_lifecycle" => {}
             kind if IGNORED_TYPES.contains(&kind) => {}
             kind => out.events.push_back(Event::Unknown {
                 kind: kind.to_owned(),
@@ -868,7 +902,11 @@ impl Translator {
                     let (id, name) = (str_of(block, "id").to_owned(), str_of(block, "name"));
                     match name {
                         "Agent" => self.launched(block, None),
-                        "TodoWrite" => out.events.push_back(Event::Todos(todos(&block["input"]))),
+                        "TodoWrite" => {
+                            self.start_tool(&id, name, block["input"].clone(), None, out);
+                            self.present(&id, message, out);
+                            out.events.push_back(Event::Todos(todos(&block["input"])));
+                        }
                         _ => {
                             self.start_tool(&id, name, block["input"].clone(), None, out);
                             self.present(&id, message, out);
@@ -1398,6 +1436,7 @@ impl Translator {
         });
         self.turn = Turn::default();
         self.awaiting.clear();
+        self.unread.clear();
     }
 
     /// A request from one of the SDK's callbacks.

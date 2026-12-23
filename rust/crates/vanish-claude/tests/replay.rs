@@ -57,6 +57,8 @@ struct Timeline {
     launches: BTreeMap<String, String>,
     /// What the program reported about its background work, in order.
     background: Vec<String>,
+    /// The prompts and steers the program said it started on, or dropped.
+    prompts: Vec<(String, bool)>,
 }
 
 impl Timeline {
@@ -74,6 +76,7 @@ impl Timeline {
 
     fn apply(&mut self, event: Event) {
         match event {
+            Event::PromptState { uuid, read, .. } => self.prompts.push((uuid, read)),
             Event::BackgroundTask(task) => self.background.push(format!(
                 "{} {} {}",
                 task.task_type,
@@ -661,4 +664,27 @@ async fn recorded_transcripts_give_the_adapters_items() {
         println!("{name}:\n  {why}");
     }
     assert!(failures.is_empty(), "{} transcripts differ", failures.len());
+}
+
+/// Each prompt the program echoes is reported read, once: a steer's record hangs on it.
+#[tokio::test]
+async fn a_prompt_is_reported_read_once() {
+    let claude = common::fake_worker(Duration::from_secs(60));
+    let transcript = common::crate_dir()
+        .join("../../../apps/server/testkit/fixtures")
+        .join("claude_background_wake_before_queued_prompt")
+        .join("claude_transcript.ndjson");
+    let mut timeline = Timeline::default();
+    let problems = play(&claude, &transcript, &mut timeline).await;
+    assert_eq!(problems, Vec::<String>::new());
+    let text = std::fs::read_to_string(&transcript).expect("transcript");
+    let sent: Vec<String> = text
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|entry| entry["frame"]["type"] == "prompt.offer")
+        .filter_map(|entry| entry["frame"]["message"]["uuid"].as_str().map(str::to_owned))
+        .collect();
+    assert!(!sent.is_empty());
+    let read: Vec<(String, bool)> = sent.into_iter().map(|uuid| (uuid, true)).collect();
+    assert_eq!(timeline.prompts, read);
 }
