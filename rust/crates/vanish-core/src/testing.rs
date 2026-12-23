@@ -53,6 +53,8 @@ pub struct DecisionCase {
     pub state: Records,
     pub facts: Facts,
     pub ids: RecordedIds,
+    /// [`DecideContext::restore_shares_workspace`], which the dispatcher reads from disk.
+    pub restore_shares_workspace: bool,
     /// What the caller handed the dispatcher along with the command.
     pub options: DispatchOptions,
 }
@@ -263,7 +265,12 @@ impl Fixture {
         {
             ids.push(json!({"kind": "event", "id": event["id"]}));
         }
+        // The recorder kept no file system answers; this refusal is the only place one shows.
+        let restore_shares_workspace = case["out"]["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("requires an isolated worktree"));
         Ok(DecisionCase {
+            restore_shares_workspace,
             options: DispatchOptions {
                 cancelled_task,
                 ..DispatchOptions::default()
@@ -640,7 +647,10 @@ pub async fn decide_case(store: &Store, case: DecisionCase) -> Result<Result<Pla
                 &case.command,
                 &case.options,
             ) {
-                Ok(context) => context,
+                Ok(context) => crate::model::DecideContext {
+                    restore_shares_workspace: case.restore_shares_workspace,
+                    ..context
+                },
                 Err(error) => return Ok(Err(error)),
             };
             let decision = Decision {
