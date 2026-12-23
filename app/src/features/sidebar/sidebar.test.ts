@@ -1,0 +1,34 @@
+import { expect, open, test, type OpenOptions } from "nsh/test";
+
+const settled = { "vanish.settings": JSON.stringify({ introSeen: true }) };
+const start = (options: OpenOptions = {}) => open("../../../App.tsx", { platform: "windows", width: 1100, height: 780, storage: settled, ...options });
+const SHOTS = "C:/Projects/Vanish-port-audit/shots/sidebar";
+
+test("the list shows pinned, active and settled threads with what they wait for", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.waitFor("Approval");
+  await app.waitFor("Input");
+  await app.waitFor("Failed");
+  await app.waitFor("role:button[Settled]");
+  await app.screenshot(`${SHOTS}/list.png`);
+});
+
+test("settling the open thread moves on to the next one, and undo brings it back", async () => {
+  const app = await start();
+  await app.press("role:button[Fix the flaky upload test]");
+  await app.waitFor("role:header[Fix the flaky upload test]");
+  await app.keyboard.press("mod+shift+s");
+  await app.waitFor("role:header[Add rate limits to the public routes]");
+  await app.press("undo");
+  await app.waitUntil(() => !app.shows("undo"));
+});
+
+test("search narrows the list to the threads whose title matches", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.type("label:Search threads", "setup");
+  await app.waitFor("role:button[Write the setup guide]");
+  expect(app.shows("role:button[Refactor the event queue]")).toBe(false);
+  await app.screenshot(`${SHOTS}/search.png`);
+});

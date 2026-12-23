@@ -13,6 +13,7 @@ export * from "./cx";
 export * from "./dialog";
 export * from "./empty";
 export * from "./focus";
+export * from "./hover-card";
 export * from "./icon";
 export * from "./input";
 export * from "./kbd";

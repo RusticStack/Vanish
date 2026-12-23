@@ -34,13 +34,6 @@ struct Target {
     provider_turn: OrchestrationV2ProviderTurn,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Operation {
-    Interrupt,
-    Restart,
-    Steer,
-}
-
 /// Why a steer did not reach its turn.
 struct SteerFailure {
     failure: Failure,

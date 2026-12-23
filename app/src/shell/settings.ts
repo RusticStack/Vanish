@@ -14,6 +14,15 @@ export interface DeviceSettings {
   introSeen: boolean;
   /** The steps after the first intro are not finished. */
   firstRunPending: boolean;
+  /** The sidebar as folders of projects instead of one list. */
+  boringSidebarEnabled: boolean;
+  boringSidebarMultilineRows: boolean;
+  sidebarWorkingShelfEnabled: boolean;
+  /** "updated_at", "created_at" or "manual". */
+  sidebarProjectSortOrder: string;
+  confirmThreadArchive: boolean;
+  confirmThreadDelete: boolean;
+  confirmThreadUnpin: boolean;
 }
 
 export const ZOOM = { min: 80, max: 150, step: 10 };
@@ -29,6 +38,13 @@ const defaults: DeviceSettings = {
   composerRequiresModifier: false,
   introSeen: false,
   firstRunPending: false,
+  boringSidebarEnabled: false,
+  boringSidebarMultilineRows: false,
+  sidebarWorkingShelfEnabled: true,
+  sidebarProjectSortOrder: "updated_at",
+  confirmThreadArchive: false,
+  confirmThreadDelete: true,
+  confirmThreadUnpin: false,
 };
 
 const KEY = "vanish.settings";
