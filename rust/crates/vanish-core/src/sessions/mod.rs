@@ -4,6 +4,7 @@
 // Signatures from package 0. Package F implements them and removes this line.
 #![allow(unused_variables, dead_code)]
 
+pub mod attachments;
 pub mod bridge;
 pub mod claude;
 pub mod codex;
