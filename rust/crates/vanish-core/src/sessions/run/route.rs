@@ -65,7 +65,7 @@ macro_rules! every_item {
 pub(super) use every_item;
 
 /// The status of an item of any kind.
-pub(super) fn item_status(item: &OrchestrationV2TurnItem) -> OrchestrationV2TurnItemStatus {
+pub(in crate::sessions) fn item_status(item: &OrchestrationV2TurnItem) -> OrchestrationV2TurnItemStatus {
     every_item!(item, item => item.status)
 }
 

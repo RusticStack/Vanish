@@ -1,0 +1,529 @@
+//! The task of one open session: it hands the provider's updates to the runs that follow them,
+//! closes the session when nothing needs it, and records that. With no run, no retry and no
+//! idle limit ahead it only waits on its two channels, so an idle server does nothing.
+
+use std::collections::HashSet;
+use std::future::pending;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinSet;
+use tokio::time::Instant;
+use vanish_contracts::{ProviderInstanceId, ProviderTurnId, RunId};
+
+use super::release::{self, Reason, Released};
+use super::run::{Flow, Lost, Run};
+use super::stall::Stall;
+use super::{Key, Shared, bridge};
+use crate::model::{
+    IngestInput, ProviderError, ProviderResult, ProviderSession, TerminalStatus, TurnTerminal,
+    Update,
+};
+
+/// Today's limits.
+pub(super) const IDLE: Duration = Duration::from_secs(2 * 60);
+pub(super) const IDLE_NO_RESUME: Duration = Duration::from_secs(30 * 60);
+/// How long background work the process would survive keeps a session open.
+const MAX_PIN: Duration = Duration::from_secs(4 * 60 * 60);
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(30);
+const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(15);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a release waits for its runs to be settled before it goes on.
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A request to close the session.
+#[derive(Debug, Clone)]
+pub(super) struct Close {
+    pub reason: Reason,
+    pub detail: Option<String>,
+    /// The thread is taken off the session, which stops its turn first.
+    pub detach: bool,
+    /// Leave a session with a running turn open.
+    pub unless_busy: bool,
+}
+
+pub(super) enum Command {
+    Start(Box<Run>, oneshot::Sender<()>),
+    Take(RunId, oneshot::Sender<Option<Box<Run>>>),
+    /// The session is in use.
+    Touch,
+    /// A client opened the thread.
+    Viewed,
+    /// Answers whether the session closed. The sender holds the session's open lock.
+    Close(Close, oneshot::Sender<bool>),
+}
+
+pub(super) struct Pump {
+    shared: Arc<Shared>,
+    key: Key,
+    instance_id: ProviderInstanceId,
+    session: Arc<dyn ProviderSession>,
+    updates: mpsc::Receiver<ProviderResult<Update>>,
+    commands: mpsc::UnboundedReceiver<Command>,
+    runs: Vec<Box<Run>>,
+    /// Ordinals of the turns the provider has not ended.
+    busy: HashSet<u64>,
+    idle_at: Option<Instant>,
+    pinned_since: Option<Instant>,
+    stall: Stall,
+}
+
+/// Why the pump stops.
+enum End {
+    Close(Close, oneshot::Sender<bool>),
+    Idle,
+    /// The stream failed; the runtime is gone.
+    Failed(ProviderError),
+    /// The stream closed.
+    Closed,
+}
+
+enum Wake {
+    Command(Option<Command>),
+    Update(Option<ProviderResult<Update>>),
+    Timer,
+}
+
+impl Pump {
+    pub fn new(
+        shared: Arc<Shared>,
+        key: Key,
+        instance_id: ProviderInstanceId,
+        session: Arc<dyn ProviderSession>,
+        updates: mpsc::Receiver<ProviderResult<Update>>,
+        commands: mpsc::UnboundedReceiver<Command>,
+    ) -> Self {
+        let mut pump = Self {
+            shared,
+            key,
+            instance_id,
+            session,
+            updates,
+            commands,
+            runs: Vec::new(),
+            busy: HashSet::new(),
+            idle_at: None,
+            pinned_since: None,
+            stall: Stall::default(),
+        };
+        pump.arm_idle();
+        pump
+    }
+
+    pub async fn run(mut self) {
+        let end = loop {
+            let due = [
+                self.idle_at,
+                self.stall.due(),
+                self.runs.iter().filter_map(|run| run.next_due()).min(),
+            ]
+            .into_iter()
+            .flatten()
+            .min();
+            let timer = async {
+                match due {
+                    Some(due) => tokio::time::sleep_until(due).await,
+                    None => pending().await,
+                }
+            };
+            let wake = tokio::select! {
+                biased;
+                command = self.commands.recv() => Wake::Command(command),
+                update = self.updates.recv() => Wake::Update(update),
+                () = timer => Wake::Timer,
+            };
+            let end = match wake {
+                // Every handle is gone: the server is going down.
+                Wake::Command(None) => return,
+                Wake::Command(Some(command)) => self.command(command).await,
+                Wake::Update(Some(Ok(update))) => {
+                    self.update(update).await;
+                    None
+                }
+                Wake::Update(Some(Err(error))) => Some(End::Failed(error)),
+                Wake::Update(None) => Some(End::Closed),
+                Wake::Timer => self.timer().await,
+            };
+            if let Some(end) = end {
+                break end;
+            }
+        };
+        self.end(end).await;
+    }
+
+    async fn command(&mut self, command: Command) -> Option<End> {
+        match command {
+            Command::Start(run, reply) => {
+                self.busy.insert(run.ordinal());
+                self.idle_at = None;
+                self.pinned_since = None;
+                self.runs.push(run);
+                let _ = reply.send(());
+            }
+            Command::Take(run_id, reply) => {
+                let run = self
+                    .runs
+                    .iter()
+                    .position(|run| *run.run_id() == run_id)
+                    .map(|index| self.runs.remove(index));
+                if let Some(run) = &run {
+                    self.busy.remove(&run.ordinal());
+                    self.arm_idle();
+                }
+                let _ = reply.send(run);
+            }
+            Command::Touch => self.arm_idle(),
+            Command::Viewed => {
+                for index in (0..self.runs.len()).rev() {
+                    if let Err(lost) = self.runs[index].viewed().await {
+                        self.fail(index, lost);
+                    }
+                }
+            }
+            Command::Close(close, reply) => {
+                if close.unless_busy && !self.busy.is_empty() {
+                    let _ = reply.send(false);
+                    return None;
+                }
+                return Some(End::Close(close, reply));
+            }
+        }
+        None
+    }
+
+    fn timeout(&self) -> Duration {
+        self.session.idle_timeout().unwrap_or_else(|| {
+            if self.session.can_resume_after_restart() {
+                IDLE
+            } else {
+                IDLE_NO_RESUME
+            }
+        })
+    }
+
+    /// The idle limit starts over, unless a turn is running.
+    fn arm_idle(&mut self) {
+        self.idle_at = self
+            .busy
+            .is_empty()
+            .then(|| Instant::now() + self.timeout());
+    }
+
+    async fn timer(&mut self) -> Option<End> {
+        let now = Instant::now();
+        if let Some(turn_id) = self.stall.fire(now) {
+            self.interrupt(turn_id);
+        }
+        for index in (0..self.runs.len()).rev() {
+            if self.runs[index].next_due().is_none_or(|due| due > now) {
+                continue;
+            }
+            match self.runs[index].flush_due().await {
+                Ok(Flow::Done) => {
+                    self.runs.remove(index);
+                }
+                Ok(_) => {}
+                Err(lost) => self.fail(index, lost),
+            }
+        }
+        if self.idle_at.is_some_and(|at| at <= now) {
+            return self.idle(now).await;
+        }
+        None
+    }
+
+    /// Closes the session, unless something still needs it.
+    async fn idle(&mut self, now: Instant) -> Option<End> {
+        if self.shared.held(&self.key) {
+            self.arm_idle();
+            return None;
+        }
+        let working = tokio::time::timeout(PROBE_TIMEOUT, self.session.has_pending_background_work())
+            .await
+            .unwrap_or(false);
+        if working {
+            let since = *self.pinned_since.get_or_insert(now);
+            // Closing would kill work that ends with the process.
+            if self.session.background_tasks_end_with_process() || now - since < MAX_PIN {
+                self.arm_idle();
+                return None;
+            }
+        }
+        Some(End::Idle)
+    }
+
+    fn interrupt(&self, turn_id: ProviderTurnId) {
+        let session = Arc::clone(&self.session);
+        tokio::spawn(async move {
+            let stopped =
+                tokio::time::timeout(INTERRUPT_TIMEOUT, session.interrupt(turn_id, false)).await;
+            if !matches!(stopped, Ok(Ok(()))) {
+                tracing::warn!("failed to interrupt a provider turn");
+            }
+        });
+    }
+
+    /// Takes the run out and settles it in a task of its own: it may have to retry for long.
+    fn fail(&mut self, index: usize, lost: Lost) {
+        let run = self.runs.remove(index);
+        self.busy.remove(&run.ordinal());
+        tokio::spawn(run.fail(lost));
+    }
+
+    async fn update(&mut self, mut update: Update) {
+        match &update {
+            Update::CommandOutputDelta {
+                thread_id,
+                item_id,
+                chunk,
+                replace,
+                ..
+            } => {
+                self.shared.live.command_output(
+                    thread_id,
+                    item_id,
+                    chunk,
+                    replace.unwrap_or_default(),
+                );
+                self.provider_activity();
+                return;
+            }
+            Update::PromptSuggestionUpdated {
+                thread_id,
+                run_id,
+                text,
+                ..
+            } => {
+                self.shared.live.prompt_suggestion(thread_id, run_id, text);
+                return;
+            }
+            Update::ContinuationRequested { driver, request } => {
+                let _ = self
+                    .shared
+                    .continuations
+                    .send((driver.clone(), request.as_ref().clone()));
+                self.provider_activity();
+                return;
+            }
+            Update::ProviderSessionUpdated {
+                provider_session, ..
+            } => {
+                self.shared.record(&self.key, provider_session);
+                self.store(update).await;
+                return;
+            }
+            Update::ProviderThreadUpdated {
+                provider_thread, ..
+            } => self.shared.provider_thread(&self.key, provider_thread),
+            _ => {}
+        }
+        self.stall.track(&mut update, Instant::now());
+        if session_scoped(&update) {
+            self.store(update.clone()).await;
+        } else {
+            for index in (0..self.runs.len()).rev() {
+                match self.runs[index].offer(&update).await {
+                    Ok(Flow::Continue) => {}
+                    Ok(Flow::Done) => {
+                        self.runs.remove(index);
+                    }
+                    Ok(Flow::Interrupt(turn_id)) => self.interrupt(turn_id),
+                    Err(lost) => self.fail(index, lost),
+                }
+            }
+        }
+        if let Update::TurnTerminal(terminal) = &update {
+            self.ended(terminal);
+        } else {
+            self.provider_activity();
+        }
+    }
+
+    fn ended(&mut self, terminal: &TurnTerminal) {
+        if self.busy.remove(&terminal.run_ordinal) && terminal.status != TerminalStatus::Completed {
+            tracing::debug!(status = ?terminal.status, "a provider turn did not complete");
+        }
+        self.arm_idle();
+    }
+
+    fn provider_activity(&mut self) {
+        self.pinned_since = None;
+        if self.idle_at.is_some() {
+            self.arm_idle();
+        }
+    }
+
+    /// Stores an update that belongs to the session rather than to a run.
+    async fn store(&mut self, update: Update) {
+        let input = IngestInput {
+            provider_session_id: self.key.0.clone(),
+            provider_instance_id: self.instance_id.clone(),
+            command_id: None,
+            thread_id: self.key.1.clone(),
+            run_id: None,
+            node_id: None,
+            raw_event_id: None,
+            update,
+            write_if_run_current: None,
+            write_if_provider_thread_owner: None,
+        };
+        if let Err(error) = self.shared.deps.ingest_input(input).await {
+            tracing::warn!(%error, "failed to store a session update");
+        }
+    }
+
+    async fn end(mut self, end: End) {
+        // A release a caller asked for runs under the caller's lock; the others take it, and
+        // hand over to a caller that holds it and asks meanwhile.
+        let mut requested = None;
+        let stream_closed = matches!(end, End::Closed);
+        let runtime_lost = matches!(end, End::Failed(_));
+        let mut close = match end {
+            End::Close(close, reply) => {
+                requested = Some(reply);
+                close
+            }
+            End::Idle => Close::new(Reason::IdleTimeout, None),
+            End::Failed(error) => Close::new(Reason::RuntimeError, Some(error.message)),
+            End::Closed => {
+                if self.shared.stopped(&self.key) {
+                    Close::new(Reason::ManualShutdown, None)
+                } else {
+                    Close::new(
+                        Reason::RuntimeError,
+                        Some("Provider event stream ended unexpectedly.".to_owned()),
+                    )
+                }
+            }
+        };
+        let mut _lock = None;
+        if requested.is_none() {
+            let lock = self.shared.lock(self.key.clone());
+            tokio::pin!(lock);
+            while _lock.is_none() && requested.is_none() {
+                tokio::select! {
+                    guard = &mut lock => _lock = Some(guard),
+                    command = self.commands.recv() => match command {
+                        Some(Command::Close(asked, reply)) => {
+                            requested = Some(reply);
+                            if asked.detach {
+                                close = asked;
+                            }
+                        }
+                        Some(_) => {}
+                        None => return,
+                    },
+                }
+            }
+        }
+        let graceful = stream_closed && close.reason == Reason::ManualShutdown;
+        self.release(close, graceful, runtime_lost).await;
+        if let Some(reply) = requested {
+            let _ = reply.send(true);
+        }
+    }
+
+    async fn release(mut self, close: Close, graceful: bool, runtime_lost: bool) {
+        let released_at = self.shared.env.clock.now();
+        let Some(entry) = self.shared.remove(&self.key) else {
+            return;
+        };
+        if close.detach {
+            for run in &self.runs {
+                if let Some(turn_id) = run.running_turn() {
+                    self.interrupt(turn_id);
+                }
+            }
+        }
+        // What the provider already reported goes first.
+        while let Ok(Ok(update)) = self.updates.try_recv() {
+            self.update(update).await;
+        }
+        let mut settling = JoinSet::new();
+        for run in std::mem::take(&mut self.runs) {
+            if close.reason == Reason::ServerShutdown {
+                continue;
+            }
+            if graceful {
+                if run.root_turn_running() {
+                    settling.spawn(run.fail(Lost::stream_ended()));
+                }
+                continue;
+            }
+            let message = close.detail.clone().unwrap_or_else(|| {
+                format!("Provider session released: {}.", close.reason.text())
+            });
+            let mut lost = Lost::new(message);
+            lost.runtime_lost = runtime_lost;
+            lost.detached_thread = close.detach.then(|| self.key.1.clone());
+            settling.spawn(run.fail(lost));
+        }
+        let ends_with_process = self.session.background_tasks_end_with_process();
+        // The stream is dropped first, so that a bridge writing to it cannot hold up its close.
+        drop(self.updates);
+        if !matches!(
+            tokio::time::timeout(CLOSE_TIMEOUT, self.session.close()).await,
+            Ok(Ok(()))
+        ) {
+            tracing::warn!("a provider session did not close cleanly");
+        }
+        // Runs still retrying go on by themselves.
+        if tokio::time::timeout(SETTLE_TIMEOUT, async { while settling.join_next().await.is_some() {} })
+            .await
+            .is_err()
+        {
+            settling.detach_all();
+        }
+        let released = Released {
+            thread_id: self.key.1.clone(),
+            record: entry.record,
+            reason: close.reason,
+            detail: close.detail,
+            released_at,
+            ends_with_process,
+            detached: close.detach,
+            others_live: self.shared.is_live(&self.key.0),
+        };
+        release::write_records(&self.shared.deps.store, &self.shared.deps.ingest, released).await;
+    }
+}
+
+impl Close {
+    pub fn new(reason: Reason, detail: Option<String>) -> Self {
+        Self {
+            reason,
+            detail,
+            detach: false,
+            unless_busy: false,
+        }
+    }
+}
+
+/// Updates stored also when no run listens.
+fn session_scoped(update: &Update) -> bool {
+    use vanish_contracts::OrchestrationV2TurnItem as Item;
+    match update {
+        Update::ProviderThreadUpdated { session_scoped, .. }
+        | Update::SubagentUpdated { session_scoped, .. } => *session_scoped == Some(true),
+        Update::RuntimeRequestUpdated {
+            runtime_request, ..
+        } => runtime_request.provider_turn_id.is_none(),
+        Update::NodeUpdated { node, .. } => {
+            node.run_id.is_none() && node.runtime_request_id.is_some()
+        }
+        Update::TurnItemUpdated {
+            turn_item,
+            session_scoped,
+            ..
+        } => {
+            *session_scoped == Some(true)
+                || (bridge::item_scope(turn_item).1.is_none()
+                    && matches!(
+                        turn_item.as_ref(),
+                        Item::ApprovalRequest(_) | Item::UserInputRequest(_)
+                    ))
+        }
+        _ => false,
+    }
+}

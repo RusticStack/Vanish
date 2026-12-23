@@ -17,10 +17,11 @@ use super::track::{Cut, Ended, OpenSubagents, end_item};
 use crate::ids;
 use crate::model::{
     DomainEvent, EffectCancellation, EffectRequest, EffectType, Error, EventBody, EventMeta,
-    IdRequest, PendingEffect, StoredEvent, TerminalStatus, ThreadDisposition, TurnTerminal, Write,
+    PendingEffect, StoredEvent, TerminalStatus, ThreadDisposition, TurnTerminal, Write,
 };
 use crate::sessions::bridge::{self, ItemBase, turn_item};
 use crate::sessions::ingest::{Ingest, failure_item};
+use crate::sessions::orphans::event_id;
 use crate::store::{Tx, reads};
 
 /// Ids the run's stop signals are stored under.
@@ -72,7 +73,7 @@ struct Events<'a> {
 
 impl Events<'_> {
     fn id(&self) -> Result<EventId, Error> {
-        event_id(self.ingest)
+        event_id(self.ingest.ids.as_ref())
     }
 
     fn meta(&self) -> Result<EventMeta, Error> {
@@ -144,14 +145,6 @@ impl Events<'_> {
             }
         }
     }
-}
-
-pub(super) fn event_id(ingest: &Ingest) -> Result<EventId, Error> {
-    let id = ingest.ids.allocate(IdRequest::Event);
-    EventId::new(&id).map_err(|error| Error::StoredRecord {
-        table: "events",
-        cause: error.to_string(),
-    })
 }
 
 fn run_status(status: TerminalStatus) -> OrchestrationV2RunStatus {
@@ -406,7 +399,7 @@ pub(super) fn finalize(
     }
     for item in &ending.lost_tool_calls {
         let mut item = item.clone();
-        end_item(&mut item, Cut::Interrupted, at);
+        end_item(&mut item, Cut::Interrupted.item(), at, at);
         out.ended(Ended::Item(Box::new(item)))?;
     }
     if let Some(turn) = &ending.abandoned_turn {
@@ -638,7 +631,7 @@ pub(super) fn end_lost(
         }
     }
     for mut item in stored_items(tx, tool_calls)? {
-        end_item(&mut item, Cut::Interrupted, out.at);
+        end_item(&mut item, Cut::Interrupted.item(), out.at, out.at);
         out.ended(Ended::Item(Box::new(item)))?;
     }
     write(tx, run, out.events, Vec::new(), None)?;

@@ -261,28 +261,26 @@ impl Cut {
     }
 }
 
-/// An item ended at `at`, no longer streaming.
-pub(super) fn end_item(item: &mut OrchestrationV2TurnItem, cut: Cut, at: DateTimeUtc) {
+/// Ends an item, which then no longer streams.
+pub(in crate::sessions) fn end_item(
+    item: &mut OrchestrationV2TurnItem,
+    status: OrchestrationV2TurnItemStatus,
+    completed_at: DateTimeUtc,
+    now: DateTimeUtc,
+) {
     match item {
         OrchestrationV2TurnItem::AssistantMessage(item) => item.streaming = false,
         OrchestrationV2TurnItem::Reasoning(item) => item.streaming = false,
         _ => {}
     }
     every_item!(item, item => {
-        item.status = cut.item();
-        item.completed_at = Some(at);
-        item.updated_at = at;
+        item.status = status;
+        item.completed_at = Some(completed_at);
+        item.updated_at = now;
     });
 }
 
 impl OpenSubagents {
-    pub fn is_empty(&self) -> bool {
-        self.subagents.is_empty()
-            && self.turn_items.is_empty()
-            && self.child_turn_items.is_empty()
-            && self.nodes.is_empty()
-    }
-
     /// Everything still open, ended as `cut` (`cascadeTerminalizeRunOwnedSubagents`).
     pub fn ended(
         &self,
@@ -338,7 +336,7 @@ impl OpenSubagents {
                 && bridge::is_active(item_status(item))
             {
                 let mut item = item.clone();
-                end_item(&mut item, cut, at);
+                end_item(&mut item, cut.item(), at, at);
                 ended.push(Ended::Item(Box::new(item)));
             }
         }
@@ -346,7 +344,7 @@ impl OpenSubagents {
             if children.contains(bridge::item_scope(item).0) && bridge::is_active(item_status(item))
             {
                 let mut item = item.clone();
-                end_item(&mut item, cut, at);
+                end_item(&mut item, cut.item(), at, at);
                 ended.push(Ended::Item(Box::new(item)));
             }
         }

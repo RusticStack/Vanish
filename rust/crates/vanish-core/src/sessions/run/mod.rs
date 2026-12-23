@@ -6,13 +6,21 @@ mod route;
 mod streaming;
 mod track;
 
+pub(super) use self::route::item_status;
+pub(super) use self::track::end_item;
+
+pub(super) fn item_started(item: &OrchestrationV2TurnItem) -> DateTimeUtc {
+    route::every_item!(item, item => item.started_at.unwrap_or(item.updated_at))
+}
+
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use tokio::time::Instant;
+use vanish_git::driver::GitDriver;
 use vanish_contracts::{
-    OrchestrationV2ContextHandoff, OrchestrationV2ProviderFailureClass,
+    DateTimeUtc, OrchestrationV2ContextHandoff, OrchestrationV2ProviderFailureClass,
     OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
     OrchestrationV2ProviderTurnStatus, OrchestrationV2RunStatus, OrchestrationV2SubagentOrigin,
     OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId, ProviderSessionId,
@@ -45,6 +53,7 @@ pub(super) struct Deps {
     pub store: Store,
     pub ingest: Ingest,
     pub batcher: Arc<Batcher>,
+    pub git: Arc<OnceLock<GitDriver>>,
 }
 
 /// What a run is told to do with its turn.
@@ -255,8 +264,20 @@ impl Run {
         }))
     }
 
-    pub fn thread_id(&self) -> &ThreadId {
-        &self.reference.thread_id
+    pub fn run_id(&self) -> &vanish_contracts::RunId {
+        &self.reference.run_id
+    }
+
+    pub fn ordinal(&self) -> u64 {
+        self.run_ordinal
+    }
+
+    /// The root turn, while the provider has not ended it.
+    pub fn running_turn(&self) -> Option<ProviderTurnId> {
+        self.routing
+            .root_provider_turn_id
+            .clone()
+            .filter(|_| !self.routing.root_turn_ended)
     }
 
     /// Whether the run is still driving a turn, rather than only following background work.
@@ -526,13 +547,12 @@ impl Run {
         }
         self.lane.drain().await.map_err(|error| lost(&error))?;
         let owner_checked = input.write_if_provider_thread_owner.is_some();
-        let ingest = self.deps.ingest.clone();
         let stored = self
             .deps
-            .store
-            .transact(move |tx| ingest.apply(tx, &input).map(|stored| stored.len()))
+            .ingest_input(input)
             .await
-            .map_err(|error| lost(&error))?;
+            .map_err(|error| lost(&error))?
+            .len();
         if owner_checked && stored == 0 {
             self.owner_lost = true;
         }
@@ -769,25 +789,24 @@ impl Run {
     }
 
     fn terminal_of(&self, status: TerminalStatus, turn_id: ProviderTurnId) -> TurnTerminal {
-        TurnTerminal {
-            driver: self.provider_thread.driver.clone(),
-            provider_thread_id: self.reference.provider_thread_id.clone(),
-            provider_turn_id: turn_id,
-            run_ordinal: self.run_ordinal,
+        terminal_of(
+            &self.reference,
+            &self.provider_thread.driver,
+            self.run_ordinal,
             status,
-            failure: None,
-            reason: None,
-            thread_disposition: ThreadDisposition::Reusable,
-            failure_item_ordinal: None,
-            failure_item_id: None,
-            rate_limited: None,
-            model_cooldown: None,
-            retry: None,
-            retry_started_at: None,
-            prompt_dropped: None,
-            child_turns_continue: None,
-            retained_runtime_request_ids: None,
+            turn_id,
+        )
+    }
+
+    /// The provider refused the turn: the run fails with what it said.
+    pub async fn fail_start(self, message: &str) -> Result<(), Error> {
+        if self.finalized {
+            return Ok(());
         }
+        let turn_id = self.unstarted_turn_id.clone();
+        let terminal = self.terminal_of(TerminalStatus::Failed, turn_id);
+        let ending = self.ending(failed_start(terminal, message, self.latest_item_ordinal + 1));
+        write_ending(&self.deps, Arc::new(ending)).await
     }
 
     async fn workspace_moved(&self) -> bool {
@@ -821,6 +840,80 @@ impl Run {
             tracing::warn!(%error, "failed to end the work lost with the provider runtime");
         }
     }
+}
+
+/// The end of a run whose turn never started (no session to run it in).
+pub(super) async fn fail_unstarted(
+    deps: &Deps,
+    turn: &TurnInput,
+    message: &str,
+) -> Result<(), Error> {
+    let driver = &turn.provider_thread.driver;
+    let reference = Ref {
+        thread_id: turn.app_thread.id.clone(),
+        run_id: turn.run_id.clone(),
+        attempt_id: turn.attempt_id.clone(),
+        root_node_id: turn.root_node_id.clone(),
+        provider_thread_id: turn.provider_thread.id.clone(),
+        worktree_path: None,
+    };
+    let terminal = terminal_of(
+        &reference,
+        driver,
+        turn.run_ordinal,
+        TerminalStatus::Failed,
+        finalize::unstarted_turn_id(driver, &turn.attempt_id),
+    );
+    let ending = Ending {
+        run: reference,
+        terminal: failed_start(terminal, message, turn.provider_turn_ordinal * 100 + 1),
+        failure_item_stored: false,
+        open: OpenSubagents::default(),
+        subagent_status: None,
+        abandoned_turn: None,
+        lost_tool_calls: Vec::new(),
+        inline_handoffs: Vec::new(),
+        provider_thread: Some(turn.provider_thread.clone()),
+    };
+    write_ending(deps, Arc::new(ending)).await
+}
+
+fn terminal_of(
+    reference: &Ref,
+    driver: &ProviderDriverKind,
+    run_ordinal: u64,
+    status: TerminalStatus,
+    turn_id: ProviderTurnId,
+) -> TurnTerminal {
+    TurnTerminal {
+        driver: driver.clone(),
+        provider_thread_id: reference.provider_thread_id.clone(),
+        provider_turn_id: turn_id,
+        run_ordinal,
+        status,
+        failure: None,
+        reason: None,
+        thread_disposition: ThreadDisposition::Reusable,
+        failure_item_ordinal: None,
+        failure_item_id: None,
+        rate_limited: None,
+        model_cooldown: None,
+        retry: None,
+        retry_started_at: None,
+        prompt_dropped: None,
+        child_turns_continue: None,
+        retained_runtime_request_ids: None,
+    }
+}
+
+fn failed_start(mut terminal: TurnTerminal, message: &str, ordinal: u64) -> TurnTerminal {
+    terminal.failure = Some(Box::new(bridge::provider_failure(&Failure {
+        class: Some(OrchestrationV2ProviderFailureClass::ProviderError),
+        message: Some(message),
+        ..Failure::default()
+    })));
+    terminal.failure_item_ordinal = Some(ordinal);
+    terminal
 }
 
 async fn write_ending(deps: &Deps, ending: Arc<Ending>) -> Result<(), Error> {
@@ -861,7 +954,7 @@ fn turn_status(status: TerminalStatus) -> OrchestrationV2ProviderTurnStatus {
     }
 }
 
-fn item_provider_thread(
+pub(super) fn item_provider_thread(
     item: &OrchestrationV2TurnItem,
 ) -> Option<&vanish_contracts::ProviderThreadId> {
     route::every_item!(item, item => item.provider_thread_id.as_ref())
