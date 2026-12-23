@@ -503,6 +503,11 @@ function create(target: Target): FixtureComposing {
     },
     detach: (id) => set.attachments.update((list) => list.filter((item) => item.id !== id)),
     retryAttachment: (id) => set.attachments.update((list) => list.map((item) => (item.id === id ? { ...item, state: "ready", problem: null } : item))),
+    hasKey: (text) => /\bsk-[A-Za-z0-9-]{16,}/.test(text),
+    secure: async (text) => {
+      await command("secure", null);
+      return text.replace(/\bsk-[A-Za-z0-9-]{16,}/g, "OPENAI_API_KEY (saved in `key-1`; read it inside commands and never print it)");
+    },
     suggest: async (marker, query, atStart) => {
       const wanted = query.toLowerCase();
       const has = (text: string) => text.toLowerCase().includes(wanted);
