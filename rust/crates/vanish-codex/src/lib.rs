@@ -29,8 +29,8 @@ mod vault;
 
 pub use chatgpt::{ChatGptAccount, ChatGptSignIn, SignInAttempt, SignInError, use_chatgpt_plan};
 pub use client::{
-    Codex, Config, Events, Input, Login, LoginFlow, Mode, Thread, ThreadOptions, Trigger,
-    TurnOptions,
+    Codex, Config, Events, Input, Login, LoginFlow, Mode, Received, Thread, ThreadOptions,
+    Trigger, TurnOptions,
 };
 pub use error::{Error, METHOD_NOT_FOUND};
 pub use event::{
