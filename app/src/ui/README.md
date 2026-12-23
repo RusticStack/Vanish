@@ -14,14 +14,15 @@ Each screen belongs to one folder, `src/features/<name>/`. Change only that fold
 | `usage` | `UsagePage()` | main area |
 | `settings` | one file per page, `<page>.tsx`; `index.tsx` already maps them all | main area |
 
-A feature may add files, tests and data of its own inside its folder. It may not edit `App.tsx`, `nsh.json`, `theme.json`, `src/ui`, `src/shell`, `src/fixtures` or another feature. If one of those must change, say so in your report and work around it in your folder.
+A feature may add files, tests and data of its own inside its folder, and never edits another feature. The rest is shared: change `src/ui` or `src/shell` only by a small addition your screen needs, leave `App.tsx`, `nsh.json`, `theme.json` and `src/fixtures` alone, and name every such change in your report. The agents' task rules (`SCREENS.md` in the audit folder) come first.
 
 ## What the shell gives you (`../../shell/api`)
 
 | For | Use |
 | --- | --- |
-| Server data | `client()`: `projects()`, `threads()`, `rows(chat)`, `connections()` and its commands. Keep no copy of what it returns |
-| Data `Client` does not have yet | a small interface and invented data in your folder (`data.ts`); list it in your report so it moves into `Client` when the Rust client is wired in |
+| Server data | `client()`: `projects()`, `connections()`, `threads.keys()`, `threads.row(key)`, `findThread(chat)` and its commands. Keep no copy of what it returns |
+| A command | `await attempt("Could not rename the thread", client().renameThread(chat, title))`: false when it failed, and a notice said why |
+| Data only your area needs | a module of your own in `ext/vanish-native` (its README has one example of each kind), turned into signals by `liveValue`, `liveList` and `liveText`; invented data for tests in your folder |
 | Where the app is | `route()`, `currentChat()`, `navigate()`, `goBack()` |
 | Right panel and drawer | `openSurface(kind, { resource, title })`, `closeSurface`, `setTerminalOpen` |
 | A named action (palette, menu, shortcut) | `registerCommands([{ id, title, icon, run, enabled }])` in your component; it lasts while the component does. Use the ids of the original's shortcuts and the key works by itself; `shortcutFor(id)` gives its text |
@@ -52,7 +53,7 @@ test("the page shows", async () => {
 });
 ```
 
-`nsh test src/features/<name>` runs it headless. For pictures, call `app.screenshot("C:/.../shot.png")` in a test of your own and run it with `--target windows --headless`: the real Windows drawing, with nothing on screen and no keyboard taken (set `VANISH_LOG_DIR` to a scratch folder for such runs). On the shared PC run every build and test through `bash C:/dev-overflow/vanish-target/slot.sh`, one command per call. `nsh` writes into `app/.nsh`, so two runs in one checkout may disturb each other: use your own worktree where you can, with its own `CARGO_TARGET_DIR`.
+`nsh test src/features/<name>/<name>.test.tsx` runs it headless (a folder as the argument is taken for an app and fails); a plain `nsh test` finds it too. For pictures, call `app.screenshot("C:/.../shot.png")` in a test of your own and run it with `--target windows --headless`: the real Windows drawing, with nothing on screen and no keyboard taken (set `VANISH_LOG_DIR` to a scratch folder for such runs). On the shared PC run every build and test through `bash C:/dev-overflow/vanish-target/slot.sh`, one command per call. `nsh` writes into `app/.nsh`, so two runs in one checkout may disturb each other: use your own worktree where you can, with its own `CARGO_TARGET_DIR`.
 
 # Controls
 
