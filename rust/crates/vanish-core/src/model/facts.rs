@@ -74,6 +74,8 @@ pub enum IdRequest<'a> {
         run_id: Option<&'a RunId>,
         driver: &'a ProviderDriverKind,
     },
+    /// The id of a new thread group.
+    ThreadGroup,
 }
 
 impl IdRequest<'_> {
@@ -94,6 +96,7 @@ impl IdRequest<'_> {
             Self::ContextHandoff { .. } => "contextHandoff",
             Self::ContextTransfer { .. } => "contextTransfer",
             Self::Plan { .. } => "plan",
+            Self::ThreadGroup => "threadGroup",
         }
     }
 }

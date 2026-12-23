@@ -6,6 +6,7 @@ pub(crate) mod history;
 mod prepare;
 pub(crate) mod reads;
 
+
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -34,12 +35,13 @@ use vanish_contracts::{
     RunId, ThreadId,
 };
 
-use self::prepare::{DigestLine, Prepare, SIDE_CHAT_DIGEST_TYPES};
+pub(crate) use self::prepare::{Prepare, provider_handoff};
+use self::prepare::{DigestLine, SIDE_CHAT_DIGEST_TYPES};
 use self::reads::{HistoryItem, ReadMode};
 use super::items::TurnItemExt;
 use super::messages::ContextStart;
 use super::thread_state::{self, Visibility};
-use super::{PlanBuilder, messages, notification, policy, runs};
+use super::{PlanBuilder, View, messages, notification, policy, runs};
 use crate::ids;
 use crate::model::{
     Command, EffectRequest, Error, EventBody, IdRequest, ProviderFacts, ServerCommand,
@@ -54,24 +56,23 @@ fn projection_error(thread_id: &ThreadId, cause: impl ToString) -> Error {
 
 /// The thread's user messages: the rules about fresh contexts need the prompts.
 fn user_items(
-    plan: &PlanBuilder<'_>,
+    view: &View<'_>,
     thread_id: &ThreadId,
 ) -> Result<Vec<OrchestrationV2TurnItem>, Error> {
-    plan.decision()
-        .view
+    view
         .turn_items_of_type(thread_id, "user_message")
 }
 
 /// The ordinal the thread's conversation starts at since its latest `/clear`, or 0.
 fn context_boundary(
-    plan: &PlanBuilder<'_>,
+    view: &View<'_>,
     thread_id: &ThreadId,
     runs: &[OrchestrationV2Run],
 ) -> Result<u64, Error> {
     if !runs.iter().any(|run| run.fresh_context == Some(true)) {
         return Ok(0);
     }
-    let items = user_items(plan, thread_id)?;
+    let items = user_items(view, thread_id)?;
     Ok(thread_state::context_boundary_ordinal(runs, &items))
 }
 
@@ -82,8 +83,7 @@ struct Source {
     attempts: Rc<[OrchestrationV2RunAttempt]>,
 }
 
-fn source(plan: &PlanBuilder<'_>, thread_id: &ThreadId) -> Result<Option<Source>, Error> {
-    let view = plan.decision().view;
+fn source(view: &View<'_>, thread_id: &ThreadId) -> Result<Option<Source>, Error> {
     let Some(thread) = view.thread(thread_id)? else {
         return Ok(None);
     };
@@ -97,13 +97,13 @@ fn source(plan: &PlanBuilder<'_>, thread_id: &ThreadId) -> Result<Option<Source>
 /// The runs a fork saw: those of its source up to the run it starts from, without the ones that
 /// were already rolled back then.
 fn fork_source_run_ids(
-    plan: &PlanBuilder<'_>,
+    view: &View<'_>,
     fork: &OrchestrationV2AppThread,
 ) -> Result<BTreeSet<RunId>, Error> {
     let Some(ForkedFrom::Run(from)) = &fork.forked_from else {
         return Ok(BTreeSet::new());
     };
-    let runs = plan.decision().view.runs(&from.thread_id)?;
+    let runs = view.runs(&from.thread_id)?;
     let Some(through) = runs.iter().find(|run| run.id == from.run_id) else {
         return Ok(BTreeSet::new());
     };
@@ -122,13 +122,13 @@ fn fork_source_run_ids(
 /// The visible rows of `source`'s own runs through `through_ordinal` since its latest `/clear`,
 /// as `fork` saw them, and whether a `/clear` cut off what came before.
 fn own_history(
-    plan: &PlanBuilder<'_>,
+    view: &View<'_>,
     source: &Source,
     through_ordinal: u64,
     fork: &OrchestrationV2AppThread,
     mode: ReadMode,
 ) -> Result<(Vec<HistoryItem>, bool), Error> {
-    let inherited = fork_source_run_ids(plan, fork)?;
+    let inherited = fork_source_run_ids(view, fork)?;
     let through: Vec<OrchestrationV2Run> = source
         .runs
         .iter()
@@ -150,7 +150,7 @@ fn own_history(
         run_ids.push(None);
     }
     let items = reads::history_items(
-        plan.decision().view.conn(),
+        view.conn(),
         &source.thread.id,
         Some(&run_ids),
         mode,
@@ -183,7 +183,7 @@ fn own_history(
 
 /// The history `thread` got from the threads it was forked from, oldest first.
 fn inherited_history(
-    plan: &PlanBuilder<'_>,
+    view: &View<'_>,
     thread: &OrchestrationV2AppThread,
     mode: ReadMode,
 ) -> Result<Vec<HistoryItem>, Error> {
@@ -194,13 +194,13 @@ fn inherited_history(
         && !seen.contains(&from.thread_id)
     {
         seen.insert(from.thread_id.clone());
-        let Some(parent) = source(plan, &from.thread_id)? else {
+        let Some(parent) = source(view, &from.thread_id)? else {
             break;
         };
         let Some(fork_run) = parent.runs.iter().find(|run| run.id == from.run_id) else {
             break;
         };
-        let (items, cleared) = own_history(plan, &parent, fork_run.ordinal, &current, mode)?;
+        let (items, cleared) = own_history(view, &parent, fork_run.ordinal, &current, mode)?;
         segments.push(items);
         if cleared {
             break;
@@ -212,18 +212,40 @@ fn inherited_history(
 
 /// What a portable fork from the run at `through_ordinal` carries: inherited rows, then own.
 fn fork_history(
-    plan: &PlanBuilder<'_>,
+    view: &View<'_>,
     source: &Source,
     through_ordinal: u64,
     fork: &OrchestrationV2AppThread,
 ) -> Result<Vec<HistoryItem>, Error> {
-    let (own, cleared) = own_history(plan, source, through_ordinal, fork, ReadMode::Bounded)?;
+    let (own, cleared) = own_history(view, source, through_ordinal, fork, ReadMode::Bounded)?;
     if cleared {
         return Ok(own);
     }
-    let mut items = inherited_history(plan, &source.thread, ReadMode::Bounded)?;
+    let mut items = inherited_history(view, &source.thread, ReadMode::Bounded)?;
     items.extend(own);
     Ok(items)
+}
+
+/// The history a portable fork from `source_run` carries (`readForkHistoryItems`), for the turn
+/// start that hands it over. Empty when the source thread is gone.
+pub(crate) fn fork_history_items(
+    view: &View<'_>,
+    source_thread_id: &ThreadId,
+    source_run: &OrchestrationV2Run,
+    fork: &OrchestrationV2AppThread,
+) -> Result<Vec<HistoryItem>, Error> {
+    match source(view, source_thread_id)? {
+        Some(source) => fork_history(view, &source, source_run.ordinal, fork),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// The history a thread got from the threads it was forked from (`readInheritedHandoffItems`).
+pub(crate) fn inherited_history_items(
+    view: &View<'_>,
+    thread: &OrchestrationV2AppThread,
+) -> Result<Vec<HistoryItem>, Error> {
+    inherited_history(view, thread, ReadMode::Bounded)
 }
 
 fn digest_of(
@@ -255,7 +277,7 @@ fn digest_of(
 }
 
 /// The ordinals of the runs the items are from.
-fn covered_ordinals<'a>(
+pub(crate) fn covered_ordinals<'a>(
     runs: &[OrchestrationV2Run],
     run_ids: impl Iterator<Item = Option<&'a RunId>>,
 ) -> (u64, u64) {
@@ -322,7 +344,7 @@ pub(super) fn import_history_handoff(
     {
         return Ok(None);
     }
-    let boundary = context_boundary(plan, thread_id, &runs)?;
+    let boundary = context_boundary(plan.decision().view, thread_id, &runs)?;
     let items = imported_items(plan, &thread, boundary)?;
     if items.is_empty() {
         return Ok(None);
@@ -354,7 +376,7 @@ pub(super) fn restart_handoff(
     restart: &RestartHandoff<'_>,
 ) -> Result<Handoff, Error> {
     let runs = plan.runs(restart.thread_id)?;
-    let boundary = context_boundary(plan, restart.thread_id, &runs)?;
+    let boundary = context_boundary(plan.decision().view, restart.thread_id, &runs)?;
     let run_ids: Option<Vec<Option<RunId>>> = (boundary != 0).then(|| {
         runs.iter()
             .filter(|run| run.ordinal >= boundary)
@@ -375,10 +397,10 @@ pub(super) fn restart_handoff(
         now: restart.now,
     };
     prepare::provider_handoff(
-        plan,
+        plan.decision().ids,
         &prepare,
         None,
-        restart.transfer_id.clone(),
+        Some(restart.transfer_id.clone()),
         vec![restart.from_provider_thread_id.clone()],
         &restart.target_run.provider_instance_id,
         (boundary.max(1), restart.target_run.ordinal),
@@ -445,7 +467,7 @@ pub(super) fn start_run_with_context(
     let fork = match pending_fork {
         None => None,
         Some(transfer) => {
-            let source = source(plan, &transfer.source_thread_id)?.ok_or_else(|| {
+            let source = source(plan.decision().view, &transfer.source_thread_id)?.ok_or_else(|| {
                 projection_error(&transfer.source_thread_id, "the fork's source is gone")
             })?;
             let run = transfer
@@ -509,7 +531,7 @@ pub(super) fn start_run_with_context(
     let boundary = if fresh {
         ordinal
     } else {
-        context_boundary(plan, thread_id, &runs)?
+        context_boundary(plan.decision().view, thread_id, &runs)?
     };
     let latest_completed = runs
         .iter()
@@ -690,14 +712,14 @@ pub(super) fn start_run_with_context(
         && let Some(fork) = &fork
         && let Some(source_run) = &fork.run
     {
-        let items = fork_history(plan, &fork.source, source_run.ordinal, &thread)?;
+        let items = fork_history(plan.decision().view, &fork.source, source_run.ordinal, &thread)?;
         portable_handoff = Some(prepare::provider_handoff(
-            plan,
+            plan.decision().ids,
             &prepare,
             // Regular forks keep showing the source's history after it is deleted; side chats
             // never show it.
             side_chat_fork.then_some(&fork.source.thread.id),
-            fork.transfer.id.clone(),
+            Some(fork.transfer.id.clone()),
             fork.provider_thread.iter().map(|thread| thread.id.clone()).collect(),
             &source_run.provider_instance_id,
             covered_ordinals(&fork.source.runs, items.iter().map(history_run_id)),
@@ -729,7 +751,7 @@ pub(super) fn start_run_with_context(
         }
         let inherited = if side_chat_without_source {
             // The digest's lines are short, so more tool rows fit than in a handoff.
-            inherited_history(plan, &fork.source.thread, ReadMode::All)?
+            inherited_history(plan.decision().view, &fork.source.thread, ReadMode::All)?
         } else {
             Vec::new()
         };
@@ -790,7 +812,7 @@ pub(super) fn start_run_with_context(
         && boundary == 0
         && (!covered_runs.is_empty() || fork.is_none())
     {
-        inherited_history(plan, &thread, ReadMode::Bounded)?
+        inherited_history(plan.decision().view, &thread, ReadMode::Bounded)?
     } else {
         Vec::new()
     };
@@ -844,10 +866,10 @@ pub(super) fn start_run_with_context(
             _ => (1, 1),
         };
         let handoff = prepare::provider_handoff(
-            plan,
+            plan.decision().ids,
             &prepare,
             None,
-            switch_transfer_id.clone(),
+            Some(switch_transfer_id.clone()),
             from_threads,
             from_instance,
             covered,
@@ -894,7 +916,7 @@ pub(super) fn start_run_with_context(
     // The history of a fork that is merged back.
     let mut merge = None;
     if let Some(transfer) = merge_back {
-        let source = source(plan, &transfer.source_thread_id)?.ok_or_else(|| {
+        let source = source(plan.decision().view, &transfer.source_thread_id)?.ok_or_else(|| {
             projection_error(&transfer.source_thread_id, "the merged fork is gone")
         })?;
         let Some(source_run) = transfer
@@ -970,7 +992,7 @@ pub(super) fn start_run_with_context(
         &start.root_node_id,
         &provider_thread.id,
         cwd,
-    );
+    )?;
 
     let context_handoff_id = portable_handoff
         .as_ref()
@@ -1479,7 +1501,7 @@ fn resumable_thread(
     runs: &[OrchestrationV2Run],
     instance: &ProviderInstanceId,
 ) -> Result<Option<OrchestrationV2ProviderThread>, Error> {
-    let items = user_items(plan, thread_id)?;
+    let items = user_items(plan.decision().view, thread_id)?;
     // Only a thread that ran on several instances can hold a session another one compacted past.
     let instances: BTreeSet<&ProviderInstanceId> = provider_threads
         .iter()

@@ -23,10 +23,10 @@ use super::history::{
     historical_message, limit_command_output, render_history, select_history,
 };
 use super::reads::HistoryItem;
-use crate::model::{Error, IdRequest};
+use crate::model::{Error, IdRequest, IdSource};
 
 /// What every handoff of one run has in common.
-pub(super) struct Prepare<'a> {
+pub(crate) struct Prepare<'a> {
     /// The thread the run belongs to.
     pub thread_id: &'a ThreadId,
     pub run_id: &'a RunId,
@@ -40,14 +40,14 @@ fn budget() -> u64 {
 }
 
 fn record(
-    plan: &PlanBuilder<'_>,
+    ids: &dyn IdSource,
     prepare: &Prepare<'_>,
     from_instance: &ProviderInstanceId,
     transfer_id: Option<ContextTransferId>,
     covered: (u64, u64),
     strategy: Strategy,
 ) -> Result<Handoff, Error> {
-    let id = plan.allocate(IdRequest::ContextHandoff {
+    let id = ids.allocate(IdRequest::ContextHandoff {
         thread_id: prepare.thread_id,
         from_provider_instance_id: from_instance,
         to_provider_instance_id: prepare.to_instance,
@@ -92,12 +92,13 @@ fn coverage<'a>(
 
 /// The history of another provider's runs, for a switch or a portable fork. `source_thread_id`
 /// is the thread that shows the items, when the run's thread does not (a side chat's parent).
+/// Turn start uses it too, for the runs a resumed thread missed.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn provider_handoff(
-    plan: &PlanBuilder<'_>,
+pub(crate) fn provider_handoff(
+    ids: &dyn IdSource,
     prepare: &Prepare<'_>,
     source_thread_id: Option<&ThreadId>,
-    transfer_id: ContextTransferId,
+    transfer_id: Option<ContextTransferId>,
     from_provider_thread_ids: Vec<ProviderThreadId>,
     from_instance: &ProviderInstanceId,
     covered: (u64, u64),
@@ -106,10 +107,10 @@ pub(super) fn provider_handoff(
     runs: &[OrchestrationV2Run],
 ) -> Result<Handoff, Error> {
     let mut handoff = record(
-        plan,
+        ids,
         prepare,
         from_instance,
-        Some(transfer_id),
+        transfer_id,
         covered,
         strategy,
     )?;
@@ -231,7 +232,7 @@ pub(super) fn fork_delta(
     delta_items: &[&OrchestrationV2TurnItem],
 ) -> Result<Handoff, Error> {
     let mut handoff = record(
-        plan,
+        plan.decision().ids,
         prepare,
         from_instance,
         Some(transfer_id),
@@ -384,7 +385,7 @@ pub(super) fn side_chat_context(
     digest: &[DigestLine],
 ) -> Result<Handoff, Error> {
     let mut handoff = record(
-        plan,
+        plan.decision().ids,
         prepare,
         from_instance,
         Some(transfer_id),
@@ -410,7 +411,7 @@ pub(super) fn imported_history(
         thread_id: prepare.thread_id.clone(),
         cause: Some(error.to_string()),
     })?;
-    let mut handoff = record(plan, prepare, &from, None, (1, 1), Strategy::ManualContext)?;
+    let mut handoff = record(plan.decision().ids, prepare, &from, None, (1, 1), Strategy::ManualContext)?;
     let coverage = coverage(
         prepare.thread_id,
         (1, 1),
