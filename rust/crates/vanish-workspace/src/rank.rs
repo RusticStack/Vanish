@@ -78,6 +78,14 @@ impl<'a> Filter<'a> {
         }
     }
 
+    fn reads_status(&self) -> bool {
+        match self {
+            Self::Status(_) => true,
+            Self::Not(inner) => inner.reads_status(),
+            _ => false,
+        }
+    }
+
     fn accepts(&self, path: &str, name: &str, status: u8) -> bool {
         match self {
             Self::Glob(glob) => glob.as_ref().is_some_and(|glob| glob.is_match(path)),
@@ -118,6 +126,11 @@ impl<'a> Filters<'a> {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.extensions.is_empty() && self.rest.is_empty()
+    }
+
+    /// Whether the answer depends on what `git status` said.
+    pub(crate) fn reads_status(&self) -> bool {
+        self.rest.iter().any(Filter::reads_status)
     }
 
     pub(crate) fn accepts(&self, path: &str, name: &str, status: u8) -> bool {
@@ -489,6 +502,8 @@ pub(crate) fn search(
         let fuzzy = lowercase_plain_words(&query.replace('{', ""));
         found = search_once(view, &fuzzy, limit, kind, image_only);
     }
-    found.truncated |= view.index.truncated;
+    found.truncated |= view.partial()
+        || (view.facts.status_unknown
+            && Filters::new(&parse(&query, FileSearchConfig).constraints).reads_status());
     found
 }

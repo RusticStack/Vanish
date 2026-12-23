@@ -42,6 +42,8 @@ most 8 threads and stops on `types::Cancel`.
 - The listing holds every visible file; the original could drop the oldest ones when more
   than 25,002 files were indexed before ignored ones were filtered out.
 - The index is rebuilt after a change instead of patched; it is capped at 500,000 files.
+- `truncated` also marks an answer that may be incomplete: a changed tree still being
+  read, a failed read that may work later, or Git not answering.
 - Task folder creation is cancelled between steps (through `Worktrees::create_worktree`
   too). Repository identities are cached for a fixed time, without a config file check.
 - Windows: reserved names, streams and names ending in dots or spaces are refused;

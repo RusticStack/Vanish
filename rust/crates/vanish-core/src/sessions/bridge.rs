@@ -649,7 +649,6 @@ pub fn child_thread(
         title_renamed: Some(false),
         linked_pull_request: Some(None),
         pull_requests: Some(Vec::new()),
-        issues: Some(Vec::new()),
         history_origin: None,
         provider_instance_id: child.provider_instance_id,
         model_selection: child.model_selection,

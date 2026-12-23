@@ -518,8 +518,12 @@ fn odd_names_list_and_search_as_the_original_does() {
         serde_json::from_str(include_str!("fixtures/odd_names.output.json")).unwrap();
     let project = repository();
     let cwd = &project.path;
+    // Equal scores rank the newest first, by the second: the recorded tree had one.
+    let written = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
     for (name, contents) in input["files"].as_object().unwrap() {
-        put(cwd, name, contents.as_str().unwrap());
+        let path = put(cwd, name, contents.as_str().unwrap());
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(written).unwrap();
     }
     run_git(cwd, &["add", "-A"]);
     run_git(cwd, &["commit", "-m", "fixture"]);
@@ -680,4 +684,43 @@ fn eventually(done: impl Fn() -> bool) {
         );
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+}
+
+/// A Git that runs out of time on the commands that hold one of `slow`.
+struct SlowGit(&'static [&'static str]);
+
+impl vanish_workspace::git::Git for SlowGit {
+    fn run(
+        &self,
+        request: &vanish_workspace::git::GitRequest<'_>,
+        stdout: &mut dyn FnMut(&[u8]),
+    ) -> std::io::Result<i32> {
+        if request
+            .args
+            .iter()
+            .any(|arg| self.0.contains(&arg.as_str()))
+        {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        SystemGit.run(request, stdout)
+    }
+}
+
+#[test]
+fn a_git_that_does_not_answer_marks_the_answer_incomplete() {
+    let project = repository();
+    let cwd = &project.path;
+    put(cwd, "note.md", "word\n");
+    commit(cwd);
+    let slow = |args| Workspaces::new(std::sync::Arc::new(SlowGit(args)), "");
+
+    let w = slow(&["status"]);
+    assert!(!w.list(cwd, None).unwrap().truncated);
+    let found = w.search(cwd, "status:modified", 10, None, false).unwrap();
+    assert!(found.truncated);
+
+    let w = slow(&["--ignored"]);
+    assert!(w.list(cwd, None).unwrap().truncated);
+    assert!(w.search(cwd, "note", 10, None, false).unwrap().truncated);
+    assert!(w.list_ignored_files(cwd, None).unwrap().truncated);
 }
