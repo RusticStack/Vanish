@@ -350,12 +350,13 @@ pub(crate) fn revert_counts<'a>(
         return counts;
     }
     let repositories_free_start = revert_checkpoint(context, 0).is_some()
-        && (!context.has_more_history || context.thread.as_ref().is_some_and(|thread| {
-            entries.iter().any(|entry| {
+        && (!context.has_more_history
+            || context.thread.as_ref().is_some_and(|thread| {
+                entries.iter().any(|entry| {
                 wire(&entry.source.visibility) == "synthetic"
                     && matches!(entry.item(), TurnItem::Fork(v) if v.target_thread_id == thread.id)
             })
-        }));
+            }));
     let mut targets: HashMap<&str, Option<u64>> = HashMap::new();
     let mut gap = 0;
     let mut previous: Option<&str> = None;

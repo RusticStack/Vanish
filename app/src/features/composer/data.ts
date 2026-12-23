@@ -350,6 +350,12 @@ export interface Composing {
   detach(id: string): void;
   retryAttachment(id: string): void;
 
+  /** Whether a pasted text has a key or password of a known form in it. */
+  hasKey(text: string): boolean;
+  /** Keeps the keys of a text in private files that the agent's commands can read for 24 hours.
+   *  Resolves to the text with the files' names in their place. */
+  secure(text: string): Promise<string>;
+
   /** `marker` is the character that opened the list, `query` what follows it. */
   suggest(marker: Marker, query: string, atStart: boolean): Promise<readonly Suggestion[]>;
 

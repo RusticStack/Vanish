@@ -1,7 +1,7 @@
 // What a click, a menu line, a shortcut or a drop does to threads, with its question before
 // and its way back after.
 import { signal, untracked } from "nsh";
-import { chatKey, client, confirm, currentChat, navigate, setting, type ChatRef } from "../../shell/api";
+import { chatKey, client, confirm, currentChat, findThread, navigate, setting, type ChatRef } from "../../shell/api";
 import { toast } from "../../ui";
 import { sidebarData, type Action } from "./data";
 import { clearSelection, scoped } from "./state";
@@ -108,10 +108,9 @@ export function openThread(chat: ChatRef) {
 export function newThread() {
   const only = untracked(scoped);
   const open = untracked(currentChat);
-  const threads = untracked(() => client().threads());
-  const from = open ? threads.find((item) => item.server === open.server && item.id === open.thread) : null;
+  const from = open ? untracked(() => findThread(open)) : undefined;
   const member = only.length === 1 ? only[0]!.members[0] : null;
   if (member) return navigate({ name: "draft", server: member.server, projectId: member.id });
-  if (from) return navigate({ name: "draft", server: from.server, projectId: from.projectId });
+  if (from) return navigate({ name: "draft", server: from.server, projectId: from.projectId ?? null });
   navigate({ name: "home" });
 }

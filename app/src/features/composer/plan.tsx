@@ -32,6 +32,7 @@ export function PlanCard(props: RequestCardProps) {
     <RequestFrame
       icon="list-todo"
       title={plan().title}
+      onFold={props.onFold}
       problem={props.request.problem ?? props.state.failures().get(props.request.id)}
       actions={
         <>

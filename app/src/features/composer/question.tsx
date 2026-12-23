@@ -105,6 +105,7 @@ export function QuestionCard(props: RequestCardProps) {
     <RequestFrame
       icon="circle-question-mark"
       title={flow.question().header}
+      onFold={props.onFold}
       note={flow.count() > 1 ? `${flow.index() + 1}/${flow.count()}` : null}
       problem={props.request.problem ?? props.state.failures().get(props.request.id)}
       actions={
