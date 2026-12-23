@@ -5,7 +5,8 @@ use vanish_contracts::{
     DateTimeUtc, OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom as ForkedFrom,
     OrchestrationV2AppThreadForkedFromRun, OrchestrationV2AppThreadLineage,
     OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
-    OrchestrationV2Checkpoint, OrchestrationV2CommandThreadFork,
+    OrchestrationV2Checkpoint, OrchestrationV2Command as ClientCommand,
+    OrchestrationV2CommandThreadFork,
     OrchestrationV2CommandThreadMergeBack, OrchestrationV2ContextSourcePoint,
     OrchestrationV2ContextTransfer as Transfer, OrchestrationV2ContextTransferStatus as Status,
     OrchestrationV2ContextTransferType as TransferType,
@@ -17,7 +18,7 @@ use vanish_contracts::{
 
 use super::thread_state;
 use super::{PlanBuilder, policy, text};
-use crate::model::{ClientCommand, Command, Error, EventBody, IdRequest};
+use crate::model::{Command, Error, EventBody, IdRequest};
 use crate::store::reads;
 
 /// Longest name of a group made for a fork, in UTF-16 code units (`NAME_MAX_LENGTH`).

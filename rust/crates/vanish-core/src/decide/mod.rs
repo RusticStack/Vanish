@@ -31,6 +31,7 @@ pub mod settlement;
 pub mod stop;
 pub(crate) mod text;
 pub mod background;
+pub(crate) mod limit_recovery;
 pub mod thread_state;
 pub mod view;
 
