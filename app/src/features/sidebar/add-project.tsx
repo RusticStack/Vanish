@@ -1,6 +1,6 @@
 // Adding a project: a folder of a server, a clone of a repository, or a new folder.
 import { List, signal, Text, untracked, View } from "nsh";
-import { client } from "../../shell/api";
+import { client, navigate, registerCommands } from "../../shell/api";
 import { Button, cx, Dialog, Field, focusRing, Icon, Input, Select, Spinner, Tabs } from "../../ui";
 import { adding, type Listing } from "./add-data";
 
@@ -180,5 +180,26 @@ export function AddProjectDialog(props: AddProjectProps) {
     <If when={props.open}>
       <Form open server={props.server} start={props.start} onAdded={props.onAdded} onClose={props.onClose} />
     </If>
+  );
+}
+
+const asked = signal<AddProjectProps["start"] | null>(null);
+
+/** Opens the dialog of the window and begins a chat in what was added. */
+export const addProject = (start: NonNullable<AddProjectProps["start"]> = "folder") => asked.set(start);
+
+/** Answers "Add project" wherever it is asked: the sidebar, the palette, the first screen. */
+export function AddProjectHost() {
+  registerCommands([
+    { id: "project.add", title: "Add project…", icon: "folder-plus", keywords: ["open folder", "new project", "browse"], run: () => addProject() },
+    { id: "project.clone", title: "Clone repository…", icon: "git-branch", keywords: ["add project"], run: () => addProject("clone") },
+  ]);
+  return (
+    <AddProjectDialog
+      open={asked() !== null}
+      start={asked() ?? "folder"}
+      onAdded={(project) => navigate({ name: "draft", ...project })}
+      onClose={() => asked.set(null)}
+    />
   );
 }

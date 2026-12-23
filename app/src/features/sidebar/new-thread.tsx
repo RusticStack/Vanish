@@ -3,8 +3,8 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { moveDraft, replace, runCommand } from "../../shell/api";
 import { Button, cx, EmptyState, focusRing, Icon, Input, Popover, ProjectIcon } from "../../ui";
+import { addProject } from "./add-project";
 import { sidebarData, type ProjectEntry } from "./data";
-import { addProject } from "./menus";
 
 interface Target {
   server: string;
@@ -114,6 +114,9 @@ export function NewThreadHero(props: Target) {
   );
 }
 
+/** True once a server said so, not while its list is still to come. */
+export const hasNoProjects = () => sidebarData().summary().empty === "noProjects";
+
 /** Before there is any project: the two ways to begin. */
 export function NoProjects() {
   return (
@@ -122,7 +125,7 @@ export function NoProjects() {
       description="Add a project, or start without one."
       actions={
         <>
-          <Button size="sm" icon="plus" label="Add project" onPress={addProject} />
+          <Button size="sm" icon="plus" label="Add project" onPress={() => addProject()} />
           <Button size="sm" variant="outline" icon="message-square" label="Start without a project" onPress={() => runCommand("chat.newWithoutProject")} />
         </>
       }
