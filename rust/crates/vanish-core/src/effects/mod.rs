@@ -4,8 +4,12 @@
 
 mod checkpoint;
 mod control;
+mod delivery;
 mod host;
+mod pending;
 mod prompt;
+mod start_context;
+mod turn_start;
 pub mod worker;
 
 use std::sync::Arc;
@@ -19,7 +23,9 @@ pub use worker::{Failure, LaunchSlot};
 
 use crate::Env;
 use crate::dispatch::CommandSink;
-use crate::model::{BoxFuture, Command, Effect, EffectLane, EffectRequest, Error};
+use crate::model::{
+    BoxFuture, Command, Effect, EffectLane, EffectRequest, Error, ResolveRuntimePolicy,
+};
 use crate::sessions::Sessions;
 
 /// The lane's limits: at most `running` effects at once, `hard_cap` including those that
@@ -57,6 +63,7 @@ struct Inner {
     sessions: Arc<Sessions>,
     commands: Arc<dyn CommandSink>,
     host: Arc<dyn Host>,
+    policy: Arc<dyn ResolveRuntimePolicy>,
     checkpoints: Checkpoints,
     git: Git,
     folders: checkpoint::Folders,
@@ -70,6 +77,7 @@ impl Effects {
         sessions: Arc<Sessions>,
         commands: Arc<dyn CommandSink>,
         host: Arc<dyn Host>,
+        policy: Arc<dyn ResolveRuntimePolicy>,
         checkpoints: Checkpoints,
         git: Git,
     ) -> Self {
@@ -79,6 +87,7 @@ impl Effects {
                 sessions,
                 commands,
                 host,
+                policy,
                 checkpoints,
                 git,
                 folders: checkpoint::Folders::default(),
@@ -119,6 +128,13 @@ impl Effects {
     ) -> Result<(), Failure> {
         let thread_id = &effect.thread_id;
         match &effect.request {
+            EffectRequest::ProviderTurnStart { run_id } => {
+                self.start_run(thread_id, run_id, will_retry).await
+            }
+            EffectRequest::ProviderTurnRestart { run_id, .. } => {
+                self.interrupt_for_restart(effect).await?;
+                self.start_run(thread_id, run_id, will_retry).await
+            }
             EffectRequest::ProviderTurnInterrupt { .. } => self.interrupt(effect).await,
             EffectRequest::ProviderSessionApplyModelSelection {
                 provider_session_id,
@@ -179,6 +195,17 @@ impl worker::Execute for Effects {
     }
 
     fn fail_starting_run<'a>(&'a self, effect: &'a Effect) -> BoxFuture<'a, Result<(), Failure>> {
-        Box::pin(async move { Ok(()) })
+        Box::pin(async move {
+            let Some(run_id) = worker::starting_run(&effect.request) else {
+                return Ok(());
+            };
+            let message = match effect.request {
+                EffectRequest::ProviderSessionDetach { .. } => {
+                    "The previous provider did not release this conversation. Wait a moment and try again."
+                }
+                _ => turn_start::START_GAVE_UP,
+            };
+            self.fail_start(&effect.thread_id, run_id, message).await
+        })
     }
 }

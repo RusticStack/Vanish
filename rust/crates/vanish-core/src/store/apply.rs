@@ -106,6 +106,7 @@ pub(super) fn normalize(
     conn: &Connection,
     events: &mut [DomainEvent],
     move_to_end: Option<&TurnItemId>,
+    run_start: Option<&TurnItemId>,
     keep_stored_context_usage: bool,
 ) -> Result<(), Error> {
     let run_ordinals: HashMap<RunId, u64> = events
@@ -138,7 +139,9 @@ pub(super) fn normalize(
                     item_id: columns.id,
                     run_id: columns.run_id,
                     run_ordinal,
-                    placement: if newest {
+                    placement: if run_start.is_some_and(|id| id.as_str() == columns.id) {
+                        ItemPlacement::RunStart
+                    } else if newest {
                         ItemPlacement::NewestRun
                     } else {
                         ItemPlacement::Append
