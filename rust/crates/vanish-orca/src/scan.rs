@@ -450,7 +450,7 @@ fn place(
                     Some("It ran in a temporary folder.")
                 } else {
                     let path = main.unwrap_or_else(|| cwd.clone());
-                    let key = format!("project:{}", folders::key(&path));
+                    let key = folders::project_key(&path);
                     chat.project = Some(key.clone());
                     added.entry(key.clone()).or_insert_with(|| Project {
                         key,

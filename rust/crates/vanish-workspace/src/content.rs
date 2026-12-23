@@ -1,26 +1,44 @@
 //! Content search over the indexed files with ripgrep's engine. Filter words
-//! (`*.rs`, `src/`, `!test/`) narrow the files; the rest is searched as typed.
+//! (`*.rs`, `src/`, `!test/`) narrow the files; the rest is searched as typed. Files go
+//! newest first, a page at a time, and only those that can hold the text are opened.
 
-use std::path::Path;
-use std::sync::LazyLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use fff_query_parser::{GrepConfig, QueryParser};
 use grep_matcher::{LineTerminator, Matcher};
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
-use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkMatch};
+use grep_searcher::{Searcher, SearcherBuilder, Sink, SinkMatch};
 use regex::Regex;
 
-use crate::index::{Index, Item};
+use crate::grams::{self, Grams, Place};
+use crate::index::{Index, View};
 use crate::rank::Filters;
-use crate::types::{ContentMatch, ContentMatches, ContentQuery, MatchRange};
+use crate::types::{Cancel, ContentCursor, ContentMatch, ContentMatches, ContentQuery, MatchRange};
 
 const PER_FILE: usize = 100;
 const LINE_BYTES: usize = 512;
 const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
-const TIME_BUDGET: Duration = Duration::from_secs(5);
-const BATCH: usize = 256;
+/// A page's time, once it has found something: the original's.
+const PAGE_BUDGET: Duration = Duration::from_millis(250);
+/// The time of a page while the files are not yet known, and the most any page takes,
+/// however slow the disk.
+const COLD_BUDGET: Duration = Duration::from_secs(5);
+/// With this many files never read, a page has to read a good part of the workspace.
+const COLD_FILES: usize = 1000;
+/// Readers of one search; the server shares the machine with agents.
+const READERS: usize = 8;
+/// Readers of all searches, those stuck on a hung disk included.
+const READERS_IN_ALL: usize = 32;
+/// Readers that learn the files in the background after a first search.
+const LEARNERS: usize = 4;
+
+static READING: AtomicUsize = AtomicUsize::new(0);
 
 static WORD: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"^[\p{L}\p{M}\p{N}_]").ok());
 static ASSERTIONS: LazyLock<Option<Regex>> =
@@ -179,7 +197,6 @@ struct Lines<'a> {
     whole_word: bool,
     path: &'a str,
     found: Vec<ContentMatch>,
-    binary: bool,
 }
 
 impl Lines<'_> {
@@ -236,10 +253,10 @@ impl Sink for Lines<'_> {
         let match_ranges = ranges
             .into_iter()
             .map(|(start, end)| MatchRange {
-                start: utf16_length(&source[..start.min(source.len())]),
-                end: utf16_length(&source[..end.min(source.len())]).min(length),
+                start: utf16_length(&source[..start.min(source.len())]) as u64,
+                end: utf16_length(&source[..end.min(source.len())]).min(length) as u64,
             })
-            .filter(|range| range.start < length || length == 0)
+            .filter(|range| range.start < length as u64 || length == 0)
             .collect();
         self.found.push(ContentMatch {
             path: self.path.to_owned(),
@@ -250,162 +267,389 @@ impl Sink for Lines<'_> {
         // One past the cap tells that the file had more.
         Ok(self.found.len() <= PER_FILE)
     }
-
-    fn binary_data(&mut self, _: &Searcher, _: u64) -> Result<bool, Self::Error> {
-        self.binary = true;
-        Ok(false)
-    }
 }
 
-fn search_file(
+fn lock(grams: &Mutex<Grams>) -> std::sync::MutexGuard<'_, Grams> {
+    grams.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The bytes of a file the search takes; links are not followed.
+fn read(path: &Path) -> Option<Vec<u8>> {
+    if !std::fs::symlink_metadata(path)
+        .is_ok_and(|info| info.is_file() && info.len() <= MAX_FILE_BYTES)
+    {
+        return None;
+    }
+    std::fs::read(path)
+        .inspect_err(|error| tracing::debug!(%error, path = %path.display(), "skipped a file"))
+        .ok()
+}
+
+fn matching_lines(
     searcher: &mut Searcher,
-    root: &Path,
-    item: &Item,
+    bytes: &[u8],
+    path: &str,
     matcher: &RegexMatcher,
     whole_word: bool,
 ) -> Vec<ContentMatch> {
-    let path = root.join(&*item.path);
-    if !std::fs::symlink_metadata(&path)
-        .is_ok_and(|info| info.is_file() && info.len() <= MAX_FILE_BYTES)
-    {
+    // UTF-16 with a byte order mark is read as text; other files with a NUL are binary.
+    let utf16 = bytes.starts_with(&[0xff, 0xfe]) || bytes.starts_with(&[0xfe, 0xff]);
+    if !utf16 && memchr::memchr(0, bytes).is_some() {
         return Vec::new();
     }
     let mut lines = Lines {
         matcher,
         whole_word,
-        path: &item.path,
+        path,
         found: Vec::new(),
-        binary: false,
     };
-    if let Err(error) = searcher.search_path(matcher, &path, &mut lines) {
-        tracing::debug!(%error, path = %path.display(), "skipped a file");
+    if let Err(error) = searcher.search_slice(matcher, bytes, &mut lines) {
+        tracing::debug!(%error, path, "skipped a file");
         return Vec::new();
     }
-    if lines.binary {
-        Vec::new()
-    } else {
-        lines.found
+    lines.found
+}
+
+struct Target {
+    /// Index into the files of the workspace.
+    file: usize,
+    place: Option<Place>,
+}
+
+/// One page's work, shared with its readers. They are not joined: a reader stuck on a
+/// hung disk must not keep the answer back.
+struct Job {
+    root: PathBuf,
+    index: Arc<Index>,
+    targets: Vec<Target>,
+    matcher: RegexMatcher,
+    whole_word: bool,
+    grams: Arc<Mutex<Grams>>,
+    next: AtomicUsize,
+    stop: AtomicBool,
+    cancel: Cancel,
+}
+
+impl Job {
+    fn read_targets(&self, found: &SyncSender<(usize, Vec<ContentMatch>)>) {
+        let mut searcher = SearcherBuilder::new()
+            .line_number(true)
+            .line_terminator(LineTerminator::crlf())
+            .build();
+        while !self.stop.load(Ordering::Relaxed) && !self.cancel.is_cancelled() {
+            let at = self.next.fetch_add(1, Ordering::Relaxed);
+            let Some(target) = self.targets.get(at) else {
+                break;
+            };
+            let Some(item) = self.index.files.get(target.file) else {
+                break;
+            };
+            let bytes = read(&self.root.join(&*item.path));
+            if let (Some(bytes), Some(place)) = (&bytes, target.place)
+                && place.unread
+            {
+                let signature = grams::signature(bytes);
+                lock(&self.grams).store(place, signature);
+            }
+            let lines = bytes.map_or_else(Vec::new, |bytes| {
+                matching_lines(
+                    &mut searcher,
+                    &bytes,
+                    &item.path,
+                    &self.matcher,
+                    self.whole_word,
+                )
+            });
+            if found.send((at, lines)).is_err() {
+                break;
+            }
+        }
     }
 }
 
-/// Searches `files` in order, stopping once `limit` matches are in hand.
-fn run(
-    root: &Path,
-    files: &[&Item],
-    matcher: &RegexMatcher,
-    query: &ContentQuery,
-) -> ContentMatches {
-    let deadline = Instant::now() + TIME_BUDGET;
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
-    let mut result = ContentMatches::default();
-    let mut capped = false;
-    let mut searched = 0;
-    for batch in files.chunks(BATCH) {
-        let next = AtomicUsize::new(0);
-        let mut found: Vec<(usize, Vec<ContentMatch>)> = std::thread::scope(|scope| {
-            let workers: Vec<_> = (0..threads.min(batch.len()))
-                .map(|_| {
-                    scope.spawn(|| {
-                        let mut searcher = SearcherBuilder::new()
-                            .binary_detection(BinaryDetection::quit(0))
-                            .line_number(true)
-                            .line_terminator(LineTerminator::crlf())
-                            .build();
-                        let mut found = Vec::new();
-                        loop {
-                            let at = next.fetch_add(1, Ordering::Relaxed);
-                            let Some(item) = batch.get(at) else {
-                                break found;
-                            };
-                            let lines =
-                                search_file(&mut searcher, root, item, matcher, query.whole_word);
-                            if !lines.is_empty() {
-                                found.push((at, lines));
-                            }
-                        }
-                    })
-                })
-                .collect();
-            workers
-                .into_iter()
-                .flat_map(|worker| worker.join().unwrap_or_default())
-                .collect()
-        });
-        found.sort_unstable_by_key(|(at, _)| *at);
-        let mut last = batch.len();
-        for (at, mut lines) in found {
-            if result.matches.len() >= query.limit {
-                break;
-            }
-            capped |= lines.len() > PER_FILE;
-            lines.truncate(PER_FILE);
-            result.matches.append(&mut lines);
-            last = at + 1;
+struct Found {
+    matches: Vec<ContentMatch>,
+    /// A file had more lines than a page takes from one file.
+    capped: bool,
+    /// How many targets were searched, all from the start of the list.
+    searched: usize,
+}
+
+/// Searches the targets in order until the page is full or its time is up.
+fn run(job: Job, limit: usize, budget: Duration) -> Found {
+    let job = Arc::new(job);
+    let mut page = Found {
+        matches: Vec::new(),
+        capped: false,
+        searched: 0,
+    };
+    let cores = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
+    let (sender, receiver) = mpsc::sync_channel(256);
+    for _ in 0..cores.min(READERS).min(job.targets.len()) {
+        if READING.fetch_add(1, Ordering::AcqRel) >= READERS_IN_ALL {
+            READING.fetch_sub(1, Ordering::AcqRel);
+            break;
         }
-        searched += if result.matches.len() >= query.limit {
-            last
-        } else {
-            batch.len()
-        };
-        if result.matches.len() >= query.limit || Instant::now() > deadline {
+        let (job, sender) = (Arc::clone(&job), sender.clone());
+        let spawned = std::thread::Builder::new().spawn(move || {
+            job.read_targets(&sender);
+            READING.fetch_sub(1, Ordering::AcqRel);
+        });
+        if spawned.is_err() {
+            READING.fetch_sub(1, Ordering::AcqRel);
+        }
+    }
+    drop(sender);
+    let started = Instant::now();
+    let mut early = BTreeMap::new();
+    while page.matches.len() < limit && page.searched < job.targets.len() {
+        match receiver.recv_timeout(Duration::from_millis(5)) {
+            Ok((at, lines)) => {
+                early.insert(at, lines);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+        while page.matches.len() < limit
+            && let Some(mut lines) = early.remove(&page.searched)
+        {
+            page.capped |= lines.len() > PER_FILE;
+            lines.truncate(PER_FILE);
+            page.matches.append(&mut lines);
+            page.searched += 1;
+        }
+        let elapsed = started.elapsed();
+        if job.cancel.is_cancelled()
+            || elapsed > COLD_BUDGET
+            || (elapsed > budget && page.matches.len() > 1)
+        {
             break;
         }
     }
-    result.truncated = capped || result.matches.len() > query.limit || searched < files.len();
-    result.matches.truncate(query.limit);
-    result
+    job.stop.store(true, Ordering::Relaxed);
+    page
 }
 
-pub(crate) fn search(root: &str, index: &Index, query: &ContentQuery) -> ContentMatches {
+/// Reads the files not yet known, so that later searches open only what can match.
+fn learn(root: PathBuf, index: Arc<Index>, grams: Weak<Mutex<Grams>>) {
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..LEARNERS {
+            scope.spawn(|| {
+                while let Some(item) = index.files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    // Gone when the workspace has been dropped.
+                    let Some(grams) = grams.upgrade() else {
+                        break;
+                    };
+                    let Some(place) = lock(&grams).place(&item.path) else {
+                        break;
+                    };
+                    if item.link || !place.unread {
+                        continue;
+                    }
+                    if let Some(bytes) = read(&root.join(&*item.path)) {
+                        let signature = grams::signature(&bytes);
+                        lock(&grams).store(place, signature);
+                    }
+                }
+            });
+        }
+    });
+    if let Some(grams) = grams.upgrade() {
+        lock(&grams).reading = false;
+    }
+}
+
+/// Positions of the files a search reads, newest first, from `after` on.
+fn order(index: &Index, after: Option<&ContentCursor>) -> Vec<usize> {
+    let mut files: Vec<(Reverse<u32>, &str, usize)> = index
+        .files
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| !item.link)
+        .map(|(at, item)| (Reverse(item.modified()), &*item.path, at))
+        .filter(|(modified, path, _)| {
+            after.is_none_or(|after| (*modified, *path) > (Reverse(after.modified), &after.path))
+        })
+        .collect();
+    files.sort_unstable();
+    files.into_iter().map(|(_, _, at)| at).collect()
+}
+
+struct Search<'a> {
+    root: &'a str,
+    view: &'a View,
+    grams: &'a Arc<Mutex<Grams>>,
+    query: &'a ContentQuery,
+    after: Option<&'a ContentCursor>,
+    cancel: &'a Cancel,
+}
+
+impl Search<'_> {
+    fn page(
+        &self,
+        files: &[usize],
+        matcher: RegexMatcher,
+        required: &grams::Required,
+    ) -> (ContentMatches, Option<ContentCursor>) {
+        let index = &self.view.index;
+        let (targets, unread, learning) = {
+            let mut grams = lock(self.grams);
+            let candidates = grams.candidates(required);
+            let mut unread = 0;
+            let targets: Vec<Target> = files
+                .iter()
+                .filter_map(|&file| {
+                    let place = grams.place(&index.files.get(file)?.path);
+                    unread += usize::from(place.is_some_and(|place| place.unread));
+                    place
+                        .is_none_or(|place| grams.may_match(place, candidates.as_deref()))
+                        .then_some(Target { file, place })
+                })
+                .collect();
+            let learning = !std::mem::replace(&mut grams.reading, true);
+            (targets, unread, learning)
+        };
+        let budget = if unread < COLD_FILES {
+            PAGE_BUDGET
+        } else {
+            COLD_BUDGET
+        };
+        let total = targets.len();
+        let cursors: Vec<usize> = targets.iter().map(|target| target.file).collect();
+        let job = Job {
+            root: PathBuf::from(self.root),
+            index: Arc::clone(index),
+            targets,
+            matcher,
+            whole_word: self.query.whole_word,
+            grams: Arc::clone(self.grams),
+            next: AtomicUsize::new(0),
+            stop: AtomicBool::new(false),
+            cancel: self.cancel.clone(),
+        };
+        let found = run(job, self.query.limit, budget);
+        // Only now, so that the page's own readers are not slowed.
+        if learning {
+            let (root, index) = (PathBuf::from(self.root), Arc::clone(index));
+            let grams = Arc::downgrade(self.grams);
+            if std::thread::Builder::new()
+                .spawn(move || learn(root, index, grams))
+                .is_err()
+            {
+                lock(self.grams).reading = false;
+            }
+        }
+        let next = (found.searched < total).then(|| {
+            let last = found
+                .searched
+                .checked_sub(1)
+                .and_then(|at| index.files.get(cursors[at]));
+            match (last, self.after) {
+                (Some(item), _) => ContentCursor {
+                    modified: item.modified(),
+                    path: item.path.to_string(),
+                },
+                (None, Some(after)) => after.clone(),
+                (None, None) => ContentCursor {
+                    modified: u32::MAX,
+                    path: String::new(),
+                },
+            }
+        });
+        let mut matches = found.matches;
+        let truncated = found.capped || matches.len() > self.query.limit || next.is_some();
+        matches.truncate(self.query.limit);
+        (
+            ContentMatches {
+                matches,
+                truncated,
+                regex_fallback_error: None,
+            },
+            next,
+        )
+    }
+}
+
+fn none_found() -> ContentMatches {
+    ContentMatches {
+        matches: Vec::new(),
+        truncated: false,
+        regex_fallback_error: None,
+    }
+}
+
+pub(crate) fn search(
+    root: &str,
+    view: &View,
+    grams: &Arc<Mutex<Grams>>,
+    query: &ContentQuery,
+    after: Option<&ContentCursor>,
+    cancel: &Cancel,
+) -> (ContentMatches, Option<ContentCursor>) {
     let simplified = (query.whole_word && query.use_regex)
         .then(|| simplify_whole_word(&query.query))
         .flatten();
     let typed = simplified.as_deref().unwrap_or(&query.query);
     let (text, filter_words) = split_query(typed, query.use_regex);
     if text.is_empty() || query.limit == 0 {
-        return ContentMatches::default();
+        return (none_found(), None);
     }
     let mut fallback_error = None;
-    let compiled = if query.use_regex {
-        matcher(&text, query.case_sensitive, false).or_else(|error| {
-            fallback_error = Some(error);
-            matcher(&text, query.case_sensitive, true)
-        })
-    } else {
+    let mut literal = !query.use_regex;
+    let compiled = matcher(&text, query.case_sensitive, literal).or_else(|error| {
+        if literal {
+            return Err(error);
+        }
+        fallback_error = Some(error);
+        literal = true;
         matcher(&text, query.case_sensitive, true)
-    };
+    });
     let Ok(compiled) = compiled else {
         // A literal holding a line break can match no line.
-        return ContentMatches::default();
+        return (none_found(), None);
     };
-    let mut files: Vec<&Item> = index.files.iter().filter(|item| !item.link).collect();
-    // Newest first, as fff read them.
-    files.sort_by(|a, b| {
-        b.modified
-            .cmp(&a.modified)
-            .then_with(|| a.path.cmp(&b.path))
-    });
+    let search = Search {
+        root,
+        view,
+        grams,
+        query,
+        after,
+        cancel,
+    };
+    let files = order(&view.index, after);
     let parser = QueryParser::new(GrepConfig);
     let filters = Filters::new(&parser.parse_constraints(&filter_words));
-    let narrowed: Vec<&Item> = files
+    let narrowed: Vec<usize> = files
         .iter()
         .copied()
-        .filter(|item| filters.accepts(&item.path, item.file_name()))
+        .filter(|&at| {
+            view.index.files.get(at).is_some_and(|item| {
+                filters.accepts(
+                    &item.path,
+                    item.file_name(),
+                    view.facts.status_of(&item.path),
+                )
+            })
+        })
         .collect();
-    let mut result = run(Path::new(root), &narrowed, &compiled, query);
+    let (mut result, mut next) = search.page(&narrowed, compiled, &grams::required(&text, literal));
     // A word read as a filter may have been meant literally (`!==`): if the narrowed
     // search finds nothing, the whole query is searched as text.
+    let typed = query.query.trim();
     if result.matches.is_empty()
         && !result.truncated
         && !filters.is_empty()
-        && let Ok(literal) = matcher(query.query.trim(), query.case_sensitive, true)
+        && after.is_none()
+        && !cancel.is_cancelled()
+        && let Ok(whole) = matcher(typed, query.case_sensitive, true)
     {
-        let fallback = run(Path::new(root), &files, &literal, query);
-        if !fallback.matches.is_empty() {
-            result = fallback;
+        let fallback = search.page(&files, whole, &grams::required(typed, true));
+        if !fallback.0.matches.is_empty() {
+            (result, next) = fallback;
         }
     }
-    result.truncated |= index.truncated;
+    result.truncated |= view.partial() || (view.facts.status_unknown && filters.reads_status());
     result.regex_fallback_error = fallback_error;
-    result
+    (result, next)
 }

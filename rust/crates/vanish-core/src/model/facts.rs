@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vanish_contracts::{
     CheckpointScopeId, CommandId, DateTimeUtc, ModelSelection, OrchestrationV2AppThread,
-    OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderSession, ProjectId,
+    OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderSession, OrchestrationV2Subagent,
+    ProjectId,
     ProviderDriverKind, ProviderInstanceId, ProviderInteractionMode, ProviderSessionId,
     ProviderTurnId, RunId, RuntimeMode, ServerSettings, ThreadId,
 };
@@ -74,6 +75,8 @@ pub enum IdRequest<'a> {
         run_id: Option<&'a RunId>,
         driver: &'a ProviderDriverKind,
     },
+    /// The id of a new thread group.
+    ThreadGroup,
 }
 
 impl IdRequest<'_> {
@@ -94,6 +97,7 @@ impl IdRequest<'_> {
             Self::ContextHandoff { .. } => "contextHandoff",
             Self::ContextTransfer { .. } => "contextTransfer",
             Self::Plan { .. } => "plan",
+            Self::ThreadGroup => "threadGroup",
         }
     }
 }
@@ -114,6 +118,9 @@ pub trait SettingsSource: Send + Sync {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProviderFacts {
     pub driver: Option<ProviderDriverKind>,
+    /// Instances with the same key resume each other's native threads; absent, each its own.
+    pub continuation_key: Option<String>,
+    pub enabled: bool,
     pub capabilities: Option<Box<OrchestrationV2ProviderCapabilities>>,
     /// Empty when the instance supports every mode.
     pub supported_runtime_modes: Vec<RuntimeMode>,
@@ -127,6 +134,11 @@ pub struct SessionFacts {
     pub idle_timeout: Option<Duration>,
     /// Absent when the provider cannot tell.
     pub running_detached_command: Option<bool>,
+    /// Background work runs in the session (for a shared session: in a provider thread of the
+    /// command's thread). A failed probe counts as work.
+    pub has_background_work: bool,
+    /// The provider confirms it read a steer; until then the steer's item stays pending.
+    pub reports_steer_acceptance: bool,
 }
 
 /// The policy a turn runs under (`ProviderAdapterRuntimePolicy`).
@@ -187,4 +199,21 @@ pub struct DecideContext {
     pub mode_limit: Option<(RuntimeMode, ProviderInteractionMode)>,
     /// The command the ids of new events are allocated for.
     pub command_id: Option<CommandId>,
+    /// The thread's worktree is being set up: a message may not start a run in it yet
+    /// (`WorktreeSetupTracker.workspaceIsHeld`, state of the running setup).
+    pub worktree_setup_held: bool,
+    /// The queued run that starts once a rewind of the thread is done. New sends queue behind it.
+    pub deferred_start: Option<RunId>,
+    /// For `queued-message.promote-to-steer`: the agent of the target turn takes this message only
+    /// as a turn of its own (a skill, on Claude Code).
+    pub needs_own_turn: bool,
+    /// For `checkpoint.rollback` with files: something else works in the thread's checkout.
+    pub restore_shares_workspace: bool,
+    /// For `checkpoint.rollback` with files: the thread works in a task folder whose project folder
+    /// is no worktree, so tracked repositories can restore without a snapshot of it.
+    pub restores_task_repositories: bool,
+    /// For `prepared-run.retry`: Stop reached the retry before it could start.
+    pub workspace_retry_stopped: bool,
+    /// [`crate::model::DispatchOptions::cancelled_task`], the last event of the plan.
+    pub cancelled_task: Option<Box<OrchestrationV2Subagent>>,
 }

@@ -8,9 +8,14 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::blocking;
 use crate::git::{self, Git};
 use crate::paths;
 use crate::types::TrackedFolder;
+pub use vanish_contracts::{
+    WorkspaceFolder, WorkspaceFolderState as FolderState, WorkspaceScanFoldersResult as Scan,
+    WorkspaceScannedFolder as ScannedFolder, WorkspaceScannedFolderSource as FolderSource,
+};
 
 const TRACKED_MAX: usize = 128;
 const THREAD_SUBMODULES_MAX: usize = 32;
@@ -18,53 +23,9 @@ const FOLDER_NAME_MAX: usize = 128;
 const GITFILE_MAX_BYTES: u64 = 1024 * 1024;
 const CODE_WORKSPACE: &str = ".code-workspace";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum FolderSource {
-    CodeWorkspace,
-    Child,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ScannedFolder {
-    pub path: String,
-    pub name: String,
-    pub is_git_repository: bool,
-    pub source: FolderSource,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Scan {
-    pub workspace_root: String,
-    pub is_git_repository: bool,
-    pub code_workspace_file: Option<String>,
-    pub folders: Vec<ScannedFolder>,
-}
-
 #[derive(Debug, thiserror::Error)]
 #[error("Could not read {0}.")]
 pub struct ScanError(String);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum FolderState {
-    Git,
-    Plain,
-    Missing,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkspaceFolder {
-    #[serde(flatten)]
-    pub folder: TrackedFolder,
-    pub state: FolderState,
-    /// Only ever `false`, for a repository with nothing committed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub has_commits: Option<bool>,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -312,7 +273,8 @@ struct Child {
 /// The entries of a folder that may be folders, in UTF-16 order.
 fn child_folders(folder: &str) -> std::io::Result<Vec<Child>> {
     let mut children: Vec<Child> = fs::read_dir(folder)?
-        .filter_map(Result::ok)
+        .collect::<std::io::Result<Vec<_>>>()?
+        .into_iter()
         .filter_map(|entry| {
             let kind = entry.file_type().ok()?;
             let name = entry.file_name().into_string().ok()?;
@@ -370,8 +332,9 @@ fn code_workspace(root: &str, file: &str) -> Option<Vec<(String, String)>> {
 fn scan_with(probe: &mut Probe, root: &str, ignored: Option<&[String]>) -> Result<Scan, ScanError> {
     let unreadable = || ScanError(root.to_owned());
     let names: Vec<String> = fs::read_dir(root)
+        .and_then(Iterator::collect::<std::io::Result<Vec<_>>>)
         .map_err(|_| unreadable())?
-        .filter_map(Result::ok)
+        .into_iter()
         .filter_map(|entry| entry.file_name().into_string().ok())
         .collect();
     let mut workspace_files: Vec<&String> = names
@@ -506,11 +469,11 @@ fn resolved_root(workspace_root: &str, home: &str) -> String {
 
 /// The folders a new project could track.
 pub fn scan(workspace_root: &str, home: &str) -> Result<Scan, ScanError> {
-    let mut scan = scan_with(
-        &mut Probe::default(),
-        &resolved_root(workspace_root, home),
-        None,
-    )?;
+    let root = resolved_root(workspace_root, home);
+    let mut scan = blocking::run(&root.clone(), move || {
+        scan_with(&mut Probe::default(), &root, None)
+    })
+    .map_err(|error| ScanError(error.to_string()))??;
     scan.folders.truncate(TRACKED_MAX);
     Ok(scan)
 }
@@ -519,6 +482,13 @@ pub fn scan(workspace_root: &str, home: &str) -> Result<Scan, ScanError> {
 #[must_use]
 pub fn discover(workspace_root: &str, home: &str) -> Vec<TrackedFolder> {
     let root = resolved_root(workspace_root, home);
+    blocking::run(&root.clone(), move || discover_now(&root))
+        .inspect_err(|error| tracing::warn!(%error, "repositories not discovered"))
+        .unwrap_or_default()
+}
+
+fn discover_now(root: &str) -> Vec<TrackedFolder> {
+    let root = root.to_owned();
     let ignored: Vec<String> = read_text(&paths::join(&root, crate::project::FILE_NAME))
         .and_then(|text| crate::project::parse(&text))
         .and_then(|file| file.ignore_repositories)
@@ -551,7 +521,7 @@ pub fn discover(workspace_root: &str, home: &str) -> Vec<TrackedFolder> {
         .map(|folder| TrackedFolder {
             path: folder.path,
             name: folder.name,
-            discovered: true,
+            discovered: Some(true),
         })
         .collect()
 }
@@ -565,7 +535,7 @@ pub fn merge(mut discovered: Vec<TrackedFolder>, tracked: &[TrackedFolder]) -> V
         .collect();
     let added: Vec<TrackedFolder> = tracked
         .iter()
-        .filter(|folder| !folder.discovered && !found.contains(folder.path.as_str()))
+        .filter(|folder| folder.discovered != Some(true) && !found.contains(folder.path.as_str()))
         .take(TRACKED_MAX)
         .cloned()
         .collect();
@@ -598,7 +568,9 @@ pub fn classify(git: &dyn Git, folders: Vec<TrackedFolder>) -> Vec<WorkspaceFold
                 )
                 .is_some_and(|output| output.code == 1);
             WorkspaceFolder {
-                folder,
+                name: folder.name,
+                path: folder.path,
+                discovered: folder.discovered,
                 state,
                 has_commits: empty.then_some(false),
             }

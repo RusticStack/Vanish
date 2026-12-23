@@ -15,12 +15,17 @@ base64 = "0.23.1"
 flate2 = { version = "1.1", optional = true }
 getrandom = "0.4"
 indexmap = { version = "2", features = ["serde"] }
+regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 sha2 = "0.11.0"
 thiserror = "2.0.24"
-tokio = { version = "1.55.0", features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1.55.0", features = ["fs", "macros", "rt", "sync", "time"] }
+tokio-util = "0.7.20"
 tracing = "0.1.45"
+unicode-normalization = "0.1.26"
+unicode-segmentation = "1.14.0"
+url = "2.5.9"
 vanish-acp = { path = "../vanish-acp" }
 vanish-claude = { path = "../vanish-claude" }
 vanish-codex = { path = "../vanish-codex" }

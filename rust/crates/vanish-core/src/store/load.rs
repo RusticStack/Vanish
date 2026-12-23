@@ -40,7 +40,7 @@ pub(super) fn records(conn: &Connection, records: &Records) -> Result<Vec<Thread
         threads.insert(task.thread_id.clone());
     }
     for session in &records.provider_sessions {
-        rows::provider_session(conn, session)?;
+        rows::provider_session(conn, None, session)?;
     }
     for binding in &records.session_bindings {
         rows::bind_session(

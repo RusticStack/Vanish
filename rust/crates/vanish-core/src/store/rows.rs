@@ -34,7 +34,7 @@ pub(super) fn encode<T: Serialize + ?Sized>(
     })
 }
 
-pub(super) fn decode<T: DeserializeOwned>(table: &'static str, body: &str) -> Result<T, Error> {
+pub(crate) fn decode<T: DeserializeOwned>(table: &'static str, body: &str) -> Result<T, Error> {
     serde_json::from_str(body).map_err(|error| Error::StoredRecord {
         table,
         cause: error.to_string(),
@@ -42,7 +42,7 @@ pub(super) fn decode<T: DeserializeOwned>(table: &'static str, body: &str) -> Re
 }
 
 /// The first column of the first row, decoded.
-pub(super) fn one<T: DeserializeOwned>(
+pub(crate) fn one<T: DeserializeOwned>(
     conn: &Connection,
     table: &'static str,
     sql: &str,
@@ -63,7 +63,7 @@ pub(super) fn one<T: DeserializeOwned>(
 }
 
 /// The first column of every row, decoded.
-pub(super) fn many<T: DeserializeOwned>(
+pub(crate) fn many<T: DeserializeOwned>(
     conn: &Connection,
     table: &'static str,
     sql: &str,
@@ -626,17 +626,21 @@ pub(super) fn context_transfer(
 
 pub(super) fn provider_session(
     conn: &Connection,
+    thread_id: Option<&str>,
     session: &OrchestrationV2ProviderSession,
 ) -> Result<(), Error> {
     execute(
         conn,
-        "INSERT INTO provider_sessions (id, status, updated_at, body) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (id) DO UPDATE SET status = ?2, updated_at = ?3, body = ?4",
+        "INSERT INTO provider_sessions (id, status, updated_at, body, thread_id)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (id) DO UPDATE SET status = ?2, updated_at = ?3, body = ?4,
+           thread_id = COALESCE(?5, thread_id)",
         params![
             session.id.as_str(),
             session.status.as_str(),
             session.updated_at.epoch_millis(),
             encode("provider session", session)?,
+            thread_id,
         ],
     )?;
     Ok(())

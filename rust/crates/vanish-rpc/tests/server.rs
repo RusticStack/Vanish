@@ -148,6 +148,23 @@ async fn sends_a_heartbeat_only_after_twenty_quiet_seconds() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_client_can_ask_for_rare_heartbeats_or_none() {
+    let mut served = serve("heartbeatSeconds=600").await;
+    let start = Instant::now();
+    assert_eq!(
+        next_at(&mut served.raw, start).await,
+        (600, PONG.to_owned())
+    );
+
+    let mut silent = serve("heartbeatSeconds=0").await;
+    let waited = tokio::time::timeout(Duration::from_secs(24 * 60 * 60), silent.raw.text()).await;
+    assert!(waited.is_err(), "said {waited:?}");
+    // It still answers.
+    silent.raw.send(r#"{"_tag":"Ping"}"#).await;
+    assert_eq!(silent.raw.text().await, PONG);
+}
+
+#[tokio::test(start_paused = true)]
 async fn closing_cancels_every_request() {
     for (ending, code) in [("client", 1000), ("shutdown", 1001), ("revoked", 1000)] {
         let Served {

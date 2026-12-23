@@ -14,7 +14,7 @@ use tokio::sync::mpsc;
 use vanish_contracts::{
     ChatAttachment, CheckpointId, CommandId, DateTimeUtc, MessageId, ModelSelection, NodeId,
     OrchestrationV2AppThread, OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode,
-    OrchestrationV2PendingBackgroundTask, OrchestrationV2PlanArtifact,
+    OrchestrationV2Notification, OrchestrationV2PendingBackgroundTask, OrchestrationV2PlanArtifact,
     OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailure,
     OrchestrationV2ProviderRetry, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread,
     OrchestrationV2ProviderTurn, OrchestrationV2RunStatus, OrchestrationV2RuntimeRequest,
@@ -33,6 +33,8 @@ pub type ProviderResult<T> = Result<T, ProviderError>;
 pub enum ProviderErrorKind {
     Capabilities,
     OpenSession,
+    /// The provider's program is not signed in. A start is not retried: only the user can fix it.
+    SignInRequired,
     CloseSession,
     ResumeThread,
     ThreadInUse,
@@ -62,7 +64,7 @@ impl ProviderErrorKind {
     pub const fn tag(self) -> &'static str {
         match self {
             Self::Capabilities => "ProviderAdapterCapabilitiesError",
-            Self::OpenSession => "ProviderAdapterOpenSessionError",
+            Self::OpenSession | Self::SignInRequired => "ProviderAdapterOpenSessionError",
             Self::CloseSession => "ProviderAdapterCloseSessionError",
             Self::ResumeThread => "ProviderAdapterResumeThreadError",
             Self::ThreadInUse => "ProviderAdapterThreadInUseError",
@@ -114,6 +116,14 @@ pub trait ProviderAdapter: Send + Sync {
     fn instance_id(&self) -> &ProviderInstanceId;
     fn driver(&self) -> &ProviderDriverKind;
     fn capabilities(&self) -> OrchestrationV2ProviderCapabilities;
+    /// See [`ProviderFacts::continuation_key`](crate::model::ProviderFacts::continuation_key).
+    fn continuation_key(&self) -> Option<String> {
+        None
+    }
+    /// False for an account the user turned off: its chats stay readable, no turn starts on it.
+    fn enabled(&self) -> bool {
+        true
+    }
     /// Opens a new native thread, or resumes the one in `request`.
     fn open(&self, request: OpenSession) -> BoxFuture<'_, ProviderResult<Opened>>;
 }
@@ -211,6 +221,7 @@ pub struct RequestAnswer {
 
 #[derive(Debug, Clone)]
 pub struct ForkInput {
+    pub source_provider_thread: Box<OrchestrationV2ProviderThread>,
     pub target_thread_id: ThreadId,
     pub source_turns: Vec<OrchestrationV2ProviderTurn>,
     /// Fork after this turn; the latest when absent.
@@ -264,6 +275,13 @@ pub trait ProviderSession: Send + Sync {
         turns: Vec<OrchestrationV2ProviderTurn>,
     ) -> BoxFuture<'_, ProviderResult<OrchestrationV2ProviderThread>>;
     fn close(&self) -> BoxFuture<'_, ProviderResult<()>>;
+
+    /// No run will ever start for the continuation this session asked for: drop what it buffered
+    /// and let it ask again.
+    fn release_continuation(&self, provider_thread_id: ProviderThreadId) -> BoxFuture<'_, ()> {
+        let _ = provider_thread_id;
+        Box::pin(async {})
+    }
 
     fn compact(&self, turn: TurnInput) -> BoxFuture<'_, ProviderResult<()>> {
         let _ = turn;
@@ -441,6 +459,19 @@ pub struct TurnTerminal {
     pub retained_runtime_request_ids: Option<Vec<RuntimeRequestId>>,
 }
 
+/// The agent went on by itself after background work. The session holds its output until the
+/// turn of a continuation run starts (today's `ProviderContinuationRequest`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContinuationRequest {
+    pub thread_id: ThreadId,
+    pub provider_thread_id: ProviderThreadId,
+    pub detail: Option<String>,
+    /// What finished, shown in the timeline; absent when the bridge does not know.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notification: Option<OrchestrationV2Notification>,
+}
+
 /// `ProviderAdapterV2Event`. Its JSON is what the `ingest` recordings feed in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
@@ -566,6 +597,11 @@ pub enum Update {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thread_id: Option<ThreadId>,
         runtime_request: Box<OrchestrationV2RuntimeRequest>,
+    },
+    #[serde(rename = "continuation.requested", rename_all = "camelCase")]
+    ContinuationRequested {
+        driver: ProviderDriverKind,
+        request: Box<ContinuationRequest>,
     },
     #[serde(rename = "plan.updated")]
     PlanUpdated {

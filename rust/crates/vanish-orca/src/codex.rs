@@ -56,6 +56,18 @@ struct Record {
     payload: Option<Payload>,
 }
 
+/// What a turn runs with. Read apart, as these names mean other things in other records.
+#[derive(Deserialize)]
+struct TurnContext {
+    payload: Settings,
+}
+
+#[derive(Deserialize)]
+struct Settings {
+    model: Option<String>,
+    effort: Option<String>,
+}
+
 fn text_of(blocks: Option<&[Block]>) -> String {
     blocks
         .unwrap_or_default()
@@ -111,6 +123,15 @@ impl Records for Messages {
             return;
         };
         let kind = record.kind.as_deref();
+        if kind == Some("turn_context") {
+            if let Ok(TurnContext { payload }) = serde_json::from_slice(line)
+                && payload.model.is_some()
+            {
+                window.model = payload.model;
+                window.effort = payload.effort;
+            }
+            return;
+        }
         if kind == Some("event_msg") && payload.kind.as_deref() == Some("user_message") {
             let text = payload.message.unwrap_or_default();
             if text.trim().is_empty() {

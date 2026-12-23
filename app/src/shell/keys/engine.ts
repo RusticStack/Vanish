@@ -1,0 +1,85 @@
+// Binds, for the situation on screen, the keystrokes that would run something now.
+import { cleanup, computed, effect, keymap } from "nsh";
+import { client, type KeyRule } from "../client";
+import { command, runCommand } from "../commands";
+import { setting } from "../settings";
+import { keyContext } from "./context";
+import { DEFAULT_KEYBINDINGS } from "./defaults";
+import { parseWhen, type When } from "./when";
+
+interface Compiled {
+  keys: string;
+  command: string;
+  when: When | null;
+}
+
+// With "composer requires a modifier" plain Enter adds a line, so these move to Shift.
+const SHIFTED = new Set(["composer.sendAlternate", "composer.sendBackground", "composer.sendAndNextThread"]);
+
+let compiled: { source: readonly KeyRule[]; shift: boolean; rules: Compiled[] } | null = null;
+
+/** The rules in force, later ones winning. Reactive. */
+function rules(): Compiled[] {
+  const source: readonly KeyRule[] = client().keybindings() ?? DEFAULT_KEYBINDINGS;
+  const shift = setting("composerRequiresModifier");
+  if (compiled?.source !== source || compiled.shift !== shift) {
+    compiled = {
+      source,
+      shift,
+      rules: source.map((rule) => ({
+        keys: shift && rule.keys === "mod+enter" && SHIFTED.has(rule.command) ? "mod+shift+enter" : rule.keys,
+        command: rule.command,
+        when: rule.when === undefined ? () => true : parseWhen(rule.when),
+      })),
+    };
+  }
+  return compiled.rules;
+}
+
+const applies = (rule: Compiled) => rule.when?.(keyContext) ?? false;
+
+/** Which command each keystroke runs right now. */
+export function activeBindings(): Map<string, string> {
+  const bound = new Map<string, string>();
+  const list = rules();
+  for (let index = list.length - 1; index >= 0; index--) {
+    const rule = list[index]!;
+    if (!bound.has(rule.keys) && applies(rule) && command(rule.command)) bound.set(rule.keys, rule.command);
+  }
+  return bound;
+}
+
+/** The keystroke a menu or tooltip shows for a command: the newest rule of it. Reactive. */
+export function shortcutFor(id: string): string | undefined {
+  const list = rules();
+  for (let index = list.length - 1; index >= 0; index--) {
+    if (list[index]!.command === id) return list[index]!.keys;
+  }
+  return undefined;
+}
+
+/** Runs the shortcut engine while the caller lives. */
+export function useShortcuts() {
+  const table = computed(() => [...activeBindings()].map(([keys, id]) => `${keys} ${id}`).join("\n"));
+  // The message field is an editor with keys of its own (Control and Enter, Alt and the arrows).
+  const inComposer = computed(() => keyContext("composerFocus"));
+  const overFocused = computed(() => keyContext("terminalFocus") || inComposer());
+  effect(() => {
+    const unbind: (() => void)[] = [];
+    const over = overFocused();
+    const when = inComposer() ? "always" : undefined;
+    for (const line of table().split("\n")) {
+      if (!line) continue;
+      const [keys, id] = line.split(" ") as [string, string];
+      try {
+        unbind.push(keymap.bind(keys, () => void runCommand(id), { overFocused: over, when, scope: "app" }));
+      } catch (error) {
+        // A user's rule may name a key the platform keeps or does not know.
+        console.warn(`shortcut "${keys}" for ${id} is not usable`, error);
+      }
+    }
+    cleanup(() => {
+      for (const remove of unbind) remove();
+    });
+  });
+}

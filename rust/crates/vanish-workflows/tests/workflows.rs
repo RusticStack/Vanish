@@ -1,0 +1,693 @@
+//! Workflow runs from start to end, over a real database and real commands.
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+mod support;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use support::{FakeClock, StandIn};
+use tokio::sync::Notify;
+use vanish_contracts as wire;
+use vanish_db::Database;
+use vanish_github::{GhProgram, GitHub};
+use vanish_workflows::host::{AgentEnd, RunEventKind};
+use vanish_workflows::time::SystemClock;
+use vanish_workflows::workflow::{Address, Config, Signal, Start, Workflows};
+use vanish_workflows::{HookHttpRequest, handle_hook, run_timer, tasks::ScheduledTasks};
+use wire::WorkflowRunStatus as Status;
+
+struct Home {
+    dir: tempfile::TempDir,
+    clock: FakeClock,
+    host: Arc<StandIn>,
+}
+
+impl Home {
+    fn new(files: &[(&str, &str)]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("workflows");
+        std::fs::create_dir(&folder).unwrap();
+        for (name, source) in files {
+            std::fs::write(folder.join(name), source).unwrap();
+        }
+        let host = StandIn::new(dir.path().to_owned());
+        Self {
+            dir,
+            clock: FakeClock::at("2026-07-01T10:00:00Z"),
+            host,
+        }
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.dir.path().join("workflows").join(name)
+    }
+
+    async fn open(&self) -> (Database, Workflows) {
+        self.open_with(GhProgram::default()).await
+    }
+
+    async fn open_with(&self, gh: GhProgram) -> (Database, Workflows) {
+        let db = Database::open(self.dir.path().join("state.sqlite")).unwrap();
+        let workflows = Workflows::open(
+            db.clone(),
+            self.host.clone(),
+            Arc::new(self.clock.clone()),
+            Arc::new(Notify::new()),
+            Config {
+                directory: self.dir.path().join("workflows"),
+                github: GitHub::new(gh),
+            },
+        )
+        .await
+        .unwrap();
+        (db, workflows)
+    }
+
+    /// Lines the commands of a workflow appended to `log`.
+    fn log(&self) -> Vec<String> {
+        let text = std::fs::read_to_string(self.file("log")).unwrap_or_default();
+        text.lines().map(|l| l.trim().to_owned()).collect()
+    }
+}
+
+/// A command that appends a word to `log`, in the shell of this system.
+fn note(word: &str) -> String {
+    format!("'echo {word}>> log'")
+}
+
+async fn start(workflows: &Workflows, name: &str, input: Value) -> String {
+    workflows
+        .start(name, input, Start::default())
+        .await
+        .unwrap()
+}
+
+async fn until(
+    workflows: &Workflows,
+    run: &str,
+    what: &str,
+    ready: impl Fn(&wire::WorkflowRunDetail) -> bool,
+) -> wire::WorkflowRunDetail {
+    let mut changes = workflows.subscribe_changes();
+    let started = Instant::now();
+    loop {
+        let detail = workflows.get(run).await.unwrap();
+        if ready(&detail) {
+            return detail;
+        }
+        let left = Duration::from_secs(20).saturating_sub(started.elapsed());
+        assert!(
+            tokio::time::timeout(left, changes.changed()).await.is_ok(),
+            "waited for {what}; the run is {:?} {:?}, steps {:#?}",
+            detail.run.status,
+            detail.run.detail,
+            detail.steps
+        );
+    }
+}
+
+async fn ended(workflows: &Workflows, run: &str, status: Status) -> wire::WorkflowRunDetail {
+    until(workflows, run, &format!("{status:?}"), |d| {
+        d.run.status == status && d.run.ended_at.is_some()
+    })
+    .await
+}
+
+fn open_step(detail: &wire::WorkflowRunDetail, name: &str) -> bool {
+    detail
+        .steps
+        .iter()
+        .any(|s| s.name == name && s.ended_at.is_none())
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+#[test]
+fn a_run_survives_restarts_and_a_finished_step_never_runs_twice() {
+    let yaml = format!(
+        "steps:\n  - {{ id: a, run: {} }}\n  - {{ id: go, wait: {{}}, returns: {{ type: string }} }}\n  \
+         - {{ id: b, run: {} }}\nresult: ${{{{ steps.go.output }}}}\n",
+        note("a"),
+        note("b")
+    );
+    let home = Home::new(&[("keep.yaml", &yaml)]);
+    let first = runtime();
+    let run = first.block_on(async {
+        let (_db, workflows) = home.open().await;
+        let run = start(&workflows, "keep", json!({})).await;
+        until(&workflows, &run, "the wait", |d| open_step(d, "go")).await;
+        run
+    });
+    drop(first);
+    // The file changes under it, at the same version: finished steps stay as they were.
+    std::fs::write(home.file("keep.yaml"), yaml.replace("echo a", "echo again")).unwrap();
+    runtime().block_on(async {
+        let (_db, workflows) = home.open().await;
+        workflows.run_due().await;
+        let address = || Address::Run {
+            run_id: run.clone(),
+            wait: "go".to_owned(),
+        };
+        let wrong = workflows
+            .signal(address(), json!(3), Signal::default())
+            .await;
+        assert!(
+            wrong
+                .unwrap_err()
+                .to_string()
+                .contains("does not fit what go waits for")
+        );
+        let signal = Signal {
+            id: Some("once".to_owned()),
+            ..Signal::default()
+        };
+        let first = workflows
+            .signal(address(), json!("ok"), signal.clone())
+            .await;
+        let again = workflows.signal(address(), json!("ok"), signal).await;
+        assert_eq!(format!("{:?}", first.unwrap()), "Delivered");
+        assert_eq!(format!("{:?}", again.unwrap()), "AlreadyDelivered");
+        ended(&workflows, &run, Status::Completed).await;
+    });
+    assert_eq!(home.log(), ["a", "b"]);
+}
+
+#[test]
+fn a_command_cut_off_by_a_restart_runs_again() {
+    let command = if cfg!(windows) {
+        "echo began>> log & if exist go (echo ran>> log) else (ping -n 30 127.0.0.1 >nul)"
+    } else {
+        "echo began>> log; if test -f go; then echo ran>> log; else sleep 30; fi"
+    };
+    let yaml = format!("steps:\n  - {{ id: a, run: '{command}' }}\n");
+    let home = Home::new(&[("cut.yaml", &yaml)]);
+    let first = runtime();
+    let run = first.block_on(async {
+        let (_db, workflows) = home.open().await;
+        let run = start(&workflows, "cut", json!({})).await;
+        let started = Instant::now();
+        while home.log().is_empty() {
+            assert!(started.elapsed() < Duration::from_secs(10));
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        run
+    });
+    drop(first);
+    std::fs::write(home.file("go"), "").unwrap();
+    runtime().block_on(async {
+        let (_db, workflows) = home.open().await;
+        workflows.run_due().await;
+        ended(&workflows, &run, Status::Completed).await;
+    });
+    assert_eq!(home.log(), ["began", "began", "ran"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn branches_loops_children_and_results() {
+    let child = "name: child\ninput: { type: object, required: [n] }\n\
+                 steps:\n  - { id: s, set: { title: \"child ${{ input.n }}\" }, if: \"${{ true }}\" }\n\
+                 result: ${{ input.n }}\n";
+    let fail = if cfg!(windows) { "exit /b 1" } else { "exit 1" };
+    let parent = format!(
+        "name: parent
+steps:
+  - {{ id: list, run: 'echo [1,2,3]', output: json }}
+  - id: each
+    each: ${{{{ steps.list.output }}}}
+    max_parallel: 3
+    steps:
+      - {{ id: one, invoke: child, input: {{ n: '${{{{ item }}}}' }} }}
+  - parallel:
+      - {{ id: left, run: {} }}
+      - steps:
+          - {{ id: right, run: {} }}
+          - {{ id: after, run: {} }}
+  - id: again
+    repeat: 3
+    until: ${{{{ attempt == 2 }}}}
+    steps:
+      - {{ id: try, run: '{fail}', allow_failure: true }}
+  - {{ id: not, if: '${{{{ false }}}}', run: {} }}
+result:
+  each: ${{{{ to_json(steps.each.output) }}}}
+  skipped: ${{{{ steps.not.outcome }}}}
+",
+        note("left"),
+        note("right"),
+        note("after"),
+        note("never")
+    );
+    let home = Home::new(&[("parent.yaml", &parent), ("child.yaml", child)]);
+    let (_db, workflows) = home.open().await;
+    let run = start(&workflows, "parent", json!({})).await;
+    let detail = ended(&workflows, &run, Status::Completed).await;
+    let result = detail.run.result.unwrap().to_string();
+    assert!(result.contains("[1,2,3]"), "{result}");
+    assert!(result.contains("skipped"), "{result}");
+    let log = home.log();
+    let at = |word: &str| log.iter().position(|l| l == word).unwrap();
+    assert!(at("right") < at("after"));
+    assert_eq!(log.len(), 3, "{log:?}");
+    let children = detail.children.unwrap();
+    assert_eq!(children.len(), 3);
+    assert!(children.iter().any(|c| c.title == "child 2"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn retries_wait_their_delay_and_a_failure_pauses_until_resumed() {
+    // Fails until the file `ready` is there.
+    let test = if cfg!(windows) {
+        "if not exist ready (echo try>> log & exit /b 7)"
+    } else {
+        "test -f ready || { echo try>> log; exit 7; }"
+    };
+    let yaml = format!(
+        "resume_after: [1h]\nsteps:\n  - {{ id: t, run: '{test}', retry: {{ times: 1, delay: 30s }} }}\n"
+    );
+    let home = Home::new(&[("flaky.yaml", &yaml)]);
+    let (_db, workflows) = home.open().await;
+    let run = start(&workflows, "flaky", json!({})).await;
+    until(&workflows, &run, "the first failure", |d| {
+        d.steps[0].detail.is_some()
+    })
+    .await;
+    // Not before its time.
+    assert!(workflows.run_due().await.is_some());
+    assert_eq!(home.log().len(), 1);
+    home.clock.advance(Duration::from_secs(30));
+    workflows.run_due().await;
+    let paused = until(&workflows, &run, "the pause", |d| {
+        d.run.status == Status::Paused
+    })
+    .await;
+    assert_eq!(home.log().len(), 2);
+    assert!(paused.run.detail.unwrap().contains("code 7"));
+    assert!(paused.run.resumes_at.is_some());
+    assert_eq!(workflows.counts().await.unwrap().needs_you, 1.0);
+    std::fs::write(home.file("ready"), "").unwrap();
+    home.clock.advance(Duration::from_secs(3600));
+    workflows.run_due().await;
+    ended(&workflows, &run, Status::Completed).await;
+    assert_eq!(workflows.run_due().await, None, "nothing left to wake for");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn questions_take_one_answer_and_sleeps_and_timeouts_follow_the_clock() {
+    let yaml = "asks: { ship: Ship it? }
+steps:
+  - id: ok
+    ask: Ship ${{ input.tag }}?
+    kind: ship
+    choices: [yes, { value: no, require_reason: true }]
+  - { id: nap, sleep: 5m }
+  - { id: ci, wait: {}, timeout: 1h }
+result: ${{ steps.ok.output.choice }} ${{ steps.ci.outcome }}
+";
+    let home = Home::new(&[("ship.yaml", yaml)]);
+    let (_db, workflows) = home.open().await;
+    let run = start(&workflows, "ship", json!({ "tag": "v1" })).await;
+    until(&workflows, &run, "the question", |d| open_step(d, "ok")).await;
+    let asked = workflows.questions().await.unwrap();
+    assert_eq!(asked[0].request["title"], "Ship v1?");
+    assert_eq!(asked[0].request["choices"], json!(["yes", "no"]));
+    let answer = |choice: &str| {
+        support::input::<wire::WorkflowAnswerInput>(
+            json!({ "runId": run, "name": "ok", "choice": choice }),
+        )
+    };
+    let refused = workflows.answer(answer("no"), None, None).await;
+    assert_eq!(
+        refused.unwrap_err().to_string(),
+        "\"no\" needs a reason. Send one with the answer."
+    );
+    workflows.answer(answer("yes"), None, None).await.unwrap();
+    until(&workflows, &run, "the sleep", |d| open_step(d, "nap")).await;
+    assert!(workflows.questions().await.unwrap().is_empty());
+    home.clock.advance(Duration::from_secs(300));
+    workflows.run_due().await;
+    until(&workflows, &run, "the wait", |d| open_step(d, "ci")).await;
+    home.clock.advance(Duration::from_secs(3600));
+    workflows.run_due().await;
+    let done = ended(&workflows, &run, Status::Completed).await;
+    assert_eq!(done.run.result, Some(json!("yes timeout")));
+    let events = &home.host.seen.lock().unwrap().events;
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e.kind, RunEventKind::NeedsInput { .. }))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_is_asked_again_for_a_result_and_a_dead_turn_is_tried_once_more() {
+    let yaml = "steps:
+  - id: review
+    agent: Review it.
+    project: app
+    returns: { type: object, required: [ok], properties: { ok: { type: boolean } } }
+result: ${{ steps.review.output.ok }}
+";
+    let home = Home::new(&[("review.yaml", yaml)]);
+    let completed = |output: Option<Value>| AgentEnd::Completed {
+        output,
+        reply: "done".to_owned(),
+    };
+    home.host.seen.lock().unwrap().ends.extend([
+        completed(None),
+        completed(Some(json!({ "ok": "yes" }))),
+        completed(Some(json!({ "ok": true }))),
+        AgentEnd::Failed("the provider died".to_owned()),
+        AgentEnd::Failed("the provider died".to_owned()),
+    ]);
+    let (_db, workflows) = home.open().await;
+    let run = start(&workflows, "review", json!({})).await;
+    ended(&workflows, &run, Status::Completed).await;
+    {
+        let seen = home.host.seen.lock().unwrap();
+        let keys: Vec<&str> = seen.agents.iter().map(|a| a.key.as_str()).collect();
+        let base = format!("{run}/review/0");
+        assert_eq!(
+            keys,
+            [
+                base.clone(),
+                format!("{base}/correct/1"),
+                format!("{base}/correct/2")
+            ]
+        );
+        assert!(seen.agents[1].brief.contains("t3_submit_output"));
+        assert_eq!(
+            seen.agents[1].thread_id,
+            Some(vanish_contracts::ThreadId::new("thread-1").unwrap())
+        );
+    }
+    let second = start(&workflows, "review", json!({})).await;
+    let paused = until(&workflows, &second, "the pause", |d| {
+        d.run.status == Status::Paused
+    })
+    .await;
+    assert!(
+        paused
+            .run
+            .detail
+            .unwrap()
+            .contains("cut short: the provider died")
+    );
+    assert_eq!(
+        paused.run.resumes_at, None,
+        "an agent failure waits for a person"
+    );
+    assert_eq!(home.host.seen.lock().unwrap().agents.len(), 5);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn places_in_a_pool_and_concurrency_are_kept_and_cancelling_gives_them_back() {
+    let yaml = "concurrency: 2
+on_end: { run: 'echo gone>> log' }
+steps:
+  - { id: hold, wait: {}, pool: { name: one, limit: 1 } }
+";
+    let home = Home::new(&[("lock.yaml", yaml)]);
+    let (_db, workflows) = home.open().await;
+    let first = start(&workflows, "lock", json!({})).await;
+    let second = start(&workflows, "lock", json!({})).await;
+    let third = start(&workflows, "lock", json!({})).await;
+    until(&workflows, &first, "the first place", |d| {
+        open_step(d, "hold")
+    })
+    .await;
+    let waiting = until(&workflows, &second, "a place", |d| d.steps.len() == 2).await;
+    assert!(!open_step(&waiting, "hold"));
+    assert_eq!(waiting.steps.last().unwrap().ahead, Some(1.0));
+    let queued = workflows.get(&third).await.unwrap().run;
+    assert_eq!(queued.detail.as_deref(), Some("queue lock"));
+    let reason = Some("not needed".to_owned());
+    workflows.cancel(&first, reason).await.unwrap();
+    ended(&workflows, &first, Status::Cancelled).await;
+    until(&workflows, &second, "the freed place", |d| {
+        open_step(d, "hold")
+    })
+    .await;
+    until(&workflows, &third, "the freed slot", |d| {
+        d.run.detail.as_deref() != Some("queue lock")
+    })
+    .await;
+    let started = Instant::now();
+    while home.log() != ["gone"] {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "on_end did not run"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn schedules_skip_what_was_missed_by_too_much() {
+    // Berlin is UTC+2 in July: 12:30 there is 10:30 UTC.
+    let yaml = "on: { daily: '12:30' }\nsteps:\n  - { id: a, run: 'echo fired>> log' }\n";
+    let home = Home::new(&[("daily.yaml", yaml)]);
+    let (_db, workflows) = home.open().await;
+    let due = |at: &str| Some(at.parse().unwrap());
+    assert_eq!(workflows.run_due().await, due("2026-07-01T10:30:00Z"));
+    home.clock.set("2026-07-01T10:39:00Z");
+    assert_eq!(workflows.run_due().await, due("2026-07-02T10:30:00Z"));
+    let runs = workflows.list(Default::default()).await.unwrap();
+    assert_eq!(runs.len(), 1, "nine minutes late still runs");
+    ended(&workflows, &runs[0].run_id, Status::Completed).await;
+    // Off for two days and back at midnight: nothing runs.
+    home.clock.set("2026-07-03T22:00:00Z");
+    assert_eq!(workflows.run_due().await, due("2026-07-04T10:30:00Z"));
+    assert_eq!(workflows.list(Default::default()).await.unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_webhook_starts_one_run_per_delivery() {
+    let yaml = "on: { webhook: { name: gh } }
+steps:
+  - { id: a, set: { title: '${{ input.json.who }} ${{ input.headers[\"x-github-delivery\"] }}' } }
+";
+    let home = Home::new(&[("hooked.yaml", yaml)]);
+    let (db, workflows) = home.open().await;
+    let tasks = ScheduledTasks::open(
+        db,
+        home.host.clone(),
+        Arc::new(home.clock.clone()),
+        Arc::new(Notify::new()),
+    )
+    .await
+    .unwrap();
+    let hook = workflows.hooks().await.unwrap().remove(0);
+    let mut parts = hook.path.trim_start_matches("/api/hooks/").split('/');
+    let (id, token) = (parts.next().unwrap(), parts.next().unwrap());
+    let request = |token: &str, delivery: &str| HookHttpRequest {
+        hook_id: id.replace("%2E", "."),
+        token: token.to_owned(),
+        method: "POST".to_owned(),
+        path: format!("/api/hooks/{id}"),
+        query: String::new(),
+        headers: [("X-GitHub-Delivery".to_owned(), delivery.to_owned())].into(),
+        body: br#"{"who":"ada"}"#.to_vec(),
+    };
+    let first = handle_hook(&tasks, &workflows, request(token, "d1")).await;
+    let again = handle_hook(&tasks, &workflows, request(token, "d1")).await;
+    let other = handle_hook(&tasks, &workflows, request(token, "d2")).await;
+    let wrong = handle_hook(&tasks, &workflows, request("nope", "d3")).await;
+    assert_eq!((first.status, wrong.status), (202, 404), "{:?}", first.body);
+    assert_eq!(first.body, again.body);
+    assert_ne!(first.body, other.body);
+    let run = first.body["runId"].as_str().unwrap();
+    let done = ended(&workflows, run, Status::Completed).await;
+    assert_eq!(done.run.title, "ada d1");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_broken_file_keeps_its_last_good_version_and_says_where() {
+    let good = "steps:\n  - { id: a, wait: {} }\n";
+    let home = Home::new(&[("w.yaml", good)]);
+    let (_db, workflows) = home.open().await;
+    let watch = workflows.watch_files().unwrap();
+    let mut changes = workflows.subscribe_changes();
+    std::fs::write(
+        home.file("w.yaml"),
+        "steps:\n  - { id: a, wait: {} }\n  - { id: a, wait: {} }\n",
+    )
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), changes.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    let files = workflows.definitions();
+    let problem = &files.files[0].problems[0];
+    assert_eq!(problem.line, Some(3.0), "{}", problem.message);
+    assert_eq!(files.files[0].workflows, ["w"]);
+    start(&workflows, "w", json!({})).await;
+    drop(watch);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_one_timer_wakes_for_what_is_due_and_for_what_changes() {
+    let home = Home::new(&[("nap.yaml", "steps:\n  - { id: a, sleep: 500ms }\n")]);
+    let db = Database::open(home.dir.path().join("state.sqlite")).unwrap();
+    let wake = Arc::new(Notify::new());
+    let clock = Arc::new(SystemClock);
+    let config = Config {
+        directory: home.dir.path().join("workflows"),
+        github: GitHub::new(GhProgram::default()),
+    };
+    let workflows = Workflows::open(
+        db.clone(),
+        home.host.clone(),
+        clock.clone(),
+        wake.clone(),
+        config,
+    )
+    .await
+    .unwrap();
+    let tasks = ScheduledTasks::open(db, home.host.clone(), clock.clone(), wake.clone())
+        .await
+        .unwrap();
+    let timer = tokio::spawn(run_timer(tasks, workflows.clone(), clock, wake));
+    // Started after the timer went to sleep for good.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let run = start(&workflows, "nap", json!({})).await;
+    ended(&workflows, &run, Status::Completed).await;
+    timer.abort();
+}
+
+#[test]
+fn every_example_in_the_format_document_reads() {
+    let text = include_str!("../FORMAT.md");
+    let blocks: Vec<&str> = text
+        .split("```yaml\n")
+        .skip(1)
+        .map(|rest| rest.split("```").next().unwrap())
+        .collect();
+    let [whole, steps] = blocks.as_slice() else {
+        panic!("{} blocks", blocks.len());
+    };
+    let source = whole.replace("steps: [...]\n", &format!("steps:\n{steps}"));
+    assert!(source.len() > whole.len());
+    if let Err(problem) = vanish_workflows::workflow::def::parse(&source, "release") {
+        let line = source.lines().nth(problem.pos.line - 1).unwrap_or_default();
+        panic!("{problem}: {line}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn runs_start_signal_withdraw_and_cancel_each_other() {
+    let waiter = "steps:
+  - { id: go, wait: { channel: deploy }, returns: { type: string } }
+  - { id: q, ask: Sure?, choices: [yes] }
+  - { id: never, wait: {} }
+result: ${{ steps.go.output }} ${{ steps.q.outcome }}
+";
+    let boss = "steps:
+  - { id: a, start: waiter, key: one }
+  - { id: b, start: waiter, key: two }
+  - { id: tell, signal: { workflow: waiter, channel: deploy }, value: first }
+  - { id: asked, wait: {} }
+  - { id: unask, withdraw: { run: '${{ steps.a.output }}', name: q }, reason: moot }
+  - { id: end-b, cancel: '${{ steps.b.output }}', reason: superseded }
+  - { id: done, signal: { run: '${{ steps.a.output }}', wait: never }, value: 1 }
+  - stop: Enough
+";
+    let home = Home::new(&[("waiter.yaml", waiter), ("boss.yaml", boss)]);
+    let (_db, workflows) = home.open().await;
+    let boss = start(&workflows, "boss", json!({})).await;
+    until(&workflows, &boss, "its own wait", |d| open_step(d, "asked")).await;
+    let runs = workflows.list(Default::default()).await.unwrap();
+    let ids: Vec<String> = runs
+        .into_iter()
+        .filter(|r| r.workflow == "waiter")
+        .map(|r| r.run_id)
+        .collect();
+    assert_eq!(ids.len(), 2);
+    let mut asking = 0;
+    for id in &ids {
+        let detail = workflows.get(id).await.unwrap();
+        asking += usize::from(open_step(&detail, "q"));
+    }
+    assert_eq!(asking, 1, "a signal to a channel reaches one run");
+    let address = Address::Run {
+        run_id: boss.clone(),
+        wait: "asked".to_owned(),
+    };
+    workflows
+        .signal(address, json!(true), Signal::default())
+        .await
+        .unwrap();
+    let done = ended(&workflows, &boss, Status::Stopped).await;
+    assert_eq!(done.run.detail.as_deref(), Some("Enough"));
+    let mut statuses = Vec::new();
+    for id in &ids {
+        statuses.push(workflows.get(id).await.unwrap().run.status);
+    }
+    assert!(statuses.contains(&Status::Cancelled), "{statuses:?}");
+    assert!(statuses.contains(&Status::Completed), "{statuses:?}");
+}
+
+/// A `gh` that answers every call with a merged pull request.
+fn answering_gh(dir: &std::path::Path) -> GhProgram {
+    let body = json!({ "data": { "repository": { "pullRequest": {
+        "number": 3, "state": "MERGED", "mergeable": "MERGEABLE", "title": "Fix it",
+        "url": "https://github.com/o/n/pull/3", "headRefOid": "abc",
+    } } } });
+    std::fs::write(
+        dir.join("answer"),
+        format!("HTTP/2.0 200 OK\r\ncontent-type: application/json\r\n\r\n{body}"),
+    )
+    .unwrap();
+    let (name, script) = if cfg!(windows) {
+        ("gh.cmd", "@findstr \"^\" >nul\r\n@type \"%~dp0answer\"\r\n")
+    } else {
+        (
+            "gh",
+            "#!/bin/sh\ncat >/dev/null\ncat \"$(dirname \"$0\")/answer\"\n",
+        )
+    };
+    let program = dir.join(name);
+    std::fs::write(&program, script).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    GhProgram {
+        program,
+        env: Vec::new(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wait_for_a_pull_request_ends_once_it_is_merged() {
+    let yaml = "steps:
+  - { id: pr, wait_pull_request: { repository: o/n, number: 3 }, until: merged }
+  - stop: ${{ steps.pr.output.state }} ${{ steps.pr.output.mergeability }} ${{ steps.pr.output.url }}
+";
+    let home = Home::new(&[("pr.yaml", yaml)]);
+    let (_db, workflows) = home.open_with(answering_gh(home.dir.path())).await;
+    let run = start(&workflows, "pr", json!({})).await;
+    workflows.run_due().await;
+    let done = ended(&workflows, &run, Status::Stopped).await;
+    assert_eq!(
+        done.run.detail.as_deref(),
+        Some("merged mergeable https://github.com/o/n/pull/3")
+    );
+}
+
+/// What the idle service costs: nothing is due, so the timer is not armed.
+#[tokio::test]
+async fn an_idle_service_has_nothing_to_wake_for() {
+    let home = Home::new(&[("w.yaml", "steps:\n  - { id: a, wait: {} }\n")]);
+    let (_db, workflows) = home.open().await;
+    assert_eq!(workflows.run_due().await, None);
+}

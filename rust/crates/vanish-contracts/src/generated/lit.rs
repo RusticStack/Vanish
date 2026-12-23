@@ -5,7 +5,6 @@ literal!(ActionFailed, "action_failed");
 literal!(ActionFinished, "action_finished");
 literal!(ActionStarted, "action_started");
 literal!(Activity, "activity");
-literal!(Added, "added");
 literal!(After, "after");
 literal!(
     AgentSessionImportProjectChangedError,
@@ -82,16 +81,11 @@ literal!(
     "AttachmentUploadSigningKeyError"
 );
 literal!(Auth, "auth");
-literal!(AuthAccessStreamError, "AuthAccessStreamError");
 literal!(AuthInvalid, "auth_invalid");
-literal!(AuthMcpApprovalError, "AuthMcpApprovalError");
-literal!(AuthorizationCode, "authorization_code");
 literal!(BackgroundTask, "background_task");
-literal!(Bearer, "Bearer");
 literal!(Boolean, "boolean");
 literal!(BothShiftKeys, "both-shift-keys");
 literal!(Browser, "browser");
-literal!(BrowserSession, "browser-session");
 literal!(CancelDesktopUpdate, "cancelDesktopUpdate");
 literal!(CapturedImage, "captured-image");
 literal!(Cdp, "cdp");
@@ -105,10 +99,7 @@ literal!(CheckpointRollbackRequested, "checkpoint.rollback-requested");
 literal!(CheckpointScopeCreated, "checkpoint-scope.created");
 literal!(ClearLocation, "clearLocation");
 literal!(Cleared, "cleared");
-literal!(ClientRemoved, "clientRemoved");
-literal!(ClientUpserted, "clientUpserted");
 literal!(Closed, "closed");
-literal!(Code, "code");
 literal!(Command, "command");
 literal!(CommandExecution, "command_execution");
 literal!(CommitDesktopUpdate, "commitDesktopUpdate");
@@ -117,12 +108,10 @@ literal!(Compaction, "compaction");
 literal!(Complete, "complete");
 literal!(Configure, "configure");
 literal!(Connected, "connected");
-literal!(Context, "context");
 literal!(ContextHandoffUpdated, "context-handoff.updated");
 literal!(ContextTransferCreated, "context-transfer.created");
 literal!(ContextTransferUpdated, "context-transfer.updated");
 literal!(Create, "create");
-literal!(Credential, "credential");
 literal!(Credentials, "credentials");
 literal!(
     CurrentSessionRevokeNotAllowed,
@@ -144,9 +133,7 @@ literal!(
 );
 literal!(DelegatedTaskRequest, "delegated_task.request");
 literal!(DelegatedTaskWakePolicy, "delegated_task.wake-policy");
-literal!(Deleted, "deleted");
 literal!(DeltaContext, "delta_context");
-literal!(Deny, "deny");
 literal!(Departed, "departed");
 literal!(Departing, "departing");
 literal!(Desktop, "desktop");
@@ -182,10 +169,6 @@ literal!(Empty, " ");
 literal!(Environment, "environment");
 literal!(EnvironmentAuthInvalidError, "EnvironmentAuthInvalidError");
 literal!(
-    EnvironmentAuthorizationError,
-    "EnvironmentAuthorizationError"
-);
-literal!(
     EnvironmentHttpForbiddenError,
     "EnvironmentHttpForbiddenError"
 );
@@ -211,10 +194,6 @@ literal!(
 literal!(
     EnvironmentResourceNotFoundError,
     "EnvironmentResourceNotFoundError"
-);
-literal!(
-    EnvironmentScopeRequiredError,
-    "EnvironmentScopeRequiredError"
 );
 literal!(EnvironmentThemeBackground, "environment-theme-background");
 literal!(EnvironmentThemesUpdated, "environmentThemesUpdated");
@@ -281,7 +260,6 @@ literal!(GitRemote, "git-remote");
 literal!(GithubMedia, "github-media");
 literal!(Handoff, "handoff");
 literal!(HandoffRequest, "handoff_request");
-literal!(Header, "header");
 literal!(Hello, "hello");
 literal!(HistoryChunk, "historyChunk");
 literal!(HookFinished, "hook_finished");
@@ -294,13 +272,9 @@ literal!(Idle, "Idle");
 literal!(Image, "image");
 literal!(ImagePng, "image/png");
 literal!(In, "in");
-literal!(InsufficientScope, "insufficient_scope");
 literal!(InternalError, "internal_error");
 literal!(Interval, "interval");
 literal!(InvalidRequest, "invalid_request");
-literal!(IssueOperationError, "IssueOperationError");
-literal!(IssueTrackerConnectionError, "IssueTrackerConnectionError");
-literal!(IssueUnavailableError, "IssueUnavailableError");
 literal!(KeybindingsConfigParseError, "KeybindingsConfigParseError");
 literal!(KeybindingsInvalidEntry, "keybindings.invalid-entry");
 literal!(KeybindingsMalformedConfig, "keybindings.malformed-config");
@@ -308,9 +282,7 @@ literal!(KeybindingsUpdated, "keybindingsUpdated");
 literal!(LatestStable, "latest_stable");
 literal!(LaunchApp, "launchApp");
 literal!(LegacyThreadMigration, "legacyThreadMigration");
-literal!(Link, "link");
 literal!(LinkRequest, "link_request");
-literal!(Linked, "linked");
 literal!(Live, "live");
 literal!(LoadFailed, "loadFailed");
 literal!(LoadFailed2, "LoadFailed");
@@ -351,7 +323,6 @@ literal!(NodeUpdated, "node.updated");
 literal!(None, "none");
 literal!(Not, "not");
 literal!(NotFound, "not_found");
-literal!(NotFound2, "not-found");
 literal!(NotResumable, "not_resumable");
 literal!(Notification, "notification");
 literal!(NotificationDeliveryAccept, "notification.delivery.accept");
@@ -430,13 +401,8 @@ literal!(
 );
 literal!(OrchestratorMcpFailure, "OrchestratorMcpFailure");
 literal!(Output, "output");
-literal!(PairingCode, "pairing-code");
-literal!(PairingLinkRemoved, "pairingLinkRemoved");
-literal!(PairingLinkUpserted, "pairingLinkUpserted");
 literal!(PastedText, "pasted-text");
-literal!(PeerLink, "peer-link");
 literal!(PeerLinkError, "PeerLinkError");
-literal!(PeerLinkRequestError, "PeerLinkRequestError");
 literal!(PeerLinkThreadReadError, "PeerLinkThreadReadError");
 literal!(Pending, "pending");
 literal!(PersistChatAttachmentsError, "PersistChatAttachmentsError");
@@ -564,8 +530,6 @@ literal!(ProviderThread, "provider_thread");
 literal!(ProviderThreadUpdated, "provider-thread.updated");
 literal!(ProviderTurnUpdated, "provider-turn.updated");
 literal!(ProviderUploadFeedbackError, "ProviderUploadFeedbackError");
-literal!(PullRequestOperationError, "PullRequestOperationError");
-literal!(PullRequestUnavailableError, "PullRequestUnavailableError");
 literal!(QueueAfterActive, "queue_after_active");
 literal!(QueueResume, "queue.resume");
 literal!(
@@ -606,11 +570,9 @@ literal!(RunInterruptRequest, "run_interrupt_request");
 literal!(RunInterruptResult, "run_interrupt_result");
 literal!(RunOutputSubmitted, "run.output-submitted");
 literal!(RunUpdated, "run.updated");
-literal!(Running, "Running");
 literal!(RuntimeExit, "runtime_exit");
 literal!(RuntimeRequestRespond, "runtime-request.respond");
 literal!(RuntimeRequestUpdated, "runtime-request.updated");
-literal!(S256, "S256");
 literal!(SampleNow, "sampleNow");
 literal!(Save, "save");
 literal!(Saved, "saved");
@@ -660,9 +622,7 @@ literal!(SnapshotRequired, "snapshot-required");
 literal!(SnapshotUnchanged, "snapshotUnchanged");
 literal!(SourceControlProviderError, "SourceControlProviderError");
 literal!(SourceControlRepositoryError, "SourceControlRepositoryError");
-literal!(SourceControlSignInError, "SourceControlSignInError");
 literal!(Sse, "sse");
-literal!(Ssh, "ssh");
 literal!(StartImmediately, "start_immediately");
 literal!(Started, "started");
 literal!(Starting, "starting");
@@ -717,8 +677,6 @@ literal!(ThreadGroupSet, "thread.group.set");
 literal!(ThreadHandoffError, "ThreadHandoffError");
 literal!(ThreadInputResolved, "thread.input_resolved");
 literal!(ThreadInteractionModeSet, "thread.interaction-mode.set");
-literal!(ThreadIssueLink, "thread.issue.link");
-literal!(ThreadIssueUnlink, "thread.issue.unlink");
 literal!(ThreadMarkUnread, "thread.mark-unread");
 literal!(ThreadMergeBack, "thread.merge_back");
 literal!(ThreadMetadataUpdate, "thread.metadata.update");
@@ -766,7 +724,6 @@ literal!(TurnItem, "turn-item");
 literal!(TurnItemUpdated, "turn-item.updated");
 literal!(Unlimited, "unlimited");
 literal!(Unreachable, "Unreachable");
-literal!(Unsupported, "unsupported");
 literal!(UntrustedCertificate, "untrusted-certificate");
 literal!(Upsert, "upsert");
 literal!(Url, "url");
@@ -780,7 +737,6 @@ literal!(
 );
 literal!(UsageLimitSourcesUpdated, "usageLimitSourcesUpdated");
 literal!(UsageReadError, "UsageReadError");
-literal!(UseExisting, "use-existing");
 literal!(User, "user");
 literal!(UserInputRequest, "user_input_request");
 literal!(UserMessage, "user_message");

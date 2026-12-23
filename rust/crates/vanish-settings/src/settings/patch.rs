@@ -586,7 +586,6 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
         "defaultProjectScripts",
         "disabledSkills",
         "sourceControlWriterModelSelection",
-        "reviewGuideModelSelection",
     ] {
         if let Some(value) = patch.get(key) {
             next[key] = value.clone();

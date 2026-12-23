@@ -1,0 +1,50 @@
+import { Text, View, type JSX } from "nsh";
+import { Button as Base } from "nsh/base";
+import { cx, focusRing } from "./cx";
+import { Icon } from "./icon";
+
+const tones = { muted: "text-muted-foreground", emphasized: "text-foreground", accent: "text-primary" };
+
+/**
+ * The heading of a group of rows. With `open` given it folds: the whole line is
+ * the button. `accessory` replaces the rule line.
+ */
+export function SectionHeader(props: {
+  label: string;
+  open?: boolean;
+  tone?: keyof typeof tones;
+  accessory?: JSX.Element;
+  class?: string;
+  onToggle?: () => void;
+}) {
+  const folds = () => props.open !== undefined;
+  const content = () => (
+    <View class="min-w-0 flex-1 flex-row items-center gap-2">
+      <Text class={cx("truncate", "text-xs font-medium", tones[props.tone ?? "muted"])}>
+        {props.label}
+      </Text>
+      {props.accessory ? <View class="flex-1" /> : <View class="h-px flex-1 bg-border" />}
+      {props.accessory}
+      {folds() ? <Icon name={props.open ? "chevron-down" : "chevron-right"} size="xs" /> : null}
+    </View>
+  );
+  return (
+    <If
+      when={folds()}
+      else={
+        <View class={cx("min-h-8 flex-row items-center px-2", props.class)} role="header">
+          {content()}
+        </View>
+      }
+    >
+      <Base
+        class={cx("min-h-8 flex-row items-center rounded-md px-2 hover:bg-accent", focusRing, props.class)}
+        expanded={props.open ?? null}
+        accessibilityLabel={props.label}
+        onPress={() => props.onToggle?.()}
+      >
+        {content()}
+      </Base>
+    </If>
+  );
+}

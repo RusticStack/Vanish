@@ -5,8 +5,8 @@
 mod common;
 
 use common::*;
-use vanish_workspace::entries::Workspaces;
-use vanish_workspace::types::{ContentMatches, ContentQuery, EntryKind, ProjectEntry};
+use vanish_workspace::entries::{EntriesError, Workspaces};
+use vanish_workspace::types::{Cancel, ContentMatches, ContentQuery, EntryKind, ProjectEntry};
 
 fn workspaces() -> Workspaces {
     Workspaces::new(git(), "")
@@ -24,13 +24,17 @@ fn commit(cwd: &str) {
 }
 
 fn entry(path: &str, kind: EntryKind) -> ProjectEntry {
-    ProjectEntry::new(path, kind)
+    ProjectEntry {
+        path: path.to_owned(),
+        kind,
+        ignored: None,
+    }
 }
 
 fn ignored(path: &str, kind: EntryKind) -> ProjectEntry {
     ProjectEntry {
-        ignored: true,
-        ..ProjectEntry::new(path, kind)
+        ignored: Some(true),
+        ..entry(path, kind)
     }
 }
 
@@ -394,8 +398,11 @@ fn contents(w: &Workspaces, cwd: &str, query: &str, flags: [bool; 3]) -> Content
             whole_word,
             use_regex,
         },
+        None,
+        &Cancel::default(),
     )
     .unwrap()
+    .0
 }
 
 #[test]
@@ -500,4 +507,220 @@ fn browses_folders_with_hidden_and_numeric_order() {
     assert_eq!(hidden.entries.len(), 1);
     assert_eq!(hidden.entries[0].full_path, at(cwd, ".config"));
     assert!(w.browse("./x", None).is_err());
+}
+
+/// `fixtures/record.mjs` ran the TypeScript service over the same tree.
+#[test]
+fn odd_names_list_and_search_as_the_original_does() {
+    let input: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/odd_names.input.json")).unwrap();
+    let expected: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/odd_names.output.json")).unwrap();
+    let project = repository();
+    let cwd = &project.path;
+    // Equal scores rank the newest first, by the second: the recorded tree had one.
+    let written = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    for (name, contents) in input["files"].as_object().unwrap() {
+        let path = put(cwd, name, contents.as_str().unwrap());
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(written).unwrap();
+    }
+    run_git(cwd, &["add", "-A"]);
+    run_git(cwd, &["commit", "-m", "fixture"]);
+    let w = workspaces();
+
+    let listed = w.list(cwd, None).unwrap();
+    assert_eq!(
+        serde_json::json!(listed.truncated),
+        expected["list"]["truncated"]
+    );
+    let listed: Vec<_> = listed
+        .entries
+        .iter()
+        .map(|entry| {
+            let kind = match entry.kind {
+                EntryKind::File => "file",
+                EntryKind::Directory => "directory",
+            };
+            serde_json::json!([entry.path, kind])
+        })
+        .collect();
+    assert_eq!(serde_json::json!(listed), expected["list"]["entries"]);
+
+    // Equal scores have no fixed order in the original, so results compare as sets
+    // and only a ranked query's first result must agree.
+    for query in input["search"].as_array().unwrap() {
+        let text = query[0].as_str().unwrap();
+        let kind = match query[1].as_str() {
+            Some("file") => Some(EntryKind::File),
+            Some("directory") => Some(EntryKind::Directory),
+            _ => None,
+        };
+        let key = format!("{text}|{}", query[1].as_str().unwrap_or(""));
+        let found = search(&w, cwd, text, kind);
+        let original: Vec<String> =
+            serde_json::from_value(expected["search"][&key].clone()).unwrap();
+        if !text.is_empty() {
+            assert_eq!(found.first(), original.first(), "{key}");
+        }
+        assert_eq!(sorted(found), sorted(original), "{key}");
+    }
+
+    for query in input["content"].as_array().unwrap() {
+        let (text, flags) = (query[0].as_str().unwrap(), query[1].as_str().unwrap());
+        let found = w
+            .search_contents(
+                cwd,
+                &ContentQuery {
+                    query: text.to_owned(),
+                    limit: 500,
+                    case_sensitive: flags.contains('c'),
+                    whole_word: flags.contains('w'),
+                    use_regex: flags.contains('r'),
+                },
+                None,
+                &Cancel::default(),
+            )
+            .unwrap()
+            .0;
+        let found = found.matches.iter().map(|found| {
+            let ranges: Vec<_> = found
+                .match_ranges
+                .iter()
+                .map(|range| [range.start, range.end])
+                .collect();
+            serde_json::json!([found.path, found.line_number, ranges]).to_string()
+        });
+        let original = expected["content"][&format!("{text}|{flags}")]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(ToString::to_string);
+        assert_eq!(
+            sorted(found.collect()),
+            sorted(original.collect()),
+            "{text}|{flags}"
+        );
+    }
+}
+
+#[test]
+fn content_pages_walk_every_file_once_and_stop_when_cancelled() {
+    let project = temp();
+    let cwd = &project.path;
+    for name in ["a", "b", "c", "d", "e"] {
+        put(cwd, &format!("{name}.txt"), "needle\nneedle\n");
+    }
+    put(cwd, "other.txt", "nothing\n");
+    let w = workspaces();
+    let query = ContentQuery {
+        query: "needle".to_owned(),
+        limit: 4,
+        case_sensitive: false,
+        whole_word: false,
+        use_regex: false,
+    };
+    let mut seen = Vec::new();
+    let mut after = None;
+    loop {
+        let (page, next) = w
+            .search_contents(cwd, &query, after.as_ref(), &Cancel::default())
+            .unwrap();
+        assert!(page.matches.len() <= 4);
+        assert_eq!(page.truncated, next.is_some());
+        seen.extend(
+            page.matches
+                .into_iter()
+                .map(|found| format!("{}:{}", found.path, found.line_number)),
+        );
+        let Some(next) = next else { break };
+        after = Some(next);
+    }
+    assert_eq!(seen.len(), 10);
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), 10);
+
+    let cancel = Cancel::default();
+    cancel.cancel();
+    let stopped = w.search_contents(cwd, &query, None, &cancel);
+    assert!(matches!(stopped, Err(EntriesError::Cancelled)));
+}
+
+#[test]
+fn git_status_filters_and_ranks_and_follows_the_repository() {
+    let project = repository();
+    let cwd = &project.path;
+    for name in ["old-note.md", "new-note.md", "kept-note.md"] {
+        put(cwd, name, "one\n");
+    }
+    commit(cwd);
+    put(cwd, "old-note.md", "two\n");
+    put(cwd, "added-note.md", "");
+    let w = workspaces();
+    let found = |query: &str| sorted(search(&w, cwd, query, Some(EntryKind::File)));
+    // New files count as modified, as in fff.
+    assert_eq!(found("status:modified"), ["added-note.md", "old-note.md"]);
+    assert_eq!(found("status:untracked"), ["added-note.md"]);
+    assert_eq!(found("status:staged"), Vec::<String>::new());
+    assert_eq!(found("status:clean"), ["kept-note.md", "new-note.md"]);
+    // Equal names: the changed file comes first.
+    assert_eq!(search(&w, cwd, "note", None)[0], "old-note.md");
+
+    // Staging and committing touch only the repository's folder.
+    run_git(cwd, &["add", "old-note.md"]);
+    eventually(|| found("status:staged") == ["old-note.md"]);
+    run_git(cwd, &["commit", "-m", "next"]);
+    eventually(|| found("status:modified") == ["added-note.md"]);
+    assert_eq!(found("status:staged"), Vec::<String>::new());
+}
+
+fn eventually(done: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !done() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the index did not follow"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// A Git that runs out of time on the commands that hold one of `slow`.
+struct SlowGit(&'static [&'static str]);
+
+impl vanish_workspace::git::Git for SlowGit {
+    fn run(
+        &self,
+        request: &vanish_workspace::git::GitRequest<'_>,
+        stdout: &mut dyn FnMut(&[u8]),
+    ) -> std::io::Result<i32> {
+        if request
+            .args
+            .iter()
+            .any(|arg| self.0.contains(&arg.as_str()))
+        {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        SystemGit.run(request, stdout)
+    }
+}
+
+#[test]
+fn a_git_that_does_not_answer_marks_the_answer_incomplete() {
+    let project = repository();
+    let cwd = &project.path;
+    put(cwd, "note.md", "word\n");
+    commit(cwd);
+    let slow = |args| Workspaces::new(std::sync::Arc::new(SlowGit(args)), "");
+
+    let w = slow(&["status"]);
+    assert!(!w.list(cwd, None).unwrap().truncated);
+    let found = w.search(cwd, "status:modified", 10, None, false).unwrap();
+    assert!(found.truncated);
+
+    let w = slow(&["--ignored"]);
+    assert!(w.list(cwd, None).unwrap().truncated);
+    assert!(w.search(cwd, "note", 10, None, false).unwrap().truncated);
+    assert!(w.list_ignored_files(cwd, None).unwrap().truncated);
 }

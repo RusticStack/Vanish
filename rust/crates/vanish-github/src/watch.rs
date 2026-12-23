@@ -1,8 +1,9 @@
 //! What a watch of a pull request tells the agent: the pure half of `pullRequestWatch.ts`.
 //!
-//! The reactor in the core reads the pull request (`PullRequests::watch_fingerprint`, `detail`,
-//! `activity`), calls [`evaluate`] and sends the text. GitHub never asks for a rebase, so that
-//! notice of the original has no counterpart here.
+//! The reactor in the core sweeps every watched and linked pull request with
+//! [`GitHub::pull_requests`](crate::GitHub::pull_requests), reads what [`plan_read`] asks for,
+//! calls [`evaluate`] and sends the text. GitHub never asks for a rebase, so that notice of the
+//! original has no counterpart here.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -15,6 +16,8 @@ use crate::model::{Check, CheckStatus, Comment, CommentKind, MergeQueueRemoval, 
 use crate::time;
 
 pub const WAKE_LIMIT: u32 = 10;
+/// How long comments go unread while nothing says that there are new ones.
+const REMARKS_REREAD_MS: i64 = 30 * 60_000;
 pub const NO_CHECKS_MS: i64 = 15 * 60_000;
 const LISTED_ITEMS: usize = 10;
 const SNIPPET_LENGTH: usize = 200;
@@ -46,6 +49,68 @@ pub struct WatchState {
     pub checks_pending: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub until: Option<String>,
+}
+
+/// The counters of a pull request that change when there is something new to read.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fingerprint {
+    /// State, conflict, head, check counts and merge queue removals.
+    pub status: String,
+    /// Comment, review and thread counts and their newest edits.
+    pub remarks: String,
+}
+
+/// What the last full read of a watched pull request saw. It lives in memory: after a restart,
+/// or when a watch joins, everything is read again and [`WatchState`] keeps that quiet.
+#[derive(Debug, Clone, Default)]
+pub struct Seen {
+    pub at: i64,
+    pub fingerprint: Fingerprint,
+    /// `false` when the comments could not be read.
+    pub remarks_read: bool,
+}
+
+/// What a sweep has to read of one watched pull request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Plan {
+    /// Read [`GitHub::detail`](crate::GitHub::detail) and call [`evaluate`].
+    pub detail: bool,
+    /// Read [`GitHub::remarks`](crate::GitHub::remarks) as well.
+    pub remarks: bool,
+}
+
+/// Decides from the batched fingerprint what else a sweep reads; `watches` are those of this
+/// pull request.
+#[must_use]
+pub fn plan_read(
+    last: Option<&Seen>,
+    fingerprint: &Fingerprint,
+    watches: &[&WatchState],
+    now: i64,
+) -> Plan {
+    let Some(last) = last else {
+        return Plan {
+            detail: true,
+            remarks: true,
+        };
+    };
+    // Nothing on GitHub changes when the no-checks deadline passes, or when a push clears a
+    // watch's answer, so either alone prompts a read.
+    let checks_due = watches.iter().any(|watch| {
+        watch.checks_pending.is_none()
+            || watch
+                .checks_awaited_since
+                .as_deref()
+                .and_then(time::parse_ms)
+                .is_some_and(|since| now - since >= NO_CHECKS_MS)
+    });
+    let remarks = last.fingerprint.remarks != fingerprint.remarks
+        || !last.remarks_read
+        || now - last.at >= REMARKS_REREAD_MS;
+    Plan {
+        detail: remarks || checks_due || last.fingerprint.status != fingerprint.status,
+        remarks,
+    }
 }
 
 fn present<'de, D: serde::Deserializer<'de>>(
