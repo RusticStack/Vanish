@@ -29,8 +29,8 @@ mod vault;
 
 pub use chatgpt::{ChatGptAccount, ChatGptSignIn, SignInAttempt, SignInError, use_chatgpt_plan};
 pub use client::{
-    Codex, Config, Events, Input, Login, LoginFlow, Mode, Received, Thread, ThreadOptions,
-    Trigger, TurnOptions,
+    Codex, Config, Events, Input, Login, LoginFlow, Mode, Received, Thread, ThreadOptions, Trigger,
+    TurnOptions,
 };
 pub use error::{Error, METHOD_NOT_FOUND};
 pub use event::{
@@ -40,7 +40,9 @@ pub use event::{
     UsageWindow, UsageWindowKind,
 };
 pub use home::{HomeError, HomeLayout};
-pub use items::{error_code, failure_class, http_status, needs_evidence, retry_progress, usage_limit};
+pub use items::{
+    error_code, failure_class, http_status, needs_evidence, retry_progress, usage_limit,
+};
 pub use launch::Launch;
 pub use models::{Capabilities, Choice, Model, OptionDescriptor};
 pub use permissions::{Access, Permissions};

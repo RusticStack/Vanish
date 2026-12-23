@@ -952,6 +952,13 @@ impl Codex {
         Err(Error::RepeatedCursor)
     }
 
+    /// Keeps confirmations of these MCP servers for the user, whatever the access mode. For a
+    /// server that asks only when a person has to answer.
+    pub fn always_ask(&self, servers: &[&str]) {
+        self.0.state.session().ask_servers =
+            servers.iter().map(|name| (*name).to_owned()).collect();
+    }
+
     /// Answers an [`crate::EventKind::ApprovalRequested`].
     ///
     /// # Errors

@@ -111,7 +111,11 @@ fn named(report: &Report, capitalize: bool, verb: Option<&str>) -> String {
         noun.to_lowercase()
     };
     let verb = verb.map(|verb| format!(" {verb}")).unwrap_or_default();
-    format!("{noun}{}{verb}{}", label_suffix(report), exit_suffix(report))
+    format!(
+        "{noun}{}{verb}{}",
+        label_suffix(report),
+        exit_suffix(report)
+    )
 }
 
 fn join_names(names: &[String]) -> String {
@@ -200,7 +204,11 @@ fn summary(first: &Report, reports: &[Report]) -> String {
         .map(|(index, report)| named(report, index == 0, None))
         .collect();
     let group = groups.first().map_or(Outcome::Completed, |group| group.0);
-    format!("{} {}", join_names(&parts), group_verb(group, reports.len()))
+    format!(
+        "{} {}",
+        join_names(&parts),
+        group_verb(group, reports.len())
+    )
 }
 
 fn source(first: &Report, reports: &[Report]) -> OrchestrationV2NotificationSource {
