@@ -20,11 +20,11 @@ use vanish_contracts::{
     OrchestrationV2ConversationMessage, OrchestrationV2CreationSource,
     OrchestrationV2ExecutionNode, OrchestrationV2ExecutionNodeKind,
     OrchestrationV2ExecutionNodeStatus, OrchestrationV2LatestVisibleMessageSummaryRole,
-    OrchestrationV2NativeRefStrength, OrchestrationV2ProviderFailure,
+    OrchestrationV2NativeRefStrength, OrchestrationV2PlanArtifact, OrchestrationV2ProviderFailure,
     OrchestrationV2ProviderFailureClass, OrchestrationV2ProviderRef, OrchestrationV2ProviderRetry,
     OrchestrationV2Subagent, OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
     OrchestrationV2TurnItemAssistantMessagePhase, OrchestrationV2TurnItemStatus,
-    OrchestrationV2UserMessageInputIntent, ProviderDriverKind, ProviderInstanceId,
+    OrchestrationV2UserMessageInputIntent, PlanId, ProviderDriverKind, ProviderInstanceId,
     ProviderThreadId, ProviderTurnId, RunId, ThreadId, ToolActivityIcon, ToolActivitySource,
     ToolActivitySurface, TurnItemId, lit,
 };
@@ -1160,18 +1160,59 @@ pub struct ErrorItem {
     pub started_at: DateTimeUtc,
 }
 
+/// The thread, run and node an item belongs to.
+#[must_use]
+pub fn item_scope(item: &OrchestrationV2TurnItem) -> (&ThreadId, Option<&RunId>, Option<&NodeId>) {
+    macro_rules! scope {
+        ($($variant:ident)*) => {
+            match item {
+                $(OrchestrationV2TurnItem::$variant(item) => {
+                    (&item.thread_id, item.run_id.as_ref(), item.node_id.as_ref())
+                })*
+            }
+        };
+    }
+    scope!(Notification UserMessage AssistantMessage Reasoning ProposedPlan TodoList UserInputRequest FileChange CommandExecution FileSearch WebSearch ApprovalRequest Checkpoint RunInterruptRequest RunInterruptResult SystemNotice Error Compaction Handoff Fork ThreadCreated SecretRequest LinkRequest HandoffRequest Subagent DynamicTool)
+}
+
+/// The id of an item of any kind.
+#[must_use]
+pub fn item_id(item: &OrchestrationV2TurnItem) -> &TurnItemId {
+    macro_rules! id {
+        ($($variant:ident)*) => {
+            match item {
+                $(OrchestrationV2TurnItem::$variant(item) => &item.id,)*
+            }
+        };
+    }
+    id!(Notification UserMessage AssistantMessage Reasoning ProposedPlan TodoList UserInputRequest FileChange CommandExecution FileSearch WebSearch ApprovalRequest Checkpoint RunInterruptRequest RunInterruptResult SystemNotice Error Compaction Handoff Fork ThreadCreated SecretRequest LinkRequest HandoffRequest Subagent DynamicTool)
+}
+
+/// The thread and id of a plan.
+#[must_use]
+pub fn plan_scope(plan: &OrchestrationV2PlanArtifact) -> (&ThreadId, &PlanId) {
+    match plan {
+        OrchestrationV2PlanArtifact::ProposedPlan(plan) => (&plan.thread_id, &plan.id),
+        OrchestrationV2PlanArtifact::TodoList(plan) => (&plan.thread_id, &plan.id),
+    }
+}
+
+/// The id of a turn's single failure row.
+#[must_use]
+pub fn failure_item_id(
+    driver: &ProviderDriverKind,
+    provider_turn_id: &ProviderTurnId,
+) -> TurnItemId {
+    ids::turn_item_from_provider_item(driver, &format!("terminal-failure:{provider_turn_id}"))
+}
+
 impl TurnScope {
     /// The id of the turn's single failure row.
     #[must_use]
     pub fn failure_item_id(&self) -> TurnItemId {
-        ids::turn_item_from_provider_item(
-            &self.driver,
-            &format!("terminal-failure:{}", self.provider_turn_id.as_str()),
-        )
+        failure_item_id(&self.driver, &self.provider_turn_id)
     }
 
-    /// `makeProviderFailureTurnItem` and `makeProviderRetryTurnItem`.
-    #[must_use]
     pub fn error_item(&self, input: ErrorItem, now: DateTimeUtc) -> OrchestrationV2TurnItem {
         use OrchestrationV2TurnItemStatus as Status;
         let usage_limit = input.failure.class == OrchestrationV2ProviderFailureClass::UsageLimit;

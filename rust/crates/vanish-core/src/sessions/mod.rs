@@ -1,32 +1,55 @@
 //! Open provider sessions and what comes out of them (`ProviderSessionManager.ts`,
 //! `RunExecutionService.ts`, `ProviderEventIngestor.ts`, `ProviderCommitBatch.ts`), and the
 //! bridges to the provider crates. Package F.
-// Signatures from package 0. Package F implements them and removes this line.
-#![allow(unused_variables, dead_code)]
 
 pub mod bridge;
 pub mod claude;
 pub mod codex;
 pub mod instructions;
+mod batch;
+mod ingest;
+pub(crate) mod orphans;
+mod pump;
+mod release;
+mod run;
+mod shared;
+mod stall;
+mod trim;
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
 
+use tokio::sync::{mpsc, oneshot};
 use vanish_contracts::{
-    OrchestrationV2ContextHandoff, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread,
-    ProviderInstanceId, ProviderSessionId, ProviderThreadId, ThreadId,
+    OrchestrationV2ContextHandoff, OrchestrationV2DomainEventProviderSessionAttachedType,
+    OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, ProviderDriverKind,
+    ProviderInstanceId, ProviderSessionId, ProviderThreadId, RunId, RuntimeMode, ThreadId,
 };
+use vanish_git::driver::GitDriver;
 
 // The bridges use these crates.
 use vanish_acp as _;
 use vanish_claude as _;
 use vanish_codex as _;
 
+pub use self::batch::Viewed;
+
+use self::batch::Batcher;
+use self::ingest::Ingest;
+use self::pump::{Close, Command, Pump};
+use self::release::Reason;
+use self::run::{Deps, Run};
+use self::shared::{Entry, Key, Shared};
 use crate::Env;
+#[cfg(doc)]
+use crate::model::ProviderErrorKind;
 use crate::model::{
-    Error, IngestInput, OpenSession, ProviderAdapter, ProviderError, ProviderFacts,
-    ProviderSession, SessionFacts, StoredEvent, TurnInput,
+    ContinuationRequest, Error, EventBody, EventMeta, IngestInput, OpenSession, Opened,
+    ProviderAdapter, ProviderError, ProviderErrorKind as Kind, ProviderFacts, ProviderSession,
+    SessionFacts, StoredEvent, TurnInput, Update, Write,
 };
+use crate::store::reads;
 use crate::streams::Live;
 
 /// What [`Sessions::open`] gives back.
@@ -38,12 +61,35 @@ pub struct OpenedSession {
 }
 
 /// See [`Sessions::hold`].
-pub struct SessionHold {}
+pub struct SessionHold {
+    token: Option<Arc<()>>,
+    commands: mpsc::UnboundedSender<Command>,
+}
+
+impl Drop for SessionHold {
+    fn drop(&mut self) {
+        self.token = None;
+        // The idle limit starts when the last hold goes.
+        let _ = self.commands.send(Command::Touch);
+    }
+}
 
 pub struct Sessions {
-    env: Env,
-    live: Arc<Live>,
+    shared: Arc<Shared>,
     adapters: BTreeMap<ProviderInstanceId, Arc<dyn ProviderAdapter>>,
+    continuations: Mutex<Option<mpsc::UnboundedReceiver<(ProviderDriverKind, ContinuationRequest)>>>,
+}
+
+fn key(session_id: &ProviderSessionId, thread_id: &ThreadId) -> Key {
+    (session_id.clone(), thread_id.clone())
+}
+
+fn refused(kind: Kind, message: impl Into<String>) -> Error {
+    Error::Provider(ProviderError::new(kind, message))
+}
+
+fn closed() -> Error {
+    refused(Kind::SessionStopped, "The provider session is closed.")
 }
 
 impl Sessions {
@@ -53,11 +99,42 @@ impl Sessions {
             .into_iter()
             .map(|adapter| (adapter.instance_id().clone(), adapter))
             .collect();
+        let ingest = Ingest {
+            clock: Arc::clone(&env.clock),
+            ids: Arc::clone(&env.ids),
+        };
+        let deps = Deps {
+            store: env.store.clone(),
+            batcher: Batcher::new(env.store.clone(), ingest.clone()),
+            ingest,
+            git: Arc::default(),
+        };
+        let (continuations, requests) = mpsc::unbounded_channel();
         Arc::new(Self {
-            env,
-            live,
+            shared: Shared::new(env, live, deps, continuations),
             adapters,
+            continuations: Mutex::new(Some(requests)),
         })
+    }
+
+    /// Lets ingestion see that git renamed a branch while a child thread was being created.
+    pub fn use_git(&self, git: GitDriver) {
+        let _ = self.shared.deps.git.set(git);
+    }
+
+    /// Tells which threads a client has open: their updates are written first, and their token
+    /// usage as it comes.
+    pub fn use_viewers(&self, viewed: Viewed) {
+        self.shared.deps.batcher.use_viewers(viewed);
+    }
+
+    /// A client opened the thread: usage held for it is written now.
+    pub fn viewed(&self, thread_id: &ThreadId) {
+        for (key, entry) in &self.shared.registry().sessions {
+            if key.1 == *thread_id {
+                let _ = entry.commands.send(Command::Viewed);
+            }
+        }
     }
 
     #[must_use]
@@ -72,7 +149,67 @@ impl Sessions {
         BTreeMap<ProviderInstanceId, ProviderFacts>,
         BTreeMap<ProviderSessionId, SessionFacts>,
     ) {
-        todo!("package F")
+        let providers = self
+            .adapters
+            .iter()
+            .map(|(id, adapter)| {
+                let driver = adapter.driver().clone();
+                let modes = if driver.as_str() == "antigravity" {
+                    // Antigravity has no mode that decides for itself.
+                    vec![
+                        RuntimeMode::ApprovalRequired,
+                        RuntimeMode::AutoAcceptEdits,
+                        RuntimeMode::FullAccess,
+                    ]
+                } else {
+                    Vec::new()
+                };
+                let facts = ProviderFacts {
+                    driver: Some(driver),
+                    capabilities: Some(Box::new(adapter.capabilities())),
+                    supported_runtime_modes: modes,
+                };
+                (id.clone(), facts)
+            })
+            .collect();
+        let open: Vec<(ProviderSessionId, ProviderDriverKind, Box<_>, Arc<dyn ProviderSession>)> =
+            self.shared
+                .registry()
+                .sessions
+                .iter()
+                .map(|(key, entry)| {
+                    (
+                        key.0.clone(),
+                        entry.driver.clone(),
+                        entry.record.clone(),
+                        Arc::clone(&entry.session),
+                    )
+                })
+                .collect();
+        let mut sessions: BTreeMap<ProviderSessionId, SessionFacts> = BTreeMap::new();
+        for (session_id, driver, record, session) in open {
+            // A probe that does not answer counts as work.
+            let working = tokio::time::timeout(PROBE, session.has_pending_background_work())
+                .await
+                .unwrap_or(true);
+            let detached = tokio::time::timeout(PROBE, session.has_running_detached_command())
+                .await
+                .ok()
+                .flatten();
+            let facts = sessions
+                .entry(session_id)
+                .or_insert_with(|| SessionFacts {
+                    provider_session: record,
+                    background_tasks_end_with_process: session.background_tasks_end_with_process(),
+                    idle_timeout: session.idle_timeout(),
+                    running_detached_command: None,
+                    has_background_work: false,
+                    reports_steer_acceptance: matches!(driver.as_str(), "claudeAgent" | "codex"),
+                });
+            facts.has_background_work |= working;
+            facts.running_detached_command = facts.running_detached_command.max(detached);
+        }
+        (providers, sessions)
     }
 
     /// The thread's session, opening or resuming it first when there is none that matches
@@ -81,9 +218,240 @@ impl Sessions {
     pub async fn open(
         &self,
         instance_id: &ProviderInstanceId,
-        request: OpenSession,
+        mut request: OpenSession,
     ) -> Result<OpenedSession, Error> {
-        todo!("package F")
+        let adapter = self.adapter(instance_id).ok_or_else(|| {
+            refused(
+                Kind::OpenSession,
+                format!("Provider instance {instance_id} is not available."),
+            )
+        })?;
+        if let Some(cwd) = &request.runtime_policy.cwd
+            && is_missing_directory(cwd).await
+        {
+            return Err(refused(
+                Kind::OpenSession,
+                format!(
+                    "This thread's workspace folder no longer exists or is not a directory: {cwd}"
+                ),
+            ));
+        }
+        let key = key(&request.provider_session_id, &request.thread_id);
+        let _lock = self.shared.lock(key.clone()).await;
+        if let Some(open) = self.reusable(&key, instance_id, adapter.driver(), &request).await? {
+            return Ok(open);
+        }
+        let thread_id = request.thread_id.clone();
+        request.fork_native_session = self
+            .shared
+            .env
+            .store
+            .read(move |conn| reads::import_fork_pending(conn, &thread_id))
+            .await?;
+        let cwd = request.runtime_policy.cwd.clone();
+        let forking = request.fork_native_session;
+        let thread_id = request.thread_id.clone();
+        let session_id = request.provider_session_id.clone();
+        let opened = adapter.open(request).await?;
+        let Opened {
+            session,
+            provider_thread,
+            provider_session,
+            updates,
+        } = opened;
+        if let Err(error) = self
+            .record_attached(&thread_id, instance_id, &provider_session)
+            .await
+        {
+            let _ = session.close().await;
+            return Err(error);
+        }
+        if forking {
+            // The first turn opened a copy of the imported session: later turns resume it.
+            let driver = adapter.driver().clone();
+            if let Err(error) = self
+                .record_fork(&session_id, instance_id, &thread_id, driver, &provider_thread)
+                .await
+            {
+                let _ = session.close().await;
+                return Err(error);
+            }
+        }
+        let (commands, receiver) = mpsc::unbounded_channel();
+        self.shared.registry().sessions.insert(
+            key.clone(),
+            Entry {
+                session: Arc::clone(&session),
+                commands,
+                instance_id: instance_id.clone(),
+                driver: adapter.driver().clone(),
+                cwd,
+                record: provider_session.clone(),
+                provider_thread: provider_thread.clone(),
+                holds: Arc::new(()),
+            },
+        );
+        let pump = Pump::new(
+            Arc::clone(&self.shared),
+            key,
+            instance_id.clone(),
+            Arc::clone(&session),
+            updates,
+            receiver,
+        );
+        tokio::spawn(pump.run());
+        Ok(OpenedSession {
+            session,
+            provider_thread,
+            provider_session,
+        })
+    }
+
+    /// The open session of the key when it still fits `request`; else it is closed first.
+    async fn reusable(
+        &self,
+        key: &Key,
+        instance_id: &ProviderInstanceId,
+        driver: &ProviderDriverKind,
+        request: &OpenSession,
+    ) -> Result<Option<OpenedSession>, Error> {
+        let (open, commands, stale) = {
+            let registry = self.shared.registry();
+            let Some(entry) = registry.sessions.get(key) else {
+                return Ok(None);
+            };
+            if entry.driver != *driver {
+                return Err(refused(
+                    Kind::OpenSession,
+                    "This thread belongs to a different provider integration. Choose another \
+                     provider to continue.",
+                ));
+            }
+            let native = |thread: &OrchestrationV2ProviderThread| {
+                thread
+                    .native_thread_ref
+                    .as_ref()
+                    .and_then(|native| native.native_id.clone())
+            };
+            let stale = if entry.cwd != request.runtime_policy.cwd {
+                Some("The thread's working directory changed.".to_owned())
+            } else if entry.instance_id != *instance_id {
+                Some(format!(
+                    "Provider instance {} was reconfigured.",
+                    entry.instance_id
+                ))
+            } else if request
+                .provider_thread
+                .as_deref()
+                .and_then(native)
+                .is_some_and(|wanted| Some(wanted) != native(&entry.provider_thread))
+            {
+                Some("The thread moved to another native session.".to_owned())
+            } else {
+                None
+            };
+            let open = OpenedSession {
+                session: Arc::clone(&entry.session),
+                provider_thread: entry.provider_thread.clone(),
+                provider_session: entry.record.clone(),
+            };
+            (open, entry.commands.clone(), stale)
+        };
+        let Some(detail) = stale else {
+            let _ = commands.send(Command::Touch);
+            return Ok(Some(open));
+        };
+        let close = Close {
+            unless_busy: true,
+            ..Close::new(Reason::ManualShutdown, Some(detail))
+        };
+        let (reply, released) = oneshot::channel();
+        // A task that is gone has released the session already.
+        if commands.send(Command::Close(close, reply)).is_ok() && released.await == Ok(false) {
+            return Err(refused(
+                Kind::OpenSession,
+                "The session is still busy in the previous working directory. Retry when the \
+                 turn finishes.",
+            ));
+        }
+        self.shared.remove(key);
+        Ok(None)
+    }
+
+    async fn record_attached(
+        &self,
+        thread_id: &ThreadId,
+        instance_id: &ProviderInstanceId,
+        record: &OrchestrationV2ProviderSession,
+    ) -> Result<(), Error> {
+        let env = &self.shared.env;
+        let (ids, at) = (Arc::clone(&env.ids), env.clock.now());
+        let (thread_id, instance_id) = (thread_id.clone(), instance_id.clone());
+        let record = record.clone();
+        env.store
+            .transact(move |tx| {
+                let deleted = reads::thread(tx.conn(), &thread_id)?
+                    .is_none_or(|thread| thread.deleted_at.is_some());
+                if deleted {
+                    return Err(refused(
+                        Kind::OpenSession,
+                        format!("Thread {thread_id} was deleted while its session opened."),
+                    ));
+                }
+                let id = orphans::event_id(ids.as_ref())?;
+                let mut meta = EventMeta::new(id, thread_id.clone(), at);
+                meta.driver = Some(record.driver.clone());
+                meta.provider_instance_id = Some(instance_id);
+                let event = meta.event(EventBody::ProviderSession(
+                    OrchestrationV2DomainEventProviderSessionAttachedType::ProviderSessionAttached,
+                    Box::new(record),
+                ));
+                tx.write(Write {
+                    events: vec![event],
+                    thread_id: Some(thread_id),
+                    ..Write::default()
+                })?;
+                Ok(())
+            })
+            .await
+    }
+
+    async fn record_fork(
+        &self,
+        session_id: &ProviderSessionId,
+        instance_id: &ProviderInstanceId,
+        thread_id: &ThreadId,
+        driver: ProviderDriverKind,
+        provider_thread: &OrchestrationV2ProviderThread,
+    ) -> Result<(), Error> {
+        let input = IngestInput {
+            provider_session_id: session_id.clone(),
+            provider_instance_id: instance_id.clone(),
+            command_id: None,
+            thread_id: thread_id.clone(),
+            run_id: None,
+            node_id: None,
+            raw_event_id: None,
+            update: Update::ProviderThreadUpdated {
+                driver,
+                provider_thread: Box::new(provider_thread.clone()),
+                pending_background_work: None,
+                session_scoped: Some(true),
+                retained_native_turn_ids: None,
+            },
+            write_if_run_current: None,
+            write_if_provider_thread_owner: None,
+        };
+        let ingest = self.shared.deps.ingest.clone();
+        let thread_id = thread_id.clone();
+        self.shared
+            .env
+            .store
+            .transact(move |tx| {
+                ingest.apply(tx, &input)?;
+                tx.import_forked(&thread_id)
+            })
+            .await
     }
 
     /// The open session of the thread; asking counts as activity.
@@ -92,22 +460,81 @@ impl Sessions {
         session_id: &ProviderSessionId,
         thread_id: &ThreadId,
     ) -> Option<Arc<dyn ProviderSession>> {
-        todo!("package F")
+        let registry = self.shared.registry();
+        let entry = registry.sessions.get(&key(session_id, thread_id))?;
+        let _ = entry.commands.send(Command::Touch);
+        Some(Arc::clone(&entry.session))
     }
 
+    #[must_use]
     pub fn is_live(&self, session_id: &ProviderSessionId) -> bool {
-        todo!("package F")
+        self.shared.is_live(session_id)
+    }
+
+    fn handle(
+        &self,
+        session_id: &ProviderSessionId,
+        thread_id: &ThreadId,
+    ) -> Option<(Arc<dyn ProviderSession>, mpsc::UnboundedSender<Command>)> {
+        let registry = self.shared.registry();
+        let entry = registry.sessions.get(&key(session_id, thread_id))?;
+        Some((Arc::clone(&entry.session), entry.commands.clone()))
     }
 
     /// Starts a turn on an open session and ingests its updates from then on. The run, attempt
     /// and root node are stored as running already.
+    ///
+    /// `Ok`: the provider accepted the turn, or its failed end is stored.
+    /// [`ProviderErrorKind::ResumeThread`]: the native session was gone before the prompt and
+    /// nothing was written, so the caller can open a fresh one, or call [`Self::fail_turn`].
+    /// [`ProviderErrorKind::SessionStopped`]: the session closed meanwhile; open it again.
     pub async fn start_turn(
         &self,
         session_id: &ProviderSessionId,
         turn: TurnInput,
         inline_handoffs: Vec<OrchestrationV2ContextHandoff>,
     ) -> Result<(), Error> {
-        todo!("package F")
+        let (session, commands) = self
+            .handle(session_id, &turn.app_thread.id)
+            .ok_or_else(closed)?;
+        let Some(run) = Run::open(
+            self.shared.deps.clone(),
+            self.shared.env.settings.settings(),
+            Arc::clone(&session),
+            session_id.clone(),
+            &turn,
+            inline_handoffs,
+        )
+        .await?
+        else {
+            return Ok(());
+        };
+        let run_id = turn.run_id.clone();
+        let (reply, registered) = oneshot::channel();
+        commands
+            .send(Command::Start(Box::new(run), reply))
+            .map_err(|_| closed())?;
+        registered.await.map_err(|_| closed())?;
+        let compact = turn.message.attachments.is_empty()
+            && turn.message.text.trim().eq_ignore_ascii_case("/compact");
+        let started = if compact {
+            session.compact(turn).await
+        } else {
+            session.start_turn(turn).await
+        };
+        let Err(error) = started else {
+            return Ok(());
+        };
+        let run = take(&commands, run_id).await;
+        match error.kind {
+            Kind::ResumeThread | Kind::SessionStopped => Err(error.into()),
+            _ => {
+                if let Some(run) = run {
+                    run.fail_start(&error.message).await?;
+                }
+                Ok(())
+            }
+        }
     }
 
     /// Ends the run of a turn that could not be started.
@@ -117,7 +544,12 @@ impl Sessions {
         turn: &TurnInput,
         error: &ProviderError,
     ) -> Result<(), Error> {
-        todo!("package F")
+        if let Some((_, commands)) = self.handle(session_id, &turn.app_thread.id)
+            && let Some(run) = take(&commands, turn.run_id.clone()).await
+        {
+            return run.fail_start(&error.message).await;
+        }
+        run::fail_unstarted(&self.shared.deps, turn, &error.message).await
     }
 
     /// Keeps the thread's session from closing while the guard lives.
@@ -126,7 +558,23 @@ impl Sessions {
         session_id: &ProviderSessionId,
         thread_id: &ThreadId,
     ) -> Option<SessionHold> {
-        todo!("package F")
+        let registry = self.shared.registry();
+        let entry = registry.sessions.get(&key(session_id, thread_id))?;
+        let _ = entry.commands.send(Command::Touch);
+        Some(SessionHold {
+            token: Some(Arc::clone(&entry.holds)),
+            commands: entry.commands.clone(),
+        })
+    }
+
+    /// The requests of sessions whose agent went on by itself. Given out once.
+    pub fn continuation_requests(
+        &self,
+    ) -> Option<mpsc::UnboundedReceiver<(ProviderDriverKind, ContinuationRequest)>> {
+        self.continuations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     /// No run will ever start for the continuation a session asked for: tells the session of
@@ -136,7 +584,19 @@ impl Sessions {
         thread_id: &ThreadId,
         provider_thread_id: &ProviderThreadId,
     ) {
-        todo!("package F")
+        let asking: Vec<Arc<dyn ProviderSession>> = self
+            .shared
+            .registry()
+            .sessions
+            .iter()
+            .filter(|(key, entry)| {
+                key.1 == *thread_id && entry.provider_thread.id == *provider_thread_id
+            })
+            .map(|(_, entry)| Arc::clone(&entry.session))
+            .collect();
+        for session in asking {
+            session.release_continuation(provider_thread_id.clone()).await;
+        }
     }
 
     /// Takes the thread off the session, which stops it, and records that.
@@ -146,15 +606,72 @@ impl Sessions {
         thread_id: &ThreadId,
         detail: Option<String>,
     ) -> Result<(), Error> {
-        todo!("package F")
+        let key = key(session_id, thread_id);
+        let _lock = self.shared.lock(key.clone()).await;
+        let Some((_, commands)) = self.handle(session_id, thread_id) else {
+            return Ok(());
+        };
+        let close = Close {
+            detach: true,
+            ..Close::new(Reason::ManualShutdown, detail)
+        };
+        let (reply, released) = oneshot::channel();
+        if commands.send(Command::Close(close, reply)).is_ok() {
+            let _ = released.await;
+        }
+        self.shared.remove(&key);
+        Ok(())
+    }
+
+    /// Waits until the provider snapshots queued for the thread are stored. A write that changes
+    /// the thread's records comes after them.
+    pub async fn barrier(&self, thread_id: &ThreadId) {
+        self.shared.deps.batcher.barrier(thread_id).await;
     }
 
     /// Stores one update (`ingestNormalized`).
     pub async fn ingest(&self, input: IngestInput) -> Result<Vec<StoredEvent>, Error> {
-        todo!("package F")
+        self.shared.deps.ingest_input(input).await
     }
 
+    /// Closes every session without ending their runs: recovery does that at the next start.
     pub async fn shutdown(&self) {
-        todo!("package F")
+        let open: Vec<(Key, mpsc::UnboundedSender<Command>)> = self
+            .shared
+            .registry()
+            .sessions
+            .iter()
+            .map(|(key, entry)| (key.clone(), entry.commands.clone()))
+            .collect();
+        let mut closing = Vec::new();
+        for (key, commands) in open {
+            let lock = self.shared.lock(key).await;
+            let (reply, released) = oneshot::channel();
+            let close = Close::new(Reason::ServerShutdown, None);
+            if commands.send(Command::Close(close, reply)).is_ok() {
+                closing.push((lock, released));
+            }
+        }
+        for (_lock, released) in closing {
+            let _ = released.await;
+        }
+    }
+}
+
+const PROBE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Takes a run back from the session's task.
+async fn take(commands: &mpsc::UnboundedSender<Command>, run_id: RunId) -> Option<Box<Run>> {
+    let (reply, run) = oneshot::channel();
+    commands.send(Command::Take(run_id, reply)).ok()?;
+    run.await.ok().flatten()
+}
+
+/// Only a path that is surely not a directory: one that cannot be looked at is left to the
+/// provider.
+async fn is_missing_directory(cwd: &str) -> bool {
+    match tokio::fs::metadata(Path::new(cwd)).await {
+        Ok(found) => !found.is_dir(),
+        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
     }
 }
