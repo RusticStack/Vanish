@@ -2,6 +2,7 @@
 //! `RunExecutionService.ts`, `ProviderEventIngestor.ts`, `ProviderCommitBatch.ts`), and the
 //! bridges to the provider crates. Package F.
 
+pub mod attachments;
 pub mod bridge;
 pub mod claude;
 pub mod codex;
@@ -15,6 +16,9 @@ mod run;
 mod shared;
 mod stall;
 mod trim;
+pub mod mcp;
+pub mod notification;
+pub mod presentation;
 
 use std::collections::BTreeMap;
 use std::path::Path;

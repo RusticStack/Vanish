@@ -24,6 +24,7 @@ tokio = { version = "1.55.0", features = ["fs", "macros", "rt", "sync", "time"] 
 tokio-util = "0.7.20"
 tracing = "0.1.45"
 unicode-segmentation = "1.14.0"
+url = "2.5.9"
 vanish-acp = { path = "../vanish-acp" }
 vanish-claude = { path = "../vanish-claude" }
 vanish-codex = { path = "../vanish-codex" }
