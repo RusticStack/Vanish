@@ -22,6 +22,7 @@ export function HandoffCard(props: RequestCardProps) {
     <RequestFrame
       icon="monitor-up"
       title="Move this chat to another machine?"
+      onFold={props.onFold}
       problem={props.request.problem ?? props.state.failures().get(props.request.id)}
       footer={
         <>
