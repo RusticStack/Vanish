@@ -456,12 +456,12 @@ fn discovers_repositories_from_disk() {
         TrackedFolder {
             path: at(&root, "gone"),
             name: "gone".to_owned(),
-            discovered: true,
+            discovered: Some(true),
         },
         TrackedFolder {
             path: outside.path.clone(),
             name: "Outside".to_owned(),
-            discovered: false,
+            discovered: None,
         },
     ];
     let merged = folders::merge(found, &tracked);
@@ -529,7 +529,7 @@ fn folder_states_and_thread_submodules() {
     let tracked = |name: &str| TrackedFolder {
         path: at(p, name),
         name: name.to_owned(),
-        discovered: false,
+        discovered: None,
     };
     let states = folders::classify(
         &SystemGit,
