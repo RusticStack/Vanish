@@ -151,6 +151,8 @@ pub struct Write {
     pub delegated_completion_only: bool,
     /// Written while reconciling after a restart: run reactions only start held queued runs.
     pub restart_reconcile: bool,
+    /// The writer's clock, for effects queued without any event.
+    pub now: Option<DateTimeUtc>,
 }
 
 /// What makes an imported thread the same one on a later import.

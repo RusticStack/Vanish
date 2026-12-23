@@ -10,5 +10,6 @@ use crate::model::{Error, StoredEvent};
 /// Writes the `attention` rows these events call for, in their transaction, and drops rows
 /// past the limits. True when a row was written ([`crate::model::Publication::attention`]).
 pub fn record(conn: &Connection, events: &[StoredEvent], now: DateTimeUtc) -> Result<bool, Error> {
-    todo!("package B")
+    // Package B fills this in. Until then nothing asks for attention, so commits run.
+    Ok(false)
 }
