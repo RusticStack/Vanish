@@ -114,6 +114,9 @@ pub trait SettingsSource: Send + Sync {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProviderFacts {
     pub driver: Option<ProviderDriverKind>,
+    /// Instances with the same key resume each other's native threads; absent, each its own.
+    pub continuation_key: Option<String>,
+    pub enabled: bool,
     pub capabilities: Option<Box<OrchestrationV2ProviderCapabilities>>,
     /// Empty when the instance supports every mode.
     pub supported_runtime_modes: Vec<RuntimeMode>,

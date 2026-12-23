@@ -29,6 +29,9 @@ pub mod restart_note;
 pub mod runs;
 pub mod settlement;
 pub mod stop;
+pub(crate) mod text;
+pub mod background;
+pub mod thread_state;
 pub mod view;
 
 use vanish_contracts::{DateTimeUtc, OrchestrationV2Command};
