@@ -5,7 +5,7 @@ use std::borrow::Borrow;
 
 pub use super::attachments::thread_attachment_ids;
 use vanish_contracts::{
-    CommandId, ContextHandoffId, DateTimeUtc, MessageId, NodeId, OrchestrationV2AppThread,
+    CheckpointId, CommandId, ContextHandoffId, DateTimeUtc, MessageId, NodeId, OrchestrationV2AppThread,
     OrchestrationV2Checkpoint,
     OrchestrationV2CheckpointScope, OrchestrationV2ContextHandoff, OrchestrationV2ContextTransfer,
     OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode, OrchestrationV2PlanArtifact,
@@ -383,6 +383,13 @@ pub fn checkpoints(
             .cmp(&(text_of(&b.scope_id), b.ordinal_within_scope))
     });
     Ok(checkpoints)
+}
+
+pub fn checkpoint(
+    conn: &Connection,
+    checkpoint_id: &CheckpointId,
+) -> Result<Option<OrchestrationV2Checkpoint>, Error> {
+    record_of(conn, checkpoint_id.as_str(), rows::CHECKPOINT)
 }
 
 pub fn runtime_request(
