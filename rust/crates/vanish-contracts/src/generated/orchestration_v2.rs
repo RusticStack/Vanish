@@ -338,8 +338,6 @@ pub struct OrchestrationV2AppThread {
         deserialize_with = "de::some"
     )]
     pub branch_pull_request: Option<Option<ThreadLinkedPullRequest>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub issues: Option<Vec<ThreadIssueLink>>,
     #[serde(deserialize_with = "de::required")]
     pub active_provider_thread_id: Option<ProviderThreadId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -768,8 +766,6 @@ pub struct OrchestrationV2AppThreadJson {
         deserialize_with = "de::some"
     )]
     pub branch_pull_request: Option<Option<ThreadLinkedPullRequest>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub issues: Option<Vec<ThreadIssueLink>>,
     #[serde(deserialize_with = "de::required")]
     pub active_provider_thread_id: Option<ProviderThreadId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1002,8 +998,6 @@ pub struct OrchestrationV2ThreadShell {
         deserialize_with = "de::some"
     )]
     pub branch_pull_request: Option<Option<ThreadLinkedPullRequest>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub issues: Option<Vec<ThreadIssueLink>>,
     pub lineage: OrchestrationV2AppThreadLineage,
     #[serde(deserialize_with = "de::required")]
     pub forked_from: Option<Option<OrchestrationV2AppThreadForkedFrom>>,
@@ -1724,8 +1718,6 @@ ThreadMetadataUpdate(Box<OrchestrationV2CommandThreadMetadataUpdate>) = Some("th
 ThreadPullRequestLink(OrchestrationV2CommandThreadPullRequestLink) = Some("thread.pull-request.link"),
 ThreadPullRequestUnlink(OrchestrationV2CommandThreadPullRequestUnlink) = Some("thread.pull-request.unlink"),
 ThreadPullRequestLinkSync(Box<OrchestrationV2CommandThreadPullRequestLinkSync>) = Some("thread.pull-request-link.sync"),
-ThreadIssueLink(Box<OrchestrationV2CommandThreadIssueLink>) = Some("thread.issue.link"),
-ThreadIssueUnlink(OrchestrationV2CommandThreadIssueUnlink) = Some("thread.issue.unlink"),
 ThreadPullRequestWatch(Box<OrchestrationV2CommandThreadPullRequestWatch>) = Some("thread.pull-request.watch"),
 ThreadPullRequestSync(Box<OrchestrationV2CommandThreadPullRequestSync>) = Some("thread.pull-request.sync"),
 ThreadTitleRegenerationComplete(OrchestrationV2CommandThreadTitleRegenerationComplete) = Some("thread.title.regeneration.complete"),
@@ -2331,44 +2323,6 @@ pub struct OrchestrationV2CommandThreadPullRequestLinkSync {
     pub snapshot: ThreadPullRequestSnapshot,
     #[serde(deserialize_with = "de::required")]
     pub stack: Option<ThreadPullRequestStack>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2CommandThreadIssueLink {
-    pub r#type: lit::ThreadIssueLink,
-    pub command_id: CommandId,
-    pub thread_id: ThreadId,
-    pub tracker: IssueTrackerKind,
-    #[serde(deserialize_with = "de_string_2")]
-    pub host: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub scope: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub key: String,
-    pub project_id: ProjectId,
-    #[serde(deserialize_with = "de_string_2")]
-    pub url: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub display_key: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub title: String,
-    pub source: ThreadIssueLinkSource,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OrchestrationV2CommandThreadIssueUnlink {
-    pub r#type: lit::ThreadIssueUnlink,
-    pub command_id: CommandId,
-    pub thread_id: ThreadId,
-    pub tracker: IssueTrackerKind,
-    #[serde(deserialize_with = "de_string_2")]
-    pub host: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub scope: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub key: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -10064,8 +10018,6 @@ pub struct OrchestrationV2ThreadShellJson {
         deserialize_with = "de::some"
     )]
     pub branch_pull_request: Option<Option<ThreadLinkedPullRequest>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub issues: Option<Vec<ThreadIssueLink>>,
     pub lineage: OrchestrationV2AppThreadLineage,
     #[serde(deserialize_with = "de::required")]
     pub forked_from: Option<Option<OrchestrationV2AppThreadForkedFrom>>,
@@ -10509,8 +10461,6 @@ pub struct OrchestrationV2ThreadShellPatch {
         deserialize_with = "de::some"
     )]
     pub branch_pull_request: Option<Option<ThreadLinkedPullRequest>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub issues: Option<Vec<ThreadIssueLink>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

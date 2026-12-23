@@ -1,30 +1,34 @@
-//! The workers that run outbox effects (`EffectWorker.ts`, turn start and control,
-//! checkpoints, cleanup). Package E.
-//!
-//! DESIGN.md section 6: every effect has a time limit; an effect that owns a starting run
-//! fails the run after 10 attempts; [`crate::model::ProviderErrorKind::NothingToInterrupt`]
-//! succeeds; there is no poll.
-// Signatures from package 0. Package E implements them and removes this line.
-#![allow(unused_variables, dead_code)]
+//! The outbox workers and what they run (`EffectWorker.ts`, the claim rules of
+//! `EffectOutbox.ts`, `ProviderTurnStartService.ts`, `ProviderTurnControlService.ts`,
+//! `Checkpoint*Service.ts`, cleanup).
+
+mod checkpoint;
+mod control;
+mod host;
+mod prompt;
+pub mod worker;
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-// Checkpoint capture, restore and pruning.
-use vanish_git as _;
+use vanish_git::Git;
+use vanish_git::checkpoint::Checkpoints;
+
+pub use host::{Hold, Host, PromptCommandResult, RepositoryFolder, WorkspaceFailure};
+pub use worker::{Failure, LaunchSlot};
 
 use crate::Env;
 use crate::dispatch::CommandSink;
-use crate::model::{Effect, EffectLane, Error};
+use crate::model::{BoxFuture, Command, Effect, EffectLane, EffectRequest, Error};
 use crate::sessions::Sessions;
 
-/// How much a lane runs at once.
+/// The lane's limits: at most `running` effects at once, `hard_cap` including those that
+/// wait for a slot, which give up their place after `slot_wait` (DESIGN.md section 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LaneLimits {
     pub running: usize,
     pub hard_cap: usize,
-    /// After this long a slot stops waiting and takes one above `running`.
-    pub slot_wait: Duration,
+    pub slot_wait: std::time::Duration,
 }
 
 #[must_use]
@@ -38,33 +42,143 @@ pub const fn lane_limits(lane: EffectLane) -> LaneLimits {
     LaneLimits {
         running,
         hard_cap,
-        slot_wait: Duration::from_secs(slot_wait),
+        slot_wait: std::time::Duration::from_secs(slot_wait),
     }
 }
 
+/// Runs what commands queued in the outbox. Clones share everything.
+#[derive(Clone)]
 pub struct Effects {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
     env: Env,
     sessions: Arc<Sessions>,
     commands: Arc<dyn CommandSink>,
+    host: Arc<dyn Host>,
+    checkpoints: Checkpoints,
+    git: Git,
+    folders: checkpoint::Folders,
+    passes: Arc<AtomicU64>,
 }
 
 impl Effects {
     #[must_use]
-    pub fn new(env: Env, sessions: Arc<Sessions>, commands: Arc<dyn CommandSink>) -> Self {
+    pub fn new(
+        env: Env,
+        sessions: Arc<Sessions>,
+        commands: Arc<dyn CommandSink>,
+        host: Arc<dyn Host>,
+        checkpoints: Checkpoints,
+        git: Git,
+    ) -> Self {
         Self {
-            env,
-            sessions,
-            commands,
+            inner: Arc::new(Inner {
+                env,
+                sessions,
+                commands,
+                host,
+                checkpoints,
+                git,
+                folders: checkpoint::Folders::default(),
+                passes: Arc::default(),
+            }),
         }
     }
 
-    /// Claims and runs effects until the future is dropped.
+    /// Claims and runs effects until the future is dropped. Call
+    /// [`crate::store::Tx::reconcile_after_process_loss`] first.
     pub async fn run(&self) -> Result<(), Error> {
-        todo!("package E")
+        worker::Worker {
+            store: self.inner.env.store.clone(),
+            clock: Arc::clone(&self.inner.env.clock),
+            execute: Arc::new(self.clone()),
+            passes: Arc::clone(&self.inner.passes),
+        }
+        .run(lane_limits)
+        .await
     }
 
-    /// Runs one claimed effect without marking it. `will_retry` is false on its last attempt.
-    pub async fn execute(&self, effect: &Effect, will_retry: bool) -> Result<(), Error> {
-        todo!("package E")
+    /// How often a lane looked for work: unchanged while the server is idle.
+    #[must_use]
+    pub fn passes(&self) -> u64 {
+        self.inner.passes.load(Ordering::Relaxed)
+    }
+
+    /// Runs one claimed effect without marking it. `will_retry` is false on the last attempt.
+    pub async fn execute(&self, effect: &Effect, will_retry: bool) -> Result<(), Failure> {
+        self.run_one(effect, will_retry, None).await
+    }
+
+    async fn run_one(
+        &self,
+        effect: &Effect,
+        will_retry: bool,
+        slot: Option<LaunchSlot>,
+    ) -> Result<(), Failure> {
+        let thread_id = &effect.thread_id;
+        match &effect.request {
+            EffectRequest::ProviderTurnInterrupt { .. } => self.interrupt(effect).await,
+            EffectRequest::ProviderSessionApplyModelSelection {
+                provider_session_id,
+                provider_thread_id,
+                model_selection,
+            } => {
+                self.apply_model_selection(
+                    thread_id,
+                    provider_session_id,
+                    provider_thread_id,
+                    model_selection,
+                )
+                .await
+            }
+            EffectRequest::ProviderSessionApplyThreadTitle { title } => {
+                self.apply_thread_title(thread_id, title).await
+            }
+            EffectRequest::RuntimeRequestRespond { .. } => self.respond(effect, will_retry).await,
+            EffectRequest::ProviderTurnSteer { .. } => self.steer(effect).await,
+            EffectRequest::CheckpointCapture { run_id, scope_id } => {
+                self.capture_checkpoint(thread_id, run_id, scope_id).await
+            }
+            EffectRequest::ScheduledTasksCleanup {} => {
+                Ok(self.inner.host.cleanup_scheduled_tasks(thread_id).await?)
+            }
+            EffectRequest::TerminalCleanup {} => {
+                Ok(self.inner.host.cleanup_terminals(thread_id).await?)
+            }
+            EffectRequest::PreviewCleanup {} => {
+                Ok(self.inner.host.cleanup_previews(thread_id).await?)
+            }
+            _ => Err(Failure::Execution(format!(
+                "{} is not supported yet.",
+                effect.request.effect_type().as_str()
+            ))),
+        }
+    }
+
+    async fn dispatch(&self, command: serde_json::Value) -> Result<(), Error> {
+        let command: Command =
+            serde_json::from_value(command).map_err(|error| Error::StoredRecord {
+                table: "command",
+                cause: error.to_string(),
+            })?;
+        self.inner.commands.dispatch(command).await?;
+        Ok(())
+    }
+}
+
+impl worker::Execute for Effects {
+    fn execute<'a>(
+        &'a self,
+        effect: &'a Effect,
+        will_retry: bool,
+        slot: Option<LaunchSlot>,
+    ) -> BoxFuture<'a, Result<(), Failure>> {
+        Box::pin(self.run_one(effect, will_retry, slot))
+    }
+
+    fn fail_starting_run<'a>(&'a self, effect: &'a Effect) -> BoxFuture<'a, Result<(), Failure>> {
+        Box::pin(async move { Ok(()) })
     }
 }

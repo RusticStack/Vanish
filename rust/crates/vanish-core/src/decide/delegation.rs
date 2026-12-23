@@ -158,7 +158,6 @@ pub(crate) fn subagent_child_thread(
         title_renamed: Some(false),
         linked_pull_request: Some(None),
         pull_requests: Some(Vec::new()),
-        issues: Some(Vec::new()),
         history_origin: None,
         delegated_from: None,
         launched_from: None,
