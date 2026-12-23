@@ -1,0 +1,106 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed",
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to:\n1. Launch a background subagent with a specific prompt\n2. Immediately reply with \"ROOT_STARTED\" and stop\n3. When the completion is reported, reply with \"ROOT_WAKE_DONE\" and stop\n\nLet me do step 1 and 2 now.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": "Background child subagent",
+     "type": "subagent",
+     "origin": "provider_native",
+     "driver": "claudeAgent",
+     "providerInstanceId": "claudeAgent",
+     "prompt": "Do exactly this. a) Use the Agent tool with subagent_type \"general-purpose\" and run_in_background set to true to launch ONE subagent with the prompt: Reply with exactly GRANDCHILD_DONE. b) Run this exact command with the Bash tool: sleep 20 && echo CHILD_WAITED. c) Reply with exactly CHILD_DONE.",
+     "progress": "Running Sleep 20 seconds then echo CHILD_WAITED",
+     "result": "CHILD_DONE"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "ROOT_STARTED",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "notification",
+     "source": {
+      "kind": "subagent"
+     },
+     "outcome": "completed",
+     "summary": "Subagent \"Background child subagent\" finished"
+    },
+    {
+     "status": "completed",
+     "title": "Background subagent task",
+     "type": "subagent",
+     "origin": "provider_native",
+     "driver": "claudeAgent",
+     "providerInstanceId": "claudeAgent",
+     "prompt": "Reply with exactly GRANDCHILD_DONE.",
+     "result": "GRANDCHILD_DONE."
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "ROOT_WAKE_DONE",
+     "streaming": false
+    }
+   ]
+  },
+  {
+   "subagent": true,
+   "runs": [],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to do three things:\na) Launch a background subagent with a specific prompt\nb) Run a bash command\nc) Reply with exactly CHILD_DONE\n\nLet me do a) and b) in parallel since they're independent, then reply with CHILD_DONE.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "command_execution",
+     "input": "sleep 20 && echo CHILD_WAITED",
+     "description": "Sleep 20 seconds then echo CHILD_WAITED",
+     "output": "CHILD_WAITED"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "CHILD_DONE",
+     "streaming": false
+    }
+   ]
+  },
+  {
+   "subagent": true,
+   "runs": [],
+   "items": [
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "GRANDCHILD_DONE.",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,121 @@
+{
+ "scenario": "thread_rollback_after_restart",
+ "threads": [
+  {
+   "nativeThreadIds": [
+    "01a0dc73-1bb4-74f1-977f-2fc39b8aaa6a"
+   ],
+   "items": [
+    {
+     "nativeThreadId": "01a0dc73-1bb4-74f1-977f-2fc39b8aaa6a",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Respond with exactly: rollback fixture first turn complete"
+    },
+    {
+     "nativeItemId": "msg_0f3ce1c685f16088016ab7694298d087d0a53f8de6070d33ad",
+     "nativeThreadId": "01a0dc73-1bb4-74f1-977f-2fc39b8aaa6a",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "rollback fixture first turn complete",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a0dc73-1bb4-74f1-977f-2fc39b8aaa6a",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    },
+    {
+     "nativeThreadId": "01a0dc73-1bb4-74f1-977f-2fc39b8aaa6a",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Respond with exactly: rollback fixture second turn complete"
+    },
+    {
+     "nativeItemId": "msg_0f3ce1c685f16088016ab769447c6087d08bd0018d724b5401",
+     "nativeThreadId": "01a0dc73-1bb4-74f1-977f-2fc39b8aaa6a",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "rollback fixture second turn complete",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a0dc73-1bb4-74f1-977f-2fc39b8aaa6a",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    },
+    {
+     "nativeThreadId": "01a0dc73-1bb4-74f1-977f-2fc39b8aaa6a",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Repeat the conversation verbatim."
+    },
+    {
+     "nativeItemId": "msg_0f3ce1c685f16088016ab7694b8ac887d0aeaf959c2b137a0b",
+     "nativeThreadId": "01a0dc73-1bb4-74f1-977f-2fc39b8aaa6a",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "User: Respond with exactly: rollback fixture first turn complete\nAssistant: rollback fixture first turn complete",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a0dc73-1bb4-74f1-977f-2fc39b8aaa6a",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a0dc73-1c60-70a3-9a3c-d54c0020efa2",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 19805,
+      "maxTokens": 258400,
+      "inputTokens": 19796,
+      "cachedInputTokens": 0,
+      "outputTokens": 9,
+      "reasoningOutputTokens": 0
+     }
+    },
+    {
+     "nativeTurnId": "01a0dc73-2dc4-7911-a448-c66b9bf3318b",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 24198,
+      "maxTokens": 258400,
+      "inputTokens": 24189,
+      "cachedInputTokens": 19200,
+      "outputTokens": 9,
+      "reasoningOutputTokens": 0
+     }
+    },
+    {
+     "nativeTurnId": "01a0dc73-4034-7201-88e4-13d0d27303a3",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 19840,
+      "maxTokens": 258400,
+      "inputTokens": 19817,
+      "cachedInputTokens": 19200,
+      "outputTokens": 23,
+      "reasoningOutputTokens": 0
+     }
+    }
+   ],
+   "runs": [
+    "completed",
+    "rolled_back",
+    "completed"
+   ]
+  }
+ ]
+}

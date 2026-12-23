@@ -1,0 +1,73 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to call the Agent tool with specific parameters. Let me do that.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": "Nested subagent test",
+     "type": "subagent",
+     "origin": "provider_native",
+     "driver": "claudeAgent",
+     "providerInstanceId": "claudeAgent",
+     "prompt": "Call the Agent tool once with subagent_type \"general-purpose\", run_in_background false, no model parameter, and the prompt: Reply with exactly NESTED_LEAF_OK. Then reply with exactly what that agent said.",
+     "progress": "Test nested agent response",
+     "result": "NESTED_LEAF_OK"
+    },
+    {
+     "status": "completed",
+     "title": "Test nested agent response",
+     "type": "subagent",
+     "origin": "provider_native",
+     "driver": "claudeAgent",
+     "providerInstanceId": "claudeAgent",
+     "prompt": "Reply with exactly NESTED_LEAF_OK",
+     "result": "NESTED_LEAF_OK"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "NESTED_LEAF_OK",
+     "streaming": false
+    }
+   ]
+  },
+  {
+   "subagent": true,
+   "runs": [],
+   "items": [
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "NESTED_LEAF_OK",
+     "streaming": false
+    }
+   ]
+  },
+  {
+   "subagent": true,
+   "runs": [],
+   "items": [
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "NESTED_LEAF_OK",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

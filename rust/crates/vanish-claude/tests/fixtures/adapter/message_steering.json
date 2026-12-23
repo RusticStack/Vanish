@@ -1,0 +1,19 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "steering fixture observed",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

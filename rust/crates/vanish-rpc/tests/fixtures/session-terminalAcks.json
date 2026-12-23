@@ -1,0 +1,90 @@
+{
+ "observed": {
+  "values": [
+   {
+    "type": "output",
+    "threadId": "thread-1",
+    "terminalId": "default",
+    "data": "0:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+   },
+   {
+    "type": "output",
+    "threadId": "thread-1",
+    "terminalId": "default",
+    "data": "1:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+   },
+   {
+    "type": "output",
+    "threadId": "thread-1",
+    "terminalId": "default",
+    "data": "2:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+   },
+   {
+    "type": "output",
+    "threadId": "thread-1",
+    "terminalId": "default",
+    "data": "3:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+   },
+   {
+    "type": "output",
+    "threadId": "thread-1",
+    "terminalId": "default",
+    "data": "4:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+   }
+  ],
+  "exit": {
+   "ok": true,
+   "value": null
+  }
+ },
+ "frames": [
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Request\",\"id\":11,\"tag\":\"terminal.attach\",\"payload\":{\"n\":5,\"size\":40},\"headers\":[]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":11,\"values\":[{\"type\":\"output\",\"threadId\":\"thread-1\",\"terminalId\":\"default\",\"data\":\"0:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":11,\"values\":[{\"type\":\"output\",\"threadId\":\"thread-1\",\"terminalId\":\"default\",\"data\":\"1:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":11,\"values\":[{\"type\":\"output\",\"threadId\":\"thread-1\",\"terminalId\":\"default\",\"data\":\"2:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":11,\"values\":[{\"type\":\"output\",\"threadId\":\"thread-1\",\"terminalId\":\"default\",\"data\":\"3:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":11,\"values\":[{\"type\":\"output\",\"threadId\":\"thread-1\",\"terminalId\":\"default\",\"data\":\"4:yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Exit\",\"requestId\":11,\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+  },
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Ack\",\"requestId\":11}"
+  },
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Ack\",\"requestId\":11}"
+  },
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Ack\",\"requestId\":11}"
+  },
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Ack\",\"requestId\":11}"
+  },
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Ack\",\"requestId\":11}"
+  }
+ ]
+}

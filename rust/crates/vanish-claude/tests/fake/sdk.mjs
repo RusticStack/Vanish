@@ -1,0 +1,173 @@
+// Stands in for the Agent SDK. With VANISH_REPLAY set it plays one query of a recorded
+// transcript; without it, it behaves as VANISH_SCRIPT says. It starts no program.
+import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+
+const marker = (what) => ({ type: what });
+
+async function* replay(input, options) {
+  const { env } = options;
+  const entries = readFileSync(env.VANISH_REPLAY, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  const opens = entries.flatMap((entry, i) => (entry.frame?.type === "query.open" ? [i] : []));
+  const at = opens[Number(env.VANISH_SEGMENT)];
+  for (const [key, want] of Object.entries(entries[at].frame.options)) {
+    if (!isDeepStrictEqual(options[key], want)) {
+      yield marker(`mismatch: option ${key} is ${JSON.stringify(options[key])}`);
+    }
+  }
+  let permission;
+  for (const entry of entries.slice(at + 1)) {
+    const { frame } = entry;
+    if (entry.type === "runtime_exit") return;
+    if (entry.type === "expect_outbound") {
+      if (frame.type === "query.open") return;
+      // The adapter finding the subagent's earlier thread among its own records.
+      if (frame.type === "subagent.lookup") continue;
+      if (frame.type === "prompt.offer") {
+        yield marker("replay_prompt");
+        const { value } = await input.next();
+        if (!isDeepStrictEqual(value, frame.message)) yield marker("mismatch: prompt");
+      } else if (frame.type === "query.interrupt") {
+        const interrupted = new Promise((resolve) => (input.onInterrupt = resolve));
+        yield marker("replay_interrupt");
+        await interrupted;
+      } else if (frame.type === "permission.response") {
+        const result = await permission;
+        if (!isDeepStrictEqual(result, frame.result)) {
+          yield marker(`mismatch: permission ${JSON.stringify(result)}`);
+        }
+      } else {
+        yield marker(`mismatch: unknown entry ${frame.type}`);
+      }
+    } else if (frame.type === "permission.request") {
+      permission = options.canUseTool(frame.toolName, frame.input, {
+        ...frame.options,
+        signal: new AbortController().signal,
+      });
+    } else if (frame.type !== "subagent.found") {
+      yield frame;
+    }
+  }
+}
+
+// Each prompt is a command; see tests/host.rs.
+async function* scripted(input, options) {
+  for (;;) {
+    const { value, done } = await input.next();
+    if (done) return;
+    const [command, ...rest] = value.message.content.split(" ");
+    const argument = rest.join(" ");
+    if (command === "env") {
+      yield result(options.env[argument] ?? "<unset>");
+    } else if (command === "pid") {
+      yield result(String(process.pid));
+    } else if (command === "crash") {
+      process.exit(3);
+    } else if (command === "throw") {
+      throw new Error("the query failed");
+    } else if (command === "flood") {
+      // Messages nobody asked for, as fast as they can be made: `flood <count> <bytes each>`.
+      const [count, bytes] = rest.map(Number);
+      for (let i = 0; i < count; i += 1) yield { type: "brand_new_message", text: "x".repeat(bytes) };
+    } else if (command === "mcp-closed") {
+      // The server is closed by the time our reply arrives.
+      const server = options.mcpServers[argument].instance;
+      const transport = {
+        send: async () => {
+          throw new Error("Transport is closed");
+        },
+      };
+      await server.connect(transport);
+      transport.onmessage({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      yield result("asked");
+    } else if (command === "hang") {
+      // A request that is never answered.
+      yield { type: "system", subtype: "status", status: "requesting" };
+      await new Promise(() => {});
+    } else if (command === "init") {
+      yield { type: "system", subtype: "init", session_id: "s1", permissionMode: "default" };
+      yield result("started");
+    } else if (command === "agent") {
+      const launch = { type: "tool_use", id: "toolu_a", name: "Agent", input: { model: "inherit" } };
+      yield { type: "system", subtype: "init", session_id: "s1", permissionMode: "default" };
+      yield { type: "assistant", uuid: "a1", parent_tool_use_id: null, message: { id: "m1", content: [launch] } };
+      yield { type: "system", subtype: "task_started", task_id: "t1", tool_use_id: "toolu_a", description: "Look" };
+      yield { type: "assistant", uuid: "a2", parent_tool_use_id: "toolu_a", message: { id: "m2", model: "c-model", content: [{ type: "text", text: "seen" }] } };
+      yield { type: "system", subtype: "task_notification", task_id: "t1", status: "completed", summary: "seen" };
+      yield result("done");
+    } else if (command === "limit") {
+      yield { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "seven_day_overage_included" } };
+      yield result("limited");
+    } else if (command === "odd") {
+      yield { type: "brand_new_message" };
+      yield { type: "system", subtype: "brand_new_subtype" };
+      yield result("done");
+    } else if (command === "ask") {
+      const signal = new AbortController().signal;
+      const reply = await options.canUseTool(argument, { questions: [{ question: "Which?", options: [{ label: "A" }] }], plan: "1. do it" }, { toolUseID: "toolu_1", signal });
+      yield result(JSON.stringify(reply));
+    } else if (command === "mcp") {
+      const server = options.mcpServers[argument].instance;
+      const transport = {
+        send: async (message) => (transport.answer = message),
+        answered: () => transport.answer,
+      };
+      await server.connect(transport);
+      transport.onmessage({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      while (!transport.answer) await new Promise((resolve) => setTimeout(resolve, 5));
+      yield result(JSON.stringify(transport.answer));
+    } else {
+      yield result(argument);
+    }
+  }
+}
+
+function result(text) {
+  return { type: "result", subtype: "success", is_error: false, num_turns: 1, result: text, uuid: `r-${Math.random()}` };
+}
+
+export function query({ prompt, options }) {
+  const input = prompt[Symbol.asyncIterator]();
+  const run = options.env.VANISH_REPLAY ? replay(input, options) : scripted(input, options);
+  run.interrupt = async () => input.onInterrupt?.();
+  run.setModel = async (model) => ({ model });
+  run.initializationResult = async () => ({
+    commands: [{ name: "init", description: "Set up", argumentHint: "" }],
+    models: [],
+    agents: [],
+  });
+  run.reloadSkills = async () => ({ skills: [{ name: "tidy", description: "Tidies", argumentHint: "<path>" }] });
+  run.reloadPlugins = async () => ({ plugins: [{ name: "p", path: "/plugins/p", version: "1.0.0" }] });
+  run.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET = async () => ({
+    rate_limits: { model_scoped: [{ display_name: "Fable", utilization: 40 }] },
+  });
+  run.close = () => void run.return();
+  return run;
+}
+
+// Session functions read the account from the environment of their process.
+export async function getSessionMessages(sessionId, options) {
+  return [{ sessionId, dir: options.dir, configDir: process.env.CLAUDE_CONFIG_DIR }];
+}
+export async function forkSession() {
+  return { sessionId: "forked" };
+}
+export async function renameSession() {}
+export async function resolveSettings() {
+  if (!process.env.CLAUDE_CONFIG_DIR?.endsWith("auto-off")) return { effective: {}, sources: [] };
+  const settings = { disableAutoMode: "disable" };
+  return { effective: settings, sources: [{ source: "user", settings }] };
+}
+export async function getSubagentMessages() {
+  // A recorded transcript names the call the subagent was launched by.
+  if (!process.env.VANISH_REPLAY) return [];
+  const found = readFileSync(process.env.VANISH_REPLAY, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line).frame)
+    .find((frame) => frame?.type === "subagent.found");
+  return found ? [{ parent_tool_use_id: found.toolUseId }] : [];
+}

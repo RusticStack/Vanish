@@ -1,0 +1,33 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "I'll run the typecheck command now.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "command_execution",
+     "input": "vp run --filter @t3tools/web typecheck 2>&1 | tail -30",
+     "output": "~/apps/web$ tsgo --noEmit cache disabled"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "claude local bash task fixture complete",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

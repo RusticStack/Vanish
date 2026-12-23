@@ -1,0 +1,24 @@
+{
+ "observed": {
+  "ok": false,
+  "causes": [
+   {
+    "tag": "Die",
+    "defect": {
+     "name": "Error",
+     "message": "kaput"
+    }
+   }
+  ]
+ },
+ "frames": [
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Request\",\"id\":3,\"tag\":\"die\",\"payload\":{\"message\":\"kaput\"},\"headers\":[]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Exit\",\"requestId\":3,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":{\"name\":\"Error\",\"message\":\"kaput\"}}]}}"
+  }
+ ]
+}

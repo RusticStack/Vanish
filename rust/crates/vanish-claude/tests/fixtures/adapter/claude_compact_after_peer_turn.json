@@ -1,0 +1,46 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed",
+    "completed",
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "compact probe first turn",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": "Context compacted",
+     "type": "compaction",
+     "driver": "claudeAgent",
+     "beforeTokenCount": 27445,
+     "afterTokenCount": 1192
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "notification",
+     "source": {
+      "kind": "background_task"
+     },
+     "outcome": "updated",
+     "summary": "Background activity updated"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "PEER_ACK",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

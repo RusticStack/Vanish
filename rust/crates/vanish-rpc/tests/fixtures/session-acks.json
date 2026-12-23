@@ -1,0 +1,136 @@
+{
+ "observed": {
+  "values": [
+   {
+    "i": 0,
+    "pad": ""
+   },
+   {
+    "i": 1,
+    "pad": ""
+   },
+   {
+    "i": 2,
+    "pad": ""
+   },
+   {
+    "i": 3,
+    "pad": ""
+   },
+   {
+    "i": 4,
+    "pad": ""
+   },
+   {
+    "i": 5,
+    "pad": ""
+   },
+   {
+    "i": 6,
+    "pad": ""
+   },
+   {
+    "i": 7,
+    "pad": ""
+   },
+   {
+    "i": 8,
+    "pad": ""
+   },
+   {
+    "i": 9,
+    "pad": ""
+   },
+   {
+    "i": 10,
+    "pad": ""
+   },
+   {
+    "i": 11,
+    "pad": ""
+   },
+   {
+    "i": 12,
+    "pad": ""
+   }
+  ],
+  "exit": {
+   "ok": true,
+   "value": null
+  }
+ },
+ "frames": [
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Request\",\"id\":10,\"tag\":\"count\",\"payload\":{\"n\":13},\"headers\":[]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":10,\"values\":[{\"i\":0,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":10,\"values\":[{\"i\":1,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":10,\"values\":[{\"i\":2,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":10,\"values\":[{\"i\":3,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":10,\"values\":[{\"i\":4,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":10,\"values\":[{\"i\":5,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":10,\"values\":[{\"i\":6,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":10,\"values\":[{\"i\":7,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Ack\",\"requestId\":10}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":10,\"values\":[{\"i\":8,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":10,\"values\":[{\"i\":9,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":10,\"values\":[{\"i\":10,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":10,\"values\":[{\"i\":11,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Ack\",\"requestId\":10}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":10,\"values\":[{\"i\":12,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Exit\",\"requestId\":10,\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+  },
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Ack\",\"requestId\":10}"
+  }
+ ]
+}

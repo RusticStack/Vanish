@@ -1,0 +1,25 @@
+{
+ "observed": {
+  "ok": true,
+  "value": {
+   "text": "hé € 😀 \" \\ \n \u001e",
+   "list": [
+    1,
+    -2.5,
+    true,
+    null
+   ],
+   "o": {}
+  }
+ },
+ "frames": [
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Request\",\"id\":0,\"tag\":\"echo\",\"payload\":{\"text\":\"hé € 😀 \\\" \\\\ \\n \\u001e\",\"list\":[1,-2.5,true,null],\"o\":{}},\"headers\":[]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Exit\",\"requestId\":0,\"exit\":{\"_tag\":\"Success\",\"value\":{\"text\":\"hé € 😀 \\\" \\\\ \\n \\u001e\",\"list\":[1,-2.5,true,null],\"o\":{}}}}"
+  }
+ ]
+}

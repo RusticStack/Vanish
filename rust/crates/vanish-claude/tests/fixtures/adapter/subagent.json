@@ -1,0 +1,101 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to spawn 2 subagents in parallel - one to read package.json and one to read tsconfig.json.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "I'll spawn both subagents simultaneously right now!",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": "Read package.json",
+     "type": "subagent",
+     "origin": "provider_native",
+     "driver": "claudeAgent",
+     "providerInstanceId": "claudeAgent",
+     "prompt": "Read the file `package.json` in the current working directory and return its full contents.",
+     "progress": "Summarizing package.json",
+     "result": "Here are the full contents of `package.json`:\n\n```json\n{\"name\":\"claude-read-only-fixture\",\"private\":true,\"scripts\":{\"typecheck\":\"tsc --noEmit\"}}\n```\n\nFormatted for readability:\n\n```json\n{\n  \"name\": \"claude-read-only-fixture\",\n  \"private\": true,\n  \"scripts\": {\n    \"typecheck\": \"tsc --noEmit\"\n  }\n}\n```\n\nThe file is minimal, containing just the package name (`claude-read-only-fixture`), a `private: true` flag, and a single script (`typecheck`) that runs the TypeScript compiler in no-emit mode."
+    },
+    {
+     "status": "completed",
+     "title": "Read tsconfig.json",
+     "type": "subagent",
+     "origin": "provider_native",
+     "driver": "claudeAgent",
+     "providerInstanceId": "claudeAgent",
+     "prompt": "Read the file `tsconfig.json` in the current working directory and return its full contents.",
+     "progress": "Reading tsconfig.json",
+     "result": "Here are the full contents of `tsconfig.json`:\n\n```json\n{\"compilerOptions\":{\"module\":\"ESNext\",\"strict\":true,\"target\":\"ES2022\"}}\n```\n\nIt is a minimal TypeScript configuration with three compiler options set:\n- `module`: `ESNext` — uses ES module syntax\n- `strict`: `true` — enables all strict type-checking options\n- `target`: `ES2022` — compiles down to ES2022 JavaScript"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "Both subagents completed in parallel! Here's a summary of what they found:\n\n---\n\n### 📦 `package.json`\n```json\n{\n  \"name\": \"claude-read-only-fixture\",\n  \"private\": true,\n  \"scripts\": {\n    \"typecheck\": \"tsc --noEmit\"\n  }\n}\n```\nA minimal package config — private package named `claude-read-only-fixture` with a single `typecheck` script.\n\n---\n\n### 🔧 `tsconfig.json`\n```json\n{\n  \"compilerOptions\": {\n    \"module\": \"ESNext\",\n    \"strict\": true,\n    \"target\": \"ES2022\"\n  }\n}\n```\nA lean TypeScript config targeting **ES2022**, using **ESNext modules**, and enabling **strict** type-checking.",
+     "streaming": false
+    }
+   ]
+  },
+  {
+   "subagent": true,
+   "runs": [],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Read /private/var/folders/b3/b51_pdxj7dl0t981zpqkxxhr0000gn/T/t3-orchestrator-v2-claude-agent-sdk-record-subagent-jAoxxI/package.json",
+     "type": "dynamic_tool",
+     "toolName": "Read",
+     "input": {
+      "file_path": "/private/var/folders/b3/b51_pdxj7dl0t981zpqkxxhr0000gn/T/t3-orchestrator-v2-claude-agent-sdk-record-subagent-jAoxxI/package.json"
+     },
+     "output": "1\t{\"name\":\"claude-read-only-fixture\",\"private\":true,\"scripts\":{\"typecheck\":\"tsc --noEmit\"}}"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "Here are the full contents of `package.json`:\n\n```json\n{\"name\":\"claude-read-only-fixture\",\"private\":true,\"scripts\":{\"typecheck\":\"tsc --noEmit\"}}\n```\n\nFormatted for readability:\n\n```json\n{\n  \"name\": \"claude-read-only-fixture\",\n  \"private\": true,\n  \"scripts\": {\n    \"typecheck\": \"tsc --noEmit\"\n  }\n}\n```\n\nThe file is minimal, containing just the package name (`claude-read-only-fixture`), a `private: true` flag, and a single script (`typecheck`) that runs the TypeScript compiler in no-emit mode.",
+     "streaming": false
+    }
+   ]
+  },
+  {
+   "subagent": true,
+   "runs": [],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Read /private/var/folders/b3/b51_pdxj7dl0t981zpqkxxhr0000gn/T/t3-orchestrator-v2-claude-agent-sdk-record-subagent-jAoxxI/tsconfig.json",
+     "type": "dynamic_tool",
+     "toolName": "Read",
+     "input": {
+      "file_path": "/private/var/folders/b3/b51_pdxj7dl0t981zpqkxxhr0000gn/T/t3-orchestrator-v2-claude-agent-sdk-record-subagent-jAoxxI/tsconfig.json"
+     },
+     "output": "1\t{\"compilerOptions\":{\"module\":\"ESNext\",\"strict\":true,\"target\":\"ES2022\"}}"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "Here are the full contents of `tsconfig.json`:\n\n```json\n{\"compilerOptions\":{\"module\":\"ESNext\",\"strict\":true,\"target\":\"ES2022\"}}\n```\n\nIt is a minimal TypeScript configuration with three compiler options set:\n- `module`: `ESNext` — uses ES module syntax\n- `strict`: `true` — enables all strict type-checking options\n- `target`: `ES2022` — compiles down to ES2022 JavaScript",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

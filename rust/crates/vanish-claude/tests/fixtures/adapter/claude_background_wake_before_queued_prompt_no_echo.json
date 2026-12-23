@@ -1,0 +1,222 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed",
+    "completed",
+    "completed",
+    "completed",
+    "completed",
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to launch two background agents simultaneously and then reply with LAUNCHED.",
+     "streaming": false
+    },
+    {
+     "status": "cancelled",
+     "title": "Agent B",
+     "type": "subagent",
+     "origin": "provider_native",
+     "driver": "claudeAgent",
+     "providerInstanceId": "claudeAgent",
+     "prompt": "Run this exact command with the Bash tool: sleep 60 && echo B_DONE. Then reply with exactly: B_FINAL",
+     "progress": "Running Sleep 60 seconds then echo B_DONE",
+     "result": null
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "LAUNCHED",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "notification",
+     "source": {
+      "kind": "subagent"
+     },
+     "outcome": "completed",
+     "summary": "Subagent \"Agent A\" finished"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "A_REPORTED",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to stop Agent B using the TaskStop tool. Agent B's agentId is a7c4a688644e3e8ed.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "dynamic_tool",
+     "toolName": "TaskStop",
+     "input": {
+      "task_id": "a7c4a688644e3e8ed"
+     },
+     "output": {
+      "message": "Successfully stopped task: a7c4a688644e3e8ed (Agent B)",
+      "task_id": "a7c4a688644e3e8ed",
+      "task_type": "local_agent",
+      "command": "Agent B"
+     }
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "B_STOPPED",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "Agent B has been confirmed killed.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "notification",
+     "source": {
+      "kind": "background_task"
+     },
+     "outcome": "updated",
+     "summary": "Background activity updated"
+    },
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to send a message to Agent A using the SendMessage tool, then reply with RESUMED and stop.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "dynamic_tool",
+     "toolName": "SendMessage",
+     "input": {
+      "to": "a3d786c6840cc6c7e",
+      "summary": "Resume Agent A with new prompt",
+      "message": "Reply with exactly: A_SECOND",
+      "type": "message",
+      "recipient": "a3d786c6840cc6c7e",
+      "content": "Reply with exactly: A_SECOND"
+     },
+     "output": {
+      "success": true,
+      "message": "Resuming agent a3d786c",
+      "resumedAgentId": "a3d786c6840cc6c7e",
+      "pin": {
+       "name": "a3d786c6840cc6c7e",
+       "ref": "d653aa"
+      }
+     }
+    },
+    {
+     "status": "completed",
+     "title": "Agent A",
+     "type": "subagent",
+     "origin": "provider_native",
+     "driver": "claudeAgent",
+     "providerInstanceId": "claudeAgent",
+     "prompt": "Reply with exactly: A_SECOND",
+     "result": "A_SECOND"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "RESUMED",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "A_RESUME_REPORTED",
+     "streaming": false
+    }
+   ]
+  },
+  {
+   "subagent": true,
+   "runs": [],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to run a specific command with the Bash tool and then reply with exactly \"B_FINAL\".",
+     "streaming": false
+    },
+    {
+     "status": "failed",
+     "title": null,
+     "type": "command_execution",
+     "input": "sleep 60 && echo B_DONE",
+     "description": "Sleep 60 seconds then echo B_DONE",
+     "output": "Error: Blocked: sleep 60 followed by: echo B_DONE. To wait for a condition, use Monitor with an until-loop (e.g. `until <check>; do sleep 2; done`). To wait for a command you started, use run_in_background: true. Do not chain shorter sleeps to work around this block."
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "command_execution",
+     "input": "sleep 60 && echo B_DONE",
+     "description": "Sleep 60 seconds then echo B_DONE",
+     "output": "Command running in background with ID: bzn2kn7ol. Output is being written to: /tmp/claude-replay/44d49909-e67d-4595-b7d7-07d140c6d3bc/tasks/bzn2kn7ol.output. You will be notified when it completes. To check interim output, use Read on that file path."
+    }
+   ]
+  },
+  {
+   "subagent": true,
+   "runs": [],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user is asking me to reply with exactly \"A_FIRST\". This is a straightforward instruction. I should provide that exact response.\n\nLooking at the context, I'm an agent for Claude Code with access to various tools. The user has given me a specific instruction to reply with exactly \"A_FIRST\".\n\nThere's no task to complete here - just a specific response required.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "A_FIRST",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user is instructing me to reply with exactly \"A_SECOND\" before completing my current task. This is a direct instruction that takes precedence.\n\nI should respond with exactly that.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "A_SECOND",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

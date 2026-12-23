@@ -1,0 +1,24 @@
+{
+ "observed": {
+  "ok": false,
+  "causes": [
+   {
+    "tag": "Fail",
+    "error": {
+     "reason": "nope",
+     "code": 7
+    }
+   }
+  ]
+ },
+ "frames": [
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Request\",\"id\":2,\"tag\":\"fail\",\"payload\":{\"reason\":\"nope\",\"code\":7},\"headers\":[]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Exit\",\"requestId\":2,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"reason\":\"nope\",\"code\":7}}]}}"
+  }
+ ]
+}

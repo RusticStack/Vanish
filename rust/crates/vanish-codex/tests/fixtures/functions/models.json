@@ -1,0 +1,423 @@
+[
+ {
+  "list": [
+   {
+    "id": "gpt-5.6-terra",
+    "model": "gpt-5.6-terra",
+    "displayName": "GPT-5.6-TERRA",
+    "description": "",
+    "hidden": false,
+    "isDefault": true,
+    "defaultReasoningEffort": "low",
+    "supportedReasoningEfforts": [
+     {
+      "reasoningEffort": "minimal",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "low",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "medium",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "xhigh",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "odd",
+      "description": ""
+     }
+    ],
+    "inputModalities": [
+     "text",
+     "audio"
+    ]
+   },
+   {
+    "id": "openai.gpt-6-astra",
+    "model": "openai.gpt-6-astra",
+    "displayName": "OPENAI.GPT-6-ASTRA",
+    "description": "",
+    "hidden": false,
+    "isDefault": false,
+    "defaultReasoningEffort": "low",
+    "supportedReasoningEfforts": [
+     {
+      "reasoningEffort": "minimal",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "low",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "medium",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "xhigh",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "odd",
+      "description": ""
+     }
+    ],
+    "serviceTiers": [
+     {
+      "id": "priority",
+      "name": "Fast",
+      "description": "1.5x"
+     },
+     {
+      "id": "ultrafast",
+      "name": "Ultrafast",
+      "description": "x"
+     }
+    ],
+    "defaultServiceTier": "priority"
+   },
+   {
+    "id": "other",
+    "model": "other",
+    "displayName": "OTHER",
+    "description": "",
+    "hidden": false,
+    "isDefault": false,
+    "defaultReasoningEffort": "low",
+    "supportedReasoningEfforts": [
+     {
+      "reasoningEffort": "minimal",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "low",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "medium",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "xhigh",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "odd",
+      "description": ""
+     }
+    ],
+    "additionalSpeedTiers": [
+     "fast",
+     "flex"
+    ],
+    "defaultServiceTier": "gone",
+    "availableAccessPrograms": {
+     "cyber": [
+      "daybreakBlue"
+     ]
+    }
+   }
+  ],
+  "models": [
+   {
+    "slug": "gpt-5.6-terra",
+    "name": "GPT-5.6-TERRA",
+    "isCustom": false,
+    "supportsAudioInput": true,
+    "capabilities": {
+     "optionDescriptors": [
+      {
+       "id": "reasoningEffort",
+       "label": "Reasoning",
+       "type": "select",
+       "options": [
+        {
+         "id": "minimal",
+         "label": "Minimal"
+        },
+        {
+         "id": "low",
+         "label": "Low",
+         "isDefault": true
+        },
+        {
+         "id": "medium",
+         "label": "Medium"
+        },
+        {
+         "id": "xhigh",
+         "label": "Extra High"
+        },
+        {
+         "id": "odd",
+         "label": "odd"
+        }
+       ],
+       "currentValue": "low"
+      }
+     ]
+    }
+   },
+   {
+    "slug": "openai.gpt-6-astra",
+    "name": "OPENAI.GPT-6-ASTRA",
+    "isCustom": false,
+    "capabilities": {
+     "optionDescriptors": [
+      {
+       "id": "reasoningEffort",
+       "label": "Reasoning",
+       "type": "select",
+       "options": [
+        {
+         "id": "minimal",
+         "label": "Minimal"
+        },
+        {
+         "id": "low",
+         "label": "Low"
+        },
+        {
+         "id": "medium",
+         "label": "Medium",
+         "isDefault": true
+        },
+        {
+         "id": "xhigh",
+         "label": "Extra High"
+        },
+        {
+         "id": "odd",
+         "label": "odd"
+        }
+       ],
+       "currentValue": "medium"
+      },
+      {
+       "id": "serviceTier",
+       "label": "Service Tier",
+       "type": "select",
+       "options": [
+        {
+         "id": "default",
+         "label": "Standard"
+        },
+        {
+         "id": "priority",
+         "label": "Fast",
+         "description": "1.5x",
+         "isDefault": true
+        },
+        {
+         "id": "ultrafast",
+         "label": "Ultrafast",
+         "description": "Even faster, more expensive"
+        }
+       ],
+       "currentValue": "priority"
+      }
+     ]
+    },
+    "isDefault": true
+   },
+   {
+    "slug": "other",
+    "name": "OTHER",
+    "isCustom": false,
+    "capabilities": {
+     "optionDescriptors": [
+      {
+       "id": "reasoningEffort",
+       "label": "Reasoning",
+       "type": "select",
+       "options": [
+        {
+         "id": "minimal",
+         "label": "Minimal"
+        },
+        {
+         "id": "low",
+         "label": "Low",
+         "isDefault": true
+        },
+        {
+         "id": "medium",
+         "label": "Medium"
+        },
+        {
+         "id": "xhigh",
+         "label": "Extra High"
+        },
+        {
+         "id": "odd",
+         "label": "odd"
+        }
+       ],
+       "currentValue": "low"
+      },
+      {
+       "id": "serviceTier",
+       "label": "Service Tier",
+       "type": "select",
+       "options": [
+        {
+         "id": "default",
+         "label": "Standard",
+         "isDefault": true
+        },
+        {
+         "id": "fast",
+         "label": "Fast"
+        },
+        {
+         "id": "flex",
+         "label": "flex"
+        }
+       ],
+       "currentValue": "default"
+      },
+      {
+       "id": "cyberAccessProgram",
+       "label": "Cyber Access",
+       "type": "select",
+       "options": [
+        {
+         "id": "standard",
+         "label": "Standard"
+        },
+        {
+         "id": "daybreakBlue",
+         "label": "Daybreak Blue",
+         "isDefault": true
+        }
+       ],
+       "currentValue": "daybreakBlue"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ {
+  "list": [
+   {
+    "id": "x",
+    "model": "x",
+    "displayName": "X",
+    "description": "",
+    "hidden": false,
+    "isDefault": true,
+    "defaultReasoningEffort": "low",
+    "supportedReasoningEfforts": [],
+    "availableAccessPrograms": {
+     "cyber": [
+      "daybreakRed",
+      "standard"
+     ]
+    }
+   },
+   {
+    "id": "y",
+    "model": "y",
+    "displayName": "Y",
+    "description": "",
+    "hidden": false,
+    "isDefault": false,
+    "defaultReasoningEffort": "low",
+    "supportedReasoningEfforts": [
+     {
+      "reasoningEffort": "minimal",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "low",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "medium",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "xhigh",
+      "description": ""
+     },
+     {
+      "reasoningEffort": "odd",
+      "description": ""
+     }
+    ]
+   }
+  ],
+  "models": [
+   {
+    "slug": "x",
+    "name": "X",
+    "isCustom": false,
+    "isDefault": true,
+    "capabilities": {
+     "optionDescriptors": [
+      {
+       "id": "cyberAccessProgram",
+       "label": "Cyber Access",
+       "type": "select",
+       "options": [
+        {
+         "id": "daybreakRed",
+         "label": "Daybreak Red"
+        },
+        {
+         "id": "standard",
+         "label": "Standard",
+         "isDefault": true
+        }
+       ],
+       "currentValue": "standard"
+      }
+     ]
+    }
+   },
+   {
+    "slug": "y",
+    "name": "Y",
+    "isCustom": false,
+    "capabilities": {
+     "optionDescriptors": [
+      {
+       "id": "reasoningEffort",
+       "label": "Reasoning",
+       "type": "select",
+       "options": [
+        {
+         "id": "minimal",
+         "label": "Minimal"
+        },
+        {
+         "id": "low",
+         "label": "Low",
+         "isDefault": true
+        },
+        {
+         "id": "medium",
+         "label": "Medium"
+        },
+        {
+         "id": "xhigh",
+         "label": "Extra High"
+        },
+        {
+         "id": "odd",
+         "label": "odd"
+        }
+       ],
+       "currentValue": "low"
+      }
+     ]
+    }
+   }
+  ]
+ }
+]

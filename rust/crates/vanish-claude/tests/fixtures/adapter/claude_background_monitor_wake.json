@@ -1,0 +1,60 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed",
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to call the Monitor tool with a specific command, then reply with \"STARTED\", and later when the completion is reported, reply with \"WAKE_DONE\".",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "dynamic_tool",
+     "toolName": "Monitor",
+     "input": {
+      "description": "Background monitor test",
+      "command": "sleep 8 && echo MONITOR_DONE",
+      "timeout_ms": 30000
+     },
+     "output": {
+      "taskId": "b1htjkjev",
+      "timeoutMs": 30000,
+      "persistent": false
+     }
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "STARTED",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "notification",
+     "source": {
+      "kind": "monitor"
+     },
+     "outcome": "completed",
+     "summary": "Monitor \"Background monitor test\" finished"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "WAKE_DONE",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

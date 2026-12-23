@@ -1,0 +1,1759 @@
+{
+ "forms": [
+  {
+   "name": "ask_question",
+   "message": "The agent has 3 questions.",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "q1": {
+      "type": "string",
+      "title": "Which deploy target should we use?",
+      "oneOf": [
+       {
+        "const": "1",
+        "title": "staging"
+       },
+       {
+        "const": "2",
+        "title": "production"
+       }
+      ]
+     },
+     "q1_other": {
+      "type": "string",
+      "title": "Other",
+      "description": "Optional free-form answer"
+     },
+     "q10": {
+      "type": "string",
+      "title": "Ship it?",
+      "oneOf": [
+       {
+        "const": "1",
+        "title": "Yes"
+       }
+      ]
+     },
+     "q10_other": {
+      "type": "string",
+      "title": "Other",
+      "description": "Optional free-form answer"
+     },
+     "q2": {
+      "type": "array",
+      "title": "Which verification stages should run automatically?",
+      "items": {
+       "anyOf": [
+        {
+         "const": "1",
+         "title": "Type checking"
+        },
+        {
+         "const": "2",
+         "title": "Unit tests"
+        },
+        {
+         "const": "3",
+         "title": "Fuzzing"
+        }
+       ]
+      }
+     },
+     "q2_other": {
+      "type": "string",
+      "title": "Other",
+      "description": "Optional free-form answer"
+     }
+    }
+   },
+   "answers": [
+    {
+     "q1": "production",
+     "q2": [
+      "Type checking",
+      "Fuzzing"
+     ],
+     "q10": "Yes"
+    },
+    {
+     "q1": "Use canary",
+     "q2": "Only integration checks"
+    },
+    {
+     "q2": [
+      "Type checking",
+      "Fuzzing",
+      "Attached file \"spec.txt\": \"/tmp/spec.txt\""
+     ]
+    },
+    {},
+    {
+     "q1": "1"
+    },
+    {
+     "q1": [
+      "staging"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "other_companions",
+   "message": "Answer 2 questions",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "q0": {
+      "type": "string",
+      "title": "Use Postgres for the new service?",
+      "description": "Database",
+      "oneOf": [
+       {
+        "const": "Yes",
+        "title": "Yes"
+       },
+       {
+        "const": "No",
+        "title": "No"
+       }
+      ]
+     },
+     "q0__other": {
+      "type": "string",
+      "title": "Other (type your own)"
+     },
+     "q1": {
+      "type": "string",
+      "title": "Deploy to staging first?",
+      "description": "Deploy",
+      "oneOf": [
+       {
+        "const": "Yes",
+        "title": "Yes"
+       },
+       {
+        "const": "No",
+        "title": "No"
+       }
+      ]
+     },
+     "q1__other": {
+      "type": "string",
+      "title": "Other (type your own)"
+     }
+    }
+   },
+   "answers": [
+    {
+     "q0": "Yes",
+     "q1": "Only on Fridays"
+    },
+    {
+     "q0": "Yes"
+    }
+   ]
+  },
+  {
+   "name": "multi_with_text",
+   "message": "Databases?",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "q0": {
+      "type": "array",
+      "title": "Databases?",
+      "items": {
+       "anyOf": [
+        {
+         "const": "Postgres"
+        }
+       ]
+      }
+     },
+     "q0__other": {
+      "type": "string",
+      "title": "Other (type your own)"
+     }
+    }
+   },
+   "answers": [
+    {
+     "q0": [
+      "Postgres"
+     ],
+     "q0__other": "SQLite"
+    },
+    {
+     "q0": "Postgres"
+    }
+   ]
+  },
+  {
+   "name": "minimums",
+   "message": "Choose",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "targets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string",
+       "enum": [
+        "web",
+        "mobile"
+       ]
+      }
+     },
+     "extras": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "enum": [
+        "web",
+        "mobile"
+       ]
+      }
+     },
+     "platforms": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+       "type": "string",
+       "enum": [
+        "web",
+        "mobile"
+       ]
+      }
+     },
+     "pair": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+       "type": "string",
+       "enum": [
+        "web",
+        "mobile"
+       ]
+      }
+     }
+    },
+    "required": [
+     "targets",
+     "pair"
+    ]
+   },
+   "answers": [
+    {
+     "targets": [
+      "web"
+     ],
+     "pair": [
+      "web"
+     ]
+    },
+    {
+     "targets": [
+      "web"
+     ],
+     "extras": [],
+     "platforms": [],
+     "pair": [
+      "web",
+      "mobile"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "numbers",
+   "message": "Configure limits",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "limit": {
+      "type": "integer"
+     },
+     "ratio": {
+      "type": "number"
+     },
+     "retries": {
+      "type": "integer"
+     },
+     "threshold": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "retries",
+     "threshold"
+    ]
+   },
+   "answers": [
+    {
+     "limit": "",
+     "ratio": "",
+     "retries": "3",
+     "threshold": "0.5"
+    },
+    {
+     "limit": "",
+     "ratio": "",
+     "retries": "",
+     "threshold": "0.5"
+    },
+    {
+     "retries": "1.5",
+     "threshold": "2"
+    }
+   ]
+  },
+  {
+   "name": "integer_edges",
+   "message": "Pick a record",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "limit": {
+      "type": "integer"
+     },
+     "id": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id"
+    ]
+   },
+   "answers": [
+    {
+     "id": "9007199254740993"
+    },
+    {
+     "id": "0x20000000000001"
+    },
+    {
+     "id": "1.00000000000000000000000000000000000000001"
+    },
+    {
+     "id": "1e-400"
+    },
+    {
+     "id": "-9007199254740992"
+    },
+    {
+     "id": "0x20000000000000"
+    },
+    {
+     "id": "12.50e1"
+    },
+    {
+     "id": "1e23"
+    },
+    {
+     "id": "-0.0"
+    },
+    {
+     "id": " 42 "
+    },
+    {
+     "id": "0b101"
+    },
+    {
+     "id": "0o17"
+    },
+    {
+     "id": "+7"
+    },
+    {
+     "id": "abc"
+    }
+   ]
+  },
+  {
+   "name": "booleans_and_skips",
+   "message": "Configure run",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "extras": {
+      "type": "boolean"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "",
+       "fast"
+      ]
+     },
+     "confirm": {
+      "type": "boolean"
+     },
+     "tier": {
+      "type": "string",
+      "enum": [
+       "free",
+       "pro"
+      ]
+     }
+    },
+    "required": [
+     "confirm",
+     "tier"
+    ]
+   },
+   "answers": [
+    {
+     "confirm": "true",
+     "tier": "pro"
+    },
+    {
+     "extras": "false",
+     "mode": "",
+     "confirm": "true",
+     "tier": "pro"
+    },
+    {
+     "extras": "true",
+     "tier": "pro"
+    }
+   ]
+  },
+  {
+   "name": "free_text",
+   "message": "Name the branch",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "branch": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "branch"
+    ]
+   },
+   "answers": [
+    {
+     "branch": "main"
+    },
+    {
+     "branch": "  "
+    },
+    {}
+   ]
+  },
+  {
+   "name": "recorded_elicitation",
+   "message": "Choose the fixture preference.",
+   "schema": {
+    "type": "object",
+    "title": "Fixture preference",
+    "properties": {
+     "schema_vs_ui_flexibility": {
+      "type": "string",
+      "title": "Fixture",
+      "description": "Should this fixture prefer strict schemas or UI flexibility?",
+      "enum": [
+       "Strict schemas (Recommended)",
+       "UI flexibility"
+      ]
+     }
+    },
+    "required": [
+     "schema_vs_ui_flexibility"
+    ]
+   },
+   "answers": [
+    {
+     "schema_vs_ui_flexibility": "Strict schemas (Recommended)"
+    }
+   ]
+  },
+  {
+   "name": "recorded_multiselect",
+   "message": "Choose the fixture areas.",
+   "schema": {
+    "type": "object",
+    "title": "Fixture areas",
+    "properties": {
+     "fixture_areas": {
+      "type": "array",
+      "title": "Areas",
+      "description": "Which areas should this fixture cover?",
+      "minItems": 1,
+      "items": {
+       "anyOf": [
+        {
+         "const": "schemas",
+         "title": "Strict schemas",
+         "description": "Typed wire shapes"
+        },
+        {
+         "const": "ui",
+         "title": "UI flexibility"
+        },
+        {
+         "const": "docs",
+         "title": "Docs"
+        }
+       ]
+      }
+     }
+    },
+    "required": [
+     "fixture_areas"
+    ]
+   },
+   "answers": [
+    {
+     "fixture_areas": [
+      "ui",
+      "schemas"
+     ]
+    },
+    {
+     "fixture_areas": [
+      "UI flexibility",
+      "Strict schemas"
+     ]
+    },
+    {
+     "fixture_areas": []
+    }
+   ]
+  },
+  {
+   "name": "unsupported_field",
+   "message": "x",
+   "schema": {
+    "type": "object",
+    "properties": {
+     "nested": {
+      "type": "object"
+     }
+    }
+   },
+   "answers": []
+  },
+  {
+   "name": "no_fields",
+   "message": "x",
+   "schema": {
+    "type": "object",
+    "properties": {}
+   },
+   "answers": []
+  }
+ ],
+ "permissions": [
+  {
+   "name": "command",
+   "request": {
+    "sessionId": "session-1",
+    "toolCall": {
+     "toolCallId": "command-1",
+     "kind": "execute",
+     "title": "Run command"
+    },
+    "options": [
+     {
+      "optionId": "remember-this-command",
+      "name": "Allow always",
+      "kind": "allow_always"
+     },
+     {
+      "optionId": "run-this-time",
+      "name": "Allow",
+      "kind": "allow_once"
+     },
+     {
+      "optionId": "stop-this-command",
+      "name": "Deny",
+      "kind": "reject_once"
+     }
+    ]
+   },
+   "answers": []
+  },
+  {
+   "name": "risky",
+   "request": {
+    "sessionId": "session-1",
+    "toolCall": {
+     "toolCallId": "command-1",
+     "kind": "execute",
+     "title": "Run command"
+    },
+    "options": [
+     {
+      "optionId": "a",
+      "name": "Allow Always (risky)",
+      "kind": "allow_always",
+      "_meta": {
+       "agy.security.warning": {
+        "title": "Allowing always can be risky",
+        "message": "Untrusted files could re-run this action without asking."
+       }
+      }
+     },
+     {
+      "optionId": "b",
+      "name": "Allow",
+      "kind": "allow_once"
+     }
+    ]
+   },
+   "answers": []
+  },
+  {
+   "name": "long_warning",
+   "request": {
+    "sessionId": "session-1",
+    "toolCall": {
+     "toolCallId": "c",
+     "kind": "execute",
+     "title": "Run"
+    },
+    "options": [
+     {
+      "optionId": "a",
+      "name": "Always",
+      "kind": "allow_always",
+      "_meta": {
+       "agy.security.warning": {
+        "title": "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww",
+        "message": "  "
+       }
+      }
+     }
+    ]
+   },
+   "answers": []
+  },
+  {
+   "name": "no_once",
+   "request": {
+    "sessionId": "session-1",
+    "toolCall": {
+     "toolCallId": "c",
+     "kind": "execute",
+     "title": "Run"
+    },
+    "options": [
+     {
+      "optionId": " ",
+      "name": "Blank",
+      "kind": "allow_once"
+     },
+     {
+      "optionId": "r",
+      "name": "Reject",
+      "kind": "reject_once"
+     }
+    ]
+   },
+   "answers": []
+  },
+  {
+   "name": "question",
+   "request": {
+    "sessionId": "session-1",
+    "toolCall": {
+     "toolCallId": "interaction_9960062f",
+     "title": "Which result label should be used for the verification?",
+     "kind": "other"
+    },
+    "options": [
+     {
+      "optionId": "1",
+      "name": "Verified",
+      "kind": "allow_once"
+     },
+     {
+      "optionId": "2",
+      "name": "Needs review",
+      "kind": "allow_once"
+     }
+    ]
+   },
+   "answers": [
+    "1",
+    [
+     "1"
+    ],
+    "Verified",
+    "arbitrary answer",
+    [
+     "1",
+     "2"
+    ],
+    "Needs review"
+   ]
+  },
+  {
+   "name": "opaque_id",
+   "request": {
+    "sessionId": "session-1",
+    "toolCall": {
+     "toolCallId": "interaction_9960062f",
+     "title": "Keep?"
+    },
+    "options": [
+     {
+      "optionId": " choice: opaque ",
+      "name": "Keep",
+      "kind": "allow_once"
+     }
+    ]
+   },
+   "answers": [
+    " choice: opaque "
+   ]
+  },
+  {
+   "name": "same_labels",
+   "request": {
+    "sessionId": "session-1",
+    "toolCall": {
+     "toolCallId": "interaction_9960062f",
+     "title": "  "
+    },
+    "options": [
+     {
+      "optionId": "x",
+      "name": "Same",
+      "kind": "allow_once"
+     },
+     {
+      "optionId": "y",
+      "name": "Same",
+      "kind": "allow_once"
+     },
+     {
+      "optionId": "z",
+      "name": "  ",
+      "kind": "allow_once"
+     },
+     {
+      "optionId": "w",
+      "name": "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll",
+      "kind": "allow_once"
+     }
+    ]
+   },
+   "answers": [
+    "Same",
+    "x",
+    "z"
+   ]
+  },
+  {
+   "name": "duplicate_ids",
+   "request": {
+    "sessionId": "session-1",
+    "toolCall": {
+     "toolCallId": "interaction_9960062f",
+     "title": "Q"
+    },
+    "options": [
+     {
+      "optionId": "x",
+      "name": "a",
+      "kind": "allow_once"
+     },
+     {
+      "optionId": "x",
+      "name": "b",
+      "kind": "allow_once"
+     }
+    ]
+   },
+   "answers": [
+    "x"
+   ]
+  },
+  {
+   "name": "no_options",
+   "request": {
+    "sessionId": "session-1",
+    "toolCall": {
+     "toolCallId": "interaction_9960062f",
+     "title": "Q"
+    },
+    "options": []
+   },
+   "answers": []
+  }
+ ],
+ "policies": [
+  {
+   "runtimeMode": "approval-required"
+  },
+  {
+   "runtimeMode": "approval-required",
+   "approvalPolicy": "never",
+   "sandboxPolicy": {
+    "type": "readOnly"
+   }
+  },
+  {
+   "runtimeMode": "approval-required",
+   "approvalPolicy": "on-request",
+   "sandboxPolicy": {
+    "type": "workspaceWrite",
+    "writableRoots": []
+   }
+  },
+  {
+   "runtimeMode": "approval-required",
+   "approvalPolicy": "never",
+   "sandboxPolicy": {
+    "type": "dangerFullAccess"
+   }
+  },
+  {
+   "runtimeMode": "auto-accept-edits"
+  },
+  {
+   "runtimeMode": "auto-accept-edits",
+   "approvalPolicy": "never",
+   "sandboxPolicy": {
+    "type": "readOnly"
+   }
+  },
+  {
+   "runtimeMode": "auto-accept-edits",
+   "approvalPolicy": "on-request",
+   "sandboxPolicy": {
+    "type": "workspaceWrite",
+    "writableRoots": []
+   }
+  },
+  {
+   "runtimeMode": "auto-accept-edits",
+   "approvalPolicy": "never",
+   "sandboxPolicy": {
+    "type": "dangerFullAccess"
+   }
+  },
+  {
+   "runtimeMode": "auto"
+  },
+  {
+   "runtimeMode": "auto",
+   "approvalPolicy": "never",
+   "sandboxPolicy": {
+    "type": "readOnly"
+   }
+  },
+  {
+   "runtimeMode": "auto",
+   "approvalPolicy": "on-request",
+   "sandboxPolicy": {
+    "type": "workspaceWrite",
+    "writableRoots": []
+   }
+  },
+  {
+   "runtimeMode": "auto",
+   "approvalPolicy": "never",
+   "sandboxPolicy": {
+    "type": "dangerFullAccess"
+   }
+  },
+  {
+   "runtimeMode": "full-access"
+  },
+  {
+   "runtimeMode": "full-access",
+   "approvalPolicy": "never",
+   "sandboxPolicy": {
+    "type": "readOnly"
+   }
+  },
+  {
+   "runtimeMode": "full-access",
+   "approvalPolicy": "on-request",
+   "sandboxPolicy": {
+    "type": "workspaceWrite",
+    "writableRoots": []
+   }
+  },
+  {
+   "runtimeMode": "full-access",
+   "approvalPolicy": "never",
+   "sandboxPolicy": {
+    "type": "dangerFullAccess"
+   }
+  }
+ ],
+ "toolCalls": [
+  {
+   "toolCallId": "t1",
+   "kind": "execute",
+   "title": "Run command",
+   "rawInput": {
+    "CommandLine": "rm -rf build"
+   }
+  },
+  {
+   "toolCallId": "t1",
+   "kind": "read",
+   "title": "Read file",
+   "locations": [
+    {
+     "path": "{root}/a.txt"
+    }
+   ]
+  },
+  {
+   "toolCallId": "t1",
+   "kind": "read",
+   "title": "Read file",
+   "locations": [
+    {
+     "path": "/elsewhere/a.txt"
+    }
+   ]
+  },
+  {
+   "toolCallId": "t1",
+   "kind": "edit",
+   "title": "Edit",
+   "locations": [
+    {
+     "path": "{root}/a.txt"
+    }
+   ]
+  },
+  {
+   "toolCallId": "t1",
+   "kind": "edit",
+   "title": "Edit",
+   "locations": [
+    {
+     "path": "/elsewhere/a.txt"
+    }
+   ]
+  },
+  {
+   "toolCallId": "t1",
+   "kind": "search",
+   "title": "Search"
+  },
+  {
+   "toolCallId": "t1",
+   "kind": "fetch",
+   "title": "Fetch"
+  },
+  {
+   "toolCallId": "t1",
+   "kind": "other",
+   "title": "Run mcp_t3-code_{tool}?",
+   "rawInput": {}
+  },
+  {
+   "toolCallId": "t1",
+   "kind": "other",
+   "title": "MCP Tool {tool}",
+   "rawInput": {
+    "ServerName": "t3-code",
+    "ToolName": "{tool}",
+    "Arguments": {}
+   }
+  },
+  {
+   "toolCallId": "t1",
+   "kind": "other",
+   "title": "MCP Tool {tool}",
+   "rawInput": {
+    "ServerName": "other",
+    "ToolName": "{tool}",
+    "Arguments": {}
+   }
+  },
+  {
+   "toolCallId": "t1",
+   "kind": "other",
+   "title": "Run mcp_other_{tool}",
+   "rawInput": {}
+  },
+  {
+   "toolCallId": "t1",
+   "kind": "execute",
+   "title": "Run mcp_t3-code_{tool}",
+   "rawInput": {
+    "CommandLine": "echo"
+   }
+  },
+  {
+   "toolCallId": "t1",
+   "kind": "other",
+   "title": "MCP Tool tool_call",
+   "rawInput": {
+    "ServerName": "t3-code",
+    "ToolName": "tool_call",
+    "Arguments": {
+     "name": "{tool}"
+    }
+   }
+  },
+  {
+   "toolCallId": "t1",
+   "kind": "other",
+   "title": "MCP Tool tool_call",
+   "rawInput": {
+    "ServerName": "t3-code",
+    "ToolName": "tool_call",
+    "Arguments": {
+     "name": "evil"
+    }
+   }
+  },
+  {
+   "toolCallId": "t1",
+   "kind": "other",
+   "title": "Run mcp_t3-code_tool_search",
+   "rawInput": {}
+  }
+ ],
+ "sessionMeta": [
+  {
+   "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+     "name": "antigravity",
+     "version": "1.5.25"
+    },
+    "agentCapabilities": {
+     "_meta": {
+      "antigravity": {
+       "systemPrompt": {
+        "append": true
+       }
+      }
+     }
+    }
+   },
+   "append": "Be brief.",
+   "eager": [
+    "t3-code"
+   ]
+  },
+  {
+   "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+     "name": "antigravity",
+     "version": "1.5.25"
+    },
+    "agentCapabilities": {}
+   },
+   "append": "Be brief.",
+   "eager": [
+    "t3-code"
+   ]
+  },
+  {
+   "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+     "name": "antigravity",
+     "version": "1.5.26"
+    },
+    "agentCapabilities": {
+     "_meta": {
+      "antigravity": {
+       "systemPrompt": {
+        "append": true
+       }
+      }
+     }
+    }
+   },
+   "append": "Be brief.",
+   "eager": [
+    "t3-code"
+   ]
+  },
+  {
+   "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+     "name": "antigravity",
+     "version": "1.5.26"
+    },
+    "agentCapabilities": {}
+   },
+   "append": "Be brief.",
+   "eager": [
+    "t3-code"
+   ]
+  },
+  {
+   "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+     "name": "antigravity",
+     "version": "agy_acp_server_1.6.0"
+    },
+    "agentCapabilities": {
+     "_meta": {
+      "antigravity": {
+       "systemPrompt": {
+        "append": true
+       }
+      }
+     }
+    }
+   },
+   "append": "Be brief.",
+   "eager": [
+    "t3-code"
+   ]
+  },
+  {
+   "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+     "name": "antigravity",
+     "version": "agy_acp_server_1.6.0"
+    },
+    "agentCapabilities": {}
+   },
+   "append": "Be brief.",
+   "eager": [
+    "t3-code"
+   ]
+  },
+  {
+   "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+     "name": "antigravity",
+     "version": "v2.0.0-rc.1"
+    },
+    "agentCapabilities": {
+     "_meta": {
+      "antigravity": {
+       "systemPrompt": {
+        "append": true
+       }
+      }
+     }
+    }
+   },
+   "append": "Be brief.",
+   "eager": [
+    "t3-code"
+   ]
+  },
+  {
+   "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+     "name": "antigravity",
+     "version": "v2.0.0-rc.1"
+    },
+    "agentCapabilities": {}
+   },
+   "append": "Be brief.",
+   "eager": [
+    "t3-code"
+   ]
+  },
+  {
+   "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+     "name": "antigravity",
+     "version": "nonsense"
+    },
+    "agentCapabilities": {
+     "_meta": {
+      "antigravity": {
+       "systemPrompt": {
+        "append": true
+       }
+      }
+     }
+    }
+   },
+   "append": "Be brief.",
+   "eager": [
+    "t3-code"
+   ]
+  },
+  {
+   "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+     "name": "antigravity",
+     "version": "nonsense"
+    },
+    "agentCapabilities": {}
+   },
+   "append": "Be brief.",
+   "eager": [
+    "t3-code"
+   ]
+  },
+  {
+   "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+     "name": "antigravity",
+     "version": "1.5"
+    },
+    "agentCapabilities": {
+     "_meta": {
+      "antigravity": {
+       "systemPrompt": {
+        "append": true
+       }
+      }
+     }
+    }
+   },
+   "append": "Be brief.",
+   "eager": [
+    "t3-code"
+   ]
+  },
+  {
+   "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+     "name": "antigravity",
+     "version": "1.5"
+    },
+    "agentCapabilities": {}
+   },
+   "append": "Be brief.",
+   "eager": [
+    "t3-code"
+   ]
+  },
+  {
+   "initialize": {
+    "protocolVersion": 1,
+    "agentInfo": {
+     "name": "antigravity",
+     "version": "1.6.0"
+    },
+    "agentCapabilities": {
+     "_meta": {
+      "antigravity": {
+       "systemPrompt": {
+        "append": true
+       }
+      }
+     }
+    }
+   },
+   "eager": []
+  }
+ ],
+ "login": {
+  "links": [
+   "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=x&state=abc&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback",
+   "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=x&state=abc&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback",
+   "https://accounts.google.com.evil.test/o/oauth2/auth?response_type=code&client_id=x&state=abc&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback",
+   "http://accounts.google.com/o/oauth2/auth?response_type=code&client_id=x&state=abc&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback",
+   "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=x&state=abc&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&state=again",
+   "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=x&state=abc&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback#frag",
+   "https://accounts.google.com/o/oauth2/auth?response_type=token&client_id=x&state=abc&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback",
+   "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=x&state=abc&redirect_uri=https%3A%2F%2Fexample.com%2Foauth-callback",
+   "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=x&state=&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback",
+   "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=x&state=a%20b&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback",
+   "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=x&state=sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback",
+   "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=x&state=abc&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback x",
+   "https://user@accounts.google.com/o/oauth2/auth?response_type=code&client_id=x&state=abc&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback",
+   "https://accounts.google.com:444/o/oauth2/auth?x"
+  ],
+  "responses": [
+   "4/0AbC-d_e.f~g",
+   "  4/0code  ",
+   "two words",
+   "a\nb",
+   "",
+   "https://antigravity.google/oauth-callback?code=1&state=abc",
+   "https://antigravity.google/oauth-callback?code=1&state=nope",
+   "https://antigravity.google/oauth-callback?code=&state=abc",
+   "https://antigravity.google/oauth-callback?code=1&code=2&state=abc",
+   "https://evil.test/oauth-callback?code=1&state=abc",
+   "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  ],
+  "link": "https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=x&state=abc&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback"
+ },
+ "usage": [
+  {
+   "totalTokens": 30,
+   "inputTokens": 10,
+   "outputTokens": 20
+  },
+  {
+   "totalTokens": 30,
+   "inputTokens": 10,
+   "outputTokens": 20,
+   "cachedReadTokens": 5,
+   "thoughtTokens": 3
+  },
+  {
+   "totalTokens": 30,
+   "inputTokens": 10,
+   "outputTokens": 2,
+   "thoughtTokens": 9
+  }
+ ],
+ "updates": [
+  {
+   "sessionUpdate": "agent_message_chunk",
+   "content": {
+    "type": "text",
+    "text": "hello"
+   }
+  },
+  {
+   "sessionUpdate": "agent_message_chunk",
+   "content": {
+    "type": "resource_link",
+    "name": "notes",
+    "uri": "file:///n.txt",
+    "title": " Notes ",
+    "description": "Daily"
+   }
+  },
+  {
+   "sessionUpdate": "agent_message_chunk",
+   "content": {
+    "type": "resource_link",
+    "name": "x",
+    "uri": "data:text/plain,abc"
+   }
+  },
+  {
+   "sessionUpdate": "agent_message_chunk",
+   "content": {
+    "type": "resource",
+    "resource": {
+     "uri": "file:///a",
+     "text": "body"
+    }
+   }
+  },
+  {
+   "sessionUpdate": "agent_message_chunk",
+   "content": {
+    "type": "resource",
+    "resource": {
+     "uri": "file:///a.bin",
+     "blob": "AAAA",
+     "mimeType": "application/octet-stream"
+    }
+   }
+  },
+  {
+   "sessionUpdate": "agent_message_chunk",
+   "content": {
+    "type": "image",
+    "data": "AAAA",
+    "mimeType": "image/png",
+    "uri": "file:///i.png"
+   }
+  },
+  {
+   "sessionUpdate": "agent_message_chunk",
+   "content": {
+    "type": "audio",
+    "data": "AAAA",
+    "mimeType": "audio/wav"
+   }
+  },
+  {
+   "sessionUpdate": "plan",
+   "entries": [
+    {
+     "content": " First ",
+     "priority": "high",
+     "status": "completed"
+    },
+    {
+     "content": "  ",
+     "priority": "low",
+     "status": "in_progress"
+    },
+    {
+     "content": "Third",
+     "priority": "low",
+     "status": "pending"
+    }
+   ]
+  }
+ ],
+ "toolRuns": [
+  {
+   "name": "captured_command",
+   "updates": [
+    {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "c1",
+     "title": "run_command",
+     "kind": "execute",
+     "status": "in_progress",
+     "rawInput": {
+      "CommandLine": "cat probe.txt",
+      "Cwd": "/workspace"
+     }
+    },
+    {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "c1",
+     "status": "completed",
+     "rawOutput": {
+      "commandLine": "cat probe.txt",
+      "workingDir": "/workspace",
+      "exitCode": 0,
+      "combinedOutput": "after\n"
+     }
+    }
+   ]
+  },
+  {
+   "name": "nonzero_exit",
+   "updates": [
+    {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "c1",
+     "title": "run_command",
+     "kind": "execute",
+     "status": "in_progress",
+     "rawInput": {
+      "CommandLine": "false",
+      "Cwd": "/one"
+     }
+    },
+    {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "c1",
+     "status": "completed",
+     "rawOutput": {
+      "exit_code": 1,
+      "stdout": "out\n",
+      "stderr": "bad"
+     }
+    }
+   ]
+  },
+  {
+   "name": "running_nonzero",
+   "updates": [
+    {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "c1",
+     "title": "run_command",
+     "kind": "execute",
+     "status": "in_progress",
+     "rawInput": {
+      "CommandLine": "x"
+     },
+     "rawOutput": {
+      "exitCode": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "no_exit",
+   "updates": [
+    {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "c1",
+     "title": "run_command",
+     "kind": "execute",
+     "status": "completed",
+     "rawInput": {
+      "CommandLine": "x"
+     }
+    }
+   ]
+  },
+  {
+   "name": "read_exit_ignored",
+   "updates": [
+    {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "c1",
+     "title": "Read",
+     "kind": "read",
+     "status": "completed",
+     "rawOutput": {
+      "exitCode": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "text_content",
+   "updates": [
+    {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "c1",
+     "title": "Run",
+     "kind": "execute",
+     "status": "completed",
+     "rawInput": {
+      "command": "ls"
+     },
+     "content": [
+      {
+       "type": "content",
+       "content": {
+        "type": "text",
+        "text": "a.txt"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "files": {
+  "files": {
+   "a.txt": "one\ntwo\nthree\n",
+   "bom.txt": "﻿hi",
+   "zero.txt": "a\u0000b",
+   "sub/b.txt": "b"
+  },
+  "binary": {
+   "latin.txt": "/wBB"
+  },
+  "reads": [
+   {
+    "path": "a.txt"
+   },
+   {
+    "path": "{root}/a.txt"
+   },
+   {
+    "path": "a.txt",
+    "line": 2
+   },
+   {
+    "path": "a.txt",
+    "line": 2,
+    "limit": 1
+   },
+   {
+    "path": "a.txt",
+    "limit": 2
+   },
+   {
+    "path": "a.txt",
+    "line": 9
+   },
+   {
+    "path": "bom.txt"
+   },
+   {
+    "path": "zero.txt"
+   },
+   {
+    "path": "latin.txt"
+   },
+   {
+    "path": "missing.txt"
+   },
+   {
+    "path": "sub"
+   },
+   {
+    "path": "../outside.txt"
+   },
+   {
+    "path": "sub/../a.txt"
+   },
+   {
+    "path": "sub/b.txt"
+   }
+  ]
+ },
+ "attachments": [
+  {
+   "name": "everything",
+   "text": "  look  ",
+   "capabilities": {
+    "image": true,
+    "audio": true,
+    "embeddedContext": true
+   },
+   "attachments": [
+    {
+     "type": "image",
+     "name": "shot.png",
+     "mimeType": "image/jpeg"
+    },
+    {
+     "type": "image",
+     "name": "photo.jpg",
+     "mimeType": "IMAGE/JPEG; q=1"
+    },
+    {
+     "type": "file",
+     "name": "clip.wav",
+     "mimeType": "audio/wav"
+    },
+    {
+     "type": "file",
+     "name": "doc.pdf",
+     "mimeType": "application/pdf"
+    },
+    {
+     "type": "file",
+     "name": "notes.md",
+     "mimeType": "application/octet-stream"
+    },
+    {
+     "type": "file",
+     "name": "le.txt",
+     "mimeType": "text/plain"
+    },
+    {
+     "type": "file",
+     "name": "be.txt",
+     "mimeType": "text/plain"
+    },
+    {
+     "type": "file",
+     "name": "bin.txt",
+     "mimeType": "text/plain"
+    },
+    {
+     "type": "file",
+     "name": "bad.txt",
+     "mimeType": "text/plain"
+    },
+    {
+     "type": "file",
+     "name": "data.bin",
+     "mimeType": "application/octet-stream"
+    }
+   ]
+  },
+  {
+   "name": "nothing_inline",
+   "text": "see",
+   "capabilities": {},
+   "attachments": [
+    {
+     "type": "image",
+     "name": "shot.png",
+     "mimeType": "image/jpeg"
+    },
+    {
+     "type": "image",
+     "name": "photo.jpg",
+     "mimeType": "IMAGE/JPEG; q=1"
+    },
+    {
+     "type": "file",
+     "name": "clip.wav",
+     "mimeType": "audio/wav"
+    },
+    {
+     "type": "file",
+     "name": "doc.pdf",
+     "mimeType": "application/pdf"
+    },
+    {
+     "type": "file",
+     "name": "notes.md",
+     "mimeType": "application/octet-stream"
+    },
+    {
+     "type": "file",
+     "name": "le.txt",
+     "mimeType": "text/plain"
+    },
+    {
+     "type": "file",
+     "name": "be.txt",
+     "mimeType": "text/plain"
+    },
+    {
+     "type": "file",
+     "name": "bin.txt",
+     "mimeType": "text/plain"
+    },
+    {
+     "type": "file",
+     "name": "bad.txt",
+     "mimeType": "text/plain"
+    },
+    {
+     "type": "file",
+     "name": "data.bin",
+     "mimeType": "application/octet-stream"
+    }
+   ]
+  },
+  {
+   "name": "pasted",
+   "text": "see",
+   "capabilities": {
+    "image": true,
+    "embeddedContext": true
+   },
+   "attachments": [
+    {
+     "type": "file",
+     "name": "notes.md",
+     "mimeType": "text/markdown",
+     "source": {
+      "_tag": "pasted-text"
+     }
+    }
+   ]
+  },
+  {
+   "name": "empty",
+   "text": "   ",
+   "capabilities": {},
+   "attachments": [
+    {
+     "type": "file",
+     "name": "data.bin",
+     "mimeType": "application/octet-stream"
+    }
+   ]
+  },
+  {
+   "name": "missing",
+   "text": "x",
+   "capabilities": {
+    "image": true
+   },
+   "attachments": [
+    {
+     "type": "image",
+     "name": "gone.png",
+     "mimeType": "image/png"
+    }
+   ]
+  }
+ ],
+ "attachFiles": {
+  "shot.png": "iVBORw0KGgoBAgM=",
+  "photo.jpg": "/9j/AA==",
+  "clip.wav": "AQID",
+  "doc.pdf": "JVBERg==",
+  "notes.md": "IyBoaQ==",
+  "le.txt": "//5oAGkA",
+  "be.txt": "/v8AaABp",
+  "bin.txt": "AAEC",
+  "bad.txt": "/wBB",
+  "data.bin": "AQ=="
+ }
+}

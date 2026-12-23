@@ -1,0 +1,70 @@
+{
+ "scenario": "web_search",
+ "threads": [
+  {
+   "nativeThreadIds": [
+    "01a0d5ee-87e4-7461-9ab7-5c316b503107"
+   ],
+   "items": [
+    {
+     "nativeThreadId": "01a0d5ee-87e4-7461-9ab7-5c316b503107",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Search the web for FIFA World Cup ticket pricing, then answer exactly: web search fixture complete"
+    },
+    {
+     "nativeItemId": "msg_03bceefdcc0be4af016ab5be1abc7887d09187d9bc35241854",
+     "nativeThreadId": "01a0d5ee-87e4-7461-9ab7-5c316b503107",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "I’ll check current ticket pricing sources on the web, then return the exact requested phrase.",
+     "phase": "commentary"
+    },
+    {
+     "nativeItemId": "exec-f0a0c7db-02b9-449e-9981-9d588f7509ad",
+     "nativeThreadId": "01a0d5ee-87e4-7461-9ab7-5c316b503107",
+     "type": "web_search",
+     "status": "completed",
+     "title": null,
+     "patterns": [
+      "FIFA World Cup 2026 ticket prices official"
+     ]
+    },
+    {
+     "nativeItemId": "msg_03bceefdcc0be4af016ab5be1f494887d080c69010f9873eec",
+     "nativeThreadId": "01a0d5ee-87e4-7461-9ab7-5c316b503107",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "web search fixture complete",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a0d5ee-87e4-7461-9ab7-5c316b503107",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a0d5ee-8888-7d30-8f2b-68fe28f521bc",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 25428,
+      "maxTokens": 258400,
+      "inputTokens": 25420,
+      "cachedInputTokens": 21248,
+      "outputTokens": 8,
+      "reasoningOutputTokens": 0
+     }
+    }
+   ],
+   "runs": [
+    "completed"
+   ]
+  }
+ ]
+}

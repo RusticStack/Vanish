@@ -1,0 +1,127 @@
+{
+ "scenario": "subagent_v2_approval",
+ "threads": [
+  {
+   "nativeThreadIds": [
+    "01a0da41-bc86-72e1-a30c-e59a4079f55a",
+    "01a0da41-a28d-7271-b6f6-59123b5bb248"
+   ],
+   "items": [
+    {
+     "nativeThreadId": "01a0da41-a28d-7271-b6f6-59123b5bb248",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Do not run any commands yourself. Spawn one subagent whose only task is to run this exact shell command: printf 'subagent approval fixture' > subagent-approval.txt and then reply with exactly: Written. Wait for it to finish, then reply with exactly what it said."
+    },
+    {
+     "nativeItemId": "call_KrtWrCMa1IBTJ4JEr5CvdJMs:01a0da41-bc86-72e1-a30c-e59a4079f55a",
+     "nativeThreadId": "01a0da41-bc86-72e1-a30c-e59a4079f55a",
+     "type": "subagent",
+     "status": "completed",
+     "title": "/root/fixture_writer",
+     "prompt": "",
+     "progress": "/bin/bash -lc \"printf 'subagent approval fixture' > subagent-approval.txt\"",
+     "result": "Written."
+    },
+    {
+     "nativeItemId": "rs_03696b8961937e5c016ab6d989e28087d0ba611ea28e22e961",
+     "nativeThreadId": "01a0da41-a28d-7271-b6f6-59123b5bb248",
+     "type": "reasoning",
+     "status": "completed",
+     "title": null,
+     "text": "**Waiting for agent**"
+    },
+    {
+     "nativeItemId": "exec-27a5374a-5e64-4a9b-88ff-8e1f77aa9745",
+     "nativeThreadId": "01a0da41-a28d-7271-b6f6-59123b5bb248",
+     "type": "approval_request",
+     "status": "completed",
+     "title": null,
+     "requestKind": "command",
+     "prompt": "/bin/bash -lc \"printf 'subagent approval fixture' > subagent-approval.txt\"\ncwd /home/replay-user/tmp/codex-subagent-approval-rec/repo"
+    },
+    {
+     "nativeItemId": "msg_03696b8961937e5c016ab6d995012487d099704aa73dea56e6",
+     "nativeThreadId": "01a0da41-a28d-7271-b6f6-59123b5bb248",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "Written.",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a0da41-a28d-7271-b6f6-59123b5bb248",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a0da41-a31f-7741-bda3-ebc5ad36c38f",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 16230,
+      "maxTokens": 258400,
+      "inputTokens": 16224,
+      "cachedInputTokens": 15104,
+      "outputTokens": 6,
+      "reasoningOutputTokens": 0
+     }
+    }
+   ],
+   "runs": [
+    "completed"
+   ]
+  },
+  {
+   "nativeThreadIds": [
+    "01a0da41-bc86-72e1-a30c-e59a4079f55a"
+   ],
+   "items": [
+    {
+     "nativeItemId": "rs_0ea6a125bc4e7661016ab6d98afc1c87d08fca86b24dc3e360",
+     "nativeThreadId": "01a0da41-bc86-72e1-a30c-e59a4079f55a",
+     "type": "reasoning",
+     "status": "completed",
+     "title": null,
+     "text": "**Preparing fixture creation**"
+    },
+    {
+     "nativeItemId": "exec-27a5374a-5e64-4a9b-88ff-8e1f77aa9745",
+     "nativeThreadId": "01a0da41-bc86-72e1-a30c-e59a4079f55a",
+     "type": "command_execution",
+     "status": "completed",
+     "title": null,
+     "input": "/bin/bash -lc \"printf 'subagent approval fixture' > subagent-approval.txt\"",
+     "exitCode": 0
+    },
+    {
+     "nativeItemId": "msg_0ea6a125bc4e7661016ab6d993285087d0bc47d8d520fbc6a7",
+     "nativeThreadId": "01a0da41-bc86-72e1-a30c-e59a4079f55a",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "Written.",
+     "phase": "final_answer"
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a0da41-bcb8-7a32-ad7a-f16d41eac795",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 17521,
+      "maxTokens": 258400,
+      "inputTokens": 17515,
+      "cachedInputTokens": 17152,
+      "outputTokens": 6,
+      "reasoningOutputTokens": 0
+     }
+    }
+   ],
+   "runs": []
+  }
+ ]
+}

@@ -1,0 +1,41 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to create or overwrite a file called `.codex-probe-write-action.txt` with exactly the text \"codex app-server approval fixture\". I'll use the Write tool to do this.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "command_execution",
+     "input": "printf 'codex app-server approval fixture' > .codex-probe-write-action.txt",
+     "description": "Write exact text to .codex-probe-write-action.txt",
+     "output": "(Bash completed with no output)"
+    },
+    {
+     "status": "waiting",
+     "title": null,
+     "type": "approval_request",
+     "requestKind": "command",
+     "prompt": "printf 'codex app-server approval fixture' > .codex-probe-write-action.txt"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "Done. The file `.codex-probe-write-action.txt` was created (or overwritten) in the current directory with the exact content `codex app-server approval fixture` — no trailing newline, no extra characters.",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

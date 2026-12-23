@@ -1,0 +1,848 @@
+[
+ {
+  "params": {
+   "serverName": "computer-use",
+   "threadId": "t",
+   "turnId": "u",
+   "mode": "form",
+   "requestedSchema": {
+    "type": "object",
+    "properties": {
+     "approval": {
+      "type": "string",
+      "oneOf": [
+       {
+        "const": "once",
+        "title": "Allow once"
+       },
+       {
+        "const": "session",
+        "title": "Allow for this session"
+       },
+       {
+        "const": "always",
+        "title": "Always allow Safari"
+       }
+      ]
+     }
+    },
+    "required": [
+     "approval"
+    ]
+   },
+   "message": "Allow ChatGPT to use Safari?",
+   "_meta": {
+    "app_name": "Safari",
+    "persist": [
+     "session",
+     "always"
+    ]
+   }
+  },
+  "described": {
+   "appName": "Safari",
+   "options": [
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    },
+    {
+     "decision": "decline",
+     "label": "Decline"
+    },
+    {
+     "decision": "acceptForSession",
+     "label": "Allow for this session"
+    },
+    {
+     "decision": "acceptAlways",
+     "label": "Always allow Safari"
+    },
+    {
+     "decision": "accept",
+     "label": "Approve"
+    }
+   ]
+  },
+  "tool": null,
+  "responses": {
+   "accept": {
+    "action": "accept",
+    "content": {
+     "approval": "once"
+    }
+   },
+   "acceptForSession": {
+    "action": "accept",
+    "_meta": {
+     "persist": "session"
+    },
+    "content": {
+     "approval": "session"
+    }
+   },
+   "acceptAlways": {
+    "action": "accept",
+    "_meta": {
+     "persist": "always"
+    },
+    "content": {
+     "approval": "always"
+    }
+   },
+   "decline": {
+    "action": "decline"
+   },
+   "cancel": {
+    "action": "cancel"
+   }
+  }
+ },
+ {
+  "params": {
+   "serverName": "computer-use",
+   "threadId": "t",
+   "turnId": "u",
+   "mode": "form",
+   "requestedSchema": {
+    "type": "object",
+    "properties": {
+     "approval": {
+      "type": "string",
+      "oneOf": [
+       {
+        "const": "once",
+        "title": "Allow once"
+       },
+       {
+        "const": "session",
+        "title": "Allow for this session"
+       },
+       {
+        "const": "always",
+        "title": "Always allow Safari"
+       }
+      ]
+     }
+    },
+    "required": [
+     "approval"
+    ]
+   },
+   "message": "Allow ChatGPT to use Safari?"
+  },
+  "described": {
+   "appName": "Safari",
+   "options": [
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    },
+    {
+     "decision": "decline",
+     "label": "Decline"
+    },
+    {
+     "decision": "acceptForSession",
+     "label": "Allow for this session"
+    },
+    {
+     "decision": "acceptAlways",
+     "label": "Always allow Safari"
+    },
+    {
+     "decision": "accept",
+     "label": "Approve"
+    }
+   ]
+  },
+  "tool": null,
+  "responses": {
+   "accept": {
+    "action": "accept",
+    "content": {
+     "approval": "once"
+    }
+   },
+   "acceptForSession": {
+    "action": "accept",
+    "_meta": {
+     "persist": "session"
+    },
+    "content": {
+     "approval": "session"
+    }
+   },
+   "acceptAlways": {
+    "action": "accept",
+    "_meta": {
+     "persist": "always"
+    },
+    "content": {
+     "approval": "always"
+    }
+   },
+   "decline": {
+    "action": "decline"
+   },
+   "cancel": {
+    "action": "cancel"
+   }
+  }
+ },
+ {
+  "params": {
+   "serverName": "computer-use",
+   "threadId": "t",
+   "turnId": "u",
+   "mode": "form",
+   "requestedSchema": {
+    "type": "object",
+    "properties": {
+     "email": {
+      "type": "string",
+      "format": "email"
+     }
+    },
+    "required": [
+     "email"
+    ]
+   },
+   "message": "Email?"
+  },
+  "described": {
+   "appName": "computer-use",
+   "options": [
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    },
+    {
+     "decision": "decline",
+     "label": "Decline"
+    },
+    {
+     "decision": "accept",
+     "label": "Approve"
+    }
+   ]
+  },
+  "tool": null,
+  "responses": {
+   "accept": {
+    "action": "cancel"
+   },
+   "acceptForSession": {
+    "action": "cancel"
+   },
+   "acceptAlways": {
+    "action": "cancel"
+   },
+   "decline": {
+    "action": "decline"
+   },
+   "cancel": {
+    "action": "cancel"
+   }
+  }
+ },
+ {
+  "params": {
+   "serverName": "computer-use",
+   "threadId": "t",
+   "turnId": "u",
+   "mode": "form",
+   "requestedSchema": {
+    "type": "object",
+    "properties": {},
+    "required": []
+   },
+   "message": "Run tool?",
+   "_meta": {
+    "codex_approval_kind": "mcp_tool_call",
+    "tool_name": "read_thing",
+    "persist": [
+     "session",
+     "always"
+    ]
+   }
+  },
+  "described": {
+   "appName": "computer-use",
+   "options": [
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    },
+    {
+     "decision": "decline",
+     "label": "Decline"
+    },
+    {
+     "decision": "acceptForSession",
+     "label": "Always allow this session"
+    },
+    {
+     "decision": "acceptAlways",
+     "label": "Always allow"
+    },
+    {
+     "decision": "accept",
+     "label": "Approve"
+    }
+   ]
+  },
+  "tool": "read_thing",
+  "responses": {
+   "accept": {
+    "action": "accept",
+    "content": {}
+   },
+   "acceptForSession": {
+    "action": "accept",
+    "_meta": {
+     "persist": "session"
+    },
+    "content": {}
+   },
+   "acceptAlways": {
+    "action": "accept",
+    "_meta": {
+     "persist": "always"
+    },
+    "content": {}
+   },
+   "decline": {
+    "action": "decline"
+   },
+   "cancel": {
+    "action": "cancel"
+   }
+  }
+ },
+ {
+  "params": {
+   "serverName": "computer-use",
+   "threadId": "t",
+   "turnId": "u",
+   "mode": "form",
+   "requestedSchema": {
+    "type": "object",
+    "properties": {},
+    "required": []
+   },
+   "message": "Run tool?",
+   "_meta": {
+    "codex_approval_kind": "mcp_tool_call",
+    "tool_name": "read thing",
+    "persist": "always"
+   }
+  },
+  "described": {
+   "appName": "computer-use",
+   "options": [
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    },
+    {
+     "decision": "decline",
+     "label": "Decline"
+    },
+    {
+     "decision": "acceptAlways",
+     "label": "Always allow"
+    },
+    {
+     "decision": "accept",
+     "label": "Approve"
+    }
+   ]
+  },
+  "tool": null,
+  "responses": {
+   "accept": {
+    "action": "accept",
+    "content": {}
+   },
+   "acceptForSession": {
+    "action": "accept",
+    "_meta": {
+     "persist": "session"
+    },
+    "content": {}
+   },
+   "acceptAlways": {
+    "action": "accept",
+    "_meta": {
+     "persist": "always"
+    },
+    "content": {}
+   },
+   "decline": {
+    "action": "decline"
+   },
+   "cancel": {
+    "action": "cancel"
+   }
+  }
+ },
+ {
+  "params": {
+   "serverName": "computer-use",
+   "threadId": "t",
+   "turnId": "u",
+   "mode": "form",
+   "requestedSchema": {
+    "type": "object",
+    "properties": {},
+    "required": []
+   },
+   "message": "Open?",
+   "_meta": {
+    "allowPersistentApproval": true,
+    "target": {
+     "name": "Notes"
+    }
+   }
+  },
+  "described": {
+   "appName": "Notes",
+   "options": [
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    },
+    {
+     "decision": "decline",
+     "label": "Decline"
+    },
+    {
+     "decision": "acceptAlways",
+     "label": "Always allow"
+    },
+    {
+     "decision": "accept",
+     "label": "Approve"
+    }
+   ]
+  },
+  "tool": null,
+  "responses": {
+   "accept": {
+    "action": "accept",
+    "content": {}
+   },
+   "acceptForSession": {
+    "action": "accept",
+    "_meta": {
+     "persist": "session"
+    },
+    "content": {}
+   },
+   "acceptAlways": {
+    "action": "accept",
+    "_meta": {
+     "persist": "always"
+    },
+    "content": {}
+   },
+   "decline": {
+    "action": "decline"
+   },
+   "cancel": {
+    "action": "cancel"
+   }
+  }
+ },
+ {
+  "params": {
+   "serverName": "computer-use",
+   "threadId": "t",
+   "turnId": "u",
+   "mode": "form",
+   "requestedSchema": {
+    "type": "object",
+    "properties": {
+     "persist": {
+      "type": "boolean",
+      "title": "Don't ask again"
+     }
+    },
+    "required": []
+   },
+   "message": "Ok?",
+   "_meta": {
+    "connector_name": "Mail"
+   }
+  },
+  "described": {
+   "appName": "Mail",
+   "options": [
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    },
+    {
+     "decision": "decline",
+     "label": "Decline"
+    },
+    {
+     "decision": "acceptAlways",
+     "label": "Don't ask again"
+    },
+    {
+     "decision": "accept",
+     "label": "Approve"
+    }
+   ]
+  },
+  "tool": null,
+  "responses": {
+   "accept": {
+    "action": "accept",
+    "content": {
+     "persist": false
+    }
+   },
+   "acceptForSession": {
+    "action": "accept",
+    "_meta": {
+     "persist": "session"
+    },
+    "content": {
+     "persist": false
+    }
+   },
+   "acceptAlways": {
+    "action": "accept",
+    "_meta": {
+     "persist": "always"
+    },
+    "content": {
+     "persist": true
+    }
+   },
+   "decline": {
+    "action": "decline"
+   },
+   "cancel": {
+    "action": "cancel"
+   }
+  }
+ },
+ {
+  "params": {
+   "serverName": "computer-use",
+   "threadId": "t",
+   "turnId": "u",
+   "mode": "form",
+   "requestedSchema": {
+    "type": "object",
+    "properties": {
+     "remember": {
+      "type": "boolean",
+      "title": "Remember always",
+      "default": false
+     }
+    },
+    "required": []
+   },
+   "message": "Ok?"
+  },
+  "described": {
+   "appName": "computer-use",
+   "options": [
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    },
+    {
+     "decision": "decline",
+     "label": "Decline"
+    },
+    {
+     "decision": "acceptAlways",
+     "label": "Remember always"
+    },
+    {
+     "decision": "accept",
+     "label": "Approve"
+    }
+   ]
+  },
+  "tool": null,
+  "responses": {
+   "accept": {
+    "action": "accept",
+    "content": {
+     "remember": false
+    }
+   },
+   "acceptForSession": {
+    "action": "accept",
+    "_meta": {
+     "persist": "session"
+    },
+    "content": {
+     "remember": false
+    }
+   },
+   "acceptAlways": {
+    "action": "accept",
+    "_meta": {
+     "persist": "always"
+    },
+    "content": {
+     "remember": true
+    }
+   },
+   "decline": {
+    "action": "decline"
+   },
+   "cancel": {
+    "action": "cancel"
+   }
+  }
+ },
+ {
+  "params": {
+   "serverName": "computer-use",
+   "threadId": "t",
+   "turnId": "u",
+   "mode": "form",
+   "requestedSchema": {
+    "type": "object",
+    "properties": {
+     "approval": {
+      "type": "string",
+      "enum": [
+       "approve",
+       "approve_for_session"
+      ],
+      "enumNames": [
+       "Yes",
+       "Yes, this session"
+      ]
+     }
+    },
+    "required": [
+     "approval"
+    ]
+   },
+   "message": "Ok?"
+  },
+  "described": {
+   "appName": "computer-use",
+   "options": [
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    },
+    {
+     "decision": "decline",
+     "label": "Decline"
+    },
+    {
+     "decision": "acceptForSession",
+     "label": "Yes, this session"
+    },
+    {
+     "decision": "accept",
+     "label": "Approve"
+    }
+   ]
+  },
+  "tool": null,
+  "responses": {
+   "accept": {
+    "action": "accept",
+    "content": {
+     "approval": "approve"
+    }
+   },
+   "acceptForSession": {
+    "action": "accept",
+    "_meta": {
+     "persist": "session"
+    },
+    "content": {
+     "approval": "approve_for_session"
+    }
+   },
+   "acceptAlways": {
+    "action": "cancel"
+   },
+   "decline": {
+    "action": "decline"
+   },
+   "cancel": {
+    "action": "cancel"
+   }
+  }
+ },
+ {
+  "params": {
+   "serverName": "computer-use",
+   "threadId": "t",
+   "turnId": "u",
+   "mode": "form",
+   "requestedSchema": {
+    "type": "object",
+    "properties": {
+     "approval": {
+      "type": "string",
+      "enum": [
+       "Allow once only",
+       "Allow this time"
+      ]
+     },
+     "note": {
+      "type": "string",
+      "default": "n"
+     }
+    },
+    "required": [
+     "approval"
+    ]
+   },
+   "message": "Ok?"
+  },
+  "described": {
+   "appName": "computer-use",
+   "options": [
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    },
+    {
+     "decision": "decline",
+     "label": "Decline"
+    },
+    {
+     "decision": "accept",
+     "label": "Approve"
+    }
+   ]
+  },
+  "tool": null,
+  "responses": {
+   "accept": {
+    "action": "accept",
+    "content": {
+     "approval": "Allow once only",
+     "note": "n"
+    }
+   },
+   "acceptForSession": {
+    "action": "cancel"
+   },
+   "acceptAlways": {
+    "action": "cancel"
+   },
+   "decline": {
+    "action": "decline"
+   },
+   "cancel": {
+    "action": "cancel"
+   }
+  }
+ },
+ {
+  "params": {
+   "serverName": "computer-use",
+   "threadId": "t",
+   "turnId": "u",
+   "mode": "url",
+   "url": "https://example.com",
+   "elicitationId": "e1",
+   "message": "Sign in"
+  },
+  "described": {
+   "appName": "computer-use",
+   "options": [
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    },
+    {
+     "decision": "decline",
+     "label": "Decline"
+    },
+    {
+     "decision": "accept",
+     "label": "Approve"
+    }
+   ]
+  },
+  "tool": null,
+  "responses": {
+   "accept": {
+    "action": "cancel"
+   },
+   "acceptForSession": {
+    "action": "cancel"
+   },
+   "acceptAlways": {
+    "action": "cancel"
+   },
+   "decline": {
+    "action": "decline"
+   },
+   "cancel": {
+    "action": "cancel"
+   }
+  }
+ },
+ {
+  "params": {
+   "serverName": "computer-use",
+   "threadId": "t",
+   "turnId": "u",
+   "mode": "openai/form",
+   "requestedSchema": null,
+   "message": "Plain"
+  },
+  "described": {
+   "appName": "computer-use",
+   "options": [
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    },
+    {
+     "decision": "decline",
+     "label": "Decline"
+    },
+    {
+     "decision": "accept",
+     "label": "Approve"
+    }
+   ]
+  },
+  "tool": null,
+  "responses": {
+   "accept": {
+    "action": "accept"
+   },
+   "acceptForSession": {
+    "action": "accept",
+    "_meta": {
+     "persist": "session"
+    }
+   },
+   "acceptAlways": {
+    "action": "accept",
+    "_meta": {
+     "persist": "always"
+    }
+   },
+   "decline": {
+    "action": "decline"
+   },
+   "cancel": {
+    "action": "cancel"
+   }
+  }
+ }
+]

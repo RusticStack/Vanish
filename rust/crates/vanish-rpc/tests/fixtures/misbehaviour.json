@@ -1,0 +1,184 @@
+{
+ "notJson": {
+  "steps": [
+   {
+    "from": "client",
+    "text": "{nope"
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Defect\",\"defect\":{\"name\":\"SyntaxError\",\"message\":\"Expected property name or '}' in JSON at position 1 (line 1 column 2)\"}}"
+   },
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Ping\"}"
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Pong\"}"
+   }
+  ],
+  "close": null
+ },
+ "unknownTag": {
+  "steps": [
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Nope\"}"
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Defect\",\"defect\":\"Unknown request tag: Nope\"}"
+   },
+   {
+    "from": "client",
+    "text": "{\"nothing\":1}"
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Defect\",\"defect\":\"Unknown request tag: undefined\"}"
+   }
+  ],
+  "close": null
+ },
+ "badId": {
+  "steps": [
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Request\",\"tag\":\"echo\",\"payload\":1,\"headers\":[]}"
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Defect\",\"defect\":\"Invalid request id: undefined\"}"
+   }
+  ],
+  "close": null
+ },
+ "stringId": {
+  "steps": [
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Request\",\"id\":\"abc\",\"tag\":\"echo\",\"payload\":1,\"headers\":[]}"
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Exit\",\"requestId\":\"abc\",\"exit\":{\"_tag\":\"Success\",\"value\":1}}"
+   },
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Request\",\"id\":\"abd\",\"tag\":\"nope\",\"payload\":1,\"headers\":[]}"
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Exit\",\"requestId\":\"abd\",\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":\"Unknown request tag: nope\"}]}}"
+   }
+  ],
+  "close": null
+ },
+ "batch": {
+  "steps": [
+   {
+    "from": "client",
+    "text": "[{\"_tag\":\"Ping\"},{\"_tag\":\"Ping\"}]"
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Pong\"}"
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Pong\"}"
+   }
+  ],
+  "close": null
+ },
+ "binary": {
+  "steps": [
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Request\",\"id\":1,\"tag\":\"echo\",\"payload\":\"from bytes\",\"headers\":[]}",
+    "binary": true
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Exit\",\"requestId\":1,\"exit\":{\"_tag\":\"Success\",\"value\":\"from bytes\"}}"
+   }
+  ],
+  "close": null
+ },
+ "strayAckAndInterrupt": {
+  "steps": [
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Ack\",\"requestId\":9}"
+   },
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Interrupt\",\"requestId\":9}"
+   },
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Eof\"}"
+   },
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Ping\"}"
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Pong\"}"
+   }
+  ],
+  "close": null
+ },
+ "duplicateId": {
+  "steps": [
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Request\",\"id\":1,\"tag\":\"sleep\",\"payload\":{\"ms\":60000},\"headers\":[]}"
+   },
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Request\",\"id\":1,\"tag\":\"sleep\",\"payload\":{\"ms\":60000},\"headers\":[]}"
+   }
+  ],
+  "close": 1001
+ },
+ "unwindowedStream": {
+  "steps": [
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Request\",\"id\":1,\"tag\":\"count\",\"payload\":{\"n\":3},\"headers\":[]}"
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Chunk\",\"requestId\":1,\"values\":[{\"i\":0,\"pad\":\"\"}]}"
+   },
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Ack\",\"requestId\":1}"
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Chunk\",\"requestId\":1,\"values\":[{\"i\":1,\"pad\":\"\"}]}"
+   },
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Ack\",\"requestId\":1}"
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Chunk\",\"requestId\":1,\"values\":[{\"i\":2,\"pad\":\"\"}]}"
+   },
+   {
+    "from": "client",
+    "text": "{\"_tag\":\"Ack\",\"requestId\":1}"
+   },
+   {
+    "from": "server",
+    "text": "{\"_tag\":\"Exit\",\"requestId\":1,\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+   }
+  ],
+  "close": null
+ }
+}

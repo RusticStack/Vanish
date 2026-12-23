@@ -1,0 +1,52 @@
+{
+ "observed": {
+  "values": [
+   {
+    "i": 0,
+    "pad": ""
+   },
+   {
+    "i": 1,
+    "pad": ""
+   },
+   {
+    "i": 2,
+    "pad": ""
+   }
+  ],
+  "exit": {
+   "ok": false,
+   "causes": [
+    {
+     "tag": "Fail",
+     "error": {
+      "reason": "stopped",
+      "after": 3
+     }
+    }
+   ]
+  }
+ },
+ "frames": [
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Request\",\"id\":8,\"tag\":\"count\",\"payload\":{\"n\":10,\"failAfter\":3},\"headers\":[]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":8,\"values\":[{\"i\":0,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":8,\"values\":[{\"i\":1,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":8,\"values\":[{\"i\":2,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Exit\",\"requestId\":8,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Fail\",\"error\":{\"reason\":\"stopped\",\"after\":3}}]}}"
+  }
+ ]
+}

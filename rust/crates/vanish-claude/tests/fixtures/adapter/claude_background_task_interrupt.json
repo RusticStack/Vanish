@@ -1,0 +1,60 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "interrupted"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to make two specific Bash tool calls in sequence. Let me do them one after the other.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "Starting the background task first.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "command_execution",
+     "input": "sleep 30 && echo BG_INTERRUPT_DONE",
+     "description": "Background sleep task",
+     "output": "Command running in background with ID: bt3kw2qpn. Output is being written to: /tmp/claude-replay/4f157dc1-b8c2-42ca-914f-e7234e47ca31/tasks/bt3kw2qpn.output. You will be notified when it completes. To check interim output, use Read on that file path."
+    },
+    {
+     "status": "completed",
+     "title": "Interrupt requested",
+     "type": "run_interrupt_request",
+     "message": "Stopped by user"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "Now running the foreground task.",
+     "streaming": false
+    },
+    {
+     "status": "interrupted",
+     "title": null,
+     "type": "command_execution",
+     "input": "node -e \"setTimeout(() => console.log('FG_DONE'), 30000)\"",
+     "description": "Foreground node timeout task"
+    },
+    {
+     "status": "interrupted",
+     "title": "Interrupted",
+     "type": "run_interrupt_result",
+     "message": "Stopped by user"
+    }
+   ]
+  }
+ ]
+}

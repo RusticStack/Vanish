@@ -1,0 +1,69 @@
+{
+ "scenario": "tool_call_workspace_never",
+ "threads": [
+  {
+   "nativeThreadIds": [
+    "01a0d5ed-896f-73b3-8c42-3ffa820eb343"
+   ],
+   "items": [
+    {
+     "nativeThreadId": "01a0d5ed-896f-73b3-8c42-3ffa820eb343",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Create or overwrite .codex-probe-write-action.txt with exactly this text: codex app-server approval fixture. Use a local shell command or file edit only, then briefly report what happened. Do not read package metadata, use GitHub, use web, or use MCP."
+    },
+    {
+     "nativeItemId": "msg_0158c37667c5446c016ab5bdd9725087d0b7565268186ee142",
+     "nativeThreadId": "01a0d5ed-896f-73b3-8c42-3ffa820eb343",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "I’ll write the exact text to the requested file with a local shell command.",
+     "phase": "commentary"
+    },
+    {
+     "nativeItemId": "exec-0aedac8d-7d1e-4a69-8d3e-14fa41449e6e",
+     "nativeThreadId": "01a0d5ed-896f-73b3-8c42-3ffa820eb343",
+     "type": "command_execution",
+     "status": "completed",
+     "title": null,
+     "input": "/bin/bash -lc \"printf '%s' 'codex app-server approval fixture.' > .codex-probe-write-action.txt\"",
+     "exitCode": 0
+    },
+    {
+     "nativeItemId": "msg_0158c37667c5446c016ab5bddd677887d083f28a9559bf7626",
+     "nativeThreadId": "01a0d5ed-896f-73b3-8c42-3ffa820eb343",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "Created `.codex-probe-write-action.txt` with exactly `codex app-server approval fixture.`",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a0d5ed-896f-73b3-8c42-3ffa820eb343",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a0d5ed-8a2a-7002-b65d-fe5885c9f4e0",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 21915,
+      "maxTokens": 258400,
+      "inputTokens": 21891,
+      "cachedInputTokens": 21248,
+      "outputTokens": 24,
+      "reasoningOutputTokens": 0
+     }
+    }
+   ],
+   "runs": [
+    "completed"
+   ]
+  }
+ ]
+}

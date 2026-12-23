@@ -1,0 +1,35 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed",
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "compact probe first turn",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "A_REPORTED",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": "Context compacted",
+     "type": "compaction",
+     "driver": "claudeAgent",
+     "beforeTokenCount": 27445,
+     "afterTokenCount": 1192
+    }
+   ]
+  }
+ ]
+}

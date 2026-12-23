@@ -1,0 +1,75 @@
+{
+ "scenario": "plan_questions",
+ "threads": [
+  {
+   "nativeThreadIds": [
+    "01a0d5ef-3a6a-75d0-9942-61b29ab82328"
+   ],
+   "items": [
+    {
+     "nativeThreadId": "01a0d5ef-3a6a-75d0-9942-61b29ab82328",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Use request_user_input to ask one multiple-choice clarifying question about whether this fixture should prefer strict schemas or UI flexibility. After receiving the answer, respond exactly: plan questions fixture complete"
+    },
+    {
+     "nativeItemId": "call_wGA02D7XQQj0vzorvK4ZrwKN",
+     "nativeThreadId": "01a0d5ef-3a6a-75d0-9942-61b29ab82328",
+     "type": "user_input_request",
+     "status": "completed",
+     "title": null,
+     "questions": [
+      {
+       "id": "schema_preference",
+       "header": "Fixture",
+       "question": "Should this fixture prefer strict schemas or UI flexibility?",
+       "options": [
+        {
+         "label": "Strict schemas (Recommended)",
+         "description": "Keep fixture data tightly validated, even if UI variations are harder to represent."
+        },
+        {
+         "label": "UI flexibility",
+         "description": "Allow fixture shapes that better support varied UI states, with looser validation."
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "nativeItemId": "msg_028f9564f7cc52f0016ab5be4c609887d09ffdd45f53ffdc49",
+     "nativeThreadId": "01a0d5ef-3a6a-75d0-9942-61b29ab82328",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "plan questions fixture complete",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a0d5ef-3a6a-75d0-9942-61b29ab82328",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a0d5ef-3b5a-7bb2-9cd2-da112b6b158f",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 21465,
+      "maxTokens": 258400,
+      "inputTokens": 21457,
+      "cachedInputTokens": 20224,
+      "outputTokens": 8,
+      "reasoningOutputTokens": 0
+     }
+    }
+   ],
+   "runs": [
+    "completed"
+   ]
+  }
+ ]
+}

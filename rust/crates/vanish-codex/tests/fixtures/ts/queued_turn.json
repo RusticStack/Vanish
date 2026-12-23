@@ -1,0 +1,86 @@
+{
+ "scenario": "queued_turn",
+ "threads": [
+  {
+   "nativeThreadIds": [
+    "01a0d5ed-3b1d-7b03-a1a3-075d3fa4bc67"
+   ],
+   "items": [
+    {
+     "nativeThreadId": "01a0d5ed-3b1d-7b03-a1a3-075d3fa4bc67",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Respond with exactly: first fixture turn complete"
+    },
+    {
+     "nativeItemId": "msg_0e736caa8e522655016ab5bdc6199487d097782bddce2cbb65",
+     "nativeThreadId": "01a0d5ed-3b1d-7b03-a1a3-075d3fa4bc67",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "first fixture turn complete",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a0d5ed-3b1d-7b03-a1a3-075d3fa4bc67",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    },
+    {
+     "nativeThreadId": "01a0d5ed-3b1d-7b03-a1a3-075d3fa4bc67",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Respond with exactly: second fixture turn complete"
+    },
+    {
+     "nativeItemId": "msg_0e736caa8e522655016ab5bdc815b887d0aad2681e25df89ff",
+     "nativeThreadId": "01a0d5ed-3b1d-7b03-a1a3-075d3fa4bc67",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "second fixture turn complete",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a0d5ed-3b1d-7b03-a1a3-075d3fa4bc67",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a0d5ed-3c38-77a3-ab7d-7b1af28c714e",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 21426,
+      "maxTokens": 258400,
+      "inputTokens": 21418,
+      "cachedInputTokens": 11008,
+      "outputTokens": 8,
+      "reasoningOutputTokens": 0
+     }
+    },
+    {
+     "nativeTurnId": "01a0d5ed-4f65-7182-8985-cb9fba86acad",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 25785,
+      "maxTokens": 258400,
+      "inputTokens": 25777,
+      "cachedInputTokens": 21248,
+      "outputTokens": 8,
+      "reasoningOutputTokens": 0
+     }
+    }
+   ],
+   "runs": [
+    "completed",
+    "completed"
+   ]
+  }
+ ]
+}

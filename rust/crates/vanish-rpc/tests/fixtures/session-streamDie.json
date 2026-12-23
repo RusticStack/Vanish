@@ -1,0 +1,41 @@
+{
+ "observed": {
+  "values": [
+   {
+    "i": 0,
+    "pad": ""
+   },
+   {
+    "i": 1,
+    "pad": ""
+   }
+  ],
+  "exit": {
+   "ok": false,
+   "causes": [
+    {
+     "tag": "Die",
+     "defect": "boom"
+    }
+   ]
+  }
+ },
+ "frames": [
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Request\",\"id\":9,\"tag\":\"count\",\"payload\":{\"n\":10,\"dieAfter\":2},\"headers\":[]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":9,\"values\":[{\"i\":0,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":9,\"values\":[{\"i\":1,\"pad\":\"\"}]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Exit\",\"requestId\":9,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":\"boom\"}]}}"
+  }
+ ]
+}

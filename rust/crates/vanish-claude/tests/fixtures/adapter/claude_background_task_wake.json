@@ -1,0 +1,61 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed",
+    "completed",
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to test a background Bash wake. Let me follow the instructions exactly:\n1. Call Bash with run_in_background=true and the command \"sleep 8 && echo BG_DONE\"\n2. Reply with exactly \"STARTED\"\n3. When completion is reported, reply with \"WAKE_DONE\"",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "command_execution",
+     "input": "sleep 8 && echo BG_DONE",
+     "description": "Background sleep test",
+     "output": "Command running in background with ID: bdqirlcyw. Output is being written to: /tmp/claude-replay/7901ee61-9647-498d-b68d-ecdcb93bae84/tasks/bdqirlcyw.output. You will be notified when it completes. To check interim output, use Read on that file path."
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "STARTED",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "notification",
+     "source": {
+      "kind": "command",
+      "commandCount": 1
+     },
+     "outcome": "completed",
+     "summary": "Command \"Background sleep test\" finished"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "WAKE_DONE",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "USER_REPLY",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

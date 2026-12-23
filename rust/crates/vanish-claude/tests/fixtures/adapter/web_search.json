@@ -1,0 +1,100 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to search the web for FIFA World Cup ticket pricing. Let me use the WebSearch tool for this.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "dynamic_tool",
+     "toolName": "ToolSearch",
+     "input": {
+      "query": "select:WebSearch",
+      "max_results": 1
+     },
+     "output": {
+      "matches": [
+       "WebSearch"
+      ],
+      "query": "select:WebSearch",
+      "total_deferred_tools": 22
+     }
+    },
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "Now let me search the web for FIFA World Cup ticket pricing.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "web_search",
+     "patterns": [
+      "FIFA World Cup 2026 ticket pricing"
+     ],
+     "results": [
+      {
+       "title": "Tickets - FIFA World Cup 2026™",
+       "url": "https://www.fifa.com/en/tournaments/mens/worldcup/canadamexicousa2026/tickets"
+      },
+      {
+       "title": "FIFA chief Infantino defends World Cup ticket prices | World Cup 2026 News | Al Jazeera",
+       "url": "https://www.aljazeera.com/sports/2026/5/6/fifa-chief-infantino-defends-world-cup-ticket-prices"
+      },
+      {
+       "title": "World Cup 2026 tickets: Fans slam FIFA's new pricing strategy as tournament availability lingers | FOX 11 Los Angeles",
+       "url": "https://www.foxla.com/news/world-cup-2026-ticket-prices-fifa-strategy"
+      },
+      {
+       "title": "Tickets now on sale for FIFA World Cup 2026™ Play-Off ...",
+       "url": "https://www.fifa.com/en/tournaments/mens/worldcup/canadamexicousa2026/articles/tickets-now-on-sale-for-play-off-tournament"
+      },
+      {
+       "title": "New ticket pricing tier introduced for fans | FIFA World Cup",
+       "url": "https://www.fifa.com/en/tournaments/mens/worldcup/canadamexicousa2026/articles/fifa-world-cup-2026-new-ticket-pricing-tier"
+      },
+      {
+       "title": "How expensive is a 2026 FIFA World Cup ticket? | Britannica",
+       "url": "https://www.britannica.com/question/How-expensive-is-a-2026-FIFA-World-Cup-ticket"
+      },
+      {
+       "title": "Why are FIFA World Cup 2026 tickets so expensive? | World Cup 2026 News | Al Jazeera",
+       "url": "https://www.aljazeera.com/sports/2026/4/23/why-are-fifa-world-cup-2026-tickets-so-expensive"
+      },
+      {
+       "title": "2026 World Cup Ticket Prices by City | The World Cup Guide",
+       "url": "https://theworldcupguide.com/2026-world-cup-ticket-prices/"
+      },
+      {
+       "title": "How Much Do 2026 World Cup Tickets Cost? Complete Price Guide",
+       "url": "https://www.jetpacglobal.com/blog/fifa-world-cup-2026-ticket-prices/"
+      },
+      {
+       "title": "Expensive tickets for early World Cup games still on general sale | PBS News",
+       "url": "https://www.pbs.org/newshour/world/expensive-tickets-for-early-world-cup-games-still-on-general-sale"
+      }
+     ]
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "web search fixture complete\n\nSources:\n- [Tickets - FIFA World Cup 2026™](https://www.fifa.com/en/tournaments/mens/worldcup/canadamexicousa2026/tickets)\n- [FIFA chief Infantino defends World Cup ticket prices | Al Jazeera](https://www.aljazeera.com/sports/2026/5/6/fifa-chief-infantino-defends-world-cup-ticket-prices)\n- [Why are FIFA World Cup 2026 tickets so expensive? | Al Jazeera](https://www.aljazeera.com/sports/2026/4/23/why-are-fifa-world-cup-2026-tickets-so-expensive)\n- [2026 World Cup Ticket Prices by City | The World Cup Guide](https://theworldcupguide.com/2026-world-cup-ticket-prices/)\n- [How Much Do 2026 World Cup Tickets Cost? | Jetpac Global](https://www.jetpacglobal.com/blog/fifa-world-cup-2026-ticket-prices/)",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

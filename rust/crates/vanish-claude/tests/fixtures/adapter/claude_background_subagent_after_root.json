@@ -1,0 +1,105 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed",
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to:\n1. Launch a background subagent with a specific prompt\n2. Immediately reply with \"ROOT_STARTED\" and stop\n3. When the subagent completes, reply with \"ROOT_WAKE_DONE\"\n\nLet me do this in order.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": "Background subagent test",
+     "type": "subagent",
+     "origin": "provider_native",
+     "driver": "claudeAgent",
+     "providerInstanceId": "claudeAgent",
+     "prompt": "Do 2 steps. Before each step, write exactly one line: SUB_STEP_N (N = 1, then 2). Then run this exact command with the Bash tool: sleep 3 && echo SUB_DONE_N. After both steps, reply with exactly: SUB_FINAL_REPORT",
+     "progress": "Running Sleep 3 seconds then echo SUB_DONE_2",
+     "result": "SUB_FINAL_REPORT"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "ROOT_STARTED",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "notification",
+     "source": {
+      "kind": "subagent"
+     },
+     "outcome": "completed",
+     "summary": "Subagent \"Background subagent test\" finished"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "ROOT_WAKE_DONE",
+     "streaming": false
+    }
+   ]
+  },
+  {
+   "subagent": true,
+   "runs": [],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to do 2 steps. Before each step, write exactly one line: SUB_STEP_N (N = 1, then 2). Then run the exact command with the Bash tool: sleep 3 && echo SUB_DONE_N. After both steps, reply with exactly: SUB_FINAL_REPORT.\n\nLet me do this step by step.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "SUB_STEP_1",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "command_execution",
+     "input": "sleep 3 && echo SUB_DONE_1",
+     "description": "Sleep 3 seconds then echo SUB_DONE_1",
+     "output": "SUB_DONE_1"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "SUB_STEP_2",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "command_execution",
+     "input": "sleep 3 && echo SUB_DONE_2",
+     "description": "Sleep 3 seconds then echo SUB_DONE_2",
+     "output": "SUB_DONE_2"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "SUB_FINAL_REPORT",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

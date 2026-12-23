@@ -1,0 +1,24 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "interrupted"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Interrupt requested",
+     "type": "run_interrupt_request",
+     "message": "Stopped by user"
+    },
+    {
+     "status": "interrupted",
+     "title": "Interrupted",
+     "type": "run_interrupt_result",
+     "message": "Stopped by user"
+    }
+   ]
+  }
+ ]
+}

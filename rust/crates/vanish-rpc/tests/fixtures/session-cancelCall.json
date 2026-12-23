@@ -1,0 +1,19 @@
+{
+ "observed": {
+  "timedOut": true
+ },
+ "frames": [
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Request\",\"id\":15,\"tag\":\"sleep\",\"payload\":{\"ms\":60000},\"headers\":[]}"
+  },
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Interrupt\",\"requestId\":15}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Exit\",\"requestId\":15,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":331}]}}"
+  }
+ ]
+}

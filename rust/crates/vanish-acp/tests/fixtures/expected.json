@@ -1,0 +1,1440 @@
+{
+ "tool": "link_pull_request",
+ "forms": [
+  {
+   "questions": [
+    {
+     "id": "q1",
+     "header": "Question 1",
+     "question": "Which deploy target should we use?",
+     "options": [
+      {
+       "label": "staging",
+       "description": "staging"
+      },
+      {
+       "label": "production",
+       "description": "production"
+      }
+     ],
+     "multiSelect": false,
+     "required": false
+    },
+    {
+     "id": "q2",
+     "header": "Question 2",
+     "question": "Which verification stages should run automatically?",
+     "options": [
+      {
+       "label": "Type checking",
+       "description": "Type checking"
+      },
+      {
+       "label": "Unit tests",
+       "description": "Unit tests"
+      },
+      {
+       "label": "Fuzzing",
+       "description": "Fuzzing"
+      }
+     ],
+     "multiSelect": true,
+     "allowCustomAnswer": true
+    },
+    {
+     "id": "q10",
+     "header": "Question 3",
+     "question": "Ship it?",
+     "options": [
+      {
+       "label": "Yes",
+       "description": "Yes"
+      }
+     ],
+     "multiSelect": false,
+     "required": false
+    }
+   ],
+   "responses": [
+    {
+     "action": "accept",
+     "content": {
+      "q1": "2",
+      "q2": [
+       "1",
+       "3"
+      ],
+      "q10": "1"
+     }
+    },
+    {
+     "action": "accept",
+     "content": {
+      "q1_other": "Use canary",
+      "q2_other": "Only integration checks"
+     }
+    },
+    {
+     "action": "accept",
+     "content": {
+      "q2": [
+       "1",
+       "3"
+      ],
+      "q2_other": "Attached file \"spec.txt\": \"/tmp/spec.txt\""
+     }
+    },
+    {
+     "action": "accept",
+     "content": {}
+    },
+    {
+     "action": "accept",
+     "content": {
+      "q1_other": "1"
+     }
+    },
+    {
+     "action": "accept",
+     "content": {}
+    }
+   ]
+  },
+  {
+   "questions": [
+    {
+     "id": "q0",
+     "header": "Use Postgres for the new service?",
+     "question": "Database",
+     "options": [
+      {
+       "label": "Yes",
+       "description": "Yes",
+       "value": "Yes"
+      },
+      {
+       "label": "No",
+       "description": "No",
+       "value": "No"
+      }
+     ],
+     "multiSelect": false,
+     "required": false
+    },
+    {
+     "id": "q1",
+     "header": "Deploy to staging first?",
+     "question": "Deploy",
+     "options": [
+      {
+       "label": "Yes",
+       "description": "Yes",
+       "value": "Yes"
+      },
+      {
+       "label": "No",
+       "description": "No",
+       "value": "No"
+      }
+     ],
+     "multiSelect": false,
+     "required": false
+    }
+   ],
+   "responses": [
+    {
+     "action": "accept",
+     "content": {
+      "q0": "Yes",
+      "q1__other": "Only on Fridays"
+     }
+    },
+    {
+     "action": "accept",
+     "content": {
+      "q0": "Yes"
+     }
+    }
+   ]
+  },
+  {
+   "questions": [
+    {
+     "id": "q0",
+     "header": "Question 1",
+     "question": "Databases?",
+     "options": [
+      {
+       "label": "Postgres",
+       "description": "Postgres",
+       "value": "Postgres"
+      }
+     ],
+     "multiSelect": true,
+     "allowCustomAnswer": false
+    },
+    {
+     "id": "q0__other",
+     "header": "Question 2",
+     "question": "Other (type your own)",
+     "options": [],
+     "multiSelect": false,
+     "required": false
+    }
+   ],
+   "responses": [
+    {
+     "action": "accept",
+     "content": {
+      "q0": [
+       "Postgres"
+      ],
+      "q0__other": "SQLite"
+     }
+    },
+    {
+     "action": "accept",
+     "content": {}
+    }
+   ]
+  },
+  {
+   "questions": [
+    {
+     "id": "targets",
+     "header": "Question 1",
+     "question": "Choose",
+     "options": [
+      {
+       "label": "web",
+       "description": "web",
+       "value": "web"
+      },
+      {
+       "label": "mobile",
+       "description": "mobile",
+       "value": "mobile"
+      }
+     ],
+     "multiSelect": true,
+     "allowCustomAnswer": false,
+     "required": true
+    },
+    {
+     "id": "extras",
+     "header": "Question 2",
+     "question": "Choose",
+     "options": [
+      {
+       "label": "web",
+       "description": "web",
+       "value": "web"
+      },
+      {
+       "label": "mobile",
+       "description": "mobile",
+       "value": "mobile"
+      }
+     ],
+     "multiSelect": true,
+     "allowCustomAnswer": false
+    },
+    {
+     "id": "platforms",
+     "header": "Question 3",
+     "question": "Choose",
+     "options": [
+      {
+       "label": "web",
+       "description": "web",
+       "value": "web"
+      },
+      {
+       "label": "mobile",
+       "description": "mobile",
+       "value": "mobile"
+      }
+     ],
+     "multiSelect": true,
+     "allowCustomAnswer": false
+    },
+    {
+     "id": "pair",
+     "header": "Question 4",
+     "question": "Choose",
+     "options": [
+      {
+       "label": "web",
+       "description": "web",
+       "value": "web"
+      },
+      {
+       "label": "mobile",
+       "description": "mobile",
+       "value": "mobile"
+      }
+     ],
+     "multiSelect": true,
+     "allowCustomAnswer": false,
+     "required": true,
+     "minSelections": 2
+    }
+   ],
+   "responses": [
+    {
+     "action": "cancel"
+    },
+    {
+     "action": "accept",
+     "content": {
+      "targets": [
+       "web"
+      ],
+      "extras": [],
+      "pair": [
+       "web",
+       "mobile"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "questions": [
+    {
+     "id": "limit",
+     "header": "Question 1",
+     "question": "Configure limits",
+     "options": [],
+     "multiSelect": false,
+     "required": false
+    },
+    {
+     "id": "ratio",
+     "header": "Question 2",
+     "question": "Configure limits",
+     "options": [],
+     "multiSelect": false,
+     "required": false
+    },
+    {
+     "id": "retries",
+     "header": "Question 3",
+     "question": "Configure limits",
+     "options": [],
+     "multiSelect": false
+    },
+    {
+     "id": "threshold",
+     "header": "Question 4",
+     "question": "Configure limits",
+     "options": [],
+     "multiSelect": false
+    }
+   ],
+   "responses": [
+    {
+     "action": "accept",
+     "content": {
+      "retries": 3,
+      "threshold": 0.5
+     }
+    },
+    {
+     "action": "cancel"
+    },
+    {
+     "action": "cancel"
+    }
+   ]
+  },
+  {
+   "questions": [
+    {
+     "id": "limit",
+     "header": "Question 1",
+     "question": "Pick a record",
+     "options": [],
+     "multiSelect": false,
+     "required": false
+    },
+    {
+     "id": "id",
+     "header": "Question 2",
+     "question": "Pick a record",
+     "options": [],
+     "multiSelect": false
+    }
+   ],
+   "responses": [
+    {
+     "action": "cancel"
+    },
+    {
+     "action": "cancel"
+    },
+    {
+     "action": "cancel"
+    },
+    {
+     "action": "cancel"
+    },
+    {
+     "action": "accept",
+     "content": {
+      "id": -9007199254740992
+     }
+    },
+    {
+     "action": "accept",
+     "content": {
+      "id": 9007199254740992
+     }
+    },
+    {
+     "action": "accept",
+     "content": {
+      "id": 125
+     }
+    },
+    {
+     "action": "accept",
+     "content": {
+      "id": 1e+23
+     }
+    },
+    {
+     "action": "accept",
+     "content": {
+      "id": 0
+     }
+    },
+    {
+     "action": "accept",
+     "content": {
+      "id": 42
+     }
+    },
+    {
+     "action": "accept",
+     "content": {
+      "id": 5
+     }
+    },
+    {
+     "action": "accept",
+     "content": {
+      "id": 15
+     }
+    },
+    {
+     "action": "accept",
+     "content": {
+      "id": 7
+     }
+    },
+    {
+     "action": "cancel"
+    }
+   ]
+  },
+  {
+   "questions": [
+    {
+     "id": "extras",
+     "header": "Question 1",
+     "question": "Configure run",
+     "options": [
+      {
+       "label": "true",
+       "description": "Yes",
+       "value": "true"
+      },
+      {
+       "label": "false",
+       "description": "No",
+       "value": "false"
+      }
+     ],
+     "multiSelect": false,
+     "allowCustomAnswer": false,
+     "required": false
+    },
+    {
+     "id": "mode",
+     "header": "Question 2",
+     "question": "Configure run",
+     "options": [
+      {
+       "label": "\"\"",
+       "description": "\"\"",
+       "value": ""
+      },
+      {
+       "label": "fast",
+       "description": "fast",
+       "value": "fast"
+      }
+     ],
+     "multiSelect": false,
+     "allowCustomAnswer": false,
+     "required": false
+    },
+    {
+     "id": "confirm",
+     "header": "Question 3",
+     "question": "Configure run",
+     "options": [
+      {
+       "label": "true",
+       "description": "Yes",
+       "value": "true"
+      },
+      {
+       "label": "false",
+       "description": "No",
+       "value": "false"
+      }
+     ],
+     "multiSelect": false,
+     "allowCustomAnswer": false
+    },
+    {
+     "id": "tier",
+     "header": "Question 4",
+     "question": "Configure run",
+     "options": [
+      {
+       "label": "free",
+       "description": "free",
+       "value": "free"
+      },
+      {
+       "label": "pro",
+       "description": "pro",
+       "value": "pro"
+      }
+     ],
+     "multiSelect": false,
+     "allowCustomAnswer": false
+    }
+   ],
+   "responses": [
+    {
+     "action": "accept",
+     "content": {
+      "confirm": true,
+      "tier": "pro"
+     }
+    },
+    {
+     "action": "accept",
+     "content": {
+      "extras": false,
+      "mode": "",
+      "confirm": true,
+      "tier": "pro"
+     }
+    },
+    {
+     "action": "cancel"
+    }
+   ]
+  },
+  {
+   "questions": [
+    {
+     "id": "branch",
+     "header": "Question 1",
+     "question": "Name the branch",
+     "options": [],
+     "multiSelect": false
+    }
+   ],
+   "responses": [
+    {
+     "action": "accept",
+     "content": {
+      "branch": "main"
+     }
+    },
+    {
+     "action": "accept",
+     "content": {
+      "branch": "  "
+     }
+    },
+    {
+     "action": "cancel"
+    }
+   ]
+  },
+  {
+   "questions": [
+    {
+     "id": "schema_vs_ui_flexibility",
+     "header": "Fixture",
+     "question": "Should this fixture prefer strict schemas or UI flexibility?",
+     "options": [
+      {
+       "label": "Strict schemas (Recommended)",
+       "description": "Strict schemas (Recommended)",
+       "value": "Strict schemas (Recommended)"
+      },
+      {
+       "label": "UI flexibility",
+       "description": "UI flexibility",
+       "value": "UI flexibility"
+      }
+     ],
+     "multiSelect": false,
+     "allowCustomAnswer": false
+    }
+   ],
+   "responses": [
+    {
+     "action": "accept",
+     "content": {
+      "schema_vs_ui_flexibility": "Strict schemas (Recommended)"
+     }
+    }
+   ]
+  },
+  {
+   "questions": [
+    {
+     "id": "fixture_areas",
+     "header": "Areas",
+     "question": "Which areas should this fixture cover?",
+     "options": [
+      {
+       "label": "Strict schemas",
+       "description": "Typed wire shapes",
+       "value": "schemas"
+      },
+      {
+       "label": "UI flexibility",
+       "description": "UI flexibility",
+       "value": "ui"
+      },
+      {
+       "label": "Docs",
+       "description": "Docs",
+       "value": "docs"
+      }
+     ],
+     "multiSelect": true,
+     "allowCustomAnswer": false,
+     "required": true
+    }
+   ],
+   "responses": [
+    {
+     "action": "accept",
+     "content": {
+      "fixture_areas": [
+       "ui",
+       "schemas"
+      ]
+     }
+    },
+    {
+     "action": "cancel"
+    },
+    {
+     "action": "cancel"
+    }
+   ]
+  },
+  null,
+  {
+   "questions": [],
+   "responses": []
+  }
+ ],
+ "permissions": [
+  {
+   "question": null,
+   "selected": [],
+   "approvalOptions": [
+    {
+     "decision": "accept",
+     "label": "Allow once"
+    },
+    {
+     "decision": "acceptForSession",
+     "label": "Allow for this thread"
+    },
+    {
+     "decision": "decline",
+     "label": "Deny"
+    },
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    }
+   ]
+  },
+  {
+   "question": null,
+   "selected": [],
+   "approvalOptions": [
+    {
+     "decision": "accept",
+     "label": "Allow once"
+    },
+    {
+     "decision": "acceptForSession",
+     "label": "Allow for this thread",
+     "warning": "Untrusted files could re-run this action without asking."
+    },
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    }
+   ]
+  },
+  {
+   "question": null,
+   "selected": [],
+   "approvalOptions": [
+    {
+     "decision": "acceptForSession",
+     "label": "Allow for this thread",
+     "warning": "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww..."
+    },
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    }
+   ]
+  },
+  {
+   "question": null,
+   "selected": [],
+   "approvalOptions": [
+    {
+     "decision": "decline",
+     "label": "Deny"
+    },
+    {
+     "decision": "cancel",
+     "label": "Cancel"
+    }
+   ]
+  },
+  {
+   "question": {
+    "id": "interaction_9960062f",
+    "header": "Question",
+    "question": "Which result label should be used for the verification?",
+    "options": [
+     {
+      "label": "Verified",
+      "description": "Verified",
+      "value": "1"
+     },
+     {
+      "label": "Needs review",
+      "description": "Needs review",
+      "value": "2"
+     }
+    ],
+    "multiSelect": false,
+    "allowCustomAnswer": false
+   },
+   "selected": [
+    "1",
+    "1",
+    "1",
+    null,
+    null,
+    "2"
+   ],
+   "approvalOptions": []
+  },
+  {
+   "question": {
+    "id": "interaction_9960062f",
+    "header": "Question",
+    "question": "Keep?",
+    "options": [
+     {
+      "label": "Keep",
+      "description": "Keep",
+      "value": " choice: opaque "
+     }
+    ],
+    "multiSelect": false,
+    "allowCustomAnswer": false
+   },
+   "selected": [
+    " choice: opaque "
+   ],
+   "approvalOptions": []
+  },
+  {
+   "question": {
+    "id": "interaction_9960062f",
+    "header": "Question",
+    "question": "Choose an option.",
+    "options": [
+     {
+      "label": "Same",
+      "description": "Same",
+      "value": "x"
+     },
+     {
+      "label": "Same",
+      "description": "Same",
+      "value": "y"
+     },
+     {
+      "label": "z",
+      "description": "z",
+      "value": "z"
+     },
+     {
+      "label": "lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll...",
+      "description": "lllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll...",
+      "value": "w"
+     }
+    ],
+    "multiSelect": false,
+    "allowCustomAnswer": false
+   },
+   "selected": [
+    null,
+    "x",
+    "z"
+   ],
+   "approvalOptions": []
+  },
+  {
+   "question": null,
+   "selected": [
+    null
+   ],
+   "approvalOptions": []
+  },
+  {
+   "question": null,
+   "selected": [],
+   "approvalOptions": []
+  }
+ ],
+ "dispositions": [
+  [
+   "ask",
+   "allow",
+   "allow",
+   "ask",
+   "ask",
+   "allow",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask"
+  ],
+  [
+   "deny",
+   "allow",
+   "allow",
+   "deny",
+   "deny",
+   "allow",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny"
+  ],
+  [
+   "ask",
+   "allow",
+   "allow",
+   "ask",
+   "ask",
+   "allow",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask"
+  ],
+  [
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow"
+  ],
+  [
+   "ask",
+   "allow",
+   "allow",
+   "allow",
+   "ask",
+   "allow",
+   "ask",
+   "allow",
+   "allow",
+   "ask",
+   "ask",
+   "ask",
+   "allow",
+   "ask",
+   "allow"
+  ],
+  [
+   "deny",
+   "allow",
+   "allow",
+   "deny",
+   "deny",
+   "allow",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny"
+  ],
+  [
+   "ask",
+   "allow",
+   "allow",
+   "ask",
+   "ask",
+   "allow",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask"
+  ],
+  [
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow"
+  ],
+  [
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "allow",
+   "allow",
+   "ask",
+   "ask",
+   "ask",
+   "allow",
+   "ask",
+   "allow"
+  ],
+  [
+   "deny",
+   "ask",
+   "ask",
+   "deny",
+   "deny",
+   "ask",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny"
+  ],
+  [
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask"
+  ],
+  [
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "allow",
+   "allow",
+   "ask",
+   "ask",
+   "ask",
+   "allow",
+   "ask",
+   "allow"
+  ],
+  [
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow"
+  ],
+  [
+   "deny",
+   "allow",
+   "allow",
+   "deny",
+   "deny",
+   "allow",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny",
+   "deny"
+  ],
+  [
+   "ask",
+   "allow",
+   "allow",
+   "ask",
+   "ask",
+   "allow",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask",
+   "ask"
+  ],
+  [
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow",
+   "allow"
+  ]
+ ],
+ "modes": [
+  "default",
+  "auto_edit",
+  "auto",
+  "yolo"
+ ],
+ "sessionMeta": [
+  {
+   "antigravity": {
+    "systemPrompt": {
+     "append": "Be brief."
+    }
+   }
+  },
+  null,
+  {
+   "antigravity": {
+    "systemPrompt": {
+     "append": "Be brief."
+    },
+    "eagerMcpServers": [
+     "t3-code"
+    ]
+   }
+  },
+  {
+   "antigravity": {
+    "eagerMcpServers": [
+     "t3-code"
+    ]
+   }
+  },
+  {
+   "antigravity": {
+    "systemPrompt": {
+     "append": "Be brief."
+    },
+    "eagerMcpServers": [
+     "t3-code"
+    ]
+   }
+  },
+  {
+   "antigravity": {
+    "eagerMcpServers": [
+     "t3-code"
+    ]
+   }
+  },
+  {
+   "antigravity": {
+    "systemPrompt": {
+     "append": "Be brief."
+    },
+    "eagerMcpServers": [
+     "t3-code"
+    ]
+   }
+  },
+  {
+   "antigravity": {
+    "eagerMcpServers": [
+     "t3-code"
+    ]
+   }
+  },
+  {
+   "antigravity": {
+    "systemPrompt": {
+     "append": "Be brief."
+    }
+   }
+  },
+  null,
+  {
+   "antigravity": {
+    "systemPrompt": {
+     "append": "Be brief."
+    }
+   }
+  },
+  null,
+  null
+ ],
+ "usage": [
+  {
+   "inputTokens": 10,
+   "outputTokens": 20,
+   "cachedInputTokens": null,
+   "reasoningOutputTokens": null
+  },
+  {
+   "inputTokens": 15,
+   "outputTokens": 20,
+   "cachedInputTokens": 5,
+   "reasoningOutputTokens": 3
+  },
+  {
+   "inputTokens": 10,
+   "outputTokens": 2,
+   "cachedInputTokens": null,
+   "reasoningOutputTokens": 2
+  }
+ ],
+ "login": {
+  "links": [
+   true,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false,
+   false
+  ],
+  "responses": [
+   "4/0AbC-d_e.f~g",
+   "4/0code",
+   null,
+   null,
+   null,
+   "https://antigravity.google/oauth-callback?code=1&state=abc",
+   null,
+   null,
+   null,
+   null,
+   null
+  ]
+ },
+ "updates": [
+  {
+   "text": "hello"
+  },
+  {
+   "text": "Notes: Daily\nfile:///n.txt"
+  },
+  {
+   "text": "x"
+  },
+  {
+   "text": "body"
+  },
+  {
+   "text": "[ACP binary resource (application/octet-stream): file:///a.bin]"
+  },
+  {
+   "text": "[ACP image (image/png): file:///i.png]"
+  },
+  {
+   "text": "[ACP audio (audio/wav)]"
+  },
+  {
+   "steps": [
+    {
+     "text": "First",
+     "status": "completed"
+    },
+    {
+     "text": "Step 2",
+     "status": "running"
+    },
+    {
+     "text": "Third",
+     "status": "pending"
+    }
+   ]
+  }
+ ],
+ "toolRuns": [
+  {
+   "kind": "execute",
+   "status": "completed",
+   "command": "cat probe.txt",
+   "cwd": "/workspace",
+   "exitCode": 0
+  },
+  {
+   "kind": "execute",
+   "status": "failed",
+   "command": "false",
+   "cwd": "/one",
+   "exitCode": 1
+  },
+  {
+   "kind": "execute",
+   "status": "inProgress",
+   "command": "x",
+   "cwd": null,
+   "exitCode": 1
+  },
+  {
+   "kind": "execute",
+   "status": "completed",
+   "command": "x",
+   "cwd": null,
+   "exitCode": null
+  },
+  {
+   "kind": "read",
+   "status": "completed",
+   "command": null,
+   "cwd": null,
+   "exitCode": null
+  },
+  {
+   "kind": "execute",
+   "status": "completed",
+   "command": "ls",
+   "cwd": null,
+   "exitCode": null
+  }
+ ],
+ "reads": [
+  {
+   "content": "one\ntwo\nthree\n"
+  },
+  {
+   "content": "one\ntwo\nthree\n"
+  },
+  {
+   "content": "two\nthree\n"
+  },
+  {
+   "content": "two"
+  },
+  {
+   "content": "one\ntwo"
+  },
+  {
+   "content": ""
+  },
+  {
+   "content": "hi"
+  },
+  {
+   "error": "File 'zero.txt' contains binary data."
+  },
+  {
+   "error": "File 'latin.txt' is not a UTF-8 text file."
+  },
+  {
+   "error": "File 'missing.txt' not found."
+  },
+  {
+   "error": "File 'sub' is not a readable text file under 8388608 bytes."
+  },
+  {
+   "error": "Path '../outside.txt' is outside the session workspace."
+  },
+  {
+   "content": "one\ntwo\nthree\n"
+  },
+  {
+   "content": "b"
+  }
+ ],
+ "attachments": [
+  {
+   "blocks": [
+    {
+     "type": "text",
+     "text": "look"
+    },
+    {
+     "type": "image",
+     "data": "iVBORw0KGgoBAgM=",
+     "mimeType": "image/png"
+    },
+    {
+     "type": "image",
+     "data": "/9j/AA==",
+     "mimeType": "image/jpeg"
+    },
+    {
+     "type": "audio",
+     "data": "AQID",
+     "mimeType": "audio/wav"
+    },
+    {
+     "type": "resource_link",
+     "uri": "{root}/doc.pdf",
+     "name": "doc.pdf",
+     "mimeType": "application/pdf",
+     "size": 4
+    },
+    {
+     "type": "resource",
+     "resource": {
+      "uri": "{root}/notes.md",
+      "mimeType": "application/octet-stream",
+      "text": "# hi"
+     }
+    },
+    {
+     "type": "resource",
+     "resource": {
+      "uri": "{root}/le.txt",
+      "mimeType": "text/plain",
+      "text": "hi"
+     }
+    },
+    {
+     "type": "resource",
+     "resource": {
+      "uri": "{root}/be.txt",
+      "mimeType": "text/plain",
+      "text": "hi"
+     }
+    }
+   ]
+  },
+  {
+   "blocks": [
+    {
+     "type": "text",
+     "text": "see"
+    }
+   ]
+  },
+  {
+   "blocks": [
+    {
+     "type": "text",
+     "text": "see"
+    }
+   ]
+  },
+  {
+   "error": "A turn requires text or supported attachments."
+  },
+  {
+   "error": "Could not read attachment 'gone.png'."
+  }
+ ]
+}

@@ -1,0 +1,36 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "failed"
+   ],
+   "items": [
+    {
+     "status": "failed",
+     "title": "Usage limit reached",
+     "type": "error",
+     "failure": {
+      "class": "usage_limit",
+      "message": "Claude API rate limit reached. Try again later.",
+      "code": "api_error_429",
+      "retryable": true,
+      "resetAt": null
+     },
+     "retry": {
+      "attempt": 10,
+      "maxAttempts": 10,
+      "retryDelayMs": 35131
+     }
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "API Error: Request rejected (429) · All credentials for model claude-sonnet-4-6 are cooling down via provider claude",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

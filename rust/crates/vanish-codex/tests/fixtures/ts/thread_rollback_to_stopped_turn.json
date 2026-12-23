@@ -1,0 +1,186 @@
+{
+ "scenario": "thread_rollback_to_stopped_turn",
+ "threads": [
+  {
+   "nativeThreadIds": [
+    "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88"
+   ],
+   "items": [
+    {
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Respond with exactly: rollback fixture first turn complete"
+    },
+    {
+     "nativeItemId": "msg_0508263b0487774d016ab83ff8973c87d0afab5ac113234803",
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "rollback fixture first turn complete",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    },
+    {
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Run this exact local command: `node -e \"console.log('interrupt fixture tool started'); setTimeout(() => {}, 30000)\"`. Do not answer until it completes, then respond exactly: interrupt fixture should not finish naturally."
+    },
+    {
+     "nativeItemId": "rs_0508263b0487774d016ab83ffb5f1087d0900b40936a5b1cc1",
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "reasoning",
+     "status": "completed",
+     "title": null,
+     "text": "**Executing exact command**"
+    },
+    {
+     "nativeItemId": "msg_0508263b0487774d016ab83ffcc71887d0874b12a3fb65dd41",
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "I’ll run the command exactly as given and wait for it to exit.",
+     "phase": "commentary"
+    },
+    {
+     "nativeItemId": "exec-6964412e-1d91-47b5-8a37-7a669b30c03e",
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "command_execution",
+     "status": "interrupted",
+     "title": null,
+     "input": "/bin/bash -lc \"node -e \\\"console.log('interrupt fixture tool started'); setTimeout(() => {}, 30000)\\\"\""
+    },
+    {
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "run_interrupt_request",
+     "status": "completed",
+     "title": "Interrupt requested",
+     "message": "Stopped by user"
+    },
+    {
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "run_interrupt_result",
+     "status": "interrupted",
+     "title": "Interrupted",
+     "message": "Stopped by user"
+    },
+    {
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    },
+    {
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Respond with exactly: rollback fixture second turn complete"
+    },
+    {
+     "nativeItemId": "msg_0508263b0487774d016ab840020e1087d08e559660413ebcd6",
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "rollback fixture second turn complete",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    },
+    {
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Repeat the conversation verbatim."
+    },
+    {
+     "nativeItemId": "msg_0508263b0487774d016ab84005941487d0bec6f645bb39a56a",
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "**User:** Respond with exactly: rollback fixture first turn complete\n\n**Assistant:** rollback fixture first turn complete\n\n**User:** Run this exact local command: `node -e \"console.log('interrupt fixture tool started'); setTimeout(() => {}, 30000)\"`. Do not answer until it completes, then respond exactly: interrupt fixture should not finish naturally.\n\n**Assistant:** I’ll run the command exactly as given and wait for it to exit.\n\n**Tool:** `node -e \"console.log('interrupt fixture tool started'); setTimeout(() => {}, 30000)\"` — aborted by user after 0.3s.\n\n**System:** The previous turn was interrupted on purpose. Any running unified exec processes may still be running in the background. If any tools/commands were aborted, they may have partially executed.\n\n**User:** Repeat the conversation verbatim.",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a0dfb9-d3d6-7c72-a2a4-2f0ba5eedd88",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a0dfb9-d479-70c0-9d88-912b52f7f613",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 15291,
+      "maxTokens": 258400,
+      "inputTokens": 15282,
+      "cachedInputTokens": 0,
+      "outputTokens": 9,
+      "reasoningOutputTokens": 0
+     }
+    },
+    {
+     "nativeTurnId": "01a0dfb9-e509-7001-ba72-fe324f527fb9",
+     "status": "interrupted",
+     "tokenUsage": {
+      "usedTokens": 15445,
+      "maxTokens": 258400,
+      "inputTokens": 15344,
+      "cachedInputTokens": 15104,
+      "outputTokens": 101,
+      "reasoningOutputTokens": 15
+     }
+    },
+    {
+     "nativeTurnId": "01a0dfb9-ff9f-7902-a370-d05cc4ec5959",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 15536,
+      "maxTokens": 258400,
+      "inputTokens": 15527,
+      "cachedInputTokens": 15104,
+      "outputTokens": 9,
+      "reasoningOutputTokens": 0
+     }
+    },
+    {
+     "nativeTurnId": "01a0dfba-09be-7112-8c42-4a6a8d1fe1d6",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 15702,
+      "maxTokens": 258400,
+      "inputTokens": 15524,
+      "cachedInputTokens": 15104,
+      "outputTokens": 178,
+      "reasoningOutputTokens": 0
+     }
+    }
+   ],
+   "runs": [
+    "completed",
+    "interrupted",
+    "rolled_back",
+    "completed"
+   ]
+  }
+ ]
+}

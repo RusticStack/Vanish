@@ -1,0 +1,21 @@
+{
+ "observed": {
+  "ok": false,
+  "causes": [
+   {
+    "tag": "Die",
+    "defect": "Unknown request tag: missing"
+   }
+  ]
+ },
+ "frames": [
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Request\",\"id\":4,\"tag\":\"missing\",\"payload\":null,\"headers\":[]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Exit\",\"requestId\":4,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Die\",\"defect\":\"Unknown request tag: missing\"}]}}"
+  }
+ ]
+}

@@ -1,0 +1,24 @@
+{
+ "observed": {
+  "ok": true,
+  "value": "after idle"
+ },
+ "frames": [
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Ping\"}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Pong\"}"
+  },
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Request\",\"id\":16,\"tag\":\"echo\",\"payload\":\"after idle\",\"headers\":[]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Exit\",\"requestId\":16,\"exit\":{\"_tag\":\"Success\",\"value\":\"after idle\"}}"
+  }
+ ]
+}

@@ -1,0 +1,66 @@
+{
+ "scenario": "turn_interrupt_mid_tool",
+ "threads": [
+  {
+   "nativeThreadIds": [
+    "01a0d60e-f7cc-7a50-bdff-90174e2c3b56"
+   ],
+   "items": [
+    {
+     "nativeThreadId": "01a0d60e-f7cc-7a50-bdff-90174e2c3b56",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Run this exact local command: `node -e \"console.log('interrupt fixture tool started'); setTimeout(() => {}, 30000)\"`. Do not answer until it completes, then respond exactly: interrupt fixture should not finish naturally."
+    },
+    {
+     "nativeItemId": "rs_02867d76e88a025b016ab5c669424c87d09ca784eb308b0650",
+     "nativeThreadId": "01a0d60e-f7cc-7a50-bdff-90174e2c3b56",
+     "type": "reasoning",
+     "status": "completed",
+     "title": null,
+     "text": "**Running exact command**"
+    },
+    {
+     "nativeItemId": "exec-0ce96e49-aa1c-4bae-b4f8-687a7473017c",
+     "nativeThreadId": "01a0d60e-f7cc-7a50-bdff-90174e2c3b56",
+     "type": "command_execution",
+     "status": "interrupted",
+     "title": null,
+     "input": "/bin/bash -lc \"node -e \\\"console.log('interrupt fixture tool started'); setTimeout(() => {}, 30000)\\\"\""
+    },
+    {
+     "nativeThreadId": "01a0d60e-f7cc-7a50-bdff-90174e2c3b56",
+     "type": "run_interrupt_request",
+     "status": "completed",
+     "title": "Interrupt requested",
+     "message": "Stopped by user"
+    },
+    {
+     "nativeThreadId": "01a0d60e-f7cc-7a50-bdff-90174e2c3b56",
+     "type": "run_interrupt_result",
+     "status": "interrupted",
+     "title": "Interrupted",
+     "message": "Stopped by user"
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a0d60e-f90f-7f23-b6ba-9ca7ee20b5cd",
+     "status": "interrupted",
+     "tokenUsage": {
+      "usedTokens": 17953,
+      "maxTokens": 258400,
+      "inputTokens": 17855,
+      "cachedInputTokens": 11008,
+      "outputTokens": 98,
+      "reasoningOutputTokens": 25
+     }
+    }
+   ],
+   "runs": [
+    "interrupted"
+   ]
+  }
+ ]
+}

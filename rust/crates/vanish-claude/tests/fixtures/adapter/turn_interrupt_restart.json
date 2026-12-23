@@ -1,0 +1,45 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "interrupted",
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to run a specific command that will take 30 seconds to complete (due to the setTimeout). Let me run it.",
+     "streaming": false
+    },
+    {
+     "status": "interrupted",
+     "title": null,
+     "type": "command_execution",
+     "input": "node -e \"console.log('interrupt fixture tool started'); setTimeout(() => {}, 30000)\""
+    },
+    {
+     "status": "completed",
+     "title": "Interrupt requested",
+     "type": "run_interrupt_request",
+     "message": "Stopped by user"
+    },
+    {
+     "status": "interrupted",
+     "title": "Interrupted",
+     "type": "run_interrupt_result",
+     "message": "Stopped by user"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "interrupt recovery fixture complete",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

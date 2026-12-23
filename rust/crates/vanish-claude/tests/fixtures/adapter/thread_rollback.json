@@ -1,0 +1,42 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed",
+    "rolled_back",
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "rollback fixture first turn complete",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "rollback fixture second turn complete",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to repeat the conversation verbatim. Let me recall the conversation so far.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "Here is the conversation verbatim:\n\n---\n\n**User:** Respond with exactly: rollback fixture first turn complete\n\n**Assistant:** rollback fixture first turn complete\n\n---\n\n**User:** Repeat the conversation verbatim.",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,252 @@
+//! The command line and environment of `codex app-server`.
+
+use std::ffi::{OsStr, OsString};
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+use tokio::process::Command;
+
+/// Overrides the configured launch arguments when set.
+const LAUNCH_ARGS_ENV: &str = "T3CODE_CODEX_LAUNCH_ARGS";
+/// Codex sends this as its originator; we are identified by `clientInfo` only.
+const ORIGINATOR_ENV: &str = "CODEX_INTERNAL_ORIGINATOR_OVERRIDE";
+/// Strict config rejects `thread_unload_delay_secs` before this version.
+const UNLOAD_DELAY_SINCE: (u64, u64, u64) = (0, 154, 0);
+
+/// How to start one app-server process.
+#[derive(Clone)]
+pub struct Launch {
+    /// Program name or path of the official Codex CLI.
+    pub binary: String,
+    /// `CODEX_HOME`, when the user configured one. Codex alone reads its contents.
+    pub home: Option<PathBuf>,
+    /// The user's extra arguments, as one shell-like string.
+    pub launch_args: String,
+    /// The process working directory.
+    pub cwd: PathBuf,
+    /// Variables added to the inherited environment.
+    pub env: Vec<(String, String)>,
+    /// The installed CLI version, needed only with `--strict-config`.
+    pub version: Option<String>,
+    /// Config settings (`key=value`) this app requires. They follow the user's arguments.
+    pub overrides: Vec<String>,
+}
+
+/// Values in `env` may be secrets, so only their names are printed.
+impl fmt::Debug for Launch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self.env.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("Launch")
+            .field("binary", &self.binary)
+            .field("home", &self.home)
+            .field("launch_args", &self.launch_args)
+            .field("cwd", &self.cwd)
+            .field("env", &names)
+            .field("version", &self.version)
+            .field("overrides", &self.overrides)
+            .finish()
+    }
+}
+
+impl Launch {
+    pub fn new(cwd: impl Into<PathBuf>) -> Self {
+        Self {
+            binary: "codex".to_owned(),
+            home: None,
+            launch_args: String::new(),
+            cwd: cwd.into(),
+            env: Vec::new(),
+            version: None,
+            overrides: Vec::new(),
+        }
+    }
+
+    pub(crate) fn variable(&self, name: &str) -> Option<OsString> {
+        self.env
+            .iter()
+            .rev()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into())
+            .or_else(|| std::env::var_os(name))
+    }
+
+    /// The arguments after the program name.
+    pub fn arguments(&self) -> Vec<String> {
+        let override_args = self
+            .variable(LAUNCH_ARGS_ENV)
+            .and_then(|value| value.into_string().ok())
+            .filter(|value| !value.trim().is_empty());
+        let tokens = tokenize(override_args.as_deref().unwrap_or(&self.launch_args));
+        let set_unload_delay = !tokens.iter().any(|token| token == "--strict-config")
+            || self
+                .version
+                .as_deref()
+                .is_some_and(|version| at_least(version, UNLOAD_DELAY_SINCE));
+        let mut args = vec!["app-server".to_owned()];
+        if set_unload_delay {
+            args.extend(["-c".to_owned(), "thread_unload_delay_secs=0".to_owned()]);
+        }
+        args.extend(tokens);
+        for setting in &self.overrides {
+            args.extend(["-c".to_owned(), setting.clone()]);
+        }
+        args
+    }
+
+    pub(crate) fn command(&self) -> Command {
+        let program = resolve(&self.binary, self.variable("PATH").as_deref());
+        let mut command = Command::new(program);
+        command
+            .args(self.arguments())
+            .current_dir(&self.cwd)
+            .envs(self.env.iter().map(|(key, value)| (key, value)))
+            .env_remove(ORIGINATOR_ENV)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        if let Some(home) = &self.home {
+            command.env("CODEX_HOME", expand_home(home));
+        }
+        hide_window(&mut command);
+        command
+    }
+}
+
+#[cfg(windows)]
+fn hide_window(command: &mut Command) {
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NO_WINDOW);
+}
+
+#[cfg(not(windows))]
+fn hide_window(_command: &mut Command) {}
+
+/// Finds a bare program name on `PATH`. Windows installs Codex as a `.cmd` shim.
+#[cfg(windows)]
+fn resolve(binary: &str, path: Option<&OsStr>) -> PathBuf {
+    let plain = PathBuf::from(binary);
+    if plain.components().count() != 1 || plain.extension().is_some() {
+        return plain;
+    }
+    let extensions = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_owned());
+    path.map(std::env::split_paths)
+        .into_iter()
+        .flatten()
+        .flat_map(|directory| {
+            extensions
+                .split(';')
+                .filter(|extension| !extension.is_empty())
+                .map(move |extension| directory.join(format!("{binary}{extension}")))
+        })
+        .find(|candidate| candidate.is_file())
+        .unwrap_or(plain)
+}
+
+#[cfg(not(windows))]
+fn resolve(binary: &str, _path: Option<&OsStr>) -> PathBuf {
+    PathBuf::from(binary)
+}
+
+fn expand_home(path: &Path) -> PathBuf {
+    let variable = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    match (path.strip_prefix("~"), std::env::var_os(variable)) {
+        (Ok(rest), Some(home)) => Path::new(&home).join(rest),
+        _ => path.to_owned(),
+    }
+}
+
+/// Whether a release version is at least `minimum`. A prerelease sorts below its release.
+pub(crate) fn at_least(version: &str, minimum: (u64, u64, u64)) -> bool {
+    let (release, prerelease) = match version.split_once('-') {
+        Some((release, _)) => (release, true),
+        None => (version, false),
+    };
+    let mut parts = release.split('.').map(|part| part.parse::<u64>().ok());
+    let (Some(Some(major)), Some(Some(minor)), Some(Some(patch))) =
+        (parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    let found = (major, minor, patch);
+    found > minimum || (found == minimum && !prerelease)
+}
+
+/// Splits launch arguments the way a shell would, without expanding anything.
+pub(crate) fn tokenize(input: &str) -> Vec<String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut quote = None;
+    let mut quoted = false;
+    let mut chars = input.chars().peekable();
+    while let Some(c) = chars.next() {
+        match quote {
+            Some(open) if c == open => {
+                quote = None;
+                quoted = true;
+            }
+            Some('"') if c == '\\' => {
+                match chars.next_if(|next| matches!(next, '"' | '\\' | '$' | '`')) {
+                    Some(next) => current.push(next),
+                    None => current.push(c),
+                }
+            }
+            Some(_) => current.push(c),
+            None if c == '"' || c == '\'' => {
+                quote = Some(c);
+                quoted = true;
+            }
+            None if c.is_ascii_whitespace() || c == '\u{b}' => {
+                if !current.is_empty() || quoted {
+                    tokens.push(std::mem::take(&mut current));
+                    quoted = false;
+                }
+            }
+            None if c == '\\' => {
+                match chars.next_if(|&next| next.is_whitespace() || next == '"' || next == '\'') {
+                    Some(next) => current.push(next),
+                    None => current.push(c),
+                }
+            }
+            None => current.push(c),
+        }
+    }
+    if !current.is_empty() || quoted {
+        tokens.push(current);
+    }
+    tokens
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn launch_args_keep_quoted_tokens() {
+        assert_eq!(
+            tokenize(r#"-c model="gpt 5" --x '' a\ b "q\"q\n" C:\dir"#),
+            ["-c", "model=gpt 5", "--x", "", "a b", "q\"q\\n", "C:\\dir"]
+        );
+    }
+
+    #[test]
+    fn strict_config_drops_the_unload_delay_on_old_or_unknown_versions() {
+        let mut launch = Launch::new(".");
+        launch.env = vec![(LAUNCH_ARGS_ENV.to_owned(), "--strict-config".to_owned())];
+        for (version, kept) in [
+            (None, false),
+            (Some("0.153.9"), false),
+            (Some("0.154.0-alpha.1"), false),
+            (Some("0.154.0"), true),
+            (Some("1.0.0"), true),
+        ] {
+            launch.version = version.map(str::to_owned);
+            assert_eq!(
+                launch.arguments().contains(&"-c".to_owned()),
+                kept,
+                "version {version:?}"
+            );
+        }
+    }
+}

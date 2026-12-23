@@ -1,0 +1,23 @@
+{
+ "observed": [
+  "started"
+ ],
+ "frames": [
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Request\",\"id\":14,\"tag\":\"forever\",\"payload\":null,\"headers\":[]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Chunk\",\"requestId\":14,\"values\":[\"started\"]}"
+  },
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Interrupt\",\"requestId\":14}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Exit\",\"requestId\":14,\"exit\":{\"_tag\":\"Failure\",\"cause\":[{\"_tag\":\"Interrupt\",\"fiberId\":307}]}}"
+  }
+ ]
+}

@@ -1,0 +1,160 @@
+{
+ "scenario": "subagent_v2_nested_approval",
+ "threads": [
+  {
+   "nativeThreadIds": [
+    "01a0da9f-3324-7a33-98ce-cd8ed5c784ca",
+    "01a0da9f-1b19-7301-961c-a4f5e1b31832"
+   ],
+   "items": [
+    {
+     "nativeThreadId": "01a0da9f-1b19-7301-961c-a4f5e1b31832",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Do not run any commands yourself. Spawn one subagent and tell it not to run any commands itself but to spawn its own subagent, whose only task is to run this exact shell command: printf 'nested approval fixture' > nested-approval.txt and then reply with exactly: Written. Each agent waits for its child and replies with exactly what the child said. Wait for your subagent, then reply with exactly what it said."
+    },
+    {
+     "nativeItemId": "call_hFVHuPEHMhubMwdMF6GwPOVp:01a0da9f-3324-7a33-98ce-cd8ed5c784ca",
+     "nativeThreadId": "01a0da9f-3324-7a33-98ce-cd8ed5c784ca",
+     "type": "subagent",
+     "status": "completed",
+     "title": "/root/relay",
+     "prompt": "",
+     "result": "Written."
+    },
+    {
+     "nativeItemId": "rs_0ba1362cab9dfd00016ab6f17719f487d08420405d4a6fdd4b",
+     "nativeThreadId": "01a0da9f-1b19-7301-961c-a4f5e1b31832",
+     "type": "reasoning",
+     "status": "completed",
+     "title": null,
+     "text": "**Waiting for input**"
+    },
+    {
+     "nativeItemId": "exec-83ae3035-9668-4e31-bc41-3ac055faf903",
+     "nativeThreadId": "01a0da9f-1b19-7301-961c-a4f5e1b31832",
+     "type": "approval_request",
+     "status": "completed",
+     "title": null,
+     "requestKind": "command",
+     "prompt": "/bin/bash -lc \"printf 'nested approval fixture' > nested-approval.txt\"\ncwd /home/replay-user/.cache/codex-nested-approval-rec/repo"
+    },
+    {
+     "nativeItemId": "msg_0ba1362cab9dfd00016ab6f184593487d09b87f834cc0b2829",
+     "nativeThreadId": "01a0da9f-1b19-7301-961c-a4f5e1b31832",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "Written.",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a0da9f-1b19-7301-961c-a4f5e1b31832",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a0da9f-1b6f-7dd3-90da-e6c8797c1da6",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 16252,
+      "maxTokens": 258400,
+      "inputTokens": 16246,
+      "cachedInputTokens": 15104,
+      "outputTokens": 6,
+      "reasoningOutputTokens": 0
+     }
+    }
+   ],
+   "runs": [
+    "completed"
+   ]
+  },
+  {
+   "nativeThreadIds": [
+    "01a0da9f-425a-7493-b914-42cc476e6513"
+   ],
+   "items": [
+    {
+     "nativeItemId": "exec-83ae3035-9668-4e31-bc41-3ac055faf903",
+     "nativeThreadId": "01a0da9f-425a-7493-b914-42cc476e6513",
+     "type": "command_execution",
+     "status": "completed",
+     "title": null,
+     "input": "/bin/bash -lc \"printf 'nested approval fixture' > nested-approval.txt\"",
+     "exitCode": 0
+    },
+    {
+     "nativeItemId": "msg_04d27dc8c9c5d9d1016ab6f17f300087d0a69aba86766eff25",
+     "nativeThreadId": "01a0da9f-425a-7493-b914-42cc476e6513",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "Written.",
+     "phase": "final_answer"
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a0da9f-427e-7761-841f-b90e9d741e16",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 20413,
+      "maxTokens": 258400,
+      "inputTokens": 20407,
+      "cachedInputTokens": 20224,
+      "outputTokens": 6,
+      "reasoningOutputTokens": 0
+     }
+    }
+   ],
+   "runs": []
+  },
+  {
+   "nativeThreadIds": [
+    "01a0da9f-3324-7a33-98ce-cd8ed5c784ca",
+    "01a0da9f-425a-7493-b914-42cc476e6513"
+   ],
+   "items": [
+    {
+     "nativeItemId": "call_v9RqvTLOWvxMSDliReSdltV2:01a0da9f-425a-7493-b914-42cc476e6513",
+     "nativeThreadId": "01a0da9f-425a-7493-b914-42cc476e6513",
+     "type": "subagent",
+     "status": "completed",
+     "title": "/root/relay/writer",
+     "prompt": "",
+     "progress": "/bin/bash -lc \"printf 'nested approval fixture' > nested-approval.txt\"",
+     "result": "Written."
+    },
+    {
+     "nativeItemId": "msg_0822af09e0928e48016ab6f1829dd087d086e1b70bf69b4626",
+     "nativeThreadId": "01a0da9f-3324-7a33-98ce-cd8ed5c784ca",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "Written.",
+     "phase": "final_answer"
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a0da9f-3359-7762-b6d1-94a784f26d34",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 20534,
+      "maxTokens": 258400,
+      "inputTokens": 20528,
+      "cachedInputTokens": 20224,
+      "outputTokens": 6,
+      "reasoningOutputTokens": 0
+     }
+    }
+   ],
+   "runs": []
+  }
+ ]
+}

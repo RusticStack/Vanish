@@ -1,0 +1,50 @@
+[
+ {
+  "message": "You've hit your usage limit. Try again at 3:37 PM.",
+  "failedAt": "2026-07-18T10:00:00.000Z",
+  "zone": "Europe/Berlin",
+  "resetAt": "2026-07-18T13:38:00.000Z"
+ },
+ {
+  "message": "try again at 3:37 AM.",
+  "failedAt": "2026-07-18T10:00:00.000Z",
+  "zone": "Europe/Berlin",
+  "resetAt": null
+ },
+ {
+  "message": "try again at Nov 11th, 2026 12:05 AM.",
+  "failedAt": "2026-07-18T10:00:00.000Z",
+  "zone": "America/New_York",
+  "resetAt": "2026-11-11T05:06:00.000Z"
+ },
+ {
+  "message": "try again at Nov 1st, 2026 1:30 AM.",
+  "failedAt": "2026-07-18T10:00:00.000Z",
+  "zone": "America/New_York",
+  "resetAt": "2026-11-01T06:31:00.000Z"
+ },
+ {
+  "message": "try again at Mar 8th, 2026 2:30 AM.",
+  "failedAt": "2026-01-18T10:00:00.000Z",
+  "zone": "America/New_York",
+  "resetAt": "2026-03-08T07:31:00.000Z"
+ },
+ {
+  "message": "try again at Jan 2nd, 2020 3:00 PM.",
+  "failedAt": "2026-07-18T10:00:00.000Z",
+  "zone": "UTC",
+  "resetAt": null
+ },
+ {
+  "message": "try again at 12:00 PM.",
+  "failedAt": "2026-07-18T11:59:59.000Z",
+  "zone": "UTC",
+  "resetAt": "2026-07-18T12:01:00.000Z"
+ },
+ {
+  "message": "try again later",
+  "failedAt": "2026-07-18T10:00:00.000Z",
+  "zone": "UTC",
+  "resetAt": null
+ }
+]

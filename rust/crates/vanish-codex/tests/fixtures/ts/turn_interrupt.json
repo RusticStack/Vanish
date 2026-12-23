@@ -1,0 +1,42 @@
+{
+ "scenario": "turn_interrupt",
+ "threads": [
+  {
+   "nativeThreadIds": [
+    "01a0d5ed-3804-72d0-9a3f-929885a11f32"
+   ],
+   "items": [
+    {
+     "nativeThreadId": "01a0d5ed-3804-72d0-9a3f-929885a11f32",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Do not answer immediately. First run the local shell command `sleep 30`, then respond with exactly: interrupt fixture should not finish naturally."
+    },
+    {
+     "nativeThreadId": "01a0d5ed-3804-72d0-9a3f-929885a11f32",
+     "type": "run_interrupt_request",
+     "status": "completed",
+     "title": "Interrupt requested",
+     "message": "Stopped by user"
+    },
+    {
+     "nativeThreadId": "01a0d5ed-3804-72d0-9a3f-929885a11f32",
+     "type": "run_interrupt_result",
+     "status": "interrupted",
+     "title": "Interrupted",
+     "message": "Stopped by user"
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a0d5ed-38b3-7a11-9203-bd9650a02764",
+     "status": "interrupted"
+    }
+   ],
+   "runs": [
+    "interrupted"
+   ]
+  }
+ ]
+}

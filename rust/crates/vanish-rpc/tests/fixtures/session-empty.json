@@ -1,0 +1,19 @@
+{
+ "observed": {
+  "values": [],
+  "exit": {
+   "ok": true,
+   "value": null
+  }
+ },
+ "frames": [
+  {
+   "from": "client",
+   "text": "{\"_tag\":\"Request\",\"id\":7,\"tag\":\"count\",\"payload\":{\"n\":0},\"headers\":[]}"
+  },
+  {
+   "from": "server",
+   "text": "{\"_tag\":\"Exit\",\"requestId\":7,\"exit\":{\"_tag\":\"Success\",\"value\":null}}"
+  }
+ ]
+}

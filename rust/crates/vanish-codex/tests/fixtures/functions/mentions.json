@@ -1,0 +1,74 @@
+[
+ {
+  "input": "€review this",
+  "output": "$review this"
+ },
+ {
+  "input": "use **£review**.",
+  "output": "use **$review**."
+ },
+ {
+  "input": "（€review）",
+  "output": "（$review）"
+ },
+ {
+  "input": "。€review。",
+  "output": "。$review。"
+ },
+ {
+  "input": "€frontend:design, now",
+  "output": "$frontend:design, now"
+ },
+ {
+  "input": "costs €20 and €40mn",
+  "output": "costs €20 and €40mn"
+ },
+ {
+  "input": "a range €50-100k",
+  "output": "a range €50-100k"
+ },
+ {
+  "input": "€5x is a skill",
+  "output": "$5x is a skill"
+ },
+ {
+  "input": "€20kg",
+  "output": "$20kg"
+ },
+ {
+  "input": "€1e5",
+  "output": "€1e5"
+ },
+ {
+  "input": "price€review",
+  "output": "price€review"
+ },
+ {
+  "input": "€review/path",
+  "output": "€review/path"
+ },
+ {
+  "input": "€foo:",
+  "output": "$foo:"
+ },
+ {
+  "input": "€ review",
+  "output": "€ review"
+ },
+ {
+  "input": "$a €b ¥c",
+  "output": "$a $b $c"
+ },
+ {
+  "input": "~~€done~~",
+  "output": "~~$done~~"
+ },
+ {
+  "input": "(€no)",
+  "output": "(€no)"
+ },
+ {
+  "input": "see €yes)",
+  "output": "see $yes)"
+ }
+]

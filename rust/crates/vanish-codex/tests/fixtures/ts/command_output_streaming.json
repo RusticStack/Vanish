@@ -1,0 +1,70 @@
+{
+ "scenario": "command_output_streaming",
+ "threads": [
+  {
+   "nativeThreadIds": [
+    "01a10004-0a27-7421-852d-0f7f99ace2d6"
+   ],
+   "items": [
+    {
+     "nativeThreadId": "01a10004-0a27-7421-852d-0f7f99ace2d6",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Run this exact shell command in the foreground and wait for it to finish: `for i in 1 2 3 4; do printf '\\033[32mstream line %s\\033[0m\\n' $i; sleep 1; done; printf 'progress 50%%\\rprogress 100%%\\n'`. Then respond exactly: command output fixture complete"
+    },
+    {
+     "nativeItemId": "msg_0038d12d01b50ff0016ac08420563087d2af7fb28a3cee1956",
+     "nativeThreadId": "01a10004-0a27-7421-852d-0f7f99ace2d6",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "I’ll run the command in the foreground and wait for it to finish.",
+     "phase": "commentary"
+    },
+    {
+     "nativeItemId": "exec-1a2dcd5e-1591-48a8-bb8e-47cb40883d2c",
+     "nativeThreadId": "01a10004-0a27-7421-852d-0f7f99ace2d6",
+     "type": "command_execution",
+     "status": "completed",
+     "title": null,
+     "input": "/bin/zsh -lc \"for i in 1 2 3 4; do printf '\\\\033[32mstream line %s\\\\033[0m\\\\n' \"'$i; sleep 1; done; printf '\"'progress 50%%\\\\rprogress 100%%\\\\n'\"",
+     "output": "\u001b[32mstream line 2\u001b[0m\n\u001b[32mstream line 3\u001b[0m\n\u001b[32mstream line 4\u001b[0m\nprogress 50%\rprogress 100%\n",
+     "exitCode": 0
+    },
+    {
+     "nativeItemId": "msg_0038d12d01b50ff0016ac0842a975c87d2bf566b8ae1f7e5f3",
+     "nativeThreadId": "01a10004-0a27-7421-852d-0f7f99ace2d6",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "command output fixture complete",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a10004-0a27-7421-852d-0f7f99ace2d6",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a10004-0b1b-78f0-a41c-b253bded078e",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 17887,
+      "maxTokens": 258400,
+      "inputTokens": 17879,
+      "cachedInputTokens": 17152,
+      "outputTokens": 8,
+      "reasoningOutputTokens": 0
+     }
+    }
+   ],
+   "runs": [
+    "completed"
+   ]
+  }
+ ]
+}

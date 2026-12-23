@@ -1,0 +1,32 @@
+[package]
+name = "vanish-acp"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# The fake agent is the test binary itself, which the default harness cannot be.
+[[test]]
+name = "replay"
+harness = false
+
+[dependencies]
+base64 = "0.23.1"
+dunce = "1.0.5"
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+similar = "3.3.0"
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
+tracing = "0.1.45"
+url = "2.5.9"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.7", features = ["process"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["rt-multi-thread"] }

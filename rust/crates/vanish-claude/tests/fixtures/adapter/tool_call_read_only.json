@@ -1,0 +1,71 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "Let me read both files simultaneously.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "I'll read both files simultaneously!",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": "Read /tmp/claude-replay-tool_call_read_only/package.json",
+     "type": "dynamic_tool",
+     "toolName": "Read",
+     "input": {
+      "file_path": "/tmp/claude-replay-tool_call_read_only/package.json"
+     },
+     "output": {
+      "type": "text",
+      "file": {
+       "filePath": "/tmp/claude-replay-tool_call_read_only/package.json",
+       "content": "{\n  \"name\": \"claude-read-only-fixture\",\n  \"private\": true,\n  \"scripts\": {\n    \"typecheck\": \"tsc --noEmit\"\n  }\n}",
+       "numLines": 7,
+       "startLine": 1,
+       "totalLines": 7
+      }
+     }
+    },
+    {
+     "status": "completed",
+     "title": "Read /tmp/claude-replay-tool_call_read_only/tsconfig.json",
+     "type": "dynamic_tool",
+     "toolName": "Read",
+     "input": {
+      "file_path": "/tmp/claude-replay-tool_call_read_only/tsconfig.json"
+     },
+     "output": {
+      "type": "text",
+      "file": {
+       "filePath": "/tmp/claude-replay-tool_call_read_only/tsconfig.json",
+       "content": "{\n  \"compilerOptions\": {\n    \"module\": \"ESNext\",\n    \"strict\": true,\n    \"target\": \"ES2022\"\n  }\n}",
+       "numLines": 7,
+       "startLine": 1,
+       "totalLines": 7
+      }
+     }
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "read only tool fixture complete",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

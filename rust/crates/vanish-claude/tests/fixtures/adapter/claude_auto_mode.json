@@ -1,0 +1,34 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": "Thinking",
+     "type": "reasoning",
+     "text": "The user wants me to use the Write tool to create a file called \"auto-mode-fixture.txt\" containing exactly \"auto mode fixture\", then reply with exactly \"auto mode fixture written\". Simple task.",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "file_change",
+     "fileName": "/tmp/t3-orchestrator-v2-claude-agent-sdk-record-claude_auto_mode-Lgap0D/auto-mode-fixture.txt",
+     "diffStr": "diff --git a//tmp/t3-orchestrator-v2-claude-agent-sdk-record-claude_auto_mode-Lgap0D/auto-mode-fixture.txt b//tmp/t3-orchestrator-v2-claude-agent-sdk-record-claude_auto_mode-Lgap0D/auto-mode-fixture.txt\nnew file mode 100644\n--- /dev/null\n+++ /tmp/t3-orchestrator-v2-claude-agent-sdk-record-claude_auto_mode-Lgap0D/auto-mode-fixture.txt\n@@ -0,0 +1,1 @@\n+auto mode fixture\n\\ No newline at end of file\n",
+     "operation": "create"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "auto mode fixture written",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,45 @@
+{
+ "threads": [
+  {
+   "subagent": false,
+   "runs": [
+    "completed",
+    "completed"
+   ],
+   "items": [
+    {
+     "status": "completed",
+     "title": null,
+     "type": "command_execution",
+     "input": "sleep 25 && echo L2_BG_DONE",
+     "output": "Command running in background with ID: bc9gkn8ei. Output is being written to: /tmp/claude-replay-claude_background_task_after_root/tasks/bc9gkn8ei.output. You will be notified when it completes. To check interim output, use Read on that file path."
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "L2_STARTED",
+     "streaming": false
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "notification",
+     "source": {
+      "kind": "command",
+      "commandCount": 1
+     },
+     "outcome": "completed",
+     "summary": "Command \"sleep 25 && echo L2_BG_DONE\" finished"
+    },
+    {
+     "status": "completed",
+     "title": null,
+     "type": "assistant_message",
+     "text": "L2_WAKE: L2_BG_DONE",
+     "streaming": false
+    }
+   ]
+  }
+ ]
+}
