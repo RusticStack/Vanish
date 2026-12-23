@@ -9,6 +9,7 @@ import { useSidebarCommands } from "./keys";
 import { addProject } from "./menus";
 import { RowView } from "./rows";
 import { query, SearchResults } from "./search";
+import { SnoozeDialog } from "./snooze-dialog";
 import { scoped, scopeTo, setView, useOptions } from "./state";
 
 /** Why the list is empty, and the way out. */
@@ -99,6 +100,7 @@ export function Sidebar() {
         </List>
       </If>
       <UndoNotice />
+      <SnoozeDialog />
     </View>
   );
 }

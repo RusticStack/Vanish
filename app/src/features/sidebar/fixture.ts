@@ -1,7 +1,7 @@
 // The sidebar over the invented threads, for tests and pictures. Real lists come from Rust.
 import { computed, signal } from "nsh";
-import { chatKey, client, type ChatRef, type Thread } from "../shell/client";
-import type { Options, Row, RowStatus, Section, SidebarData, ThreadRow } from "../features/sidebar/data";
+import { chatKey, client, type ChatRef, type Thread } from "../../shell/api";
+import type { Options, Row, RowStatus, Section, SidebarData, ThreadRow } from "./data";
 
 const statusOf = (thread: Thread): RowStatus =>
   thread.attention === "approval" ? "approval"

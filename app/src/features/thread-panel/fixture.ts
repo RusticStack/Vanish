@@ -1,7 +1,7 @@
 // The thread panel over invented servers, scripts and limits.
 import { signal } from "nsh";
-import type { Limit, PanelData, Script } from "../features/thread-panel/data";
-import { client } from "../shell/client";
+import type { Limit, PanelData, Script } from "./data";
+import { client } from "../../shell/api";
 
 const HOUR = 3_600_000;
 const limit = (id: string, label: string, left: number, rest: Partial<Limit> = {}): Limit => ({

@@ -4,6 +4,7 @@ import { chatKey, navigate, prompt, runCommand, setting, shortcutFor, type ChatR
 import { toast, type MenuEntry } from "../../ui";
 import { act } from "./actions";
 import { sidebarData, type FolderRow, type GroupRow, type ProjectEntry, type ThreadRow } from "./data";
+import { askSnooze } from "./snooze-dialog";
 import { chosen, renaming, toggleGroup } from "./state";
 
 export async function copy(text: string, what: string) {
@@ -25,16 +26,8 @@ export function snoozeEntries(chats: readonly ChatRef[], woke = false): MenuEntr
       onSelect: () => void act(chats, { do: "snooze", until: preset.until }),
     })),
     "separator",
-    { label: "Custom…", icon: "calendar", onSelect: () => void customSnooze(chats) },
+    { label: "Custom…", icon: "calendar", onSelect: () => askSnooze(chats) },
   ];
-}
-
-async function customSnooze(chats: readonly ChatRef[]) {
-  const text = await prompt({ title: "Snooze", label: "Hours from now", confirmLabel: "Snooze" });
-  if (text === null) return;
-  const hours = Number(text.replace(",", "."));
-  if (!Number.isFinite(hours) || hours <= 0) return void toast({ type: "error", title: "Enter a number of hours, such as 4" });
-  await act(chats, { do: "snooze", until: Date.now() + hours * 3_600_000 });
 }
 
 async function newGroup(chats: readonly ChatRef[]) {

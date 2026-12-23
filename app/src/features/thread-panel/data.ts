@@ -2,6 +2,7 @@
 // their pace; this file only names it.
 import type { ChatRef } from "../../shell/api";
 import type { ProviderName } from "../../ui";
+import { fixturePanel } from "./fixture";
 
 export interface Editor {
   id: string;
@@ -89,14 +90,6 @@ export interface PanelData {
   deleteScript(chat: ChatRef, script: string): Promise<void>;
 }
 
-let current: PanelData | null = null;
-
-/** Set once at startup, before the panel renders. */
-export function providePanelData(data: PanelData) {
-  current = data;
-}
-
-export function panelData(): PanelData {
-  if (!current) throw new Error("no thread panel data provided");
-  return current;
-}
+// The invented data stands in until the binding is there.
+const data: PanelData = fixturePanel();
+export const panelData = () => data;

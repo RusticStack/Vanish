@@ -1,7 +1,8 @@
 // What the sidebar reads and asks for. Rust groups, sorts and searches (vanish-client's
-// `sidebar`); this file only names it. The binding and the invented data both implement it.
+// `sidebar`); this file only names it. The invented data stands in until the binding is there.
 import type { ChatRef } from "../../shell/api";
 import type { ProviderName } from "../../ui";
+import { fixtureSidebar } from "./fixture";
 
 export type Section = "pinned" | "active" | "working" | "snoozed" | "settled";
 
@@ -287,14 +288,6 @@ export interface SidebarData {
   setProjectPinned(project: string, pinned: boolean): Promise<void>;
 }
 
-let current: SidebarData | null = null;
-
-/** Set once at startup, before the sidebar renders. */
-export function provideSidebarData(data: SidebarData) {
-  current = data;
-}
-
-export function sidebarData(): SidebarData {
-  if (!current) throw new Error("no sidebar data provided");
-  return current;
-}
+// Made here and not at the first read: it would end with the component that read first.
+const data: SidebarData = fixtureSidebar();
+export const sidebarData = () => data;

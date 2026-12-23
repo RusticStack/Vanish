@@ -13,7 +13,7 @@ Tokens are in `theme.json`, taken from the dark theme of `apps/web/src/index.css
 | Quiet fills and hover | `muted`, `secondary`, `accent` |
 | Lines and fields | `border`, `input`, `ring` |
 | The one action color | `primary`, `primary-foreground` |
-| State | `destructive`, `warning`, `success`, `info` (each with `-foreground` for text on the dark background); `question-foreground` where an agent waits for an answer |
+| State | `destructive`, `warning`, `success`, `info` (each with `-foreground` for text on the dark background) |
 | Sidebar | `sidebar`, `sidebar-foreground`, `sidebar-muted-foreground`, `sidebar-hover`, `sidebar-active`, `sidebar-selected`, `sidebar-border`, `sidebar-label` |
 | Overlays | `backdrop`, `scrollbar-thumb` (+ `-hover`) |
 | Terminal and charts | `terminal-cursor`, `terminal-selection`, `chart-1`..`chart-5` |

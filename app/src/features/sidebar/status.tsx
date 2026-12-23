@@ -15,7 +15,7 @@ interface Look {
 const muted = { text: "text-sidebar-muted-foreground", tint: "tint-sidebar-muted-foreground" };
 const info = { text: "text-info-foreground", tint: "tint-info-foreground" };
 const warning = { text: "text-warning-foreground", tint: "tint-warning-foreground" };
-const question = { text: "text-question-foreground", tint: "tint-question-foreground" };
+const question = { text: "text-indigo-300", tint: "tint-indigo-300" };
 
 export const statusLooks: Record<Exclude<RowStatus, "none">, Look> = {
   connecting: { label: "Connecting", icon: "unplug", ...muted },
