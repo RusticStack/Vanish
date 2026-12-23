@@ -13,6 +13,7 @@ test("a server from the ssh config is looked at, then added; the password goes t
   await app.waitFor("The server refused the sign-in. Check the user name and the password.");
   expect(app.value("label:Server")).toBe("orchard-prod");
   await app.press("role:button[Continue]");
+  await app.waitFor("label:deploy@10.0.4.17's password:");
   await app.type("label:deploy@10.0.4.17's password:", "right");
   await app.submit("label:deploy@10.0.4.17's password:");
   await app.waitFor("role:dialog[Connect to deploy@10.0.4.17]");
