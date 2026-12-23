@@ -48,6 +48,8 @@ pub fn decide_context(
         command_id: Some(command.command_id().clone()),
         worktree_setup_held: false,
         deferred_start: None,
+        needs_own_turn: false,
+        cancelled_task: options.cancelled_task.clone(),
     })
 }
 

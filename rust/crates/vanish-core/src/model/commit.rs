@@ -196,6 +196,9 @@ pub struct DispatchResult {
 pub struct DispatchOptions {
     /// The modes an agent caller may not go above (`DispatchModeLimit`).
     pub mode_limit: Option<(RuntimeMode, ProviderInteractionMode)>,
+    /// For the Stop of a `cancel_task`: the task record carrying `cancelledRunId`, written in the
+    /// same commit.
+    pub cancelled_task: Option<Box<OrchestrationV2Subagent>>,
 }
 
 /// What a committed transaction tells subscribers, after it is on disk.
