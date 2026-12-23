@@ -2,7 +2,7 @@
 //! error type only for errors nobody else handles.
 
 use vanish_contracts::{
-    CommandId, ProviderInstanceId, ProviderInteractionMode, RuntimeMode, RuntimeRequestId, ThreadId,
+    CommandId, ProjectId, ProviderInstanceId, ProviderInteractionMode, RuntimeMode, RuntimeRequestId, ThreadId,
 };
 
 use super::ProviderError;
@@ -115,6 +115,21 @@ pub enum Error {
     },
     #[error("Invalid thread history cursor.")]
     InvalidHistoryCursor,
+    #[error("Project command invariant failed ({command_type}): {detail}")]
+    ProjectInvalid {
+        command_type: &'static str,
+        detail: String,
+    },
+    #[error("Project '{project_id}' does not exist for command '{command_type}'.")]
+    ProjectMissing {
+        command_type: &'static str,
+        project_id: ProjectId,
+    },
+    #[error("Active project '{project_id}' already exists for workspace root '{workspace_root}'.")]
+    ProjectWorkspaceConflict {
+        workspace_root: String,
+        project_id: ProjectId,
+    },
     /// `ProjectionStoreThreadNotFoundError`.
     #[error("Orchestration V2 thread {thread_id} was not found.")]
     ThreadNotFound { thread_id: ThreadId },
@@ -166,6 +181,9 @@ impl Error {
             Self::ProviderSelectionBusy { .. } => "OrchestratorProviderSelectionBusyError",
             Self::SteerBlockedByQuestion { .. } => "OrchestratorSteerBlockedByQuestionError",
             Self::InvalidHistoryCursor => "InvalidThreadHistoryCursorError",
+            Self::ProjectInvalid { .. } => "ProjectCommandInvariantError",
+            Self::ProjectMissing { .. } => "ProjectCommandMissingProjectError",
+            Self::ProjectWorkspaceConflict { .. } => "ProjectWorkspaceConflictError",
             Self::ThreadNotFound { .. } => "ProjectionStoreThreadNotFoundError",
             Self::EventSinkWrite { .. } => "EventSinkWriteError",
             Self::EffectOutbox { .. } => "EffectOutboxError",

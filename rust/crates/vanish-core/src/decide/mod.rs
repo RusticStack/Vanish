@@ -34,6 +34,7 @@ pub(crate) mod task_result;
 pub(crate) mod text;
 pub mod background;
 pub(crate) mod limit_recovery;
+mod thread_change;
 pub mod thread_state;
 pub mod view;
 
@@ -91,7 +92,8 @@ fn route(command: &Command) -> Planner {
             | C::ThreadMetadataUpdate(_)
             | C::ThreadPullRequestLink(_)
             | C::ThreadPullRequestUnlink(_)
-            | C::ThreadPullRequestLinkSync(_)            | C::ThreadPullRequestWatch(_)
+            | C::ThreadPullRequestLinkSync(_)
+            | C::ThreadPullRequestWatch(_)
             | C::ThreadPullRequestSync(_)
             | C::ThreadTitleRegenerationComplete(_)
             | C::ThreadRuntimeModeSet(_)

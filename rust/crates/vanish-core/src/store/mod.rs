@@ -2,7 +2,7 @@
 //! published. No clock and no decisions here. Package A.
 
 mod apply;
-mod attachments;
+pub(crate) mod attachments;
 mod commit;
 mod import;
 mod load;

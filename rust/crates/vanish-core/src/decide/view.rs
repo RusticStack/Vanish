@@ -268,6 +268,17 @@ impl<'c> View<'c> {
         Ok(runs)
     }
 
+    /// The run with the highest ordinal, queued ones too.
+    pub fn newest_run(&self, thread_id: &ThreadId) -> Result<Option<OrchestrationV2Run>, Error> {
+        Ok(self
+            .bodies(
+                "runs",
+                "SELECT body FROM runs WHERE thread_id = ?1 ORDER BY ordinal DESC LIMIT 1",
+                [thread_id.as_str()],
+            )?
+            .pop())
+    }
+
     /// The thread's records of one kind that belong to a run.
     pub fn run_records<T: DeserializeOwned>(
         &self,
