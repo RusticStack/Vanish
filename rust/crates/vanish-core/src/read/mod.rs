@@ -15,7 +15,8 @@ pub fn apply_derived(
     events: &[StoredEvent],
     now: DateTimeUtc,
 ) -> Result<(), Error> {
-    todo!("package B")
+    // Package B fills this in. Until then there is nothing to derive, so commits run.
+    Ok(())
 }
 
 /// The same for whole threads written without events ([`crate::store::Tx::load`], imports).
@@ -24,5 +25,6 @@ pub fn rebuild_derived(
     thread_ids: &[ThreadId],
     now: DateTimeUtc,
 ) -> Result<(), Error> {
-    todo!("package B")
+    // Package B fills this in. Until then there is nothing to derive, so loads run.
+    Ok(())
 }
