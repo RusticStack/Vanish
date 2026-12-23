@@ -239,7 +239,8 @@ for (const scenario of scenarios) {
                 .replaceAll(home.replaceAll("\\", "\\\\"), "<root>")
                 .replaceAll(home, "<root>")
                 .replaceAll(root.replaceAll("\\", "/"), "<root>")
-                .replaceAll(/[A-Z]:(?:\\+[\w.-]+)+?\\+t3-orchestrator-v2-mcp-record-\w+/g, "<server>"),
+                .replaceAll(/[A-Z]:(?:\\+[\w.-]+)+?\\+t3-orchestrator-v2-mcp-record-\w+/g, "<server>")
+                .replaceAll(/[A-Z]:(?:\\+[\w.-]+)+?\\+vanish-mcp-record-\w+/g, "<root>"),
             );
           }),
         ),
