@@ -13,7 +13,7 @@ export { activateSurface, closeSurface, openSurface, setPanelOpen, setTerminalOp
 export { Placeholder } from "./Placeholder";
 export { attempt, liveList, liveText, liveValue, type LiveList } from "./live";
 export { registerRegion, type Region } from "./regions";
-export { setSetting, setting, type DeviceSettings } from "./settings";
+export { deviceDefaults, setSetting, setting, ZOOM, type DeviceSettings } from "./settings";
 
 import type { ChatRef } from "./client";
 import type { Surface } from "./panels";
