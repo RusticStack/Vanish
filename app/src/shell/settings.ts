@@ -12,11 +12,62 @@ export interface DeviceSettings {
   threadPopoutWindowsEnabled: boolean;
   composerRequiresModifier: boolean;
   introSeen: boolean;
+
+  // The pages of `features/settings` show these; the screen that a setting changes reads it.
+  notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
+  notificationsOnlyWhenNeeded: boolean;
+  inAppNotificationsEnabled: boolean;
+  sidebarProjectGroupingMode: "repository" | "repository_path" | "separate";
+  sidebarProjectSortOrder: "updated_at" | "created_at" | "manual";
+  sidebarWorkingShelfEnabled: boolean;
+  confirmThreadUnpin: boolean;
+  confirmThreadArchive: boolean;
+  confirmThreadDelete: boolean;
+  confirmTerminalClose: boolean;
+  usageLimitsShowUsed: boolean;
+  timestampFormat: "locale" | "12-hour" | "24-hour";
+  composerRichTextEnabled: boolean;
+  sendShortcut: "enter" | "mod-enter-multiline" | "mod-enter";
+  resizeImageAttachments: boolean;
+  showSkillsInSlashMenu: boolean;
+  followUpBehavior: "queue" | "steer";
+  sideThreadOpenTarget: "panel" | "main";
+  fileLinkOpenTarget: "dialog" | "panel";
+  openThreadsAtLastUserMessage: boolean;
+  toolCallVisibility: "showAll" | "hideSuccessful" | "hideAll" | "zen";
+  screenReaderAnnouncements: "status" | "messages" | "everything";
+  screenReaderWindowTitle: boolean;
+  diffLayout: "stacked" | "split";
+  diffIgnoreWhitespace: boolean;
+  diffFilesCollapsed: boolean;
+  diffColorScheme: "red-green" | "blue-orange";
+  proactivePanelsEnabled: boolean;
+  /** In percent. */
+  appearanceContrast: number;
+  sharedPanelWidth: boolean;
+  chatWidth: "comfortable" | "wide" | "full";
+  effortDisplay: "label" | "bars";
+  mathRenderingEnabled: boolean;
+  persistComposerContextStrip: boolean;
+  /** Empty: the app's own font. */
+  fontFamilySans: string;
+  fontFamilyComposer: string;
+  fontFamilyCode: string;
+  fontFamilyTerminal: string;
+  /** Off: the code font is the terminal's too. */
+  separateFonts: boolean;
+  fontSizePrompt: number;
+  fontSizeCode: number;
+  fontSizeTerminal: number;
+  wordWrap: boolean;
+  boringSidebarEnabled: boolean;
+  boringSidebarMultilineRows: boolean;
+  sidebarThreadGroupTint: boolean;
 }
 
 export const ZOOM = { min: 80, max: 150, step: 10 };
 
-const defaults: DeviceSettings = {
+export const deviceDefaults: DeviceSettings = {
   sidebarOpen: true,
   sidebarWidth: 256,
   rightPanelWidth: 540,
@@ -26,10 +77,57 @@ const defaults: DeviceSettings = {
   threadPopoutWindowsEnabled: true,
   composerRequiresModifier: false,
   introSeen: false,
+
+  notificationMode: "off",
+  notificationsOnlyWhenNeeded: false,
+  inAppNotificationsEnabled: false,
+  sidebarProjectGroupingMode: "repository",
+  sidebarProjectSortOrder: "updated_at",
+  sidebarWorkingShelfEnabled: true,
+  confirmThreadUnpin: false,
+  confirmThreadArchive: false,
+  confirmThreadDelete: true,
+  confirmTerminalClose: true,
+  usageLimitsShowUsed: false,
+  timestampFormat: "locale",
+  composerRichTextEnabled: true,
+  sendShortcut: "enter",
+  resizeImageAttachments: true,
+  showSkillsInSlashMenu: true,
+  followUpBehavior: "steer",
+  sideThreadOpenTarget: "panel",
+  fileLinkOpenTarget: "dialog",
+  openThreadsAtLastUserMessage: false,
+  toolCallVisibility: "showAll",
+  screenReaderAnnouncements: "status",
+  screenReaderWindowTitle: false,
+  diffLayout: "stacked",
+  diffIgnoreWhitespace: true,
+  diffFilesCollapsed: true,
+  diffColorScheme: "red-green",
+  proactivePanelsEnabled: false,
+  appearanceContrast: 100,
+  sharedPanelWidth: false,
+  chatWidth: "comfortable",
+  effortDisplay: "label",
+  mathRenderingEnabled: false,
+  persistComposerContextStrip: false,
+  fontFamilySans: "",
+  fontFamilyComposer: "",
+  fontFamilyCode: "",
+  fontFamilyTerminal: "",
+  separateFonts: false,
+  fontSizePrompt: 14,
+  fontSizeCode: 13,
+  fontSizeTerminal: 12,
+  wordWrap: true,
+  boringSidebarEnabled: false,
+  boringSidebarMultilineRows: false,
+  sidebarThreadGroupTint: false,
 };
 
 const KEY = "vanish.settings";
-const values = signal<DeviceSettings>(defaults);
+const values = signal<DeviceSettings>(deviceDefaults);
 const loaded = signal(false);
 let pending: number | null = null;
 
@@ -37,7 +135,7 @@ let pending: number | null = null;
 function accept(stored: unknown): Partial<DeviceSettings> {
   if (typeof stored !== "object" || stored === null) return {};
   const result: Record<string, unknown> = {};
-  for (const [key, fallback] of Object.entries(defaults)) {
+  for (const [key, fallback] of Object.entries(deviceDefaults)) {
     const value = (stored as Record<string, unknown>)[key];
     if (typeof value === typeof fallback && (typeof value !== "number" || Number.isFinite(value))) result[key] = value;
   }
@@ -47,7 +145,7 @@ function accept(stored: unknown): Partial<DeviceSettings> {
 export async function loadSettings() {
   try {
     const text = await Storage.getItem(KEY);
-    if (text) values.set({ ...defaults, ...accept(JSON.parse(text)) });
+    if (text) values.set({ ...deviceDefaults, ...accept(JSON.parse(text)) });
   } catch (error) {
     console.warn("settings could not be read, using the defaults", error);
   }

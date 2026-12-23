@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
-use vanish_contracts::{ServerSettings, ServerSettingsPatch};
+use vanish_contracts::{ClientServerSettingsPatch, ServerSettings};
 
 use crate::{CommandError, ServerKey};
 
@@ -107,7 +107,7 @@ pub struct SettingState {
 #[derive(Debug)]
 pub struct Save {
     pub id: u64,
-    pub patch: ServerSettingsPatch,
+    pub patch: ClientServerSettingsPatch,
 }
 
 #[derive(Debug, Clone, PartialEq)]
