@@ -149,7 +149,7 @@ test("a thread starts from a pull request, and a repository is cloned", async ()
   await app.waitFor("Refactor the event queue");
   await ask(app, "from pull request", "Number or address", "#57");
   await app.waitFor("role:header[Pull request #57]");
-  await ask(app, "clone repository", "Repository address", "https://github.com/example/tide-tables.git");
+  await ask(app, "clone repository", "Repository", "https://github.com/example/tide-tables.git");
   await app.waitFor("What should we build in tide-tables?");
 });
 
