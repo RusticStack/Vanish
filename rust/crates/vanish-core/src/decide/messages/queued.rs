@@ -184,7 +184,7 @@ pub(super) fn queue_run(
     // A declined steer keeps its place: ahead of everything sent after it.
     let follow_up_position = match command.steer_follow_up_after_run_ordinal {
         Some(after) => {
-            let steer_ordinal = existing.as_ref().map(|item| item.ordinal());
+            let steer_ordinal = existing.as_ref().map(|item| item.item_ordinal());
             let mut position = 0;
             for run in queued_runs() {
                 let earlier = run.ordinal <= after || {
@@ -192,7 +192,7 @@ pub(super) fn queue_run(
                         steer_ordinal,
                         view.turn_item(&ids::user_turn_item(&run.user_message_id))?,
                     ) {
-                        (Some(steer), Some(item)) => item.ordinal() < steer,
+                        (Some(steer), Some(item)) => item.item_ordinal() < steer,
                         _ => false,
                     }
                 };
