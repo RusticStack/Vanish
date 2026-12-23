@@ -1,12 +1,12 @@
-//! A `GitHub` whose `gh` is `examples/fake_gh.rs`.
+//! A `GitHub` whose `gh` is `examples/fake_gh.rs`, and the answers it gives.
 
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
-use vanish_github::pr::service::{ProjectRepository, PullRequestRef};
+use vanish_github::pull::PullRef;
 use vanish_github::{GhProgram, GitHub};
 
 pub type Test = Result<(), Box<dyn std::error::Error>>;
@@ -16,83 +16,136 @@ pub struct Fake {
     pub github: GitHub,
 }
 
-/// Cargo builds examples next to the test binaries, at a depth that varies between versions.
-fn program() -> PathBuf {
+fn fake_gh() -> PathBuf {
     let name = format!("fake_gh{}", std::env::consts::EXE_SUFFIX);
     let exe = std::env::current_exe().unwrap_or_default();
     exe.ancestors()
         .map(|dir| dir.join("examples").join(&name))
         .find(|path| path.is_file())
-        .unwrap_or_else(|| name.into())
+        .unwrap_or_else(|| PathBuf::from(name))
 }
 
-pub fn gh_program(dir: &Path, extra: Vec<(&'static str, String)>) -> GhProgram {
-    let mut env = vec![("FAKE_GH_DIR", dir.to_string_lossy().into_owned())];
-    env.extend(extra);
+fn program(dir: &Path) -> GhProgram {
     GhProgram {
-        program: program(),
-        env,
+        program: fake_gh(),
+        env: vec![("FAKE_GH_DIR", dir.to_string_lossy().into_owned())],
     }
 }
 
-pub fn fake(routes: &Value) -> std::io::Result<Fake> {
-    let dir = tempfile::tempdir()?;
-    std::fs::write(dir.path().join("routes.json"), routes.to_string())?;
-    let github = GitHub::new(gh_program(dir.path(), Vec::new()));
-    Ok(Fake { dir, github })
-}
-
 impl Fake {
-    /// What `gh` was asked, without the local look at which account is signed in.
+    pub fn new() -> std::io::Result<Self> {
+        let dir = tempfile::tempdir()?;
+        let github = GitHub::new(program(dir.path()));
+        Ok(Self { dir, github })
+    }
+
+    /// The same GitHub seen by a server that has just started.
+    pub fn restarted(&self) -> GitHub {
+        GitHub::new(program(self.dir.path()))
+    }
+
+    pub fn routes(&self, routes: Value) -> std::io::Result<()> {
+        std::fs::write(self.dir.path().join("routes.json"), routes.to_string())
+    }
+
+    pub fn world(&self, repositories: Value) -> std::io::Result<()> {
+        let world = json!({ "viewer": "agent", "repositories": repositories });
+        std::fs::write(self.dir.path().join("world.json"), world.to_string())
+    }
+
     pub fn calls(&self) -> Vec<String> {
         std::fs::read_to_string(self.dir.path().join("calls.jsonl"))
             .unwrap_or_default()
             .lines()
-            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .filter(|call| call["args"][0] == "api")
-            .map(|call| {
-                let args: Vec<&str> = call["args"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .collect();
-                format!(
-                    "{} {}",
-                    args.join(" "),
-                    call["stdin"].as_str().unwrap_or_default()
-                )
-            })
+            .filter_map(|line| serde_json::from_str(line).ok())
             .collect()
     }
 
-    pub fn count(&self, part: &str) -> usize {
+    pub fn count(&self, text: &str) -> usize {
         self.calls()
             .iter()
-            .filter(|call| call.contains(part))
+            .filter(|call| call.contains(text))
             .count()
     }
-
-    pub fn forget(&self) {
-        let _ = std::fs::remove_file(self.dir.path().join("calls.jsonl"));
-    }
 }
 
-pub fn project(cwd: &Path, repository: &str) -> ProjectRepository {
-    ProjectRepository {
-        project_id: "p".into(),
-        project_title: "Project".into(),
-        cwd: cwd.to_path_buf(),
-        host: "github.com".into(),
-        repository: repository.into(),
-    }
+pub fn reference(repository: &str, number: u64) -> PullRef {
+    PullRef::new("github.com", repository, number)
 }
 
-pub fn reference(repository: &str, number: u64) -> PullRequestRef {
-    PullRequestRef {
-        project_id: "p".into(),
-        host: None,
-        repository: repository.into(),
-        number,
-    }
+/// An open pull request of `o/r` as the batched query answers it.
+pub fn pull(number: u64, head_branch: &str, head_sha: &str) -> Value {
+    json!({
+        "number": number,
+        "title": format!("Change {number}"),
+        "url": format!("https://github.com/o/r/pull/{number}"),
+        "state": "OPEN",
+        "isDraft": false,
+        "mergeable": "MERGEABLE",
+        "reviewDecision": null,
+        "updatedAt": "2026-01-01T00:00:00Z",
+        "mergedAt": null,
+        "closedAt": null,
+        "headRefName": head_branch,
+        "baseRefName": "main",
+        "headRefOid": head_sha,
+        "isCrossRepository": false,
+        "headRepository": { "nameWithOwner": "o/r" },
+        "headRepositoryOwner": { "login": "o" },
+        "author": { "login": "agent" },
+        "mergedBy": null,
+        "mergeCommit": null,
+        "latestReviews": { "nodes": [] },
+        "commits": { "nodes": [{ "commit": { "statusCheckRollup": {
+            "state": "PENDING",
+            "contexts": { "checkRunCountsByState": [], "statusContextCountsByState": [] },
+        } } }] },
+        "comments": { "totalCount": 0, "nodes": [] },
+        "reviews": { "totalCount": 0, "nodes": [] },
+        "reviewThreads": { "totalCount": 0 },
+    })
+}
+
+pub fn check_run(name: &str, status: &str, conclusion: Option<&str>) -> Value {
+    json!({
+        "__typename": "CheckRun",
+        "name": name,
+        "status": status,
+        "conclusion": conclusion,
+        "startedAt": "2026-01-01T00:00:00Z",
+        "completedAt": null,
+        "detailsUrl": "https://github.com/o/r/actions/runs/1/job/2",
+    })
+}
+
+/// The answers to the full read of a pull request with these checks and comments.
+pub fn detail_routes(checks: Vec<Value>, comments: Vec<Value>) -> Value {
+    let mut pull = pull(1, "feature", "aaaaaaa");
+    pull["page"] = json!({ "nodes": [{ "commit": { "statusCheckRollup": {
+        "state": "PENDING",
+        "contexts": { "pageInfo": { "hasNextPage": false }, "nodes": checks },
+    } } }] });
+    pull["mergeQueueRemovals"] = json!({ "nodes": [] });
+    let remarks = json!({
+        "comments": { "nodes": comments },
+        "reviews": { "nodes": [] },
+        "dismissals": { "nodes": [] },
+        "reviewThreads": { "pageInfo": { "hasPreviousPage": false }, "nodes": [] },
+    });
+    json!([
+        { "when": ["page:commits"], "body": { "data": {
+            "viewer": { "login": "agent" }, "repository": { "pullRequest": pull },
+        } } },
+        { "when": ["dismissals:timelineItems"], "body": { "data": {
+            "repository": { "pullRequest": remarks },
+        } } },
+        { "when": ["status=action_required"], "body": { "workflow_runs": [] } },
+        { "when": ["if-none-match: \"runs-1\""], "status": 304 },
+        { "when": ["actions/runs?head_sha="], "headers": { "etag": "\"runs-1\"" }, "body": {
+            "workflow_runs": [{
+                "id": 7, "name": "Nightly", "status": "in_progress",
+                "html_url": "https://github.com/o/r/actions/runs/7",
+            }],
+        } },
+    ])
 }

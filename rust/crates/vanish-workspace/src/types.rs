@@ -1,64 +1,37 @@
-//! Wire shapes, held here until `vanish-contracts` has them.
+//! The wire shapes of this crate, from `vanish-contracts`, and what a search takes.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum EntryKind {
-    File,
-    Directory,
-}
+pub use vanish_contracts::{
+    FilesystemBrowseEntry as BrowseEntry, FilesystemBrowseResult as Browse,
+    FilesystemEntryMetadata as FileMetadata, FilesystemEntryMetadataKind as MetadataKind,
+    ProjectContentMatch as ContentMatch, ProjectContentMatchRange as MatchRange, ProjectEntry,
+    ProjectEntryKind as EntryKind, ProjectIgnoredFile as IgnoredFile,
+    ProjectListEntriesResult as Entries, ProjectListIgnoredFilesResult as IgnoredFiles,
+    ProjectReadFileResult as FileContents, ProjectSearchContentsResult as ContentMatches,
+    ProjectTrackedFolder as TrackedFolder,
+};
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ProjectEntry {
-    pub path: String,
-    pub kind: EntryKind,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub ignored: bool,
-}
+/// Stops a search: set by the caller when a newer one replaces it or the view closes.
+#[derive(Debug, Clone, Default)]
+pub struct Cancel(std::sync::Arc<std::sync::atomic::AtomicBool>);
 
-impl ProjectEntry {
+impl Cancel {
+    pub fn cancel(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
     #[must_use]
-    pub fn new(path: impl Into<String>, kind: EntryKind) -> Self {
-        Self {
-            path: path.into(),
-            kind,
-            ignored: false,
-        }
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct Entries {
-    pub entries: Vec<ProjectEntry>,
-    pub truncated: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct IgnoredFile {
-    pub path: String,
-    pub byte_length: u64,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct IgnoredFiles {
-    pub files: Vec<IgnoredFile>,
-    pub truncated: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BrowseEntry {
-    pub name: String,
-    pub full_path: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Browse {
-    pub parent_path: String,
-    pub entries: Vec<BrowseEntry>,
+/// Where a content search left off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentCursor {
+    pub(crate) modified: u32,
+    pub(crate) path: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -71,66 +44,10 @@ pub struct ContentQuery {
     pub use_regex: bool,
 }
 
-/// Offsets in UTF-16 code units into the line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct MatchRange {
-    pub start: usize,
-    pub end: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ContentMatch {
-    pub path: String,
-    pub line_number: u64,
-    pub line_content: String,
-    pub match_ranges: Vec<MatchRange>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ContentMatches {
-    pub matches: Vec<ContentMatch>,
-    pub truncated: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub regex_fallback_error: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FileContents {
-    pub relative_path: String,
-    pub contents: String,
-    pub byte_length: u64,
-    pub truncated: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub exists: Option<bool>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub read_only: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum MetadataKind {
-    File,
-    Directory,
-    Other,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FileMetadata {
-    pub kind: MetadataKind,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub byte_length: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mime_type: Option<&'static str>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TrackedFolder {
-    pub path: String,
-    pub name: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub discovered: bool,
+pub(crate) fn entry(path: impl Into<String>, kind: EntryKind) -> ProjectEntry {
+    ProjectEntry {
+        path: path.into(),
+        kind,
+        ignored: None,
+    }
 }

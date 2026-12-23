@@ -1,0 +1,590 @@
+//! The checkout's side of GitHub: which repository it belongs to and which pull request belongs
+//! to a branch. The core's `vanish_git::status::StatusHost` answers with these.
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use tokio_util::sync::CancellationToken;
+use vanish_git::status::{
+    ChangeRequest, ChangeRequestLookup, ChangeRequestState, FoundChangeRequest,
+    SourceControlProviderInfo,
+};
+use vanish_git::{Git, GitCommand, GitDriver};
+
+use crate::GitHub;
+use crate::error::{Error, Result};
+use crate::limits::lock;
+use crate::model::State;
+use crate::pull::{self, PullRequest};
+use crate::repo::{self, Locator};
+use crate::value::list;
+
+const OPEN_TTL: Duration = Duration::from_secs(60);
+const NO_OPEN_TTL: Duration = Duration::from_secs(5 * 60);
+const FAILURE_BASE_TTL: Duration = Duration::from_secs(20);
+const FAILURE_MAX_TTL: Duration = Duration::from_secs(15 * 60);
+const HELD_BRANCHES: usize = 2_048;
+
+/// The last answer for one branch, shown while GitHub cannot be asked.
+#[derive(Debug, Default)]
+struct Lookup {
+    found: Option<PullRequest>,
+    fresh_until: Option<Instant>,
+    failures: u32,
+}
+
+type Lookups = HashMap<String, Arc<tokio::sync::Mutex<Lookup>>>;
+
+/// GitHub for one checkout or another. Clones share the branch answers.
+#[derive(Clone)]
+pub struct SourceControl {
+    pub(crate) github: GitHub,
+    pub(crate) git: Git,
+    pub(crate) driver: GitDriver,
+    lookups: Arc<Mutex<Lookups>>,
+}
+
+/// The branch and repository a pull request's head would be.
+#[derive(Debug, Default)]
+struct Head {
+    branch: String,
+    /// The head names to ask GitHub for.
+    names: Vec<String>,
+    remote: Option<String>,
+    repository: Option<String>,
+    owner: Option<String>,
+    cross: bool,
+}
+
+/// Whether a pull request's head is this branch of this repository.
+fn matches_head(pull: &PullRequest, head: &Head) -> bool {
+    let lower = |value: &str| value.to_lowercase();
+    let owner = head.owner.as_deref().map(lower);
+    let repository = head.repository.as_deref().map(lower);
+    let theirs = pull.head_repository.as_deref().map(lower);
+    let their_owner = pull.head_repository_owner.as_deref().map(lower);
+    let same = !head.cross && !pull.is_cross_repository;
+    if repository.is_some() && theirs.is_some() && !same && repository != theirs {
+        return false;
+    }
+    if owner.is_some() && their_owner.is_some() && owner != their_owner {
+        return false;
+    }
+    let known = repository.is_some() || owner.is_some();
+    let theirs_known = theirs.is_some() || their_owner.is_some();
+    if head.cross {
+        pull.is_cross_repository && (!known || theirs_known)
+    } else {
+        !pull.is_cross_repository || (known && theirs_known)
+    }
+}
+
+fn pull_request_worktree_branch(branch: &str) -> bool {
+    let rest = branch
+        .strip_prefix("t3code/pr-")
+        .or_else(|| branch.strip_prefix("t3code-pr-"));
+    rest.is_some_and(|rest| {
+        let digits = rest.chars().take_while(char::is_ascii_digit).count();
+        digits > 0 && rest[digits..].starts_with(['/', '-'])
+    })
+}
+
+impl SourceControl {
+    #[must_use]
+    pub fn new(github: GitHub, git: Git, driver: GitDriver) -> Self {
+        Self {
+            github,
+            git,
+            driver,
+            lookups: Arc::default(),
+        }
+    }
+
+    /// What `git` prints, or nothing when it fails.
+    pub(crate) async fn read_git(&self, cwd: &Path, args: &[&str]) -> String {
+        let command = GitCommand::new("GitHub.gitRead", cwd)
+            .args(args)
+            .allow_failure();
+        match self.git.run(command, &CancellationToken::new()).await {
+            Ok(out) if out.exit_code == 0 => out.stdout,
+            _ => String::new(),
+        }
+    }
+
+    /// The repository this checkout's pull requests belong to, as `gh` would pick it.
+    pub async fn repository(&self, cwd: &Path, host_hint: Option<&str>) -> Option<Locator> {
+        self.locate(cwd, host_hint).await
+    }
+
+    pub(crate) async fn locate(&self, cwd: &Path, host_hint: Option<&str>) -> Option<Locator> {
+        let env = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+        let default_host = host_hint
+            .map(str::to_owned)
+            .or_else(|| env("GH_HOST"))
+            .unwrap_or_else(|| "github.com".to_owned())
+            .to_ascii_lowercase();
+        if let Some(found) =
+            env("GH_REPO").and_then(|repo| repo::parse_selector(&repo, &default_host))
+        {
+            return Some(found);
+        }
+        let list = self.read_git(cwd, &["remote", "-v"]).await;
+        let marks = self
+            .read_git(
+                cwd,
+                &["config", "--get-regexp", r"^remote\..*\.gh-resolved$"],
+            )
+            .await;
+        repo::resolve_repository(&list, &marks, host_hint, &default_host).1
+    }
+
+    /// `StatusHost::source_control_provider`; `None` when the checkout is not one of GitHub.
+    pub async fn provider(&self, cwd: &Path) -> Option<SourceControlProviderInfo> {
+        let host = self.locate(cwd, None).await?.host;
+        Some(SourceControlProviderInfo {
+            kind: "github".to_owned(),
+            name: if host == "github.com" {
+                "GitHub".to_owned()
+            } else {
+                "GitHub Self-Hosted".to_owned()
+            },
+            base_url: format!("https://{host}"),
+        })
+    }
+
+    /// `StatusHost::change_request`.
+    pub async fn change_request(
+        &self,
+        cwd: &Path,
+        input: ChangeRequestLookup<'_>,
+    ) -> FoundChangeRequest {
+        let found = self.branch_pull_request(cwd, &input).await;
+        FoundChangeRequest {
+            head_sha: found.as_ref().and_then(|pull| pull.head_sha.clone()),
+            change_request: found.map(|pull| ChangeRequest {
+                number: pull.number,
+                title: pull.title,
+                url: pull.url,
+                base_ref: pull.base_branch,
+                head_ref: pull.head_branch,
+                state: match pull.state {
+                    State::Open => ChangeRequestState::Open,
+                    State::Closed => ChangeRequestState::Closed,
+                    State::Merged => ChangeRequestState::Merged,
+                },
+                is_draft: Some(pull.is_draft),
+                updated_at: Some(Some(pull.updated_at)),
+            }),
+        }
+    }
+
+    /// The pull request of a branch. A lookup that fails answers the last one it knew, or none,
+    /// and is asked again after a growing pause.
+    pub async fn branch_pull_request(
+        &self,
+        cwd: &Path,
+        input: &ChangeRequestLookup<'_>,
+    ) -> Option<PullRequest> {
+        let key = format!(
+            "{}\0{}\0{}\0{}",
+            cwd.display(),
+            input.branch,
+            input.upstream_ref.unwrap_or_default(),
+            input.default_branch.unwrap_or_default()
+        );
+        let slot = {
+            let mut lookups = lock(&self.lookups);
+            if lookups.len() >= HELD_BRANCHES {
+                lookups.clear();
+            }
+            lookups.entry(key).or_default().clone()
+        };
+        // Held across the request, so that one branch is asked for once.
+        let mut lookup = slot.lock().await;
+        let none = lookup.found.is_none() && lookup.failures == 0;
+        let fresh = lookup
+            .fresh_until
+            .is_some_and(|until| Instant::now() < until)
+            && !(input.refresh_missing && none);
+        if !fresh {
+            let ttl = match self.look(cwd, input).await {
+                Ok(found) => {
+                    let open = found.as_ref().is_some_and(|pull| pull.state == State::Open);
+                    lookup.found = found;
+                    lookup.failures = 0;
+                    if open { OPEN_TTL } else { NO_OPEN_TTL }
+                }
+                Err(error) => {
+                    tracing::warn!(branch = input.branch, %error, "pull request lookup failed");
+                    lookup.failures = lookup.failures.saturating_add(1);
+                    FAILURE_BASE_TTL
+                        .saturating_mul(1 << (lookup.failures - 1).min(10))
+                        .min(FAILURE_MAX_TTL)
+                }
+            };
+            lookup.fresh_until = Some(Instant::now() + ttl);
+        }
+        lookup
+            .found
+            .clone()
+            .filter(|pull| !input.is_default_branch || pull.state == State::Open)
+    }
+
+    /// Makes the next [`Self::branch_pull_request`] of this checkout ask GitHub again.
+    pub fn forget_branches(&self, cwd: &Path) {
+        let prefix = format!("{}\0", cwd.display());
+        lock(&self.lookups).retain(|key, slot| {
+            !key.starts_with(&prefix)
+                || slot.try_lock().is_ok_and(|mut lookup| {
+                    lookup.fresh_until = None;
+                    true
+                })
+        });
+    }
+
+    /// The pull requests with `head` as their head branch name, newest first.
+    pub(crate) async fn heads(&self, repository: &Locator, head: &str) -> Result<Vec<PullRequest>> {
+        let query = format!(
+            "query($owner:String!$name:String!$head:String!){{repository(owner:$owner name:$name){{pullRequests(headRefName:$head first:100 orderBy:{{field:CREATED_AT direction:DESC}}){{nodes{{...Pull}}}}}}}}{}",
+            pull::FIELDS
+        );
+        let variables = serde_json::json!({
+            "owner": repository.owner, "name": repository.name, "head": head,
+        });
+        let (data, errors) = self
+            .github
+            .graphql(&repository.host, &query, variables)
+            .await?;
+        if !errors.is_empty() {
+            return Err(crate::api::answer_error(&repository.host, &errors));
+        }
+        let found = data
+            .get("repository")
+            .filter(|found| !found.is_null())
+            .ok_or(Error::Read {
+                operation: "pull request list",
+            })?;
+        let name = repository.name_with_owner();
+        Ok(list(&found["pullRequests"], "nodes")
+            .map(|raw| pull::decode(&repository.host, &name, raw))
+            .collect())
+    }
+
+    /// The open pull request of the head, or the most recently updated one.
+    async fn look(
+        &self,
+        cwd: &Path,
+        input: &ChangeRequestLookup<'_>,
+    ) -> Result<Option<PullRequest>> {
+        let (head, lookup) = self.lookup_head(cwd, input).await;
+        if !lookup
+            || ((input.upstream_ref.is_none() || head.remote.is_none())
+                && self.unpublished(cwd, input.branch, &head).await)
+        {
+            return Ok(None);
+        }
+        let Some(repository) = self.locate(cwd, None).await else {
+            return Ok(None);
+        };
+        let mut found: Vec<PullRequest> = Vec::new();
+        for name in &head.names {
+            for pull in self.heads(&repository, name).await? {
+                if pull.head_branch == head.branch && matches_head(&pull, &head) {
+                    found.push(pull);
+                }
+            }
+        }
+        found.sort_by(|left, right| right.updated_at.cmp(&left.updated_at));
+        let open = found.iter().position(|pull| pull.state == State::Open);
+        Ok(found.into_iter().nth(open.unwrap_or(0)))
+    }
+
+    async fn config(&self, cwd: &Path, key: &str) -> Option<String> {
+        self.driver
+            .read_config_value(cwd, key, &CancellationToken::new())
+            .await
+            .ok()
+            .flatten()
+    }
+
+    async fn lines(&self, cwd: &Path, args: &[&str]) -> Vec<String> {
+        self.read_git(cwd, args)
+            .await
+            .lines()
+            .map(|line| line.trim().to_owned())
+            .filter(|line| !line.is_empty())
+            .collect()
+    }
+
+    /// The URL and `owner/name` a remote names.
+    async fn remote_repository(
+        &self,
+        cwd: &Path,
+        remote: Option<&str>,
+    ) -> (Option<String>, Option<String>) {
+        let Some(remote) = remote else {
+            return (None, None);
+        };
+        let url = self.config(cwd, &format!("remote.{remote}.url")).await;
+        let name = url.as_deref().and_then(|url| {
+            let normalized = vanish_git::remote_url::normalize_git_remote_url(url);
+            let (_, path) = normalized.split_once('/')?;
+            // The key is lower-cased; the URL keeps the owner's spelling.
+            let trimmed = url.trim_end_matches('/');
+            let trimmed = trimmed.strip_suffix(".git").unwrap_or(trimmed);
+            trimmed
+                .len()
+                .checked_sub(path.len())
+                .and_then(|at| trimmed.get(at..))
+                .filter(|own| own.eq_ignore_ascii_case(path))
+                .map(str::to_owned)
+                .or_else(|| Some(path.to_owned()))
+        });
+        (url, name)
+    }
+
+    /// Whether a pull request opened here would land in the remote's repository.
+    async fn targets_remote(&self, cwd: &Path, url: Option<&str>, name: Option<&str>) -> bool {
+        match (url, name) {
+            (Some(url), Some(name)) if repo::api_host_for_remote(url).is_some() => self
+                .locate(cwd, None)
+                .await
+                .is_none_or(|own| own.name_with_owner().eq_ignore_ascii_case(name)),
+            _ => true,
+        }
+    }
+
+    async fn head_of(
+        &self,
+        cwd: &Path,
+        branch: &str,
+        upstream_ref: Option<&str>,
+        named_remote: Option<&str>,
+    ) -> Head {
+        let branch_remote = match named_remote {
+            Some(remote) => Some(remote.to_owned()),
+            None => self.config(cwd, &format!("branch.{branch}.remote")).await,
+        };
+        let local_upstream = branch_remote.as_deref() == Some(".");
+        let remote = branch_remote.filter(|remote| remote != ".");
+        let from_upstream = match upstream_ref {
+            Some(upstream) if !local_upstream => match named_remote {
+                Some(named) => upstream
+                    .get(named.len() + 1..)
+                    .unwrap_or_default()
+                    .to_owned(),
+                None => {
+                    let merge = match upstream.starts_with("refs/remotes/") {
+                        true => self.config(cwd, &format!("branch.{branch}.merge")).await,
+                        false => None,
+                    };
+                    let short = upstream.strip_prefix("refs/remotes/").unwrap_or(upstream);
+                    let known = remote
+                        .as_deref()
+                        .and_then(|remote| short.strip_prefix(remote)?.strip_prefix('/'));
+                    merge
+                        .and_then(|merge| merge.strip_prefix("refs/heads/").map(str::to_owned))
+                        .unwrap_or_else(|| {
+                            known
+                                .or_else(|| short.split_once('/').map(|(_, rest)| rest))
+                                .unwrap_or(short)
+                                .to_owned()
+                        })
+                }
+            },
+            _ => String::new(),
+        };
+        let head_branch = if from_upstream.is_empty() {
+            branch.to_owned()
+        } else {
+            from_upstream.clone()
+        };
+        let (url, repository) = self.remote_repository(cwd, remote.as_deref()).await;
+        let (origin_url, origin) = match remote.as_deref() {
+            Some("origin") => (url.clone(), repository.clone()),
+            _ => self.remote_repository(cwd, Some("origin")).await,
+        };
+        let not_origin = remote.as_deref().is_some_and(|remote| remote != "origin");
+        let only_remote = not_origin
+            && origin_url.is_none()
+            && self.lines(cwd, &["remote"]).await.len() == 1
+            && self
+                .targets_remote(cwd, url.as_deref(), repository.as_deref())
+                .await;
+        let foreign = not_origin && !only_remote;
+        let mut cross = match (&repository, &origin) {
+            (Some(theirs), Some(origin)) => !theirs.eq_ignore_ascii_case(origin),
+            _ => foreign && repository.is_some(),
+        };
+        if !cross && remote.is_some() && !only_remote && repository.is_some() {
+            cross = !self
+                .targets_remote(cwd, url.as_deref(), repository.as_deref())
+                .await;
+        }
+        let owner = repository
+            .as_deref()
+            .and_then(|name| name.split_once('/'))
+            .map(|(owner, _)| owner.to_owned());
+        let mut names = vec![branch.to_owned()];
+        if head_branch != branch {
+            names.push(head_branch.clone());
+        }
+        Head {
+            branch: head_branch,
+            names,
+            remote,
+            repository,
+            owner,
+            cross,
+        }
+    }
+
+    /// The remote that already holds a branch nothing tracks.
+    async fn published_remote(&self, cwd: &Path, branch: &str) -> Option<String> {
+        let names = self.lines(cwd, &["remote"]).await;
+        let local = format!("refs/heads/{branch}");
+        let mut args = vec![
+            "for-each-ref".to_owned(),
+            "--format=%(refname)%00%(objectname)".to_owned(),
+            local.clone(),
+        ];
+        args.extend(
+            names
+                .iter()
+                .map(|name| format!("refs/remotes/{name}/{branch}")),
+        );
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let refs = self.lines(cwd, &args).await;
+        let oid = |wanted: &str| {
+            refs.iter()
+                .filter_map(|line| line.split_once('\0'))
+                .find(|(name, _)| *name == wanted)
+                .map(|(_, oid)| oid.to_owned())
+        };
+        let local_oid = oid(&local)?;
+        let held: Vec<(&String, String)> = names
+            .iter()
+            .filter_map(|name| Some((name, oid(&format!("refs/remotes/{name}/{branch}"))?)))
+            .collect();
+        let exact: Vec<_> = held.iter().filter(|(_, oid)| *oid == local_oid).collect();
+        match exact.as_slice() {
+            [(name, _)] => return Some((*name).clone()),
+            [] => {}
+            _ => return None,
+        }
+        let mut ancestors = Vec::new();
+        for (name, oid) in &held {
+            let command = GitCommand::new("GitManager.findPublishedBranchRemote.ancestor", cwd)
+                .args(["merge-base", "--is-ancestor", oid, &local_oid])
+                .allow_failure()
+                .timeout(Duration::from_secs(5));
+            match self.git.run(command, &CancellationToken::new()).await {
+                Ok(out) if out.exit_code == 0 => ancestors.push((*name).clone()),
+                Ok(out) if out.exit_code == 1 => {}
+                _ => return None,
+            }
+        }
+        match ancestors.as_slice() {
+            [name] => Some(name.clone()),
+            _ => None,
+        }
+    }
+
+    async fn tracking_remote(
+        &self,
+        cwd: &Path,
+        branch: &str,
+        preferred: Option<&str>,
+    ) -> Option<String> {
+        let names = self.lines(cwd, &["remote"]).await;
+        let refs = self
+            .lines(
+                cwd,
+                &["for-each-ref", "--format=%(refname)", "refs/remotes"],
+            )
+            .await;
+        let matching: Vec<&String> = names
+            .iter()
+            .filter(|name| refs.contains(&format!("refs/remotes/{name}/{branch}")))
+            .collect();
+        preferred
+            .and_then(|wanted| matching.iter().find(|name| name.as_str() == wanted))
+            .or_else(|| matching.iter().find(|name| name.as_str() == "origin"))
+            .or_else(|| matching.first())
+            .map(|name| (*name).clone())
+    }
+
+    /// The head to look up, and `false` when the branch cannot have a pull request of its own.
+    async fn lookup_head(&self, cwd: &Path, input: &ChangeRequestLookup<'_>) -> (Head, bool) {
+        let branch = input.branch;
+        let head = self.head_of(cwd, branch, input.upstream_ref, None).await;
+        if (input.upstream_ref.is_none() || head.remote.is_none())
+            && let Some(remote) = self.published_remote(cwd, branch).await
+            && head.remote.as_deref() != Some(remote.as_str())
+        {
+            return (self.head_of(cwd, branch, None, Some(&remote)).await, true);
+        }
+        let worktree = pull_request_worktree_branch(branch);
+        let fork = head.cross && (head.remote.as_deref() != Some("origin") || worktree);
+        if head.branch == branch || fork {
+            return (head, true);
+        }
+        let upstream = input.upstream_ref.unwrap_or_default();
+        let own = worktree
+            || branch == head.branch
+            || (branch
+                .strip_suffix(&head.branch)
+                .is_some_and(|r| r.ends_with('/'))
+                && upstream
+                    .strip_suffix(branch)
+                    .is_some_and(|r| r.ends_with('/')));
+        let upstream_is_base = !own
+            || input.default_branch == Some(head.branch.as_str())
+            || (input.default_branch.is_none()
+                && matches!(head.branch.as_str(), "main" | "master"))
+            || self
+                .driver
+                .read_branch_base(cwd, branch, &CancellationToken::new())
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|base| base == head.branch);
+        if !upstream_is_base {
+            return (head, true);
+        }
+        match self
+            .tracking_remote(cwd, branch, head.remote.as_deref())
+            .await
+        {
+            Some(remote) => (self.head_of(cwd, branch, None, Some(&remote)).await, true),
+            None => (head, false),
+        }
+    }
+
+    /// Whether nothing of this branch was ever pushed, so GitHub need not be asked.
+    async fn unpublished(&self, cwd: &Path, branch: &str, head: &Head) -> bool {
+        let configured = self.config(cwd, &format!("branch.{branch}.remote")).await;
+        let merge = self.config(cwd, &format!("branch.{branch}.merge")).await;
+        if configured.is_some_and(|remote| remote != ".") && merge.is_some() {
+            return false;
+        }
+        let any = !self
+            .lines(
+                cwd,
+                &[
+                    "for-each-ref",
+                    "--count=1",
+                    "--format=%(refname)",
+                    "refs/remotes",
+                ],
+            )
+            .await
+            .is_empty();
+        any && self
+            .tracking_remote(cwd, &head.branch, None)
+            .await
+            .is_none()
+    }
+}
