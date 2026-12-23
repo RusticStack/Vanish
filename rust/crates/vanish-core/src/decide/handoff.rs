@@ -698,10 +698,11 @@ pub(super) fn start_run_with_context(
     if changes_provider_thread {
         policy::ensure_provider_can_change(decision, command_id, "message.dispatch", &thread)?;
     }
+    let ensured_id = ensured.id.clone();
     let prepare = Prepare {
         thread_id,
         run_id,
-        to_provider_thread_id: &ensured.id,
+        to_provider_thread_id: &ensured_id,
         to_instance: instance,
         now,
     };
@@ -992,7 +993,7 @@ pub(super) fn start_run_with_context(
         &start.root_node_id,
         &provider_thread.id,
         cwd,
-    )?;
+    );
 
     let context_handoff_id = portable_handoff
         .as_ref()

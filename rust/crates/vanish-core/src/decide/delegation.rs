@@ -289,10 +289,20 @@ fn run_turn(
     run: &OrchestrationV2Run,
 ) -> Result<(Vec<OrchestrationV2ProviderTurn>, Vec<OrchestrationV2RunAttempt>), Error> {
     let view = plan.decision().view;
-    Ok((
-        view.run_records(thread_id, "provider_turn", &run.id)?,
-        view.run_records(thread_id, "attempt", &run.id)?,
-    ))
+    let mut turns: Vec<OrchestrationV2ProviderTurn> =
+        view.run_records(thread_id, "provider_turn", &run.id)?;
+    let attempts: Vec<OrchestrationV2RunAttempt> =
+        view.run_records(thread_id, "attempt", &run.id)?;
+    // A turn stored under no run is still named by its attempt.
+    if turns.is_empty()
+        && let Some(turn_id) = attempts
+            .iter()
+            .find(|attempt| Some(&attempt.id) == run.active_attempt_id.as_ref())
+            .and_then(|attempt| attempt.provider_turn_id.as_ref())
+    {
+        turns.extend(view.record("provider_turn", turn_id.as_str())?);
+    }
+    Ok((turns, attempts))
 }
 
 fn provider_turn_id(
@@ -1584,7 +1594,15 @@ fn set_wake_policy(
         plan_completion_delivery(plan, &parent, Some(&parent_run), &updated, updated.clone())?;
     let task = std::mem::replace(&mut completion.task, updated);
     push_task(plan, task, true, now)?;
+    only_completion(plan, &completion);
     completion.push_parent(plan, &parent, now)
+}
+
+/// The parent's run may complete meanwhile: only its `delegated_completion` is written.
+fn only_completion(plan: &mut PlanBuilder<'_>, completion: &CompletionPlan) {
+    if let Some(run) = &completion.parent_run {
+        plan.delegated_completion_only(&run.id);
+    }
 }
 
 fn not_app_owned(command: &Command, parent_id: &ThreadId, task_id: &NodeId) -> Error {
@@ -1647,6 +1665,7 @@ fn resolve_delivery(
         }
         let resolved = std::mem::replace(&mut completion.task, task);
         push_task(plan, resolved, true, now)?;
+        only_completion(plan, &completion);
         return completion.push_parent(plan, &parent, now);
     }
     // Two observers can race; the second writes the row as it is.
@@ -1689,6 +1708,7 @@ fn resolve_delivery(
     });
     parent_run.delegated_completion = Some(cohort);
     let parent_run_id = parent_run.id.clone();
+    plan.delegated_completion_only(&parent_run_id);
     push_run(plan, parent_run, now)?;
 
     let Some(wake_run) = wake_run.filter(|run| run.status == RunStatus::Queued) else {
