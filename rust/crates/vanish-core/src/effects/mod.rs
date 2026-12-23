@@ -7,7 +7,6 @@ mod control;
 mod delivery;
 mod host;
 pub(crate) mod isolation;
-mod pending;
 mod prompt;
 mod start_context;
 mod turn_start;
