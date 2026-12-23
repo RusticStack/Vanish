@@ -4,7 +4,8 @@ import { client, navigate, shortcutFor } from "../../shell/api";
 import { Button, cx, focusRing, Icon, Input, Popover, ProjectIcon, SearchInput } from "../../ui";
 import { newThread } from "./actions";
 import { sidebarData, type ProjectEntry } from "./data";
-import { addProject, pinProject } from "./menus";
+import { addProject } from "./add-project";
+import { pinProject } from "./menus";
 import { query, recentSearches, setQuery } from "./search";
 import { scoped, scopeTo, toggleServer, viewed } from "./state";
 
