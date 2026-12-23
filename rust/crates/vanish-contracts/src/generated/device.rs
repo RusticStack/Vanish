@@ -82,31 +82,6 @@ ExtraLarge = "extra-large",
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SshDeviceHostConfig {
-    #[serde(default = "default_ssh_device_host_config_kind")]
-    pub kind: lit::Ssh,
-    #[serde(deserialize_with = "de_string")]
-    pub id: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub label: String,
-    #[serde(deserialize_with = "de_string_3")]
-    pub target: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub identity_file: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64"
-    )]
-    pub port: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct EasDeviceHostConfig {
@@ -724,7 +699,7 @@ pub struct DeviceHostStatusesValue {
 
 tagged_union! {
 pub enum DeviceHostSummary: "kind" {
-Local(Box<DeviceHostSummaryLocal>) = Some("local") | Some("ssh"),
+Local(Box<DeviceHostSummaryLocal>) = Some("local"),
 Eas(Box<DeviceHostSummaryEas>) = Some("eas"),
 Simlock(Box<DeviceHostSummarySimlock>) = Some("simlock"),
 }
@@ -775,7 +750,6 @@ pub struct DeviceToolVersion {
 string_enum! {
 pub enum DeviceHostSummaryLocalKind {
 Local = "local",
-Ssh = "ssh",
 }
 }
 
@@ -1133,12 +1107,6 @@ pub type EasDeviceHostConfigs = Vec<EasDeviceHostConfig>;
 
 pub type SimlockDeviceHostConfigs = Vec<SimlockDeviceHostConfig>;
 
-pub type SshDeviceHostConfigs = Vec<SshDeviceHostConfig>;
-
-fn default_ssh_device_host_config_kind() -> lit::Ssh {
-    lit::Ssh
-}
-
 fn check_string(v: &mut String) -> check::Checked {
     check::text(
         v,
@@ -1170,26 +1138,6 @@ fn de_string_2<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     Ok(value)
 }
 
-fn check_string_3(v: &mut String) -> check::Checked {
-    check::text(
-        v,
-        &[
-            Rule::Trim,
-            Rule::NonBlank,
-            Rule::Pattern(
-                "^[^\\t\\n\\x0B\\x0C\\r \\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}\\x{feff}-][^\\t\\n\\x0B\\x0C\\r \\x{a0}\\x{1680}\\x{2000}-\\x{200a}\\x{2028}\\x{2029}\\x{202f}\\x{205f}\\x{3000}\\x{feff}]*$",
-            ),
-        ],
-    )?;
-    Ok(())
-}
-
-fn de_string_3<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
-    let mut value = <String>::deserialize(d)?;
-    check_string_3(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
 fn check_option_string(v: &mut Option<String>) -> check::Checked {
     if let Some(x0) = v.as_mut() {
         check::text(x0, &[Rule::Trim, Rule::NonBlank])?;
@@ -1200,19 +1148,6 @@ fn check_option_string(v: &mut Option<String>) -> check::Checked {
 fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     let mut value = <Option<String>>::deserialize(d)?;
     check_option_string(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_u64(v: &mut Option<u64>) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        check::int(*x0, &[Rule::SafeInt, Rule::Ge(1.0), Rule::Le(65535.0)])?;
-    }
-    Ok(())
-}
-
-fn de_option_u64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error> {
-    let mut value = <Option<u64>>::deserialize(d)?;
-    check_option_u64(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

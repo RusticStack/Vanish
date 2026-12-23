@@ -5,7 +5,7 @@
 
 mod support;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -13,8 +13,9 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 use support::{Pc, put};
 use vanish_orca::{
-    Access, Account, Chat, Choice, Choices, Continuation, Host, HostError, Kind, Lookup, NewChat,
-    Outcome, Project, Provider, Report, Scan, Server, apply, clean_environment, read_history, scan,
+    Access, Account, Chat, Choice, Choices, Continuation, Existing, Host, HostError, Kind, Lookup,
+    Models, NewChat, Outcome, Project, Provider, Report, Scan, Server, apply, clean_environment,
+    read_history, scan, wire,
 };
 
 const THREAD: &str = "11111111-2222-3333-4444-555555555555";
@@ -35,6 +36,15 @@ fn claude_session(pc: &Pc, id: &str, cwd: &Path, request: &str) {
             json!({"type": "assistant", "sessionId": id, "message": {"model": "m", "content": "ok"}}),
         ]),
     );
+}
+
+/// Invented names, so the test does not move with the real list.
+fn models() -> Models {
+    Models::from_manifest(
+        r#"{"providers": {"claudeAgent": {"models": [{"slug": "claude-test-1"}]},
+            "codex": {"models": [{"slug": "gpt-test"}]}}}"#,
+    )
+    .unwrap()
 }
 
 fn codex_records(id: &str, cwd: &Path, request: &str) -> Vec<Value> {
@@ -176,7 +186,12 @@ fn fixture() -> Fixture {
 
     // Claude.
     claude_session(&pc, "plain", &repo, "Plain chat");
-    claude_session(&pc, "tree", &worktree, "Worktree chat");
+    claude_session(
+        &pc,
+        "tree",
+        &worktree,
+        "[Orca: this came from your owner.]\n\nWorktree chat",
+    );
     claude_session(&pc, "open", &repo, "Open chat");
     claude_session(&pc, "gone", &work.join("gone"), "Folder is gone");
     claude_session(&pc, "loose", &loose, "Unlisted folder");
@@ -206,6 +221,10 @@ fn fixture() -> Fixture {
         ),
     );
     let mut rewound = codex_records(THREAD, &repo, "Second try");
+    rewound.insert(
+        1,
+        json!({"type": "turn_context", "payload": {"model": "gpt-test", "effort": "low"}}),
+    );
     rewound[0]["payload"]["history_base"] =
         json!({"thread_id": THREAD, "end_byte_offset": original.len()});
     pc.write(
@@ -292,11 +311,35 @@ fn snapshot(folder: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
 }
 
 /// What the core would keep.
-#[derive(Default)]
 struct Store {
     rows: Mutex<Vec<String>>,
-    chats: Mutex<Vec<(String, bool, usize, Option<String>)>>,
+    chats: Mutex<Vec<Added>>,
+    existing: Mutex<HashMap<String, Existing>>,
     fail_once: Mutex<HashSet<String>>,
+    models: Models,
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        Self {
+            rows: Mutex::default(),
+            chats: Mutex::default(),
+            existing: Mutex::default(),
+            fail_once: Mutex::default(),
+            models: models(),
+        }
+    }
+}
+
+/// One call of `add_chat`.
+#[derive(Debug, Clone)]
+struct Added {
+    session: String,
+    fork: bool,
+    messages: usize,
+    account: Option<String>,
+    model: Option<String>,
+    reasoning: Option<String>,
 }
 
 impl Store {
@@ -308,6 +351,15 @@ impl Store {
         assert!(!rows.contains(&key), "added twice: {key}");
         rows.push(key.clone());
         Ok(key)
+    }
+
+    fn last(&self, session: &str) -> Added {
+        let chats = self.chats.lock().unwrap();
+        chats
+            .iter()
+            .rfind(|c| c.session == session)
+            .unwrap()
+            .clone()
     }
 }
 
@@ -333,10 +385,6 @@ impl Host for Store {
             Lookup::Account(account) => account_key(account),
             Lookup::Server(server) => server_key(server),
             Lookup::Project(path) => format!("project {}", path.display()),
-            Lookup::Chat {
-                provider,
-                session_id,
-            } => chat_key(provider, session_id),
         };
         Ok(self.rows.lock().unwrap().contains(&key).then_some(key))
     }
@@ -353,15 +401,41 @@ impl Host for Store {
         self.add(format!("project {}", project.path.display()))
     }
 
+    async fn find_chat(
+        &self,
+        provider: Provider,
+        session_id: &str,
+    ) -> Result<Option<Existing>, HostError> {
+        let key = chat_key(provider, session_id);
+        Ok(self.existing.lock().unwrap().get(&key).cloned())
+    }
+
+    fn models(&self) -> &Models {
+        &self.models
+    }
+
     async fn add_chat(&self, new: NewChat<'_>) -> Result<String, HostError> {
-        let id = self.add(chat_key(new.chat.provider, &new.chat.session_id))?;
-        self.chats.lock().unwrap().push((
-            new.chat.session_id.clone(),
-            new.fork,
-            new.history.messages.len(),
-            new.account_id.map(str::to_owned),
-        ));
-        Ok(id)
+        let key = chat_key(new.chat.provider, &new.chat.session_id);
+        if !self.existing.lock().unwrap().contains_key(&key) {
+            self.add(key.clone())?;
+        }
+        self.existing.lock().unwrap().insert(
+            key.clone(),
+            Existing {
+                project_id: new.project_id.to_owned(),
+                updated_at: Some(new.chat.updated_at.clone()),
+                ran_here: false,
+            },
+        );
+        self.chats.lock().unwrap().push(Added {
+            session: new.chat.session_id.clone(),
+            fork: new.fork,
+            messages: new.history.messages.len(),
+            account: new.account_id.map(str::to_owned),
+            model: new.history.model,
+            reasoning: new.history.reasoning,
+        });
+        Ok(key)
     }
 }
 
@@ -369,13 +443,13 @@ fn outcome<'a>(report: &'a Report, key: &str) -> &'a Outcome {
     &report
         .items
         .iter()
-        .find(|(_, k, _)| k == key)
+        .find(|item| item.key == key)
         .unwrap_or_else(|| panic!("no report for {key}"))
-        .2
+        .outcome
 }
 
 fn texts(chat: &Chat) -> Vec<String> {
-    read_history(chat.provider, &chat.transcript)
+    read_history(chat.provider, &chat.transcript, &models())
         .unwrap()
         .messages
         .into_iter()
@@ -463,6 +537,8 @@ async fn scans_without_writing_and_imports_resumably() {
     assert!(chat(&found, ARCHIVED).open);
     assert_eq!(chat(&found, ARCHIVED).title, "Named thread");
     assert_eq!(texts(chat(&found, ARCHIVED)), ["Archived request", "ok"]);
+    assert_eq!(chat(&found, "tree").title, "Worktree chat");
+    assert_eq!(texts(chat(&found, "tree")), ["Worktree chat", "ok"]);
     assert_eq!(
         texts(chat(&found, THREAD)),
         ["First request", "ok", "Second try", "ok"]
@@ -544,12 +620,95 @@ async fn scans_without_writing_and_imports_resumably() {
         &Outcome::Skipped("Its folder no longer exists.".to_owned())
     );
     assert_eq!(outcome(&third, "chat:claude:removed"), &Outcome::Added);
-    let chats = store.chats.lock().unwrap();
-    let (_, fork, messages, account) = chats.iter().find(|c| c.0 == "open").unwrap();
-    assert!(*fork && *messages == 2 && account.is_none());
-    let (_, fork, _, account) = chats.iter().find(|c| c.0 == "plain").unwrap();
-    assert!(!fork && account.is_some());
+    let open = store.last("open");
+    assert!(open.fork && open.messages == 2 && open.account.is_none());
+    assert_eq!(open.model, None, "an unknown model is left out");
+    let plain = store.last("plain");
+    assert!(!plain.fork && plain.account.is_some());
+    let rewound = store.last(THREAD);
+    assert_eq!(rewound.model.as_deref(), Some("gpt-test"));
+    assert_eq!(rewound.reasoning.as_deref(), Some("low"));
     assert!(fixture.repo.is_dir());
+
+    // A chat that went on elsewhere is brought up to date, with the model it now names.
+    fixture.pc.write(
+        ".claude/projects/demo/plain.jsonl",
+        &lines(&[
+            json!({"type": "user", "sessionId": "plain", "cwd": fixture.repo,
+                "message": {"content": "Plain chat"}}),
+            json!({"type": "assistant", "sessionId": "plain", "effort": "high",
+                "message": {"model": "claude-test-1-20260101", "content": "more"}}),
+        ]),
+    );
+    let newer = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    let path = fixture.pc.home().join(".claude/projects/demo/plain.jsonl");
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(newer).unwrap();
+    let found = scan(fixture.pc.options()).await.unwrap();
+    let fourth = apply(&found, &Choices::default(), &store).await;
+    assert_eq!(outcome(&fourth, "chat:claude:plain"), &Outcome::Refreshed);
+    assert_eq!(outcome(&fourth, "chat:claude:tree"), &Outcome::AlreadyThere);
+    // Still open elsewhere: written again as a copy.
+    assert_eq!(outcome(&fourth, "chat:claude:open"), &Outcome::Refreshed);
+    assert!(store.last("open").fork);
+    let plain = store.last("plain");
+    assert_eq!(plain.model.as_deref(), Some("claude-test-1"));
+    assert_eq!(plain.reasoning.as_deref(), Some("high"));
+
+    // Once it has run in Vanish it is left alone.
+    store
+        .existing
+        .lock()
+        .unwrap()
+        .get_mut(&chat_key(Provider::Claude, "plain"))
+        .unwrap()
+        .ran_here = true;
+    file.set_modified(newer + std::time::Duration::from_secs(60))
+        .unwrap();
+    let found = scan(fixture.pc.options()).await.unwrap();
+    let fifth = apply(&found, &Choices::default(), &store).await;
+    assert_eq!(outcome(&fifth, "chat:claude:plain"), &Outcome::AlreadyThere);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_screen_gets_no_path_twice_and_short_titles() {
+    let fixture = fixture();
+    let long = "word ".repeat(60);
+    fixture.pc.write(
+        ".claude/projects/demo/named.jsonl",
+        &lines(&[
+            json!({"type": "user", "sessionId": "named", "cwd": fixture.repo,
+                "message": {"content": "Short"}}),
+            json!({"type": "custom-title", "customTitle": long}),
+        ]),
+    );
+    let found = scan(fixture.pc.options()).await.unwrap();
+
+    let screen = wire::Scan::from(&found);
+
+    let named = screen
+        .chats
+        .iter()
+        .find(|c| c.key == "chat:claude:named")
+        .unwrap();
+    assert_eq!(named.title.len(), wire::MAX_TITLE);
+    assert_eq!(named.cwd, None);
+    let tree = screen
+        .chats
+        .iter()
+        .find(|c| c.key == "chat:claude:tree")
+        .unwrap();
+    assert!(tree.cwd.as_deref().unwrap().ends_with("repo-feature"));
+    let app = screen
+        .chats
+        .iter()
+        .find(|c| c.key == "chat:antigravity:app")
+        .unwrap();
+    assert!(screen.reasons[app.history_only.unwrap()].starts_with("agy cannot resume"));
+    let text = serde_json::to_string(&screen).unwrap();
+    assert!(!text.contains(".jsonl"), "a transcript path is sent");
+    assert!(screen.projects.iter().all(|p| !p.key.contains("repo")));
+    assert_eq!(serde_json::from_str::<wire::Scan>(&text).unwrap(), screen);
 }
 
 #[test]

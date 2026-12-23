@@ -25,12 +25,12 @@ pub(crate) fn or_else(value: &str, fallback: impl FnOnce() -> String) -> String 
 }
 
 /// The variant name of a `codexErrorInfo` value.
-pub(crate) fn error_code(info: &Value) -> Option<&str> {
+pub fn error_code(info: &Value) -> Option<&str> {
     info.as_str()
         .or_else(|| info.as_object()?.keys().next().map(String::as_str))
 }
 
-pub(crate) fn http_status(info: &Value) -> Option<u16> {
+pub fn http_status(info: &Value) -> Option<u16> {
     let status = info.as_object()?.values().next()?["httpStatusCode"].as_u64()?;
     u16::try_from(status).ok()
 }
@@ -41,14 +41,14 @@ fn exhaustion_status(info: &Value) -> Option<u64> {
 }
 
 /// Exhaustion on 429 is a usage or rate limit too.
-pub(crate) fn usage_limit(info: &Value) -> bool {
+pub fn usage_limit(info: &Value) -> bool {
     matches!(
         error_code(info),
         Some("usageLimitExceeded" | "rateLimitExceeded")
     ) || exhaustion_status(info) == Some(429)
 }
 
-pub(crate) fn failure_class(info: &Value) -> FailureClass {
+pub fn failure_class(info: &Value) -> FailureClass {
     if usage_limit(info) {
         return FailureClass::UsageLimit;
     }
@@ -68,7 +68,7 @@ pub(crate) fn failure_class(info: &Value) -> FailureClass {
 }
 
 /// Whether a failure says too little to decide its class on its own.
-pub(crate) fn needs_evidence(info: &Value) -> bool {
+pub fn needs_evidence(info: &Value) -> bool {
     match error_code(info) {
         Some("other") => true,
         Some("responseTooManyFailedAttempts") => exhaustion_status(info).is_none(),
@@ -77,7 +77,7 @@ pub(crate) fn needs_evidence(info: &Value) -> bool {
 }
 
 /// `(attempt, max attempts)` from a message such as "Reconnecting... 2/5".
-pub(crate) fn retry_progress(message: &str) -> Option<(u32, u32)> {
+pub fn retry_progress(message: &str) -> Option<(u32, u32)> {
     let captures = RETRY_PROGRESS.captures(message)?;
     let number = |index| captures.get(index)?.as_str().parse::<u32>().ok();
     Some((number(1)?, number(2)?)).filter(|&(attempt, max)| attempt >= 1 && max >= 1)

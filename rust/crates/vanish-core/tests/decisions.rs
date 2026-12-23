@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use vanish_core::testing::{Fixture, check_decision, decide_case, empty_store};
 
-/// The command types of package C.
+/// The command types of packages C and D.
 const TYPES: &[&str] = &[
     "checkpoint.rollback",
     "checkpoint.rollback.fail",
@@ -61,10 +61,38 @@ const TYPES: &[&str] = &[
     "thread.user-input.dismiss",
     "thread.visit",
     "thread.workspace.move",
+    // Package D.
+    "delegated_task.completion-delivery.acknowledge",
+    "delegated_task.completion-delivery.dispose",
+    "delegated_task.remote.complete",
+    "delegated_task.remote.request",
+    "delegated_task.remote.start",
+    "delegated_task.remote.stop",
+    "delegated_task.request",
+    "delegated_task.wake-policy",
+    "provider.switch",
+    "thread.created.record",
+    "thread.fork",
+    "thread.handoff.update",
+    "thread.link-origin.adopt",
+    "thread.model-selection.set",
 ];
 
 /// Recorded cases whose result differs on purpose: (command id, why).
-const ACCEPTED: &[(&str, &str)] = &[];
+const ACCEPTED: &[(&str, &str)] = &[
+    (
+        "dispatch-with-old-history",
+        "the recording's state has an unreadable row whose ordinal (900) only its column held",
+    ),
+    (
+        "command:shared",
+        "the recorded answer is the receipt of an earlier command with the same id; dispatch answers it, not decide",
+    ),
+    (
+        "switch-instance",
+        "the recording's fake adapter asks for a session restart on a model change; no real driver does",
+    ),
+];
 
 #[derive(Default)]
 struct Tally {

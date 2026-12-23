@@ -4,30 +4,6 @@ use crate::*;
 use indexmap::IndexMap;
 
 rpc_methods! {
-/// `issues.list`
-IssuesList = "issues.list", Unary, IssueListInput => IssueListResult, IssuesListError;
-/// `issues.summaries`
-IssuesSummaries = "issues.summaries", Unary, IssueSummariesInput => Vec<IssueSummary>, IssuesListError;
-/// `issues.detail`
-IssuesDetail = "issues.detail", Unary, IssueDetailInput => IssueDetail, IssuesListError;
-/// `issues.comments`
-IssuesComments = "issues.comments", Unary, IssueCommentsPageInput => IssueCommentsPage, IssuesListError;
-/// `issues.templates`
-IssuesTemplates = "issues.templates", Unary, IssueScopeRef => IssueTemplateList, IssuesListError;
-/// `issues.candidates`
-IssuesCandidates = "issues.candidates", Unary, IssueCandidatesInput => IssueCandidates, IssuesListError;
-/// `issues.linkedThreads`
-IssuesLinkedThreads = "issues.linkedThreads", Unary, ThreadIssueKey => IssueLinkedThreadsResult, IssuesListError;
-/// `issues.create`
-IssuesCreate = "issues.create", Unary, IssueCreateInput => IssueCreateResult, IssuesListError;
-/// `issues.comment`
-IssuesComment = "issues.comment", Unary, IssueCommentInput => (), IssuesListError;
-/// `issues.update`
-IssuesUpdate = "issues.update", Unary, IssueUpdateInput => (), IssuesListError;
-/// `issues.setState`
-IssuesSetState = "issues.setState", Unary, IssueSetStateInput => (), IssuesListError;
-/// `issues.react`
-IssuesReact = "issues.react", Unary, IssueReactionInput => (), IssuesListError;
 /// `server.probe`
 ServerProbe = "server.probe", Unary, Empty => ServerProbeOutput, Never;
 /// `server.getConfig`
@@ -94,8 +70,6 @@ ServerGetSettings = "server.getSettings", Unary, Empty => ServerSettings, Server
 ServerReclaimDatabaseSpace = "server.reclaimDatabaseSpace", Unary, Empty => (), DatabaseReclaimError;
 /// `server.updateSettings`
 ServerUpdateSettings = "server.updateSettings", Unary, ServerUpdateSettingsInput => ServerSettingsUpdateResult, ServerSettingsError;
-/// `peerLinks.list`
-PeerLinksList = "peerLinks.list", Unary, Empty => PeerLinksListOutput, PeerLinkError;
 /// `peerLinks.names`
 PeerLinksNames = "peerLinks.names", Unary, Empty => PeerLinksNamesOutput, PeerLinkError;
 /// `threadHandoff.options`
@@ -106,12 +80,8 @@ ThreadHandoffStart = "threadHandoff.start", Unary, ThreadHandoffStartInput => Or
 ThreadHandoffCancel = "threadHandoff.cancel", Unary, ThreadHandoffCancelInput => Empty, ThreadHandoffError;
 /// `threadHandoff.adopt`
 ThreadHandoffAdopt = "threadHandoff.adopt", Unary, ThreadHandoffAdoptInput => Empty, ThreadHandoffError;
-/// `peerLinks.link`
-PeerLinksLink = "peerLinks.link", Unary, PeerLinkCreateInput => PeerLink, PeerLinkError;
 /// `peerLinks.unlink`
 PeerLinksUnlink = "peerLinks.unlink", Unary, PeerLinkRemoveInput => PeerLinkRemoveResult, PeerLinkError;
-/// `peerLinks.answerRequest`
-PeerLinksAnswerRequest = "peerLinks.answerRequest", Unary, PeerLinkRequestAnswerInput => (), PeerLinkRequestError;
 /// `peerLinks.subscribeThread`
 PeerLinksSubscribeThread = "peerLinks.subscribeThread", Stream, PeerLinkSubscribeThreadInput => OrchestrationV2ThreadStreamItem, PeerLinkThreadReadError;
 /// `peerLinks.threadHistoryPage`
@@ -190,94 +160,10 @@ ScheduledTasksListWebhookDeliveries = "scheduledTasks.listWebhookDeliveries", Un
 ScheduledTasksGetWebhookDelivery = "scheduledTasks.getWebhookDelivery", Unary, ScheduledTaskGetWebhookDeliveryInput => ScheduledTaskGetWebhookDeliveryResult, ScheduledTaskError;
 /// `server.reportClientActivity`
 ServerReportClientActivity = "server.reportClientActivity", Unary, ClientActivityReportInput => (), Never;
-/// `pullRequests.list`
-PullRequestsList = "pullRequests.list", Unary, PullRequestListInput => PullRequestListResult, PullRequestsListError;
-/// `pullRequests.listStats`
-PullRequestsListStats = "pullRequests.listStats", Unary, PullRequestListStatsInput => PullRequestListStatsResult, PullRequestsListError;
-/// `pullRequests.filterOptions`
-PullRequestsFilterOptions = "pullRequests.filterOptions", Unary, PullRequestFilterOptionsInput => PullRequestFilterOptions, PullRequestsListError;
-/// `pullRequests.summary`
-PullRequestsSummary = "pullRequests.summary", Unary, PullRequestRef => PullRequestSummary, PullRequestsListError;
-/// `pullRequests.routing`
-PullRequestsRouting = "pullRequests.routing", Unary, PullRequestRef => PullRequestRoutingResult, PullRequestsListError;
-/// `pullRequests.routingIdentity`
-PullRequestsRoutingIdentity = "pullRequests.routingIdentity", Unary, PullRequestRoutingIdentityInput => PullRequestRoutingIdentityResult, PullRequestsListError;
-/// `pullRequests.stack`
-PullRequestsStack = "pullRequests.stack", Unary, PullRequestRef => Option<PullRequestStack>, PullRequestsListError;
-/// `pullRequests.linkedThreads`
-PullRequestsLinkedThreads = "pullRequests.linkedThreads", Unary, PullRequestRef => PullRequestLinkedThreadsResult, PullRequestsListError;
-/// `pullRequests.detail`
-PullRequestsDetail = "pullRequests.detail", Unary, PullRequestRef => PullRequestDetail, PullRequestsListError;
-/// `pullRequests.preview`
-PullRequestsPreview = "pullRequests.preview", Unary, PullRequestRef => PullRequestPreview, PullRequestsListError;
-/// `pullRequests.checks`
-PullRequestsChecks = "pullRequests.checks", Unary, PullRequestRef => Option<PullRequestChecks>, PullRequestsListError;
-/// `pullRequests.activity`
-PullRequestsActivity = "pullRequests.activity", Unary, PullRequestRef => PullRequestActivity, PullRequestsListError;
-/// `pullRequests.artifacts`
-PullRequestsArtifacts = "pullRequests.artifacts", Unary, PullRequestArtifactsInput => PullRequestArtifacts, PullRequestsListError;
-/// `pullRequests.reviewGuide`
-PullRequestsReviewGuide = "pullRequests.reviewGuide", Unary, PullRequestRef => PullRequestReviewGuideResult, PullRequestsListError;
-/// `pullRequests.generateReviewGuide`
-PullRequestsGenerateReviewGuide = "pullRequests.generateReviewGuide", Unary, PullRequestRef => PullRequestReviewGuideResult, PullRequestsListError;
-/// `pullRequests.threadComments`
-PullRequestsThreadComments = "pullRequests.threadComments", Unary, PullRequestThreadCommentsInput => PullRequestThreadCommentsResult, PullRequestsListError;
-/// `pullRequests.diffFileContents`
-PullRequestsDiffFileContents = "pullRequests.diffFileContents", Unary, PullRequestDiffFileContentsInput => PullRequestDiffFileContentsResult, PullRequestsListError;
-/// `pullRequests.filesViewed`
-PullRequestsFilesViewed = "pullRequests.filesViewed", Unary, PullRequestRef => PullRequestFilesViewedResult, PullRequestsListError;
-/// `pullRequests.changeBreakdown`
-PullRequestsChangeBreakdown = "pullRequests.changeBreakdown", Unary, PullRequestRef => Option<PullRequestChangeBreakdown>, PullRequestsListError;
-/// `pullRequests.setFilesViewed`
-PullRequestsSetFilesViewed = "pullRequests.setFilesViewed", Unary, PullRequestSetFilesViewedInput => (), PullRequestsListError;
-/// `pullRequests.runAction`
-PullRequestsRunAction = "pullRequests.runAction", Unary, PullRequestActionInput => PullRequestSummary, PullRequestsListError;
-/// `pullRequests.update`
-PullRequestsUpdate = "pullRequests.update", Unary, PullRequestUpdateInput => (), PullRequestsListError;
-/// `pullRequests.comment`
-PullRequestsComment = "pullRequests.comment", Unary, PullRequestCommentInput => (), PullRequestsListError;
-/// `pullRequests.updateComment`
-PullRequestsUpdateComment = "pullRequests.updateComment", Unary, PullRequestCommentUpdateInput => (), PullRequestsListError;
-/// `pullRequests.submitReview`
-PullRequestsSubmitReview = "pullRequests.submitReview", Unary, PullRequestSubmitReviewInput => (), PullRequestsListError;
-/// `pullRequests.replyToThread`
-PullRequestsReplyToThread = "pullRequests.replyToThread", Unary, PullRequestThreadReplyInput => (), PullRequestsListError;
-/// `pullRequests.setThreadResolution`
-PullRequestsSetThreadResolution = "pullRequests.setThreadResolution", Unary, PullRequestThreadResolutionInput => (), PullRequestsListError;
-/// `pullRequests.setReaction`
-PullRequestsSetReaction = "pullRequests.setReaction", Unary, PullRequestReactionInput => (), PullRequestsListError;
-/// `pullRequests.invalidate`
-PullRequestsInvalidate = "pullRequests.invalidate", Unary, PullRequestInvalidateInput => (), PullRequestsListError;
-/// `pullRequests.reportState`
-PullRequestsReportState = "pullRequests.reportState", Unary, PullRequestReportStateInput => (), PullRequestsListError;
-/// `pullRequests.subscribeRefreshes`
-PullRequestsSubscribeRefreshes = "pullRequests.subscribeRefreshes", Stream, PullRequestSubscribeRefreshesInput => PullRequestRefreshSignal, Never;
-/// `pullRequests.subscribeLinkedThreadRefreshes`
-PullRequestsSubscribeLinkedThreadRefreshes = "pullRequests.subscribeLinkedThreadRefreshes", Stream, Empty => u64, Never;
-/// `pullRequests.reviewerCandidates`
-PullRequestsReviewerCandidates = "pullRequests.reviewerCandidates", Unary, PullRequestReviewerCandidatesInput => PullRequestReviewerCandidateList, PullRequestsListError;
-/// `pullRequests.requestReviewers`
-PullRequestsRequestReviewers = "pullRequests.requestReviewers", Unary, PullRequestReviewerRequestInput => (), PullRequestsListError;
-/// `pullRequests.labelCandidates`
-PullRequestsLabelCandidates = "pullRequests.labelCandidates", Unary, PullRequestRef => PullRequestLabelCandidateList, PullRequestsListError;
-/// `pullRequests.setLabels`
-PullRequestsSetLabels = "pullRequests.setLabels", Unary, PullRequestLabelChangeInput => (), PullRequestsListError;
 /// `sourceControl.lookupRepository`
 SourceControlLookupRepository = "sourceControl.lookupRepository", Unary, SourceControlRepositoryLookupInput => SourceControlRepositoryInfo, SourceControlRepositoryError;
 /// `sourceControl.cloneRepository`
 SourceControlCloneRepository = "sourceControl.cloneRepository", Unary, SourceControlCloneRepositoryInput => SourceControlCloneRepositoryResult, SourceControlRepositoryError;
-/// `sourceControl.publishRepository`
-SourceControlPublishRepository = "sourceControl.publishRepository", Unary, SourceControlPublishRepositoryInput => SourceControlPublishRepositoryResult, SourceControlRepositoryError;
-/// `sourceControl.publishHost`
-SourceControlPublishHost = "sourceControl.publishHost", Unary, SourceControlPublishHostInput => SourceControlPublishHostResult, SourceControlRepositoryError;
-/// `sourceControl.signInStart`
-SourceControlSignInStart = "sourceControl.signInStart", Unary, SourceControlSignInInput => SourceControlSignInPrompt, SourceControlSignInError;
-/// `sourceControl.signInWait`
-SourceControlSignInWait = "sourceControl.signInWait", Unary, SourceControlSignInInput => SourceControlSignInResult, SourceControlSignInError;
-/// `sourceControl.signInCancel`
-SourceControlSignInCancel = "sourceControl.signInCancel", Unary, SourceControlSignInInput => (), SourceControlSignInError;
-/// `sourceControl.appAccess`
-SourceControlAppAccess = "sourceControl.appAccess", Unary, SourceControlAppAccessInput => SourceControlAppAccess, Never;
 /// `sourceControl.starred`
 SourceControlStarred = "sourceControl.starred", Unary, SourceControlStarredInput => bool, Never;
 /// `sourceControl.star`
@@ -448,8 +334,6 @@ SubscribeDiscoveredLocalServers = "subscribeDiscoveredLocalServers", Stream, Sub
 DeviceConfigure = "device.configure", Unary, DeviceConfigureInput => DeviceServiceState, DeviceConfigureError;
 /// `device.list`
 DeviceList = "device.list", Unary, DeviceListInput => DeviceServiceState, DeviceConfigureError;
-/// `device.testHost`
-DeviceTestHost = "device.testHost", Unary, SshDeviceHostConfig => DeviceHostSummary, DeviceConfigureError;
 /// `device.easAccount`
 DeviceEasAccount = "device.easAccount", Unary, DeviceEasAccountInput => DeviceEasAccount, DeviceEasAccountError;
 /// `device.simlockIdentity`

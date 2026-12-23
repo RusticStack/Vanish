@@ -3,6 +3,11 @@
 // Signatures from package 0. Package D implements them and removes this line.
 #![allow(unused_variables, dead_code)]
 
+pub(crate) mod notes;
+pub(crate) mod turn_notes;
+
+pub(crate) use turn_notes::{TurnNotes, turn_context_notes};
+
 use crate::Env;
 use crate::dispatch::Dispatcher;
 use crate::model::Error;

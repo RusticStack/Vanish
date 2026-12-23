@@ -22,6 +22,7 @@ struct Record {
     content: Option<String>,
     created_at: Option<String>,
     step_index: Option<i64>,
+    model: Option<serde_json::Value>,
 }
 
 impl Record {
@@ -67,10 +68,13 @@ pub(crate) struct Messages;
 
 impl Records for Messages {
     fn line(&mut self, line: &[u8], window: &mut Window) {
-        if let Ok(record) = serde_json::from_slice::<Record>(line)
-            && let Some(message) = record.message()
-        {
-            window.push(message);
+        if let Ok(record) = serde_json::from_slice::<Record>(line) {
+            if let Some(model) = record.model.as_ref().and_then(|m| m.as_str()) {
+                window.model = Some(model.to_owned());
+            }
+            if let Some(message) = record.message() {
+                window.push(message);
+            }
         }
     }
 }

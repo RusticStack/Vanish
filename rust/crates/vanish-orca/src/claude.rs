@@ -5,6 +5,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::files;
 use crate::transcript::{self, Message, Records, Role, Window};
@@ -61,6 +62,7 @@ struct Record {
     is_compact_summary: Option<bool>,
     message: Option<Body>,
     attachment: Option<Attachment>,
+    effort: Option<Value>,
 }
 
 fn text_of(content: Option<&Content>) -> String {
@@ -263,6 +265,17 @@ impl Records for Messages {
         let Ok(record) = serde_json::from_slice::<Record>(line) else {
             return;
         };
+        if !record.hidden()
+            && let Some(model) = record.message.as_ref().and_then(|m| m.model.as_deref())
+            && model != SYNTHETIC_MODEL
+        {
+            window.model = Some(model.to_owned());
+            window.effort = record
+                .effort
+                .as_ref()
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+        }
         if let Some((role, text, _)) = record.visible() {
             window.push(Message {
                 role,

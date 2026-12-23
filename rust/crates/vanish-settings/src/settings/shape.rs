@@ -177,15 +177,13 @@ pub(crate) fn normalize(settings: &mut Value) {
 }
 
 /// Settings whose value is written whole, never member by member.
-const ATOMIC_KEYS: [&str; 8] = [
+const ATOMIC_KEYS: [&str; 6] = [
     "backgroundActivity",
     "automaticGitFetchInterval",
     "providerHealthRefreshInterval",
     "sourceControlWriterModelSelection",
-    "reviewGuideModelSelection",
     "textGenerationModelSelection",
     "fallbackModelSelection",
-    "pullRequestMergeMethod",
 ];
 
 /// What of `current` differs from `defaults`; this is all the file holds.
@@ -230,7 +228,6 @@ pub(crate) fn turn_off_opt_ins(defaults: &mut Value) {
     for key in [
         "continueThreadsAfterServerUpdate",
         "deleteOldToolCalls",
-        "enablePreviewTunnel",
         "enableAgentBrowserAccess",
         "sidebarAutoSettleOnMerge",
         "promptSuggestionsEnabled",

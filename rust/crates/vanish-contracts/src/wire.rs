@@ -5,7 +5,7 @@
 //! new opt-in flag.
 
 mod id_table;
-mod shell;
+pub(crate) mod shell;
 
 use serde_json::{Map, Value};
 
