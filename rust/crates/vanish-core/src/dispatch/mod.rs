@@ -40,14 +40,18 @@ pub fn decide_context(
     command: &Command,
     options: &DispatchOptions,
 ) -> Result<DecideContext, Error> {
-    let _ = view;
     Ok(DecideContext {
-        cascade: Vec::new(),
+        cascade: crate::decide::metadata::cascade(view, command)?,
         pending_restart_stop: None,
         mode_limit: options.mode_limit,
         command_id: Some(command.command_id().clone()),
         worktree_setup_held: false,
         deferred_start: None,
+        needs_own_turn: false,
+        restore_shares_workspace: false,
+        restores_task_repositories: false,
+        workspace_retry_stopped: false,
+        cancelled_task: options.cancelled_task.clone(),
     })
 }
 

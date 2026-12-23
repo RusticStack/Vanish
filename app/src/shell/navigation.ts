@@ -5,7 +5,7 @@ export const settingsPages = [
   "general", "appearance", "chat", "diffs", "keybindings", "snapshots",
   "providers", "tools", "threads", "browser", "devices", "scheduled",
   "projects", "source-control", "worktrees",
-  "connections", "secrets",
+  "connections", "orca", "secrets",
   "maintenance", "labs", "about", "archive",
 ] as const;
 export type SettingsPage = (typeof settingsPages)[number];

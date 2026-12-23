@@ -6,7 +6,7 @@ import { navigate } from "./navigation";
 import { parseLink } from "./links";
 
 /** Threads that wait for the user or have something unread. */
-export const attentionCount = () => client().threads().filter((thread) => thread.attention !== null || thread.unread).length;
+export const attentionCount = () => client().waiting();
 
 export function focusMain() {
   windows().find((window) => window.main)?.focus();

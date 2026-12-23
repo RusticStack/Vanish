@@ -61,15 +61,18 @@ export function shortcutFor(id: string): string | undefined {
 /** Runs the shortcut engine while the caller lives. */
 export function useShortcuts() {
   const table = computed(() => [...activeBindings()].map(([keys, id]) => `${keys} ${id}`).join("\n"));
-  const overFocused = computed(() => keyContext("terminalFocus"));
+  // The message field is an editor with keys of its own (Control and Enter, Alt and the arrows).
+  const inComposer = computed(() => keyContext("composerFocus"));
+  const overFocused = computed(() => keyContext("terminalFocus") || inComposer());
   effect(() => {
     const unbind: (() => void)[] = [];
     const over = overFocused();
+    const when = inComposer() ? "always" : undefined;
     for (const line of table().split("\n")) {
       if (!line) continue;
       const [keys, id] = line.split(" ") as [string, string];
       try {
-        unbind.push(keymap.bind(keys, () => void runCommand(id), { overFocused: over, scope: "app" }));
+        unbind.push(keymap.bind(keys, () => void runCommand(id), { overFocused: over, when, scope: "app" }));
       } catch (error) {
         // A user's rule may name a key the platform keeps or does not know.
         console.warn(`shortcut "${keys}" for ${id} is not usable`, error);

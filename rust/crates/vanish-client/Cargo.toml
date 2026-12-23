@@ -32,6 +32,8 @@ vanish-rpc = { path = "../vanish-rpc" }
 # The fake server of the tests runs beside the client on its own runtime.
 tempfile = "3"
 tokio = { version = "1", features = ["process", "rt-multi-thread", "test-util"] }
+# What the server makes of a settings patch.
+vanish-settings = { path = "../vanish-settings" }
 
 [[test]]
 name = "ts_server"

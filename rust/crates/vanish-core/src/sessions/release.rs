@@ -4,22 +4,31 @@
 
 use std::time::Duration;
 
+use indexmap::IndexMap;
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2DomainEventProviderSessionAttachedType,
-    OrchestrationV2ExecutionNodeStatus,
+    CommandId, DateTimeUtc, OrchestrationV2DomainEventProviderSessionAttachedType,
+    OrchestrationV2ExecutionNodeStatus, OrchestrationV2PendingBackgroundTask as PendingTask,
     OrchestrationV2PendingRuntimeRequestSummaryKind, OrchestrationV2ProviderSession,
     OrchestrationV2ProviderSessionDetached, OrchestrationV2ProviderSessionStatus,
-    OrchestrationV2ProviderThread, OrchestrationV2RuntimeRequestResponseCapability,
+    OrchestrationV2ProviderThread, OrchestrationV2RestartCancelledBackgroundWork as Work,
+    OrchestrationV2Run, OrchestrationV2RunBackgroundWorkCancelled,
+    OrchestrationV2RuntimeRequestResponseCapability,
     OrchestrationV2RuntimeRequestResponseCapabilityNotResumable,
     OrchestrationV2RuntimeRequestStatus, OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemStatus, ThreadId, lit,
+    OrchestrationV2TurnItemStatus, ProviderSessionId, ProviderThreadId, RunId, ThreadId,
+    TurnItemId, lit,
 };
+use vanish_db::rusqlite::Connection;
 
 use super::bridge;
 use super::ingest::Ingest;
 use super::orphans::{self, Ended, Records, event_id};
 use super::run::{end_item, item_status};
-use crate::model::{DomainEvent, Error, EventBody, EventMeta, Write};
+use crate::model::{DomainEvent, EffectRequest, Error, EventBody, EventMeta, PendingEffect, Write};
+use crate::recovery::notes::{
+    awaiting_provider_thread_id, cancelled_roster_task_work, cancelled_turn_item_work,
+    latest_started_run, merge_restart_cancelled_background_work,
+};
 use crate::store::{Store, Tx, reads};
 
 const RETRY_FIRST: Duration = Duration::from_secs(1);
@@ -244,6 +253,141 @@ fn item_event(
     meta.run_id = run_id.cloned();
     meta.node_id = node_id.cloned();
     Ok(meta.event(EventBody::TurnItemUpdated(Box::new(item))))
+}
+
+/// The work of one provider thread that a dead process cannot finish.
+pub(super) struct LostWork {
+    pub provider_thread_id: ProviderThreadId,
+    pub tasks: Vec<PendingTask>,
+    pub item_ids: Vec<TurnItemId>,
+}
+
+/// What the closing session still runs on its own threads. Read before its runs end it.
+pub(super) fn lost_work(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    session_id: &ProviderSessionId,
+) -> Result<Vec<LostWork>, Error> {
+    let threads: Vec<OrchestrationV2ProviderThread> = reads::provider_threads(conn, thread_id)?
+        .into_iter()
+        .filter(|thread| {
+            thread.provider_session_id.as_ref() == Some(session_id)
+                && thread.owner_node_id.is_none()
+        })
+        .collect();
+    if threads.is_empty() {
+        return Ok(Vec::new());
+    }
+    let open_items = reads::open_turn_items(conn, thread_id)?;
+    let mut lost = Vec::new();
+    for thread in threads {
+        let item_ids = open_items
+            .iter()
+            .filter(|item| item_provider_thread(item) == Some(&thread.id))
+            .filter_map(|item| match item {
+                OrchestrationV2TurnItem::CommandExecution(item) => Some(item.id.clone()),
+                OrchestrationV2TurnItem::DynamicTool(item) => Some(item.id.clone()),
+                OrchestrationV2TurnItem::Subagent(item)
+                    if item.origin == OrchestrationV2SubagentOrigin::ProviderNative =>
+                {
+                    Some(item.id.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        lost.push(LostWork {
+            provider_thread_id: thread.id,
+            tasks: thread.pending_background_tasks,
+            item_ids,
+        });
+    }
+    Ok(lost)
+}
+
+/// Like restart recovery: an unexpected exit records the work it cancelled on the run that
+/// started it and wakes that run, so the agent restarts awaited work instead of waiting on it.
+pub(super) fn work_note(
+    tx: &mut Tx<'_>,
+    ingest: &Ingest,
+    thread_id: &ThreadId,
+    lost: &[LostWork],
+) -> Result<(), Error> {
+    if lost
+        .iter()
+        .all(|lost| lost.tasks.is_empty() && lost.item_ids.is_empty())
+    {
+        return Ok(());
+    }
+    let conn = tx.conn();
+    let runs = reads::runs(conn, thread_id)?;
+    let mut work: Vec<(ProviderThreadId, Work)> = Vec::new();
+    for lost in lost {
+        let tasks = lost.tasks.iter().map(cancelled_roster_task_work);
+        work.extend(tasks.map(|work| (lost.provider_thread_id.clone(), work)));
+    }
+    for item_id in lost.iter().flat_map(|lost| &lost.item_ids) {
+        let Some(item) = reads::turn_item(conn, item_id)? else {
+            continue;
+        };
+        // Either the release or the run's consumer ended it; a late completion means it finished.
+        if !matches!(
+            item_status(&item),
+            OrchestrationV2TurnItemStatus::Interrupted
+                | OrchestrationV2TurnItemStatus::Failed
+                | OrchestrationV2TurnItemStatus::Cancelled
+        ) {
+            continue;
+        }
+        if let Some(entry) = cancelled_turn_item_work(&item, None)
+            && let Some(provider_thread_id) = awaiting_provider_thread_id(&item, &runs)
+        {
+            work.push((provider_thread_id.clone(), entry));
+        }
+    }
+    let mut by_run: IndexMap<RunId, (&OrchestrationV2Run, Vec<Work>)> = IndexMap::new();
+    for (provider_thread_id, entry) in work {
+        if let Some(run) = latest_started_run(&runs, Some(&provider_thread_id)) {
+            let of_run = by_run.entry(run.id.clone());
+            of_run.or_insert_with(|| (run, Vec::new())).1.push(entry);
+        }
+    }
+    if by_run.is_empty() {
+        return Ok(());
+    }
+    let now = ingest.clock.now();
+    let mut write = Write::default();
+    for (run_id, (run, work)) in by_run {
+        let mut meta = EventMeta::new(event_id(ingest.ids.as_ref())?, thread_id.clone(), now);
+        meta.run_id = Some(run_id.clone());
+        meta.provider_instance_id = Some(run.provider_instance_id.clone());
+        let before = run.restart_cancelled_background_work.as_deref().unwrap_or_default();
+        write.events.push(meta.event(EventBody::RunBackgroundWorkCancelled(Box::new(
+            OrchestrationV2RunBackgroundWorkCancelled {
+                run_id: run_id.clone(),
+                restart_cancelled_background_work: merge_restart_cancelled_background_work([
+                    before,
+                    work.as_slice(),
+                ]),
+            },
+        ))));
+        let command_id = format!("command:provider-exit-continuation:{run_id}");
+        write.effects.push(PendingEffect {
+            id: format!("effect:restart-continuation:{run_id}"),
+            command_id: CommandId::new(&command_id).map_err(|error| Error::StoredRecord {
+                table: "outbox",
+                cause: error.to_string(),
+            })?,
+            thread_id: thread_id.clone(),
+            request: EffectRequest::ProviderRuntimeContinue {
+                source_run_id: run_id,
+                process_loss_count: None,
+                cause: Some("provider_exit".to_owned()),
+            },
+            available_at: None,
+        });
+    }
+    tx.write(write)?;
+    Ok(())
 }
 
 /// A dead process cannot report how its tasks, tool calls and subagents ended.

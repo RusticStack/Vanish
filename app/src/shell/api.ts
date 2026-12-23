@@ -2,16 +2,19 @@
 export * from "./client";
 export { command, listedCommands, registerCommands, runCommand, type Command } from "./commands";
 export { confirm, prompt } from "./dialogs";
-export { draft, setDraft } from "./drafts";
+export * from "./contexts";
+export { draft, moveDraft, setDraft } from "./drafts";
 export { PullRequestBadge } from "./PullRequestBadge";
 export { focusWithin, provideKeyContext, type KeyContext } from "./keys/context";
 export { shortcutFor } from "./keys/engine";
+export { modHeld } from "./keys/held";
 export { canGoBack, canGoForward, currentChat, goBack, goForward, navigate, replace, route, settingsPages, type Route, type SettingsPage } from "./navigation";
 export { notify } from "./notify";
 export { activateSurface, closeSurface, openSurface, setPanelOpen, setTerminalOpen, type Surface, type SurfaceKind } from "./panels";
 export { Placeholder } from "./Placeholder";
+export { attempt, liveList, liveText, liveValue, type LiveList } from "./live";
 export { registerRegion, type Region } from "./regions";
-export { setSetting, setting, type DeviceSettings } from "./settings";
+export { deviceDefaults, setSetting, setting, ZOOM, type DeviceSettings } from "./settings";
 
 import type { ChatRef } from "./client";
 import type { Surface } from "./panels";

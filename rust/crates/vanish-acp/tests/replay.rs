@@ -20,8 +20,8 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::Receiver;
 use vanish_acp::event::{Decision, Event};
 use vanish_acp::{
-    ApiKey, Error, Login, Profile, RuntimeMode, Session, SessionOptions, SignIn, Timeouts, launch,
-    logout,
+    ApiKey, Error, Home, Login, Profile, RuntimeMode, Session, SessionOptions, SignIn, Timeouts,
+    launch, logout,
 };
 
 const SCRIPT: &str = "VANISH_FAKE_AGENT";
@@ -125,6 +125,17 @@ fn fake_agent(script: &Path) {
     let workspace = std::env::var(WORKSPACE).unwrap();
     let args: Vec<String> = std::env::args().skip(1).collect();
     assert_eq!(args.first().map(String::as_str), Some("acp"));
+    assert_eq!(args[1], "--gemini-dir");
+    assert_eq!(std::env::var("GEMINI_HOME").as_ref(), Ok(&args[2]));
+    // Both kinds of home name their data folder; only an own profile keeps its sign-in in files.
+    assert_eq!(args[3], "--app-data-dir");
+    let own = std::env::var_os("AGY_CLI_FORCE_FILE_TOKEN_STORAGE").is_some();
+    let data = if own {
+        "antigravity-acp"
+    } else {
+        "antigravity-cli"
+    };
+    assert_eq!(args[4], data);
     // Keys and projects from the surrounding environment never reach agy.
     let key = std::env::var("GEMINI_API_KEY").ok();
     if script.to_string_lossy().contains("api_key") {
@@ -250,7 +261,9 @@ impl Fake {
     }
 
     fn environment(&self) -> Vec<(OsString, OsString)> {
-        let mut env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+        let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
+            .filter(|(name, _)| name != "AGY_CLI_FORCE_FILE_TOKEN_STORAGE")
+            .collect();
         env.push((SCRIPT.into(), self.script.clone().into()));
         env.push((WORKSPACE.into(), self.workspace().into()));
         env.push(("GEMINI_API_KEY".into(), "must-not-arrive".into()));
@@ -260,7 +273,11 @@ impl Fake {
 
     fn options(&self) -> SessionOptions {
         let program = std::env::current_exe().unwrap();
-        SessionOptions::new(launch(program, self.environment(), None), self.workspace())
+        let home = Home::Shared {
+            gemini_dir: self.folder.path(),
+            app_data_dir: Home::USER_DATA_DIR,
+        };
+        SessionOptions::new(launch(program, self.environment(), home), self.workspace())
     }
 
     /// Fails with what the fake agent did not get as scripted.
@@ -640,7 +657,7 @@ async fn sign_in_passes_link_and_code() {
         other.directory().to_string_lossy().to_lowercase()
     );
     let program = std::env::current_exe().unwrap();
-    let launch = launch(program, fake.environment(), Some(&profile));
+    let launch = launch(program, fake.environment(), Home::Profile(&profile));
     let login = Login::start(&launch).await.unwrap();
     assert_eq!(login.url(), LINK);
     login.finish(" 4/0code ").await.unwrap();
@@ -670,7 +687,7 @@ fn api_key_options(fake: &Fake) -> SessionOptions {
         json!({"auth": {"type": "gemini-api-key"}})
     );
     let program = std::env::current_exe().unwrap();
-    let launch = launch(program, fake.environment(), Some(&profile));
+    let launch = launch(program, fake.environment(), Home::Profile(&profile));
     for printed in [format!("{profile:?}"), format!("{launch:?}")] {
         assert!(!printed.contains(KEY), "{printed}");
     }
@@ -729,7 +746,7 @@ async fn agent_platform_project_goes_to_the_settings() {
             json!({"project": "my-project", "location": "us-central1"})
         };
         assert_eq!(written["gcp"], expected, "{account}");
-        let launch = launch("agy", Vec::new(), Some(&profile));
+        let launch = launch("agy", Vec::new(), Home::Profile(&profile));
         assert_eq!(launch.auth_method, Some("agent-platform"));
         let value = variable.and_then(|name| launch.env.get(&OsString::from(name)));
         assert_eq!(

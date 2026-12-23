@@ -2,15 +2,19 @@
 //! no logic of its own. The TypeScript declarations are generated from these types into
 //! `.nsh/types/vanish-native.d.ts`.
 //!
-//! The pattern for adding to it is `Diagnostics`: a value comes back from a call
-//! (`start`), a list that changes is a `Signal` that a `List` reads (`recent`), and
-//! TSX changes it only through a function (`note`).
+//! Live data goes through `live`; README.md shows how an area adds its own module.
 
+mod chat;
+mod connections;
+pub mod live;
 mod log;
+mod projects;
+mod threads;
 
 use std::sync::Mutex;
 
 use nsh_core::prelude::*;
+use vanish_client::{Options, ServerKey, ServerTarget};
 
 /// How many log lines TSX is given.
 const RECENT: usize = 100;
@@ -20,7 +24,61 @@ const RECENT: usize = 100;
 fn native(registry: &mut Registry) {
     // As early as the app loads its modules, so a panic from then on is written down.
     log::install_panic_hook();
-    registry.module::<Diagnostics>();
+    registry
+        .module::<Diagnostics>()
+        .module::<Live>()
+        .module::<connections::Connections>()
+        .module::<projects::Projects>()
+        .module::<threads::Threads>();
+    chat::register(registry);
+}
+
+/// The client behind the app: starting it, running it, ending it.
+#[module]
+pub struct Live;
+
+fn asked(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+#[module]
+impl Live {
+    /// Whether the app shows invented data: with `VANISH_FIXTURES=1`, and in tests that name
+    /// no server.
+    pub fn fixtures() -> bool {
+        match asked("VANISH_FIXTURES") {
+            Some(value) => value == "1",
+            None => log::headless_test() && asked("VANISH_SERVER").is_none(),
+        }
+    }
+
+    /// Starts the client and connects. Call it before anything else, so that the threads of
+    /// the last run are read while the app's screens load.
+    pub fn start() -> Result<(), String> {
+        if live::client().is_some() {
+            return Ok(());
+        }
+        let client = live::start(Options {
+            cache_dir: nsh_core::cache_dir().map(|dir| dir.join("client")),
+            ..Options::default()
+        })?;
+        if let Some(url) = asked("VANISH_SERVER") {
+            let mut target = ServerTarget::new(ServerKey::new("local"), "This computer", url);
+            target.this_machine = true;
+            client.add_server(target);
+        }
+        Ok(())
+    }
+
+    /// Delivers changes for as long as the app runs. Call it once and do not wait for it.
+    pub async fn run() {
+        live::run().await;
+    }
+
+    /// Saves what the next start shows first and closes the connections.
+    pub fn stop() {
+        live::stop();
+    }
 }
 
 /// What the app learns as it starts.
