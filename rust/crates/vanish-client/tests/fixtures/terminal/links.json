@@ -1,0 +1,634 @@
+[
+ {
+  "line": "see https://example.com/foo(bar).",
+  "links": [
+   {
+    "url": true,
+    "text": "https://example.com/foo(bar)",
+    "start": 4,
+    "end": 32
+   }
+  ]
+ },
+ {
+  "line": "(https://example.com)",
+  "links": [
+   {
+    "url": true,
+    "text": "https://example.com",
+    "start": 1,
+    "end": 20
+   }
+  ]
+ },
+ {
+  "line": "**https://example.com**",
+  "links": [
+   {
+    "url": true,
+    "text": "https://example.com",
+    "start": 2,
+    "end": 21
+   }
+  ]
+ },
+ {
+  "line": "[docs](https://example.com/a?b=1#c) more",
+  "links": [
+   {
+    "url": true,
+    "text": "https://example.com/a?b=1#c",
+    "start": 7,
+    "end": 34
+   }
+  ]
+ },
+ {
+  "line": "on http://[::1]:3000/",
+  "links": [
+   {
+    "url": true,
+    "text": "http://[::1]:3000/",
+    "start": 3,
+    "end": 21
+   }
+  ]
+ },
+ {
+  "line": "https://example.com/a。次",
+  "links": [
+   {
+    "url": true,
+    "text": "https://example.com/a",
+    "start": 0,
+    "end": 21
+   }
+  ]
+ },
+ {
+  "line": "modified:   src/config/url.zig",
+  "links": [
+   {
+    "url": false,
+    "text": "src/config/url.zig",
+    "start": 12,
+    "end": 30
+   }
+  ]
+ },
+ {
+  "line": "Edit src/main.ts.",
+  "links": [
+   {
+    "url": false,
+    "text": "src/main.ts",
+    "start": 5,
+    "end": 16
+   }
+  ]
+ },
+ {
+  "line": "Loading /usr/share/foo...",
+  "links": [
+   {
+    "url": false,
+    "text": "/usr/share/foo",
+    "start": 8,
+    "end": 22
+   }
+  ]
+ },
+ {
+  "line": "cd ../..",
+  "links": [
+   {
+    "url": false,
+    "text": "../..",
+    "start": 3,
+    "end": 8
+   }
+  ]
+ },
+ {
+  "line": "cat ~/.config/app `./b.txt`",
+  "links": [
+   {
+    "url": false,
+    "text": "~/.config/app",
+    "start": 4,
+    "end": 17
+   },
+   {
+    "url": false,
+    "text": "./b.txt",
+    "start": 19,
+    "end": 26
+   }
+  ]
+ },
+ {
+  "line": "(@scope/pkg/src/a.ts, docs/b.md)",
+  "links": [
+   {
+    "url": false,
+    "text": "@scope/pkg/src/a.ts",
+    "start": 1,
+    "end": 20
+   },
+   {
+    "url": false,
+    "text": "docs/b.md",
+    "start": 22,
+    "end": 31
+   }
+  ]
+ },
+ {
+  "line": "src/app/(home)/[[...slug]]/page.tsx",
+  "links": [
+   {
+    "url": false,
+    "text": "src/app/(home)/[[...slug]]/page.tsx",
+    "start": 0,
+    "end": 35
+   }
+  ]
+ },
+ {
+  "line": "routes/$id.tsx",
+  "links": [
+   {
+    "url": false,
+    "text": "routes/$id.tsx",
+    "start": 0,
+    "end": 14
+   }
+  ]
+ },
+ {
+  "line": "گزارش‌ها/界.md",
+  "links": [
+   {
+    "url": false,
+    "text": "گزارش‌ها/界.md",
+    "start": 0,
+    "end": 24
+   }
+  ]
+ },
+ {
+  "line": "C:\\repo\\a.ts:3",
+  "links": [
+   {
+    "url": false,
+    "text": "C:\\repo\\a.ts:3",
+    "start": 0,
+    "end": 14
+   }
+  ]
+ },
+ {
+  "line": "src/a.ts:3:7 - error",
+  "links": [
+   {
+    "url": false,
+    "text": "src/a.ts:3:7",
+    "start": 0,
+    "end": 12
+   }
+  ]
+ },
+ {
+  "line": "src/a.ts:12:const x = 1",
+  "links": [
+   {
+    "url": false,
+    "text": "src/a.ts:12",
+    "start": 0,
+    "end": 11
+   }
+  ]
+ },
+ {
+  "line": "src/a.ts:const x = 1",
+  "links": [
+   {
+    "url": false,
+    "text": "src/a.ts",
+    "start": 0,
+    "end": 8
+   }
+  ]
+ },
+ {
+  "line": "src/a.ts(3,7): error",
+  "links": [
+   {
+    "url": false,
+    "text": "src/a.ts:3:7",
+    "start": 0,
+    "end": 8
+   }
+  ]
+ },
+ {
+  "line": "a.ts:3:7: error",
+  "links": [
+   {
+    "url": false,
+    "text": "a.ts:3:7",
+    "start": 0,
+    "end": 8
+   }
+  ]
+ },
+ {
+  "line": "a.cs(3,7): error",
+  "links": [
+   {
+    "url": false,
+    "text": "a.cs:3:7",
+    "start": 0,
+    "end": 4
+   }
+  ]
+ },
+ {
+  "line": "    at main (/repo/a.js:2:9)",
+  "links": [
+   {
+    "url": false,
+    "text": "/repo/a.js:2:9",
+    "start": 13,
+    "end": 27
+   }
+  ]
+ },
+ {
+  "line": "    at file:///repo/a%20b.mjs:2:9",
+  "links": [
+   {
+    "url": false,
+    "text": "file:///repo/a%20b.mjs#L2C9",
+    "start": 7,
+    "end": 33
+   }
+  ]
+ },
+ {
+  "line": "  File \"main.py\", line 12, in f",
+  "links": [
+   {
+    "url": false,
+    "text": "main.py:12",
+    "start": 8,
+    "end": 15
+   }
+  ]
+ },
+ {
+  "line": "./run.sh: line 3: foo",
+  "links": [
+   {
+    "url": false,
+    "text": "./run.sh:3",
+    "start": 0,
+    "end": 8
+   }
+  ]
+ },
+ {
+  "line": "run.sh: line 3: foo",
+  "links": [
+   {
+    "url": false,
+    "text": "run.sh:3",
+    "start": 0,
+    "end": 6
+   }
+  ]
+ },
+ {
+  "line": "in /srv/index.php on line 4",
+  "links": [
+   {
+    "url": false,
+    "text": "/srv/index.php:4",
+    "start": 3,
+    "end": 17
+   }
+  ]
+ },
+ {
+  "line": "open 'my dir/a.txt'",
+  "links": [
+   {
+    "url": false,
+    "text": "my dir/a.txt",
+    "start": 6,
+    "end": 18
+   },
+   {
+    "url": false,
+    "text": "dir/a.txt",
+    "start": 9,
+    "end": 18
+   }
+  ]
+ },
+ {
+  "line": "/My App/src/a.test.ts:3 bad",
+  "links": [
+   {
+    "url": false,
+    "text": "/My App/src/a.test.ts:3",
+    "start": 0,
+    "end": 23
+   },
+   {
+    "url": false,
+    "text": "/My",
+    "start": 0,
+    "end": 3
+   },
+   {
+    "url": false,
+    "text": "App/src/a.test.ts:3",
+    "start": 4,
+    "end": 23
+   }
+  ]
+ },
+ {
+  "line": "C:\\My App\\a.ts:3 bad",
+  "links": [
+   {
+    "url": false,
+    "text": "C:\\My App\\a.ts:3",
+    "start": 0,
+    "end": 16
+   },
+   {
+    "url": false,
+    "text": "C:\\My",
+    "start": 0,
+    "end": 5
+   },
+   {
+    "url": false,
+    "text": "App\\a.ts:3",
+    "start": 6,
+    "end": 16
+   }
+  ]
+ },
+ {
+  "line": "cp /bin/foo src/b.ts",
+  "links": [
+   {
+    "url": false,
+    "text": "/bin/foo src/b.ts",
+    "start": 3,
+    "end": 20
+   },
+   {
+    "url": false,
+    "text": "/bin/foo",
+    "start": 3,
+    "end": 11
+   },
+   {
+    "url": false,
+    "text": "src/b.ts",
+    "start": 12,
+    "end": 20
+   }
+  ]
+ },
+ {
+  "line": "// a comment",
+  "links": []
+ },
+ {
+  "line": "s3://bucket/key.txt",
+  "links": []
+ },
+ {
+  "line": "Node.js is fast",
+  "links": []
+ },
+ {
+  "line": "at 12:30:45",
+  "links": []
+ },
+ {
+  "line": "README",
+  "links": []
+ },
+ {
+  "line": "src/a.ts(42,7): error TS2322: Type mismatch",
+  "links": [
+   {
+    "url": false,
+    "text": "src/a.ts:42:7",
+    "start": 0,
+    "end": 8
+   }
+  ]
+ },
+ {
+  "line": "[ERROR]src/a.ts failed",
+  "links": [
+   {
+    "url": false,
+    "text": "[ERROR]src/a.ts",
+    "start": 0,
+    "end": 15
+   },
+   {
+    "url": false,
+    "text": "src/a.ts",
+    "start": 7,
+    "end": 15
+   }
+  ]
+ },
+ {
+  "line": "   --> crates/vanish-client/src/terminal/screen.rs:120:9",
+  "links": [
+   {
+    "url": false,
+    "text": "crates/vanish-client/src/terminal/screen.rs:120:9",
+    "start": 7,
+    "end": 56
+   }
+  ]
+ },
+ {
+  "line": "error[E0308]: mismatched types in C:\\Projects\\app\\src\\lib.rs",
+  "links": [
+   {
+    "url": false,
+    "text": "C:\\Projects\\app\\src\\lib.rs",
+    "start": 34,
+    "end": 60
+   }
+  ]
+ },
+ {
+  "line": "warning: 日本語/テスト.rs:3 と src/日本.rs",
+  "links": [
+   {
+    "url": false,
+    "text": "日本語/テスト.rs:3",
+    "start": 9,
+    "end": 33
+   },
+   {
+    "url": false,
+    "text": "src/日本.rs",
+    "start": 38,
+    "end": 51
+   }
+  ]
+ },
+ {
+  "line": " M app/src/shell/keys/engine.ts",
+  "links": [
+   {
+    "url": false,
+    "text": "app/src/shell/keys/engine.ts",
+    "start": 3,
+    "end": 31
+   }
+  ]
+ },
+ {
+  "line": "diff --git a/apps/web/src/x.tsx b/apps/web/src/x.tsx",
+  "links": [
+   {
+    "url": false,
+    "text": "a/apps/web/src/x.tsx",
+    "start": 11,
+    "end": 31
+   },
+   {
+    "url": false,
+    "text": "b/apps/web/src/x.tsx",
+    "start": 32,
+    "end": 52
+   }
+  ]
+ },
+ {
+  "line": "HTTPS://EXAMPLE.COM/Up and http://a.b/c,d;e!",
+  "links": [
+   {
+    "url": true,
+    "text": "HTTPS://EXAMPLE.COM/Up",
+    "start": 0,
+    "end": 22
+   },
+   {
+    "url": true,
+    "text": "http://a.b/c,d;e",
+    "start": 27,
+    "end": 43
+   }
+  ]
+ },
+ {
+  "line": "\"quoted.rs:3:4\" and 'x.y' and \"no slash\"",
+  "links": [
+   {
+    "url": false,
+    "text": "quoted.rs:3:4",
+    "start": 1,
+    "end": 14
+   },
+   {
+    "url": false,
+    "text": "x.y",
+    "start": 21,
+    "end": 24
+   },
+   {
+    "url": false,
+    "text": "quoted.rs:3:4",
+    "start": 1,
+    "end": 14
+   }
+  ]
+ },
+ {
+  "line": "it's fine/or not isn't it",
+  "links": [
+   {
+    "url": false,
+    "text": "fine/or",
+    "start": 5,
+    "end": 12
+   }
+  ]
+ },
+ {
+  "line": "C:/Users/me/a.txt, D:\\b\\c.txt; \\\\server\\share\\d.txt",
+  "links": [
+   {
+    "url": false,
+    "text": "C:/Users/me/a.txt",
+    "start": 0,
+    "end": 17
+   },
+   {
+    "url": false,
+    "text": "D:\\b\\c.txt",
+    "start": 19,
+    "end": 29
+   }
+  ]
+ },
+ {
+  "line": "https://github.com/a/b/pull/12#issuecomment-3).",
+  "links": [
+   {
+    "url": true,
+    "text": "https://github.com/a/b/pull/12#issuecomment-3",
+    "start": 0,
+    "end": 45
+   }
+  ]
+ },
+ {
+  "line": "-rw-r--r-- 1 me me 1024 Dec 23 10:00 file.txt",
+  "links": []
+ },
+ {
+  "line": "npm warn deprecated glob@7.2.3: see https://npm.im/glob",
+  "links": [
+   {
+    "url": true,
+    "text": "https://npm.im/glob",
+    "start": 36,
+    "end": 55
+   }
+  ]
+ },
+ {
+  "line": "~/work/x.md:10 ~ ./ ../a/ /",
+  "links": [
+   {
+    "url": false,
+    "text": "~/work/x.md:10",
+    "start": 0,
+    "end": 14
+   },
+   {
+    "url": false,
+    "text": "../a",
+    "start": 20,
+    "end": 24
+   }
+  ]
+ }
+]
