@@ -1,0 +1,228 @@
+// The row under the text: what goes with the message and the button that sends it.
+import { Picker, signal, Text, View, type ViewRef } from "nsh";
+import { Button as Press } from "nsh/base";
+import { Button, cx, focusRing, Icon, Popover, press, Progress, Spinner, toast, tooltip, type IconName, type IconTone } from "../../ui";
+import { attempt, registerCommands, shortcutFor } from "../../shell/api";
+import type { Composing, NewFile, RuntimeMode, UsageWindow } from "./data";
+import { tokenText, untilText } from "./logic";
+import { instanceOf, runtimeModes } from "./modes";
+
+/** The most one file can have; a larger one is refused before it is read. */
+const MAX_FILE = 50 * 1024 * 1024;
+
+export function AttachButton(props: { disabled: boolean; ref: (view: ViewRef) => void; onFiles: (files: readonly NewFile[]) => void; onClosed: () => void }) {
+  const picking = signal(false);
+  const pick = async () => {
+    if (picking()) return;
+    picking.set(true);
+    try {
+      const picked = await Picker.pickFiles({ multiple: true, maxSize: MAX_FILE });
+      for (const file of picked) if (!file.file) toast({ type: "error", title: `${file.name} is too large`, description: "A file can have up to 50 MB." });
+      const files = picked.flatMap((item): NewFile[] => (item.file ? [{ file: item.file }] : []));
+      if (files.length > 0) props.onFiles(files);
+    } catch (error) {
+      toast({ type: "error", title: "Could not open the file picker", description: error instanceof Error ? error.message : String(error) });
+    } finally {
+      picking.set(false);
+      props.onClosed();
+    }
+  };
+  registerCommands([{ id: "composer.attach", title: "Attach files", icon: "paperclip", enabled: () => !props.disabled, run: () => void pick() }]);
+  return <Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach files" hint="Attach files" disabled={props.disabled} onPress={() => void pick()} />;
+}
+
+/** Whether the agent works or only plans. */
+export function PlanSwitch(props: { data: Composing; disabled: boolean }) {
+  const planning = () => props.data.interactionMode() === "plan";
+  const offered = () => instanceOf(props.data.providers(), props.data.selection())?.supportsPlan ?? false;
+  const change = () => void attempt("Could not change the mode", props.data.setInteractionMode(planning() ? "default" : "plan"));
+  registerCommands([{ id: "composer.plan", title: "Switch between build and plan", icon: "list-todo", enabled: () => offered() && !props.disabled, run: change }]);
+  return (
+    <If when={offered()}>
+      <Button
+        variant="ghost-muted"
+        size="sm"
+        icon={planning() ? "list-todo" : "hammer"}
+        label={planning() ? "Plan" : "Build"}
+        selected={planning()}
+        disabled={props.disabled}
+        accessibilityLabel={planning() ? "Mode: plan" : "Mode: build"}
+        hint={planning() ? "The agent plans and changes nothing. Press to build." : "The agent does the work. Press to plan first."}
+        onPress={change}
+      />
+    </If>
+  );
+}
+
+/** What the agent may do without asking. */
+export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; disabled: boolean; onClosed: () => void }) {
+  const open = signal(false);
+  const mode = () => runtimeModes[props.data.runtimeMode()];
+  const offered = (): readonly RuntimeMode[] => instanceOf(props.data.providers(), props.data.selection())?.runtimeModes ?? [];
+  const usual = () => props.data.runtimeMode() === "full-access";
+  registerCommands([{ id: "composer.mode", title: "Choose permissions", icon: "shield", enabled: () => !props.disabled, run: () => open.update((on) => !on) }]);
+  const change = (value: RuntimeMode) => {
+    open.set(false);
+    void attempt("Could not change the permissions", props.data.setRuntimeMode(value)).then(props.onClosed);
+  };
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={(on) => {
+        open.set(on);
+        if (!on) props.onClosed();
+      }}
+      placement="top"
+      align="end"
+      padding="none"
+      class="w-80 p-1"
+      trigger={
+        <Button
+          variant="ghost-muted"
+          size={props.size}
+          icon={mode().icon}
+          label={props.size === "sm" && usual() ? undefined : mode().label}
+          accessibilityLabel={`Permissions: ${mode().label}`}
+          hint={`Permissions: ${mode().label}`}
+          keys={shortcutFor("composer.mode")}
+          disabled={props.disabled}
+          expanded={open()}
+          testID="permissions"
+        />
+      }
+    >
+      <View role="radiogroup" accessibilityLabel="Permissions">
+        <Text class="px-2 py-1.5 text-xs font-medium text-muted-foreground">Permissions</Text>
+        <Each of={offered()} key={(value) => value}>
+          {(value) => (
+            <Press
+              class={cx("flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent", focusRing)}
+              role="radio"
+              ref={(view: ViewRef) => {
+                if (value() === props.data.runtimeMode()) queueMicrotask(view.focus);
+              }}
+              accessibilityLabel={runtimeModes[value()].label}
+              accessibilityState={{ checked: value() === props.data.runtimeMode() }}
+              onPress={() => change(value())}
+            >
+              <Icon name={runtimeModes[value()].icon} />
+              <View class="min-w-0 flex-1">
+                <Text class="text-sm text-popover-foreground">{runtimeModes[value()].label}</Text>
+                <Text class="text-xs text-muted-foreground">{runtimeModes[value()].description}</Text>
+              </View>
+              {value() === props.data.runtimeMode() ? <Icon name="check" size="sm" tone="foreground" /> : null}
+            </Press>
+          )}
+        </Each>
+      </View>
+    </Popover>
+  );
+}
+
+const tone = (percent: number) => (percent >= 90 ? "destructive" : percent >= 80 ? "warning" : "primary");
+const iconTone = (percent: number): IconTone => (percent >= 90 ? "destructive" : percent >= 80 ? "warning" : "muted");
+
+function LimitLine(props: { limit: UsageWindow }) {
+  const percent = () => Math.round(props.limit.usedPercent);
+  return (
+    <View class="gap-1">
+      <View class="flex-row items-center justify-between gap-3">
+        <Text class="text-xs text-popover-foreground">{props.limit.label}</Text>
+        <Text class="text-xs text-muted-foreground">
+          {props.limit.resetsAt ? `${percent()}% used, resets ${untilText(props.limit.resetsAt, Date.now())}` : `${percent()}% used`}
+        </Text>
+      </View>
+      <Progress accessibilityLabel={props.limit.label} value={percent()} tone={tone(percent())} />
+    </View>
+  );
+}
+
+/** How full the conversation is, and the limits of the account it runs on. */
+export function UsageMeter(props: { data: Composing }) {
+  const context = () => props.data.context();
+  const percent = () => {
+    const used = context();
+    return used?.maxTokens ? Math.min(100, Math.round((used.usedTokens / used.maxTokens) * 100)) : null;
+  };
+  const limits = () => instanceOf(props.data.providers(), props.data.selection())?.limits ?? [];
+  const nearest = () => limits().reduce((most, limit) => Math.max(most, limit.usedPercent), 0);
+  const worst = () => Math.max(percent() ?? 0, nearest());
+  const summary = () => (percent() !== null ? `Context ${percent()}% full` : context() ? `Context: ${tokenText(context()!.usedTokens)} tokens` : "Usage limits");
+  return (
+    <If when={context() !== null || limits().length > 0}>
+      <Popover
+        placement="top"
+        align="end"
+        width="md"
+        trigger={
+          <Button variant="ghost-muted" size="sm" accessibilityLabel={summary()} hint={summary()} testID="usage">
+            <Icon name="gauge" tone={iconTone(worst())} />
+            {percent() !== null ? <Text class="text-xs text-muted-foreground">{`${percent()}%`}</Text> : null}
+          </Button>
+        }
+      >
+        <View class="gap-3">
+          {context() ? (
+            <View class="gap-1">
+              <View class="flex-row items-center justify-between gap-3">
+                <Text class="text-xs text-popover-foreground">Context</Text>
+                <Text class="text-xs text-muted-foreground">
+                  {context()!.maxTokens ? `${tokenText(context()!.usedTokens)} of ${tokenText(context()!.maxTokens!)} tokens` : `${tokenText(context()!.usedTokens)} tokens`}
+                </Text>
+              </View>
+              {percent() !== null ? <Progress accessibilityLabel="Context" value={percent()!} tone={tone(percent()!)} /> : null}
+            </View>
+          ) : null}
+          <Each of={limits()} key={(limit) => limit.id}>
+            {(limit) => <LimitLine limit={limit()} />}
+          </Each>
+        </View>
+      </Popover>
+    </If>
+  );
+}
+
+/** The round button at the end: send, queue, steer, save, or go on. */
+export function RoundButton(props: {
+  icon: IconName;
+  label: string;
+  hint: string;
+  keys?: string;
+  disabled: boolean;
+  busy?: boolean;
+  onPress: (modified: boolean) => void;
+}) {
+  return (
+    // A view: a button does not tell the modifiers of a press.
+    <View
+      class={cx("size-8 shrink-0 items-center justify-center rounded-full bg-primary", props.disabled ? "opacity-40" : cx("hover:bg-primary/90", press), focusRing)}
+      role="button"
+      accessibilityLabel={props.label}
+      accessibilityState={{ disabled: props.disabled, busy: props.busy }}
+      focusable={!props.disabled}
+      tooltip={tooltip(props.hint, props.keys, "top")}
+      testID="send"
+      onPress={(event) => {
+        if (!props.disabled) props.onPress(event.modifiers.ctrl || event.modifiers.cmd);
+      }}
+    >
+      {props.busy ? <Spinner size="sm" tone="primary-foreground" /> : <Icon name={props.icon} tone="primary-foreground" />}
+    </View>
+  );
+}
+
+/** Stops the turn. It asks once; after ten seconds without effect it can ask again. */
+export function StopButton(props: { stopping: boolean; disabled: boolean; onPress: () => void }) {
+  return (
+    <Press
+      class={cx("size-8 shrink-0 items-center justify-center rounded-full bg-destructive hover:bg-destructive/90 disabled:opacity-64", press, focusRing)}
+      disabled={props.disabled}
+      accessibilityLabel={props.stopping ? "Stopping" : "Stop"}
+      tooltip={tooltip(props.stopping ? "Stopping…" : "Stop the agent", shortcutFor("thread.stop"), "top")}
+      testID="stop"
+      onPress={props.onPress}
+    >
+      <View class="size-3 rounded-xs bg-white" />
+    </Press>
+  );
+}
