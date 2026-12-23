@@ -17,8 +17,9 @@ import {
   type ChatProps,
 } from "../../shell/api";
 import { AttachmentStrip } from "./attachments";
-import { composing, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
+import { composing, provideComposing, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
 import { Field, type FieldHandle } from "./field";
+import { fixtureComposing } from "./fixture";
 import { AttachButton, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
 import { deliveryFor, LARGE_PASTE, tooLong } from "./logic";
 import { ModelPicker } from "./model-picker";
@@ -30,6 +31,8 @@ import { StashButton } from "./stash";
 import { appendDraft, composerState, frontRequest, typingGate } from "./state";
 import { Strip } from "./strip";
 import { SuggestionList, suggestions } from "./suggestions";
+
+provideComposing(fixtureComposing);
 
 /** A lost connection is mentioned after this long: most come back sooner. */
 const OFFLINE_AFTER = 2_000;
@@ -162,13 +165,11 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
   const stash = async () => {
     const text = untracked(() => draft(key));
     setDraft(key, "");
-    const done = await attempt("Could not put the prompt aside", data.stash(text).then(() => true));
-    if (!done) appendDraft(key, text);
+    if (!(await attempt("Could not put the prompt aside", data.stash(text)))) appendDraft(key, text);
     focusField();
   };
   const unstash = async (entry: Stashed) => {
-    const text = await attempt("Could not take the prompt back", data.unstash(entry.id));
-    if (text) appendDraft(key, text);
+    await attempt("Could not take the prompt back", data.unstash(entry.id).then((text) => text && appendDraft(key, text)));
     queueMicrotask(() => {
       focusField();
       field?.toEnd();
@@ -277,7 +278,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
         <Requests data={data} state={state} requests={waiting()} fieldFocused={fieldFocused()} onCard={(made) => (card = made)} />
         <View
           ref={(made: ViewRef) => box.set(made)}
-          onLayout={(event) => width.set(event.bounds.width)}
+          onLayout={(event) => width.set(event.bounds.size.width)}
           class={cx("rounded-2xl border bg-card", fieldFocused() ? "border-ring/50" : "border-border")}
         >
           <If when={!literal()}>

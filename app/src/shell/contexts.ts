@@ -106,5 +106,12 @@ export const putContext = (key: string, context: DraftContext) =>
 export const removeContext = (key: string, id: string) =>
   change(key, (list) => (list.some((item) => item.id === id) ? list.filter((item) => item.id !== id) : list));
 
+/** They go to another draft with its text. */
+export function moveContexts(from: string, to: string) {
+  if (from === to) return;
+  for (const context of untracked(entry(from))) putContext(to, context);
+  clearContexts(from);
+}
+
 /** After the message was sent. */
 export const clearContexts = (key: string) => change(key, (list) => (list.length > 0 ? NONE : list));
