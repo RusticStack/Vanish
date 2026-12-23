@@ -3,6 +3,7 @@
 //! inside the commit that changed the records.
 
 mod items;
+pub(crate) mod projection;
 mod rows;
 pub(crate) mod search;
 pub(crate) mod shell;
@@ -13,8 +14,8 @@ pub(crate) mod wire;
 
 use indexmap::IndexSet;
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2ThreadShell, OrchestrationV2ThreadShellSnapshot, ProjectId,
-    ThreadId,
+    DateTimeUtc, OrchestrationV2ThreadProjection, OrchestrationV2ThreadShell,
+    OrchestrationV2ThreadShellSnapshot, ProjectId, ThreadId,
 };
 use vanish_db::rusqlite::Connection;
 
@@ -51,6 +52,34 @@ pub fn older_settled(
     limit: usize,
 ) -> Result<(Vec<ThreadId>, Vec<(ProjectId, u64)>), Error> {
     snapshot::older_settled(conn, (before, before_id), projects, limit)
+}
+
+/// The whole of one thread, as `orchestration.getThreadProjection` answers, or `None` if there is
+/// no such thread.
+///
+/// # Errors
+///
+/// A stored record that cannot be read.
+pub fn thread_projection(
+    conn: &Connection,
+    thread_id: &ThreadId,
+) -> Result<Option<OrchestrationV2ThreadProjection>, Error> {
+    Ok(projection::full(conn, thread_id)?.map(|(mut value, items)| {
+        value.turn_items = items.into_iter().map(items::into_projection).collect();
+        value
+    }))
+}
+
+/// The same with each item cut down to what travels to a client.
+///
+/// # Errors
+///
+/// A stored record that cannot be read.
+pub fn wire_thread_projection(
+    conn: &Connection,
+    thread_id: &ThreadId,
+) -> Result<Option<OrchestrationV2ThreadProjection>, Error> {
+    Ok(projection::full(conn, thread_id)?.map(|(value, items)| wire::projection(value, items)))
 }
 
 /// The shell row of one thread.

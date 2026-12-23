@@ -137,6 +137,18 @@ async fn recorded_reads() {
                         }
                     }
                 }
+                for (id, thread) in reads["threads"].as_object().unwrap() {
+                    let expected = &thread["snapshot"];
+                    if expected.is_null() || expected.get("failed").is_some() {
+                        continue;
+                    }
+                    checked.push("snapshot");
+                    let id = vanish_contracts::ThreadId::new(id.clone()).unwrap();
+                    let actual = read::wire_thread_projection(conn, &id)?;
+                    if let Some(difference) = compare(&expected["projection"], actual.as_ref()) {
+                        found.push(("thread snapshot", difference));
+                    }
+                }
                 checked.push("snapshot list");
                 let mut actual = read::shell_snapshot(conn)?;
                 // Accepted: our cursor counts project changes too, TypeScript's only thread
