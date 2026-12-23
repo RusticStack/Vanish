@@ -308,7 +308,7 @@ impl<'a> PlanBuilder<'a> {
     }
 }
 
-fn invalid_id(thread_id: &ThreadId, kind: &str, id: &str) -> Error {
+pub(super) fn invalid_id(thread_id: &ThreadId, kind: &str, id: &str) -> Error {
     Error::Projection {
         thread_id: thread_id.clone(),
         cause: Some(format!("the {kind} id {id:?} is not valid")),
