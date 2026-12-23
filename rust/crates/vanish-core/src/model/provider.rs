@@ -116,6 +116,14 @@ pub trait ProviderAdapter: Send + Sync {
     fn instance_id(&self) -> &ProviderInstanceId;
     fn driver(&self) -> &ProviderDriverKind;
     fn capabilities(&self) -> OrchestrationV2ProviderCapabilities;
+    /// See [`ProviderFacts::continuation_key`](crate::model::ProviderFacts::continuation_key).
+    fn continuation_key(&self) -> Option<String> {
+        None
+    }
+    /// False for an account the user turned off: its chats stay readable, no turn starts on it.
+    fn enabled(&self) -> bool {
+        true
+    }
     /// Opens a new native thread, or resumes the one in `request`.
     fn open(&self, request: OpenSession) -> BoxFuture<'_, ProviderResult<Opened>>;
 }

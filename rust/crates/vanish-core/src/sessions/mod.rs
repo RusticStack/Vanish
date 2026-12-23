@@ -22,7 +22,7 @@ pub mod presentation;
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use tokio::sync::{mpsc, oneshot};
 use vanish_contracts::{
@@ -80,7 +80,7 @@ impl Drop for SessionHold {
 
 pub struct Sessions {
     shared: Arc<Shared>,
-    adapters: BTreeMap<ProviderInstanceId, Arc<dyn ProviderAdapter>>,
+    adapters: RwLock<BTreeMap<ProviderInstanceId, Arc<dyn ProviderAdapter>>>,
     continuations: Mutex<Option<mpsc::UnboundedReceiver<(ProviderDriverKind, ContinuationRequest)>>>,
 }
 
@@ -96,13 +96,18 @@ fn closed() -> Error {
     refused(Kind::SessionStopped, "The provider session is closed.")
 }
 
+fn by_instance(
+    adapters: Vec<Arc<dyn ProviderAdapter>>,
+) -> BTreeMap<ProviderInstanceId, Arc<dyn ProviderAdapter>> {
+    adapters
+        .into_iter()
+        .map(|adapter| (adapter.instance_id().clone(), adapter))
+        .collect()
+}
+
 impl Sessions {
     #[must_use]
     pub fn new(env: Env, live: Arc<Live>, adapters: Vec<Arc<dyn ProviderAdapter>>) -> Arc<Self> {
-        let adapters = adapters
-            .into_iter()
-            .map(|adapter| (adapter.instance_id().clone(), adapter))
-            .collect();
         let ingest = Ingest {
             clock: Arc::clone(&env.clock),
             ids: Arc::clone(&env.ids),
@@ -116,9 +121,15 @@ impl Sessions {
         let (continuations, requests) = mpsc::unbounded_channel();
         Arc::new(Self {
             shared: Shared::new(env, live, deps, continuations),
-            adapters,
+            adapters: RwLock::new(by_instance(adapters)),
             continuations: Mutex::new(Some(requests)),
         })
+    }
+
+    /// Replaces the accounts, after the user added, changed or removed one. Sessions that are
+    /// open keep the adapter they were opened with.
+    pub fn use_adapters(&self, adapters: Vec<Arc<dyn ProviderAdapter>>) {
+        *self.adapters.write().unwrap_or_else(PoisonError::into_inner) = by_instance(adapters);
     }
 
     /// Lets ingestion see that git renamed a branch while a child thread was being created.
@@ -143,7 +154,11 @@ impl Sessions {
 
     #[must_use]
     pub fn adapter(&self, instance_id: &ProviderInstanceId) -> Option<Arc<dyn ProviderAdapter>> {
-        self.adapters.get(instance_id).cloned()
+        self.adapters
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(instance_id)
+            .cloned()
     }
 
     /// The provider part of [`crate::model::Facts`], as it is now.
@@ -155,6 +170,8 @@ impl Sessions {
     ) {
         let providers = self
             .adapters
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
             .iter()
             .map(|(id, adapter)| {
                 let driver = adapter.driver().clone();
@@ -170,6 +187,8 @@ impl Sessions {
                 };
                 let facts = ProviderFacts {
                     driver: Some(driver),
+                    continuation_key: adapter.continuation_key(),
+                    enabled: adapter.enabled(),
                     capabilities: Some(Box::new(adapter.capabilities())),
                     supported_runtime_modes: modes,
                 };
