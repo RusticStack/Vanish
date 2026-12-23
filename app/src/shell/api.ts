@@ -1,0 +1,30 @@
+// What features may use of the shell. Features never import each other.
+export * from "./client";
+export { command, listedCommands, registerCommands, runCommand, type Command } from "./commands";
+export { confirm, prompt } from "./dialogs";
+export { draft, setDraft } from "./drafts";
+export { PullRequestBadge } from "./PullRequestBadge";
+export { focusWithin, provideKeyContext, type KeyContext } from "./keys/context";
+export { shortcutFor } from "./keys/engine";
+export { canGoBack, canGoForward, currentChat, goBack, goForward, navigate, replace, route, settingsPages, type Route, type SettingsPage } from "./navigation";
+export { notify } from "./notify";
+export { activateSurface, closeSurface, openSurface, setPanelOpen, setTerminalOpen, type Surface, type SurfaceKind } from "./panels";
+export { Placeholder } from "./Placeholder";
+export { registerRegion, type Region } from "./regions";
+export { setSetting, setting, type DeviceSettings } from "./settings";
+
+import type { ChatRef } from "./client";
+import type { Surface } from "./panels";
+
+/** What a right panel surface is given. */
+export interface PanelProps {
+  chat: ChatRef | null;
+  surface: Surface;
+}
+
+/** What the chat and the composer are given: a chat, or a draft in a project. */
+export interface ChatProps {
+  chat: ChatRef | null;
+  server: string;
+  projectId: string | null;
+}

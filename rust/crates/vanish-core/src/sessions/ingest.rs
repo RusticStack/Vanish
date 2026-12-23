@@ -398,6 +398,8 @@ impl Events<'_> {
                 // Adapters send an unchanged node again with each text delta. Compare with the
                 // stored node, not the last one sent, because the server also writes nodes.
                 if reads::node(conn, &node.id)?.as_ref() == Some(node.as_ref()) {
+                    // Today the event has its id before the store drops it as unchanged.
+                    self.meta(Some(&node.thread_id))?;
                     return Ok(());
                 }
                 self.push(

@@ -51,6 +51,12 @@ impl From<Error> for Failure {
     }
 }
 
+impl From<vanish_git::VcsError> for Failure {
+    fn from(error: vanish_git::VcsError) -> Self {
+        Self::Execution(error.to_string())
+    }
+}
+
 impl From<crate::model::ProviderError> for Failure {
     fn from(error: crate::model::ProviderError) -> Self {
         Self::Error(Error::Provider(error))

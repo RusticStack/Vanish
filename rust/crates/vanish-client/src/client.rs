@@ -1,0 +1,596 @@
+//! The handle the UI thread holds. Every method returns at once; the work happens on the client's
+//! own thread.
+
+use std::future::Future;
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::task::{Context, Poll};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use tokio::sync::{mpsc, oneshot, watch};
+use vanish_contracts::Rpc;
+
+use crate::cache;
+use crate::chat_sync::{self, ChatEntry};
+use crate::commands::{self, Receipt, SendMessage, ThreadCommand};
+use crate::core::{Control, Core, Server, Settings, Shared, Task};
+use crate::errors::CommandError;
+use crate::feed::{self, FeedEvent};
+use crate::mode::Mode;
+use crate::shell::ShellStore;
+use crate::snapshot::{ChatSnapshot, ServerSnapshot};
+use crate::{
+    Changes, ChatKey, ConnectionStatus, Id, ServerKey, ServerTarget, Wake, attention, connection,
+    shell_sync,
+};
+
+/// Requests from the UI waiting for the client thread.
+const QUEUE: usize = 4096;
+
+type Job = Box<dyn FnOnce(&Rc<Core>) + Send>;
+
+pub struct Options {
+    /// Where the list, config and opened chats are kept between runs; `None` keeps nothing.
+    pub cache_dir: Option<PathBuf>,
+    /// Changes are published at most this often.
+    pub frame: Duration,
+    /// How messages say where they were written: `web` (desktop) or `mobile`.
+    pub creation_source: &'static str,
+    /// Called from the client thread when changes wait to be taken; it must only signal the UI.
+    pub on_changes: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            cache_dir: None,
+            frame: Duration::from_millis(16),
+            creation_source: "web",
+            on_changes: Box::new(|| {}),
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    #[error("could not start the client thread: {0}")]
+    Thread(#[from] std::io::Error),
+}
+
+/// The answer to a command, when it arrives. Await it, or call [`Pending::wait`].
+pub struct Pending<T>(oneshot::Receiver<Result<T, CommandError>>);
+
+impl<T> Pending<T> {
+    /// Blocks this thread until the answer arrives. Not from async code.
+    ///
+    /// # Errors
+    /// Why the command did not succeed.
+    pub fn wait(self) -> Result<T, CommandError> {
+        self.0.blocking_recv().unwrap_or(Err(CommandError::Stopped))
+    }
+
+    /// The answer, if it is here.
+    pub fn try_take(&mut self) -> Option<Result<T, CommandError>> {
+        match self.0.try_recv() {
+            Ok(answer) => Some(answer),
+            Err(oneshot::error::TryRecvError::Empty) => None,
+            Err(oneshot::error::TryRecvError::Closed) => Some(Err(CommandError::Stopped)),
+        }
+    }
+}
+
+impl<T> Future for Pending<T> {
+    type Output = Result<T, CommandError>;
+
+    fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
+        Pin::new(&mut self.0)
+            .poll(context)
+            .map(|answer| answer.unwrap_or(Err(CommandError::Stopped)))
+    }
+}
+
+/// A subscription's values. Dropping it unsubscribes.
+pub struct Feed<T> {
+    /// The id in [`Changes::feeds`].
+    pub id: u64,
+    values: mpsc::Receiver<FeedEvent<T>>,
+    jobs: mpsc::Sender<Job>,
+}
+
+impl<T> Feed<T> {
+    /// The next value waiting, if any.
+    pub fn try_next(&mut self) -> Option<FeedEvent<T>> {
+        self.values.try_recv().ok()
+    }
+
+    /// Waits for the next value; `None` once the feed is over.
+    pub async fn next(&mut self) -> Option<FeedEvent<T>> {
+        self.values.recv().await
+    }
+}
+
+impl<T> Drop for Feed<T> {
+    fn drop(&mut self) {
+        let id = self.id;
+        submit(
+            &self.jobs,
+            Box::new(move |core| {
+                core.with(|state| state.feeds.remove(&id));
+            }),
+        );
+    }
+}
+
+/// Queues work for the client thread. A full queue drains in microseconds, so waiting is brief.
+fn submit(jobs: &mpsc::Sender<Job>, mut job: Job) {
+    loop {
+        match jobs.try_send(job) {
+            Ok(()) | Err(mpsc::error::TrySendError::Closed(_)) => return,
+            Err(mpsc::error::TrySendError::Full(returned)) => job = returned,
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// The client side of Vanish. Dropping it saves the cache and closes every connection.
+pub struct Client {
+    jobs: Option<mpsc::Sender<Job>>,
+    shared: Arc<Shared>,
+    stop: watch::Sender<bool>,
+    thread: Option<JoinHandle<()>>,
+    feeds: AtomicU64,
+    #[cfg(test)]
+    runtime: tokio::runtime::Handle,
+}
+
+impl Client {
+    /// Starts the client thread. No server is connected until one is added.
+    ///
+    /// # Errors
+    /// When the thread or its runtime cannot be created.
+    pub fn start(options: Options) -> Result<Self, StartError> {
+        let shared = Arc::new(Shared::new(options.on_changes));
+        let settings = Settings {
+            cache_dir: options.cache_dir,
+            frame: options.frame,
+            creation_source: options.creation_source,
+        };
+        let (jobs, mut queue) = mpsc::channel::<Job>(QUEUE);
+        let (stop, mut stopped) = watch::channel(false);
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let published = shared.clone();
+        #[cfg(test)]
+        let handle = runtime.handle().clone();
+        let thread = std::thread::Builder::new()
+            .name("vanish-client".to_owned())
+            .spawn(move || {
+                let local = tokio::task::LocalSet::new();
+                local.block_on(&runtime, async move {
+                    let core = Rc::new(Core::new(published, settings));
+                    let publisher = Task::spawn(core.clone().publish());
+                    loop {
+                        tokio::select! {
+                            job = queue.recv() => match job {
+                                Some(job) => job(&core),
+                                None => break,
+                            },
+                            _ = stopped.wait_for(|stop| *stop) => break,
+                        }
+                    }
+                    drop(publisher);
+                    shut_down(&core).await;
+                });
+            })?;
+        Ok(Self {
+            jobs: Some(jobs),
+            shared,
+            stop,
+            thread: Some(thread),
+            feeds: AtomicU64::new(0),
+            #[cfg(test)]
+            runtime: handle,
+        })
+    }
+
+    /// How often the client thread has gone to sleep; it grows once per wake-up.
+    #[cfg(test)]
+    pub(crate) fn wakeups(&self) -> u64 {
+        self.runtime.metrics().worker_park_count(0)
+    }
+
+    fn run(&self, job: impl FnOnce(&Rc<Core>) + Send + 'static) {
+        if let Some(jobs) = &self.jobs {
+            submit(jobs, Box::new(job));
+        }
+    }
+
+    fn answer<T, F>(&self, work: impl FnOnce(Rc<Core>) -> F + Send + 'static) -> Pending<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = Result<T, CommandError>> + 'static,
+    {
+        let (send, receive) = oneshot::channel();
+        self.run(move |core| {
+            let core = core.clone();
+            let work = work(core.clone());
+            tokio::task::spawn_local(async move {
+                let result = work.await;
+                // Whoever reads a snapshot on hearing the outcome sees it, rollbacks included.
+                core.flush();
+                // The caller may have stopped caring; the command ran all the same.
+                let _ = send.send(result);
+            });
+        });
+        Pending(receive)
+    }
+
+    /// Connects to a server and keeps it connected. A server with this key is replaced.
+    pub fn add_server(&self, target: ServerTarget) {
+        self.run(move |core| add_server(core, target));
+    }
+
+    /// Disconnects and forgets a server, its cache included.
+    pub fn remove_server(&self, key: ServerKey) {
+        self.run(move |core| {
+            let removed = core.with(|state| {
+                let removed = state.servers.remove(&key).is_some();
+                if removed {
+                    state.feeds.retain(|_, (server, _)| *server != key);
+                    state.changes.server_list = true;
+                    state.changes.server(&key).connection = true;
+                }
+                removed
+            });
+            if removed {
+                let core = core.clone();
+                tokio::task::spawn_local(async move { cache::remove_server(&core, &key).await });
+            }
+        });
+    }
+
+    /// Tries now instead of waiting out the backoff, or checks a connection that looks fine.
+    pub fn retry(&self, key: ServerKey) {
+        self.run(move |core| {
+            core.with(|state| {
+                if let Some(server) = state.servers.get(&key) {
+                    signal(server, Control::Retry);
+                }
+            });
+        });
+    }
+
+    /// Tells every connection that the app or the network changed.
+    pub fn wake(&self, wake: Wake) {
+        self.run(move |core| {
+            core.with(|state| {
+                for server in state.servers.values() {
+                    signal(server, Control::Wake(wake));
+                }
+            });
+        });
+    }
+
+    /// Says how much to follow: everything, only the lists and notifications (minimised window),
+    /// or one quiet connection for notifications (phone in the background). Coming back to
+    /// [`Mode::Foreground`] catches up from where each list and chat stopped.
+    pub fn set_mode(&self, mode: Mode) {
+        self.run(move |core| set_mode(core, mode));
+    }
+
+    /// Opens a chat: its snapshot appears, cached first, then live. Each open needs a close.
+    pub fn open_chat(&self, key: ChatKey) {
+        self.run(move |core| open_chat(core, key));
+    }
+
+    /// The reader left. After the last one the chat is kept for a while, then released.
+    pub fn close_chat(&self, key: ChatKey) {
+        self.run(move |core| close_chat(core, key));
+    }
+
+    /// Loads the page of history before the oldest row held.
+    pub fn load_earlier(&self, key: ChatKey) {
+        self.run(move |core| chat_sync::load_earlier(core, &key));
+    }
+
+    /// Every server, in key order.
+    #[must_use]
+    pub fn servers(&self) -> Vec<Arc<ServerSnapshot>> {
+        self.shared
+            .read(|published| published.servers.values().cloned().collect())
+    }
+
+    #[must_use]
+    pub fn server(&self, key: &ServerKey) -> Option<Arc<ServerSnapshot>> {
+        self.shared
+            .read(|published| published.servers.get(key).cloned())
+    }
+
+    #[must_use]
+    pub fn connection(&self, key: &ServerKey) -> Option<ConnectionStatus> {
+        self.server(key).map(|server| server.connection.clone())
+    }
+
+    #[must_use]
+    pub fn chat(&self, key: &ChatKey) -> Option<Arc<ChatSnapshot>> {
+        self.shared
+            .read(|published| published.chats.get(key).cloned())
+    }
+
+    /// What changed since the last call.
+    #[must_use]
+    pub fn take_changes(&self) -> Changes {
+        self.shared
+            .read(|published| std::mem::take(&mut published.changes))
+    }
+
+    /// Sends a message, creating the chat first when it is a new one. The message is in the
+    /// chat's `pending` list at once. On error it is removed and the text is the caller's to keep.
+    pub fn send_message(&self, server: ServerKey, mut message: SendMessage) -> (Id, Pending<()>) {
+        let message_id = message.message_id.take().unwrap_or_else(crate::new_id);
+        let id = message_id.clone();
+        let pending = self.answer(move |core| commands::send_message(core, server, message, id));
+        (message_id, pending)
+    }
+
+    /// Runs a command on a thread. The list shows its effect at once and takes it back on error.
+    pub fn thread_command(&self, chat: ChatKey, command: ThreadCommand) -> Pending<Receipt> {
+        self.answer(move |core| commands::thread_command(core, chat, command))
+    }
+
+    /// Any request of the protocol.
+    pub fn call<M: Rpc>(&self, server: ServerKey, input: &M::Input) -> Pending<M::Output>
+    where
+        M::Output: DeserializeOwned + Send + 'static,
+    {
+        let input = serde_json::to_value(input);
+        self.answer(move |core| async move {
+            let input: Value =
+                input.map_err(|error| CommandError::Unreadable(error.to_string()))?;
+            let session = commands::current_session(&core, &server)?;
+            let answer = commands::request::<M>(&core, &server, session, &input, false).await?;
+            vanish_contracts::json::from_str(answer.get())
+                .map_err(|error| CommandError::Unreadable(error.to_string()))
+        })
+    }
+
+    /// Any subscription of the protocol, kept up across reconnects.
+    pub fn watch<M: Rpc + 'static>(&self, server: ServerKey, input: &M::Input) -> Feed<M::Output>
+    where
+        M::Output: DeserializeOwned + Send + 'static,
+    {
+        let id = self.feeds.fetch_add(1, Ordering::Relaxed) + 1;
+        let (out, values) = mpsc::channel(feed::BUFFER);
+        match serde_json::to_value(input) {
+            Ok(input) => self.run(move |core| {
+                let task =
+                    Task::spawn(feed::run::<M>(core.clone(), server.clone(), id, input, out));
+                core.with(|state| state.feeds.insert(id, (server, task)));
+            }),
+            Err(error) => {
+                // The channel is empty, so this cannot be refused.
+                let _ = out.try_send(FeedEvent::Failed(CommandError::Unreadable(
+                    error.to_string(),
+                )));
+            }
+        }
+        Feed {
+            id,
+            values,
+            jobs: self.jobs.clone().unwrap_or_else(|| mpsc::channel(1).0),
+        }
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        // Feeds still hold the queue, so closing it alone would not end the thread.
+        self.stop.send_replace(true);
+        self.jobs = None;
+        if let Some(thread) = self.thread.take() {
+            // A panic on the client thread has already been printed.
+            let _ = thread.join();
+        }
+    }
+}
+
+fn signal(server: &Server, control: Control) {
+    // A full queue already holds a signal that will be acted on.
+    let _ = server.control.try_send(control);
+}
+
+fn add_server(core: &Rc<Core>, target: ServerTarget) {
+    let key = target.key.clone();
+    let target = Rc::new(target);
+    let (control, signals) = mpsc::channel(16);
+    core.with(|state| {
+        state.feeds.retain(|_, (server, _)| *server != key);
+        state.servers.insert(
+            key.clone(),
+            Server {
+                target: target.clone(),
+                connection: ConnectionStatus::default(),
+                config: None,
+                shell: ShellStore::default(),
+                session: watch::Sender::new(None),
+                control,
+                chats: Default::default(),
+                pending: Default::default(),
+                launching: Default::default(),
+                lanes: Default::default(),
+                resubscribe: Default::default(),
+                list_unsaved: Default::default(),
+                attention_cursor: None,
+                notifications_error: None,
+                tasks: Vec::new(),
+            },
+        );
+        state.changes.server_list = true;
+        state.changes.server(&key).connection = true;
+    });
+    let start = {
+        let core = core.clone();
+        async move {
+            // The cache shows first; it must not overwrite what a fast connection brings.
+            cache::restore_server(&core, &key).await;
+            let tasks = vec![
+                Task::spawn(connection::supervise(
+                    core.clone(),
+                    key.clone(),
+                    target,
+                    signals,
+                )),
+                Task::spawn(shell_sync::run(core.clone(), key.clone())),
+                Task::spawn(attention::run(core.clone(), key.clone())),
+                Task::spawn(cache::keep_server(core.clone(), key.clone())),
+            ];
+            core.with(|state| {
+                if let Some(server) = state.servers.get_mut(&key) {
+                    server.tasks = tasks;
+                }
+            });
+        }
+    };
+    tokio::task::spawn_local(start);
+}
+
+fn open_chat(core: &Rc<Core>, key: ChatKey) {
+    let start = core.with(|state| {
+        let server = state.servers.get_mut(&key.server)?;
+        let entry = server
+            .chats
+            .entry(key.thread.clone())
+            .or_insert_with(ChatEntry::default);
+        entry.readers += 1;
+        entry.release = None;
+        let start = entry.task.is_none();
+        *state.changes.chat(&key) = crate::ChatChanges::reset();
+        Some(start)
+    });
+    if start == Some(true) {
+        let task = Task::spawn(chat_sync::run(core.clone(), key.clone()));
+        core.with(|state| {
+            if let Some((entry, _)) = state.chat(&key) {
+                entry.task = Some(task);
+            }
+        });
+    }
+}
+
+fn close_chat(core: &Rc<Core>, key: ChatKey) {
+    let last = core.with(|state| {
+        let (entry, changes) = state.chat(&key)?;
+        entry.readers = entry.readers.saturating_sub(1);
+        if entry.readers > 0 {
+            return None;
+        }
+        // The subscription ends now; the records stay for a quick return.
+        entry.task = None;
+        entry.history = None;
+        entry.loading_history = false;
+        if entry.status != crate::SyncStatus::Deleted && entry.data.is_some() {
+            entry.status = crate::SyncStatus::Cached;
+            changes.status = true;
+        }
+        Some(())
+    });
+    if last.is_none() {
+        return;
+    }
+    let release = {
+        let core = core.clone();
+        let key = key.clone();
+        async move {
+            cache::save_chat(&core, &key).await;
+            // Out of the foreground there is no timer to wait with: released at once.
+            let mut mode = core.mode.subscribe();
+            tokio::select! {
+                () = tokio::time::sleep(chat_sync::RELEASE_AFTER) => {}
+                _ = mode.wait_for(|mode| !mode.is_foreground()) => {}
+            }
+            core.with(|state| {
+                if let Some(server) = state.servers.get_mut(&key.server) {
+                    server.chats.remove(&key.thread);
+                    state.changes.chat(&key).reset = true;
+                }
+            });
+        }
+    };
+    let release = Task::spawn(release);
+    core.with(|state| {
+        if let Some((entry, _)) = state.chat(&key) {
+            entry.release = Some(release);
+        }
+    });
+}
+
+fn set_mode(core: &Rc<Core>, mode: Mode) {
+    let old = core.mode.borrow().clone();
+    if old == mode {
+        return;
+    }
+    core.with(|state| {
+        for server in state.servers.values_mut() {
+            // A quiet connection is a different one. Forgetting the session here keeps
+            // anything from subscribing on the old one.
+            if old.quiet() != mode.quiet() {
+                server.session.send_replace(None);
+            }
+            if old.is_foreground() && server.shell.held {
+                // What was on screen needs no notification.
+                server.attention_cursor = server
+                    .attention_cursor
+                    .max(Some(server.shell.view.sequence));
+            }
+        }
+    });
+    core.mode.send_replace(mode);
+    if old.is_foreground() {
+        let core = core.clone();
+        tokio::task::spawn_local(async move { save_all(&core).await });
+    }
+}
+
+async fn save_all(core: &Rc<Core>) {
+    let (servers, chats) = core.with(|state| {
+        let chats: Vec<ChatKey> = state
+            .servers
+            .iter()
+            .flat_map(|(key, server)| {
+                server.chats.keys().map(|thread| ChatKey {
+                    server: key.clone(),
+                    thread: thread.clone(),
+                })
+            })
+            .collect();
+        (state.servers.keys().cloned().collect::<Vec<_>>(), chats)
+    });
+    for chat in &chats {
+        cache::save_chat(core, chat).await;
+    }
+    for server in &servers {
+        cache::save_server(core, server).await;
+    }
+}
+
+async fn shut_down(core: &Rc<Core>) {
+    core.with(|state| {
+        for server in state.servers.values_mut() {
+            for entry in server.chats.values_mut() {
+                entry.task = None;
+            }
+        }
+    });
+    save_all(core).await;
+    core.with(|state| {
+        state.feeds.clear();
+        state.servers.clear();
+    });
+}

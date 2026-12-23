@@ -1,0 +1,43 @@
+//! What the screen reads. Cloning or holding a snapshot copies no record.
+
+use std::sync::Arc;
+
+use crate::chat::ChatData;
+use crate::shell::ChatList;
+use crate::{ChatKey, ConnectionStatus, Id, ServerConfig, ServerKey, SyncStatus};
+
+#[derive(Debug, Clone)]
+pub struct ServerSnapshot {
+    pub key: ServerKey,
+    pub label: String,
+    pub this_machine: bool,
+    pub connection: ConnectionStatus,
+    /// Server config and settings, once a connection or the cache delivered them.
+    pub config: Option<Arc<ServerConfig>>,
+    pub chats: ChatList,
+    /// Why notifications cannot come from this server.
+    pub notifications_error: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ChatSnapshot {
+    pub key: ChatKey,
+    pub status: SyncStatus,
+    pub error: Option<String>,
+    pub data: Option<Arc<ChatData>>,
+    pub has_more_history: bool,
+    pub loading_history: bool,
+    pub history_error: Option<String>,
+    /// Messages sent from here that the chat does not show yet, oldest first.
+    pub pending: Arc<Vec<PendingMessage>>,
+}
+
+/// A message shown before the server echoes it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingMessage {
+    pub message_id: Id,
+    pub text: String,
+    /// The attachments as they were given to send.
+    pub attachments: Arc<Vec<serde_json::Value>>,
+    pub created_at: vanish_contracts::DateTimeUtc,
+}
