@@ -1,20 +1,21 @@
-//! Everything the server does with GitHub, through the user's own `gh` program and login.
-//! This crate never reads or stores a GitHub token.
+//! What Vanish does with GitHub that an agent's own `gh` cannot: watching pull requests, the state
+//! of a chat's pull request, the pull request of a branch, cloning, and checking a pull request out
+//! into a worktree. Every request goes through the user's `gh`; this crate never asks for or holds
+//! a token.
 
 pub mod api;
-mod cache;
-pub mod documents;
-pub mod error;
-mod flight;
-pub mod gh;
-pub mod issue;
-pub mod limits;
+pub mod checkout;
+mod checks;
+pub mod clone;
+mod error;
+mod gh;
+mod limits;
 pub mod model;
-pub mod pr;
-mod process;
+pub mod pull;
+pub mod repo;
 pub mod source;
-pub mod time;
-pub(crate) mod value;
+mod time;
+mod value;
 pub mod watch;
 
 pub use api::{GitHub, interactive};

@@ -1,140 +1,175 @@
-//! Source control with a real git and a fake `gh`. The remote is `git@github.com:o/r.git`;
-//! an ssh command of the test's own serves it from a bare repository on disk.
+//! The checkout's side against real git. GitHub is a folder of bare repositories that a fake ssh
+//! serves as `git@github.com`, and the fake `gh` answers for its API.
 
 mod common;
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
-use common::{Fake, Test, fake};
+use common::{Fake, Test, pull};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
-use vanish_git::{CommitDriver, DriverPaths, Git, GitDriver};
-use vanish_github::source::{BranchLookup, OpenOutcome, OpenRequest, PublishInput, SourceControl};
+use vanish_git::status::{ChangeRequestLookup, ChangeRequestState};
+use vanish_git::worktree::CreateWorktreeOptions;
+use vanish_git::{DriverPaths, Git, GitDriver, GitOptions};
+use vanish_github::Error;
+use vanish_github::checkout::CheckoutMode;
+use vanish_github::clone::{CloneInput, ClonePhase, CloneSnapshot, CloneTracker, OnCloned};
+use vanish_github::source::SourceControl;
 
-fn git(cwd: &Path, args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
-    let out = Command::new("git").args(args).current_dir(cwd).output()?;
-    if !out.status.success() {
-        return Err(format!("git {args:?}: {}", String::from_utf8_lossy(&out.stderr)).into());
+const SSH: &str = r#"#!/bin/sh
+for last; do :; done
+service=${last%% *}
+repository=$(printf %s "${last#* }" | tr -d "'")
+case "$repository" in slow/*) sleep 15; exit 1 ;; esac
+exec git "${service#git-}" "$(dirname "$0")/$repository"
+"#;
+
+struct World {
+    fake: Fake,
+    source: SourceControl,
+    work: PathBuf,
+    env: Vec<(OsString, Option<OsString>)>,
+    /// The commit of the `feature` branch of `o/r`, also `refs/pull/1/head`.
+    feature: String,
+}
+
+fn git(env: &[(OsString, Option<OsString>)], cwd: &Path, args: &[&str]) -> Result<String, String> {
+    let mut command = Command::new("git");
+    command.current_dir(cwd).args(args);
+    for (name, value) in env {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
     }
-    Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    let out = command.output().map_err(|error| error.to_string())?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    } else {
+        Err(format!(
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ))
+    }
 }
 
-fn slashed(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
-}
-
-/// A repository on `main` with an identity of its own, whose ssh reaches `bare`.
-fn repository(root: &Path, name: &str, bare: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let work = root.join(name);
-    std::fs::create_dir(&work)?;
-    git(&work, &["init", "--initial-branch=main"])?;
-    let script = root.join(format!("{name}-ssh.sh"));
+/// `o/r` with `main` and `feature`, the fork `me/r` with its own `main`, and a clone of `o/r`.
+fn world() -> Result<World, Box<dyn std::error::Error>> {
+    let fake = Fake::new()?;
+    let root = fake.dir.path().to_path_buf();
+    let forward = |path: PathBuf| path.to_string_lossy().replace('\\', "/");
+    let remotes = root.join("github");
+    std::fs::create_dir_all(&remotes)?;
+    std::fs::write(remotes.join("ssh.sh"), SSH)?;
     std::fs::write(
-        &script,
-        format!(
-            "for last; do :; done\ncase \"$last\" in\n*upload-pack*) exec git upload-pack '{bare}';;\n*receive-pack*) exec git receive-pack '{bare}';;\nesac\nexit 1\n",
-            bare = slashed(bare)
-        ),
+        root.join("gitconfig"),
+        "[user]\nname = T\nemail = t@example.com\n",
     )?;
-    for (key, value) in [
-        ("user.name", "Test"),
-        ("user.email", "test@example.invalid"),
-        ("commit.gpgsign", "false"),
-        ("core.hooksPath", "no-hooks"),
-        ("ssh.variant", "simple"),
-        ("core.sshCommand", &format!("sh '{}'", slashed(&script))),
-    ] {
-        git(&work, &["config", key, value])?;
-    }
-    std::fs::write(work.join("file.txt"), "one\n")?;
-    git(&work, &["add", "."])?;
-    git(&work, &["commit", "-m", "one"])?;
-    Ok(work)
-}
-
-fn bare(root: &Path, name: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let path = root.join(name);
-    git(root, &["init", "--bare", "--initial-branch=main", name])?;
-    Ok(path)
-}
-
-fn control(fake: &Fake) -> SourceControl {
-    let git = Git::default();
-    SourceControl::new(
-        fake.github.clone(),
-        git.clone(),
-        GitDriver::new(
-            git.clone(),
-            DriverPaths {
-                worktrees_dir: fake.dir.path().join("worktrees"),
-                home_dir: fake.dir.path().to_path_buf(),
-            },
+    let env: Vec<(OsString, Option<OsString>)> = [
+        ("GIT_CONFIG_GLOBAL", forward(root.join("gitconfig"))),
+        ("GIT_CONFIG_NOSYSTEM", "1".to_owned()),
+        (
+            "GIT_SSH_COMMAND",
+            format!("sh \"{}\"", forward(remotes.join("ssh.sh"))),
         ),
-        CommitDriver::new(git, fake.dir.path()),
-    )
-}
+        ("GIT_SSH_VARIANT", "simple".to_owned()),
+    ]
+    .map(|(name, value)| (name.into(), Some(value.into())))
+    .into();
+    let run = |cwd: &Path, args: &[&str]| git(&env, cwd, args);
 
-fn pull(sha: &str) -> (Value, Value) {
-    let repo = json!({ "id": 1, "name": "r", "full_name": "o/r", "owner": { "login": "o" } });
-    let rest = json!({
-        "number": 7, "title": "Feature", "html_url": "https://github.com/o/r/pull/7",
-        "state": "open", "draft": false, "updated_at": "2026-01-01T00:00:00Z",
-        "base": { "ref": "main", "repo": repo }, "head": { "ref": "feature", "sha": sha, "repo": repo }
-    });
-    let node = json!({
-        "number": 7, "title": "Feature", "url": "https://github.com/o/r/pull/7", "state": "OPEN",
-        "isDraft": false, "updatedAt": "2026-01-01T00:00:00Z", "baseRefName": "main",
-        "headRefName": "feature", "headRefOid": sha, "isCrossRepository": false,
-        "headRepository": { "name": "r", "nameWithOwner": "o/r" },
-        "headRepositoryOwner": { "login": "o" }
-    });
-    (rest, node)
-}
+    for repository in ["o/r.git", "me/r.git"] {
+        let path = remotes.join(repository);
+        std::fs::create_dir_all(&path)?;
+        run(
+            &path,
+            &["init", "--quiet", "--bare", "--initial-branch=main"],
+        )?;
+    }
+    let seed = root.join("seed");
+    std::fs::create_dir_all(&seed)?;
+    run(&seed, &["init", "--quiet", "--initial-branch=main"])?;
+    let origin = forward(remotes.join("o/r.git"));
+    let fork = forward(remotes.join("me/r.git"));
+    run(
+        &seed,
+        &["commit", "--quiet", "--allow-empty", "-m", "start"],
+    )?;
+    run(&seed, &["push", "--quiet", &origin, "main"])?;
+    run(&seed, &["switch", "--quiet", "-c", "feature"])?;
+    run(
+        &seed,
+        &["commit", "--quiet", "--allow-empty", "-m", "feature"],
+    )?;
+    run(
+        &seed,
+        &[
+            "push",
+            "--quiet",
+            &origin,
+            "feature",
+            "feature:refs/pull/1/head",
+        ],
+    )?;
+    let feature = run(&seed, &["rev-parse", "HEAD"])?;
+    run(&seed, &["push", "--quiet", &fork, "feature:main"])?;
+    run(
+        &seed,
+        &["push", "--quiet", &origin, "feature:refs/pull/2/head"],
+    )?;
 
-fn head_routes(found: Option<&str>) -> Value {
-    let (rest, node) = pull(found.unwrap_or_default());
-    let (rest, nodes) = match found {
-        Some(_) => (json!([rest]), json!([node])),
-        None => (json!([]), json!([])),
+    let work = root.join("work");
+    run(
+        &root,
+        &["clone", "--quiet", "git@github.com:o/r.git", "work"],
+    )?;
+
+    let git = Git::new(GitOptions {
+        env: env.clone(),
+        ..GitOptions::default()
+    });
+    let paths = DriverPaths {
+        worktrees_dir: root.join("worktrees"),
+        home_dir: root.clone(),
     };
-    json!([
-        { "when": ["PullRequestsByHead"], "batch": true,
-            "body": { "data": { "repository": { "pullRequests": { "nodes": nodes } } } } },
-        { "when": ["repos/o/r/pulls?"], "body": rest },
-        { "when": ["--method POST", "repos/o/r/pulls"], "status": 201, "body": pull("x").0 },
-        { "when": ["PullRequestByNumber"],
-            "body": { "data": { "repository": { "pullRequest": node } } } },
-        { "when": ["repos/o/r"], "body": {
-            "id": 1, "name": "r", "full_name": "o/r", "default_branch": "main",
-            "html_url": "https://github.com/o/r", "ssh_url": "git@github.com:o/r.git",
-            "owner": { "login": "o" } } }
-    ])
+    let driver = GitDriver::new(git.clone(), paths);
+    let source = SourceControl::new(fake.github.clone(), git, driver);
+    Ok(World {
+        fake,
+        source,
+        work,
+        env,
+        feature,
+    })
 }
 
-/// A checkout with `feature` committed and, when asked, pushed to `origin`.
-fn feature(root: &Path, push: bool) -> Result<(PathBuf, String), Box<dyn std::error::Error>> {
-    let remote = bare(root, "remote.git")?;
-    let work = repository(root, "work", &remote)?;
-    git(
-        &work,
-        &["remote", "add", "origin", "git@github.com:o/r.git"],
-    )?;
-    git(&work, &["push", "-u", "origin", "main"])?;
-    git(&work, &["checkout", "-b", "feature"])?;
-    std::fs::write(work.join("file.txt"), "two\n")?;
-    git(&work, &["commit", "-am", "two"])?;
-    if push {
-        git(&work, &["push", "-u", "origin", "feature"])?;
+impl World {
+    fn git(&self, cwd: &Path, args: &[&str]) -> Result<String, String> {
+        git(&self.env, cwd, args)
     }
-    let sha = git(&work, &["rev-parse", "HEAD"])?;
-    Ok((work, sha))
+
+    async fn checkout(
+        &self,
+        reference: &str,
+        mode: CheckoutMode,
+    ) -> Result<vanish_github::checkout::PreparedThread, Error> {
+        let options = CreateWorktreeOptions::default();
+        let cancel = CancellationToken::new();
+        self.source
+            .prepare_pull_request_thread(&self.work, reference, mode, &options, &cancel)
+            .await
+    }
 }
 
-fn lookup(upstream: Option<&'static str>) -> BranchLookup<'static> {
-    BranchLookup {
-        branch: "feature",
-        upstream_ref: upstream,
+fn lookup(branch: &str) -> ChangeRequestLookup<'_> {
+    ChangeRequestLookup {
+        branch,
+        upstream_ref: Some("origin/feature"),
         default_branch: Some("main"),
         is_default_branch: false,
         refresh_missing: false,
@@ -142,140 +177,246 @@ fn lookup(upstream: Option<&'static str>) -> BranchLookup<'static> {
 }
 
 #[tokio::test]
-async fn a_branch_shows_its_pull_request_and_an_unpushed_one_asks_nothing() -> Test {
-    let root = tempfile::tempdir()?;
-    let (work, sha) = feature(root.path(), true)?;
-    let fake = fake(&head_routes(Some(&sha)))?;
-    let control = control(&fake);
-    let found = control
-        .branch_pull_request(&work, &lookup(Some("origin/feature")))
-        .await;
-    assert_eq!(found.map(|pull| pull.number), Some(7));
-    let asked = fake.calls().len();
-    control
-        .branch_pull_request(&work, &lookup(Some("origin/feature")))
-        .await;
-    assert_eq!(fake.calls().len(), asked, "the answer is held");
+async fn the_pull_request_of_a_branch_is_asked_for_once() -> Test {
+    let world = world()?;
+    let found = pull(1, "feature", &world.feature);
+    world.fake.routes(
+        json!([{ "when": ["pullRequests(headRefName"], "body": { "data": {
+        "repository": { "pullRequests": { "nodes": [found] } },
+    } } }]),
+    )?;
+    world.git(&world.work, &["switch", "--quiet", "feature"])?;
 
-    git(&work, &["checkout", "-b", "local"])?;
-    let unpushed = BranchLookup {
-        branch: "local",
-        ..lookup(None)
-    };
-    assert_eq!(control.branch_pull_request(&work, &unpushed).await, None);
-    assert_eq!(fake.calls().len(), asked);
+    let provider = world
+        .source
+        .provider(&world.work)
+        .await
+        .ok_or("no provider")?;
+    assert_eq!(provider.base_url, "https://github.com");
+    for _ in 0..2 {
+        let found = world
+            .source
+            .change_request(&world.work, lookup("feature"))
+            .await;
+        let request = found.change_request.ok_or("no pull request")?;
+        assert_eq!(
+            (request.number, request.state),
+            (1, ChangeRequestState::Open)
+        );
+        assert_eq!(found.head_sha.as_deref(), Some(world.feature.as_str()));
+    }
+    assert_eq!(world.fake.calls().len(), 1);
+    world.source.forget_branches(&world.work);
+    world
+        .source
+        .change_request(&world.work, lookup("feature"))
+        .await;
+    assert_eq!(world.fake.calls().len(), 2);
     Ok(())
 }
 
 #[tokio::test]
-async fn opening_a_pull_request_needs_the_pushed_commit_and_reports_what_it_made() -> Test {
-    let root = tempfile::tempdir()?;
-    let (work, _) = feature(root.path(), false)?;
-    let fake = fake(&head_routes(None))?;
-    let control = control(&fake);
-    let request = |has_upstream: bool| OpenRequest {
-        cwd: &work,
-        branch: "feature",
-        upstream_ref: has_upstream.then_some("origin/feature"),
-        has_upstream,
-        ahead_count: 0,
-        pushed_to: None,
-        base: None,
-        draft: true,
-    };
-    let cancel = CancellationToken::new();
-    let content = async |_: &str, _: &str, _: &str| Ok(("Title".to_owned(), "Body".to_owned()));
-    let refused = control
-        .open_pull_request(&request(false), content, &cancel)
-        .await;
-    let message = refused
-        .err()
-        .map(|error| error.to_string())
-        .unwrap_or_default();
-    assert!(message.contains("has not been pushed"), "{message}");
+async fn a_pull_request_gets_a_worktree_once() -> Test {
+    let world = world()?;
+    world
+        .fake
+        .world(json!({ "o/r": { "1": pull(1, "feature", &world.feature) } }))?;
 
-    git(&work, &["push", "-u", "origin", "feature"])?;
-    let content =
-        async |base: &str, _: &str, head: &str| Ok((format!("{head} into {base}"), String::new()));
-    let opened = control
-        .open_pull_request(&request(true), content, &cancel)
-        .await?;
-    assert!(
-        matches!(&opened, OpenOutcome::Created { base, title, record: Some(_), .. }
-            if base == "main" && title == "feature into main"),
-        "{opened:?}"
-    );
-    assert_eq!(fake.count("--method POST"), 1, "{:?}", fake.calls());
-    assert_eq!(fake.count("\"draft\":true"), 1);
-    Ok(())
-}
-
-#[tokio::test]
-async fn checking_out_a_pull_request_fetches_its_branch() -> Test {
-    let root = tempfile::tempdir()?;
-    let (work, sha) = feature(root.path(), true)?;
-    git(&work, &["checkout", "main"])?;
-    git(&work, &["branch", "-D", "feature"])?;
-    let fake = fake(&head_routes(Some(&sha)))?;
-    let (record, branch) = control(&fake)
-        .checkout(&work, "#7", false, &CancellationToken::new())
-        .await?;
-    assert_eq!((record.number, branch.as_str()), (7, "feature"));
-    assert_eq!(git(&work, &["rev-parse", "HEAD"])?, sha);
+    let first = world.checkout("#1", CheckoutMode::Worktree).await?;
+    let path = first.worktree_path.clone().ok_or("no worktree")?;
+    assert_eq!(first.branch, "feature");
+    assert!(first.is_on_pull_request_head && first.run_setup_script);
+    assert_eq!(world.git(&path, &["rev-parse", "HEAD"])?, world.feature);
     assert_eq!(
-        git(&work, &["rev-parse", "--abbrev-ref", "@{upstream}"])?,
+        world.git(&path, &["rev-parse", "--abbrev-ref", "@{upstream}"])?,
         "origin/feature"
     );
-    Ok(())
-}
-
-#[tokio::test]
-async fn publishing_creates_the_repository_adds_the_remote_and_pushes() -> Test {
-    let root = tempfile::tempdir()?;
-    let remote = bare(root.path(), "new.git")?;
-    let work = repository(root.path(), "fresh", &remote)?;
-    let fake = fake(&json!([
-        { "when": ["--method POST", "user/repos"], "status": 201, "body": {
-            "id": 2, "name": "new", "full_name": "octocat/new",
-            "html_url": "https://github.com/octocat/new",
-            "ssh_url": "git@github.com:octocat/new.git", "owner": { "login": "octocat" } } },
-        { "when": ["api", " user"], "body": { "login": "octocat", "id": 1 } }
-    ]))?;
-    let input = PublishInput {
-        cwd: work.clone(),
-        repository: "octocat/new".into(),
-        private: true,
-        remote_name: None,
-        protocol: serde_json::from_str("\"ssh\"")?,
-    };
-    let published = control(&fake)
-        .publish_repository(&input, &CancellationToken::new())
-        .await?;
-    assert_eq!(published.remote_name, "origin");
-    assert_eq!(published.branch, "main");
-    assert_eq!(serde_json::to_value(published.status)?, json!("pushed"));
-    assert_eq!(
-        git(&remote, &["rev-parse", "main"])?,
-        git(&work, &["rev-parse", "main"])?
+    assert!(
+        world
+            .source
+            .checked_out_pull_request(&world.work, "feature", "https://github.com/o/r/pull/1")
+            .await
     );
-    assert_eq!(fake.count("\"private\":true"), 1, "{:?}", fake.calls());
+
+    let again = world.checkout("1", CheckoutMode::Worktree).await?;
+    assert_eq!(
+        again.worktree_path.and_then(|p| p.canonicalize().ok()),
+        path.canonicalize().ok()
+    );
+    assert!(again.is_on_pull_request_head && !again.run_setup_script);
+    Ok(())
+}
+
+fn forked(head: &str) -> Value {
+    let mut node = pull(2, "main", head);
+    node["isCrossRepository"] = json!(true);
+    node["headRepository"] = json!({ "nameWithOwner": "me/r" });
+    node["headRepositoryOwner"] = json!({ "login": "me" });
+    node
+}
+
+#[tokio::test]
+async fn a_fork_gets_its_own_remote_and_branch() -> Test {
+    let world = world()?;
+    world
+        .fake
+        .world(json!({ "o/r": { "2": forked(&world.feature) } }))?;
+    world
+        .fake
+        .routes(json!([{ "when": ["repos/me/r"], "body": {
+        "html_url": "https://github.com/me/r", "ssh_url": "git@github.com:me/r.git",
+    } }]))?;
+
+    let prepared = world
+        .checkout("https://github.com/o/r/pull/2", CheckoutMode::Worktree)
+        .await?;
+    let path = prepared.worktree_path.ok_or("no worktree")?;
+    assert_eq!(prepared.branch, "t3code/pr-2/main");
+    assert!(prepared.is_on_pull_request_head);
+    assert_eq!(world.git(&path, &["rev-parse", "HEAD"])?, world.feature);
+    assert_eq!(
+        world.git(&path, &["rev-parse", "--abbrev-ref", "@{upstream}"])?,
+        "me/main"
+    );
     Ok(())
 }
 
 #[tokio::test]
-async fn the_template_of_a_commit_is_found_however_it_is_spelled() -> Test {
-    let root = tempfile::tempdir()?;
-    let remote = bare(root.path(), "remote.git")?;
-    let work = repository(root.path(), "work", &remote)?;
-    let fake = fake(&json!([]))?;
-    let control = control(&fake);
-    assert_eq!(control.change_request_template(&work, "HEAD").await, None);
-    std::fs::create_dir(work.join(".github"))?;
-    std::fs::write(work.join(".github/Pull_Request_Template.md"), "## Why\n")?;
-    git(&work, &["add", "."])?;
-    git(&work, &["commit", "-m", "template"])?;
-    let template = control.change_request_template(&work, "HEAD").await;
-    assert_eq!(template.as_deref(), Some("## Why"));
-    assert!(fake.calls().is_empty());
+async fn checking_out_in_place_refuses_to_lose_edits() -> Test {
+    let world = world()?;
+    world
+        .fake
+        .world(json!({ "o/r": { "1": pull(1, "feature", &world.feature) } }))?;
+    std::fs::write(world.work.join("file"), "one")?;
+    world.git(&world.work, &["add", "file"])?;
+    let refused = world.checkout("#1", CheckoutMode::Local).await;
+    let Err(error) = refused else {
+        panic!("{refused:?}");
+    };
+    assert!(error.to_string().contains("uncommitted changes"), "{error}");
+
+    world.git(&world.work, &["rm", "--quiet", "--force", "file"])?;
+    let prepared = world.checkout("#1", CheckoutMode::Local).await?;
+    assert_eq!(prepared.branch, "feature");
+    assert!(prepared.worktree_path.is_none() && prepared.is_on_pull_request_head);
+    assert_eq!(
+        world.git(&world.work, &["branch", "--show-current"])?,
+        "feature"
+    );
+
+    // The same branch cannot also go into a worktree.
+    let refused = world.checkout("#1", CheckoutMode::Worktree).await;
+    let Err(error) = refused else {
+        panic!("{refused:?}");
+    };
+    assert!(
+        error
+            .to_string()
+            .contains("already checked out in the main repo"),
+        "{error}"
+    );
+    Ok(())
+}
+
+async fn ended(tracker: &CloneTracker, project: &str) -> Result<CloneSnapshot, String> {
+    let mut changes = tracker.subscribe();
+    let wait = changes.wait_for(|all| {
+        all.iter()
+            .any(|s| s.project_id == project && s.phase != ClonePhase::Running)
+    });
+    tokio::time::timeout(Duration::from_secs(60), wait)
+        .await
+        .map_err(|_| "the clone did not end")?
+        .map_err(|_| "the tracker is gone")?;
+    tracker
+        .get(project)
+        .ok_or_else(|| "the clone is gone".to_owned())
+}
+
+fn counting(done: &Arc<AtomicUsize>) -> OnCloned {
+    let done = done.clone();
+    Arc::new(move |_| {
+        let done = done.clone();
+        Box::pin(async move {
+            done.fetch_add(1, Ordering::SeqCst);
+        })
+    })
+}
+
+#[tokio::test]
+async fn a_clone_is_tracked_to_its_end() -> Test {
+    let world = world()?;
+    world.fake.routes(json!([{ "when": ["repos/o/r"], "body": {
+        "full_name": "o/r", "html_url": "https://github.com/o/r", "ssh_url": "git@github.com:o/r.git",
+    } }]))?;
+    let destination = world.fake.dir.path().join("projects").join("r");
+    let prepared = world
+        .source
+        .prepare_clone(&CloneInput {
+            repository: Some("o/r".to_owned()),
+            destination_path: destination.to_string_lossy().into_owned(),
+            ..CloneInput::default()
+        })
+        .await?;
+    let tracker = CloneTracker::new(world.source.clone());
+    let done = Arc::new(AtomicUsize::new(0));
+    tracker.claim("p", prepared.clone(), counting(&done))?;
+    let twice = tracker.claim("q", prepared, counting(&done));
+    assert!(twice.is_err(), "one destination, one clone");
+    tracker.start("p");
+
+    let snapshot = ended(&tracker, "p").await?;
+    assert_eq!(snapshot.phase, ClonePhase::Done, "{:?}", snapshot.error);
+    assert_eq!(snapshot.percent, Some(100));
+    assert_eq!(done.load(Ordering::SeqCst), 1);
+    assert!(destination.join(".git").is_dir());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_clone_can_be_retried_and_a_running_one_cancelled() -> Test {
+    let world = world()?;
+    let tracker = CloneTracker::new(world.source.clone());
+    let done = Arc::new(AtomicUsize::new(0));
+    let into = |name: &str, url: &str| CloneInput {
+        remote_url: Some(url.to_owned()),
+        destination_path: world
+            .fake
+            .dir
+            .path()
+            .join(name)
+            .to_string_lossy()
+            .into_owned(),
+        ..CloneInput::default()
+    };
+
+    let missing = into("missing", "git@github.com:o/nothing.git");
+    let prepared = world.source.prepare_clone(&missing).await?;
+    tracker.claim("p", prepared, counting(&done))?;
+    tracker.start("p");
+    let failed = ended(&tracker, "p").await?;
+    assert_eq!(failed.phase, ClonePhase::Failed);
+    assert!(failed.error.is_some_and(|error| !error.is_empty()));
+    assert!(tracker.retry("p").await?);
+    assert_eq!(ended(&tracker, "p").await?.phase, ClonePhase::Failed);
+    tracker.discard("p").await;
+    assert_eq!(tracker.get("p"), None);
+
+    let slow = into("slow", "git@github.com:slow/r.git");
+    let prepared = world.source.prepare_clone(&slow).await?;
+    tracker.claim("s", prepared, counting(&done))?;
+    tracker.start("s");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let asked = std::time::Instant::now();
+    assert!(tracker.cancel("s").await);
+    assert!(
+        asked.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        asked.elapsed()
+    );
+    let cancelled = tracker.get("s").ok_or("gone")?;
+    assert_eq!(cancelled.phase, ClonePhase::Cancelled);
+    assert!(!world.fake.dir.path().join("slow").join(".git").exists());
+    assert_eq!(done.load(Ordering::SeqCst), 0);
     Ok(())
 }

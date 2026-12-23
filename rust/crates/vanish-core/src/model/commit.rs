@@ -151,6 +151,8 @@ pub struct Write {
     pub delegated_completion_only: bool,
     /// Written while reconciling after a restart: run reactions only start held queued runs.
     pub restart_reconcile: bool,
+    /// The writer's clock, for effects queued without any event.
+    pub now: Option<DateTimeUtc>,
 }
 
 /// What makes an imported thread the same one on a later import.
@@ -171,6 +173,17 @@ pub struct ImportedThread {
     /// beside the origin until [`crate::store::Tx::import_forked`].
     pub fork: bool,
     pub records: Records,
+}
+
+/// A chat the store already holds: imported earlier, or a session started here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImportedChat {
+    pub thread_id: ThreadId,
+    pub project_id: ProjectId,
+    /// The thread's `updated_at` as the last import gave it. Absent for one started here.
+    pub updated_at: Option<DateTimeUtc>,
+    /// A turn has run here: its history is now ours and an import never replaces it.
+    pub ran_here: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
