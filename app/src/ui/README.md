@@ -14,7 +14,7 @@ Each screen belongs to one folder, `src/features/<name>/`. Change only that fold
 | `usage` | `UsagePage()` | main area |
 | `settings` | one file per page, `<page>.tsx`; `index.tsx` already maps them all | main area |
 
-A feature may add files, tests and data of its own inside its folder. It may not edit `App.tsx`, `nsh.json`, `theme.json`, `src/ui`, `src/shell`, `src/fixtures` or another feature. If one of those must change, say so in your report and work around it in your folder.
+A feature may add files, tests and data of its own inside its folder, and never edits another feature. The rest is shared: change `src/ui` or `src/shell` only by a small addition your screen needs, leave `App.tsx`, `nsh.json`, `theme.json` and `src/fixtures` alone, and name every such change in your report. The agents' task rules (`SCREENS.md` in the audit folder) come first.
 
 ## What the shell gives you (`../../shell/api`)
 
@@ -52,7 +52,7 @@ test("the page shows", async () => {
 });
 ```
 
-`nsh test src/features/<name>` runs it headless. For pictures, call `app.screenshot("C:/.../shot.png")` in a test of your own and run it with `--target windows --headless`: the real Windows drawing, with nothing on screen and no keyboard taken (set `VANISH_LOG_DIR` to a scratch folder for such runs). On the shared PC run every build and test through `bash C:/dev-overflow/vanish-target/slot.sh`, one command per call. `nsh` writes into `app/.nsh`, so two runs in one checkout may disturb each other: use your own worktree where you can, with its own `CARGO_TARGET_DIR`.
+`nsh test src/features/<name>/<name>.test.tsx` runs it headless (a folder as the argument is taken for an app and fails); a plain `nsh test` finds it too. For pictures, call `app.screenshot("C:/.../shot.png")` in a test of your own and run it with `--target windows --headless`: the real Windows drawing, with nothing on screen and no keyboard taken (set `VANISH_LOG_DIR` to a scratch folder for such runs). On the shared PC run every build and test through `bash C:/dev-overflow/vanish-target/slot.sh`, one command per call. `nsh` writes into `app/.nsh`, so two runs in one checkout may disturb each other: use your own worktree where you can, with its own `CARGO_TARGET_DIR`.
 
 # Controls
 
