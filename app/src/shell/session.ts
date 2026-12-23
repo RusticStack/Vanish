@@ -7,13 +7,13 @@ import { flushDrafts } from "./drafts";
 
 let quitReason = "the last window closed";
 
+/** For the log. */
+export const noteQuitReason = (reason: string) => {
+  quitReason = reason;
+};
+
 // Listened to outside every component: a window that closes takes its own listeners
 // with it before the app quits.
-Application.on("quitRequest", () => {
-  quitReason = "quit asked for by the user or the system";
-  // While something listens, the app decides: there is nothing to wait for.
-  Application.quit();
-});
 Application.on("quit", async () => {
   await flushDrafts();
   Live.stop();

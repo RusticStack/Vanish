@@ -1,5 +1,5 @@
 // The `Client` over vanish-client, which runs in Rust.
-import { Connections, Live, Projects, Threads } from "vanish-native";
+import { Connections, Live, LocalServer, Projects, Threads } from "vanish-native";
 import type { Client } from "./client";
 import { liveList, liveValue } from "./live";
 
@@ -7,6 +7,7 @@ const notYet = () => Promise.reject(new Error("Not available yet."));
 
 export function nativeClient(): Client {
   void Live.run();
+  void LocalServer.keep();
   return {
     connections: liveValue(Connections),
     projects: liveValue(Projects),
@@ -15,6 +16,8 @@ export function nativeClient(): Client {
     // The chat reads its rows from its own module.
     rows: () => [],
     keybindings: () => null,
+    localServer: liveValue(LocalServer),
+    working: liveValue({ now: Threads.working, onChange: Threads.onWorking }),
     renameThread: ({ server, thread }, title) => Threads.rename(server, thread, title),
     setThreadPinned: ({ server, thread }, pinned) => Threads.setPinned(server, thread, pinned),
     setThreadSettled: ({ server, thread }, settled) => Threads.setSettled(server, thread, settled),
@@ -23,5 +26,7 @@ export function nativeClient(): Client {
     sendMessage: ({ server, thread }, text) => Threads.send(server, thread, text),
     startFromPullRequest: notYet,
     cloneRepository: notYet,
+    retryLocalServer: () => LocalServer.retry(),
+    stopLocalServer: () => LocalServer.stop(),
   };
 }

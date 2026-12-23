@@ -16,6 +16,7 @@ import { focusMain, useNotifications } from "./notify";
 import { closePalette, Palette } from "./Palette";
 import { panel, setPanelOpen } from "./panels";
 import { AddProjectHost } from "./projects";
+import { QuitDialog, useQuit } from "./quit";
 import { RightPanel } from "./RightPanel";
 import { useSession } from "./session";
 import { loadSettings, setSetting, setting, settingsLoaded } from "./settings";
@@ -89,6 +90,7 @@ export function Shell() {
   useLinks();
   useReadMarks();
   useSession();
+  useQuit();
 
   const narrow = () => windowSize().width < NARROW;
   const beside = () => panel().open && !narrow();
@@ -133,6 +135,7 @@ export function Shell() {
       <Palette />
       <AddProjectHost />
       <DialogHost />
+      <QuitDialog />
       <Toaster />
       <StartAnimation />
       <SshPrompts />

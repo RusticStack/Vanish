@@ -9,12 +9,13 @@ mod connections;
 pub mod live;
 mod log;
 mod projects;
+mod server;
 mod threads;
 
 use std::sync::Mutex;
 
 use nsh_core::prelude::*;
-use vanish_client::{Options, ServerKey, ServerTarget};
+use vanish_client::Options;
 
 /// How many log lines TSX is given.
 const RECENT: usize = 100;
@@ -29,6 +30,7 @@ fn native(registry: &mut Registry) {
         .module::<Live>()
         .module::<connections::Connections>()
         .module::<projects::Projects>()
+        .module::<server::LocalServer>()
         .module::<threads::Threads>();
     chat::register(registry);
 }
@@ -62,11 +64,7 @@ impl Live {
             cache_dir: nsh_core::cache_dir().map(|dir| dir.join("client")),
             ..Options::default()
         })?;
-        if let Some(url) = asked("VANISH_SERVER") {
-            let mut target = ServerTarget::new(ServerKey::new("local"), "This computer", url);
-            target.this_machine = true;
-            client.add_server(target);
-        }
+        server::add(&client, asked("VANISH_SERVER"));
         Ok(())
     }
 

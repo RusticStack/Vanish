@@ -1,6 +1,7 @@
 // Invented projects, chats and settings behind the client's interface, for tests, pictures and
 // `VANISH_FIXTURES=1`.
 import { signal, type Signal } from "nsh";
+import type { LocalServerStatus } from "vanish-native";
 import { chatKey, type ChatRef, type Client, type Connection, type KeyRule, type Project, type PullRequestState, type Row, type Thread } from "../shell/client";
 import { fixtureList } from "./list";
 
@@ -69,6 +70,8 @@ export interface FixtureOptions {
   keybindings?: KeyRule[];
   /** No projects and no threads: the first start against an empty server. */
   empty?: boolean;
+  /** Why the server on this computer does not start. */
+  serverError?: string;
 }
 
 export function fixtureClient(options: FixtureOptions = {}): Client {
@@ -89,6 +92,7 @@ export function fixtureClient(options: FixtureOptions = {}): Client {
       list.map((item) => (item.server === chat.server && item.id === chat.thread ? { ...item, ...patch } : item)),
     );
   let sent = 0;
+  const localServer = signal<LocalServerStatus>(options.serverError ? { state: "failed", error: options.serverError } : { state: "running" });
   return {
     connections,
     projects: projectList,
@@ -96,6 +100,10 @@ export function fixtureClient(options: FixtureOptions = {}): Client {
     waiting: () => threadList.all().filter((item) => item.attention || item.unread).length,
     rows: (chat) => chatRows(chat)(),
     keybindings: () => options.keybindings ?? null,
+    localServer,
+    working: () => threadList.all().filter((item) => item.server === SERVER && item.status === "running").length,
+    retryLocalServer: () => localServer.set({ state: "running" }),
+    stopLocalServer: async () => true,
     renameThread: (chat, title) => change(chat, { title }),
     setThreadPinned: (chat, pinned) => change(chat, { pinned }),
     setThreadSettled: (chat, settled) => change(chat, { settled }),

@@ -508,4 +508,34 @@ fn coming_back_catches_up_once() {
     assert_eq!(asked.iter().filter(|(tag, _)| tag == CONFIG).count(), 1);
 }
 
+#[test]
+fn a_server_that_moves_keeps_its_list_and_connects_at_the_new_address() {
+    let fake = Arc::new(Fake::small());
+    let first = host(&fake);
+    let client = Client::start(Options::default()).unwrap();
+    client.add_server(ServerTarget::new(server_key(), "Fake PC", ""));
+    settle();
+    assert_eq!(phase(&client), Some(Phase::Available), "no address yet");
+
+    client.move_server(server_key(), format!("ws://{}", first.address));
+    let live = || {
+        phase(&client) == Some(Phase::Connected)
+            && client.server(&server_key()).unwrap().chats.status == SyncStatus::Live
+    };
+    until("the list", live);
+    fake.take_requests();
+
+    let second = host(&fake);
+    drop(first);
+    client.move_server(server_key(), format!("ws://{}", second.address));
+    until("the old connection to end", || {
+        phase(&client) != Some(Phase::Connected)
+    });
+    assert_eq!(client.server(&server_key()).unwrap().chats.threads.len(), 3);
+    until("the list again", live);
+    let asked = fake.take_requests();
+    let list = asked.iter().find(|(tag, _)| tag == SHELL).unwrap();
+    assert_eq!(list.1["afterSequence"], 100, "from where it was");
+}
+
 mod measure;

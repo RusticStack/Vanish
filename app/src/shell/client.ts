@@ -1,6 +1,6 @@
 // What the app reads from and asks of its servers: `nativeClient` over the Rust client, or
 // `fixtureClient` with invented data for tests and pictures. The types come from Rust.
-import type { Connection, Project, Thread } from "vanish-native";
+import type { Connection, LocalServerStatus, Project, Thread } from "vanish-native";
 import type { LiveList } from "./live";
 
 export type { Attention, Connection, Project, Provider, PullRequestState, Thread, ThreadStatus } from "vanish-native";
@@ -49,6 +49,10 @@ export interface Client {
   rows(chat: ChatRef): readonly Row[];
   /** Null until a server sent its shortcuts: the app's own defaults apply. */
   keybindings(): readonly KeyRule[] | null;
+  /** The server on this computer, which the app starts itself. */
+  localServer(): LocalServerStatus;
+  /** How many threads on this computer have an agent at work. */
+  working(): number;
 
   renameThread(chat: ChatRef, title: string): Promise<void>;
   setThreadPinned(chat: ChatRef, pinned: boolean): Promise<void>;
@@ -60,6 +64,9 @@ export interface Client {
   startFromPullRequest(server: string, projectId: string, reference: string): Promise<ChatRef>;
   /** Clones the repository on the server and adds it as a project. */
   cloneRepository(server: string, url: string): Promise<Project>;
+  retryLocalServer(): void;
+  /** Ends the server on this computer and what its agents do. */
+  stopLocalServer(): Promise<boolean>;
 }
 
 let current: Client | null = null;

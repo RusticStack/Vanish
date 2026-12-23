@@ -28,6 +28,8 @@ pub(crate) struct Session {
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Control {
     Retry,
+    /// The target has another address.
+    Moved,
     Wake(Wake),
 }
 

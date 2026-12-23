@@ -5,8 +5,8 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -252,6 +252,27 @@ impl Client {
     /// Connects to a server and keeps it connected. A server with this key is replaced.
     pub fn add_server(&self, target: ServerTarget) {
         self.run(move |core| add_server(core, target));
+    }
+
+    /// The server is now at another address: connects there and keeps everything it has. A
+    /// server added with an empty address waits for this.
+    pub fn move_server(&self, key: ServerKey, url: String) {
+        self.run(move |core| {
+            core.with(|state| {
+                let Some(server) = state.servers.get_mut(&key) else {
+                    return;
+                };
+                if server.target.url == url {
+                    signal(server, Control::Retry);
+                    return;
+                }
+                server.target = Rc::new(ServerTarget {
+                    url,
+                    ..(*server.target).clone()
+                });
+                signal(server, Control::Moved);
+            });
+        });
     }
 
     /// Disconnects and forgets a server, its cache included.

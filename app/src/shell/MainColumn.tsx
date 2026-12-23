@@ -18,6 +18,7 @@ import { commandEntry } from "./menu";
 import { currentChat, route } from "./navigation";
 import { panel } from "./panels";
 import { hasNoProjects, NewThreadHero, NoProjects } from "./projects";
+import { ServerNotice } from "./ServerNotice";
 import { setSetting, setting } from "./settings";
 import { settingsLabel } from "./settings-nav";
 import { BrandCorner } from "./SidebarFrame";
@@ -189,6 +190,7 @@ export function MainColumn(props: { rightmost: boolean }) {
   return (
     <View class="h-full min-w-0 flex-1 bg-background">
       <TopBar rightmost={props.rightmost} />
+      <ServerNotice />
       <Split axis="vertical">
         <SplitPanel minSize={200}>
           <Body />
