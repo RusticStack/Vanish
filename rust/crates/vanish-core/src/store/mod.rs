@@ -1,8 +1,12 @@
 //! The database: one commit writes receipt, events, rows and outbox, and only then is it
 //! published. No clock and no decisions here. Package A.
 
+mod apply;
+mod commit;
 mod load;
 pub mod outbox;
+mod positions;
+mod project;
 pub mod reads;
 mod rows;
 mod schema;
@@ -10,15 +14,16 @@ mod schema;
 use std::sync::Arc;
 
 use tokio::sync::{Mutex, Notify, broadcast};
-use vanish_contracts::{CommandId, DateTimeUtc, ThreadId};
+use vanish_contracts::{DateTimeUtc, ThreadId};
 use vanish_db::Database;
 use vanish_db::rusqlite::Connection;
 use vanish_db::rusqlite::Transaction;
 
 use crate::model::{
-    CommandReceipt, Commit, Committed, EffectLane, EffectStatus, Error, Imported, ImportedThread,
-    ProjectCommit, Publication, Records, Rejection, StoredEvent, Write,
+    EffectLane, EffectStatus, Error, Imported, ImportedThread, Publication, Records,
 };
+
+pub use positions::ItemPlacement;
 
 /// Publications a subscriber may fall behind by before it resumes from the database.
 const PUBLICATIONS_BUFFERED: usize = 1024;
@@ -218,48 +223,6 @@ impl Tx<'_> {
 
     fn settled(&mut self, effect_ids: impl IntoIterator<Item = String>) {
         self.signals.settled.extend(effect_ids);
-    }
-
-    /// `commitCommand`: receipt, events with their positions, rows, cancellations and outbox.
-    /// Calls [`crate::read::apply_derived`] and [`crate::streams::attention::record`].
-    pub fn commit(&mut self, commit: Commit) -> Result<Committed, Error> {
-        todo!("package A")
-    }
-
-    /// `commitRejectedCommand`. Returns the stored receipt when the command id is taken.
-    pub fn reject(&mut self, rejection: Rejection) -> Result<CommandReceipt, Error> {
-        todo!("package A")
-    }
-
-    /// Accepts a command that changes nothing: only its receipt, with the thread's newest
-    /// sequence. False with the stored receipt when the command id is taken.
-    pub fn accept_unchanged(
-        &mut self,
-        command_id: &CommandId,
-        thread_id: &ThreadId,
-        command_type: &str,
-        now: DateTimeUtc,
-    ) -> Result<(CommandReceipt, bool), Error> {
-        todo!("package A")
-    }
-
-    /// `commitProjectCommand`. False with the stored receipt when the command id is taken.
-    pub fn commit_project(
-        &mut self,
-        commit: ProjectCommit,
-    ) -> Result<(CommandReceipt, bool), Error> {
-        todo!("package A")
-    }
-
-    /// `commitRejectedProjectCommand`; the rejection's `thread_id` is the project's id.
-    pub fn reject_project(&mut self, rejection: Rejection) -> Result<CommandReceipt, Error> {
-        todo!("package A")
-    }
-
-    /// `write`, `writeWithEffects` and the `writeIf*` family. `None` when a guard does not
-    /// hold, and then nothing is written.
-    pub fn write(&mut self, write: Write) -> Result<Option<Vec<StoredEvent>>, Error> {
-        todo!("package A")
     }
 
     /// Writes records as they are, without events: recorded state in tests, and imports.

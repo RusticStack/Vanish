@@ -4,13 +4,14 @@
 use std::borrow::Borrow;
 
 use vanish_contracts::{
-    CommandId, DateTimeUtc, MessageId, NodeId, OrchestrationV2AppThread, OrchestrationV2Checkpoint,
+    CommandId, ContextHandoffId, DateTimeUtc, MessageId, NodeId, OrchestrationV2AppThread,
+    OrchestrationV2Checkpoint,
     OrchestrationV2CheckpointScope, OrchestrationV2ContextHandoff, OrchestrationV2ContextTransfer,
     OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode, OrchestrationV2PlanArtifact,
     OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
     OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2RuntimeRequest,
     OrchestrationV2Subagent, OrchestrationV2TurnItem, PlanId, ProjectId, ProviderSessionId,
-    ProviderTurnId, RunId, ThreadId, TurnItemId,
+    ProviderThreadId, ProviderTurnId, RunId, RuntimeRequestId, ThreadId, TurnItemId,
 };
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, Row, params};
 
@@ -211,6 +212,13 @@ pub fn provider_threads(
     Ok(provider_threads)
 }
 
+pub fn provider_thread(
+    conn: &Connection,
+    provider_thread_id: &ProviderThreadId,
+) -> Result<Option<OrchestrationV2ProviderThread>, Error> {
+    record_of(conn, provider_thread_id.as_str(), rows::PROVIDER_THREAD)
+}
+
 /// By provider thread, then turn.
 pub fn provider_turns(
     conn: &Connection,
@@ -374,6 +382,52 @@ pub fn checkpoints(
             .cmp(&(text_of(&b.scope_id), b.ordinal_within_scope))
     });
     Ok(checkpoints)
+}
+
+pub fn runtime_request(
+    conn: &Connection,
+    request_id: &RuntimeRequestId,
+) -> Result<Option<OrchestrationV2RuntimeRequest>, Error> {
+    record_of(conn, request_id.as_str(), rows::REQUEST)
+}
+
+pub fn context_handoff(
+    conn: &Connection,
+    handoff_id: &ContextHandoffId,
+) -> Result<Option<OrchestrationV2ContextHandoff>, Error> {
+    record_of(conn, handoff_id.as_str(), rows::HANDOFF)
+}
+
+/// Whether a fork that is not deleted, directly or through further forks, shows this run.
+pub fn run_shown_by_live_fork(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    run_id: &RunId,
+) -> Result<bool, Error> {
+    Ok(conn
+        .prepare_cached(
+            "WITH RECURSIVE showing (thread_id, deleted_at, through) AS (
+               SELECT fork.id, fork.deleted_at, fork_run.ordinal
+               FROM transfers AS t
+               JOIN threads AS fork ON fork.id = t.target_thread_id
+               JOIN runs AS fork_run ON fork_run.id = json_extract(fork.body, '$.forkedFrom.runId')
+               WHERE t.source_thread_id = ?1 AND t.type = 'fork' AND fork_run.thread_id = ?1
+                 AND json_extract(fork.body, '$.forkedFrom.type') = 'run'
+                 AND json_extract(fork.body, '$.forkedFrom.threadId') = ?1
+                 AND json_extract(fork.body, '$.lineage.sideChat') IS NOT 1
+               UNION
+               SELECT child.id, child.deleted_at, showing.through
+               FROM showing
+               JOIN transfers AS t ON t.source_thread_id = showing.thread_id AND t.type = 'fork'
+               JOIN threads AS child ON child.id = t.target_thread_id
+               WHERE json_extract(child.body, '$.forkedFrom.type') = 'run'
+                 AND json_extract(child.body, '$.forkedFrom.threadId') = showing.thread_id
+                 AND json_extract(child.body, '$.lineage.sideChat') IS NOT 1)
+             SELECT EXISTS (
+               SELECT 1 FROM runs WHERE id = ?2 AND thread_id = ?1 AND ordinal <=
+                 (SELECT MAX(through) FROM showing WHERE deleted_at IS NULL))",
+        )?
+        .query_row([thread_id.as_str(), run_id.as_str()], |row| row.get(0))?)
 }
 
 /// In the order they were made.
