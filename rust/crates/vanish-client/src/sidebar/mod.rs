@@ -1,0 +1,29 @@
+//! The sidebar: which chats show, where, and what each of them says.
+//!
+//! Everything here is a function of the [snapshots](crate::ServerSnapshot) and of what the screen
+//! chose. There is no state and no clock: the time comes in, and [`List::changes_at`] says when
+//! time alone changes the list.
+
+mod collate;
+mod details;
+mod list;
+mod menu;
+mod model;
+mod model_name;
+mod order_key;
+mod parking;
+mod projects;
+mod pull_requests;
+mod sections;
+pub mod snooze;
+mod sort;
+mod status;
+mod thread;
+mod world;
+
+pub use details::{Agent, Details, LinkedPullRequest, Problem, details};
+pub use list::build;
+pub use menu::{GroupChoice, Menu, Single, menu};
+pub use model::*;
+pub use parking::{after_parking, after_sending};
+pub use projects::{Favicon, NO_PROJECT, ProjectEntry, ProjectMember, projects};

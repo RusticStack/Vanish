@@ -50,14 +50,26 @@ test("signing out asks first and leaves the account in the list", async () => {
   await app.waitFor("role:button[Claude Work, Not signed in]");
 });
 
-test("the owner chooses the default account and turns one off", async () => {
+test("one account starts all new chats, also in place of another provider's, and the choice can be taken back", async () => {
   const app = await page("providers");
-  await app.press("role:button[Claude Work, Signed in]");
-  await app.press("role:button[Make default]");
-  await app.waitFor("New chats with Claude Code start with this account.");
-  await app.press("role:switch[Use Claude Work]");
-  await app.waitFor("role:button[Claude Work, Off]");
-  await app.waitFor("It is off. Turn it on, or make another account the default.");
+  await app.press("role:button[Codex, Signed in]");
+  await app.waitFor("They start with “Claude” now.");
+  await app.press("role:button[Use for new chats]");
+  await app.waitFor("They start with this account and GPT-6.1 Codex, unless a project has its own choice.");
+  await app.press("role:button[Claude, Signed in]");
+  await app.waitFor("They start with “Codex” now.");
+  await app.press("role:button[Codex, Signed in]");
+  await app.press("role:button[Let Vanish choose]");
+  await app.waitFor("Vanish chooses the account now.");
+});
+
+test("an account that is signed out or off cannot start new chats, and the page says why", async () => {
+  const app = await page("providers");
+  await app.press("role:button[Studio, Not signed in]");
+  await app.waitFor("Sign in first to start new chats with this account.");
+  await app.press("role:button[Claude, Signed in]");
+  await app.press("role:switch[Use Claude]");
+  await app.waitFor("They should start with this account, but it is off. Turn it on, or let Vanish choose.");
 });
 
 test("limits say how much is used and when they start over", async () => {

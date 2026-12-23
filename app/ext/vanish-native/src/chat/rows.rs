@@ -5,10 +5,11 @@ use std::collections::HashSet;
 use nsh_core::prelude::*;
 use serde::Serialize;
 use serde_json::Value;
-use vanish_contracts::OrchestrationV2TurnItem as Item;
-use vanish_timeline::{self as timeline, RowKind as Kind, Timeline};
+use vanish_client::chat::ChatData;
+use vanish_client::contracts::{self, OrchestrationV2TurnItem as Item};
+use vanish_timeline::{self as timeline, RowKind as Kind, SubagentRequest, Timeline};
 
-use super::detail::{self, ChatDetail};
+use super::detail::ChatDetail;
 
 /// One row of a chat.
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -33,6 +34,8 @@ pub enum ChatRowBody {
     Work(ChatWork),
     Live(ChatLive),
     Group(ChatGroup),
+    /// The agent or its provider failed, or a usage limit was reached.
+    Failure(ChatFailure),
     Thinking(ChatThinking),
     Working(ChatWorking),
     Images(ChatImages),
@@ -260,6 +263,21 @@ pub struct ChatLine {
     pub chats: Vec<ChatLink>,
 }
 
+/// Why a turn ended early.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatFailure {
+    pub label: SharedString,
+    /// The provider's own words.
+    pub message: Option<SharedString>,
+    /// A usage limit: waiting helps, nothing is broken.
+    pub limit: bool,
+    pub time: ChatTime,
+    /// Where the provider wants the account verified.
+    pub verify_url: Option<SharedString>,
+    /// The run whose workspace can be prepared again.
+    pub retry_run: Option<SharedString>,
+}
+
 /// The line of the work in progress.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatLive {
@@ -344,6 +362,8 @@ pub struct ChatMarker {
     pub action: Option<SharedString>,
     /// Drawn as a card with a button.
     pub card: bool,
+    /// The run whose workspace can be prepared again.
+    pub retry_run: Option<SharedString>,
 }
 
 /// Subagents the agent started.
@@ -410,32 +430,97 @@ pub struct ChatApp {
     pub tool: SharedString,
 }
 
-/// How one step of a worktree setup went.
+/// How a worktree setup stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ChatSetupPhase {
+    Running,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+/// How one step of it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ChatStageStatus {
+    Pending,
+    Running,
+    Done,
+    Skipped,
+    Warning,
+    Failed,
+}
+
+/// One step of a worktree setup.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatSetupStage {
     pub label: SharedString,
-    pub status: SharedString,
+    pub status: ChatStageStatus,
     pub detail: Option<SharedString>,
     pub percent: Option<f64>,
     pub started_at: Option<f64>,
     pub ended_at: Option<f64>,
-    /// The last lines the setup script printed.
-    pub output: Option<SharedString>,
+    /// The last lines it printed.
+    pub output: Vec<SharedString>,
 }
 
 /// The new worktree that is prepared for the chat.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatSetup {
-    pub phase: SharedString,
+    pub phase: ChatSetupPhase,
     pub embedded: bool,
     pub stages: Vec<ChatSetupStage>,
     pub error: Option<SharedString>,
     pub branch: Option<SharedString>,
     pub base: Option<SharedString>,
     pub path: Option<SharedString>,
+    /// The command of the setup script, and the terminal it runs in.
     pub script: Option<SharedString>,
+    pub terminal: Option<SharedString>,
     pub started_at: Option<f64>,
     pub ended_at: Option<f64>,
+}
+
+/// How the newest turn of a chat stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ChatTurn {
+    Working,
+    NeedsApproval,
+    NeedsInput,
+    Done,
+    Failed,
+    Stopped,
+}
+
+/// How the newest turn stands, from its run's id and status.
+pub fn turn(data: &ChatData, latest: Option<&(String, String)>) -> Option<ChatTurn> {
+    let pending = data.runtime_requests.values().filter(|request| wire(&request.status) == "pending");
+    let kinds: Vec<String> = pending.map(|request| wire(&request.kind)).collect();
+    if kinds.iter().any(|kind| kind == "user_input" || kind == "mcp_elicitation") {
+        return Some(ChatTurn::NeedsInput);
+    }
+    if kinds.iter().any(|kind| !matches!(kind.as_str(), "auth_refresh" | "dynamic_tool_call")) {
+        return Some(ChatTurn::NeedsApproval);
+    }
+    Some(match latest?.1.as_str() {
+        "completed" => ChatTurn::Done,
+        "failed" => ChatTurn::Failed,
+        "interrupted" | "cancelled" => ChatTurn::Stopped,
+        "rolled_back" => return None,
+        _ => ChatTurn::Working,
+    })
+}
+
+/// Whether a row shows an item.
+pub fn shows(kind: &Kind, item: &str) -> bool {
+    let is = |source: &timeline::Source| source.source_item_id.as_str() == item;
+    match kind {
+        Kind::Message(message) => is(&message.source),
+        Kind::Work(work) => work.entries.iter().any(|entry| is(&entry.source)),
+        Kind::WorkLive(live) => live.entries.iter().any(|entry| is(&entry.source)),
+        Kind::Event(event) => is(&event.source) || event.subagents.iter().any(is),
+        Kind::ProposedPlan(plan) => is(&plan.source),
+        _ => false,
+    }
 }
 
 /// What a row needs besides itself to be put into words.
@@ -445,8 +530,14 @@ pub struct Context<'a> {
     pub opened: &'a HashSet<String>,
     /// Epoch milliseconds.
     pub now: i64,
+    /// Chats of subagents that wait for the user.
+    pub requests: &'a [(String, SubagentRequest)],
+    /// The run whose workspace can be prepared again.
+    pub retry_run: Option<&'a str>,
     /// The title of a chat this app knows.
     pub title_of: &'a dyn Fn(&str) -> Option<String>,
+    /// What an open line shows.
+    pub detail_of: &'a dyn Fn(&timeline::WorkEntry) -> ChatDetail,
 }
 
 pub fn shared(text: impl AsRef<str>) -> SharedString {
@@ -468,7 +559,7 @@ pub fn wire(value: &impl Serialize) -> String {
 }
 
 fn millis(at: Option<&str>) -> Option<f64> {
-    let at = vanish_contracts::DateTimeUtc::parse(at?)?;
+    let at: contracts::DateTimeUtc = serde_json::from_value(Value::from(at?)).ok()?;
     Some(number(at.epoch_millis()))
 }
 
@@ -507,14 +598,17 @@ impl Context<'_> {
                 meta.show_copy_button && !meta.copy_streaming,
             )),
             Kind::SentMessage(text) => ChatRowBody::Sent(ChatSent { text: shared(text) }),
-            Kind::Work(work) => ChatRowBody::Work(ChatWork {
-                lines: work
-                    .entries
-                    .iter()
-                    .map(|entry| self.line(entry, work.display_label.as_deref()))
-                    .collect(),
-                grouped: work.expanded_tool_group,
-            }),
+            Kind::Work(work) => match self.failure(work) {
+                Some(failure) => ChatRowBody::Failure(failure),
+                None => ChatRowBody::Work(ChatWork {
+                    lines: work
+                        .entries
+                        .iter()
+                        .map(|entry| self.line(entry, work.display_label.as_deref()))
+                        .collect(),
+                    grouped: work.expanded_tool_group,
+                }),
+            },
             Kind::WorkLive(live) => ChatRowBody::Live(ChatLive {
                 group: shared(&live.group_id),
                 label: shared(&live.label),
@@ -600,7 +694,7 @@ impl Context<'_> {
             files: Vec::new(),
             time: self.time(message.created_at),
             delivery: delivery(message),
-            rewind_to: message.revert_turn_count.map(f64::from),
+            rewind_to: message.revert_turn_count.map(number),
             model_switch: None,
             fresh: false,
             grouped_with_next: message.grouped_with_next,
@@ -716,7 +810,7 @@ impl Context<'_> {
             time: (!notice).then(|| self.time(entry.created_at)),
             expandable: entry.expandable,
             open,
-            detail: open.then(|| detail::of(self.timeline, entry)),
+            detail: open.then(|| (self.detail_of)(entry)),
             link: entry.link.as_ref().map(shared),
             chats: self.chats_of(&entry.source.item),
         }
@@ -756,6 +850,7 @@ impl Context<'_> {
             chat: None,
             action: None,
             card: false,
+            retry_run: None,
         };
         match &event.source.item {
             Item::Fork(fork) => {
@@ -788,6 +883,7 @@ impl Context<'_> {
                     }
                 });
                 marker.action = marker.chat.as_ref().map(|_| "Open thread".into());
+                marker.retry_run = self.retry(result.run_id.as_ref());
             }
             Item::ThreadCreated(created) => {
                 let title = created.title.as_deref().filter(|title| !title.is_empty());
@@ -819,6 +915,43 @@ impl Context<'_> {
         ChatRowBody::Marker(marker)
     }
 
+    fn retry(&self, run: Option<&contracts::RunId>) -> Option<SharedString> {
+        let run = run?.as_str();
+        (self.retry_run == Some(run)).then(|| shared(run))
+    }
+
+    /// A failure that ended a turn; retries on the way are lines of work.
+    fn failure(&self, work: &timeline::WorkRow) -> Option<ChatFailure> {
+        let [entry] = work.entries.as_slice() else {
+            return None;
+        };
+        let Item::Error(error) = &entry.source.item else {
+            return None;
+        };
+        if wire(&error.status) != "failed" {
+            return None;
+        }
+        let failure = &error.failure;
+        let limit = wire(&failure.class) == "usage_limit";
+        let reset = millis(failure.reset_at.as_ref().and_then(|at| at.as_deref()));
+        #[allow(clippy::cast_possible_truncation)]
+        let reset = reset.map(|at| self.timeline.format_day_aware_time(at as i64, self.now));
+        let label = match (limit, reset) {
+            (true, Some(time)) => format!("Usage limit reached. Retry after {time}."),
+            (true, None) => "Usage limit reached.".to_owned(),
+            (false, _) => entry.label.to_string(),
+        };
+        let message = Some(failure.message.trim()).filter(|text| !limit && !text.is_empty() && *text != label);
+        Some(ChatFailure {
+            label: shared(&label),
+            message: message.map(shared),
+            limit,
+            time: self.time(entry.created_at),
+            verify_url: failure.verification_url.as_ref().filter(|url| url.starts_with("https://")).map(shared),
+            retry_run: self.retry(error.run_id.as_ref()),
+        })
+    }
+
     fn agent(&self, item: &Item) -> Option<ChatAgent> {
         let Item::Subagent(agent) = item else {
             return None;
@@ -843,16 +976,22 @@ impl Context<'_> {
         let detail = detail
             .map(one_line)
             .filter(|text| !text.is_empty() && *text != title && !text.starts_with("Child task ended with status"));
+        let child = agent.child_thread_id.as_ref().map(|id| id.as_str());
+        let request = self.requests.iter().find(|(thread, _)| Some(thread.as_str()) == child);
+        let needs = request.map(|(_, request)| match request {
+            SubagentRequest::Approval => "Needs approval",
+            SubagentRequest::UserInput => "Needs input",
+        });
         Some(ChatAgent {
             id: shared(agent.id.as_str()),
             title: shared(&title),
             provider: shared(agent.driver.as_str()),
             state,
-            needs: None,
+            needs: needs.map(Into::into),
             detail: detail.map(shared),
             started_at: agent.started_at.map(|at| number(at.epoch_millis())),
             ended_at: agent.completed_at.map(|at| number(at.epoch_millis())),
-            thread: agent.child_thread_id.as_ref().map(|id| shared(id.as_str())),
+            thread: child.map(shared),
         })
     }
 }
@@ -893,7 +1032,7 @@ fn agent_title(title: &str) -> String {
     words.collect::<Vec<_>>().join(" ")
 }
 
-fn handoff_models(handoff: &vanish_contracts::OrchestrationV2TurnItemHandoff) -> Option<SharedString> {
+fn handoff_models(handoff: &contracts::OrchestrationV2TurnItemHandoff) -> Option<SharedString> {
     let value = serde_json::to_value(handoff).ok()?;
     let from = value.get("fromModelSelections").and_then(Value::as_array);
     let from = from.into_iter().flatten().filter_map(|model| model.get("model")?.as_str());
@@ -928,6 +1067,7 @@ fn compaction_marker(row: &timeline::CompactionRow) -> ChatMarker {
         chat: None,
         action: None,
         card: false,
+        retry_run: None,
     }
 }
 
@@ -962,44 +1102,52 @@ fn plan_row(row: &timeline::ProposedPlanRow) -> ChatPlan {
 }
 
 fn setup_row(row: &timeline::WorktreeSetupRow) -> ChatSetup {
+    use contracts::{WorktreeSetupPhase as Phase, WorktreeSetupStageId as Stage, WorktreeSetupStageStatus as Status};
     let snapshot = &row.snapshot;
-    // The stages' own fields are optional in the protocol, so they are read by name.
-    let value = serde_json::to_value(&**snapshot).unwrap_or_default();
-    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(shared);
-    let script = value.get("setupScript").cloned().unwrap_or_default();
-    let stages = value.get("stages").and_then(Value::as_array);
+    let script = snapshot.setup_script.as_ref();
     ChatSetup {
-        phase: text(&value, "phase").unwrap_or_default(),
+        phase: match snapshot.phase {
+            Phase::Running => ChatSetupPhase::Running,
+            Phase::Done => ChatSetupPhase::Done,
+            Phase::Failed => ChatSetupPhase::Failed,
+            Phase::Cancelled => ChatSetupPhase::Cancelled,
+        },
         embedded: row.embedded,
-        stages: stages
-            .into_iter()
-            .flatten()
-            .map(|stage| {
-                let id = stage.get("id").and_then(Value::as_str).unwrap_or_default();
-                ChatSetupStage {
-                    label: match id {
-                        "prepare" | "check" => "Check project and base branch".into(),
-                        "fetch" => "Fetch base branch".into(),
-                        "checkout" => "Check out files".into(),
-                        "submodules" => "Init submodules".into(),
-                        "setup" | "setup-script" => text(&script, "name").unwrap_or("Run setup script".into()),
-                        "agent" | "start-agent" => "Start agent".into(),
-                        other => shared(other),
-                    },
-                    status: text(stage, "status").unwrap_or_default(),
-                    detail: text(stage, "detail"),
-                    percent: stage.get("percent").and_then(Value::as_f64),
-                    started_at: millis(stage.get("startedAt").and_then(Value::as_str)),
-                    ended_at: millis(stage.get("endedAt").and_then(Value::as_str)),
-                    output: text(stage, "outputTail").or_else(|| text(stage, "output")),
-                }
+        stages: snapshot
+            .stages
+            .iter()
+            .map(|stage| ChatSetupStage {
+                label: match stage.id {
+                    Stage::CheckProject => "Check project and base branch".into(),
+                    Stage::Fetch => "Fetch base branch".into(),
+                    Stage::Checkout => "Check out files".into(),
+                    Stage::Submodules => "Init submodules".into(),
+                    Stage::SetupScript => {
+                        shared(script.map_or("Run setup script", |script| script.name.as_str()))
+                    }
+                    Stage::Agent => "Start agent".into(),
+                },
+                status: match stage.status {
+                    Status::Pending => ChatStageStatus::Pending,
+                    Status::Running => ChatStageStatus::Running,
+                    Status::Done => ChatStageStatus::Done,
+                    Status::Skipped => ChatStageStatus::Skipped,
+                    Status::Warning => ChatStageStatus::Warning,
+                    Status::Failed => ChatStageStatus::Failed,
+                },
+                detail: stage.detail.as_ref().map(shared),
+                percent: stage.percent.map(number),
+                started_at: millis(stage.started_at.as_deref()),
+                ended_at: millis(stage.ended_at.as_deref()),
+                output: stage.tail.iter().map(|line| shared(vanish_ansi::plain_text(line))).collect(),
             })
             .collect(),
-        error: text(&value, "error"),
-        branch: text(&value, "branch"),
-        base: text(&value, "baseRef"),
-        path: text(&value, "worktreePath"),
-        script: text(&script, "command"),
+        error: snapshot.error.as_ref().map(shared),
+        branch: snapshot.branch.as_ref().map(shared),
+        base: snapshot.base_ref.as_ref().map(shared),
+        path: snapshot.worktree_path.as_ref().map(shared),
+        script: script.map(|script| shared(&script.command)),
+        terminal: script.map(|script| shared(&script.terminal_id)),
         started_at: millis(Some(&snapshot.started_at)),
         ended_at: millis(snapshot.ended_at.as_deref()),
     }

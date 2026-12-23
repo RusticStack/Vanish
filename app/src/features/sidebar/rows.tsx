@@ -1,6 +1,6 @@
 // The lines between threads: drafts, group and project headings, shelves, "show more".
 import { Text, View } from "nsh";
-import { navigate, setDraft } from "../../shell/api";
+import { clearContexts, navigate, setDraft } from "../../shell/api";
 import { Button, ContextMenu, cx, focusRing, Icon, ProjectIcon } from "../../ui";
 import { sidebarData, type DraftRow, type FolderRow, type GroupRow, type MoreRow, type ShelfRow } from "./data";
 import { draftIn, findEntry, folderEntries, groupEntries } from "./menus";
@@ -108,10 +108,14 @@ function More(props: { row: MoreRow }) {
 }
 
 function Draft(props: { row: DraftRow }) {
+  const discard = () => {
+    setDraft(props.row.draft, "");
+    clearContexts(props.row.draft);
+  };
   const open = () => navigate({ name: "draft", server: props.row.server, projectId: props.row.projectId });
   return (
     <ContextMenu
-      items={[{ label: "Discard draft", icon: "trash-2", destructive: true, onSelect: () => setDraft(props.row.draft, "") }]}
+      items={[{ label: "Discard draft", icon: "trash-2", destructive: true, onSelect: discard }]}
       trigger={
         <View
           class={cx("group my-0.5 min-h-15 justify-center gap-0.5 rounded-md px-2.5 py-2", props.row.open ? "bg-sidebar-active" : "bg-warning/4 hover:bg-sidebar-hover", focusRing)}
@@ -127,7 +131,7 @@ function Draft(props: { row: DraftRow }) {
             {props.row.projectTitle ? <ProjectIcon name={props.row.projectTitle} size="xs" /> : null}
             <Text class="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">{props.row.projectTitle ?? "No project"}</Text>
             <View class="hidden group-hover:flex">
-              <Button size="icon-micro" variant="ghost-muted" icon="x" hint="Discard draft" onPress={() => setDraft(props.row.draft, "")} />
+              <Button size="icon-micro" variant="ghost-muted" icon="x" hint="Discard draft" onPress={discard} />
             </View>
           </View>
           <Text class="truncate text-sm font-medium text-sidebar-foreground">{props.row.preview}</Text>
