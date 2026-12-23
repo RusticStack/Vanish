@@ -1,6 +1,7 @@
 // Written by scripts/icon.mjs. Do not edit.
 import icon_app_window from "./icons/app-window.svg";
 import icon_archive from "./icons/archive.svg";
+import icon_arrow_down from "./icons/arrow-down.svg";
 import icon_arrow_left from "./icons/arrow-left.svg";
 import icon_arrow_right from "./icons/arrow-right.svg";
 import icon_arrow_up from "./icons/arrow-up.svg";
@@ -13,14 +14,24 @@ import icon_chevron_down from "./icons/chevron-down.svg";
 import icon_chevron_right from "./icons/chevron-right.svg";
 import icon_chevrons_up_down from "./icons/chevrons-up-down.svg";
 import icon_circle_alert from "./icons/circle-alert.svg";
+import icon_circle_arrow_up from "./icons/circle-arrow-up.svg";
 import icon_circle_check from "./icons/circle-check.svg";
+import icon_circle_minus from "./icons/circle-minus.svg";
+import icon_circle_x from "./icons/circle-x.svg";
+import icon_clock from "./icons/clock.svg";
 import icon_copy from "./icons/copy.svg";
+import icon_download from "./icons/download.svg";
+import icon_ellipsis from "./icons/ellipsis.svg";
+import icon_external_link from "./icons/external-link.svg";
+import icon_eye from "./icons/eye.svg";
+import icon_eye_off from "./icons/eye-off.svg";
 import icon_file from "./icons/file.svg";
 import icon_file_diff from "./icons/file-diff.svg";
 import icon_file_text from "./icons/file-text.svg";
 import icon_files from "./icons/files.svg";
 import icon_flask_conical from "./icons/flask-conical.svg";
 import icon_folder from "./icons/folder.svg";
+import icon_folder_input from "./icons/folder-input.svg";
 import icon_folder_tree from "./icons/folder-tree.svg";
 import icon_git_branch from "./icons/git-branch.svg";
 import icon_git_pull_request from "./icons/git-pull-request.svg";
@@ -28,13 +39,18 @@ import icon_globe from "./icons/globe.svg";
 import icon_info from "./icons/info.svg";
 import icon_key_round from "./icons/key-round.svg";
 import icon_keyboard from "./icons/keyboard.svg";
+import icon_laptop from "./icons/laptop.svg";
 import icon_loader_circle from "./icons/loader-circle.svg";
+import icon_lock from "./icons/lock.svg";
+import icon_lock_open from "./icons/lock-open.svg";
+import icon_log_out from "./icons/log-out.svg";
 import icon_maximize_2 from "./icons/maximize-2.svg";
 import icon_message_square from "./icons/message-square.svg";
 import icon_message_square_text from "./icons/message-square-text.svg";
 import icon_messages_square from "./icons/messages-square.svg";
 import icon_minimize_2 from "./icons/minimize-2.svg";
 import icon_minus from "./icons/minus.svg";
+import icon_monitor from "./icons/monitor.svg";
 import icon_palette from "./icons/palette.svg";
 import icon_panel_bottom from "./icons/panel-bottom.svg";
 import icon_panel_left from "./icons/panel-left.svg";
@@ -42,8 +58,10 @@ import icon_panel_right from "./icons/panel-right.svg";
 import icon_panels_top_left from "./icons/panels-top-left.svg";
 import icon_pencil from "./icons/pencil.svg";
 import icon_pin from "./icons/pin.svg";
+import icon_pin_off from "./icons/pin-off.svg";
 import icon_plug from "./icons/plug.svg";
 import icon_plus from "./icons/plus.svg";
+import icon_power from "./icons/power.svg";
 import icon_refresh_cw from "./icons/refresh-cw.svg";
 import icon_search from "./icons/search.svg";
 import icon_server from "./icons/server.svg";
@@ -52,8 +70,12 @@ import icon_settings_2 from "./icons/settings-2.svg";
 import icon_smartphone from "./icons/smartphone.svg";
 import icon_square_pen from "./icons/square-pen.svg";
 import icon_square_terminal from "./icons/square-terminal.svg";
+import icon_star from "./icons/star.svg";
+import icon_star_filled from "./icons/star-filled.svg";
 import icon_trash_2 from "./icons/trash-2.svg";
 import icon_triangle_alert from "./icons/triangle-alert.svg";
+import icon_undo_2 from "./icons/undo-2.svg";
+import icon_user_round from "./icons/user-round.svg";
 import icon_workflow from "./icons/workflow.svg";
 import icon_wrench from "./icons/wrench.svg";
 import icon_x from "./icons/x.svg";
@@ -61,6 +83,7 @@ import icon_x from "./icons/x.svg";
 export const icons = {
   "app-window": icon_app_window,
   "archive": icon_archive,
+  "arrow-down": icon_arrow_down,
   "arrow-left": icon_arrow_left,
   "arrow-right": icon_arrow_right,
   "arrow-up": icon_arrow_up,
@@ -73,14 +96,24 @@ export const icons = {
   "chevron-right": icon_chevron_right,
   "chevrons-up-down": icon_chevrons_up_down,
   "circle-alert": icon_circle_alert,
+  "circle-arrow-up": icon_circle_arrow_up,
   "circle-check": icon_circle_check,
+  "circle-minus": icon_circle_minus,
+  "circle-x": icon_circle_x,
+  "clock": icon_clock,
   "copy": icon_copy,
+  "download": icon_download,
+  "ellipsis": icon_ellipsis,
+  "external-link": icon_external_link,
+  "eye": icon_eye,
+  "eye-off": icon_eye_off,
   "file": icon_file,
   "file-diff": icon_file_diff,
   "file-text": icon_file_text,
   "files": icon_files,
   "flask-conical": icon_flask_conical,
   "folder": icon_folder,
+  "folder-input": icon_folder_input,
   "folder-tree": icon_folder_tree,
   "git-branch": icon_git_branch,
   "git-pull-request": icon_git_pull_request,
@@ -88,13 +121,18 @@ export const icons = {
   "info": icon_info,
   "key-round": icon_key_round,
   "keyboard": icon_keyboard,
+  "laptop": icon_laptop,
   "loader-circle": icon_loader_circle,
+  "lock": icon_lock,
+  "lock-open": icon_lock_open,
+  "log-out": icon_log_out,
   "maximize-2": icon_maximize_2,
   "message-square": icon_message_square,
   "message-square-text": icon_message_square_text,
   "messages-square": icon_messages_square,
   "minimize-2": icon_minimize_2,
   "minus": icon_minus,
+  "monitor": icon_monitor,
   "palette": icon_palette,
   "panel-bottom": icon_panel_bottom,
   "panel-left": icon_panel_left,
@@ -102,8 +140,10 @@ export const icons = {
   "panels-top-left": icon_panels_top_left,
   "pencil": icon_pencil,
   "pin": icon_pin,
+  "pin-off": icon_pin_off,
   "plug": icon_plug,
   "plus": icon_plus,
+  "power": icon_power,
   "refresh-cw": icon_refresh_cw,
   "search": icon_search,
   "server": icon_server,
@@ -112,8 +152,12 @@ export const icons = {
   "smartphone": icon_smartphone,
   "square-pen": icon_square_pen,
   "square-terminal": icon_square_terminal,
+  "star": icon_star,
+  "star-filled": icon_star_filled,
   "trash-2": icon_trash_2,
   "triangle-alert": icon_triangle_alert,
+  "undo-2": icon_undo_2,
+  "user-round": icon_user_round,
   "workflow": icon_workflow,
   "wrench": icon_wrench,
   "x": icon_x,
