@@ -12,7 +12,10 @@ pub mod instructions;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use vanish_contracts::{ProviderInstanceId, ProviderSessionId, ProviderThreadId, ThreadId};
+use vanish_contracts::{
+    OrchestrationV2ContextHandoff, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread,
+    ProviderInstanceId, ProviderSessionId, ProviderThreadId, ThreadId,
+};
 
 // The bridges use these crates.
 use vanish_acp as _;
@@ -21,10 +24,21 @@ use vanish_codex as _;
 
 use crate::Env;
 use crate::model::{
-    Error, IngestInput, OpenSession, ProviderAdapter, ProviderFacts, ProviderSession, SessionFacts,
-    StoredEvent, TurnInput,
+    Error, IngestInput, OpenSession, ProviderAdapter, ProviderError, ProviderFacts,
+    ProviderSession, SessionFacts, StoredEvent, TurnInput,
 };
 use crate::streams::Live;
+
+/// What [`Sessions::open`] gives back.
+#[derive(Clone)]
+pub struct OpenedSession {
+    pub session: Arc<dyn ProviderSession>,
+    pub provider_thread: Box<OrchestrationV2ProviderThread>,
+    pub provider_session: Box<OrchestrationV2ProviderSession>,
+}
+
+/// See [`Sessions::hold`].
+pub struct SessionHold {}
 
 pub struct Sessions {
     env: Env,
@@ -61,25 +75,57 @@ impl Sessions {
         todo!("package F")
     }
 
-    /// The open session of `request`, opening it first when there is none.
+    /// The thread's session, opening or resuming it first when there is none that matches
+    /// `request`. A failed resume is the adapter's [`Error::Provider`] and leaves nothing open.
+    /// `fork_native_session` of the request is set here.
     pub async fn open(
         &self,
         instance_id: &ProviderInstanceId,
         request: OpenSession,
-    ) -> Result<Arc<dyn ProviderSession>, Error> {
+    ) -> Result<OpenedSession, Error> {
         todo!("package F")
     }
 
-    pub async fn get(&self, session_id: &ProviderSessionId) -> Option<Arc<dyn ProviderSession>> {
+    /// The open session of the thread; asking counts as activity.
+    pub async fn get(
+        &self,
+        session_id: &ProviderSessionId,
+        thread_id: &ThreadId,
+    ) -> Option<Arc<dyn ProviderSession>> {
         todo!("package F")
     }
 
-    /// Starts a turn on an open session and ingests its updates until it ends.
+    pub fn is_live(&self, session_id: &ProviderSessionId) -> bool {
+        todo!("package F")
+    }
+
+    /// Starts a turn on an open session and ingests its updates from then on. The run, attempt
+    /// and root node are stored as running already.
     pub async fn start_turn(
         &self,
         session_id: &ProviderSessionId,
         turn: TurnInput,
+        inline_handoffs: Vec<OrchestrationV2ContextHandoff>,
     ) -> Result<(), Error> {
+        todo!("package F")
+    }
+
+    /// Ends the run of a turn that could not be started.
+    pub async fn fail_turn(
+        &self,
+        session_id: &ProviderSessionId,
+        turn: &TurnInput,
+        error: &ProviderError,
+    ) -> Result<(), Error> {
+        todo!("package F")
+    }
+
+    /// Keeps the thread's session from closing while the guard lives.
+    pub async fn hold(
+        &self,
+        session_id: &ProviderSessionId,
+        thread_id: &ThreadId,
+    ) -> Option<SessionHold> {
         todo!("package F")
     }
 
@@ -93,10 +139,11 @@ impl Sessions {
         todo!("package F")
     }
 
-    /// Closes the session and records it as stopped.
+    /// Takes the thread off the session, which stops it, and records that.
     pub async fn detach(
         &self,
         session_id: &ProviderSessionId,
+        thread_id: &ThreadId,
         detail: Option<String>,
     ) -> Result<(), Error> {
         todo!("package F")
