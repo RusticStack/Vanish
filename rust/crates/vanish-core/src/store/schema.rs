@@ -186,6 +186,8 @@ CREATE TABLE records (
 );
 CREATE INDEX records_pending ON records (thread_id) WHERE pending = 1;
 CREATE INDEX records_owned ON records (owner_thread) WHERE owner_thread IS NOT NULL;
+CREATE INDEX records_owned_open ON records (owner_thread)
+  WHERE owner_thread IS NOT NULL AND (status = 'active' OR pending = 1);
 CREATE INDEX records_asking ON records (thread_id) WHERE kind = 'request' AND status = 'pending';
 CREATE INDEX records_thread ON records (thread_id, kind);
 CREATE INDEX records_open ON records (thread_id, kind)
@@ -233,6 +235,8 @@ CREATE TABLE provider_sessions (
   updated_at INTEGER NOT NULL,
   body TEXT NOT NULL
 );
+CREATE INDEX provider_sessions_live ON provider_sessions (id)
+  WHERE status NOT IN ('stopped', 'error');
 CREATE TABLE session_threads (
   session_id TEXT NOT NULL,
   thread_id TEXT NOT NULL,
