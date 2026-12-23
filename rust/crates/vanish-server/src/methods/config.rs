@@ -7,7 +7,7 @@ use tokio::sync::broadcast;
 use vanish_contracts::{
     Empty, KeybindingsConfigError, Never, ServerGetConfigError, ServerRemoveKeybindingInput,
     ServerRemoveKeybindingResult, ServerSettings, ServerSettingsError,
-    ServerSettingsPatch, ServerUpdateSettingsInput, ServerUpsertKeybindingInput, SubscribeServerConfigInput, lit,
+    ServerSettingsOperation, ServerSettingsPatch, ServerUpdateSettingsInput, ServerUpsertKeybindingInput, SubscribeServerConfigInput, lit,
     methods as m,
 };
 use vanish_settings::keybindings::{ConfigState, rules};
@@ -189,7 +189,19 @@ pub(super) async fn update_settings(
         // The client's patch is the server's with less in it.
         let patch = serde_json::to_value(input.patch)
             .and_then(serde_json::from_value::<ServerSettingsPatch>)
-            .map_err(|error| server.settings.invalid_patch(error))?;
+            .map_err(|error| {
+                Box::new(ServerSettingsError {
+                    tag: Default::default(),
+                    settings_path: server.settings.path().display().to_string(),
+                    operation: ServerSettingsOperation::Normalize,
+                    provider_instance_id: None,
+                    environment_variable: None,
+                    managed_setting: None,
+                    managed_by: None,
+                    provider_label: None,
+                    cause: Some(error.to_string().into()),
+                })
+            })?;
         let settings = match &input.provider_instance_mutation {
             Some(mutation) => server.settings.update_provider_instance(mutation, &patch)?,
             None => server.settings.update(&patch)?,

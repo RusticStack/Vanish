@@ -1,7 +1,9 @@
 //! The server program: puts the other crates together into one running server.
 
 pub mod cli;
+mod disk;
 mod environment;
+mod host;
 mod ids;
 mod lifecycle;
 mod logs;

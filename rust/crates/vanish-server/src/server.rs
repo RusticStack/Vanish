@@ -20,7 +20,10 @@ use vanish_settings::ownership::{self, Published, RuntimeState};
 use vanish_settings::paths::{self, DataFolderError, DataPaths};
 use vanish_settings::settings::Settings;
 
+use crate::disk::{Disk, Folders};
 use crate::environment::Environment;
+use crate::host::records::{CurrentSettings, Records};
+use crate::host::task_folders;
 use crate::lifecycle::Lifecycle;
 use crate::rpc::{Connection, blocking};
 use crate::{VERSION, logs};
@@ -81,7 +84,8 @@ pub(crate) struct Server {
     pub(crate) keybindings: Arc<Keybindings>,
     pub(crate) lifecycle: Lifecycle,
     pub(crate) db: Database,
-    pub(crate) store: Store,
+    pub(crate) records: Records,
+    pub(crate) disk: Disk,
     /// Work that belongs to no request. It ends when `stop` says so.
     pub(crate) tasks: TaskTracker,
     pub(crate) stop: CancellationToken,
@@ -176,6 +180,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     })
     .await?;
     let store = Store::open(db.clone()).await?;
+    db.migrate(task_folders::SCHEMA).await?;
 
     let (settings, keybindings, environment) = blocking({
         let paths = paths.clone();
@@ -194,6 +199,20 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     })
     .await?;
 
+    let records = Records {
+        store,
+        settings: Arc::new(CurrentSettings(Arc::clone(&settings))),
+        worktrees_dir: paths.worktrees_dir.clone(),
+        home: environment.home.clone(),
+    };
+    let disk = Disk::new(
+        &Folders {
+            state_dir: paths.state_dir.clone(),
+            secrets_dir: paths.secrets_dir.clone(),
+            worktrees_dir: paths.worktrees_dir.clone(),
+        },
+        &records,
+    );
     let server = Arc::new(Server {
         paths,
         environment,
@@ -201,7 +220,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         keybindings,
         lifecycle: Lifecycle::default(),
         db,
-        store,
+        records,
+        disk,
         tasks: TaskTracker::new(),
         stop: CancellationToken::new(),
         connections: AtomicU64::new(1),

@@ -113,7 +113,7 @@ impl Environment {
             stored
         };
         Ok(Self {
-            id: EnvironmentId::from(id),
+            id: EnvironmentId::new(id).map_err(std::io::Error::other)?,
             home,
             hostname: hostname(),
             machine_label: OnceLock::new(),
