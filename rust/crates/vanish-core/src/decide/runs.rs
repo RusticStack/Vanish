@@ -8,7 +8,6 @@ use vanish_contracts::{
 };
 
 use super::PlanBuilder;
-use super::plan::invalid_id;
 use crate::model::{Command, Error, IdRequest};
 
 const ROOT_CHECKPOINT_SCOPE_NAME: &str = "root";
@@ -21,14 +20,15 @@ pub fn root_run_scope(
     root_node_id: &NodeId,
     provider_thread_id: &ProviderThreadId,
     cwd: String,
-) -> Result<OrchestrationV2CheckpointScope, Error> {
+) -> OrchestrationV2CheckpointScope {
     let id = plan.allocate(IdRequest::CheckpointScope {
         thread_id,
         name: ROOT_CHECKPOINT_SCOPE_NAME,
     });
-    Ok(OrchestrationV2CheckpointScope {
-        id: CheckpointScopeId::new(id.as_str())
-            .map_err(|_| invalid_id(thread_id, "checkpoint scope", &id))?,
+    #[allow(clippy::expect_used)]
+    let id = CheckpointScopeId::new(id).expect("an allocated id is not empty");
+    OrchestrationV2CheckpointScope {
+        id,
         thread_id: thread_id.clone(),
         run_id: Some(run_id.clone()),
         node_id: root_node_id.clone(),
@@ -41,7 +41,7 @@ pub fn root_run_scope(
         label: None,
         repository_path: None,
         created_at: plan.decision().now,
-    })
+    }
 }
 
 /// Plans the commands [`super::decide`] sends here.

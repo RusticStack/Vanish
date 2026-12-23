@@ -141,11 +141,7 @@ impl<'c> View<'c> {
         thread_id: &ThreadId,
         run_id: &RunId,
     ) -> Result<Option<OrchestrationV2Run>, Error> {
-        Ok(self
-            .runs(thread_id)?
-            .iter()
-            .find(|run| run.id == *run_id)
-            .cloned())
+        Ok(reads::run(self.conn, run_id)?.filter(|run| run.thread_id == *thread_id))
     }
 
     /// The runs as commands see them: the latest started run still reads `waiting` until its
