@@ -4,7 +4,9 @@
 use std::collections::BTreeSet;
 
 use vanish_contracts::{
+    OrchestrationV2DelegatedCompletionTaskDeliveryState as DeliveryState,
     OrchestrationV2PendingBackgroundTask as Task, OrchestrationV2ProviderThread,
+    OrchestrationV2Subagent,
     OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2SubagentOrigin,
     OrchestrationV2TurnItem as Item, OrchestrationV2TurnItemStatus as ItemStatus,
     ProviderInstanceId, ProviderThreadId, PullRequestState, RunId, ThreadPullRequestLink,
@@ -110,6 +112,25 @@ impl<'a> Background<'a> {
             matches!(item, Item::Subagent(subagent) if subagent.provider_instance_id == *instance)
         })
     }
+}
+
+/// Whether any task of a provider thread's list holds its turn (`backgroundWorkHoldsCompletion`).
+pub(crate) fn holds_completion_tasks<'t>(tasks: impl IntoIterator<Item = &'t Task>) -> bool {
+    tasks.into_iter().any(task_holds_completion)
+}
+
+/// Whether a delegated task still owes its parent (`subagentHoldsCompletion`). Publishing a
+/// child's result precedes scheduling the parent's wake.
+pub(crate) fn subagent_holds_completion(task: &OrchestrationV2Subagent) -> bool {
+    use ItemStatus as S;
+    matches!(task.status, S::Pending | S::Running | S::Waiting)
+        || (task.status != S::Idle
+            && task.completion_delivery.as_ref().is_some_and(|delivery| {
+                matches!(
+                    delivery.state,
+                    DeliveryState::Pending | DeliveryState::Claimed
+                )
+            }))
 }
 
 /// Commands and monitors hold a turn open only when the agent marked them awaited.
