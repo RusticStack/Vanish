@@ -40,7 +40,11 @@ pub use event::{
     UsageWindow, UsageWindowKind,
 };
 pub use home::{HomeError, HomeLayout};
+pub use items::{error_code, failure_class, http_status, needs_evidence, retry_progress, usage_limit};
 pub use launch::Launch;
 pub use models::{Capabilities, Choice, Model, OptionDescriptor};
 pub use permissions::{Access, Permissions};
-pub use usage::{AccountUsage, ResetCredits};
+pub use usage::{
+    AccountUsage, ResetCredits, active_limit, changed_windows, merge as merge_rate_limits,
+    reset_from_message,
+};

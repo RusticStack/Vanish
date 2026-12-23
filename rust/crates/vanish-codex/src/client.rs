@@ -98,6 +98,7 @@ pub enum Input {
     Image(String),
     LocalImage(String),
     Audio(String),
+    LocalAudio(String),
     Skill {
         name: String,
         path: String,
@@ -115,6 +116,7 @@ impl Input {
             Self::Image(url) => json!({ "type": "image", "url": url }),
             Self::LocalImage(path) => json!({ "type": "localImage", "path": path }),
             Self::Audio(url) => json!({ "type": "audio", "url": url }),
+            Self::LocalAudio(path) => json!({ "type": "localAudio", "path": path }),
             Self::Skill { name, path } => json!({ "type": "skill", "name": name, "path": path }),
             Self::Mention { name, path } => {
                 json!({ "type": "mention", "name": name, "path": path })
@@ -1200,9 +1202,15 @@ pub struct Events {
 pub enum Received {
     Event(Event),
     /// A notification as the server sent it, ahead of the events made from it.
-    Notification { method: String, params: Value },
+    Notification {
+        method: String,
+        params: Value,
+    },
     /// A request from the server as it was sent, ahead of the events made from it.
-    Request { method: String, params: Value },
+    Request {
+        method: String,
+        params: Value,
+    },
     /// The connection ended.
     Closed(Error),
 }
@@ -1305,7 +1313,8 @@ impl Events {
     }
 
     fn apply(&mut self, out: Output) {
-        self.queue.extend(out.events.into_iter().map(Received::Event));
+        self.queue
+            .extend(out.events.into_iter().map(Received::Event));
         self.replies.extend(out.replies);
         if let Some((thread_id, turn_id)) = out.settle
             && let Some(client) = self.client.upgrade()
