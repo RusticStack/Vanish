@@ -248,7 +248,8 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
       patchProvider(provider, (item) => ({ isDefault: item.id === id }));
     },
     reset: async (_server, id) => {
-      patch(id, { ...bare(true)(find(id)), name: { claude: "Claude", codex: "Codex", antigravity: "Antigravity" }[find(id).provider], color: null, enabled: false, changed: false, config: {} });
+      // The sign-in is the vendor's and stays.
+      patch(id, { name: { claude: "Claude", codex: "Codex", antigravity: "Antigravity" }[find(id).provider], color: null, enabled: false, changed: false, config: {}, environment: [] });
     },
     remove: async (_server, id) => {
       const gone = find(id);

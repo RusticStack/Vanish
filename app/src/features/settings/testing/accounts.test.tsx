@@ -1,0 +1,123 @@
+import { expect, test } from "nsh/test";
+import { page } from "./scenario";
+
+test("an account is added with its own name and signs in with the code of the vendor's page", async () => {
+  const app = await page("providers");
+  await app.press("role:button[Add account]");
+  await app.waitFor("role:dialog[Add account]");
+  await app.type("label:Name", "Night shift");
+  await app.press("role:dialog[Add account] >> role:button[Add account]");
+  await app.waitFor("role:dialog[Sign in to “Night shift”]");
+  await app.press("role:dialog[Sign in to “Night shift”] >> role:button[Sign in]");
+  await app.waitFor("label:Code");
+  await app.press("role:button[Open browser]");
+  await app.waitUntil(() => app.openedUrls().some((url) => url.startsWith("https://claude.ai/")));
+  await app.type("label:Code", "wrong");
+  await app.submit("label:Code");
+  await app.waitFor("The code was not accepted. Start the sign-in again to get a new one.");
+  await app.press("role:button[Try again]");
+  await app.waitFor("label:Code");
+  await app.type("label:Code", "abc#123");
+  await app.submit("label:Code");
+  await app.waitFor("Ready. It can be chosen in every new chat.");
+  await app.press("role:button[Done]");
+  await app.waitFor("role:button[Night shift, Signed in]");
+});
+
+test("a name that is taken and a refused save keep what was typed", async () => {
+  const app = await page("providers");
+  await app.press("role:button[Add account]");
+  await app.type("label:Name", "Studio");
+  await app.submit("label:Name");
+  await app.waitFor("Another account has this name.");
+  await app.clear("label:Name");
+  await app.type("label:Name", "Refused");
+  await app.submit("label:Name");
+  await app.waitFor("Could not add the account");
+  expect(app.value("label:Name")).toBe("Refused");
+});
+
+test("signing out asks first and leaves the account in the list", async () => {
+  const app = await page("providers");
+  await app.press("role:button[Claude Work, Signed in]");
+  await app.waitFor("role:region[Claude Work]");
+  await app.press("role:button[Sign out]");
+  await app.waitFor("role:alertdialog[Sign out of “Claude Work”?]");
+  await app.press("role:button[Cancel]");
+  await app.waitUntil(() => app.shows("role:button[Claude Work, Signed in]"));
+  await app.press("role:button[Sign out]");
+  await app.press("role:alertdialog[Sign out of “Claude Work”?] >> role:button[Sign out]");
+  await app.waitFor("role:button[Claude Work, Not signed in]");
+});
+
+test("the owner chooses the default account and turns one off", async () => {
+  const app = await page("providers");
+  await app.press("role:button[Claude Work, Signed in]");
+  await app.press("role:button[Make default]");
+  await app.waitFor("New chats with Claude Code start with this account.");
+  await app.press("role:switch[Use Claude Work]");
+  await app.waitFor("role:button[Claude Work, Off]");
+  await app.waitFor("It is off. Turn it on, or make another account the default.");
+});
+
+test("limits say how much is used and when they start over", async () => {
+  const app = await page("providers", {}, { clock: { time: new Date(2026, 11, 23, 14, 0) } });
+  await app.press("role:button[Claude, Signed in]");
+  await app.waitFor("63% used");
+  await app.waitFor("Resets in 2h 15m, today 16:14");
+  await app.waitFor("92% used");
+});
+
+test("an address stays hidden until it is asked for", async () => {
+  const app = await page("providers");
+  await app.press("role:button[Claude Work, Signed in]");
+  await app.waitFor("l•••@lantern.example");
+  expect(app.shows("lovelace@lantern.example")).toBe(false);
+  await app.press("role:button[Show the e-mail address]");
+  await app.waitFor("lovelace@lantern.example");
+});
+
+test("models are hidden, and one of the owner's own is added once", async () => {
+  const app = await page("providers");
+  await app.press("role:button[Claude, Signed in]");
+  await app.press("role:switch[Show Claude Sonnet 5 in the model picker]");
+  await app.waitFor("5 models · 1 favorite · 2 hidden");
+  await app.press("role:button[Add model]");
+  await app.type("label:Model id", "claude-haiku-5");
+  await app.submit("label:Model id");
+  await app.waitFor("This model comes with the provider already.");
+  await app.clear("label:Model id");
+  await app.type("label:Model id", "claude-next");
+  await app.submit("label:Model id");
+  await app.waitFor("6 models · 1 favorite · 2 hidden");
+  await app.waitFor("Added by you");
+});
+
+test("a saved secret is never shown, and a name that looks like one is kept secret", async () => {
+  const app = await page("providers");
+  await app.press("role:button[Claude, Signed in]");
+  await app.waitFor("Saved, not shown");
+  await app.press("role:button[Add variable]");
+  await app.type("label:Value", "sk-invented");
+  await app.type("role:region[Claude] >> label:Name >> nth=1", "EXTRA_API_KEY");
+  await app.press("role:button[Save]");
+  await app.waitFor("EXTRA_API_KEY");
+  expect(app.count("Saved, not shown")).toBe(2);
+  expect(app.shows("sk-invented")).toBe(false);
+});
+
+test("a program that is missing is downloaded, and the page says how far it is", async () => {
+  const app = await page("providers", { accounts: "fresh" });
+  await app.press("role:button[Claude, Not installed]");
+  await app.press("role:button[Install Claude Code]");
+  await app.waitFor("role:button[Cancel installation]");
+  await app.waitFor("Installed, v2.4.19.");
+  await app.waitFor("role:button[Claude, Not signed in]");
+});
+
+test("a list that could not be loaded is tried again", async () => {
+  const app = await page("providers", { accounts: "failed" });
+  await app.waitFor("Accounts could not be loaded");
+  await app.press("role:button[Try again]");
+  await app.waitFor("role:button[Claude Work, Signed in]");
+});
