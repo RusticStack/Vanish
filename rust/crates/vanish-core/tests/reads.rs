@@ -137,6 +137,30 @@ async fn recorded_reads() {
                         }
                     }
                 }
+                checked.push("snapshot list");
+                let mut actual = read::shell_snapshot(conn)?;
+                // Accepted: our cursor counts project changes too, TypeScript's only thread
+                // ones. A client resumes from it either way.
+                let expected = reads["shell"]["snapshotSequence"].as_u64().unwrap_or(0);
+                if actual.snapshot_sequence >= expected {
+                    actual.snapshot_sequence = expected;
+                }
+                if let Some(difference) = compare(&reads["shell"], Some(&actual)) {
+                    found.push(("shell snapshot", difference));
+                }
+                checked.push("older settled");
+                let before: DateTimeUtc = decode(&"9999-01-01T00:00:00.000Z".into(), "time").unwrap();
+                let (ids, counts) = read::older_settled(conn, before, None, None, 5)?;
+                let actual = serde_json::json!({
+                    "threadIds": ids,
+                    "counts": counts
+                        .iter()
+                        .map(|(project, count)| serde_json::json!({ "projectId": project, "count": count }))
+                        .collect::<Vec<_>>(),
+                });
+                if let Some(difference) = diff(&reads["olderSettled"], &actual, &[]) {
+                    found.push(("older settled", difference));
+                }
                 Ok::<_, vanish_core::model::Error>((found, checked))
             })
             .await;

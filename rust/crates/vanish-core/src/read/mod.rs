@@ -6,16 +6,52 @@ mod items;
 mod rows;
 pub(crate) mod search;
 pub(crate) mod shell;
+pub(crate) mod snapshot;
 pub(crate) mod text;
 pub(crate) mod tool;
 pub(crate) mod wire;
 
 use indexmap::IndexSet;
-use vanish_contracts::{DateTimeUtc, OrchestrationV2ThreadShell, ThreadId};
+use vanish_contracts::{
+    DateTimeUtc, OrchestrationV2ThreadShell, OrchestrationV2ThreadShellSnapshot, ProjectId,
+    ThreadId,
+};
 use vanish_db::rusqlite::Connection;
 
 use crate::model::{DomainEvent, Error, EventExt as _, StoredEvent};
-use crate::store::one;
+pub use snapshot::RepositoryIdentities;
+
+use crate::store::{one, reads};
+
+/// Every thread not deleted, oldest change first: the active ones, then the archived ones.
+///
+/// # Errors
+///
+/// A stored row that cannot be read.
+pub fn shell_snapshot(conn: &Connection) -> Result<OrchestrationV2ThreadShellSnapshot, Error> {
+    Ok(OrchestrationV2ThreadShellSnapshot {
+        schema_version: 2,
+        snapshot_sequence: reads::latest_sequence(conn, None)?,
+        threads: snapshot::threads(conn, false)?,
+        archived_threads: snapshot::threads(conn, true)?,
+    })
+}
+
+/// The settled threads older than `before` (and after `before_id` among those of that moment),
+/// newest first: `limit` of them, or with `limit` 0 their number per project.
+///
+/// # Errors
+///
+/// A failed read.
+pub fn older_settled(
+    conn: &Connection,
+    before: DateTimeUtc,
+    before_id: Option<&ThreadId>,
+    projects: Option<&[ProjectId]>,
+    limit: usize,
+) -> Result<(Vec<ThreadId>, Vec<(ProjectId, u64)>), Error> {
+    snapshot::older_settled(conn, (before, before_id), projects, limit)
+}
 
 /// The shell row of one thread.
 ///
