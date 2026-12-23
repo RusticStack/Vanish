@@ -6,6 +6,7 @@ import { Intro, QuickIntro } from "./brand/Intro";
 import { client } from "./client";
 import { DialogHost } from "./dialogs";
 import { useShortcuts } from "./keys/engine";
+import { heldKeys, useHeldKeys } from "./keys/held";
 import { parseLink } from "./links";
 import { MainColumn } from "./MainColumn";
 import { currentChat, navigate } from "./navigation";
@@ -75,6 +76,7 @@ export function Shell() {
   void loadSettings();
   useShellCommands();
   useShortcuts();
+  useHeldKeys();
   useZoom();
   useNotifications();
   useLinks();
@@ -88,7 +90,7 @@ export function Shell() {
   // The panel gives way first, so that it never reaches past the window.
   const panelWidth = () => Math.max(MIN_PANEL, Math.min(setting("rightPanelWidth"), windowSize().width - sidebar() - MAIN_BESIDE_PANEL - HANDLES));
   return (
-    <View class="flex-1 bg-background text-foreground">
+    <View class="flex-1 bg-background text-foreground" onKeyDown={heldKeys.onKeyDown} onKeyUp={heldKeys.onKeyUp}>
       <Split>
         <SplitPanel
           size={setting("sidebarWidth")}

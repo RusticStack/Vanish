@@ -1,0 +1,41 @@
+// A row that does the usual thing, with a chevron for the others.
+import { Text, View, type JSX } from "nsh";
+import { cx, focusRing, Icon, Menu, type IconName, type MenuEntry } from "../../ui";
+
+const cell = "min-h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent disabled:opacity-64";
+
+export function SplitRow(props: {
+  icon: IconName;
+  label: string;
+  accessibilityLabel?: string;
+  disabled?: boolean;
+  choose: string;
+  items: readonly MenuEntry[];
+  onPress: () => void;
+}): JSX.Element {
+  return (
+    <View class="flex-row items-center gap-0.5">
+      <View
+        class={cx(cell, "min-w-0 flex-1", focusRing)}
+        role="button"
+        focusable
+        accessible
+        disabled={props.disabled}
+        accessibilityLabel={props.accessibilityLabel ?? props.label}
+        onPress={() => props.onPress()}
+      >
+        <Icon name={props.icon} size="sm" />
+        <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{props.label}</Text>
+      </View>
+      <Menu
+        align="end"
+        items={props.items}
+        trigger={
+          <View class={cx(cell, "px-1.5", focusRing)} role="button" focusable accessible accessibilityLabel={props.choose} accessibilityState={{ hasPopup: true }}>
+            <Icon name="chevron-down" size="xs" />
+          </View>
+        }
+      />
+    </View>
+  );
+}
