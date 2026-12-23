@@ -50,8 +50,7 @@ fn sanitizes_chunk_for_chunk_like_the_original() {
                     .repeat(chunk["times"].as_u64().unwrap() as usize),
             };
             let mut omitted = String::new();
-            let visible =
-                sanitize::sanitize(&mut pending, &data, Some(&mut omitted)).into_owned();
+            let visible = sanitize::sanitize(&mut pending, &data, Some(&mut omitted)).into_owned();
             let actual = [brief(&visible), brief(pending.held()), brief(&omitted)];
             assert_eq!(
                 &actual, expected,

@@ -12,7 +12,10 @@ use vanish_terminal::{Options, TerminalManager};
 fn emit(megabytes: usize, report: &str) -> std::io::Result<()> {
     let mut block = String::new();
     for number in 0..160 {
-        block.push_str(&format!("\x1b[32m{number:08}\x1b[0m {}\r\n", "x".repeat(80)));
+        block.push_str(&format!(
+            "\x1b[32m{number:08}\x1b[0m {}\r\n",
+            "x".repeat(80)
+        ));
     }
     let mut stdout = std::io::stdout().lock();
     let began = Instant::now();
@@ -101,7 +104,9 @@ async fn flood(
     ];
     let before = usage().await;
     let began = Instant::now();
-    let mut stream = manager.attach(attach("flood", directory, env), "viewer").await?;
+    let mut stream = manager
+        .attach(attach("flood", directory, env), "viewer")
+        .await?;
     let (mut received, mut batches, mut resyncs) = (0usize, 0usize, 0usize);
     let mut exited = false;
     while !exited {
@@ -141,23 +146,25 @@ async fn flood(
     Ok(())
 }
 
-async fn idle(manager: &TerminalManager, directory: &str) -> Result<(), Box<dyn std::error::Error>> {
+async fn idle(
+    manager: &TerminalManager,
+    directory: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     let shell = if cfg!(windows) { "cmd.exe" } else { "/bin/sh" };
     let mut readers = Vec::new();
     for number in 0..10 {
         let env = vec![("T3CODE_TERMINAL_SHELL".into(), shell.into())];
         let input = attach(&format!("term-{number}"), directory, env);
         let mut stream = manager.attach(input, "viewer").await?;
-        readers.push(tokio::spawn(async move { while stream.next().await.is_ok() {} }));
+        readers.push(tokio::spawn(
+            async move { while stream.next().await.is_ok() {} },
+        ));
     }
     tokio::time::sleep(Duration::from_secs(10)).await;
     let before = usage().await;
     tokio::time::sleep(Duration::from_secs(60)).await;
     let after = usage().await;
-    println!(
-        "10 idle terminals: {} ms CPU in 60 s",
-        after[3] - before[3]
-    );
+    println!("10 idle terminals: {} ms CPU in 60 s", after[3] - before[3]);
     print("10 idle terminals", after);
     for reader in readers {
         reader.abort();

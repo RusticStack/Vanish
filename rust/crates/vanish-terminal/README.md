@@ -15,7 +15,8 @@ Terminals and the process trees behind them.
 The server owns the wiring: build `Options`, give a `Host` for folder recovery, workspace
 leases, provider environments and port discovery, and call `shutdown`. The `terminalAttach` and
 `terminalObserve` handlers answer `Pacing::Bytes` and send each `OutputStream::next` batch with
-one `Sink::send`; the stream coalesces and bounds what waits.
+one `Sink::send`; the stream coalesces and bounds what waits. A cancelled `open` still finishes;
+project setup scripts use `open_closing_on_cancel`.
 
 `types` and `TerminalError` stand in for `vanish-contracts`.
 
@@ -27,7 +28,8 @@ one `Sink::send`; the stream coalesces and bounds what waits.
 
 ## Differences from the TypeScript server
 
-- Windows: closing a terminal ends everything the shell started, also detached and GUI programs.
+- Windows: on close, a program with its own console close handler gets up to about 5 s; the
+  original ends it at once. As there, GUI and detached programs stay, also after a server crash.
 - A write waits while the program is not reading its input, instead of buffering without bound.
 - Spawn failures name the adapter `conpty` or `pty`.
 - Old history file names are not migrated.

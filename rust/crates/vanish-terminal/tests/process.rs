@@ -1,4 +1,6 @@
 //! The process runner against real commands: the behaviors of `processRunner.test.ts`.
+// Clippy allows these in tests, but not in their helper functions.
+#![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -11,7 +13,9 @@ fn shell(script: &str) -> RunInput {
     if cfg!(windows) {
         RunInput {
             command: "powershell.exe".into(),
-            args: ["-NoProfile", "-Command", script].map(str::to_owned).to_vec(),
+            args: ["-NoProfile", "-Command", script]
+                .map(str::to_owned)
+                .to_vec(),
             ..RunInput::default()
         }
     } else {
@@ -114,7 +118,9 @@ fn with_grandchild(pid: &Arc<Mutex<String>>) -> RunInput {
     };
     let pid = Arc::clone(pid);
     input.on_stdout_chunk = Some(Box::new(move |chunk| {
-        pid.lock().unwrap().push_str(&String::from_utf8_lossy(chunk));
+        pid.lock()
+            .unwrap()
+            .push_str(&String::from_utf8_lossy(chunk));
     }));
     input
 }
@@ -141,7 +147,10 @@ async fn a_timeout_ends_the_whole_tree() {
     let mut input = with_grandchild(&pid);
     input.timeout = Duration::from_secs(8);
     let error = run(input).await.unwrap_err();
-    assert!(error.to_string().ends_with("timed out after 8000ms"), "{error}");
+    assert!(
+        error.to_string().ends_with("timed out after 8000ms"),
+        "{error}"
+    );
     gone(&pid).await;
 
     let mut quiet = if cfg!(windows) {

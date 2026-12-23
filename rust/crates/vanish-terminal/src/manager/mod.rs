@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use tokio::sync::{Notify, OwnedMutexGuard};
+use tokio::sync::{Notify, OwnedMutexGuard, oneshot};
 use tokio::task::{AbortHandle, JoinHandle};
 
 pub use host::{Host, HostFuture, Options, ProviderEnvironment};
@@ -288,6 +288,21 @@ impl Inner {
         })
     }
 
+    async fn open_snapshot(
+        self: &Arc<Self>,
+        key: Key,
+        input: OpenInput,
+    ) -> Result<Snapshot, TerminalError> {
+        let launch = self.launch(key.clone(), input).await?;
+        self.open_locked(launch).await?;
+        let state = self.state();
+        let lookup = || TerminalError::SessionLookup {
+            thread_id: key.0.clone(),
+            terminal_id: key.1.clone(),
+        };
+        Ok(state.sessions.get(&key).ok_or_else(lookup)?.snapshot(false))
+    }
+
     /// Opens or updates a session. The caller holds the thread's lock.
     async fn open_locked(self: &Arc<Self>, mut launch: Launch) -> Result<(), TerminalError> {
         let lease_path = match &launch.worktree_path {
@@ -480,6 +495,28 @@ impl Inner {
         }
     }
 
+    async fn close(&self, input: CloseInput) {
+        let _thread = self.lock_thread(&input.thread_id).await;
+        if let Some(terminal_id) = &input.terminal_id {
+            let key = key_of(&input.thread_id, terminal_id);
+            if let Some(expected) = input.expected_pid
+                && self.state().sessions.get(&key).and_then(Session::pid) != Some(expected)
+            {
+                return;
+            }
+            self.close_session(&key, input.delete_history).await;
+            return;
+        }
+        for key in self.thread_keys(&input.thread_id) {
+            self.close_session(&key, false).await;
+        }
+        if input.delete_history {
+            // Evicted terminals may still have a save waiting.
+            self.persist.flush_where(|k| k.0 == input.thread_id).await;
+            self.persist.delete_thread(&input.thread_id).await;
+        }
+    }
+
     fn thread_keys(&self, thread_id: &str) -> Vec<Key> {
         self.state()
             .sessions
@@ -487,6 +524,18 @@ impl Inner {
             .filter(|k| k.0 == thread_id)
             .cloned()
             .collect()
+    }
+}
+
+/// Waits for work that goes on when the caller is dropped, so no session is left half made.
+async fn joined<T>(task: JoinHandle<T>) -> T {
+    match task.await {
+        Ok(value) => value,
+        Err(error) => match error.try_into_panic() {
+            Ok(panic) => std::panic::resume_unwind(panic),
+            // Cancelled only when the runtime is going away.
+            Err(_) => std::future::pending().await,
+        },
     }
 }
 
@@ -539,18 +588,41 @@ impl TerminalManager {
         &self.inner.manager_id
     }
 
+    /// Opens the terminal, or updates and restarts one whose folder or environment changed.
     pub async fn open(&self, input: OpenInput) -> Result<Snapshot, TerminalError> {
-        let _thread = self.inner.lock_thread(&input.thread_id).await;
-        let key = key_of(&input.thread_id, &input.terminal_id);
-        let inner = &self.inner;
-        let launch = inner.launch(key.clone(), input).await?;
-        inner.open_locked(launch).await?;
-        let state = inner.state();
-        let lookup = || TerminalError::SessionLookup {
-            thread_id: key.0.clone(),
-            terminal_id: key.1.clone(),
+        self.open_detached(input, false).await
+    }
+
+    /// As `open`, but a caller that goes away gets the terminal closed again, before another
+    /// open can reuse it.
+    pub async fn open_closing_on_cancel(
+        &self,
+        input: OpenInput,
+    ) -> Result<Snapshot, TerminalError> {
+        self.open_detached(input, true).await
+    }
+
+    async fn open_detached(
+        &self,
+        input: OpenInput,
+        close_on_cancel: bool,
+    ) -> Result<Snapshot, TerminalError> {
+        let inner = Arc::clone(&self.inner);
+        let (reply, result) = oneshot::channel();
+        let task = async move {
+            let _thread = inner.lock_thread(&input.thread_id).await;
+            let key = key_of(&input.thread_id, &input.terminal_id);
+            let opened = inner.open_snapshot(key.clone(), input).await;
+            if reply.send(opened).is_err() && close_on_cancel {
+                inner.close_session(&key, false).await;
+            }
         };
-        Ok(state.sessions.get(&key).ok_or_else(lookup)?.snapshot(false))
+        joined(tokio::spawn(task)).await;
+        match result.await {
+            Ok(opened) => opened,
+            // The task only ends without an answer when the runtime is going away.
+            Err(_) => std::future::pending().await,
+        }
     }
 
     /// The configured shell of a running terminal.
@@ -622,28 +694,9 @@ impl TerminalManager {
     }
 
     pub async fn close(&self, input: CloseInput) {
-        let _thread = self.inner.lock_thread(&input.thread_id).await;
-        let inner = &self.inner;
-        if let Some(terminal_id) = &input.terminal_id {
-            let key = key_of(&input.thread_id, terminal_id);
-            if let Some(expected) = input.expected_pid
-                && inner.state().sessions.get(&key).and_then(Session::pid) != Some(expected)
-            {
-                return;
-            }
-            inner.close_session(&key, input.delete_history).await;
-            return;
-        }
-        for key in inner.thread_keys(&input.thread_id) {
-            inner.close_session(&key, false).await;
-        }
-        if input.delete_history {
-            // Evicted terminals may still have a save waiting.
-            inner.persist.flush_where(|k| k.0 == input.thread_id).await;
-            inner.persist.delete_thread(&input.thread_id).await;
-        }
+        let inner = Arc::clone(&self.inner);
+        joined(tokio::spawn(async move { inner.close(input).await })).await;
     }
-
     /// Every session, the most recently changed first.
     pub fn list_metadata(&self) -> Vec<Summary> {
         let mut terminals: Vec<Summary> = self

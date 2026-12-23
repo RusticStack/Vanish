@@ -1,5 +1,7 @@
 //! The terminal service against a fake PTY: the behaviors of `Manager.test.ts` that a client or
 //! an agent can see.
+// Clippy allows these in tests, but not in their helper functions.
+#![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::collections::VecDeque;
 use std::io;
@@ -12,7 +14,7 @@ use vanish_terminal::pty::{
     PtyOutput, PtyProcess, PtySignal, PtySpawn, PtySpawner, Spawned, WriteFuture,
 };
 use vanish_terminal::types::*;
-use vanish_terminal::{Options, OutputStream, TerminalError, TerminalManager};
+use vanish_terminal::{Host, HostFuture, Options, OutputStream, TerminalError, TerminalManager};
 
 /// No real process has such an id, so the process checks find nothing.
 const FIRST_PID: u32 = 4_000_000_000;
@@ -209,10 +211,7 @@ fn write(data: &str) -> WriteInput {
 }
 
 /// Reads the stream until `done` matches, returning everything read.
-async fn until(
-    stream: &mut OutputStream,
-    done: impl Fn(&AttachEvent) -> bool,
-) -> Vec<AttachEvent> {
+async fn until(stream: &mut OutputStream, done: impl Fn(&AttachEvent) -> bool) -> Vec<AttachEvent> {
     let mut seen = Vec::new();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -340,9 +339,7 @@ async fn falls_back_to_the_next_shell_and_reports_a_total_failure() {
     assert_eq!(failed.status, Status::Error);
     let message = failed.error.unwrap();
     assert!(
-        message.starts_with(
-            "Failed to spawn PTY process with terminal-manager. Tried shells: "
-        ),
+        message.starts_with("Failed to spawn PTY process with terminal-manager. Tried shells: "),
         "{message}"
     );
     let not_running = f
@@ -364,7 +361,12 @@ async fn falls_back_to_the_next_shell_and_reports_a_total_failure() {
 async fn reports_bad_folders_and_unknown_terminals() {
     let f = fixture();
     let mut input = f.open_input("term-1");
-    input.cwd = f.directory.path().join("gone").to_string_lossy().into_owned();
+    input.cwd = f
+        .directory
+        .path()
+        .join("gone")
+        .to_string_lossy()
+        .into_owned();
     let error = f.manager.open(input.clone()).await.unwrap_err();
     assert_eq!(
         error.to_string(),
@@ -379,7 +381,11 @@ async fn reports_bad_folders_and_unknown_terminals() {
     let error = f.manager.open(input).await.unwrap_err();
     assert_eq!(error.tag(), "TerminalCwdNotDirectoryError");
     assert_eq!(
-        f.manager.write(write("x"), None).await.unwrap_err().to_string(),
+        f.manager
+            .write(write("x"), None)
+            .await
+            .unwrap_err()
+            .to_string(),
         "Unknown terminal thread: thread-1, terminal: term-1"
     );
     let conditional = WriteInput {
@@ -426,7 +432,9 @@ async fn split_pastes_arrive_unmixed() {
         "Missing end of bracketed paste",
     );
     refused(
-        f.manager.write(paste("x", Phase::Continue), Some("b")).await,
+        f.manager
+            .write(paste("x", Phase::Continue), Some("b"))
+            .await,
         "Split terminal write is no longer active",
     );
     assert!(!other.is_finished());
@@ -435,10 +443,7 @@ async fn split_pastes_arrive_unmixed() {
         .await
         .unwrap();
     other.await.unwrap().unwrap();
-    assert_eq!(
-        f.fake.process(0).written(),
-        "\x1b[200~onetwo\x1b[201~other"
-    );
+    assert_eq!(f.fake.process(0).written(), "\x1b[200~onetwo\x1b[201~other");
     f.manager.shutdown().await;
 }
 
@@ -486,10 +491,7 @@ async fn one_viewer_answers_queries_and_the_smallest_sets_the_size() {
     let a = f.attach("a", 100, 30).await;
     let b = f.attach("b", 80, 40).await;
     let process = f.fake.process(0);
-    let size = || {
-        let listed = *process.resizes.lock().unwrap().last().unwrap();
-        listed
-    };
+    let size = || *process.resizes.lock().unwrap().last().unwrap();
     assert_eq!(size(), (80, 30));
     let reply = |data: &str| WriteInput {
         reply: true,
@@ -730,4 +732,69 @@ async fn closes_idle_and_stop_on_settle_terminals_and_reports_them() {
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].terminal_id, "term-4");
     f.manager.shutdown().await;
+}
+
+/// Keeps every open waiting until the test lets it go on.
+struct SlowLease {
+    asked: tokio::sync::Semaphore,
+    release: tokio::sync::Semaphore,
+}
+
+impl SlowLease {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            asked: tokio::sync::Semaphore::new(0),
+            release: tokio::sync::Semaphore::new(0),
+        })
+    }
+}
+
+struct SlowHost(Arc<SlowLease>);
+
+impl Host for SlowHost {
+    fn workspace_lease<'a>(
+        &'a self,
+        _cwd: &'a std::path::Path,
+    ) -> HostFuture<'a, Box<dyn std::any::Any + Send>> {
+        Box::pin(async {
+            self.0.asked.add_permits(1);
+            self.0.release.acquire().await.unwrap().forget();
+            Box::new(()) as Box<dyn std::any::Any + Send>
+        })
+    }
+}
+
+#[tokio::test]
+async fn an_abandoned_open_finishes_or_is_closed_again() {
+    for close_on_cancel in [false, true] {
+        let lease = SlowLease::new();
+        let f = fixture_with(|o| o.host = Arc::new(SlowHost(Arc::clone(&lease))));
+        let manager = f.manager.clone();
+        let input = f.open_input("term-1");
+        let opening = tokio::spawn(async move {
+            if close_on_cancel {
+                manager.open_closing_on_cancel(input).await
+            } else {
+                manager.open(input).await
+            }
+        });
+        lease.asked.acquire().await.unwrap().forget();
+        opening.abort();
+        assert!(opening.await.unwrap_err().is_cancelled());
+        lease.release.add_permits(1);
+        eventually("the shell", || f.fake.count() == 1).await;
+        if close_on_cancel {
+            let process = f.fake.process(0);
+            eventually("the close", || {
+                f.manager.list_metadata().is_empty() && !process.signals.lock().unwrap().is_empty()
+            })
+            .await;
+        } else {
+            eventually("the session", || {
+                f.manager.list_metadata().first().map(|s| s.status) == Some(Status::Running)
+            })
+            .await;
+        }
+        f.manager.shutdown().await;
+    }
 }

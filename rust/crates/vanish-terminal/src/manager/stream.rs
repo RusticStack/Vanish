@@ -588,6 +588,17 @@ impl TerminalManager {
         input: AttachInput,
         viewer_id: &str,
     ) -> Result<OutputStream, TerminalError> {
+        let (manager, viewer_id) = (self.clone(), viewer_id.to_owned());
+        // A caller that goes away drops the stream, which releases the viewer.
+        let attached = async move { manager.attach_now(input, &viewer_id).await };
+        super::joined(tokio::spawn(attached)).await
+    }
+
+    async fn attach_now(
+        &self,
+        input: AttachInput,
+        viewer_id: &str,
+    ) -> Result<OutputStream, TerminalError> {
         let observe = input.observe.clone();
         let _thread = self.inner.lock_thread(&observe.thread_id).await;
         let key = key_of(&observe.thread_id, &observe.terminal_id);

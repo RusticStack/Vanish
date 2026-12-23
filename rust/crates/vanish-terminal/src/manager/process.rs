@@ -206,7 +206,7 @@ impl Inner {
         self.escalate(terminal);
     }
 
-    /// SIGHUP and SIGTERM, then SIGKILL if the shell stays. Windows ends the whole tree at once.
+    /// SIGHUP and SIGTERM, then SIGKILL if the shell stays. Windows ends the shell at once.
     pub(super) fn escalate(&self, terminal: Arc<Terminal>) {
         let grace = self.options.kill_grace;
         let task = tokio::spawn(async move {

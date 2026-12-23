@@ -1,5 +1,7 @@
 //! The terminal service on the system's real PTY. Every process started here is a descendant of
 //! a shell this test opened, and is checked by the id that shell reported.
+// Clippy allows these in tests, but not in their helper functions.
+#![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::time::Duration;
 
@@ -30,7 +32,10 @@ fn input(data: &str) -> WriteInput {
 
 impl Terminal {
     async fn open() -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        Self::open_with(tempfile::tempdir().unwrap(), Vec::new()).await
+    }
+
+    async fn open_with(directory: tempfile::TempDir, env: Vec<(String, String)>) -> Self {
         let mut options = Options::new(directory.path().join("logs"));
         options.poll_interval = Duration::from_millis(200);
         let manager = TerminalManager::start(options).unwrap();
@@ -48,7 +53,9 @@ impl Terminal {
                     ("T3CODE_TERMINAL_SHELL".to_owned(), SHELL.to_owned()),
                     ("PS1".to_owned(), "$ ".to_owned()),
                 ]
-                .into(),
+                .into_iter()
+                .chain(env)
+                .collect(),
             ),
             ..AttachInput::default()
         };
@@ -251,8 +258,15 @@ async fn ctrl_c_interrupts_and_a_running_command_is_noticed() {
     };
     terminal.send(echo).await;
     terminal.expect("after").await;
-    terminal.manager.close_idle("thread-1", None, None).await;
-    assert!(terminal.manager.list_metadata().is_empty());
+    // A terminal that printed during the check is left open, so ask until the prompt has settled.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !terminal.manager.list_metadata().is_empty() {
+            terminal.manager.close_idle("thread-1", None, None).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
     gone(terminal.pid).await;
     terminal.manager.shutdown().await;
 }
@@ -260,10 +274,10 @@ async fn ctrl_c_interrupts_and_a_running_command_is_noticed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn closing_ends_what_the_shell_started() {
     let mut terminal = Terminal::open().await;
-    // On Windows, a process with its own hidden console, which closing the pseudo console
-    // alone would leave running. On Linux, the foreground job.
+    // On Windows, a program on the terminal's console whose parent has already ended. On Linux,
+    // the foreground job.
     let start = if cfg!(windows) {
-        "powershell -NoProfile -Command \"'P'+'ID:'+(Start-Process ping.exe -ArgumentList '-n','120','127.0.0.1' -WindowStyle Hidden -PassThru).Id+':'\"\r"
+        "powershell -NoProfile -Command \"'P'+'ID:'+(Start-Process ping.exe -ArgumentList '-n','120','127.0.0.1' -NoNewWindow -RedirectStandardOutput ping.log -PassThru).Id+':'\"\r"
     } else {
         "sh -c 'echo P\"\"ID:$$:; exec sleep 120'\r"
     };
@@ -292,4 +306,200 @@ async fn a_signalled_shell_reports_its_signal() {
         }
     );
     terminal.manager.shutdown().await;
+}
+
+/// What closing a terminal ends on Windows, with copies of this test program as the programs.
+#[cfg(windows)]
+mod windows_close {
+    use std::os::windows::process::CommandExt;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+
+    use super::*;
+
+    const DETACHED_PROCESS: u32 = 0x8;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x200;
+
+    fn program(exe: &Path, role: &str, directory: &Path) -> Command {
+        let mut command = Command::new(exe);
+        command
+            .args(["--ignored", "--exact", "windows_close::stand_in"])
+            .env("VANISH_ROLE", role)
+            .env("VANISH_DIR", directory)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        command
+    }
+
+    /// This test program marked as a GUI program, which gets no console.
+    fn gui_copy(directory: &Path) -> PathBuf {
+        let mut image = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        let header = u32::from_le_bytes(image[0x3c..0x40].try_into().unwrap()) as usize;
+        // IMAGE_OPTIONAL_HEADER.Subsystem, after the signature and the file header.
+        let subsystem = header + 24 + 68;
+        assert_eq!(image[subsystem..subsystem + 2], [3, 0]);
+        image[subsystem] = 2;
+        let path = directory.join("gui.exe");
+        std::fs::write(&path, image).unwrap();
+        path
+    }
+
+    fn report(directory: &Path, name: &str) {
+        let partial = directory.join(format!("{name}.partial"));
+        std::fs::write(&partial, std::process::id().to_string()).unwrap();
+        std::fs::rename(partial, directory.join(format!("{name}.pid"))).unwrap();
+    }
+
+    async fn pid_of(directory: &Path, name: &str) -> u32 {
+        let path = directory.join(format!("{name}.pid"));
+        tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                if let Ok(pid) = std::fs::read_to_string(&path) {
+                    return pid.parse().unwrap();
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("{name} did not start"))
+    }
+
+    /// Stays until the test writes `stop`, and never longer than two minutes.
+    async fn stay(directory: &Path) {
+        for _ in 0..2400 {
+            if directory.join("stop").exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    fn launch_command() -> String {
+        let exe = std::env::current_exe().unwrap();
+        format!(
+            "\"{}\" --ignored --exact windows_close::stand_in\r",
+            exe.display()
+        )
+    }
+
+    fn launch_env(directory: &Path) -> Vec<(String, String)> {
+        vec![
+            ("VANISH_ROLE".into(), "launch".into()),
+            (
+                "VANISH_DIR".into(),
+                directory.to_string_lossy().into_owned(),
+            ),
+        ]
+    }
+
+    /// Not a test: the programs the tests below start.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "started by the tests below"]
+    // What it starts is meant to outlive it; each ends by itself.
+    #[allow(clippy::zombie_processes)]
+    async fn stand_in() {
+        let (Ok(role), Some(directory)) =
+            (std::env::var("VANISH_ROLE"), std::env::var_os("VANISH_DIR"))
+        else {
+            return;
+        };
+        let directory = PathBuf::from(directory);
+        let exe = std::env::current_exe().unwrap();
+        match role.as_str() {
+            // In a terminal: starts one program of each kind and stays in the foreground.
+            "launch" => {
+                // A new process group does not get Ctrl+C.
+                program(&exe, "stubborn", &directory)
+                    .creation_flags(CREATE_NEW_PROCESS_GROUP)
+                    .spawn()
+                    .unwrap();
+                program(&exe, "detached", &directory)
+                    .creation_flags(DETACHED_PROCESS)
+                    .spawn()
+                    .unwrap();
+                program(&gui_copy(&directory), "gui", &directory)
+                    .spawn()
+                    .unwrap();
+            }
+            "stubborn" => {
+                program(&exe, "grandchild", &directory).spawn().unwrap();
+            }
+            // A terminal service of its own, for the test to kill.
+            "server" => {
+                let workspace = tempfile::tempdir_in(&directory).unwrap();
+                let mut terminal = Terminal::open_with(workspace, launch_env(&directory)).await;
+                std::fs::write(directory.join("shell"), terminal.pid.to_string()).unwrap();
+                terminal.send(&launch_command()).await;
+                loop {
+                    terminal.read().await;
+                }
+            }
+            _ => {}
+        }
+        report(&directory, &role);
+        stay(&directory).await;
+    }
+
+    /// The programs on the terminal's console end; the others stay until told to stop.
+    async fn assert_only_the_console_programs_ended(
+        directory: &Path,
+        shell: u32,
+        on_console: &[u32],
+    ) {
+        for &pid in on_console.iter().chain([&shell]) {
+            gone(pid).await;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let detached = pid_of(directory, "detached").await;
+        let gui = pid_of(directory, "gui").await;
+        assert!(alive(detached), "the detached program was ended");
+        assert!(alive(gui), "the GUI program was ended");
+        std::fs::write(directory.join("stop"), "").unwrap();
+        gone(detached).await;
+        gone(gui).await;
+    }
+
+    async fn started(directory: &Path) -> [u32; 3] {
+        for name in ["detached", "gui"] {
+            pid_of(directory, name).await;
+        }
+        [
+            pid_of(directory, "launch").await,
+            pid_of(directory, "stubborn").await,
+            pid_of(directory, "grandchild").await,
+        ]
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn closing_keeps_gui_and_detached_programs() {
+        let directory = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir_in(directory.path()).unwrap();
+        let mut terminal = Terminal::open_with(workspace, launch_env(directory.path())).await;
+        terminal.send(&launch_command()).await;
+        let [launch, stubborn, grandchild] = started(directory.path()).await;
+
+        terminal.send("\x03").await;
+        gone(launch).await;
+        assert!(alive(stubborn) && alive(grandchild), "Ctrl+C ended them");
+
+        terminal.close().await;
+        let on_console = [stubborn, grandchild];
+        assert_only_the_console_programs_ended(directory.path(), terminal.pid, &on_console).await;
+        terminal.manager.shutdown().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_crashed_server_leaves_the_same_programs() {
+        let directory = tempfile::tempdir().unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let mut server = program(&exe, "server", directory.path()).spawn().unwrap();
+        let on_console = started(directory.path()).await;
+        let shell = std::fs::read_to_string(directory.path().join("shell")).unwrap();
+
+        server.kill().unwrap();
+        server.wait().unwrap();
+        let shell = shell.parse().unwrap();
+        assert_only_the_console_programs_ended(directory.path(), shell, &on_console).await;
+    }
 }

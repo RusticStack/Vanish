@@ -31,9 +31,9 @@ use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
     CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList,
     EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList,
-    OpenThread, PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
-    PROCESS_INFORMATION, ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW, THREAD_SUSPEND_RESUME,
-    TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
+    OpenThread, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, PROCESS_INFORMATION, ResumeThread,
+    STARTF_USESTDHANDLES, STARTUPINFOEXW, THREAD_SUSPEND_RESUME, TerminateProcess,
+    UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
 fn check(ok: i32) -> io::Result<()> {
@@ -265,9 +265,17 @@ impl Process {
         Ok(code as i32)
     }
 
+    /// Succeeds for a process that has already ended.
     pub(crate) fn terminate(&self) -> io::Result<()> {
         // SAFETY: see the module comment.
-        check(unsafe { TerminateProcess(raw(&self.handle), 1) })
+        let ended = check(unsafe { TerminateProcess(raw(&self.handle), 1) });
+        // SAFETY: see the module comment.
+        ended.or_else(
+            |error| match unsafe { WaitForSingleObject(raw(&self.handle), 0) } {
+                WAIT_OBJECT_0 => Ok(()),
+                _ => Err(error),
+            },
+        )
     }
 }
 
@@ -339,14 +347,13 @@ pub(crate) struct ConsoleChild {
     pub(crate) process: Process,
 }
 
-/// Starts a process on a new pseudo console, inside `job` from its first instruction.
+/// Starts a process on a new pseudo console.
 pub(crate) fn spawn_console<'a>(
     application: &OsStr,
     command_line: &OsStr,
     cwd: &OsStr,
     env: impl Iterator<Item = (&'a str, &'a str)>,
     (cols, rows): (u16, u16),
-    job: &Job,
 ) -> io::Result<ConsoleChild> {
     // A parent that ignores Ctrl+C passes that on to its children, and Ctrl+C typed into a
     // terminal would then do nothing.
@@ -375,17 +382,11 @@ pub(crate) fn spawn_console<'a>(
     let console = Console(Mutex::new(Some(handle)));
     drop((input_read, output_write));
 
-    let jobs = [raw(&job.0)];
-    let mut attributes = Attributes::new(2)?;
+    let mut attributes = Attributes::new(1)?;
     attributes.set(
         PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE,
         handle as *const c_void,
         size_of::<HPCON>(),
-    )?;
-    attributes.set(
-        PROC_THREAD_ATTRIBUTE_JOB_LIST,
-        jobs.as_ptr().cast(),
-        size_of_val(&jobs),
     )?;
 
     // SAFETY: an all-zero STARTUPINFOEXW is valid.

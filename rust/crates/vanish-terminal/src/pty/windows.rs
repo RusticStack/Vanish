@@ -8,14 +8,13 @@ use super::{
     OUTPUT_QUEUE, PtyOutput, PtyProcess, PtySignal, PtySpawn, READ_BYTES, Spawned, WriteFuture,
 };
 use crate::process::find_program;
-use crate::sys::{self, Console, Job, Process};
+use crate::sys::{self, Console, Process};
 
 const THREAD_STACK: usize = 64 * 1024;
 
 #[derive(Debug)]
 struct Shared {
     console: Console,
-    job: Job,
     process: Process,
 }
 
@@ -44,11 +43,11 @@ impl PtyProcess for WindowsPty {
     }
 
     fn signal(&self, _signal: PtySignal) -> io::Result<()> {
-        // The job holds everything the shell started, also what has left its console.
-        self.shared
-            .job
-            .terminate()
-            .or_else(|_| self.shared.process.terminate())
+        // Only the shell. The waiter then closes the pseudo console, and Windows ends every
+        // program still attached to it, which none of them can refuse. What has left the console
+        // (GUI and detached programs) stays, so there is no job object here: it would take those
+        // too. A server that dies closes the console the same way.
+        self.shared.process.terminate()
     }
 }
 
@@ -92,18 +91,15 @@ pub(super) fn spawn(request: PtySpawn) -> io::Result<Spawned> {
     for argument in &request.args {
         quote(argument, &mut command_line);
     }
-    let job = Job::new()?;
     let child = sys::spawn_console(
         program.as_os_str(),
         command_line.as_ref(),
         request.cwd.as_os_str(),
         request.env.iter().map(|(k, v)| (k.as_str(), v.as_str())),
         (request.cols, request.rows),
-        &job,
     )?;
     let shared = Arc::new(Shared {
         console: child.console,
-        job,
         process: child.process,
     });
     let (sender, output) = mpsc::channel(OUTPUT_QUEUE);
@@ -122,7 +118,7 @@ pub(super) fn spawn(request: PtySpawn) -> io::Result<Spawned> {
         waiting.console.close();
     });
     if let Err(error) = reader.and(waiter) {
-        let _ = shared.job.terminate();
+        let _ = shared.process.terminate();
         return Err(error);
     }
     Ok(Spawned {

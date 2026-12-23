@@ -53,7 +53,7 @@ pub trait PtyProcess: Send + Sync + std::fmt::Debug {
     /// Waits while the program is not reading its input.
     fn write(&self, data: Vec<u8>) -> WriteFuture<'_>;
     fn resize(&self, cols: u16, rows: u16) -> io::Result<()>;
-    /// On Windows every signal ends the whole process tree.
+    /// On Windows every signal ends the shell, and with it what is on its console.
     fn signal(&self, signal: PtySignal) -> io::Result<()>;
     /// Whether the kernel still line-buffers the input, where that can be told.
     fn canonical_input(&self) -> Option<bool> {

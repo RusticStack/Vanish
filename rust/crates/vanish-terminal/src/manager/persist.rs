@@ -162,9 +162,11 @@ impl Persist {
         }
     }
 
-    pub async fn save(&self, key: &Key, history: Arc<HistoryFile>) {
+    pub async fn save(self: &Arc<Self>, key: &Key, history: Arc<HistoryFile>) {
         self.dirty().insert(key.clone(), history);
-        self.flush(key).await;
+        let (persist, key) = (Arc::clone(self), key.clone());
+        // Runs to the end even if the caller goes away; nothing else would write this entry.
+        super::joined(tokio::spawn(async move { persist.flush(&key).await })).await;
     }
 
     pub async fn flush_where(&self, wanted: impl Fn(&Key) -> bool) {

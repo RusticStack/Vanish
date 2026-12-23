@@ -1,0 +1,414 @@
+//! The listeners, what every request must pass, and the few paths the door answers itself.
+
+use std::convert::Infallible;
+use std::io;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::pin::pin;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use http::{HeaderMap, Method, Request, Response, StatusCode, header};
+use hyper::body::Incoming;
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use serde_json::{Value, json};
+use socket2::{Domain, Protocol, Socket, Type};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
+
+use crate::tailscale::{Tailnet, Tailscale};
+use crate::watch::{Phase, Watched};
+use crate::{
+    APP_HEADER, App, Body, Limits, ORCHESTRATION_PROTOCOL, closing, empty, json_response, socket,
+};
+
+const BACKLOG: i32 = 511;
+/// How long shutdown waits for connections to say goodbye.
+const DRAIN: Duration = Duration::from_secs(5);
+/// When Tailscale is asked again after an address change. It reports its own state a little
+/// after its address appears.
+const SETTLE: [Duration; 4] = [
+    Duration::from_millis(300),
+    Duration::from_secs(2),
+    Duration::from_secs(8),
+    Duration::from_secs(30),
+];
+
+#[derive(Debug, thiserror::Error)]
+pub enum ListenError {
+    #[error("Could not listen on 127.0.0.1:{port}: {source}")]
+    Listen { port: u16, source: io::Error },
+}
+
+pub struct ServerOptions {
+    /// 0 for any free port.
+    pub port: u16,
+    pub tailscale: Arc<dyn Tailscale>,
+    pub limits: Limits,
+}
+
+pub(crate) struct State<A> {
+    pub(crate) app: Arc<A>,
+    limits: Limits,
+    tailnet: Tailnet,
+    dropped: Dropped,
+}
+
+/// What a connection and its socket hold until both are gone.
+#[derive(Clone)]
+pub(crate) struct Held {
+    _slot: Arc<OwnedSemaphorePermit>,
+    _drain: mpsc::Sender<Infallible>,
+}
+
+/// Which listener took a connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Side {
+    ThisPc,
+    Tailnet,
+}
+
+#[derive(Clone)]
+pub(crate) struct Connection {
+    side: Side,
+    peer: IpAddr,
+    /// Resolves when the listener or the server stops.
+    pub(crate) stop: watch::Receiver<bool>,
+    pub(crate) held: Held,
+}
+
+pub struct Server {
+    port: u16,
+    stop: watch::Sender<bool>,
+    listening: watch::Receiver<Vec<SocketAddr>>,
+    drained: mpsc::Receiver<Infallible>,
+}
+
+fn listen(address: SocketAddr) -> io::Result<TcpListener> {
+    let socket = Socket::new(
+        Domain::for_address(address),
+        Type::STREAM,
+        Some(Protocol::TCP),
+    )?;
+    // On Windows this would let another process take the port.
+    #[cfg(unix)]
+    socket.set_reuse_address(true)?;
+    socket.set_nonblocking(true)?;
+    socket.bind(&address.into())?;
+    socket.listen(BACKLOG)?;
+    TcpListener::from_std(socket.into())
+}
+
+impl Server {
+    /// Listens on 127.0.0.1 at once, and on this PC's Tailscale address as soon as, and for as
+    /// long as, Tailscale has one.
+    pub fn bind<A: App>(app: Arc<A>, options: ServerOptions) -> Result<Self, ListenError> {
+        let port = options.port;
+        let failed = |source| ListenError::Listen { port, source };
+        let loopback = listen((Ipv4Addr::LOCALHOST, port).into()).map_err(failed)?;
+        let address = loopback.local_addr().map_err(failed)?;
+        let (stop, stopped) = watch::channel(false);
+        let (drain, drained) = mpsc::channel(1);
+        let (listens, listening) = watch::channel(vec![address]);
+        let state = Arc::new(State {
+            app,
+            limits: options.limits,
+            tailnet: Tailnet::new(options.tailscale),
+            dropped: Dropped::default(),
+        });
+        tokio::spawn(accept(
+            loopback,
+            Side::ThisPc,
+            Arc::clone(&state),
+            stopped.clone(),
+            drain.clone(),
+        ));
+        // Asked for here, so that no change can go unnoticed before the task runs.
+        let changes = state.tailnet.tailscale.changes();
+        tokio::spawn(follow(state, changes, address, stopped, drain, listens));
+        Ok(Self {
+            port: address.port(),
+            stop,
+            listening,
+            drained,
+        })
+    }
+
+    #[must_use]
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Where the server listens now, 127.0.0.1 first.
+    #[must_use]
+    pub fn listening(&self) -> watch::Receiver<Vec<SocketAddr>> {
+        self.listening.clone()
+    }
+
+    /// Stops listening, closes sockets with "going away" and waits for them.
+    pub async fn shutdown(mut self) {
+        // Fails only when nothing is left to stop.
+        let _ = self.stop.send(true);
+        let _ = tokio::time::timeout(DRAIN, self.drained.recv()).await;
+    }
+}
+
+/// Resolves when told to stop, or when whoever would tell is gone.
+pub(crate) async fn stopped(mut stop: watch::Receiver<bool>) {
+    let _ = stop.wait_for(|stop| *stop).await;
+}
+
+/// Keeps a listener on each of this PC's Tailscale addresses. Idle unless an address changes.
+async fn follow<A: App>(
+    state: Arc<State<A>>,
+    mut changes: watch::Receiver<()>,
+    this_pc: SocketAddr,
+    stop: watch::Receiver<bool>,
+    drain: mpsc::Sender<Infallible>,
+    listens: watch::Sender<Vec<SocketAddr>>,
+) {
+    let mut watching = true;
+    // Dropping a sender closes its listener and that listener's connections.
+    let mut open: Vec<(IpAddr, watch::Sender<bool>)> = Vec::new();
+    let mut asked = 0;
+    let mut wait = Some(Duration::ZERO);
+    loop {
+        tokio::select! {
+            () = stopped(stop.clone()) => return,
+            changed = changes.changed(), if watching => {
+                watching = changed.is_ok();
+                asked = 0;
+                wait = Some(SETTLE[0]);
+            }
+            () = tokio::time::sleep(wait.unwrap_or_default()), if wait.is_some() => {
+                reconcile(&state, this_pc.port(), &drain, &mut open).await;
+                let mut now = vec![this_pc];
+                now.extend(open.iter().map(|(ip, _)| SocketAddr::new(*ip, this_pc.port())));
+                listens.send_if_modified(|listening| {
+                    let changed = *listening != now;
+                    *listening = now;
+                    changed
+                });
+                asked += 1;
+                wait = SETTLE.get(asked).copied();
+            }
+        }
+    }
+}
+
+async fn reconcile<A: App>(
+    state: &Arc<State<A>>,
+    port: u16,
+    drain: &mpsc::Sender<Infallible>,
+    open: &mut Vec<(IpAddr, watch::Sender<bool>)>,
+) {
+    let wanted = state.tailnet.refresh().await.addresses;
+    open.retain(|(address, _)| wanted.contains(address));
+    for address in wanted {
+        if open.iter().any(|(open, _)| *open == address) {
+            continue;
+        }
+        match listen(SocketAddr::new(address, port)) {
+            Ok(listener) => {
+                let (close, closed) = watch::channel(false);
+                tokio::spawn(accept(
+                    listener,
+                    Side::Tailnet,
+                    Arc::clone(state),
+                    closed,
+                    drain.clone(),
+                ));
+                open.push((address, close));
+            }
+            // A new address may not be ready yet; it is tried again while things settle.
+            Err(error) => tracing::warn!(%address, %error, "could not listen on Tailscale"),
+        }
+    }
+}
+
+/// Counts closed connections, to warn at once and then at most once a minute.
+#[derive(Default)]
+struct Dropped(Mutex<(u64, Option<Instant>)>);
+
+impl Dropped {
+    fn warn(&self) {
+        let Ok(mut state) = self.0.lock() else {
+            return;
+        };
+        state.0 += 1;
+        if state
+            .1
+            .is_none_or(|at| at.elapsed() >= Duration::from_secs(60))
+        {
+            tracing::warn!(
+                closed_since_last_log = state.0,
+                "closed a connection: too many are open"
+            );
+            *state = (0, Some(Instant::now()));
+        }
+    }
+}
+
+async fn accept<A: App>(
+    listener: TcpListener,
+    side: Side,
+    state: Arc<State<A>>,
+    stop: watch::Receiver<bool>,
+    drain: mpsc::Sender<Infallible>,
+) {
+    let slots = Arc::new(Semaphore::new(state.limits.max_connections));
+    let mut stopping = pin!(stopped(stop.clone()));
+    loop {
+        let accepted = tokio::select! {
+            accepted = listener.accept() => accepted,
+            () = &mut stopping => return,
+        };
+        let (stream, peer) = match accepted {
+            Ok(accepted) => accepted,
+            Err(error) => {
+                tracing::warn!(%error, "could not accept a connection");
+                // Out of file handles does not clear by itself at once.
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+        };
+        let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
+            state.dropped.warn();
+            continue;
+        };
+        let connection = Connection {
+            side,
+            peer: peer.ip().to_canonical(),
+            stop: stop.clone(),
+            held: Held {
+                _slot: Arc::new(slot),
+                _drain: drain.clone(),
+            },
+        };
+        tokio::spawn(serve(stream, connection, Arc::clone(&state)));
+    }
+}
+
+async fn serve<A: App>(stream: TcpStream, from: Connection, state: Arc<State<A>>) {
+    // Small frames are the common case.
+    let _ = stream.set_nodelay(true);
+    let limits = state.limits;
+    let phase = Arc::new(Phase::default());
+    let io = Watched::new(stream, Arc::clone(&phase), limits.header_timeout);
+    let stop = from.stop.clone();
+    let service = service_fn(move |request| {
+        phase.request_read();
+        let phase = Arc::clone(&phase);
+        let response = handle(Arc::clone(&state), from.clone(), request);
+        async move {
+            let response = response.await;
+            // An upgraded connection never waits for another head.
+            if response.status() != StatusCode::SWITCHING_PROTOCOLS {
+                phase.request_answered();
+            }
+            Ok::<_, Infallible>(response)
+        }
+    });
+    let mut connection = pin!(
+        http1::Builder::new()
+            .timer(TokioTimer::new())
+            .header_read_timeout(limits.idle_timeout)
+            .max_buf_size(limits.max_head_bytes.max(8192))
+            .serve_connection(TokioIo::new(io), service)
+            .with_upgrades()
+    );
+    // A broken or slow connection is the client's business, not an error of the server.
+    tokio::select! {
+        _ = connection.as_mut() => {}
+        () = stopped(stop) => {
+            connection.as_mut().graceful_shutdown();
+            let _ = tokio::time::timeout(DRAIN, connection).await;
+        }
+    }
+}
+
+fn refused(code: &str, message: &str) -> Response<Body> {
+    closing(json_response(
+        StatusCode::FORBIDDEN,
+        &json!({ "code": code, "message": message }),
+    ))
+}
+
+/// Keeps web pages from sending commands: one that reaches this server through its own name
+/// fails on `Host`, one from elsewhere on `Origin`, and none can add the app header.
+fn check(headers: &HeaderMap, host: &str, names: &[String]) -> Result<(), Response<Body>> {
+    let named = host.parse::<http::uri::Authority>().is_ok_and(|authority| {
+        !host.contains('@')
+            && names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(authority.host().trim_end_matches('.')))
+    });
+    if !named {
+        return Err(refused(
+            "host_refused",
+            "The Host header of this request does not name this server.",
+        ));
+    }
+    let own = format!("http://{host}");
+    let mut origins = headers.get_all(header::ORIGIN).iter();
+    if origins.any(|origin| !origin.as_bytes().eq_ignore_ascii_case(own.as_bytes())) {
+        return Err(refused(
+            "origin_refused",
+            "Web pages cannot use this server.",
+        ));
+    }
+    if !cfg!(feature = "ts-client") && !headers.contains_key(APP_HEADER) {
+        return Err(refused(
+            "app_header_missing",
+            "This request does not come from the Vanish app: it has no x-vanish-app header.",
+        ));
+    }
+    Ok(())
+}
+
+async fn handle<A: App>(
+    state: Arc<State<A>>,
+    from: Connection,
+    mut request: Request<Incoming>,
+) -> Response<Body> {
+    // HTTP/1.1 requires exactly one Host.
+    let mut hosts = request.headers().get_all(header::HOST).iter();
+    let (Some(Ok(host)), None) = (hosts.next().map(|host| host.to_str()), hosts.next()) else {
+        return closing(empty(StatusCode::BAD_REQUEST));
+    };
+    let own = state.tailnet.own();
+    // Programs on this PC are let in, whichever of its own addresses they use.
+    let local = from.side == Side::ThisPc
+        || from.peer == Ipv4Addr::LOCALHOST
+        || own.addresses.contains(&from.peer);
+    if !local && let Err(refusal) = state.tailnet.admit(from.peer).await {
+        return refused("device_refused", &refusal.to_string());
+    }
+    let this_pc;
+    let names = match from.side {
+        Side::ThisPc => {
+            this_pc = ["127.0.0.1".to_owned(), "localhost".to_owned()];
+            &this_pc[..]
+        }
+        Side::Tailnet => &own.names[..],
+    };
+    if let Err(response) = check(request.headers(), host, names) {
+        return response;
+    }
+    #[cfg(feature = "ts-client")]
+    if let Some(response) = crate::ts_client::answer(request.method(), request.uri().path()) {
+        return response;
+    }
+    match (request.method(), request.uri().path()) {
+        (&Method::GET, "/ws") => socket::upgrade(&*state.app, local, from, &mut request),
+        (&Method::GET, "/.well-known/t3/environment") => descriptor(state.app.environment()),
+        _ => state.app.route(request).await,
+    }
+}
+
+fn descriptor(mut environment: Value) -> Response<Body> {
+    environment["orchestrationProtocolVersion"] = ORCHESTRATION_PROTOCOL.into();
+    environment["capabilities"]["wsAckWindow"] = 4.into();
+    json_response(StatusCode::OK, &environment)
+}
