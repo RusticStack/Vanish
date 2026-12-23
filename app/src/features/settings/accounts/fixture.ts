@@ -47,7 +47,7 @@ const account = (id: string, provider: Provider, name: string, rest: Partial<Acc
   id, provider, name,
   color: null,
   enabled: true,
-  isDefault: false,
+  defaultModel: null,
   builtIn: false,
   changed: false,
   installed: true,
@@ -69,13 +69,13 @@ const signedOut = { status: "unauthenticated", email: null, label: null } as con
 function invented(now: number): Account[] {
   return [
     account("codex", "codex", "Codex", {
-      builtIn: true, isDefault: true,
+      builtIn: true,
       auth: { status: "authenticated", email: "ada@harbor.example", label: "ChatGPT Pro" },
       limits: windows(now, 41, 18),
       update: { latestVersion: "0.163.0", canUpdate: true, command: "npm install -g @openai/codex@latest", required: false, phase: "idle", message: null },
     }),
     account("claudeAgent", "claude", "Claude", {
-      builtIn: true, isDefault: true,
+      builtIn: true, defaultModel: "Claude Opus 5.5",
       auth: { status: "authenticated", email: "ada@harbor.example", label: "Claude Max" },
       limits: windows(now, 63, 34, [{ id: "weekly-opus", kind: "weekly", label: "Opus", usedPercent: 92, resetsAt: now + 26 * HOUR + 0.5 * MINUTE }]),
       environment: [
@@ -95,7 +95,7 @@ function invented(now: number): Account[] {
       config: { homePath: "~/.claude-accounts/studio" },
     }),
     account("antigravity", "antigravity", "Antigravity", {
-      builtIn: true, isDefault: true, enabled: false,
+      builtIn: true, enabled: false,
       auth: { status: "authenticated", email: "ada@harbor.example", label: "Google AI Pro" },
       limits: { checkedAt: now, windows: [], needsUsageAccess: false, unavailable: { reason: "unsupported", message: null } },
     }),
@@ -104,7 +104,7 @@ function invented(now: number): Account[] {
 
 const bare = (installed: boolean) => (item: Account): Account => ({
   ...item, installed, version: installed ? item.version : null, enabled: item.provider !== "antigravity", status: installed ? "error" : "warning", auth: installed ? signedOut : { status: "unknown", email: null, label: null },
-  models: [], environment: [], limits: null, update: null, message: null,
+  models: [], environment: [], limits: null, update: null, message: null, defaultModel: null,
 });
 
 const idle: AuthState = { phase: "idle", message: null, interaction: null };
@@ -244,17 +244,20 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
       }
     },
     setDefault: async (_server, id) => {
-      const provider = find(id).provider;
-      patchProvider(provider, (item) => ({ isDefault: item.id === id }));
+      const next = id === null ? undefined : find(id);
+      const before = untracked(list).find((item) => item.defaultModel !== null);
+      const shown = next?.models.filter((item) => !item.hidden) ?? [];
+      const kept = before?.provider === next?.provider ? before?.defaultModel : null;
+      const model = kept ?? (shown.find((item) => item.favorite) ?? shown[0])?.name ?? null;
+      if (next && !model) return refuse("This account has no model yet. Sign in first.");
+      list.update((items) => items.map((item) => ({ ...item, defaultModel: item.id === id ? model : null })));
     },
     reset: async (_server, id) => {
       // The sign-in is the vendor's and stays.
       patch(id, { name: { claude: "Claude", codex: "Codex", antigravity: "Antigravity" }[find(id).provider], color: null, enabled: false, changed: false, config: {}, environment: [] });
     },
     remove: async (_server, id) => {
-      const gone = find(id);
       list.update((items) => items.filter((item) => item.id !== id));
-      if (gone.isDefault) patch(untracked(list).find((item) => item.provider === gone.provider)!.id, { isDefault: true });
     },
     changePreferences: async (_server, change) => preferences.update((value) => ({ ...value, ...change })),
 
