@@ -48,8 +48,9 @@ pub enum Event {
     /// The `usage` object of the main agent's request that streams now; `start` marks a new
     /// request.
     Usage { usage: Value, start: bool },
-    /// The model the main agent's messages come from, when it is first seen or changes.
-    Model(String),
+    /// A whole message of the main agent: where its conversation can be resumed or forked, and
+    /// the model it came from.
+    AssistantMessage { uuid: String, model: Option<String> },
     /// A `result` message as the program sent it, also one that ends no turn here, such as that of
     /// a segment a steer cut off.
     ResultMessage(Value),
@@ -231,6 +232,8 @@ pub struct PermissionRequest {
     pub reason: Option<String>,
     /// False when the CLI forbids a standing grant for this request.
     pub can_allow_for_session: bool,
+    /// An `ask` rule of the settings made the CLI ask.
+    pub matched_ask_rule: bool,
     /// Set when a subagent asks.
     pub agent_id: Option<String>,
 }
@@ -263,6 +266,8 @@ pub struct Subagent {
     pub task_id: String,
     /// The `Agent` call that launched it; child events name it as their parent.
     pub tool_id: Option<String>,
+    /// The `Agent` call of the subagent that launched this one.
+    pub parent_tool_id: Option<String>,
     pub title: String,
     pub prompt: Option<String>,
     pub progress: Option<String>,

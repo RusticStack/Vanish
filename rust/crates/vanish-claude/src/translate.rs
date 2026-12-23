@@ -61,8 +61,6 @@ struct Block {
 
 #[derive(Default)]
 struct Turn {
-    /// The last model reported for this turn.
-    model: String,
     /// A prompt or a CLI message opened a turn that has not ended.
     active: bool,
     interrupted: bool,
@@ -109,6 +107,8 @@ pub enum Decision {
 /// What an `Agent` call asked its subagent to run with.
 struct Launch {
     tool_id: String,
+    /// The `Agent` call of the subagent that made this one.
+    parent: Option<String>,
     model: Option<String>,
     effort: Option<String>,
 }
@@ -671,7 +671,8 @@ impl Translator {
         }
     }
 
-    fn launched(&mut self, block: &Value, root: bool) {
+    fn launched(&mut self, block: &Value, parent: Option<&str>) {
+        let root = parent.is_none();
         let input = &block["input"];
         let asked = |key: &str| {
             input[key]
@@ -689,6 +690,7 @@ impl Translator {
         }
         self.launches.push_back(Launch {
             tool_id: str_of(block, "id").to_owned(),
+            parent: parent.map(str::to_owned),
             model,
             effort: asked("effort"),
         });
@@ -752,7 +754,7 @@ impl Translator {
                     let (id, name) = (str_of(block, "id"), str_of(block, "name"));
                     // A nested launch is reported as a subagent of its own.
                     if name == "Agent" {
-                        self.launched(block, false);
+                        self.launched(block, Some(&parent));
                     } else {
                         self.start_tool(
                             id,
@@ -782,9 +784,11 @@ impl Translator {
 
     fn root_assistant(&mut self, message: &Value, out: &mut Out) {
         let model = str_of(&message["message"], "model");
-        if !model.is_empty() && model != "<synthetic>" && self.turn.model != model {
-            model.clone_into(&mut self.turn.model);
-            out.events.push_back(Event::Model(model.to_owned()));
+        if let Some(uuid) = owned(message, "uuid") {
+            out.events.push_back(Event::AssistantMessage {
+                uuid,
+                model: (!model.is_empty() && model != "<synthetic>").then(|| model.to_owned()),
+            });
         }
         self.turn.assistant_limited = message["error"] == "rate_limit";
         if message["error"] == "authentication_failed" {
@@ -863,7 +867,7 @@ impl Translator {
                 kind if is_tool_use(kind) => {
                     let (id, name) = (str_of(block, "id").to_owned(), str_of(block, "name"));
                     match name {
-                        "Agent" => self.launched(block, true),
+                        "Agent" => self.launched(block, None),
                         "TodoWrite" => out.events.push_back(Event::Todos(todos(&block["input"]))),
                         _ => {
                             self.start_tool(&id, name, block["input"].clone(), None, out);
@@ -1177,6 +1181,7 @@ impl Translator {
                 info: Subagent {
                     task_id,
                     tool_id: tool_id.clone(),
+                    parent_tool_id: None,
                     title: title.clone(),
                     prompt: None,
                     progress: None,
@@ -1207,6 +1212,7 @@ impl Translator {
             .position(|l| Some(&l.tool_id) == tool_id.as_ref())
             && let Some(launch) = self.launches.remove(at)
         {
+            task.info.parent_tool_id = task.info.parent_tool_id.take().or(launch.parent);
             task.info.model = task.info.model.take().or(launch.model);
             task.info.effort = task.info.effort.take().or(launch.effort);
         }
@@ -1475,6 +1481,7 @@ impl Translator {
                     reason: (!reason.is_empty() && reason != prompt).then_some(reason),
                     prompt,
                     can_allow_for_session: options["suppressAlwaysAllowRule"] != true,
+                    matched_ask_rule: !options["matchedAskRule"].is_null(),
                     agent_id,
                 }));
                 let suggestions = options["suggestions"]
