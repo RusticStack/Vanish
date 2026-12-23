@@ -1,0 +1,126 @@
+// The list over the composer: files after @, skills after $, commands after /.
+import { computed, List, Overlay, signal, Text, untracked, View, type ListRef, type ViewRef } from "nsh";
+import { cx, Icon, popupSurface, Spinner, type IconName } from "../../ui";
+import type { Composing, Suggestion, SuggestionKind } from "./data";
+import type { OpenTrigger } from "./field";
+
+const ROW = 32;
+/** A search that takes longer says so. */
+const SLOW = 150;
+
+const icons: Record<SuggestionKind, IconName | null> = {
+  file: "file",
+  folder: "folder",
+  thread: "message-square",
+  skill: "sparkles",
+  command: null,
+  app: null,
+};
+
+const nothing = { "@": "No matching files or folders.", $: "No matching skill.", "/": "No matching command." };
+
+/** What the typed word finds, and which of it is highlighted. */
+export function suggestions(data: () => Composing) {
+  const trigger = signal<OpenTrigger | null>(null);
+  const found = signal<readonly Suggestion[]>([]);
+  const at = signal(0);
+  const slow = signal(false);
+  const answered = signal(false);
+  let asked = 0;
+  let list: ListRef | undefined;
+
+  const close = () => {
+    asked += 1;
+    trigger.set(null);
+    found.set([]);
+    slow.set(false);
+    answered.set(false);
+  };
+  return {
+    trigger,
+    found,
+    at,
+    slow,
+    answered,
+    close,
+    open: computed(() => trigger() !== null && (found().length > 0 || slow() || answered())),
+    /** With nothing to choose, the keys stay with the text. */
+    choosing: computed(() => trigger() !== null && found().length > 0),
+    list: (made: ListRef) => (list = made),
+    async ask(next: OpenTrigger | null) {
+      if (!next) {
+        close();
+        return;
+      }
+      trigger.set(next);
+      const mine = (asked += 1);
+      const timer = setTimeout(() => {
+        if (asked === mine) slow.set(true);
+      }, SLOW);
+      const answer = await data()
+        .suggest(next.marker, next.query, next.atStart)
+        .catch(() => []);
+      clearTimeout(timer);
+      if (asked !== mine) return;
+      slow.set(false);
+      answered.set(true);
+      found.set(answer);
+      at.set(0);
+    },
+    move(step: 1 | -1) {
+      const count = untracked(found).length;
+      if (count === 0) return;
+      at.update((index) => (index + step + count) % count);
+      list?.scrollToIndex({ index: untracked(at), animated: false, viewPosition: 0.5 });
+    },
+  };
+}
+
+export type Suggestions = ReturnType<typeof suggestions>;
+
+export function SuggestionList(props: { suggestions: Suggestions; anchor: ViewRef | null; width: number; onChoose: (suggestion: Suggestion) => void }) {
+  const list = props.suggestions;
+  return (
+    <If when={list.open() && props.anchor !== null}>
+      <Overlay anchor={props.anchor} placement="top" offset={6} margin={8} onPressOutside={list.close} class={cx(popupSurface, "p-1")} style={{ width: props.width }}>
+        {list.found().length > 0 ? (
+          <List
+            ref={list.list}
+            each={list.found()}
+            keyExtractor={(item) => item.id}
+            estimatedItemSize={ROW}
+            accessibilityLabel="Suggestions"
+            testID="suggestions"
+            style={{ height: Math.min(list.found().length, 9) * ROW }}
+          >
+            {(item, index) => (
+              <View
+                class={cx("h-8 flex-row items-center gap-2 rounded-md px-2", index() === list.at() && "bg-accent", item().disabled && "opacity-64")}
+                role="option"
+                accessibilityLabel={item().label}
+                accessibilityState={{ selected: index() === list.at(), disabled: item().disabled !== null }}
+                onMouseMove={() => list.at.set(index())}
+                focusable={false}
+                onPress={() => {
+                  if (!item().disabled) props.onChoose(item());
+                }}
+              >
+                {icons[item().kind] ? <Icon name={icons[item().kind]!} size="sm" /> : null}
+                <Text class="shrink-0 truncate text-sm text-popover-foreground" style={{ maxWidth: "45%" }}>
+                  {item().label}
+                </Text>
+                <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item().disabled ?? item().detail ?? ""}</Text>
+                {item().badge ? <Text class="shrink-0 text-xs text-muted-foreground">{item().badge}</Text> : null}
+              </View>
+            )}
+          </List>
+        ) : (
+          <View class="h-8 flex-row items-center gap-2 px-2">
+            {list.slow() ? <Spinner size="sm" tone="muted" /> : null}
+            <Text class="text-sm text-muted-foreground">{list.slow() ? "Searching…" : nothing[list.trigger()?.marker ?? "@"]}</Text>
+          </View>
+        )}
+      </Overlay>
+    </If>
+  );
+}

@@ -224,7 +224,13 @@ pub(super) fn send(
         }
     }
     if let Mode::Steer(target_id) | Mode::Restart(target_id) = &mode {
-        ensure_goal_command_supported(plan, command, &model_selection.instance_id)?;
+        ensure_goal_command_supported(
+            plan,
+            &command.command_id,
+            COMMAND,
+            (&command.text, &command.attachments),
+            &model_selection.instance_id,
+        )?;
         let selection = if delegated_completion.is_none() && notification.is_none() {
             model_selection
         } else {
@@ -341,7 +347,13 @@ pub(super) fn send(
             thread.model_selection.clone()
         };
     }
-    ensure_goal_command_supported(plan, command, &model_selection.instance_id)?;
+    ensure_goal_command_supported(
+            plan,
+            &command.command_id,
+            COMMAND,
+            (&command.text, &command.attachments),
+            &model_selection.instance_id,
+        )?;
     // A client send resumes a held queue. Answering a question leaves it paused.
     let worktree_setup_unresolved =
         thread.worktree_path.is_none() && view.has_unprepared_worktree_run(thread_id)?;

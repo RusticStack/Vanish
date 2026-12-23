@@ -1,0 +1,624 @@
+// Invented data behind the composer's interface, for tests and pictures.
+import { host, signal, Storage, untracked, type Signal } from "nsh";
+import { chatKey, client, findThread, type ChatRef } from "../../shell/api";
+import type {
+  AgentRequest,
+  Answers,
+  ApprovalDecision,
+  Attachment,
+  Composing,
+  ContextUse,
+  Goal,
+  InteractionMode,
+  Model,
+  ModelOption,
+  ModelSelection,
+  NewFile,
+  Notice,
+  Outgoing,
+  ProviderInstance,
+  QueuedMessage,
+  RuntimeMode,
+  Stashed,
+  Suggestion,
+  Target,
+  Turn,
+} from "./data";
+
+const HOUR = 3_600_000;
+const NOW = Date.UTC(2026, 11, 23, 12, 0, 0);
+
+const effort = (levels: readonly string[], defaultValue: string): ModelOption => ({
+  id: "effort",
+  label: "Reasoning",
+  type: "select",
+  role: "reasoning",
+  choices: levels.map((level) => ({ id: level, label: { xhigh: "Extra high", max: "Max" }[level] ?? level[0]!.toUpperCase() + level.slice(1), description: null })),
+  defaultValue,
+});
+
+const fast: ModelOption = { id: "fastMode", label: "Fast mode", type: "boolean", role: null, choices: [], defaultValue: "false" };
+const contextSize: ModelOption = {
+  id: "contextWindow",
+  label: "Context window",
+  type: "select",
+  role: null,
+  choices: [
+    { id: "200k", label: "200k", description: null },
+    { id: "1m", label: "1M", description: "Uses more of the limit" },
+  ],
+  defaultValue: "200k",
+};
+
+const model = (slug: string, name: string, options: ModelOption[], rest: Partial<Model> = {}): Model => ({
+  slug,
+  name,
+  subProvider: null,
+  isNew: false,
+  isLegacy: false,
+  options,
+  ...rest,
+});
+
+const claudeEffort = effort(["low", "medium", "high", "xhigh", "max"], "high");
+const codexEffort = effort(["low", "medium", "high", "xhigh"], "medium");
+
+const providers: ProviderInstance[] = [
+  {
+    instanceId: "claude",
+    driver: "claude",
+    label: "Claude",
+    problem: null,
+    models: [
+      model("claude-opus-5-6", "Opus 5.6", [claudeEffort, contextSize, fast], { isNew: true }),
+      model("claude-sonnet-5-6", "Sonnet 5.6", [claudeEffort, contextSize]),
+      model("claude-haiku-5-5", "Haiku 5.5", []),
+      model("claude-opus-4-8", "Opus 4.8", [claudeEffort], { isLegacy: true }),
+    ],
+    runtimeModes: ["approval-required", "auto-accept-edits", "auto", "full-access"],
+    supportsPlan: true,
+    limits: [
+      { id: "5h", label: "5-hour limit", usedPercent: 42, resetsAt: NOW + 2.2 * HOUR },
+      { id: "week", label: "Weekly limit", usedPercent: 71, resetsAt: NOW + 70 * HOUR },
+    ],
+  },
+  {
+    instanceId: "claude-work",
+    driver: "claude",
+    label: "Claude (work)",
+    problem: "Not signed in",
+    models: [model("claude-opus-5-6", "Opus 5.6", [claudeEffort])],
+    runtimeModes: ["approval-required", "auto-accept-edits", "auto", "full-access"],
+    supportsPlan: true,
+    limits: [],
+  },
+  {
+    instanceId: "codex",
+    driver: "codex",
+    label: "Codex",
+    problem: null,
+    models: [
+      model("gpt-6.3-astra", "GPT-6.3 Astra", [codexEffort, fast], { isNew: true }),
+      model("gpt-6-astra", "GPT-6 Astra", [codexEffort, fast]),
+      model("gpt-6-luna", "GPT-6 Luna", [codexEffort]),
+    ],
+    runtimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+    supportsPlan: true,
+    limits: [{ id: "5h", label: "5-hour limit", usedPercent: 12, resetsAt: NOW + 4 * HOUR }],
+  },
+  {
+    instanceId: "antigravity",
+    driver: "antigravity",
+    label: "Antigravity",
+    problem: null,
+    models: [model("antigravity-default", "Default", []), model("gemini-4-pro", "Gemini 4 Pro", [])],
+    runtimeModes: ["approval-required", "full-access"],
+    supportsPlan: false,
+    limits: [],
+  },
+];
+
+const files = [
+  "src/limits.ts",
+  "src/routes/public.ts",
+  "src/routes/admin.ts",
+  "src/queue/worker.ts",
+  "src/queue/index.ts",
+  "tests/limits.test.ts",
+  "docs/setup.md",
+  "package.json",
+  "README.md",
+];
+
+const skills = [
+  ["review-changes", "Reads the open changes and lists what to fix", "Project"],
+  ["release-notes", "Writes the notes for the next release", "Personal"],
+  ["write-tests", "Adds tests for the behavior that changed", "Project"],
+] as const;
+
+const commands = [
+  ["/model", "Switch the model of this chat", "model"],
+  ["/side", "Ask something in a side chat", "side"],
+  ["/fork", "Continue in a new chat from the last answer", "fork"],
+  ["/clear", "Start fresh; earlier messages stay visible", "clear"],
+  ["/compact", "Summarize the conversation so far", null],
+  ["/goal", "Work until a goal is reached", null],
+] as const;
+
+const none = { problem: null, approval: null, question: null, plan: null, secret: null, handoff: null };
+
+const LONG_COMMAND = Array.from(
+  { length: 60 },
+  (_, line) => `psql "$DATABASE_URL" -c "ALTER TABLE orders_${String(line).padStart(2, "0")} ADD COLUMN archived_at timestamptz;"`,
+).join(" && \\\n");
+
+const PATCH = `diff --git a/src/limits.ts b/src/limits.ts
+--- a/src/limits.ts
++++ b/src/limits.ts
+@@ -1,9 +1,14 @@
+ import { store } from "./store";
+ 
+-const LIMIT = 100;
++const LIMITS = { public: 60, admin: 600 } as const;
++
++export type Route = keyof typeof LIMITS;
+ 
+-export async function allow(key: string) {
+-  const used = await store.increment(key);
+-  return used <= LIMIT;
++/** Whether one more request of this key is within its limit. */
++export async function allow(key: string, route: Route) {
++  const used = await store.increment(\`\${route}:\${key}\`);
++  return used <= LIMITS[route];
+ }
+ 
+ export const window = 60_000;
+`;
+
+const allowOptions = [
+  { decision: "accept", label: "Allow once", warning: null },
+  { decision: "acceptForSession", label: "Always allow this session", warning: null },
+  { decision: "decline", label: "Decline", warning: null },
+  { decision: "cancel", label: "Decline and stop", warning: null },
+] as const;
+
+/** Everything an agent can ask, for the pictures and tests. */
+export const asks = {
+  command: (chat: ChatRef, id = "ask-command"): AgentRequest => ({
+    ...none,
+    id,
+    chat,
+    from: null,
+    approval: {
+      title: "Command approval",
+      appName: null,
+      text: "npm run migrate -- --to 0042_rate_limits",
+      language: "bash",
+      marks: [],
+      patch: null,
+      reason: "Creates the table that counts requests.",
+      whyAsked: null,
+      options: allowOptions,
+      supportsFeedback: true,
+    },
+  }),
+  longCommand: (chat: ChatRef): AgentRequest => ({
+    ...none,
+    id: "ask-long",
+    chat,
+    from: null,
+    approval: {
+      title: "Command approval",
+      appName: null,
+      text: LONG_COMMAND,
+      language: "bash",
+      marks: [{ line: 0, start: 10, end: 11, label: "U+202E" }],
+      patch: null,
+      reason: null,
+      whyAsked: "Full access skips approvals, but the agent still stops for a few safety checks of its own that no setting can skip.",
+      options: [allowOptions[0], { decision: "acceptAlways", label: "Always allow in this project", warning: "Every command of this kind then runs without asking." }, allowOptions[2]],
+      supportsFeedback: false,
+    },
+  }),
+  edit: (chat: ChatRef): AgentRequest => ({
+    ...none,
+    id: "ask-edit",
+    chat,
+    from: "Write the limiter",
+    approval: {
+      title: "File change approval",
+      appName: null,
+      text: "src/limits.ts",
+      language: null,
+      marks: [],
+      patch: PATCH,
+      reason: null,
+      whyAsked: null,
+      options: allowOptions,
+      supportsFeedback: true,
+    },
+  }),
+  question: (chat: ChatRef): AgentRequest => ({
+    ...none,
+    id: "ask-question",
+    chat,
+    from: null,
+    question: {
+      dismissible: false,
+      questions: [
+        {
+          id: "where",
+          header: "Sidebar",
+          question: "Where should the width of the sidebar be kept?",
+          options: [
+            { label: "On this device", description: "Each computer keeps its own width", value: "device", preview: null },
+            { label: "On the server", description: "The same width everywhere", value: "server", preview: null },
+          ],
+          multiSelect: false,
+          minSelections: null,
+          allowCustomAnswer: true,
+          initialAnswer: null,
+          required: null,
+        },
+        {
+          id: "browsers",
+          header: "Tests",
+          question: "Which window sizes should the test cover?",
+          options: [
+            { label: "Narrow", description: "640 points", value: "640", preview: null },
+            { label: "Default", description: "1100 points", value: "1100", preview: null },
+            { label: "Wide", description: "1920 points", value: "1920", preview: null },
+          ],
+          multiSelect: true,
+          minSelections: null,
+          allowCustomAnswer: true,
+          initialAnswer: null,
+          required: null,
+        },
+      ],
+    },
+  }),
+  plan: (chat: ChatRef): AgentRequest => ({
+    ...none,
+    id: "ask-plan",
+    chat,
+    from: null,
+    plan: {
+      title: "Move the queue to its own worker",
+      markdown:
+        "The queue runs inside the web process today, so a slow job delays requests.\n\n1. Add `src/queue/worker.ts` with its own entry point.\n2. Move `drain()` there and keep `enqueue()` where it is.\n3. Start the worker from `npm run dev`.\n4. Cover a crash in the middle of a job with a test.\n\n**Not included:** retries with a delay.",
+    },
+  }),
+  secret: (chat: ChatRef): AgentRequest => ({
+    ...none,
+    id: "ask-secret",
+    chat,
+    from: null,
+    secret: {
+      label: "STRIPE_TEST_KEY",
+      reason: "The payment tests call the test mode of Stripe.",
+      url: "https://dashboard.stripe.com/test/apikeys",
+      fields: [{ name: "value", label: "STRIPE_TEST_KEY", placeholder: "sk_test_…", secret: true, optional: false }],
+      toFile: true,
+    },
+  }),
+  handoff: (chat: ChatRef): AgentRequest => ({
+    ...none,
+    id: "ask-handoff",
+    chat,
+    from: null,
+    handoff: {
+      places: [
+        { environmentId: "tower", label: "Tower", problem: null, projects: [] },
+        { environmentId: "laptop", label: "Laptop", problem: "Offline", projects: [] },
+      ],
+    },
+  }),
+};
+
+const queued = (runId: string, text: string, rest: Partial<QueuedMessage> = {}): QueuedMessage => ({
+  runId,
+  text,
+  attachments: [],
+  from: null,
+  held: null,
+  saving: false,
+  ...rest,
+});
+
+const idle: Turn = { phase: "idle", runId: null, canSteer: false, stopTimedOut: false, canResume: false };
+const running: Turn = { phase: "running", runId: "run-1", canSteer: true, stopTimedOut: false, canResume: false };
+
+/** One target's data as signals a test can set. */
+export interface FixtureComposing extends Composing {
+  target: Target;
+  set: {
+    connected: Signal<boolean>;
+    blocked: Signal<string | null>;
+    turn: Signal<Turn>;
+    requests: Signal<readonly AgentRequest[]>;
+    queue: Signal<readonly QueuedMessage[]>;
+    goal: Signal<Goal | null>;
+    notices: Signal<readonly Notice[]>;
+    context: Signal<ContextUse | null>;
+    attachments: Signal<readonly Attachment[]>;
+  };
+  /** Every command that went out, in order. */
+  sent: { command: string; value: unknown }[];
+  /** The next command fails with this text. */
+  failNext(text: string): void;
+}
+
+/** What a test can do to a chat while the app runs: `app.host.send("composer", change)`. */
+export interface FixtureChange {
+  /** The thread's id; left out, the new chat. */
+  thread?: string;
+  /** One more request of this kind. */
+  ask?: keyof typeof asks;
+  /** The next command fails with this text. */
+  fail?: string;
+  set?: { [K in keyof FixtureComposing["set"]]?: ReturnType<FixtureComposing["set"][K]> };
+}
+
+/** The storage entry with every command that went out, for tests. */
+export const SENT = "fixture.composer.sent";
+const record: { command: string; value: unknown }[] = [];
+
+host.on("composer", (data) => {
+  const change = data as FixtureChange;
+  const chat = change.thread ? { server: "local", thread: change.thread } : null;
+  const target = [...open.values()].find((item) => item.target.chat?.thread === change.thread);
+  if (!target) return;
+  if (change.fail) target.failNext(change.fail);
+  if (change.ask && chat) {
+    const request = asks[change.ask](chat);
+    target.set.requests.update((list) => [...list, { ...request, id: `${request.id}-${list.length + 1}` }]);
+  }
+  for (const [key, value] of Object.entries(change.set ?? {})) (target.set[key as keyof FixtureComposing["set"]] as Signal<unknown>).set(value);
+});
+
+const open = new Map<string, FixtureComposing>();
+/** Projects of one repository on other machines: `server/project here` to the project there. */
+export const elsewhere = new Map<string, string>();
+const keyOf = (target: Target) => (target.chat ? chatKey(target.chat) : `new/${target.server}/${target.projectId ?? ""}`);
+
+function start(target: Target): Partial<Record<"turn" | "requests" | "queue" | "goal" | "context" | "notices", unknown>> {
+  const chat = target.chat;
+  switch (chat?.thread) {
+    case "flaky":
+      return {
+        turn: running,
+        queue: [queued("q1", "Then run the whole suite twice"), queued("q2", "And write down which tests were slow")],
+        goal: { title: "Pursuing goal", objective: "The upload test passes 50 times in a row", progress: "48k / 200k tokens · 6m · 3 checks", active: true, canResume: false, canClear: true },
+        context: { usedTokens: 48_200, maxTokens: 272_000 },
+      };
+    case "limits":
+      return { turn: running, requests: [asks.command(chat), asks.edit(chat)], context: { usedTokens: 141_000, maxTokens: 200_000 } };
+    case "theme":
+      return { turn: running, requests: [asks.question(chat)], context: { usedTokens: 22_000, maxTokens: 200_000 } };
+    case "seed":
+      return { turn: { ...idle, canResume: true } };
+    default:
+      return chat ? { context: { usedTokens: 61_000, maxTokens: 200_000 } } : {};
+  }
+}
+
+function create(target: Target): FixtureComposing {
+  const from = start(target);
+  const set: FixtureComposing["set"] = {
+    connected: signal(true),
+    blocked: signal<string | null>(null),
+    turn: signal((from.turn as Turn | undefined) ?? idle),
+    requests: signal((from.requests as AgentRequest[] | undefined) ?? []),
+    queue: signal((from.queue as QueuedMessage[] | undefined) ?? []),
+    goal: signal((from.goal as Goal | undefined) ?? null),
+    notices: signal((from.notices as Notice[] | undefined) ?? []),
+    context: signal((from.context as ContextUse | undefined) ?? null),
+    attachments: signal<readonly Attachment[]>([]),
+  };
+  const thread = target.chat ? findThread(target.chat) : undefined;
+  const driver = thread?.provider ?? "claude";
+  const instance = providers.find((item) => item.driver === driver)!;
+  const selection = signal<ModelSelection | null>({ instanceId: instance.instanceId, model: instance.models[0]!.slug, options: [] });
+  const runtimeMode = signal<RuntimeMode>("full-access");
+  const interactionMode = signal<InteractionMode>("default");
+  const favorites = signal<readonly string[]>(["claude/claude-opus-5-6"]);
+  const stashed = signal<readonly Stashed[]>([]);
+  const texts = new Map<string, string>();
+  const sent: FixtureComposing["sent"] = [];
+  let failure: string | null = null;
+  let made = 0;
+
+  const command = async (name: string, value: unknown) => {
+    sent.push({ command: name, value });
+    record.push({ command: name, value });
+    void Storage.setItem(SENT, JSON.stringify(record));
+    await Promise.resolve();
+    if (failure !== null) {
+      const text = failure;
+      failure = null;
+      throw new Error(text);
+    }
+  };
+  const resolved = (id: string) => set.requests.update((list) => list.filter((request) => request.id !== id));
+  const respond = async (name: string, request: AgentRequest, value: unknown) => {
+    await command(name, { request: request.id, value });
+    resolved(request.id);
+  };
+
+  return {
+    target,
+    set,
+    sent,
+    failNext: (text) => {
+      failure = text;
+    },
+    connected: set.connected,
+    blocked: set.blocked,
+    turn: set.turn,
+    followUp: () => "steer",
+    requests: set.requests,
+    queue: set.queue,
+    goal: set.goal,
+    notices: set.notices,
+    context: set.context,
+    attachments: set.attachments,
+    providers: () => providers,
+    favorites,
+    setFavorite: async (id, on) => {
+      favorites.update((all) => (on ? [...all, id] : all.filter((item) => item !== id)));
+      await command("setFavorite", { id, on });
+    },
+    selection,
+    runtimeMode,
+    interactionMode,
+    machines: () =>
+      client()
+        .connections()
+        .map((connection) => ({
+          server: connection.server,
+          label: connection.label,
+          connected: connection.connected,
+          projectId: connection.server === target.server ? target.projectId : (elsewhere.get(`${connection.server}/${target.projectId}`) ?? null),
+        })),
+    moveTo: async (to) => {
+      const files = untracked(set.attachments);
+      fixtureComposing(to).set.attachments.update((list) => [...list, ...files]);
+      set.attachments.set([]);
+    },
+    started: () => target.chat !== null,
+    canSwitchTo: (instanceId) => target.chat === null || providers.find((item) => item.instanceId === instanceId)?.driver === driver,
+    history: async (before) => ["Add `clamp` next to `sum` and run the tests.", "What does the queue do on shutdown?"][before] ?? null,
+    attach: async (added: readonly NewFile[]) => {
+      for (const file of added) {
+        made += 1;
+        const name = "path" in file ? file.path.split(/[\\/]/).pop()! : "file" in file ? file.file.name : file.name;
+        const size = "path" in file ? 24_600 : "file" in file ? file.file.size : file.text.length;
+        const image = /\.(png|jpe?g|gif|webp)$/i.test(name);
+        set.attachments.update((list) => [
+          ...list,
+          { id: `file-${made}`, name, kind: image ? "image" : "file", sizeBytes: size, preview: null, state: "ready", progress: null, problem: null },
+        ]);
+      }
+    },
+    detach: (id) => set.attachments.update((list) => list.filter((item) => item.id !== id)),
+    retryAttachment: (id) => set.attachments.update((list) => list.map((item) => (item.id === id ? { ...item, state: "ready", problem: null } : item))),
+    suggest: async (marker, query, atStart) => {
+      const wanted = query.toLowerCase();
+      const has = (text: string) => text.toLowerCase().includes(wanted);
+      const found: Suggestion[] = [];
+      if (marker === "@") {
+        for (const path of files.filter(has)) {
+          const cut = path.lastIndexOf("/");
+          found.push({ id: path, kind: "file", label: path.slice(cut + 1), detail: cut < 0 ? null : path.slice(0, cut), badge: null, insert: `@${path}`, action: null, disabled: null });
+        }
+      } else if (marker === "$") {
+        for (const [name, detail, scope] of skills.filter(([name]) => has(name)))
+          found.push({ id: name, kind: "skill", label: name, detail, badge: scope, insert: `$${name}`, action: null, disabled: null });
+      } else if (atStart) {
+        for (const [name, detail, action] of commands.filter(([name]) => has(name)))
+          found.push({ id: name, kind: action ? "app" : "command", label: name, detail, badge: null, insert: name, action, disabled: null });
+      }
+      return found;
+    },
+    setSelection: async (value) => {
+      selection.set(value);
+      await command("setSelection", value);
+    },
+    setRuntimeMode: async (value) => {
+      runtimeMode.set(value);
+      await command("setRuntimeMode", value);
+    },
+    setInteractionMode: async (value) => {
+      interactionMode.set(value);
+      await command("setInteractionMode", value);
+    },
+    send: async (message: Outgoing) => {
+      await command("send", message);
+      set.attachments.set([]);
+      if (message.delivery === "queue") {
+        made += 1;
+        set.queue.update((list) => [...list, queued(`queued-${made}`, message.text)]);
+        return target.chat!;
+      }
+      if (target.chat) client().sendMessage(target.chat, message.text);
+      return target.chat ?? { server: target.server, thread: "docs" };
+    },
+    stop: async () => {
+      set.turn.update((turn) => ({ ...turn, phase: "stopping" }));
+      await command("stop", null);
+    },
+    resume: async () => {
+      await command("resume", null);
+      set.turn.set(running);
+    },
+    sendQueued: async (runId) => {
+      await command("sendQueued", runId);
+      set.queue.update((list) => list.filter((item) => item.runId !== runId));
+    },
+    editQueued: async (runId, text) => {
+      await command("editQueued", { runId, text });
+      set.queue.update((list) => list.map((item) => (item.runId === runId ? { ...item, text } : item)));
+    },
+    moveQueued: async (runId, before) => {
+      await command("moveQueued", { runId, before });
+      set.queue.update((list) => {
+        const moved = list.find((item) => item.runId === runId)!;
+        const rest = list.filter((item) => item.runId !== runId);
+        const at = before === null ? rest.length : rest.findIndex((item) => item.runId === before);
+        return [...rest.slice(0, at), moved, ...rest.slice(at)];
+      });
+    },
+    removeQueued: async (runId) => {
+      await command("removeQueued", runId);
+      set.queue.update((list) => list.filter((item) => item.runId !== runId));
+    },
+    decide: (request, decision: ApprovalDecision, feedback) => respond("decide", request, { decision, feedback }),
+    answer: (request, answers: Answers) => respond("answer", request, answers),
+    dismissQuestion: (request) => respond("dismissQuestion", request, null),
+    implement: (request, newChat) => respond("implement", request, { newChat }),
+    dismissPlan: (request) => respond("dismissPlan", request, null),
+    answerSecret: (request, values) => respond("answerSecret", request, values === null ? null : Object.keys(values)),
+    answerHandoff: (request, place) => respond("answerHandoff", request, place),
+    act: async (notice, action) => {
+      await command("act", { notice, action });
+      set.notices.update((list) => list.filter((item) => item.id !== notice));
+    },
+    setGoal: async (action) => {
+      await command("setGoal", action);
+      if (action === "clear") set.goal.set(null);
+    },
+    stashed,
+    stash: async (text) => {
+      await command("stash", text);
+      made += 1;
+      stashed.update((list) => [{ id: `stash-${made}`, snippet: text.slice(0, 90), files: untracked(set.attachments).length, at: Date.now() }, ...list]);
+      texts.set(`stash-${made}`, text);
+      set.attachments.set([]);
+    },
+    unstash: async (id) => {
+      await command("unstash", id);
+      stashed.update((list) => list.filter((item) => item.id !== id));
+      return texts.get(id) ?? "";
+    },
+    dropStashed: async (id) => {
+      await command("dropStashed", id);
+      stashed.update((list) => list.filter((item) => item.id !== id));
+    },
+    startSideChat: async (text) => {
+      await command("startSideChat", text);
+      return { server: target.server, thread: "docs" };
+    },
+    fork: async () => {
+      await command("fork", null);
+      return { server: target.server, thread: "docs" };
+    },
+  };
+}
+
+export function fixtureComposing(target: Target): FixtureComposing {
+  const key = keyOf(target);
+  let made = open.get(key);
+  if (!made) open.set(key, (made = untracked(() => create(target))));
+  return made;
+}

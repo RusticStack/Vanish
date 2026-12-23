@@ -12,6 +12,8 @@ export interface DeviceSettings {
   threadPopoutWindowsEnabled: boolean;
   composerRequiresModifier: boolean;
   introSeen: boolean;
+  /** The steps after the first intro are not finished. */
+  firstRunPending: boolean;
   /** The sidebar as folders of projects instead of one list. */
   boringSidebarEnabled: boolean;
   boringSidebarMultilineRows: boolean;
@@ -35,6 +37,7 @@ const defaults: DeviceSettings = {
   threadPopoutWindowsEnabled: true,
   composerRequiresModifier: false,
   introSeen: false,
+  firstRunPending: false,
   boringSidebarEnabled: false,
   boringSidebarMultilineRows: false,
   sidebarWorkingShelfEnabled: true,
