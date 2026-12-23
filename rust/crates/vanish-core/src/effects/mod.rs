@@ -6,10 +6,12 @@ mod checkpoint;
 mod control;
 mod delivery;
 mod host;
+pub(crate) mod isolation;
 mod pending;
 mod prompt;
 mod start_context;
 mod turn_start;
+mod rollback;
 pub mod worker;
 
 use std::sync::Arc;
@@ -134,6 +136,20 @@ impl Effects {
             EffectRequest::ProviderTurnRestart { run_id, .. } => {
                 self.interrupt_for_restart(effect).await?;
                 self.start_run(thread_id, run_id, will_retry).await
+            }
+            EffectRequest::ProviderThreadRollback {
+                restore_files,
+                provider_thread_id,
+                checkpoint_id,
+                scope_id,
+            } => {
+                let rewind = rollback::Rewind {
+                    provider_thread_id: provider_thread_id.clone(),
+                    checkpoint_id: checkpoint_id.clone(),
+                    scope_id: scope_id.clone(),
+                    restore_files: restore_files != &Some(false),
+                };
+                self.rollback(effect, rewind, will_retry).await
             }
             EffectRequest::ProviderTurnInterrupt { .. } => self.interrupt(effect).await,
             EffectRequest::ProviderSessionApplyModelSelection {

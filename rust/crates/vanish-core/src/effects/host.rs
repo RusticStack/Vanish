@@ -40,6 +40,9 @@ pub trait Host: Send + Sync + 'static {
         project: Option<&'a ProjectRecord>,
     ) -> BoxFuture<'a, Hold>;
 
+    /// Whether git may be asked to recreate this worktree: paths come from clients.
+    fn is_managed_worktree(&self, worktree: &str) -> bool;
+
     /// Leases for a rewind in a worktree; with `restores_files` turn starts there wait too.
     fn lease_rollback<'a>(&'a self, worktree: &'a str, restores_files: bool)
     -> BoxFuture<'a, Hold>;
