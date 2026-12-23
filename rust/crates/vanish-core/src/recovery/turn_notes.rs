@@ -43,9 +43,7 @@ pub(crate) fn turn_context_notes(
             .is_some_and(|watch| watch.stopped_at.is_some())
     });
     // Whole lists of a thread are read only when some run or watch has something to tell.
-    if run.restart_continuation_of_run_id.is_none()
-        && !watch_stopped
-        && !has_ended_work(conn, run)?
+    if run.restart_continuation_of_run_id.is_none() && !watch_stopped && !has_ended_work(conn, run)?
     {
         return Ok(TurnNotes {
             text: parts.join("\n\n"),
@@ -77,7 +75,8 @@ pub(crate) fn turn_context_notes(
         if !tasks.is_empty() {
             parts.push(notes::stopped_delegated_tasks_note(&tasks));
         }
-        let watches = notes::pending_stopped_pull_request_watches(&history, provider_thread_id, links);
+        let watches =
+            notes::pending_stopped_pull_request_watches(&history, provider_thread_id, links);
         if !watches.is_empty() {
             parts.push(notes::stopped_pull_request_watches_note(&watches));
         }

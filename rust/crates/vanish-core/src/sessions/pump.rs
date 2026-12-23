@@ -10,9 +10,11 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
-use vanish_contracts::{ProviderInstanceId, ProviderTurnId, RunId};
+use vanish_contracts::{
+    ProviderInstanceId, ProviderSessionId, ProviderTurnId, RunId, ThreadId,
+};
 
-use super::release::{self, Reason, Released};
+use super::release::{self, LostWork, Reason, Released};
 use super::run::{Flow, Lost, Run};
 use super::stall::Stall;
 use super::{Key, Shared, bridge};
@@ -273,6 +275,21 @@ impl Pump {
 
     async fn update(&mut self, mut update: Update) {
         match &update {
+            // A query process can exit under a live session, after the run's last event.
+            Update::BackgroundWorkLost {
+                thread_id,
+                provider_thread_id,
+                tasks,
+                ..
+            } => {
+                let lost = LostWork {
+                    provider_thread_id: provider_thread_id.clone(),
+                    tasks: tasks.clone(),
+                    item_ids: Vec::new(),
+                };
+                note_lost_work(&self.shared, thread_id.clone(), vec![lost]).await;
+                return;
+            }
             Update::CommandOutputDelta {
                 thread_id,
                 item_id,
@@ -440,6 +457,12 @@ impl Pump {
         while let Ok(Ok(update)) = self.updates.try_recv() {
             self.update(update).await;
         }
+        let ends_with_process = self.session.background_tasks_end_with_process();
+        let lost = if close.reason == Reason::RuntimeError && ends_with_process {
+            self.lost_work(&entry.record.id).await
+        } else {
+            Vec::new()
+        };
         let mut settling = JoinSet::new();
         for run in std::mem::take(&mut self.runs) {
             if close.reason == Reason::ServerShutdown {
@@ -459,7 +482,6 @@ impl Pump {
             lost.detached_thread = close.detach.then(|| self.key.1.clone());
             settling.spawn(run.fail(lost));
         }
-        let ends_with_process = self.session.background_tasks_end_with_process();
         // The stream is dropped first, so that a bridge writing to it cannot hold up its close.
         drop(self.updates);
         if !matches!(
@@ -487,6 +509,35 @@ impl Pump {
         };
         self.shared.deps.batcher.barrier(&self.key.1).await;
         release::write_records(&self.shared.deps.store, &self.shared.deps.ingest, released).await;
+        note_lost_work(&self.shared, self.key.1.clone(), lost).await;
+    }
+
+    async fn lost_work(&self, session_id: &ProviderSessionId) -> Vec<LostWork> {
+        let (thread_id, session_id) = (self.key.1.clone(), session_id.clone());
+        self.shared
+            .deps
+            .store
+            .read(move |conn| release::lost_work(conn, &thread_id, &session_id))
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "failed to read the work a provider session lost");
+                Vec::new()
+            })
+    }
+}
+
+async fn note_lost_work(shared: &Shared, thread_id: ThreadId, lost: Vec<LostWork>) {
+    if lost.is_empty() {
+        return;
+    }
+    let ingest = shared.deps.ingest.clone();
+    let written = shared
+        .deps
+        .store
+        .transact(move |tx| release::work_note(tx, &ingest, &thread_id, &lost))
+        .await;
+    if let Err(error) = written {
+        tracing::warn!(%error, "failed to note the work a provider session lost");
     }
 }
 

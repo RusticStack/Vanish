@@ -2,6 +2,8 @@
 //! computing it from scratch gives, and that every update describes exactly what
 //! changed.
 
+#![allow(clippy::unwrap_used, clippy::panic)]
+
 mod common;
 
 use std::collections::{HashMap, HashSet};
@@ -94,7 +96,7 @@ impl Model {
         self.items.insert(at, Recorded::new(item));
     }
 
-    fn from_scratch(&self) -> Timeline {
+    fn fresh(&self) -> Timeline {
         let mut timeline = Timeline::new(self.settings.clone()).unwrap();
         timeline.set_view(self.view.clone());
         timeline.set_client(self.client.clone());
@@ -131,7 +133,7 @@ fn check(model: &Model, timeline: &Timeline, before: &[Arc<Row>], update: &Updat
     for row in rows {
         assert!(keys.insert(&row.key), "{what}: duplicate key {}", row.key);
     }
-    let fresh = model.from_scratch();
+    let fresh = model.fresh();
     let kinds = |rows: &[Arc<Row>]| rows.iter().map(|r| r.key.to_string()).collect::<Vec<_>>();
     assert_eq!(kinds(rows), kinds(fresh.rows()), "{what}");
     for (row, expected) in rows.iter().zip(fresh.rows()) {

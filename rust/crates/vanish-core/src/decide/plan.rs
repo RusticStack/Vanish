@@ -225,8 +225,22 @@ impl<'a> PlanBuilder<'a> {
         keep: &[&RunId],
     ) -> Result<Vec<OrchestrationV2Run>, Error> {
         let stored = self.decision.view.run_window(thread_id, keep)?;
-        Ok(overlay(
-            &stored,
+        Ok(self.with_planned_runs(thread_id, &stored))
+    }
+
+    /// [`View::live_runs`](super::View::live_runs) with the planned runs.
+    pub fn live_runs(&self, thread_id: &ThreadId) -> Result<Vec<OrchestrationV2Run>, Error> {
+        let stored = self.decision.view.live_runs(thread_id)?;
+        Ok(self.with_planned_runs(thread_id, &stored))
+    }
+
+    fn with_planned_runs(
+        &self,
+        thread_id: &ThreadId,
+        stored: &[OrchestrationV2Run],
+    ) -> Vec<OrchestrationV2Run> {
+        overlay(
+            stored,
             self.plan.events.iter().filter_map(|event| match event {
                 DomainEvent::RunCreated(event) if event.thread_id == *thread_id => {
                     Some(event.payload.clone())
@@ -237,7 +251,7 @@ impl<'a> PlanBuilder<'a> {
                 _ => None,
             }),
             |a, b| a.id == b.id,
-        ))
+        )
     }
 
     /// A message as the planned events leave it.

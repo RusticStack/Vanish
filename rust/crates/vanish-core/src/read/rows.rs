@@ -120,12 +120,19 @@ const INTERNED: [&str; 8] = [
     "activeRunId",
 ];
 
-/// The compact form of a row, with each string a snapshot may intern taken out.
-fn template(row: Map<String, Value>) -> Result<(String, String), Error> {
+fn template(mut row: Map<String, Value>) -> Result<(String, String), Error> {
     // The contract's own compaction, so that the two cannot drift.
-    let mut row = row;
     vanish_contracts::compact_shell_thread_row(&mut row);
-    let mut row = Value::Object(row);
+    slotted(Value::Object(row), &INTERNED, "modelSelection")
+}
+
+/// `row` as compact JSON, with each string a snapshot may intern taken out: those under `keys`,
+/// the model under `selection`, and a thread's lineage and provider history.
+pub(super) fn slotted(
+    mut row: Value,
+    keys: &[&str],
+    selection: &str,
+) -> Result<(String, String), Error> {
     let mut slots: Vec<String> = Vec::new();
     let mut take = |value: &mut Value| {
         if let Value::String(text) = value
@@ -138,13 +145,6 @@ fn template(row: Map<String, Value>) -> Result<(String, String), Error> {
     if let Some(row) = row.as_object_mut() {
         for (key, value) in row.iter_mut() {
             match key.as_str() {
-                "modelSelection" => {
-                    for field in ["instanceId", "model"] {
-                        if let Some(value) = value.get_mut(field) {
-                            take(value);
-                        }
-                    }
-                }
                 "lineage" => {
                     for field in ["parentThreadId", "rootThreadId"] {
                         if let Some(value) = value.get_mut(field) {
@@ -155,7 +155,14 @@ fn template(row: Map<String, Value>) -> Result<(String, String), Error> {
                 "providerInstanceHistory" => {
                     value.as_array_mut().into_iter().flatten().for_each(&mut take);
                 }
-                key if INTERNED.contains(&key) => take(value),
+                key if key == selection => {
+                    for field in ["instanceId", "model"] {
+                        if let Some(value) = value.get_mut(field) {
+                            take(value);
+                        }
+                    }
+                }
+                key if keys.contains(&key) => take(value),
                 _ => {}
             }
         }

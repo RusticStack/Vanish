@@ -467,6 +467,21 @@ impl Status {
             .ok()
     }
 
+    /// The base a review of `branch` compares with, which may be the branch's own remote
+    /// counterpart: the name shown and the ref Git is given.
+    ///
+    /// # Errors
+    /// If Git cannot be asked.
+    pub async fn review_base(
+        &self,
+        cwd: &Path,
+        branch: &str,
+        cancel: &CancellationToken,
+    ) -> Result<Option<(String, String)>, GitCommandError> {
+        let base = self.base_without_upstream(cwd, branch, true, cancel).await?;
+        Ok(base.map(|base| (base.base_ref, base.comparison_ref)))
+    }
+
     /// The base of `ref_name`, cached until its config or the set of refs changes.
     pub(super) async fn base_without_upstream(
         &self,

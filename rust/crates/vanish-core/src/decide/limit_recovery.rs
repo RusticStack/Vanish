@@ -295,6 +295,40 @@ pub(crate) fn candidate(
     }))
 }
 
+/// A limit without a reset counts this long after the run it stopped.
+const UNDATED_LIMIT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// The thread, the run a usage limit stopped last and the limit's reset, while the limit still
+/// holds (`getLimitRecoveryCandidates` with `activeLimitsOnly`).
+pub(crate) fn active_limit(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    now: DateTimeUtc,
+) -> Result<Option<(OrchestrationV2AppThread, OrchestrationV2Run, Option<String>)>, Error> {
+    let Some(thread) = reads::thread(conn, thread_id)?.filter(|thread| thread.deleted_at.is_none())
+    else {
+        return Ok(None);
+    };
+    let Some(run) = latest_executed_run(conn, thread_id)?.filter(|run| {
+        run.status == RunStatus::Failed && run.provider_instance_id == thread.provider_instance_id
+    }) else {
+        return Ok(None);
+    };
+    let Some(limit) = run_limit(conn, &run)? else {
+        return Ok(None);
+    };
+    let holds = match &limit.reset_at {
+        Some(reset_at) => is_after(Some(reset_at), now),
+        None => run
+            .completed_at
+            .is_some_and(|at| at.epoch_millis() > now.epoch_millis() - UNDATED_LIMIT_MS),
+    };
+    if !holds || session_error(conn, &thread)?.is_some_and(|error| error != limit.message) {
+        return Ok(None);
+    }
+    Ok(Some((thread, run, limit.reset_at)))
+}
+
 /// Every thread that has a usage-limit failure at all; [`candidate`] decides about each.
 pub(crate) fn limited_threads(conn: &Connection) -> Result<Vec<ThreadId>, Error> {
     let mut statement = conn.prepare_cached(

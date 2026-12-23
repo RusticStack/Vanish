@@ -1,17 +1,21 @@
 // The window: sidebar, main area, right panel, and what floats over them.
 import { effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } from "nsh";
 import { Application, focusedWindow, titleBar } from "nsh/desktop";
+import { SshPrompts } from "../features/settings/connections/ssh-prompts";
+import { FirstRun } from "../features/settings/first-run/first-run";
 import { Sheet, Split, SplitPanel, Toaster } from "../ui";
 import { Intro, QuickIntro } from "./brand/Intro";
 import { client } from "./client";
 import { DialogHost } from "./dialogs";
 import { useShortcuts } from "./keys/engine";
+import { heldKeys, useHeldKeys } from "./keys/held";
 import { parseLink } from "./links";
 import { MainColumn } from "./MainColumn";
 import { currentChat, navigate } from "./navigation";
 import { focusMain, useNotifications } from "./notify";
 import { closePalette, Palette } from "./Palette";
 import { panel, setPanelOpen } from "./panels";
+import { AddProjectHost } from "./projects";
 import { RightPanel } from "./RightPanel";
 import { useSession } from "./session";
 import { loadSettings, setSetting, setting, settingsLoaded } from "./settings";
@@ -59,6 +63,7 @@ function StartAnimation() {
       if (!setting("introSeen")) {
         show.set(still ? "still" : "first");
         setSetting("introSeen", true);
+        setSetting("firstRunPending", true);
       } else if (!still) show.set("quick");
     });
   });
@@ -67,6 +72,9 @@ function StartAnimation() {
     <>
       {show() === "first" || show() === "still" ? <Intro still={show() === "still"} onDone={done} /> : null}
       {show() === "quick" ? <QuickIntro onDone={done} /> : null}
+      <If when={setting("firstRunPending") && show() !== "first" && show() !== "still"}>
+        <FirstRun />
+      </If>
     </>
   );
 }
@@ -75,6 +83,7 @@ export function Shell() {
   void loadSettings();
   useShellCommands();
   useShortcuts();
+  useHeldKeys();
   useZoom();
   useNotifications();
   useLinks();
@@ -88,7 +97,7 @@ export function Shell() {
   // The panel gives way first, so that it never reaches past the window.
   const panelWidth = () => Math.max(MIN_PANEL, Math.min(setting("rightPanelWidth"), windowSize().width - sidebar() - MAIN_BESIDE_PANEL - HANDLES));
   return (
-    <View class="flex-1 bg-background text-foreground">
+    <View class="flex-1 bg-background text-foreground" onKeyDown={heldKeys.onKeyDown} onKeyUp={heldKeys.onKeyUp}>
       <Split>
         <SplitPanel
           size={setting("sidebarWidth")}
@@ -122,9 +131,11 @@ export function Shell() {
         </View>
       </Sheet>
       <Palette />
+      <AddProjectHost />
       <DialogHost />
       <Toaster />
       <StartAnimation />
+      <SshPrompts />
     </View>
   );
 }
