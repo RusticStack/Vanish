@@ -1,0 +1,2 @@
+# Generated from packages/source-control-github/src/server/stackActions.graphql.ts: the documents as sent.
+query PullRequestBranchAccess($owner:String!$name:String!$number:Int!){repository(owner:$owner name:$name){pullRequest(number:$number){headRepository{viewerPermission}maintainerCanModify}}}
