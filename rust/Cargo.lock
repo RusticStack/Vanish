@@ -637,7 +637,6 @@ dependencies = [
  "pin-project-lite",
  "smallvec",
  "tokio",
- "want",
 ]
 
 [[package]]
@@ -1144,6 +1143,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "num-traits"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
+dependencies = [
+ "autocfg",
+]
+
+[[package]]
 name = "objc2-core-foundation"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1177,6 +1185,15 @@ name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
+
+[[package]]
+name = "ordered-float"
+version = "5.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f59006ce1e204c30956638535b74d317bca99477b9356dfaec54c37f6f600ab"
+dependencies = [
+ "num-traits",
+]
 
 [[package]]
 name = "pastey"
@@ -1424,6 +1441,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "saphyr"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0f11167c67bce89a26f450f8621bcc6faff72d463a717db7c4f30d9c94a23b55"
+dependencies = [
+ "hashlink",
+ "ordered-float",
+ "saphyr-parser",
+ "thiserror",
 ]
 
 [[package]]
@@ -1770,12 +1799,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
-name = "try-lock"
-version = "0.2.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
-
-[[package]]
 name = "twox-hash"
 version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1924,25 +1947,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vanish-client"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "getrandom 0.4.4",
- "http-body-util",
- "hyper",
- "hyper-util",
- "indexmap",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "tokio",
- "vanish-contracts",
- "vanish-rpc",
-]
-
-[[package]]
 name = "vanish-codex"
 version = "0.1.0"
 dependencies = [
@@ -1988,6 +1992,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "unicode-segmentation",
  "vanish-acp",
  "vanish-claude",
  "vanish-codex",
@@ -2039,6 +2044,7 @@ dependencies = [
  "jiff",
  "percent-encoding",
  "regex",
+ "saphyr",
  "serde",
  "serde_json",
  "tempfile",
@@ -2166,19 +2172,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vanish-timeline"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "jiff",
- "regex",
- "serde",
- "serde_json",
- "thiserror",
- "vanish-contracts",
-]
-
-[[package]]
 name = "vanish-usage"
 version = "0.1.0"
 dependencies = [
@@ -2205,33 +2198,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vanish-workflows"
-version = "0.1.0"
-dependencies = [
- "base64",
- "form_urlencoded",
- "getrandom 0.4.4",
- "hmac",
- "indexmap",
- "jiff",
- "notify",
- "regex",
- "saphyr-parser",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror",
- "tokio",
- "tracing",
- "uuid",
- "vanish-contracts",
- "vanish-db",
- "vanish-github",
- "vanish-terminal",
-]
-
-[[package]]
 name = "vanish-workspace"
 version = "0.1.0"
 dependencies = [
@@ -2250,11 +2216,9 @@ dependencies = [
  "ignore",
  "imagesize",
  "libc",
- "memchr",
  "neo_frizbee",
  "notify",
  "regex",
- "regex-syntax",
  "same-file",
  "serde",
  "serde_json",
@@ -2262,12 +2226,8 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
- "unicode-normalization",
  "unicode-segmentation",
- "url",
  "uuid",
- "vanish-contracts",
- "vanish-git",
 ]
 
 [[package]]
@@ -2284,15 +2244,6 @@ checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
 dependencies = [
  "same-file",
  "winapi-util",
-]
-
-[[package]]
-name = "want"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec4cdd0dd910afe868b7ef477227d8d538b46b3075031afee8a9f2acb0a2ed0b"
-dependencies = [
- "try-lock",
 ]
 
 [[package]]
