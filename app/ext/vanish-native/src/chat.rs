@@ -1,16 +1,17 @@
-//! The conversation of one chat, for TSX: its rows (from `vanish-timeline`), what an opened
-//! row shows, and the Markdown they are written in.
+//! The conversation: what `vanish-timeline` makes of an open chat, as rows for TSX.
 
+mod detail;
 mod feed;
-mod markdown;
+mod links;
+mod output;
 mod rows;
+mod source;
 
 use nsh_core::prelude::*;
 
-pub use feed::ChatFeed;
-pub use markdown::Prose;
-
-/// Adds the chat's exports to the module.
 pub fn register(registry: &mut Registry) {
-    registry.class::<ChatFeed>().register::<Prose>();
+    registry
+        .module::<links::ChatText>()
+        .class::<feed::ChatFeed>()
+        .class::<output::ChatOutput>();
 }

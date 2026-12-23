@@ -237,7 +237,10 @@ fn repository_scopes(context: &ChatContext) -> HashSet<&str> {
 }
 
 /// The thread's own checkpoint a rewind to `turn` would restore.
-fn revert_checkpoint(context: &ChatContext, turn: u64) -> Option<&OrchestrationV2Checkpoint> {
+pub(crate) fn revert_checkpoint(
+    context: &ChatContext,
+    turn: u64,
+) -> Option<&OrchestrationV2Checkpoint> {
     let repositories = repository_scopes(context);
     context.checkpoints.iter().rev().find(|checkpoint| {
         !repositories.contains(checkpoint.scope_id.as_str())

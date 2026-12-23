@@ -146,6 +146,26 @@ impl Timeline {
         &self.rows
     }
 
+    /// How many items it holds.
+    #[must_use]
+    pub fn item_count(&self) -> usize {
+        self.slots.len()
+    }
+
+    /// An item it holds, by its source item id.
+    #[must_use]
+    pub fn item(&self, item_id: &str) -> Option<&Source> {
+        Some(&self.slots[*self.slot_of.get(item_id)?].source)
+    }
+
+    /// The scope and the checkpoint a rewind to a message's `revert_turn_count` restores.
+    #[must_use]
+    pub fn rewind_target(&self, turn: u64) -> Option<(String, String)> {
+        let checkpoint = state::revert_checkpoint(&self.context, turn)?;
+        let (scope, id) = (&checkpoint.scope_id, &checkpoint.id);
+        Some((scope.as_str().to_owned(), id.as_str().to_owned()))
+    }
+
     /// Replaces the items and the context with a thread snapshot.
     pub fn load(&mut self, items: Vec<ProjectedItem>, context: ChatContext) -> Update {
         let paths = Paths {
