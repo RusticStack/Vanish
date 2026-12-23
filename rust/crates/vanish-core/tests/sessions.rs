@@ -568,5 +568,21 @@ async fn detaching_and_shutting_down_close_the_session() -> Outcome {
     setup.sessions.shutdown().await;
     assert!(!setup.sessions.is_live(&setup.session_id));
     assert_eq!(setup.closed.load(Ordering::SeqCst), 2);
+
+    setup.open().await?;
+    setup
+        .sessions
+        .close_instances(
+            std::slice::from_ref(&setup.instance_id),
+            "Provider sign-in changed.",
+        )
+        .await;
+    assert!(!setup.sessions.is_live(&setup.session_id));
+    assert_eq!(setup.closed.load(Ordering::SeqCst), 3);
+    assert_eq!(setup.session_status().await?["status"], "stopped");
+
+    setup.sessions.set_adapters(Vec::new());
+    let error = setup.open().await.err().ok_or("opened")?;
+    assert!(error.to_string().contains("is not available."), "{error}");
     Ok(())
 }

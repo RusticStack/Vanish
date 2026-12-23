@@ -18,7 +18,7 @@ mod trim;
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
 use tokio::sync::{mpsc, oneshot};
 use vanish_contracts::{
@@ -74,9 +74,22 @@ impl Drop for SessionHold {
     }
 }
 
+/// See [`Sessions::use_runtime_modes`].
+pub type RuntimeModes = Arc<dyn Fn(&ProviderInstanceId) -> Vec<RuntimeMode> + Send + Sync>;
+
+type Adapters = BTreeMap<ProviderInstanceId, Arc<dyn ProviderAdapter>>;
+
+fn by_instance(adapters: Vec<Arc<dyn ProviderAdapter>>) -> Adapters {
+    adapters
+        .into_iter()
+        .map(|adapter| (adapter.instance_id().clone(), adapter))
+        .collect()
+}
+
 pub struct Sessions {
     shared: Arc<Shared>,
-    adapters: BTreeMap<ProviderInstanceId, Arc<dyn ProviderAdapter>>,
+    adapters: RwLock<Adapters>,
+    runtime_modes: OnceLock<RuntimeModes>,
     continuations: Mutex<Option<mpsc::UnboundedReceiver<(ProviderDriverKind, ContinuationRequest)>>>,
 }
 
@@ -95,10 +108,6 @@ fn closed() -> Error {
 impl Sessions {
     #[must_use]
     pub fn new(env: Env, live: Arc<Live>, adapters: Vec<Arc<dyn ProviderAdapter>>) -> Arc<Self> {
-        let adapters = adapters
-            .into_iter()
-            .map(|adapter| (adapter.instance_id().clone(), adapter))
-            .collect();
         let ingest = Ingest {
             clock: Arc::clone(&env.clock),
             ids: Arc::clone(&env.ids),
@@ -112,7 +121,8 @@ impl Sessions {
         let (continuations, requests) = mpsc::unbounded_channel();
         Arc::new(Self {
             shared: Shared::new(env, live, deps, continuations),
-            adapters,
+            adapters: RwLock::new(by_instance(adapters)),
+            runtime_modes: OnceLock::new(),
             continuations: Mutex::new(Some(requests)),
         })
     }
@@ -137,9 +147,67 @@ impl Sessions {
         }
     }
 
+    /// The provider instances changed. Sessions already open keep their adapter until they end:
+    /// [`Self::close_instances`] ends those of a changed or removed instance.
+    pub fn set_adapters(&self, adapters: Vec<Arc<dyn ProviderAdapter>>) {
+        let mut held = self.adapters.write().unwrap_or_else(PoisonError::into_inner);
+        *held = by_instance(adapters);
+    }
+
+    /// Where the runtime modes an instance offers come from: its provider status.
+    pub fn use_runtime_modes(&self, modes: RuntimeModes) {
+        let _ = self.runtime_modes.set(modes);
+    }
+
     #[must_use]
     pub fn adapter(&self, instance_id: &ProviderInstanceId) -> Option<Arc<dyn ProviderAdapter>> {
-        self.adapters.get(instance_id).cloned()
+        self.adapters().get(instance_id).cloned()
+    }
+
+    fn adapters(&self) -> std::sync::RwLockReadGuard<'_, Adapters> {
+        self.adapters.read().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn offered_modes(
+        &self,
+        instance_id: &ProviderInstanceId,
+        driver: &ProviderDriverKind,
+    ) -> Vec<RuntimeMode> {
+        if let Some(modes) = self.runtime_modes.get() {
+            modes(instance_id)
+        } else if driver.as_str() == "antigravity" {
+            // Antigravity has no mode that decides for itself.
+            vec![
+                RuntimeMode::ApprovalRequired,
+                RuntimeMode::AutoAcceptEdits,
+                RuntimeMode::FullAccess,
+            ]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Releases every open session of these instances, as a sign-in change does.
+    pub async fn close_instances(&self, instance_ids: &[ProviderInstanceId], detail: &str) {
+        for key in self.shared.keys() {
+            let _lock = self.shared.lock(key.clone()).await;
+            let commands = self
+                .shared
+                .registry()
+                .sessions
+                .get(&key)
+                .filter(|entry| instance_ids.contains(&entry.instance_id))
+                .map(|entry| entry.commands.clone());
+            let Some(commands) = commands else {
+                continue;
+            };
+            let close = Close::new(Reason::ManualShutdown, Some(detail.to_owned()));
+            let (reply, released) = oneshot::channel();
+            if commands.send(Command::Close(close, reply)).is_ok() {
+                let _ = released.await;
+            }
+            self.shared.remove(&key);
+        }
     }
 
     /// The provider part of [`crate::model::Facts`], as it is now.
@@ -150,24 +218,14 @@ impl Sessions {
         BTreeMap<ProviderSessionId, SessionFacts>,
     ) {
         let providers = self
-            .adapters
+            .adapters()
             .iter()
             .map(|(id, adapter)| {
                 let driver = adapter.driver().clone();
-                let modes = if driver.as_str() == "antigravity" {
-                    // Antigravity has no mode that decides for itself.
-                    vec![
-                        RuntimeMode::ApprovalRequired,
-                        RuntimeMode::AutoAcceptEdits,
-                        RuntimeMode::FullAccess,
-                    ]
-                } else {
-                    Vec::new()
-                };
                 let facts = ProviderFacts {
+                    supported_runtime_modes: self.offered_modes(id, &driver),
                     driver: Some(driver),
                     capabilities: Some(Box::new(adapter.capabilities())),
-                    supported_runtime_modes: modes,
                 };
                 (id.clone(), facts)
             })
