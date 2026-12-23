@@ -1194,6 +1194,9 @@ fn new_task_item(
         remote_child: task.remote_child.clone(),
         prompt: task.prompt.clone(),
         progress: None,
+        result: task.result.clone(),
+        prompt_omitted: None,
+        result_omitted: None,
     }
 }
 

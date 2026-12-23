@@ -992,7 +992,7 @@ pub(super) fn start_run_with_context(
         &start.root_node_id,
         &provider_thread.id,
         cwd,
-    );
+    )?;
 
     let context_handoff_id = portable_handoff
         .as_ref()
