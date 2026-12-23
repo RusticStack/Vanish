@@ -26,6 +26,7 @@ export function ApprovalCard(props: RequestCardProps) {
     <RequestFrame
       icon="shield"
       title={approval().title}
+      onFold={props.onFold}
       note={approval().appName}
       problem={props.request.problem ?? props.state.failures().get(props.request.id)}
       actions={
