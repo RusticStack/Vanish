@@ -23,9 +23,7 @@ use vanish_contracts::{
     OrchestrationV2NativeRefStrength, OrchestrationV2PlanArtifact, OrchestrationV2ProviderFailure,
     OrchestrationV2ProviderFailureClass, OrchestrationV2ProviderRef, OrchestrationV2ProviderRetry,
     OrchestrationV2Subagent, OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemAssistantMessage, OrchestrationV2TurnItemAssistantMessagePhase,
-    OrchestrationV2TurnItemError, OrchestrationV2TurnItemReasoning, OrchestrationV2TurnItemStatus,
-    OrchestrationV2TurnItemSubagent, OrchestrationV2TurnItemUserMessage,
+    OrchestrationV2TurnItemAssistantMessagePhase, OrchestrationV2TurnItemStatus,
     OrchestrationV2UserMessageInputIntent, PlanId, ProviderDriverKind, ProviderInstanceId,
     ProviderThreadId, ProviderTurnId, RunId, ThreadId, ToolActivityIcon, ToolActivitySource,
     ToolActivitySurface, TurnItemId, lit,
@@ -42,6 +40,7 @@ pub fn strong_ref(driver: &ProviderDriverKind, native_id: &str) -> Orchestration
         native_id: Some(native_id.to_owned()),
         strength: OrchestrationV2NativeRefStrength::Strong,
         fingerprint: None,
+        ordinal: None,
     }
 }
 
@@ -566,8 +565,9 @@ impl TextBuffer {
         self.due = None;
         self.parts
             .iter_mut()
-            .filter(|(_, part)| std::mem::take(&mut part.dirty))
-            .map(|(key, part)| (key.clone(), part.text.clone()))
+            .filter_map(|(key, part)| {
+                std::mem::take(&mut part.dirty).then(|| (key.clone(), part.text.clone()))
+            })
             .collect()
     }
 
