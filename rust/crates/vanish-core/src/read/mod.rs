@@ -2,6 +2,8 @@
 //! Nothing here writes, except [`apply_derived`] and [`rebuild_derived`], which the writer runs
 //! inside the commit that changed the records.
 
+pub(crate) mod bounded;
+mod cursor;
 mod items;
 pub(crate) mod projection;
 mod rows;
@@ -10,12 +12,14 @@ pub(crate) mod shell;
 pub(crate) mod snapshot;
 pub(crate) mod text;
 pub(crate) mod tool;
+pub(crate) mod window;
 pub(crate) mod wire;
 
 use indexmap::IndexSet;
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2ThreadProjection, OrchestrationV2ThreadShell,
-    OrchestrationV2ThreadShellSnapshot, ProjectId, ThreadId,
+    OrchestrationV2ThreadShellSnapshot, OrchestrationV2ThreadStreamItemSnapshot, ProjectId,
+    ThreadId, lit,
 };
 use vanish_db::rusqlite::Connection;
 
@@ -80,6 +84,63 @@ pub fn wire_thread_projection(
     thread_id: &ThreadId,
 ) -> Result<Option<OrchestrationV2ThreadProjection>, Error> {
     Ok(projection::full(conn, thread_id)?.map(|(value, items)| wire::projection(value, items)))
+}
+
+/// The newest part of a thread as a subscriber that takes a bounded snapshot gets it: a
+/// `snapshot` stream item, or `None` if there is no such thread.
+///
+/// # Errors
+///
+/// A stored record that cannot be read.
+pub fn bounded_snapshot(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    prune_messages: bool,
+) -> Result<Option<OrchestrationV2ThreadStreamItemSnapshot>, Error> {
+    bounded_snapshot_of(
+        conn,
+        thread_id,
+        window::PAGE_ROWS,
+        window::DEFAULT_USER_TURNS,
+        prune_messages,
+    )
+}
+
+/// [`bounded_snapshot`] with the window's size chosen, as the recordings are.
+///
+/// # Errors
+///
+/// A stored record that cannot be read.
+#[doc(hidden)]
+pub fn bounded_snapshot_of(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    row_limit: usize,
+    user_turns: usize,
+    prune_messages: bool,
+) -> Result<Option<OrchestrationV2ThreadStreamItemSnapshot>, Error> {
+    let limits = window::Limits {
+        row_limit,
+        user_turns: Some(user_turns),
+        prune_messages,
+    };
+    let Some((value, items)) = window::read(conn, thread_id, limits)? else {
+        return Ok(None);
+    };
+    let sequence = reads::latest_sequence(conn, Some(thread_id))?;
+    let bounded = bounded::bound(wire::projection(value, items), sequence, prune_messages)?;
+    Ok(Some(OrchestrationV2ThreadStreamItemSnapshot {
+        kind: lit::Snapshot,
+        snapshot_sequence: sequence,
+        projection: bounded.projection,
+        history_cursor: Some(bounded.history_cursor),
+        has_more_history: Some(bounded.has_more_history),
+        latest_local_turn_ordinal: Some(bounded.latest_local_turn_ordinal),
+        history_gap_cursor: None,
+        turn_items_omit_local_visible: None,
+        snapshot_hash: None,
+        id_table: None,
+    }))
 }
 
 /// The shell row of one thread.
