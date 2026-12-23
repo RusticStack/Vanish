@@ -1,5 +1,9 @@
-// What the app reads from and asks of its servers. The fixtures implement it now; the
-// vanish-client binding will. Rows mirror vanish-client and vanish-timeline in camelCase.
+// What the app reads from and asks of its servers: `nativeClient` over the Rust client, or
+// `fixtureClient` with invented data for tests and pictures. The types come from Rust.
+import type { Connection, Project, Thread } from "vanish-native";
+import type { LiveList } from "./live";
+
+export type { Attention, Connection, Project, Provider, PullRequestState, Thread, ThreadStatus } from "vanish-native";
 
 /** A thread on one server. */
 export interface ChatRef {
@@ -11,45 +15,6 @@ export interface ChatRef {
 export const chatKey = (chat: ChatRef) => `${chat.server}/${chat.thread}`;
 export const sameChat = (a: ChatRef | null | undefined, b: ChatRef | null | undefined) =>
   a?.server === b?.server && a?.thread === b?.thread;
-
-export type Provider = "claude" | "codex" | "antigravity";
-export type ThreadStatus = "idle" | "running" | "failed" | "done";
-
-export interface Project {
-  server: string;
-  id: string;
-  title: string;
-  path: string;
-  pinned: boolean;
-}
-
-export interface PullRequestState {
-  number: number;
-  state: "draft" | "open" | "merged" | "closed";
-  /** Null when the repository has none, or they no longer matter. */
-  checks: "passing" | "failing" | "pending" | null;
-  url: string;
-}
-
-export interface Thread {
-  server: string;
-  id: string;
-  /** Null for a chat that belongs to no project. */
-  projectId: string | null;
-  title: string;
-  provider: Provider;
-  status: ThreadStatus;
-  branch: string | null;
-  /** Epoch milliseconds. */
-  updatedAt: number;
-  pinned: boolean;
-  settled: boolean;
-  unread: boolean;
-  /** What the thread waits for from the user. */
-  attention: "approval" | "question" | null;
-  /** The pull request linked to the thread. */
-  pullRequest: PullRequestState | null;
-}
 
 export interface WorkEntry {
   id: string;
@@ -65,14 +30,6 @@ export type Row = { key: string } & (
   | { kind: "proposedPlan"; text: string }
 );
 
-export interface Connection {
-  server: string;
-  label: string;
-  connected: boolean;
-  /** `ConnectionStatus.text()` of the client. */
-  text: string;
-}
-
 /** One shortcut of the server's merged list: `keys` in NSH's syntax, `when` as written. */
 export interface KeyRule {
   command: string;
@@ -80,21 +37,25 @@ export interface KeyRule {
   when?: string;
 }
 
+/** Reads are signals. A command shows its effect at once, takes it back when it fails, and
+ *  then rejects with the text to show: `attempt()` of `live.ts` shows it. */
 export interface Client {
-  /** Reactive reads: each returns the same value until something changed. */
   connections(): readonly Connection[];
   projects(): readonly Project[];
-  threads(): readonly Thread[];
+  /** By `chatKey`: every thread that is not archived and not a subagent's. */
+  threads: LiveList<Thread>;
+  /** How many threads wait for the user or have something unread. */
+  waiting(): number;
   rows(chat: ChatRef): readonly Row[];
   /** Null until a server sent its shortcuts: the app's own defaults apply. */
   keybindings(): readonly KeyRule[] | null;
 
-  renameThread(chat: ChatRef, title: string): void;
-  setThreadPinned(chat: ChatRef, pinned: boolean): void;
-  setThreadSettled(chat: ChatRef, settled: boolean): void;
+  renameThread(chat: ChatRef, title: string): Promise<void>;
+  setThreadPinned(chat: ChatRef, pinned: boolean): Promise<void>;
+  setThreadSettled(chat: ChatRef, settled: boolean): Promise<void>;
   markRead(chat: ChatRef): void;
-  deleteThread(chat: ChatRef): void;
-  sendMessage(chat: ChatRef, text: string): void;
+  deleteThread(chat: ChatRef): Promise<void>;
+  sendMessage(chat: ChatRef, text: string): Promise<void>;
   /** A thread in its own worktree for a pull request named by number or address. */
   startFromPullRequest(server: string, projectId: string, reference: string): Promise<ChatRef>;
   /** Clones the repository on the server and adds it as a project. */
@@ -113,8 +74,7 @@ export function client(): Client {
   return current;
 }
 
-export const findThread = (chat: ChatRef) =>
-  client().threads().find((thread) => thread.server === chat.server && thread.id === chat.thread);
+export const findThread = (chat: ChatRef) => client().threads.find(chatKey(chat));
 
-export const findProject = (server: string, id: string | null) =>
-  id === null ? undefined : client().projects().find((project) => project.server === server && project.id === id);
+export const findProject = (server: string, id: string | null | undefined) =>
+  id == null ? undefined : client().projects().find((project) => project.server === server && project.id === id);

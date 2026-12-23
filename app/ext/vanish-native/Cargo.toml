@@ -7,4 +7,8 @@ publish = false
 [workspace]
 
 [dependencies]
+indexmap = "2"
 nsh-core = "0.11.0"
+serde = "1"
+tokio = { version = "1", features = ["sync"] }
+vanish-client = { path = "../../../rust/crates/vanish-client" }

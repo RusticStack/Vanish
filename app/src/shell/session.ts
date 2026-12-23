@@ -1,7 +1,7 @@
 // The run of the app: written to the local log, and said once if the last one broke off.
 import { appInfo } from "nsh";
 import { Application } from "nsh/desktop";
-import { Diagnostics } from "vanish-native";
+import { Diagnostics, Live } from "vanish-native";
 import { toast } from "../ui";
 import { flushDrafts } from "./drafts";
 
@@ -16,6 +16,7 @@ Application.on("quitRequest", () => {
 });
 Application.on("quit", async () => {
   await flushDrafts();
+  Live.stop();
   Diagnostics.ended(quitReason);
 });
 

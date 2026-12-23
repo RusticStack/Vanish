@@ -1,9 +1,9 @@
 // The composer. A placeholder for the composer task, which keeps the export. It shows
 // how a feature keeps its draft, tells the shortcuts about its focus and registers its
 // area for F6.
-import { signal, View, type InputRef } from "nsh";
+import { signal, untracked, View, type InputRef } from "nsh";
 import { Button, Input } from "../../ui";
-import { chatKey, client, draft, provideKeyContext, registerRegion, setDraft, type ChatProps } from "../../shell/api";
+import { attempt, chatKey, client, draft, provideKeyContext, registerRegion, setDraft, type ChatProps } from "../../shell/api";
 
 export function Composer(props: ChatProps) {
   const focused = signal(false);
@@ -14,11 +14,14 @@ export function Composer(props: ChatProps) {
   provideKeyContext("composerEmpty", () => focused() && !text().trim());
   provideKeyContext("draftThreadRoute", () => focused() && props.chat === null);
   registerRegion("composer", () => field?.focus());
-  const send = () => {
+  const send = async () => {
     const value = text().trim();
     if (!value || !props.chat) return;
-    client().sendMessage(props.chat, value);
-    setDraft(key(), "");
+    const from = key();
+    setDraft(from, "");
+    const sent = await attempt("Could not send the message", client().sendMessage(props.chat, value));
+    // What was typed meanwhile stays; the message comes back in front of it.
+    if (!sent) setDraft(from, [value, untracked(() => draft(from))].filter(Boolean).join("\n\n"));
   };
   return (
     <View class="items-center px-6 pb-4" onFocusIn={() => focused.set(true)} onFocusOut={() => focused.set(false)}>
