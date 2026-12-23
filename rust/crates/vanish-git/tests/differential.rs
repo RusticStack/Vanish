@@ -1,6 +1,13 @@
 //! Runs every checkpoint operation through the TypeScript original and the port on two identical
 //! repositories, and compares the answers and the complete resulting tree, index and refs.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a failed step fails the test"
+)]
+
 mod support;
 
 use std::collections::HashSet;
@@ -215,7 +222,10 @@ fn attributes(root: &Path) {
     init(
         &repo,
         &[
-            (".gitattributes", "*.txt text eol=lf\n*.win eol=crlf\n*.raw -text\n"),
+            (
+                ".gitattributes",
+                "*.txt text eol=lf\n*.win eol=crlf\n*.raw -text\n",
+            ),
             ("t.txt", "t\n"),
             ("w.win", "w\n"),
             ("r.raw", "r\n"),
@@ -238,7 +248,12 @@ fn change_attributes(root: &Path) {
 
 fn odd_names(root: &Path) {
     let repo = r(root);
-    let long = format!("{}/{}/{}.txt", "d".repeat(90), "e".repeat(90), "f".repeat(90));
+    let long = format!(
+        "{}/{}/{}.txt",
+        "d".repeat(90),
+        "e".repeat(90),
+        "f".repeat(90)
+    );
     init(
         &repo,
         &[
@@ -258,9 +273,18 @@ fn odd_names(root: &Path) {
 
 fn edit_odd_names(root: &Path) {
     let repo = r(root);
-    let long = format!("{}/{}/{}.txt", "d".repeat(90), "e".repeat(90), "f".repeat(90));
+    let long = format!(
+        "{}/{}/{}.txt",
+        "d".repeat(90),
+        "e".repeat(90),
+        "f".repeat(90)
+    );
     write(&repo, &long, "longer\n");
-    write(&repo, &format!("{}/{}/new.txt", "g".repeat(120), "h".repeat(120)), "n\n");
+    write(
+        &repo,
+        &format!("{}/{}/new.txt", "g".repeat(120), "h".repeat(120)),
+        "n\n",
+    );
     write(&repo, "ünïcödé/файл.txt", "changed\n");
     write(&repo, "новый файл 漢字.txt", "new\n");
     remove(&repo, "[brackets].txt");
@@ -346,7 +370,10 @@ fn sparse_cone(root: &Path) {
 
 fn sparse_no_cone(root: &Path) {
     sparse_cone(root);
-    run(&r(root), &["sparse-checkout", "set", "--no-cone", "/in/", "/top.txt"]);
+    run(
+        &r(root),
+        &["sparse-checkout", "set", "--no-cone", "/in/", "/top.txt"],
+    );
 }
 
 fn sparse_manual_skip(root: &Path) {
@@ -475,7 +502,10 @@ fn merge_during_turn(root: &Path) {
     commit_all(&repo, "local");
     run(&repo, &["fetch", "-q"]);
     // A message without the upstream's path, which differs between the two sides.
-    run(&repo, &["merge", "-q", "-m", "merge upstream", "origin/main"]);
+    run(
+        &repo,
+        &["merge", "-q", "-m", "merge upstream", "origin/main"],
+    );
     write(&repo, "after.txt", "after\n");
 }
 
@@ -510,7 +540,10 @@ fn wholly_ignored_workspace(root: &Path) {
 
 fn linked_worktree(root: &Path) {
     plain(root);
-    run(&r(root), &["worktree", "add", "-q", "-b", "wt", "../linked"]);
+    run(
+        &r(root),
+        &["worktree", "add", "-q", "-b", "wt", "../linked"],
+    );
 }
 
 fn edit_linked(root: &Path) {
@@ -568,7 +601,10 @@ fn locked_index(root: &Path) -> Held {
 }
 
 fn locked_ref(root: &Path) -> Held {
-    lock(root, "refs/t3/orchestration-v2/checkpoints/thread/turn/2.lock")
+    lock(
+        root,
+        "refs/t3/orchestration-v2/checkpoints/thread/turn/2.lock",
+    )
 }
 
 fn symlinks_allowed() -> bool {
@@ -685,7 +721,11 @@ fn lfs(root: &Path) {
     plain(root);
     let repo = r(root);
     run(&repo, &["lfs", "install", "--local", "--skip-repo"]);
-    write(&repo, ".gitattributes", "*.big filter=lfs diff=lfs merge=lfs -text\n");
+    write(
+        &repo,
+        ".gitattributes",
+        "*.big filter=lfs diff=lfs merge=lfs -text\n",
+    );
     write(&repo, "first.big", "first large file\n");
     commit_all(&repo, "lfs");
 }
@@ -708,63 +748,385 @@ fn racy(root: &Path) {
 
 fn scenarios() -> Vec<Scenario> {
     let mut list = vec![
-        Scenario { name: "edits", build: plain, turn: edit_plain, after: scramble, ..BASE },
-        Scenario { name: "staged", build: plain, turn: staged, after: scramble, ..BASE },
-        Scenario { name: "staged before turn", build: |root| { plain(root); staged(root); }, turn: edit_plain, after: scramble, ..BASE },
-        Scenario { name: "renames", build: plain, turn: renames, after: scramble, ..BASE },
-        Scenario { name: "case folder", build: plain, turn: case_folder, after: scramble, ..BASE },
-        Scenario { name: "staged case folder", build: plain, turn: staged_case_folder, after: scramble, ..BASE },
-        Scenario { name: "new ignore rules", build: plain, turn: new_ignore_rules, after: scramble, ..BASE },
-        Scenario { name: "ignore rules after restore target", build: plain, turn: edit_plain, after: new_ignore_rules, ..BASE },
-        Scenario { name: "submodule", build: with_submodule, turn: edit_submodule, after: scramble_submodule, ..BASE },
-        Scenario { name: "submodule commit", build: with_submodule, turn: advance_submodule, after: scramble_submodule, ..BASE },
-        Scenario { name: "unpopulated submodule", build: unpopulated_submodule, turn: edit_plain, after: scramble, ..BASE },
-        Scenario { name: "nested repositories", build: |root| { plain(root); nested_repositories(root); }, turn: edit_plain, after: scramble_nested, ..BASE },
-        Scenario { name: "nested repositories appear", build: plain, turn: nested_repositories, after: scramble_nested, ..BASE },
-        Scenario { name: "autocrlf", build: crlf, turn: edit_crlf, after: |root| write(&r(root), "lf.txt", "x\r\n"), ..BASE },
-        Scenario { name: "attributes", build: attributes, turn: edit_attributes, after: change_attributes, ..BASE },
-        Scenario { name: "attributes change in turn", build: attributes, turn: change_attributes, after: edit_attributes, ..BASE },
-        Scenario { name: "odd names", build: odd_names, turn: edit_odd_names, after: |root| { remove(&r(root), "ünïcödé"); write(&r(root), "b.txt", "x\n"); }, ..BASE },
-        Scenario { name: "locked tracked file", build: plain, turn: edit_plain, after: scramble, hold: locked_file, ..BASE },
-        Scenario { name: "locked new file", build: plain, turn: edit_plain, after: scramble, hold: locked_new_file, ..BASE },
-        Scenario { name: "index locked", build: plain, turn: staged, after: scramble, hold: locked_index, ..BASE },
-        Scenario { name: "ref locked", build: plain, turn: edit_plain, after: scramble, hold: locked_ref, ..BASE },
-        Scenario { name: "read only", build: plain, turn: read_only, after: nothing, ..BASE },
-        Scenario { name: "index flags", build: index_flags, turn: edit_flagged, after: scramble, ..BASE },
-        Scenario { name: "sparse cone", build: sparse_cone, turn: edit_sparse, after: scramble, ..BASE },
-        Scenario { name: "sparse no cone", build: sparse_no_cone, turn: edit_sparse, after: scramble, ..BASE },
-        Scenario { name: "sparse manual skip", build: sparse_manual_skip, turn: edit_sparse, after: scramble, ..BASE },
-        Scenario { name: "subdirectory", build: subdirectory, cwd: "repo/dir", excludes: &["owned", "clone"], turn: edit_subdirectory, after: scramble_subdirectory, ..BASE },
-        Scenario { name: "subdirectory removed", build: subdirectory, cwd: "repo/dir", excludes: &["owned", "clone"], turn: edit_subdirectory, after: remove_subdirectory, ..BASE },
-        Scenario { name: "root with exclusions", build: subdirectory, excludes: &["dir/owned", "dir/clone"], turn: edit_subdirectory, after: scramble_subdirectory, ..BASE },
-        Scenario { name: "unborn head", build: unborn, turn: edit_unborn, after: scramble, ..BASE },
-        Scenario { name: "empty repository", build: empty_repository, turn: edit_unborn, after: scramble, ..BASE },
-        Scenario { name: "conflict", build: conflict, turn: merge_other, after: |root| write(&r(root), "a.txt", "resolved\n"), ..BASE },
-        Scenario { name: "restore over conflict", build: conflict, turn: edit_plain, after: merge_other, ..BASE },
-        Scenario { name: "branch switch", build: branches, turn: switch_branch, after: scramble, ..BASE },
-        Scenario { name: "commit during turn", build: plain, turn: commit_during_turn, after: scramble, ..BASE },
-        Scenario { name: "pull during turn", build: with_remote, turn: pull_during_turn, after: scramble, ..BASE },
-        Scenario { name: "merge during turn", build: with_remote, turn: merge_during_turn, after: scramble, ..BASE },
-        Scenario { name: "file becomes directory", build: plain, turn: file_becomes_directory, after: scramble_nothing, ..BASE },
-        Scenario { name: "directory becomes file after", build: plain, turn: edit_plain, after: file_becomes_directory, ..BASE },
-        Scenario { name: "ignored workspace", build: ignored_workspace, cwd: "repo/build", turn: edit_ignored_workspace, after: |root| { write(&r(root), "build/tracked.txt", "x\n"); write(&r(root), "build/junk.txt", "j\n"); }, ..BASE },
-        Scenario { name: "wholly ignored workspace", build: wholly_ignored_workspace, cwd: "repo/build", ..BASE },
-        Scenario { name: "linked worktree", build: linked_worktree, cwd: "linked", turn: edit_linked, after: |root| write(&root.join("linked"), "b.txt", "x\n"), ..BASE },
-        Scenario { name: "exotic index", build: exotic_index, turn: edit_plain, after: scramble, ..BASE },
-        Scenario { name: "filters", build: hooks_and_filters, turn: edit_filtered, after: scramble, ..BASE },
-        Scenario { name: "same size same second", build: plain, turn: racy, after: scramble, ..BASE },
+        Scenario {
+            name: "edits",
+            build: plain,
+            turn: edit_plain,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "staged",
+            build: plain,
+            turn: staged,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "staged before turn",
+            build: |root| {
+                plain(root);
+                staged(root);
+            },
+            turn: edit_plain,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "renames",
+            build: plain,
+            turn: renames,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "case folder",
+            build: plain,
+            turn: case_folder,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "staged case folder",
+            build: plain,
+            turn: staged_case_folder,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "new ignore rules",
+            build: plain,
+            turn: new_ignore_rules,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "ignore rules after restore target",
+            build: plain,
+            turn: edit_plain,
+            after: new_ignore_rules,
+            ..BASE
+        },
+        Scenario {
+            name: "submodule",
+            build: with_submodule,
+            turn: edit_submodule,
+            after: scramble_submodule,
+            ..BASE
+        },
+        Scenario {
+            name: "submodule commit",
+            build: with_submodule,
+            turn: advance_submodule,
+            after: scramble_submodule,
+            ..BASE
+        },
+        Scenario {
+            name: "unpopulated submodule",
+            build: unpopulated_submodule,
+            turn: edit_plain,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "nested repositories",
+            build: |root| {
+                plain(root);
+                nested_repositories(root);
+            },
+            turn: edit_plain,
+            after: scramble_nested,
+            ..BASE
+        },
+        Scenario {
+            name: "nested repositories appear",
+            build: plain,
+            turn: nested_repositories,
+            after: scramble_nested,
+            ..BASE
+        },
+        Scenario {
+            name: "autocrlf",
+            build: crlf,
+            turn: edit_crlf,
+            after: |root| write(&r(root), "lf.txt", "x\r\n"),
+            ..BASE
+        },
+        Scenario {
+            name: "attributes",
+            build: attributes,
+            turn: edit_attributes,
+            after: change_attributes,
+            ..BASE
+        },
+        Scenario {
+            name: "attributes change in turn",
+            build: attributes,
+            turn: change_attributes,
+            after: edit_attributes,
+            ..BASE
+        },
+        Scenario {
+            name: "odd names",
+            build: odd_names,
+            turn: edit_odd_names,
+            after: |root| {
+                remove(&r(root), "ünïcödé");
+                write(&r(root), "b.txt", "x\n");
+            },
+            ..BASE
+        },
+        Scenario {
+            name: "locked tracked file",
+            build: plain,
+            turn: edit_plain,
+            after: scramble,
+            hold: locked_file,
+            ..BASE
+        },
+        Scenario {
+            name: "locked new file",
+            build: plain,
+            turn: edit_plain,
+            after: scramble,
+            hold: locked_new_file,
+            ..BASE
+        },
+        Scenario {
+            name: "index locked",
+            build: plain,
+            turn: staged,
+            after: scramble,
+            hold: locked_index,
+            ..BASE
+        },
+        Scenario {
+            name: "ref locked",
+            build: plain,
+            turn: edit_plain,
+            after: scramble,
+            hold: locked_ref,
+            ..BASE
+        },
+        Scenario {
+            name: "read only",
+            build: plain,
+            turn: read_only,
+            after: nothing,
+            ..BASE
+        },
+        Scenario {
+            name: "index flags",
+            build: index_flags,
+            turn: edit_flagged,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "sparse cone",
+            build: sparse_cone,
+            turn: edit_sparse,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "sparse no cone",
+            build: sparse_no_cone,
+            turn: edit_sparse,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "sparse manual skip",
+            build: sparse_manual_skip,
+            turn: edit_sparse,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "subdirectory",
+            build: subdirectory,
+            cwd: "repo/dir",
+            excludes: &["owned", "clone"],
+            turn: edit_subdirectory,
+            after: scramble_subdirectory,
+            ..BASE
+        },
+        Scenario {
+            name: "subdirectory removed",
+            build: subdirectory,
+            cwd: "repo/dir",
+            excludes: &["owned", "clone"],
+            turn: edit_subdirectory,
+            after: remove_subdirectory,
+            ..BASE
+        },
+        Scenario {
+            name: "root with exclusions",
+            build: subdirectory,
+            excludes: &["dir/owned", "dir/clone"],
+            turn: edit_subdirectory,
+            after: scramble_subdirectory,
+            ..BASE
+        },
+        Scenario {
+            name: "unborn head",
+            build: unborn,
+            turn: edit_unborn,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "empty repository",
+            build: empty_repository,
+            turn: edit_unborn,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "conflict",
+            build: conflict,
+            turn: merge_other,
+            after: |root| write(&r(root), "a.txt", "resolved\n"),
+            ..BASE
+        },
+        Scenario {
+            name: "restore over conflict",
+            build: conflict,
+            turn: edit_plain,
+            after: merge_other,
+            ..BASE
+        },
+        Scenario {
+            name: "branch switch",
+            build: branches,
+            turn: switch_branch,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "commit during turn",
+            build: plain,
+            turn: commit_during_turn,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "pull during turn",
+            build: with_remote,
+            turn: pull_during_turn,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "merge during turn",
+            build: with_remote,
+            turn: merge_during_turn,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "file becomes directory",
+            build: plain,
+            turn: file_becomes_directory,
+            after: scramble_nothing,
+            ..BASE
+        },
+        Scenario {
+            name: "directory becomes file after",
+            build: plain,
+            turn: edit_plain,
+            after: file_becomes_directory,
+            ..BASE
+        },
+        Scenario {
+            name: "ignored workspace",
+            build: ignored_workspace,
+            cwd: "repo/build",
+            turn: edit_ignored_workspace,
+            after: |root| {
+                write(&r(root), "build/tracked.txt", "x\n");
+                write(&r(root), "build/junk.txt", "j\n");
+            },
+            ..BASE
+        },
+        Scenario {
+            name: "wholly ignored workspace",
+            build: wholly_ignored_workspace,
+            cwd: "repo/build",
+            ..BASE
+        },
+        Scenario {
+            name: "linked worktree",
+            build: linked_worktree,
+            cwd: "linked",
+            turn: edit_linked,
+            after: |root| write(&root.join("linked"), "b.txt", "x\n"),
+            ..BASE
+        },
+        Scenario {
+            name: "exotic index",
+            build: exotic_index,
+            turn: edit_plain,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "filters",
+            build: hooks_and_filters,
+            turn: edit_filtered,
+            after: scramble,
+            ..BASE
+        },
+        Scenario {
+            name: "same size same second",
+            build: plain,
+            turn: racy,
+            after: scramble,
+            ..BASE
+        },
     ];
-    list.push(Scenario { name: "diff config", build: diff_config, turn: edit_media, after: scramble, ..BASE });
-    list.push(Scenario { name: "failing filter", build: failing_filter, turn: edit_rejected, after: scramble, ..BASE });
+    list.push(Scenario {
+        name: "diff config",
+        build: diff_config,
+        turn: edit_media,
+        after: scramble,
+        ..BASE
+    });
+    list.push(Scenario {
+        name: "failing filter",
+        build: failing_filter,
+        turn: edit_rejected,
+        after: scramble,
+        ..BASE
+    });
     if lfs_available() {
-        list.push(Scenario { name: "lfs", build: lfs, turn: edit_lfs, after: scramble, ..BASE });
+        list.push(Scenario {
+            name: "lfs",
+            build: lfs,
+            turn: edit_lfs,
+            after: scramble,
+            ..BASE
+        });
     } else {
         println!("lfs: git-lfs is not installed, skipped");
     }
     #[cfg(windows)]
-    list.push(Scenario { name: "junctions", build: plain, turn: junctions, after: scramble_junctions, ..BASE });
+    list.push(Scenario {
+        name: "junctions",
+        build: plain,
+        turn: junctions,
+        after: scramble_junctions,
+        ..BASE
+    });
     if symlinks_allowed() {
-        list.push(Scenario { name: "symlinks", build: links, turn: edit_links, after: scramble, ..BASE });
+        list.push(Scenario {
+            name: "symlinks",
+            build: links,
+            turn: edit_links,
+            after: scramble,
+            ..BASE
+        });
     } else {
         println!("symlinks: not allowed here, skipped");
     }
@@ -829,7 +1191,11 @@ fn first_difference(left: &str, right: &str) -> String {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    format!("    typescript:\n{}\n    rust:\n{}", window(&left), window(&right))
+    format!(
+        "    typescript:\n{}\n    rust:\n{}",
+        window(&left),
+        window(&right)
+    )
 }
 
 impl Comparison<'_> {
@@ -862,7 +1228,13 @@ impl Comparison<'_> {
         input
     }
 
-    async fn capture(&mut self, step: &str, turn: usize, previous: Option<usize>, excludes: &[String]) {
+    async fn capture(
+        &mut self,
+        step: &str,
+        turn: usize,
+        previous: Option<usize>,
+        excludes: &[String],
+    ) {
         let mut extra = json!({ "checkpointRef": checkpoint(turn), "excludePaths": excludes });
         if let Some(previous) = previous {
             extra["previousCheckpointRef"] = checkpoint(previous).into();
@@ -912,13 +1284,22 @@ impl Comparison<'_> {
                     ..DiffInput::default()
                 })
                 .await;
-            self.expect_same(&format!("diff {from}..{to} {ts_format}"), ts, answer(port, Value::String));
+            self.expect_same(
+                &format!("diff {from}..{to} {ts_format}"),
+                ts,
+                answer(port, Value::String),
+            );
         }
         // Cut-off output, and a diff limited to some paths.
         for (format, ts_format, limit, files) in [
             (DiffFormat::Patch, "patch", Some(120), None),
             (DiffFormat::Numstat, "numstat", Some(12), None),
-            (DiffFormat::Patch, "patch", None, Some(vec!["a.txt", "dir/c.txt", "nowhere"])),
+            (
+                DiffFormat::Patch,
+                "patch",
+                None,
+                Some(vec!["a.txt", "dir/c.txt", "nowhere"]),
+            ),
             (DiffFormat::Numstat, "numstat", None, Some(Vec::new())),
         ] {
             let mut extra = json!({
@@ -1062,7 +1443,9 @@ impl Comparison<'_> {
     /// A ref naming an object that is not there, as after an interrupted write.
     async fn broken_ref(&mut self) {
         for side in [&self.ts, &self.port] {
-            let folder = side.root.join("repo/.git/refs/t3/orchestration-v2/checkpoints/thread/turn");
+            let folder = side
+                .root
+                .join("repo/.git/refs/t3/orchestration-v2/checkpoints/thread/turn");
             if folder.is_dir() {
                 std::fs::write(folder.join("8"), format!("{}\n", "1".repeat(40))).unwrap();
             }
@@ -1081,13 +1464,21 @@ impl Comparison<'_> {
     }
 }
 
-async fn compare(scenario: &Scenario, base: &Path, index: usize, oracle: &mut Oracle) -> (usize, Vec<String>) {
+async fn compare(
+    scenario: &Scenario,
+    base: &Path,
+    index: usize,
+    oracle: &mut Oracle,
+) -> (usize, Vec<String>) {
     // Same length, so paths hash and wrap alike.
     let side = |letter: &str| {
         let root = base.join(format!("{index:02}{letter}"));
         std::fs::create_dir_all(&root).unwrap();
         (scenario.build)(&root);
-        Side { cwd: root.join(scenario.cwd), root }
+        Side {
+            cwd: root.join(scenario.cwd),
+            root,
+        }
     };
     let ts = side("t");
     let port = side("r");
@@ -1115,31 +1506,47 @@ async fn compare(scenario: &Scenario, base: &Path, index: usize, oracle: &mut Or
     comparison.prepare().await;
     {
         let _held = ((scenario.hold)(&ts_root), (scenario.hold)(&port_root));
-        comparison.capture("first capture", 1, None, &excludes).await;
+        comparison
+            .capture("first capture", 1, None, &excludes)
+            .await;
     }
     both(scenario.turn);
     {
         let _held = ((scenario.hold)(&ts_root), (scenario.hold)(&port_root));
-        comparison.capture("second capture", 2, Some(1), &excludes).await;
+        comparison
+            .capture("second capture", 2, Some(1), &excludes)
+            .await;
     }
     comparison.compare_turns(1, 2, &excludes).await;
-    comparison.capture("unchanged capture", 3, Some(2), &excludes).await;
+    comparison
+        .capture("unchanged capture", 3, Some(2), &excludes)
+        .await;
     comparison.clean_head_and_copies(&excludes).await;
     both(scenario.after);
     {
         let _held = ((scenario.hold)(&ts_root), (scenario.hold)(&port_root));
-        comparison.restore("restore first", 1, false, &excludes).await;
+        comparison
+            .restore("restore first", 1, false, &excludes)
+            .await;
     }
-    comparison.capture("capture after restore", 7, Some(3), &excludes).await;
+    comparison
+        .capture("capture after restore", 7, Some(3), &excludes)
+        .await;
     both(scenario.after);
     {
         let _held = ((scenario.hold)(&ts_root), (scenario.hold)(&port_root));
-        comparison.restore("restore second", 2, false, &excludes).await;
+        comparison
+            .restore("restore second", 2, false, &excludes)
+            .await;
     }
-    comparison.restore("restore missing", 99, false, &excludes).await;
+    comparison
+        .restore("restore missing", 99, false, &excludes)
+        .await;
     comparison.capture_head().await;
     both(scenario.after);
-    comparison.restore("restore missing to head", 99, true, &excludes).await;
+    comparison
+        .restore("restore missing to head", 99, true, &excludes)
+        .await;
     comparison.broken_ref().await;
     comparison.delete().await;
     (comparison.steps, comparison.failures)

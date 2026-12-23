@@ -89,7 +89,9 @@ pub fn parse_numstat(numstat: &str) -> Vec<FileSummary> {
             let mut path = rest;
             let mut previous_path = None;
             if path.is_empty() {
-                previous_path = records.get(index + 1).map(|previous| (*previous).to_owned());
+                previous_path = records
+                    .get(index + 1)
+                    .map(|previous| (*previous).to_owned());
                 path = records.get(index + 2).copied().unwrap_or("");
                 index += 2;
             }
@@ -147,9 +149,9 @@ fn only_moves_ref(subject: &str) -> bool {
     }
     let lower = subject.to_ascii_lowercase();
     let starts_word = |word: &str| {
-        lower.strip_prefix(word).is_some_and(|rest| {
-            !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
-        })
+        lower
+            .strip_prefix(word)
+            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_'))
     };
     if ["checkout", "reset", "branch", "clone", "fetch"]
         .iter()
@@ -647,10 +649,7 @@ impl Authored<'_> {
         Ok(paths)
     }
 
-    async fn paths(
-        &self,
-        input: &AuthoredPathsInput,
-    ) -> Result<Option<HashSet<String>>, VcsError> {
+    async fn paths(&self, input: &AuthoredPathsInput) -> Result<Option<HashSet<String>>, VcsError> {
         let (turn_start, to, captured_at, start_head, end_head) = match &input.range {
             Some(range) => (
                 range.from.clone(),
@@ -795,14 +794,17 @@ mod tests {
     #[test]
     fn numstat_files_are_sorted_with_their_counts() {
         assert_eq!(
-            parse_numstat("0\t2\tsrc/b.ts\02\t1\ta.txt\0"),
-            [summary("a.txt", None, 2, 1), summary("src/b.ts", None, 0, 2)]
+            parse_numstat("0\t2\tsrc/b.ts\x002\t1\ta.txt\0"),
+            [
+                summary("a.txt", None, 2, 1),
+                summary("src/b.ts", None, 0, 2)
+            ]
         );
     }
 
     #[test]
     fn numstat_keeps_both_paths_of_renames_and_copies() {
-        let numstat = "0\t0\t\0src/old.ts\0src/new.ts\02\t1\t\0src/source.ts\0src/copied.ts\01\t0\tother.ts\0";
+        let numstat = "0\t0\t\0src/old.ts\0src/new.ts\x002\t1\t\0src/source.ts\0src/copied.ts\x001\t0\tother.ts\0";
         assert_eq!(
             parse_numstat(numstat),
             [

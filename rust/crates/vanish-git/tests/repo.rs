@@ -1,5 +1,12 @@
 //! Repository detection, listing and remotes, compared with the TypeScript original.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a failed step fails the test"
+)]
+
 mod support;
 
 use std::path::{Path, PathBuf};
@@ -50,16 +57,43 @@ fn build(root: &Path) -> Vec<(&'static str, PathBuf)> {
             ("gone.txt", "g\n"),
         ],
     );
-    run(&repo_dir, &["remote", "add", "origin", "https://example.com/a/b.git"]);
-    run(&repo_dir, &["remote", "add", "fork", "git@example.com:c/d.git"]);
-    run(&repo_dir, &["remote", "set-url", "--push", "fork", "git@example.com:c/push.git"]);
-    run(&repo_dir, &["remote", "set-url", "--add", "origin", "https://example.com/second.git"]);
+    run(
+        &repo_dir,
+        &["remote", "add", "origin", "https://example.com/a/b.git"],
+    );
+    run(
+        &repo_dir,
+        &["remote", "add", "fork", "git@example.com:c/d.git"],
+    );
+    run(
+        &repo_dir,
+        &[
+            "remote",
+            "set-url",
+            "--push",
+            "fork",
+            "git@example.com:c/push.git",
+        ],
+    );
+    run(
+        &repo_dir,
+        &[
+            "remote",
+            "set-url",
+            "--add",
+            "origin",
+            "https://example.com/second.git",
+        ],
+    );
     write(&repo_dir, "new.txt", "n\n");
     write(&repo_dir, "x.log", "ignored\n");
     write(&repo_dir, "build/out", "ignored\n");
     write(&repo_dir, "it's here.txt", "i\n");
     remove(&repo_dir, "gone.txt");
-    run(&repo_dir, &["worktree", "add", "-q", "../linked", "-b", "side"]);
+    run(
+        &repo_dir,
+        &["worktree", "add", "-q", "../linked", "-b", "side"],
+    );
 
     let unborn = root.join("unborn");
     std::fs::create_dir_all(&unborn).unwrap();
@@ -132,20 +166,25 @@ async fn repositories_match_typescript() {
             (
                 "listWorkspaceFiles",
                 oracle.call("listWorkspaceFiles", json!({ "cwd": cwd })),
-                answer(repo::list_workspace_files(&git, cwd, &cancel).await, |files| {
-                    json!({ "paths": files.paths, "truncated": files.truncated })
-                }),
+                answer(
+                    repo::list_workspace_files(&git, cwd, &cancel).await,
+                    |files| json!({ "paths": files.paths, "truncated": files.truncated }),
+                ),
             ),
             (
                 "listRemotes",
                 oracle.call("listRemotes", json!({ "cwd": cwd })),
-                answer(repo::list_remotes(&git, cwd, &cancel).await, |remotes| {
-                    json!({ "remotes": remotes })
-                }),
+                answer(
+                    repo::list_remotes(&git, cwd, &cancel).await,
+                    |remotes| json!({ "remotes": remotes }),
+                ),
             ),
             (
                 "filterIgnoredPaths",
-                oracle.call("filterIgnoredPaths", json!({ "cwd": cwd, "paths": ignored })),
+                oracle.call(
+                    "filterIgnoredPaths",
+                    json!({ "cwd": cwd, "paths": ignored }),
+                ),
                 answer(
                     repo::filter_ignored_paths(&git, cwd, &ignored, &cancel).await,
                     |paths| json!(paths),
@@ -158,7 +197,9 @@ async fn repositories_match_typescript() {
             let ts = normalized(&root, &without_freshness(ts));
             let port = normalized(&root, &port);
             if ts != port {
-                failures.push(format!("{name}: {op}\n  typescript: {ts}\n  rust:       {port}"));
+                failures.push(format!(
+                    "{name}: {op}\n  typescript: {ts}\n  rust:       {port}"
+                ));
             }
         }
     }

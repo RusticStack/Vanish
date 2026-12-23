@@ -172,9 +172,13 @@ impl Checkpoints {
             let sparse = enabled(&config.stdout, "core.sparsecheckout");
             let ignore_case = enabled(&config.stdout, "core.ignorecase");
 
-            let restore = GitCommand::new(OPERATION, cwd)
-                .args(LONG_PATHS)
-                .args(["restore", "--source", commit, "--worktree", "--staged"]);
+            let restore = GitCommand::new(OPERATION, cwd).args(LONG_PATHS).args([
+                "restore",
+                "--source",
+                commit,
+                "--worktree",
+                "--staged",
+            ]);
             // restore leaves skip-worktree paths alone. Outside a sparse checkout every such bit
             // was set by hand and capture recorded the file, so override them all.
             let mut restore_all = restore.clone();
@@ -233,14 +237,7 @@ impl Checkpoints {
         cancel: &CancellationToken,
     ) -> Result<Vec<String>, VcsError> {
         let listing = GitCommand::new(OPERATION, cwd)
-            .args([
-                "ls-files",
-                "--full-name",
-                "--sparse",
-                "-v",
-                "-z",
-                "--",
-            ])
+            .args(["ls-files", "--full-name", "--sparse", "-v", "-z", "--"])
             .args(scope)
             .max_output(4096);
         let mut skipped: Vec<String> = Vec::new();
@@ -253,7 +250,10 @@ impl Checkpoints {
             }
             let mut start = 0;
             while start < chunk.len() {
-                let end = chunk[start..].iter().position(|&b| b == 0).map(|at| start + at);
+                let end = chunk[start..]
+                    .iter()
+                    .position(|&b| b == 0)
+                    .map(|at| start + at);
                 if record_start {
                     keep = chunk[start] == b'S' || chunk[start] == b's';
                     record.clear();

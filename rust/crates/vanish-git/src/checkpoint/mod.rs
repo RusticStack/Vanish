@@ -195,14 +195,19 @@ fn git_bool(value: Option<&str>) -> bool {
     }
     let number = value.trim_start();
     let number = number.strip_prefix(['+', '-']).unwrap_or(number);
-    let number = number.strip_suffix(['k', 'K', 'm', 'M', 'g', 'G']).unwrap_or(number);
+    let number = number
+        .strip_suffix(['k', 'K', 'm', 'M', 'g', 'G'])
+        .unwrap_or(number);
     let digits = if let Some(hex) = number
         .strip_prefix("0x")
         .or_else(|| number.strip_prefix("0X"))
     {
         hex.bytes().all(|b| b.is_ascii_hexdigit()).then_some(hex)
     } else if number.starts_with('0') {
-        number.bytes().all(|b| (b'0'..=b'7').contains(&b)).then_some(number)
+        number
+            .bytes()
+            .all(|b| (b'0'..=b'7').contains(&b))
+            .then_some(number)
     } else {
         number.bytes().all(|b| b.is_ascii_digit()).then_some(number)
     };
@@ -341,11 +346,7 @@ impl Checkpoints {
     }
 
     /// Whether the index may hold gitlinks; an unreadable listing counts as yes.
-    async fn has_gitlinks(
-        &self,
-        cwd: &Path,
-        cancel: &CancellationToken,
-    ) -> Result<bool, VcsError> {
+    async fn has_gitlinks(&self, cwd: &Path, cancel: &CancellationToken) -> Result<bool, VcsError> {
         let command = GitCommand::new("GitVcsDriver.checkpoints.hasGitlinks", cwd).args([
             "ls-files",
             "--format=%(objectmode)",
@@ -554,9 +555,11 @@ impl Checkpoints {
             command = command.env("GIT_COMMITTER_DATE", format!("@{seen_at} +0000"));
         }
         let commit = self.run(command, &cancel).await?;
-        let update = GitCommand::new(operation, cwd)
-            .args(DURABLE_WRITE)
-            .args(["update-ref", checkpoint_ref, commit.stdout.trim()]);
+        let update = GitCommand::new(operation, cwd).args(DURABLE_WRITE).args([
+            "update-ref",
+            checkpoint_ref,
+            commit.stdout.trim(),
+        ]);
         self.run(update, &cancel).await?;
         Ok(())
     }
@@ -568,7 +571,13 @@ impl Checkpoints {
         cancel: &CancellationToken,
     ) -> Result<Vec<HeadMove>, VcsError> {
         let command = GitCommand::new(crate::git::CHECKPOINT_CAPTURE_OPERATION, cwd)
-            .args(["-c", "log.showSignature=false", "log", "--walk-reflogs", "-n"])
+            .args([
+                "-c",
+                "log.showSignature=false",
+                "log",
+                "--walk-reflogs",
+                "-n",
+            ])
             .arg(HEAD_MOVES_SCAN_LIMIT.to_string())
             .args(["--date=unix", "--format=%H %gd %gs", "HEAD", "--"])
             .allow_failure();
@@ -576,7 +585,11 @@ impl Checkpoints {
             if output.exit_code != 0 {
                 return Vec::new();
             }
-            output.stdout.split('\n').filter_map(parse_head_move).collect()
+            output
+                .stdout
+                .split('\n')
+                .filter_map(parse_head_move)
+                .collect()
         });
         or_else(moves, Vec::new())
     }
@@ -662,8 +675,16 @@ impl Checkpoints {
             let resolved = self.run(command, cancel).await?;
             // Git before 2.31 echoes --path-format, and a path with a newline spans lines.
             let lines: Vec<&str> = resolved.stdout.split('\n').collect();
-            let &[common_dir, user_index, top_level, prefix, commit, tree, head, _] =
-                lines.as_slice()
+            let &[
+                common_dir,
+                user_index,
+                top_level,
+                prefix,
+                commit,
+                tree,
+                head,
+                _,
+            ] = lines.as_slice()
             else {
                 return Ok(false);
             };
@@ -705,9 +726,11 @@ impl Checkpoints {
                     }
                 }
             }
-            let update = GitCommand::new(operation, cwd)
-                .args(DURABLE_WRITE)
-                .args(["update-ref", to, commit]);
+            let update = GitCommand::new(operation, cwd).args(DURABLE_WRITE).args([
+                "update-ref",
+                to,
+                commit,
+            ]);
             self.run(update, cancel).await?;
             Ok(true)
         })

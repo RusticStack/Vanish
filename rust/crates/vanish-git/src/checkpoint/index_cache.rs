@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
 use super::capture::{mtime_seconds, set_mtime};
-use super::{Checkpoints, INDEX_CONFIG, enabled, index_file, last_config_value, or_else, text_path};
+use super::{
+    Checkpoints, INDEX_CONFIG, enabled, index_file, last_config_value, or_else, text_path,
+};
 use crate::error::VcsError;
 use crate::git::{CHECKPOINT_CAPTURE_OPERATION as OPERATION, EnvChanges, GitCommand};
 use crate::paths;
@@ -233,21 +235,21 @@ impl Checkpoints {
                 .filter(|value| !value.is_empty())
         };
         // Git expands ~, ~user and %(prefix) itself, so only a configured value costs a command.
-        let global: Option<PathBuf> =
-            if last_config_value(config, "core.attributesfile").is_none() {
-                variable("XDG_CONFIG_HOME")
-                    .map(|base| paths::join(base, "git/attributes"))
-                    .or_else(|| {
-                        variable("HOME").map(|home| paths::join(home, ".config/git/attributes"))
-                    })
-            } else {
-                let command = GitCommand::new(OPERATION, cwd)
-                    .args(["config", "--type=path", "--get", "core.attributesFile"])
-                    .allow_failure();
-                let output = self.run(command, cancel).await?;
-                let value = output.stdout.strip_suffix('\n').unwrap_or(&output.stdout);
-                (!value.is_empty()).then(|| PathBuf::from(value))
-            };
+        let global: Option<PathBuf> = if last_config_value(config, "core.attributesfile").is_none()
+        {
+            variable("XDG_CONFIG_HOME")
+                .map(|base| paths::join(base, "git/attributes"))
+                .or_else(|| {
+                    variable("HOME").map(|home| paths::join(home, ".config/git/attributes"))
+                })
+        } else {
+            let command = GitCommand::new(OPERATION, cwd)
+                .args(["config", "--type=path", "--get", "core.attributesFile"])
+                .allow_failure();
+            let output = self.run(command, cancel).await?;
+            let value = output.stdout.strip_suffix('\n').unwrap_or(&output.stdout);
+            (!value.is_empty()).then(|| PathBuf::from(value))
+        };
         // Files inside the folder are staged, so a change to a .gitattributes there shows in the
         // tree; an ignored one above it, the root included, does not.
         let mut directories = vec![""];
@@ -282,7 +284,10 @@ impl Checkpoints {
         cancel: &CancellationToken,
     ) -> Result<Option<HashSet<String>>, VcsError> {
         // ./ avoids leading : pathspec magic; check-ignore rejects --literal-pathspecs.
-        let stdin: String = candidates.iter().map(|path| format!("./{path}\0")).collect();
+        let stdin: String = candidates
+            .iter()
+            .map(|path| format!("./{path}\0"))
+            .collect();
         let command = GitCommand::new(OPERATION, top_level)
             .args(["check-ignore", "-z", "--stdin"])
             .max_output(stdin.len())
@@ -405,7 +410,11 @@ impl Checkpoints {
         let mut tracked = HashSet::new();
         if listed.exit_code == 0 && !listed.stdout_truncated {
             // A folder listed with one beneath it is reported only through the deeper one.
-            for folder in listed.stdout.split('\0').filter(|folder| !folder.is_empty()) {
+            for folder in listed
+                .stdout
+                .split('\0')
+                .filter(|folder| !folder.is_empty())
+            {
                 tracked.insert(folder);
                 tracked.extend(parents(folder));
             }
@@ -698,7 +707,11 @@ impl Checkpoints {
         let mut head = None;
         let mut added: Vec<&str> = Vec::new();
         let mut deleted: Vec<&str> = Vec::new();
-        for record in status.stdout.split('\0').filter(|record| !record.is_empty()) {
+        for record in status
+            .stdout
+            .split('\0')
+            .filter(|record| !record.is_empty())
+        {
             if record.starts_with("# ") {
                 head = record.strip_prefix("# branch.oid ").or(head);
                 continue;
@@ -849,10 +862,7 @@ impl Checkpoints {
         tree: &str,
         fingerprint: &str,
     ) {
-        if let Err(error) = self
-            .try_save(location, index_file, tree, fingerprint)
-            .await
-        {
+        if let Err(error) = self.try_save(location, index_file, tree, fingerprint).await {
             tracing::debug!(%error, "could not keep the capture index");
         }
         let _ = tokio::fs::remove_file(index_file).await;

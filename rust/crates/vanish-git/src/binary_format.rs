@@ -3,11 +3,60 @@
 /// Git calls a file binary only when its first 8 KB hold a NUL byte, so a PDF or an image with a
 /// text-looking header would get a line count. `.svg` is XML and `.db` is shared with plain text.
 const BINARY_EXTENSIONS: &[&str] = &[
-    "aac", "aiff", "apng", "avi", "avif", "bmp", "dmg", "docx", "epub", "flac", "gif", "gz",
-    "heic", "heif", "ico", "jar", "jfif", "jpeg", "jpg", "m2t", "m2ts", "m4a", "m4v", "mkv",
-    "mov", "mp3", "mp4", "odp", "ods", "odt", "oga", "ogg", "ogv", "opus", "otf", "pdf", "png",
-    "pptx", "sqlite", "sqlite3", "tar", "tgz", "tif", "tiff", "ttf", "wav", "weba", "webm",
-    "webm-audio", "webp", "woff", "woff2", "xlsx", "zip",
+    "aac",
+    "aiff",
+    "apng",
+    "avi",
+    "avif",
+    "bmp",
+    "dmg",
+    "docx",
+    "epub",
+    "flac",
+    "gif",
+    "gz",
+    "heic",
+    "heif",
+    "ico",
+    "jar",
+    "jfif",
+    "jpeg",
+    "jpg",
+    "m2t",
+    "m2ts",
+    "m4a",
+    "m4v",
+    "mkv",
+    "mov",
+    "mp3",
+    "mp4",
+    "odp",
+    "ods",
+    "odt",
+    "oga",
+    "ogg",
+    "ogv",
+    "opus",
+    "otf",
+    "pdf",
+    "png",
+    "pptx",
+    "sqlite",
+    "sqlite3",
+    "tar",
+    "tgz",
+    "tif",
+    "tiff",
+    "ttf",
+    "wav",
+    "weba",
+    "webm",
+    "webm-audio",
+    "webp",
+    "woff",
+    "woff2",
+    "xlsx",
+    "zip",
 ];
 
 /// Marks a diff that was cut off at its byte limit; it stays last.
@@ -76,7 +125,10 @@ pub fn collapse_binary_patches(output: String) -> String {
             let path = path.strip_suffix('"').unwrap_or(path);
             if is_binary_format(path) {
                 let kept = kept.get_or_insert_with(|| {
-                    lines[..index].iter().map(|line| (*line).to_owned()).collect()
+                    lines[..index]
+                        .iter()
+                        .map(|line| (*line).to_owned())
+                        .collect()
                 });
                 kept.push(format!("Binary files {old} and {new} differ"));
                 skipping = true;

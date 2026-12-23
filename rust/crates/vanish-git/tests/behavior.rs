@@ -1,5 +1,12 @@
 //! What a comparison with the original cannot show: cancellation, timeouts and concurrency.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "a failed step fails the test"
+)]
+
 mod support;
 
 use std::path::Path;
@@ -73,7 +80,10 @@ async fn a_cancelled_capture_changes_nothing_and_can_be_retried() {
 async fn a_timed_out_first_capture_prepares_blobs_without_publishing_a_snapshot() {
     let temp = tempfile::tempdir().unwrap();
     let root = dunce::canonicalize(temp.path()).unwrap();
-    slow_repository(&root, "if mkdir .git/slept 2>/dev/null; then sleep 45; fi; cat");
+    slow_repository(
+        &root,
+        "if mkdir .git/slept 2>/dev/null; then sleep 45; fi; cat",
+    );
     let checkpoints = Checkpoints::new(git());
     let mut job: Option<PrepareObjects> = None;
 

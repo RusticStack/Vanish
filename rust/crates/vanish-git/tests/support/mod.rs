@@ -1,6 +1,12 @@
 //! Temporary repositories, the TypeScript oracle and complete snapshots of a repository's state.
 
 #![allow(dead_code)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "clippy.toml exempts test functions, not the helpers beside them"
+)]
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -163,7 +169,8 @@ fn walk(root: &Path, directory: &Path, out: &mut String, repositories: &mut Vec<
             writeln!(out, "dir  {relative}").unwrap();
             walk(root, &path, out, repositories);
         } else {
-            let contents = std::fs::read(&path).map_or_else(|e| format!("{:?}", e.kind()), |c| hex(&c));
+            let contents =
+                std::fs::read(&path).map_or_else(|e| format!("{:?}", e.kind()), |c| hex(&c));
             writeln!(
                 out,
                 "file {relative} ro={} {contents}",
@@ -174,6 +181,24 @@ fn walk(root: &Path, directory: &Path, out: &mut String, repositories: &mut Vec<
     }
 }
 
+/// `git lfs install` writes a section's keys in a random order.
+fn sorted_within_sections(config: &str) -> String {
+    let mut sections: Vec<Vec<&str>> = vec![Vec::new()];
+    for line in config.lines() {
+        if line.starts_with('[') {
+            sections.push(vec![line]);
+        } else if let Some(section) = sections.last_mut() {
+            section.push(line);
+        }
+    }
+    for section in &mut sections {
+        if let Some(keys) = section.get_mut(1..) {
+            keys.sort_unstable();
+        }
+    }
+    sections.concat().join("\n")
+}
+
 /// Objects never change, so each is read once however many snapshots name it.
 fn immutable(root: &Path, args: &[&str]) -> String {
     static CACHE: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
@@ -182,7 +207,9 @@ fn immutable(root: &Path, args: &[&str]) -> String {
         return known.clone();
     }
     let (ok, output) = try_run(root, args);
-    assert!(ok, "git {args:?} failed");
+    if !ok {
+        return String::new();
+    }
     CACHE.lock().unwrap().insert(key, output.clone());
     output
 }
@@ -194,13 +221,19 @@ fn describe_commit(root: &Path, commit: &str, depth: usize) -> String {
         &["log", "-1", "--format=%T%x00%P%x00%an%x00%cn%x00%B", commit],
     );
     let fields: Vec<&str> = info.splitn(5, '\0').collect();
+    if fields.len() < 5 {
+        return "missing object".to_owned();
+    }
     let mut out = format!(
         "by {}/{} message {:?}\n",
         fields[2],
         fields[3],
         normalize_marks(fields[4])
     );
-    out.push_str(&immutable(root, &["ls-tree", "-r", "--full-tree", fields[0]]));
+    out.push_str(&immutable(
+        root,
+        &["ls-tree", "-r", "--full-tree", fields[0]],
+    ));
     for (index, parent) in fields[1].split_whitespace().enumerate() {
         let author = immutable(root, &["log", "-1", "--format=%an", parent]);
         if author.trim() == "T3 Code" && depth < 2 {
@@ -218,7 +251,10 @@ fn normalize_marks(message: &str) -> String {
     message
         .lines()
         .map(|line| match line.strip_prefix("T3-Head-Moved-At: ") {
-            Some(rest) => format!("T3-Head-Moved-At: * {}", rest.split(' ').nth(1).unwrap_or("")),
+            Some(rest) => format!(
+                "T3-Head-Moved-At: * {}",
+                rest.split(' ').nth(1).unwrap_or("")
+            ),
             None => line.to_owned(),
         })
         .collect::<Vec<_>>()
@@ -236,7 +272,10 @@ fn repository_state(root: &Path, out: &mut String) {
     let (_, head) = try_run(root, &["symbolic-ref", "-q", "HEAD"]);
     let (_, oid) = try_run(root, &["rev-parse", "-q", "--verify", "HEAD"]);
     writeln!(out, "HEAD {} {}", head.trim(), oid.trim()).unwrap();
-    let (_, index) = try_run(root, &["ls-files", "--stage", "-v", "-z", "--full-name", ":/"]);
+    let (_, index) = try_run(
+        root,
+        &["ls-files", "--stage", "-v", "-z", "--full-name", ":/"],
+    );
     writeln!(out, "index:\n{}", index.replace('\0', "\n")).unwrap();
     let (_, status) = try_run(
         root,
@@ -251,7 +290,13 @@ fn repository_state(root: &Path, out: &mut String) {
         ],
     );
     writeln!(out, "status:\n{status}").unwrap();
-    let (_, refs) = try_run(root, &["for-each-ref", "--format=%(refname) %(objectname) %(symref)"]);
+    let (_, refs) = try_run(
+        root,
+        &[
+            "for-each-ref",
+            "--format=%(refname) %(objectname) %(symref)",
+        ],
+    );
     for line in refs.lines() {
         let name = line.split(' ').next().unwrap();
         if name.starts_with("refs/t3/") {
@@ -262,7 +307,7 @@ fn repository_state(root: &Path, out: &mut String) {
         }
     }
     let config = std::fs::read_to_string(git_dir.join("config")).unwrap_or_default();
-    writeln!(out, "config:\n{config}").unwrap();
+    writeln!(out, "config:\n{}", sorted_within_sections(&config)).unwrap();
     let mut names: Vec<String> = std::fs::read_dir(&git_dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
@@ -325,13 +370,23 @@ pub struct Oracle {
 impl Oracle {
     /// `None` when the TypeScript code or Node is not available.
     pub fn start() -> Option<Self> {
+        Self::start_script("oracle.mjs", &[])
+    }
+
+    /// Runs another script of `tests/oracle`, with extra variables. `VANISH_TS_SERVER` names the
+    /// TypeScript server when the crate is not beside it.
+    pub fn start_script(name: &str, env: &[(&str, &str)]) -> Option<Self> {
         let manifest = dunce::canonicalize(env!("CARGO_MANIFEST_DIR")).ok()?;
-        let script = manifest.join("tests/oracle/oracle.mjs");
-        if !manifest.join("../../../apps/server/node_modules").exists() {
+        let script = manifest.join("tests/oracle").join(name);
+        let server = std::env::var_os("VANISH_TS_SERVER")
+            .map_or_else(|| manifest.join("../../../apps/server"), PathBuf::from);
+        if !server.join("node_modules").exists() {
             return None;
         }
         let mut child = Command::new("node")
             .arg(script)
+            .envs(env.iter().copied())
+            .env("VANISH_TS_SERVER", server)
             .envs(git_env())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

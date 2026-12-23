@@ -187,10 +187,7 @@ impl Collector {
         }
         let (mut text, invalid) = match String::from_utf8(self.bytes) {
             Ok(text) => (text, false),
-            Err(error) => (
-                String::from_utf8_lossy(error.as_bytes()).into_owned(),
-                true,
-            ),
+            Err(error) => (String::from_utf8_lossy(error.as_bytes()).into_owned(), true),
         };
         if self.truncated {
             text.push_str(marker);

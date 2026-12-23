@@ -245,7 +245,11 @@ impl Git {
 
     /// The value a command's git would see for an environment variable.
     #[must_use]
-    pub fn environment(&self, command_env: &[(OsString, Option<OsString>)], name: &str) -> Option<OsString> {
+    pub fn environment(
+        &self,
+        command_env: &[(OsString, Option<OsString>)],
+        name: &str,
+    ) -> Option<OsString> {
         let matches = |candidate: &OsStr| {
             if cfg!(windows) {
                 candidate.eq_ignore_ascii_case(name)
@@ -402,7 +406,13 @@ impl Git {
         };
         let mut result = self.admit(&command, None, cancel).await;
         for _ in 0..retries {
-            if !matches!(&result, Err(VcsError::Exit { retryable: true, .. })) {
+            if !matches!(
+                &result,
+                Err(VcsError::Exit {
+                    retryable: true,
+                    ..
+                })
+            ) {
                 break;
             }
             tokio::time::sleep(TRANSIENT_RETRY_DELAY).await;
@@ -523,9 +533,13 @@ fn is_transient(lower: &str) -> bool {
     lower.lines().any(|line| {
         let after = |marker: &str| line.find(marker).map(|at| &line[at + marker.len()..]);
         after("unable to create ").is_some_and(|rest| {
-            [".lock: file exists", ".lock': file exists", ".lock\": file exists"]
-                .iter()
-                .any(|end| rest.contains(end))
+            [
+                ".lock: file exists",
+                ".lock': file exists",
+                ".lock\": file exists",
+            ]
+            .iter()
+            .any(|end| rest.contains(end))
         }) || ["unable to stat", "lstat(", "error: open("]
             .iter()
             .any(|marker| {

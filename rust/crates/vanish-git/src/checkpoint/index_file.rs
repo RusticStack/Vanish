@@ -77,8 +77,7 @@ impl<'a> Cursor<'a> {
         if offset + ENTRY_FIXED_BYTES > self.body_end {
             return None;
         }
-        if reject_directory
-            && read_u32(self.bytes, offset + 24)? & MODE_TYPE_MASK == MODE_DIRECTORY
+        if reject_directory && read_u32(self.bytes, offset + 24)? & MODE_TYPE_MASK == MODE_DIRECTORY
         {
             return None;
         }

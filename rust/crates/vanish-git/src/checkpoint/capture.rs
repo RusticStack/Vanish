@@ -103,7 +103,9 @@ struct Scratch<'a> {
 impl Scratch<'_> {
     /// A command on the scratch index and private objects.
     fn git(&self, args: &[&str]) -> GitCommand {
-        GitCommand::new(OPERATION, self.cwd).args(args).envs(&self.env)
+        GitCommand::new(OPERATION, self.cwd)
+            .args(args)
+            .envs(&self.env)
     }
 
     fn indexed(&self, args: &[&str]) -> GitCommand {
@@ -137,10 +139,11 @@ pub(super) async fn set_mtime(path: &Path, seconds: u64) -> std::io::Result<()> 
     let path = path.to_path_buf();
     tokio::task::spawn_blocking(move || {
         let time = SystemTime::UNIX_EPOCH + Duration::from_secs(seconds);
-        std::fs::File::options()
-            .write(true)
-            .open(path)?
-            .set_times(std::fs::FileTimes::new().set_accessed(time).set_modified(time))
+        std::fs::File::options().write(true).open(path)?.set_times(
+            std::fs::FileTimes::new()
+                .set_accessed(time)
+                .set_modified(time),
+        )
     })
     .await?
 }
@@ -201,7 +204,13 @@ impl Checkpoints {
         owned(move |cancel| async move {
             let mut prepare = None;
             match this
-                .capture_once(&job.input, false, Some(&job.common_dir), &mut prepare, &cancel)
+                .capture_once(
+                    &job.input,
+                    false,
+                    Some(&job.common_dir),
+                    &mut prepare,
+                    &cancel,
+                )
                 .await
             {
                 Ok(_) => Ok(()),
@@ -227,10 +236,7 @@ impl Checkpoints {
                 .capture_once(&input, false, None, prepare, cancel)
                 .await
             {
-                Err(Attempt::Stale) => {
-                    self.capture_once(&input, true, None, prepare, cancel)
-                        .await
-                }
+                Err(Attempt::Stale) => self.capture_once(&input, true, None, prepare, cancel).await,
                 other => other,
             };
             match captured {
@@ -374,7 +380,8 @@ impl Checkpoints {
         let config = self
             .read_capture_config(cwd, PREPARE_OPERATION, cancel)
             .await?;
-        if config.exit_code > 1 || last_config_value(&config.stdout, "core.sparsecheckout").is_some()
+        if config.exit_code > 1
+            || last_config_value(&config.stdout, "core.sparsecheckout").is_some()
         {
             return Ok(());
         }
@@ -589,7 +596,11 @@ impl Checkpoints {
             .await;
 
         let index = text_path(&scratch.index);
-        for file in [index.clone(), format!("{index}.lock"), format!("{index}.keep")] {
+        for file in [
+            index.clone(),
+            format!("{index}.lock"),
+            format!("{index}.keep"),
+        ] {
             let _ = tokio::fs::remove_file(file).await;
         }
         let range = match attempt {
@@ -915,7 +926,12 @@ impl Checkpoints {
         {
             let command = scratch
                 .git(&["diff-tree", "-r", "-z", "--name-only", "--no-renames"])
-                .args([previous_tree.as_str(), &tree, "--", ":(top,glob)**/.gitattributes"])
+                .args([
+                    previous_tree.as_str(),
+                    &tree,
+                    "--",
+                    ":(top,glob)**/.gitattributes",
+                ])
                 .max_output(1);
             if !self.run(command, cancel).await?.stdout.is_empty() {
                 return Err(Attempt::Stale);
@@ -984,9 +1000,11 @@ impl Checkpoints {
             .await?;
         publish_objects(scratch).await?;
 
-        let update = GitCommand::new(OPERATION, cwd)
-            .args(DURABLE_WRITE)
-            .args(["update-ref", &input.checkpoint_ref, &commit]);
+        let update = GitCommand::new(OPERATION, cwd).args(DURABLE_WRITE).args([
+            "update-ref",
+            &input.checkpoint_ref,
+            &commit,
+        ]);
         self.run(update, cancel).await?;
         if let Some((location, fingerprint, _)) = &capture_index
             && kept
@@ -1101,7 +1119,11 @@ impl Checkpoints {
         if !skipped.is_empty() {
             let paths: Vec<&str> = skipped
                 .iter()
-                .map(|entry| entry.split_once('\t').map_or(entry.as_str(), |(_, path)| path))
+                .map(|entry| {
+                    entry
+                        .split_once('\t')
+                        .map_or(entry.as_str(), |(_, path)| path)
+                })
                 .collect();
             let stdin: String = paths.iter().map(|path| format!("{path}\0")).collect();
             // check-rules echoes a subset of its input, so the input size bounds its output.
@@ -1310,7 +1332,11 @@ impl Checkpoints {
         command = command
             // add -A rejects ignored directories even when they contain tracked files.
             .args([
-                if staging.workspace_ignored { "-u" } else { "-A" },
+                if staging.workspace_ignored {
+                    "-u"
+                } else {
+                    "-A"
+                },
                 "--",
                 ".",
             ])
@@ -1339,7 +1365,14 @@ impl Checkpoints {
         let cwd = scratch.cwd;
         let command = GitCommand::new(OPERATION, cwd)
             .args(LONG_PATHS)
-            .args(["ls-files", "--others", "--exclude-standard", "-z", "--", "."])
+            .args([
+                "ls-files",
+                "--others",
+                "--exclude-standard",
+                "-z",
+                "--",
+                ".",
+            ])
             .envs(&scratch.env)
             .max_output(WORKSPACE_FILES_MAX_OUTPUT_BYTES);
         let untracked = self.run(command, cancel).await?;
@@ -1411,13 +1444,15 @@ impl Checkpoints {
         let tree = fields.next().unwrap_or("").to_owned();
         let captured_at = fields.next().unwrap_or("").to_owned();
         let head = fields.next().unwrap_or("").to_owned();
-        Ok((!commit.is_empty() && !tree.is_empty()).then(|| Previous {
-            commit,
-            tree,
-            captured_at,
-            head,
-            message: output.stdout,
-        }))
+        Ok(
+            (!commit.is_empty() && !tree.is_empty()).then_some(Previous {
+                commit,
+                tree,
+                captured_at,
+                head,
+                message: output.stdout,
+            }),
+        )
     }
 
     /// The previous checkpoint with the branch switches since it applied, which is where this turn
@@ -1463,7 +1498,13 @@ impl Checkpoints {
         self.run(read_tree, cancel).await?;
         for (from, to) in &switches {
             let diff = GitCommand::new(OPERATION, scratch.cwd)
-                .args(["-c", "core.quotePath=true", "diff-tree", "-r", "--no-renames"])
+                .args([
+                    "-c",
+                    "core.quotePath=true",
+                    "diff-tree",
+                    "-r",
+                    "--no-renames",
+                ])
                 .args([from, to])
                 .max_output(DIFF_MAX_OUTPUT_BYTES)
                 .fail_on_output_limit();
@@ -1491,7 +1532,15 @@ impl Checkpoints {
         }
         let commit = scratch
             .git(DURABLE_WRITE)
-            .args(["commit-tree", &tree, "-p", landed_on, "-p", &previous.commit, "-m"])
+            .args([
+                "commit-tree",
+                &tree,
+                "-p",
+                landed_on,
+                "-p",
+                &previous.commit,
+                "-m",
+            ])
             .arg(format!(
                 "t3 checkpoint turn start ref={}",
                 input.checkpoint_ref
@@ -1519,7 +1568,9 @@ impl Checkpoints {
         let fail = |source| storage(cwd, StorageStage::Publish, source);
         let source = scratch.private_objects.join("lfs").join("objects");
         let listed = source.clone();
-        let objects = blocking(move || list_lfs_objects(&listed)).await.map_err(fail)?;
+        let objects = blocking(move || list_lfs_objects(&listed))
+            .await
+            .map_err(fail)?;
         if objects.is_empty() {
             return Ok(());
         }
@@ -1556,8 +1607,8 @@ impl Checkpoints {
                     }
                     let mut partial = to.clone().into_os_string();
                     partial.push(format!(".{}", unique_id()));
-                    let copied = std::fs::copy(&from, &partial)
-                        .and_then(|_| std::fs::rename(&partial, &to));
+                    let copied =
+                        std::fs::copy(&from, &partial).and_then(|_| std::fs::rename(&partial, &to));
                     let _ = std::fs::remove_file(&partial);
                     if copied.is_err() {
                         return Err(cause);
@@ -1811,7 +1862,11 @@ impl Additions {
         };
         let (_, [old_mode, new_mode, old, new, status, quoted]) = found.extract();
         if status == "A" && old_mode == "000000" && old.bytes().all(|b| b == b'0') {
-            if self.ignored.as_ref().is_some_and(|ignored| !ignored.contains(quoted)) {
+            if self
+                .ignored
+                .as_ref()
+                .is_some_and(|ignored| !ignored.contains(quoted))
+            {
                 return;
             }
             self.additions.push(Entry {
@@ -1827,7 +1882,9 @@ impl Additions {
         }
         let decoded = decode_quoted(quoted);
         if let Some(folded) = &self.ignored_folded
-            && !decoded.as_deref().is_some_and(|path| folded.contains(&fold(path)))
+            && !decoded
+                .as_deref()
+                .is_some_and(|path| folded.contains(&fold(path)))
         {
             return;
         }
@@ -1851,16 +1908,17 @@ impl Additions {
                 .filter_map(|entry| entry.decoded.as_deref().map(fold))
                 .collect();
             for entry in &self.deletions {
-                if entry.decoded.as_deref().is_some_and(|p| seeded.contains(&fold(p))) {
+                if entry
+                    .decoded
+                    .as_deref()
+                    .is_some_and(|p| seeded.contains(&fold(p)))
+                {
                     updates.push_str(&format!("0 {}\t{}\n", entry.oid, entry.quoted));
                 }
             }
         }
         for entry in &self.additions {
-            updates.push_str(&format!(
-                "{} {}\t{}\n",
-                entry.mode, entry.oid, entry.quoted
-            ));
+            updates.push_str(&format!("{} {}\t{}\n", entry.mode, entry.oid, entry.quoted));
         }
         Some(updates)
     }
@@ -1901,7 +1959,10 @@ impl FlaggedRecords {
     fn push(&mut self, chunk: &[u8]) {
         let mut start = 0;
         while start < chunk.len() && !self.fallback {
-            let end = chunk[start..].iter().position(|&b| b == 0).map(|at| start + at);
+            let end = chunk[start..]
+                .iter()
+                .position(|&b| b == 0)
+                .map(|at| start + at);
             if self.record_start {
                 let tag = chunk[start];
                 self.record.clear();

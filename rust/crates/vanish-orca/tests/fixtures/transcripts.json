@@ -1,0 +1,1802 @@
+[
+ {
+  "name": "claude-cap",
+  "source": "claudeAgent",
+  "lines": [
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"Message 0\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:01.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 1\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:02.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 2\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:03.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 3\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:04.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 4\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:05.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 5\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:06.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 6\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:07.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 7\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:08.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 8\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:09.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 9\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:10.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 10\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:11.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 11\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:12.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 12\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:13.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 13\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:14.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 14\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:15.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 15\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:16.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 16\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:17.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 17\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:18.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 18\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:19.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 19\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:20.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 20\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:21.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 21\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:22.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 22\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:23.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 23\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:24.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 24\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:25.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 25\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:26.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 26\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:27.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 27\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:28.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 28\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:29.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 29\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:30.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 30\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:31.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 31\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:32.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 32\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:33.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 33\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:34.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 34\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:35.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 35\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:36.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 36\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:37.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 37\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:38.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 38\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:39.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 39\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:40.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 40\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:41.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 41\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:42.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 42\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:43.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 43\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:44.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 44\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:45.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 45\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:46.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 46\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:47.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 47\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:48.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 48\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:49.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 49\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:50.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 50\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:51.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 51\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:52.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 52\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:53.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 53\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:54.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 54\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:55.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 55\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:56.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 56\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:57.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 57\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:58.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 58\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:00:59.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 59\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:00.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 60\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:01.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 61\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:02.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 62\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:03.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 63\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:04.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 64\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:05.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 65\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:06.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 66\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:07.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 67\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:08.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 68\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:09.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 69\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:10.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 70\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:11.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 71\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:12.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 72\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:13.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 73\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:14.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 74\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:15.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 75\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:16.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 76\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:17.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 77\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:18.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 78\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:19.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 79\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:20.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 80\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:21.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 81\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:22.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 82\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:23.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 83\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:24.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 84\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:25.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 85\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:26.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 86\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:27.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 87\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:28.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 88\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:29.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 89\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:30.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 90\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:31.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 91\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:32.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 92\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:33.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 93\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:34.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 94\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:35.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 95\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:36.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 96\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:37.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 97\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:38.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 98\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:39.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 99\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:40.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 100\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:41.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 101\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:42.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 102\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:43.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 103\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:44.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 104\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:45.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 105\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:46.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 106\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:47.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 107\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:48.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 108\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:49.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 109\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:50.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 110\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:51.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 111\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:52.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 112\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:53.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 113\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:54.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 114\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:55.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 115\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:56.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 116\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:57.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 117\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:58.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 118\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:01:59.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 119\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:00.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 120\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:01.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 121\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:02.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 122\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:03.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 123\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:04.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 124\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:05.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 125\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:06.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 126\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:07.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 127\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:08.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 128\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:09.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 129\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:10.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 130\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:11.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 131\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:12.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 132\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:13.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 133\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:14.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 134\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:15.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 135\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:16.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 136\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:17.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 137\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:18.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 138\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:19.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 139\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:20.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 140\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:21.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 141\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:22.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 142\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:23.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 143\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:24.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 144\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:25.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 145\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:26.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 146\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:27.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 147\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:28.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 148\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:29.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 149\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:30.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 150\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:31.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 151\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:32.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 152\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:33.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 153\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:34.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 154\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:35.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 155\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:36.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 156\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:37.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 157\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:38.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 158\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:39.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 159\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:40.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 160\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:41.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 161\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:42.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 162\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:43.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 163\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:44.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 164\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:45.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 165\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:46.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 166\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:47.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 167\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:48.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 168\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:49.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 169\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:50.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 170\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:51.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 171\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:52.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 172\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:53.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 173\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:54.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 174\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:55.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 175\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:56.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 176\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:57.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 177\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:58.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 178\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:02:59.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 179\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:00.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 180\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:01.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 181\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:02.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 182\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:03.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 183\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:04.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 184\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:05.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 185\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:06.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 186\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:07.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 187\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:08.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 188\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:09.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 189\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:10.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 190\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:11.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 191\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:12.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 192\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:13.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 193\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:14.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 194\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:15.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 195\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:16.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 196\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:17.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 197\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:18.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 198\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:19.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 199\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:20.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Message 200\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:21.000Z\",\"message\":{\"role\":\"user\",\"content\":\"Setup\"},\"isMeta\":true}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:22.000Z\",\"message\":{\"role\":\"user\",\"content\":\"Summary\"},\"isCompactSummary\":true}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:23.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Side\",\"model\":\"claude-test\"},\"isSidechain\":true}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:24.000Z\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\"}],\"model\":\"claude-test\"}}",
+   "not json"
+  ],
+  "expected": {
+   "source": "claudeAgent",
+   "providerInstanceId": "claudeAgent",
+   "providerSessionId": "claude-session",
+   "title": "Message 0",
+   "model": "claude-test",
+   "createdAt": "2026-01-02T03:00:00.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "Message 0",
+     "createdAt": "2026-01-02T03:00:00.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 2",
+     "createdAt": "2026-01-02T03:00:02.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 3",
+     "createdAt": "2026-01-02T03:00:03.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 4",
+     "createdAt": "2026-01-02T03:00:04.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 5",
+     "createdAt": "2026-01-02T03:00:05.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 6",
+     "createdAt": "2026-01-02T03:00:06.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 7",
+     "createdAt": "2026-01-02T03:00:07.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 8",
+     "createdAt": "2026-01-02T03:00:08.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 9",
+     "createdAt": "2026-01-02T03:00:09.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 10",
+     "createdAt": "2026-01-02T03:00:10.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 11",
+     "createdAt": "2026-01-02T03:00:11.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 12",
+     "createdAt": "2026-01-02T03:00:12.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 13",
+     "createdAt": "2026-01-02T03:00:13.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 14",
+     "createdAt": "2026-01-02T03:00:14.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 15",
+     "createdAt": "2026-01-02T03:00:15.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 16",
+     "createdAt": "2026-01-02T03:00:16.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 17",
+     "createdAt": "2026-01-02T03:00:17.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 18",
+     "createdAt": "2026-01-02T03:00:18.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 19",
+     "createdAt": "2026-01-02T03:00:19.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 20",
+     "createdAt": "2026-01-02T03:00:20.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 21",
+     "createdAt": "2026-01-02T03:00:21.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 22",
+     "createdAt": "2026-01-02T03:00:22.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 23",
+     "createdAt": "2026-01-02T03:00:23.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 24",
+     "createdAt": "2026-01-02T03:00:24.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 25",
+     "createdAt": "2026-01-02T03:00:25.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 26",
+     "createdAt": "2026-01-02T03:00:26.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 27",
+     "createdAt": "2026-01-02T03:00:27.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 28",
+     "createdAt": "2026-01-02T03:00:28.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 29",
+     "createdAt": "2026-01-02T03:00:29.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 30",
+     "createdAt": "2026-01-02T03:00:30.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 31",
+     "createdAt": "2026-01-02T03:00:31.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 32",
+     "createdAt": "2026-01-02T03:00:32.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 33",
+     "createdAt": "2026-01-02T03:00:33.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 34",
+     "createdAt": "2026-01-02T03:00:34.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 35",
+     "createdAt": "2026-01-02T03:00:35.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 36",
+     "createdAt": "2026-01-02T03:00:36.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 37",
+     "createdAt": "2026-01-02T03:00:37.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 38",
+     "createdAt": "2026-01-02T03:00:38.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 39",
+     "createdAt": "2026-01-02T03:00:39.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 40",
+     "createdAt": "2026-01-02T03:00:40.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 41",
+     "createdAt": "2026-01-02T03:00:41.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 42",
+     "createdAt": "2026-01-02T03:00:42.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 43",
+     "createdAt": "2026-01-02T03:00:43.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 44",
+     "createdAt": "2026-01-02T03:00:44.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 45",
+     "createdAt": "2026-01-02T03:00:45.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 46",
+     "createdAt": "2026-01-02T03:00:46.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 47",
+     "createdAt": "2026-01-02T03:00:47.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 48",
+     "createdAt": "2026-01-02T03:00:48.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 49",
+     "createdAt": "2026-01-02T03:00:49.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 50",
+     "createdAt": "2026-01-02T03:00:50.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 51",
+     "createdAt": "2026-01-02T03:00:51.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 52",
+     "createdAt": "2026-01-02T03:00:52.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 53",
+     "createdAt": "2026-01-02T03:00:53.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 54",
+     "createdAt": "2026-01-02T03:00:54.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 55",
+     "createdAt": "2026-01-02T03:00:55.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 56",
+     "createdAt": "2026-01-02T03:00:56.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 57",
+     "createdAt": "2026-01-02T03:00:57.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 58",
+     "createdAt": "2026-01-02T03:00:58.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 59",
+     "createdAt": "2026-01-02T03:00:59.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 60",
+     "createdAt": "2026-01-02T03:01:00.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 61",
+     "createdAt": "2026-01-02T03:01:01.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 62",
+     "createdAt": "2026-01-02T03:01:02.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 63",
+     "createdAt": "2026-01-02T03:01:03.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 64",
+     "createdAt": "2026-01-02T03:01:04.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 65",
+     "createdAt": "2026-01-02T03:01:05.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 66",
+     "createdAt": "2026-01-02T03:01:06.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 67",
+     "createdAt": "2026-01-02T03:01:07.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 68",
+     "createdAt": "2026-01-02T03:01:08.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 69",
+     "createdAt": "2026-01-02T03:01:09.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 70",
+     "createdAt": "2026-01-02T03:01:10.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 71",
+     "createdAt": "2026-01-02T03:01:11.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 72",
+     "createdAt": "2026-01-02T03:01:12.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 73",
+     "createdAt": "2026-01-02T03:01:13.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 74",
+     "createdAt": "2026-01-02T03:01:14.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 75",
+     "createdAt": "2026-01-02T03:01:15.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 76",
+     "createdAt": "2026-01-02T03:01:16.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 77",
+     "createdAt": "2026-01-02T03:01:17.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 78",
+     "createdAt": "2026-01-02T03:01:18.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 79",
+     "createdAt": "2026-01-02T03:01:19.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 80",
+     "createdAt": "2026-01-02T03:01:20.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 81",
+     "createdAt": "2026-01-02T03:01:21.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 82",
+     "createdAt": "2026-01-02T03:01:22.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 83",
+     "createdAt": "2026-01-02T03:01:23.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 84",
+     "createdAt": "2026-01-02T03:01:24.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 85",
+     "createdAt": "2026-01-02T03:01:25.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 86",
+     "createdAt": "2026-01-02T03:01:26.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 87",
+     "createdAt": "2026-01-02T03:01:27.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 88",
+     "createdAt": "2026-01-02T03:01:28.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 89",
+     "createdAt": "2026-01-02T03:01:29.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 90",
+     "createdAt": "2026-01-02T03:01:30.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 91",
+     "createdAt": "2026-01-02T03:01:31.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 92",
+     "createdAt": "2026-01-02T03:01:32.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 93",
+     "createdAt": "2026-01-02T03:01:33.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 94",
+     "createdAt": "2026-01-02T03:01:34.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 95",
+     "createdAt": "2026-01-02T03:01:35.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 96",
+     "createdAt": "2026-01-02T03:01:36.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 97",
+     "createdAt": "2026-01-02T03:01:37.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 98",
+     "createdAt": "2026-01-02T03:01:38.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 99",
+     "createdAt": "2026-01-02T03:01:39.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 100",
+     "createdAt": "2026-01-02T03:01:40.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 101",
+     "createdAt": "2026-01-02T03:01:41.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 102",
+     "createdAt": "2026-01-02T03:01:42.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 103",
+     "createdAt": "2026-01-02T03:01:43.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 104",
+     "createdAt": "2026-01-02T03:01:44.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 105",
+     "createdAt": "2026-01-02T03:01:45.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 106",
+     "createdAt": "2026-01-02T03:01:46.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 107",
+     "createdAt": "2026-01-02T03:01:47.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 108",
+     "createdAt": "2026-01-02T03:01:48.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 109",
+     "createdAt": "2026-01-02T03:01:49.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 110",
+     "createdAt": "2026-01-02T03:01:50.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 111",
+     "createdAt": "2026-01-02T03:01:51.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 112",
+     "createdAt": "2026-01-02T03:01:52.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 113",
+     "createdAt": "2026-01-02T03:01:53.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 114",
+     "createdAt": "2026-01-02T03:01:54.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 115",
+     "createdAt": "2026-01-02T03:01:55.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 116",
+     "createdAt": "2026-01-02T03:01:56.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 117",
+     "createdAt": "2026-01-02T03:01:57.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 118",
+     "createdAt": "2026-01-02T03:01:58.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 119",
+     "createdAt": "2026-01-02T03:01:59.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 120",
+     "createdAt": "2026-01-02T03:02:00.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 121",
+     "createdAt": "2026-01-02T03:02:01.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 122",
+     "createdAt": "2026-01-02T03:02:02.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 123",
+     "createdAt": "2026-01-02T03:02:03.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 124",
+     "createdAt": "2026-01-02T03:02:04.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 125",
+     "createdAt": "2026-01-02T03:02:05.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 126",
+     "createdAt": "2026-01-02T03:02:06.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 127",
+     "createdAt": "2026-01-02T03:02:07.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 128",
+     "createdAt": "2026-01-02T03:02:08.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 129",
+     "createdAt": "2026-01-02T03:02:09.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 130",
+     "createdAt": "2026-01-02T03:02:10.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 131",
+     "createdAt": "2026-01-02T03:02:11.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 132",
+     "createdAt": "2026-01-02T03:02:12.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 133",
+     "createdAt": "2026-01-02T03:02:13.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 134",
+     "createdAt": "2026-01-02T03:02:14.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 135",
+     "createdAt": "2026-01-02T03:02:15.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 136",
+     "createdAt": "2026-01-02T03:02:16.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 137",
+     "createdAt": "2026-01-02T03:02:17.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 138",
+     "createdAt": "2026-01-02T03:02:18.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 139",
+     "createdAt": "2026-01-02T03:02:19.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 140",
+     "createdAt": "2026-01-02T03:02:20.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 141",
+     "createdAt": "2026-01-02T03:02:21.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 142",
+     "createdAt": "2026-01-02T03:02:22.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 143",
+     "createdAt": "2026-01-02T03:02:23.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 144",
+     "createdAt": "2026-01-02T03:02:24.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 145",
+     "createdAt": "2026-01-02T03:02:25.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 146",
+     "createdAt": "2026-01-02T03:02:26.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 147",
+     "createdAt": "2026-01-02T03:02:27.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 148",
+     "createdAt": "2026-01-02T03:02:28.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 149",
+     "createdAt": "2026-01-02T03:02:29.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 150",
+     "createdAt": "2026-01-02T03:02:30.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 151",
+     "createdAt": "2026-01-02T03:02:31.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 152",
+     "createdAt": "2026-01-02T03:02:32.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 153",
+     "createdAt": "2026-01-02T03:02:33.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 154",
+     "createdAt": "2026-01-02T03:02:34.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 155",
+     "createdAt": "2026-01-02T03:02:35.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 156",
+     "createdAt": "2026-01-02T03:02:36.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 157",
+     "createdAt": "2026-01-02T03:02:37.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 158",
+     "createdAt": "2026-01-02T03:02:38.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 159",
+     "createdAt": "2026-01-02T03:02:39.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 160",
+     "createdAt": "2026-01-02T03:02:40.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 161",
+     "createdAt": "2026-01-02T03:02:41.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 162",
+     "createdAt": "2026-01-02T03:02:42.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 163",
+     "createdAt": "2026-01-02T03:02:43.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 164",
+     "createdAt": "2026-01-02T03:02:44.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 165",
+     "createdAt": "2026-01-02T03:02:45.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 166",
+     "createdAt": "2026-01-02T03:02:46.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 167",
+     "createdAt": "2026-01-02T03:02:47.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 168",
+     "createdAt": "2026-01-02T03:02:48.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 169",
+     "createdAt": "2026-01-02T03:02:49.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 170",
+     "createdAt": "2026-01-02T03:02:50.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 171",
+     "createdAt": "2026-01-02T03:02:51.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 172",
+     "createdAt": "2026-01-02T03:02:52.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 173",
+     "createdAt": "2026-01-02T03:02:53.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 174",
+     "createdAt": "2026-01-02T03:02:54.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 175",
+     "createdAt": "2026-01-02T03:02:55.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 176",
+     "createdAt": "2026-01-02T03:02:56.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 177",
+     "createdAt": "2026-01-02T03:02:57.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 178",
+     "createdAt": "2026-01-02T03:02:58.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 179",
+     "createdAt": "2026-01-02T03:02:59.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 180",
+     "createdAt": "2026-01-02T03:03:00.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 181",
+     "createdAt": "2026-01-02T03:03:01.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 182",
+     "createdAt": "2026-01-02T03:03:02.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 183",
+     "createdAt": "2026-01-02T03:03:03.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 184",
+     "createdAt": "2026-01-02T03:03:04.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 185",
+     "createdAt": "2026-01-02T03:03:05.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 186",
+     "createdAt": "2026-01-02T03:03:06.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 187",
+     "createdAt": "2026-01-02T03:03:07.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 188",
+     "createdAt": "2026-01-02T03:03:08.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 189",
+     "createdAt": "2026-01-02T03:03:09.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 190",
+     "createdAt": "2026-01-02T03:03:10.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 191",
+     "createdAt": "2026-01-02T03:03:11.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 192",
+     "createdAt": "2026-01-02T03:03:12.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 193",
+     "createdAt": "2026-01-02T03:03:13.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 194",
+     "createdAt": "2026-01-02T03:03:14.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 195",
+     "createdAt": "2026-01-02T03:03:15.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 196",
+     "createdAt": "2026-01-02T03:03:16.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 197",
+     "createdAt": "2026-01-02T03:03:17.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 198",
+     "createdAt": "2026-01-02T03:03:18.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 199",
+     "createdAt": "2026-01-02T03:03:19.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Message 200",
+     "createdAt": "2026-01-02T03:03:20.000Z"
+    }
+   ],
+   "omittedMessageCount": 1
+  }
+ },
+ {
+  "name": "claude-scratch-reminder",
+  "source": "claudeAgent",
+  "lines": [
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:25.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<system-reminder>\\nThe user started this session without choosing a project folder, so your working directory is a scratch workspace the app created for it: /work/demo.\\n</system-reminder>\"}}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:26.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<system-reminder>\\nThe user started this session without choosing a project folder, so your working directory is a scratch workspace the app created for it: /work/demo.\\n</system-reminder>\\nCheck the invented case.\"}}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:27.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<system-reminder>\\nThe user started this session without choosing a project folder, so your working directory is a scratch workspace the app created for it: /work/demo.\\n</system-reminder>\\r\\n    indented();\\n    more();\"}}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:28.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<system-reminder>Quoted by the writer</system-reminder>\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:29.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Done.\",\"model\":\"claude-test\"}}"
+  ],
+  "expected": {
+   "source": "claudeAgent",
+   "providerInstanceId": "claudeAgent",
+   "providerSessionId": "claude-session",
+   "title": "Check the invented case.",
+   "model": "claude-test",
+   "createdAt": "2026-01-02T03:03:26.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "Check the invented case.",
+     "createdAt": "2026-01-02T03:03:26.000Z"
+    },
+    {
+     "role": "user",
+     "text": "    indented();\n    more();",
+     "createdAt": "2026-01-02T03:03:27.000Z"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>Quoted by the writer</system-reminder>",
+     "createdAt": "2026-01-02T03:03:28.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Done.",
+     "createdAt": "2026-01-02T03:03:29.000Z"
+    }
+   ],
+   "omittedMessageCount": 0
+  }
+ },
+ {
+  "name": "claude-context-title",
+  "source": "claudeAgent",
+  "lines": [
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:30.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<project id=\\\"chan_demo\\\" type=\\\"project\\\">\"}}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:31.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<project id=\\\"chan_demo\\\" type=\\\"project\\\">\\nInvented context\\n</project>\"}}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:32.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<system-reminder>\\nInvented notice\\n</system-reminder>\"}}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:33.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<system-reminder>\\nInvented notice\\n</system-reminder>\\n<project id=\\\"chan_demo\\\" type=\\\"project\\\">\\nInvented context\\n</project>\\nName the constant.\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:34.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Done.\",\"model\":\"claude-test\"}}"
+  ],
+  "expected": {
+   "source": "claudeAgent",
+   "providerInstanceId": "claudeAgent",
+   "providerSessionId": "claude-session",
+   "title": "Name the constant.",
+   "model": "claude-test",
+   "createdAt": "2026-01-02T03:03:30.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "<project id=\"chan_demo\" type=\"project\">",
+     "createdAt": "2026-01-02T03:03:30.000Z"
+    },
+    {
+     "role": "user",
+     "text": "<project id=\"chan_demo\" type=\"project\">\nInvented context\n</project>",
+     "createdAt": "2026-01-02T03:03:31.000Z"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>\nInvented notice\n</system-reminder>",
+     "createdAt": "2026-01-02T03:03:32.000Z"
+    },
+    {
+     "role": "user",
+     "text": "<system-reminder>\nInvented notice\n</system-reminder>\n<project id=\"chan_demo\" type=\"project\">\nInvented context\n</project>\nName the constant.",
+     "createdAt": "2026-01-02T03:03:33.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Done.",
+     "createdAt": "2026-01-02T03:03:34.000Z"
+    }
+   ],
+   "omittedMessageCount": 0
+  }
+ },
+ {
+  "name": "claude-ide-title",
+  "source": "claudeAgent",
+  "lines": [
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:35.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"<ide_opened_file>Opened /work/demo/a.ts</ide_opened_file>\"},{\"type\":\"text\",\"text\":\"<ide_selection>Lines 1 to 2\\n\\nconst a = 1;</ide_selection>\"},{\"type\":\"text\",\"text\":\"Rename the invented constant.\"}]}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:36.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Done.\",\"model\":\"claude-test\"}}"
+  ],
+  "expected": {
+   "source": "claudeAgent",
+   "providerInstanceId": "claudeAgent",
+   "providerSessionId": "claude-session",
+   "title": "Rename the invented constant.",
+   "model": "claude-test",
+   "createdAt": "2026-01-02T03:03:35.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "<ide_opened_file>Opened /work/demo/a.ts</ide_opened_file>\n<ide_selection>Lines 1 to 2\n\nconst a = 1;</ide_selection>\nRename the invented constant.",
+     "createdAt": "2026-01-02T03:03:35.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Done.",
+     "createdAt": "2026-01-02T03:03:36.000Z"
+    }
+   ],
+   "omittedMessageCount": 0
+  }
+ },
+ {
+  "name": "claude-commands",
+  "source": "claudeAgent",
+  "lines": [
+   "{\"type\":\"ai-title\",\"aiTitle\":\"Invented login fix\"}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:37.000Z\",\"message\":{\"role\":\"user\",\"content\":\"Injected instructions\"},\"isMeta\":true}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:38.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"\\n\\nFix the invented login\\n\\n\"}]}}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:39.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"text\":\"hidden\"}]}}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:40.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<command-name>/review</command-name>\\n<command-message>review</command-message>\\n<command-args>the login flow</command-args>\"}}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:41.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<local-command-stdout>Plan mode on</local-command-stdout>\"}}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:42.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<bash-input>run-tests</bash-input>\"}}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:43.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<bash-stdout>1 passed</bash-stdout><bash-stderr></bash-stderr>\"}}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:44.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<task-notification>\\n<status>completed</status>\\n</task-notification>\"}}",
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:45.000Z\",\"message\":{\"role\":\"user\",\"content\":\"[Request interrupted by user for tool use]\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:46.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Updated it.\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:47.000Z\",\"message\":{\"model\":\"<synthetic>\",\"content\":\"The request failed\"}}"
+  ],
+  "expected": {
+   "source": "claudeAgent",
+   "providerInstanceId": "claudeAgent",
+   "providerSessionId": "claude-session",
+   "title": "Invented login fix",
+   "model": "claude-test",
+   "createdAt": "2026-01-02T03:03:38.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "Fix the invented login",
+     "createdAt": "2026-01-02T03:03:38.000Z"
+    },
+    {
+     "role": "user",
+     "text": "/review the login flow",
+     "createdAt": "2026-01-02T03:03:40.000Z"
+    },
+    {
+     "role": "user",
+     "text": "!run-tests",
+     "createdAt": "2026-01-02T03:03:42.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Updated it.",
+     "createdAt": "2026-01-02T03:03:46.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "The request failed",
+     "createdAt": "2026-01-02T03:03:47.000Z"
+    }
+   ],
+   "omittedMessageCount": 0
+  }
+ },
+ {
+  "name": "claude-queued",
+  "source": "claudeAgent",
+  "lines": [
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:48.000Z\",\"message\":{\"role\":\"user\",\"content\":\"Run the invented checks\"}}",
+   "{\"type\":\"attachment\",\"sessionId\":\"claude-session\",\"timestamp\":\"2026-01-02T03:03:49.000Z\",\"attachment\":{\"type\":\"queued_command\",\"prompt\":\"Also tidy up\",\"commandMode\":\"prompt\"}}",
+   "{\"type\":\"attachment\",\"sessionId\":\"claude-session\",\"timestamp\":\"2026-01-02T03:03:50.000Z\",\"attachment\":{\"type\":\"queued_command\",\"prompt\":\"noise\",\"commandMode\":\"task-notification\"}}",
+   "{\"type\":\"attachment\",\"sessionId\":\"claude-session\",\"timestamp\":\"2026-01-02T03:03:51.000Z\",\"attachment\":{\"type\":\"queued_command\",\"prompt\":\"report\",\"commandMode\":\"prompt\",\"isMeta\":true}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:52.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Both done.\",\"model\":\"claude-test\"}}"
+  ],
+  "expected": {
+   "source": "claudeAgent",
+   "providerInstanceId": "claudeAgent",
+   "providerSessionId": "claude-session",
+   "title": "Run the invented checks",
+   "model": "claude-test",
+   "createdAt": "2026-01-02T03:03:48.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "Run the invented checks",
+     "createdAt": "2026-01-02T03:03:48.000Z"
+    },
+    {
+     "role": "user",
+     "text": "Also tidy up",
+     "createdAt": "2026-01-02T03:03:49.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Both done.",
+     "createdAt": "2026-01-02T03:03:52.000Z"
+    }
+   ],
+   "omittedMessageCount": 0
+  }
+ },
+ {
+  "name": "claude-renamed",
+  "source": "claudeAgent",
+  "lines": [
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:53.000Z\",\"message\":{\"role\":\"user\",\"content\":\"First words of the invented chat\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:54.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Sure.\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"ai-title\",\"aiTitle\":\"Generated name\"}",
+   "{\"type\":\"custom-title\",\"customTitle\":\"My own name\"}"
+  ],
+  "expected": {
+   "source": "claudeAgent",
+   "providerInstanceId": "claudeAgent",
+   "providerSessionId": "claude-session",
+   "title": "My own name",
+   "model": "claude-test",
+   "createdAt": "2026-01-02T03:03:53.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "First words of the invented chat",
+     "createdAt": "2026-01-02T03:03:53.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Sure.",
+     "createdAt": "2026-01-02T03:03:54.000Z"
+    }
+   ],
+   "omittedMessageCount": 0
+  }
+ },
+ {
+  "name": "claude-long-title",
+  "source": "claudeAgent",
+  "lines": [
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:55.000Z\",\"message\":{\"role\":\"user\",\"content\":\"  é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 \\nsecond line\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:56.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Sure.\",\"model\":\"claude-test\"}}"
+  ],
+  "expected": {
+   "source": "claudeAgent",
+   "providerInstanceId": "claudeAgent",
+   "providerSessionId": "claude-session",
+   "title": "é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧",
+   "model": "claude-test",
+   "createdAt": "2026-01-02T03:03:55.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "  é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 é👨‍👩‍👧 \nsecond line",
+     "createdAt": "2026-01-02T03:03:55.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Sure.",
+     "createdAt": "2026-01-02T03:03:56.000Z"
+    }
+   ],
+   "omittedMessageCount": 0
+  }
+ },
+ {
+  "name": "claude-only-command",
+  "source": "claudeAgent",
+  "lines": [
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:57.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<command-name>/clear</command-name>\"}}"
+  ],
+  "expected": null
+ },
+ {
+  "name": "claude-only-failure",
+  "source": "claudeAgent",
+  "lines": [
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:58.000Z\",\"message\":{\"role\":\"user\",\"content\":\"Hello\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:03:59.000Z\",\"message\":{\"model\":\"<synthetic>\",\"content\":\"Invalid key\"}}"
+  ],
+  "expected": null
+ },
+ {
+  "name": "claude-compaction",
+  "source": "claudeAgent",
+  "lines": [
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:04:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"Summarise\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:04:01.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Summary.\",\"model\":\"claude-test\"}}",
+   "{\"type\":\"custom-title\",\"customTitle\":\"T3 Code (background compaction)\"}"
+  ],
+  "expected": null
+ },
+ {
+  "name": "claude-command-with-reply",
+  "source": "claudeAgent",
+  "lines": [
+   "{\"type\":\"user\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:04:02.000Z\",\"message\":{\"role\":\"user\",\"content\":\"<command-name>/init</command-name>\\n<command-message>init</command-message>\"}}",
+   "{\"type\":\"assistant\",\"sessionId\":\"claude-session\",\"cwd\":\"/work/demo\",\"timestamp\":\"2026-01-02T03:04:03.000Z\",\"message\":{\"role\":\"assistant\",\"content\":\"Initialised.\",\"model\":\"claude-test\"}}"
+  ],
+  "expected": {
+   "source": "claudeAgent",
+   "providerInstanceId": "claudeAgent",
+   "providerSessionId": "claude-session",
+   "title": "/init",
+   "model": "claude-test",
+   "createdAt": "2026-01-02T03:04:02.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "/init",
+     "createdAt": "2026-01-02T03:04:02.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Initialised.",
+     "createdAt": "2026-01-02T03:04:03.000Z"
+    }
+   ],
+   "omittedMessageCount": 0
+  }
+ },
+ {
+  "name": "codex-shell",
+  "source": "codex",
+  "lines": [
+   "{\"type\":\"session_meta\",\"timestamp\":\"2026-01-02T03:04:04.000Z\",\"payload\":{\"id\":\"11111111-2222-3333-4444-555555555555\",\"cwd\":\"/work/demo\",\"thread_source\":\"user\"}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:05.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<user_shell_command>\\n<command>\\nls\\n</command>\\n</user_shell_command>\"}]}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:06.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>\\n  <cwd>/work/demo</cwd>\\n</environment_context>\"}]}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:07.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Fix the invented test\"}]}}"
+  ],
+  "expected": {
+   "source": "codex",
+   "providerInstanceId": "codex",
+   "providerSessionId": "11111111-2222-3333-4444-555555555555",
+   "title": "Fix the invented test",
+   "model": null,
+   "createdAt": "2026-01-02T03:04:05.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "<user_shell_command>\n<command>\nls\n</command>\n</user_shell_command>",
+     "createdAt": "2026-01-02T03:04:05.000Z"
+    },
+    {
+     "role": "user",
+     "text": "<environment_context>\n  <cwd>/work/demo</cwd>\n</environment_context>",
+     "createdAt": "2026-01-02T03:04:06.000Z"
+    },
+    {
+     "role": "user",
+     "text": "Fix the invented test",
+     "createdAt": "2026-01-02T03:04:07.000Z"
+    }
+   ],
+   "omittedMessageCount": 0
+  }
+ },
+ {
+  "name": "codex-image",
+  "source": "codex",
+  "lines": [
+   "{\"type\":\"session_meta\",\"timestamp\":\"2026-01-02T03:04:08.000Z\",\"payload\":{\"id\":\"11111111-2222-3333-4444-555555555555\",\"cwd\":\"/work/demo\",\"thread_source\":\"user\"}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:09.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<image name=[Image #1] path=\\\"/work/demo/shot.png\\\">\"},{\"type\":\"input_image\",\"image_url\":\"data:image/png;base64,AAAA\"},{\"type\":\"input_text\",\"text\":\"</image>\"},{\"type\":\"input_text\",\"text\":\"Why is it red?\"}]}}"
+  ],
+  "expected": {
+   "source": "codex",
+   "providerInstanceId": "codex",
+   "providerSessionId": "11111111-2222-3333-4444-555555555555",
+   "title": "Why is it red?",
+   "model": null,
+   "createdAt": "2026-01-02T03:04:09.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "<image name=[Image #1] path=\"/work/demo/shot.png\">\n</image>\nWhy is it red?",
+     "createdAt": "2026-01-02T03:04:09.000Z"
+    }
+   ],
+   "omittedMessageCount": 0
+  }
+ },
+ {
+  "name": "codex-review",
+  "source": "codex",
+  "lines": [
+   "{\"type\":\"session_meta\",\"timestamp\":\"2026-01-02T03:04:10.000Z\",\"payload\":{\"id\":\"11111111-2222-3333-4444-555555555555\",\"cwd\":\"/work/demo\",\"thread_source\":\"user\"}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:11.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"<user_action>\\n  <action>review</action>\\n</user_action>\"}]}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:12.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Interrupted.\"}]}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:13.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Fix the invented test\"}]}}"
+  ],
+  "expected": {
+   "source": "codex",
+   "providerInstanceId": "codex",
+   "providerSessionId": "11111111-2222-3333-4444-555555555555",
+   "title": "Fix the invented test",
+   "model": null,
+   "createdAt": "2026-01-02T03:04:11.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "<user_action>\n  <action>review</action>\n</user_action>",
+     "createdAt": "2026-01-02T03:04:11.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Interrupted.",
+     "createdAt": "2026-01-02T03:04:12.000Z"
+    },
+    {
+     "role": "user",
+     "text": "Fix the invented test",
+     "createdAt": "2026-01-02T03:04:13.000Z"
+    }
+   ],
+   "omittedMessageCount": 0
+  }
+ },
+ {
+  "name": "codex-unreadable-image",
+  "source": "codex",
+  "lines": [
+   "{\"type\":\"session_meta\",\"timestamp\":\"2026-01-02T03:04:14.000Z\",\"payload\":{\"id\":\"11111111-2222-3333-4444-555555555555\",\"cwd\":\"/work/demo\",\"thread_source\":\"user\"}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:15.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Codex could not read the local image at `/work/demo/shot.png`: missing\"},{\"type\":\"input_text\",\"text\":\"Why is it red?\"}]}}",
+   "{\"type\":\"event_msg\",\"timestamp\":\"2026-01-02T03:04:16.000Z\",\"payload\":{\"type\":\"user_message\",\"message\":\"Why is it red?\"}}"
+  ],
+  "expected": {
+   "source": "codex",
+   "providerInstanceId": "codex",
+   "providerSessionId": "11111111-2222-3333-4444-555555555555",
+   "title": "Why is it red?",
+   "model": null,
+   "createdAt": "2026-01-02T03:04:15.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "Codex could not read the local image at `/work/demo/shot.png`: missing\nWhy is it red?",
+     "createdAt": "2026-01-02T03:04:15.000Z"
+    },
+    {
+     "role": "user",
+     "text": "Why is it red?",
+     "createdAt": "2026-01-02T03:04:16.000Z"
+    }
+   ],
+   "omittedMessageCount": 0
+  }
+ },
+ {
+  "name": "codex-canonical",
+  "source": "codex",
+  "lines": [
+   "{\"type\":\"session_meta\",\"timestamp\":\"2026-01-02T03:04:17.000Z\",\"payload\":{\"id\":\"11111111-2222-3333-4444-555555555555\",\"cwd\":\"/work/demo\",\"thread_source\":\"user\"}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:18.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"internal_chat_message_metadata_passthrough\":{\"turn_id\":\"turn-1\"},\"content\":[{\"type\":\"input_text\",\"text\":\"<environment_context>\\n<cwd>/work/demo</cwd>\\n</environment_context>\"}]}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:19.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"internal_chat_message_metadata_passthrough\":{\"turn_id\":\"turn-1\"},\"content\":[{\"type\":\"input_text\",\"text\":\"# AGENTS.md instructions for /work/demo\\n\\n<INSTRUCTIONS>\\nRules\\n</INSTRUCTIONS>\"}]}}",
+   "{\"type\":\"event_msg\",\"timestamp\":\"2026-01-02T03:04:20.000Z\",\"payload\":{\"type\":\"user_message\",\"message\":\"Make it look real.\"}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:21.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"internal_chat_message_metadata_passthrough\":{\"turn_id\":\"turn-1\"},\"content\":[{\"type\":\"input_text\",\"text\":\"Make it look real.\"}]}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:22.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Made it.\"}]}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:23.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"internal_chat_message_metadata_passthrough\":{\"turn_id\":\"turn-2\"},\"content\":[{\"type\":\"input_text\",\"text\":\"And again\"}]}}",
+   "{\"type\":\"event_msg\",\"timestamp\":\"2026-01-02T03:04:24.000Z\",\"payload\":{\"type\":\"user_message\",\"message\":\"And again\"}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:25.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Again done.\"}]}}"
+  ],
+  "expected": {
+   "source": "codex",
+   "providerInstanceId": "codex",
+   "providerSessionId": "11111111-2222-3333-4444-555555555555",
+   "title": "Make it look real.",
+   "model": null,
+   "createdAt": "2026-01-02T03:04:20.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "Make it look real.",
+     "createdAt": "2026-01-02T03:04:20.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Made it.",
+     "createdAt": "2026-01-02T03:04:22.000Z"
+    },
+    {
+     "role": "user",
+     "text": "And again",
+     "createdAt": "2026-01-02T03:04:24.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Again done.",
+     "createdAt": "2026-01-02T03:04:25.000Z"
+    }
+   ],
+   "omittedMessageCount": 0
+  }
+ },
+ {
+  "name": "codex-twice",
+  "source": "codex",
+  "lines": [
+   "{\"type\":\"session_meta\",\"timestamp\":\"2026-01-02T03:04:26.000Z\",\"payload\":{\"id\":\"11111111-2222-3333-4444-555555555555\",\"cwd\":\"/work/demo\",\"thread_source\":\"user\"}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:27.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"internal_chat_message_metadata_passthrough\":{\"turn_id\":\"turn-1\"},\"content\":[{\"type\":\"input_text\",\"text\":\"continue\"}]}}",
+   "{\"type\":\"event_msg\",\"timestamp\":\"2026-01-02T03:04:28.000Z\",\"payload\":{\"type\":\"user_message\",\"message\":\"continue\"}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:29.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"One.\"}]}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:30.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"internal_chat_message_metadata_passthrough\":{\"turn_id\":\"turn-2\"},\"content\":[{\"type\":\"input_text\",\"text\":\"continue\"}]}}",
+   "{\"type\":\"event_msg\",\"timestamp\":\"2026-01-02T03:04:31.000Z\",\"payload\":{\"type\":\"user_message\",\"message\":\"continue\"}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:32.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Two.\"}]}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:33.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"internal_chat_message_metadata_passthrough\":{\"turn_id\":\"turn-3\"},\"content\":[{\"type\":\"input_text\",\"text\":\"only a response\"}]}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:34.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Three.\"}]}}"
+  ],
+  "expected": {
+   "source": "codex",
+   "providerInstanceId": "codex",
+   "providerSessionId": "11111111-2222-3333-4444-555555555555",
+   "title": "continue",
+   "model": null,
+   "createdAt": "2026-01-02T03:04:28.000Z",
+   "updatedAt": "2026-01-03T00:00:00.000Z",
+   "messages": [
+    {
+     "role": "user",
+     "text": "continue",
+     "createdAt": "2026-01-02T03:04:28.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "One.",
+     "createdAt": "2026-01-02T03:04:29.000Z"
+    },
+    {
+     "role": "user",
+     "text": "continue",
+     "createdAt": "2026-01-02T03:04:31.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Two.",
+     "createdAt": "2026-01-02T03:04:32.000Z"
+    },
+    {
+     "role": "user",
+     "text": "only a response",
+     "createdAt": "2026-01-02T03:04:33.000Z"
+    },
+    {
+     "role": "assistant",
+     "text": "Three.",
+     "createdAt": "2026-01-02T03:04:34.000Z"
+    }
+   ],
+   "omittedMessageCount": 0
+  }
+ },
+ {
+  "name": "codex-no-user",
+  "source": "codex",
+  "lines": [
+   "{\"type\":\"session_meta\",\"timestamp\":\"2026-01-02T03:04:35.000Z\",\"payload\":{\"id\":\"11111111-2222-3333-4444-555555555555\",\"cwd\":\"/work/demo\",\"thread_source\":\"user\"}}",
+   "{\"type\":\"response_item\",\"timestamp\":\"2026-01-02T03:04:36.000Z\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"Nothing was asked.\"}]}}"
+  ],
+  "expected": null
+ }
+]

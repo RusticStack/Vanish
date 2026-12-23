@@ -1,0 +1,619 @@
+//! What a provider bridge offers the core (today's `ProviderAdapter` and
+//! `ProviderAdapterV2SessionRuntime`), and the updates it sends.
+//!
+//! A session is one native thread. Its update stream ends every started turn with exactly one
+//! [`Update::TurnTerminal`]. An error in the stream ends the session.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
+use vanish_contracts::{
+    ChatAttachment, CheckpointId, CommandId, DateTimeUtc, MessageId, ModelSelection, NodeId,
+    OrchestrationV2AppThread, OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode,
+    OrchestrationV2PendingBackgroundTask, OrchestrationV2PlanArtifact,
+    OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailure,
+    OrchestrationV2ProviderRetry, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread,
+    OrchestrationV2ProviderTurn, OrchestrationV2RunStatus, OrchestrationV2RuntimeRequest,
+    OrchestrationV2Subagent, OrchestrationV2TurnItem, ProviderApprovalDecision, ProviderDriverKind,
+    ProviderInstanceId, ProviderSessionId, ProviderThreadId, ProviderTurnId,
+    ProviderUserInputAnswers, RawEventId, RunAttemptId, RunId, RuntimeRequestId, ThreadId,
+    TurnItemId,
+};
+
+use super::RuntimePolicy;
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+pub type ProviderResult<T> = Result<T, ProviderError>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderErrorKind {
+    Capabilities,
+    OpenSession,
+    CloseSession,
+    ResumeThread,
+    ThreadInUse,
+    ResumeUnsupported,
+    CompactionUnsupported,
+    EnsureThread,
+    ReadThreadSnapshot,
+    RollbackThread,
+    ForkThread,
+    TurnStart,
+    SteerRunUnsupported,
+    SteerDeclined,
+    SteerRun,
+    Interrupt,
+    /// The turn had already ended. Not a failure: the interrupt effect succeeds.
+    NothingToInterrupt,
+    InterruptTimeout,
+    RuntimeRequestResponse,
+    EventStream,
+    Protocol,
+    SessionStopped,
+}
+
+impl ProviderErrorKind {
+    /// Today's `_tag`.
+    #[must_use]
+    pub const fn tag(self) -> &'static str {
+        match self {
+            Self::Capabilities => "ProviderAdapterCapabilitiesError",
+            Self::OpenSession => "ProviderAdapterOpenSessionError",
+            Self::CloseSession => "ProviderAdapterCloseSessionError",
+            Self::ResumeThread => "ProviderAdapterResumeThreadError",
+            Self::ThreadInUse => "ProviderAdapterThreadInUseError",
+            Self::ResumeUnsupported => "ProviderResumeUnsupportedError",
+            Self::CompactionUnsupported => "ProviderCompactionUnsupportedError",
+            Self::EnsureThread => "ProviderAdapterEnsureThreadError",
+            Self::ReadThreadSnapshot => "ProviderAdapterReadThreadSnapshotError",
+            Self::RollbackThread => "ProviderAdapterRollbackThreadError",
+            Self::ForkThread => "ProviderAdapterForkThreadError",
+            Self::TurnStart => "ProviderAdapterTurnStartError",
+            Self::SteerRunUnsupported => "ProviderAdapterSteerRunUnsupportedError",
+            Self::SteerDeclined => "ProviderAdapterSteerDeclinedError",
+            Self::SteerRun => "ProviderAdapterSteerRunError",
+            Self::Interrupt | Self::NothingToInterrupt => "ProviderAdapterInterruptError",
+            Self::InterruptTimeout => "ProviderAdapterInterruptTimeoutError",
+            Self::RuntimeRequestResponse => "ProviderAdapterRuntimeRequestResponseError",
+            Self::EventStream => "ProviderAdapterEventStreamError",
+            Self::Protocol => "ProviderAdapterProtocolError",
+            Self::SessionStopped => "ProviderAdapterSessionStoppedError",
+        }
+    }
+}
+
+/// A provider failure. `message` is today's text for the kind; it is shown to people.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[error("{message}")]
+pub struct ProviderError {
+    pub kind: ProviderErrorKind,
+    pub message: String,
+    pub cause: Option<String>,
+    /// A failed turn start of which the agent received nothing.
+    pub refused_before_prompt: bool,
+}
+
+impl ProviderError {
+    #[must_use]
+    pub fn new(kind: ProviderErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+            cause: None,
+            refused_before_prompt: false,
+        }
+    }
+}
+
+/// One provider instance: one account of one driver.
+pub trait ProviderAdapter: Send + Sync {
+    fn instance_id(&self) -> &ProviderInstanceId;
+    fn driver(&self) -> &ProviderDriverKind;
+    fn capabilities(&self) -> OrchestrationV2ProviderCapabilities;
+    /// Opens a new native thread, or resumes the one in `request`.
+    fn open(&self, request: OpenSession) -> BoxFuture<'_, ProviderResult<Opened>>;
+}
+
+#[derive(Debug, Clone)]
+pub struct OpenSession {
+    pub thread_id: ThreadId,
+    pub provider_session_id: ProviderSessionId,
+    pub model_selection: ModelSelection,
+    pub runtime_policy: RuntimePolicy,
+    pub title: Option<String>,
+    /// The native thread to resume.
+    pub provider_thread: Option<Box<OrchestrationV2ProviderThread>>,
+    pub resume_from_session: Option<Box<OrchestrationV2ProviderSession>>,
+    pub initial_native_thread_id: Option<String>,
+    /// The native session is the only copy of imported history: fail when it is gone.
+    pub imported_native_session: bool,
+    /// Another program may have the native session open: continue in a copy (a native fork) and
+    /// never write to the original.
+    pub fork_native_session: bool,
+    /// The run a restart cut off, which this load continues.
+    pub restart_continuation_run_id: Option<RunId>,
+}
+
+pub struct Opened {
+    pub session: Arc<dyn ProviderSession>,
+    pub provider_thread: Box<OrchestrationV2ProviderThread>,
+    pub provider_session: Box<OrchestrationV2ProviderSession>,
+    /// Bounded by the bridge. Closed when the session is gone.
+    pub updates: mpsc::Receiver<ProviderResult<Update>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnMessage {
+    pub message_id: MessageId,
+    pub text: String,
+    pub attachments: Vec<ChatAttachment>,
+    /// Pending steers included in this prompt, in delivery order.
+    pub carried_steer_message_ids: Vec<MessageId>,
+    /// `createdBy`, `creationSource`, `senderThreadId` and `scheduledTaskId` of the message.
+    pub origin: Box<OrchestrationV2ConversationMessage>,
+}
+
+/// A note of an MCP app the agent should know (`appContext`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppContextNote {
+    pub key: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TurnInput {
+    pub app_thread: Box<OrchestrationV2AppThread>,
+    pub run_id: RunId,
+    pub run_ordinal: u64,
+    pub attempt_id: RunAttemptId,
+    pub root_node_id: NodeId,
+    pub provider_thread: Box<OrchestrationV2ProviderThread>,
+    pub provider_turn_ordinal: u64,
+    pub native_thread_has_turns: bool,
+    pub restart_continuation_of_run_id: Option<RunId>,
+    /// Continue the cut-off turn; the message text is empty.
+    pub resume: bool,
+    pub message: TurnMessage,
+    /// Leading characters of the text that are handoff context, not the user's words.
+    pub inline_context_length: usize,
+    pub model_selection: ModelSelection,
+    pub runtime_policy: RuntimePolicy,
+    pub app_context: Vec<AppContextNote>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SteerInput {
+    pub run_id: RunId,
+    pub provider_turn_id: ProviderTurnId,
+    pub message: TurnMessage,
+    /// Set when it differs from the running turn's.
+    pub model_selection: Option<ModelSelection>,
+    pub app_context: Vec<AppContextNote>,
+    /// The core sends it again as a turn if the provider never reads it.
+    pub requeued_if_unread: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RequestAnswer {
+    pub request_id: RuntimeRequestId,
+    /// A choice the provider does not have is an error, never a weaker one.
+    pub decision: Option<ProviderApprovalDecision>,
+    pub feedback: Option<String>,
+    pub answers: Option<ProviderUserInputAnswers>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ForkInput {
+    pub target_thread_id: ThreadId,
+    pub source_turns: Vec<OrchestrationV2ProviderTurn>,
+    /// Fork after this turn; the latest when absent.
+    pub provider_turn_id: Option<ProviderTurnId>,
+    pub message: Option<Box<OrchestrationV2ConversationMessage>>,
+    pub owner_node_id: Option<NodeId>,
+    pub model_selection: Option<ModelSelection>,
+    pub runtime_policy: Option<RuntimePolicy>,
+}
+
+#[derive(Debug, Clone)]
+pub enum RollbackTarget {
+    ThreadStart {
+        checkpoint_id: CheckpointId,
+    },
+    ProviderTurn {
+        checkpoint_id: CheckpointId,
+        app_run_ordinal: u64,
+        provider_turn: Box<OrchestrationV2ProviderTurn>,
+        message: Option<Box<OrchestrationV2ConversationMessage>>,
+    },
+}
+
+/// How a subagent the provider stopped ended.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoppedOutcome {
+    /// `completed`, `failed` or `cancelled`.
+    pub status: String,
+    pub completed_at: DateTimeUtc,
+    pub result: Option<String>,
+}
+
+/// One open native thread. Optional abilities default to "unsupported" or nothing.
+pub trait ProviderSession: Send + Sync {
+    fn start_turn(&self, turn: TurnInput) -> BoxFuture<'_, ProviderResult<()>>;
+    fn steer(&self, input: SteerInput) -> BoxFuture<'_, ProviderResult<()>>;
+    fn interrupt(
+        &self,
+        provider_turn_id: ProviderTurnId,
+        request_runtime_restart: bool,
+    ) -> BoxFuture<'_, ProviderResult<()>>;
+    fn respond(&self, answer: RequestAnswer) -> BoxFuture<'_, ProviderResult<()>>;
+    fn fork(
+        &self,
+        input: ForkInput,
+    ) -> BoxFuture<'_, ProviderResult<OrchestrationV2ProviderThread>>;
+    /// Returns the provider thread as it is after the rewind.
+    fn rollback(
+        &self,
+        target: RollbackTarget,
+        turns: Vec<OrchestrationV2ProviderTurn>,
+    ) -> BoxFuture<'_, ProviderResult<OrchestrationV2ProviderThread>>;
+    fn close(&self) -> BoxFuture<'_, ProviderResult<()>>;
+
+    fn compact(&self, turn: TurnInput) -> BoxFuture<'_, ProviderResult<()>> {
+        let _ = turn;
+        unsupported(ProviderErrorKind::CompactionUnsupported, "compaction")
+    }
+
+    /// Stops a background task.
+    fn stop_task(&self, task_id: String) -> BoxFuture<'_, ProviderResult<()>> {
+        let _ = task_id;
+        unsupported(ProviderErrorKind::Protocol, "stopping a task")
+    }
+
+    fn stop_subagent(
+        &self,
+        native_task_id: String,
+        requested_at: Option<DateTimeUtc>,
+    ) -> BoxFuture<'_, ProviderResult<Option<StoppedOutcome>>> {
+        let _ = (native_task_id, requested_at);
+        unsupported(ProviderErrorKind::Protocol, "stopping a subagent")
+    }
+
+    /// Applies a selection to the running process where it can; else the next turn does.
+    fn apply_model_selection(
+        &self,
+        selection: ModelSelection,
+    ) -> BoxFuture<'_, ProviderResult<()>> {
+        let _ = selection;
+        done(())
+    }
+
+    fn apply_title(&self, title: String) -> BoxFuture<'_, ProviderResult<()>> {
+        let _ = title;
+        done(())
+    }
+
+    /// Marks background tasks the agent will resume from; returns the ids that matched.
+    fn await_background_tasks(
+        &self,
+        task_ids: Vec<String>,
+        awaited: bool,
+        needs_user_action: bool,
+    ) -> BoxFuture<'_, ProviderResult<Vec<String>>> {
+        let _ = (task_ids, awaited, needs_user_action);
+        done(Vec::new())
+    }
+
+    /// False when the protocol cannot take earlier history.
+    fn inject_history(&self, context: String) -> BoxFuture<'_, ProviderResult<bool>> {
+        let _ = context;
+        done(false)
+    }
+
+    /// Stops what a restart load keeps running for `run_id`.
+    fn end_restart_load(&self, run_id: RunId) -> BoxFuture<'_, ()> {
+        let _ = run_id;
+        Box::pin(async {})
+    }
+
+    /// Hands the restart load of `run_id` to the run that retries its failed start.
+    fn retry_restart_load(&self, run_id: RunId, retry_run_id: RunId) -> BoxFuture<'_, ()> {
+        let _ = (run_id, retry_run_id);
+        Box::pin(async {})
+    }
+
+    fn has_pending_background_work(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
+
+    /// Absent when the provider cannot tell.
+    fn has_running_detached_command(&self) -> BoxFuture<'_, Option<bool>> {
+        Box::pin(async { None })
+    }
+
+    fn background_tasks_end_with_process(&self) -> bool {
+        false
+    }
+
+    fn can_resume_after_restart(&self) -> bool {
+        true
+    }
+
+    /// How long an idle session stays open; the manager's own limit when absent.
+    fn idle_timeout(&self) -> Option<Duration> {
+        None
+    }
+}
+
+fn done<'a, T: Send + 'a>(value: T) -> BoxFuture<'a, ProviderResult<T>> {
+    Box::pin(async { Ok(value) })
+}
+
+fn unsupported<'a, T: Send + 'a>(
+    kind: ProviderErrorKind,
+    what: &'static str,
+) -> BoxFuture<'a, ProviderResult<T>> {
+    Box::pin(async move {
+        Err(ProviderError::new(
+            kind,
+            format!("This provider does not support {what}."),
+        ))
+    })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SteerStatus {
+    Pending,
+    Completed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TerminalStatus {
+    Completed,
+    Interrupted,
+    Cancelled,
+    Failed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThreadDisposition {
+    Reusable,
+    Broken,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelChange {
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OptionChange {
+    pub id: String,
+    pub from: String,
+    pub to: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnTerminal {
+    pub driver: ProviderDriverKind,
+    pub provider_thread_id: ProviderThreadId,
+    pub provider_turn_id: ProviderTurnId,
+    pub run_ordinal: u64,
+    pub status: TerminalStatus,
+    /// Set when `status` is `failed`.
+    pub failure: Option<Box<OrchestrationV2ProviderFailure>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub thread_disposition: ThreadDisposition,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_item_ordinal: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_item_id: Option<TurnItemId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_limited: Option<bool>,
+    /// `{resetAt, windowId?, accountResetAt?}`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_cooldown: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<Box<OrchestrationV2ProviderRetry>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_started_at: Option<DateTimeUtc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_dropped: Option<bool>,
+    /// Child turns go on and report their own terminals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_turns_continue: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retained_runtime_request_ids: Option<Vec<RuntimeRequestId>>,
+}
+
+/// `ProviderAdapterV2Event`. Its JSON is what the `ingest` recordings feed in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type")]
+pub enum Update {
+    #[serde(rename = "app_thread.created", rename_all = "camelCase")]
+    AppThreadCreated {
+        driver: ProviderDriverKind,
+        app_thread: Box<OrchestrationV2AppThread>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        create_only: Option<bool>,
+    },
+    #[serde(rename = "provider_session.updated", rename_all = "camelCase")]
+    ProviderSessionUpdated {
+        driver: ProviderDriverKind,
+        provider_session: Box<OrchestrationV2ProviderSession>,
+    },
+    #[serde(rename = "provider_thread.updated", rename_all = "camelCase")]
+    ProviderThreadUpdated {
+        driver: ProviderDriverKind,
+        provider_thread: Box<OrchestrationV2ProviderThread>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pending_background_work: Option<bool>,
+        /// Stored also when no run is listening.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_scoped: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retained_native_turn_ids: Option<Vec<String>>,
+    },
+    /// The agent changed its model or options itself. Applies only where the thread still holds
+    /// `from`, so newer user picks win.
+    #[serde(rename = "thread_model_selection.updated", rename_all = "camelCase")]
+    ThreadModelSelectionUpdated {
+        driver: ProviderDriverKind,
+        thread_id: ThreadId,
+        instance_id: ProviderInstanceId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model_change: Option<ModelChange>,
+        changes: Vec<OptionChange>,
+    },
+    #[serde(rename = "provider_turn.updated", rename_all = "camelCase")]
+    ProviderTurnUpdated {
+        driver: ProviderDriverKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread_id: Option<ThreadId>,
+        provider_turn: Box<OrchestrationV2ProviderTurn>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retained_runtime_request_ids: Option<Vec<RuntimeRequestId>>,
+    },
+    #[serde(rename = "node.updated")]
+    NodeUpdated {
+        driver: ProviderDriverKind,
+        node: Box<OrchestrationV2ExecutionNode>,
+    },
+    #[serde(rename = "subagent.updated", rename_all = "camelCase")]
+    SubagentUpdated {
+        driver: ProviderDriverKind,
+        subagent: Box<OrchestrationV2Subagent>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_scoped: Option<bool>,
+    },
+    #[serde(rename = "message.updated")]
+    MessageUpdated {
+        driver: ProviderDriverKind,
+        message: Box<OrchestrationV2ConversationMessage>,
+    },
+    #[serde(rename = "turn_item.updated", rename_all = "camelCase")]
+    TurnItemUpdated {
+        driver: ProviderDriverKind,
+        turn_item: Box<OrchestrationV2TurnItem>,
+        /// A 429 that may still be a transport error.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rate_limited: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retry_model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_scoped: Option<bool>,
+    },
+    #[serde(rename = "steer.updated", rename_all = "camelCase")]
+    SteerUpdated {
+        driver: ProviderDriverKind,
+        thread_id: ThreadId,
+        run_id: RunId,
+        message_id: MessageId,
+        status: SteerStatus,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at_prompt_start: Option<bool>,
+    },
+    #[serde(rename = "background_work.updated", rename_all = "camelCase")]
+    BackgroundWorkUpdated {
+        driver: ProviderDriverKind,
+        provider_turn_id: ProviderTurnId,
+        pending: bool,
+    },
+    /// The process exited before this work reported back.
+    #[serde(rename = "background_work.lost", rename_all = "camelCase")]
+    BackgroundWorkLost {
+        driver: ProviderDriverKind,
+        thread_id: ThreadId,
+        provider_thread_id: ProviderThreadId,
+        tasks: Vec<OrchestrationV2PendingBackgroundTask>,
+    },
+    /// Not stored: for clients showing the row. The final output comes in `turn_item.updated`.
+    #[serde(rename = "command_output.delta", rename_all = "camelCase")]
+    CommandOutputDelta {
+        driver: ProviderDriverKind,
+        thread_id: ThreadId,
+        item_id: TurnItemId,
+        chunk: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        replace: Option<bool>,
+    },
+    /// Not stored. Empty `text` withdraws it.
+    #[serde(rename = "prompt_suggestion.updated", rename_all = "camelCase")]
+    PromptSuggestionUpdated {
+        driver: ProviderDriverKind,
+        thread_id: ThreadId,
+        run_id: RunId,
+        text: String,
+    },
+    #[serde(rename = "runtime_request.updated", rename_all = "camelCase")]
+    RuntimeRequestUpdated {
+        driver: ProviderDriverKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        thread_id: Option<ThreadId>,
+        runtime_request: Box<OrchestrationV2RuntimeRequest>,
+    },
+    #[serde(rename = "plan.updated")]
+    PlanUpdated {
+        driver: ProviderDriverKind,
+        plan: Box<OrchestrationV2PlanArtifact>,
+    },
+    #[serde(rename = "turn.terminal")]
+    TurnTerminal(Box<TurnTerminal>),
+}
+
+/// An update on its way into the store (`ingestNormalized`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IngestInput {
+    pub provider_session_id: ProviderSessionId,
+    pub provider_instance_id: ProviderInstanceId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command_id: Option<CommandId>,
+    pub thread_id: ThreadId,
+    /// The run and node the update belongs to, when a turn is running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<RunId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_id: Option<NodeId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_event_id: Option<RawEventId>,
+    #[serde(rename = "event")]
+    pub update: Update,
+    /// Store only while the run still has this attempt and status.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write_if_run_current: Option<RunCurrent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write_if_provider_thread_owner: Option<ProviderThreadOwner>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunCurrent {
+    pub run_id: RunId,
+    pub active_attempt_id: RunAttemptId,
+    pub expected_status: OrchestrationV2RunStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderThreadOwner {
+    pub provider_thread_id: ProviderThreadId,
+    pub run_id: RunId,
+    pub active_attempt_id: RunAttemptId,
+    pub expected_last_run_ordinal: u64,
+}

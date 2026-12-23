@@ -6,7 +6,8 @@ import * as NodeReadline from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = NodePath.dirname(fileURLToPath(import.meta.url));
-const server = NodePath.resolve(here, "../../../../../apps/server");
+const server =
+  process.env.VANISH_TS_SERVER ?? NodePath.resolve(here, "../../../../../apps/server");
 const require = createRequire(NodePath.join(server, "src/index.js"));
 const load = (specifier) => import(pathToFileURL(require.resolve(specifier)).href);
 const source = (file) => import(pathToFileURL(NodePath.join(server, "src", file)).href);

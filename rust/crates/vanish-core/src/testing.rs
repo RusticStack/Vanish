@@ -1,0 +1,553 @@
+//! Test support (feature `testing`): reads the recordings of the TypeScript core in
+//! `tests/fixtures` (`tests/record/README.md`) into the crate's types, and shows where a
+//! result differs from its recording.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use flate2::read::GzDecoder;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
+use vanish_contracts::{DateTimeUtc, ServerSettings};
+
+use crate::model::{
+    Clock, Command, Effect, Error, Facts, IdRequest, IdSource, PolicyInput, ProjectRecord,
+    ProviderFacts, Records, ResolveRuntimePolicy, RuntimePolicy, SessionFacts, SettingsSource,
+};
+
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+pub struct LoadError(pub String);
+
+/// Reads one recorded JSON value into a type, naming `what` when it does not fit.
+pub fn decode<T: DeserializeOwned>(value: &Value, what: &str) -> Result<T, LoadError> {
+    T::deserialize(value).map_err(|error| LoadError(format!("{what}: {error}")))
+}
+
+/// A recorded time: epoch milliseconds or ISO text.
+pub fn time(value: &Value) -> Result<DateTimeUtc, LoadError> {
+    match value.as_i64() {
+        Some(millis) => DateTimeUtc::from_epoch_millis(millis)
+            .map_err(|error| LoadError(format!("time {millis}: {error}"))),
+        None => decode(value, "time"),
+    }
+}
+
+/// One fixture file: its cases, and the rows they refer to by number.
+pub struct Fixture {
+    pub cases: Vec<Value>,
+    rows: HashMap<u64, (String, Value)>,
+}
+
+/// What a `decisions` case gives [`crate::decide::decide`].
+pub struct DecisionCase {
+    pub command: Command,
+    pub now: DateTimeUtc,
+    /// The state rows, with the projects the recording asked for.
+    pub state: Records,
+    pub facts: Facts,
+    pub ids: RecordedIds,
+}
+
+impl Fixture {
+    /// `name` is `decisions`, `writes`, `ingest`, `execute`, `outbox`, `projections` or
+    /// `streams`.
+    pub fn load(name: &str) -> Result<Self, LoadError> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(format!("{name}.jsonl.gz"));
+        let fail = |error: &dyn std::fmt::Display| LoadError(format!("{name}: {error}"));
+        let file = std::fs::File::open(&path).map_err(|error| fail(&error))?;
+        let mut fixture = Self {
+            cases: Vec::new(),
+            rows: HashMap::new(),
+        };
+        for line in BufReader::new(GzDecoder::new(file)).lines() {
+            let line = line.map_err(|error| fail(&error))?;
+            let mut value: Value = serde_json::from_str(&line).map_err(|error| fail(&error))?;
+            match value["k"].as_str() {
+                Some("row") => {
+                    let id = value["id"]
+                        .as_u64()
+                        .ok_or_else(|| fail(&"a row without id"))?;
+                    let table = value["table"].as_str().unwrap_or_default().to_owned();
+                    fixture.rows.insert(id, (table, value["row"].take()));
+                }
+                Some("schema") => {}
+                _ => fixture.cases.push(value),
+            }
+        }
+        Ok(fixture)
+    }
+
+    /// The table and content of a row.
+    pub fn row(&self, id: &Value) -> Result<(&str, &Value), LoadError> {
+        id.as_u64()
+            .and_then(|id| self.rows.get(&id))
+            .map(|(table, row)| (table.as_str(), row))
+            .ok_or_else(|| LoadError(format!("no row {id}")))
+    }
+
+    /// The records of a list of row numbers (a case's `state`).
+    pub fn state(&self, ids: &Value) -> Result<Records, LoadError> {
+        let mut records = Records::default();
+        for id in ids.as_array().into_iter().flatten() {
+            let (table, row) = self.row(id)?;
+            if is_placeholder(row) {
+                continue;
+            }
+            let what = format!("row {id} of {table}");
+            macro_rules! push {
+                ($field:ident) => {
+                    records.$field.push(decode(row, &what)?)
+                };
+            }
+            match table {
+                "threads" => push!(threads),
+                "runs" => push!(runs),
+                "run_attempts" => push!(run_attempts),
+                "nodes" => push!(nodes),
+                "subagents" => push!(subagents),
+                "provider_sessions" => push!(provider_sessions),
+                "provider_session_bindings" => push!(session_bindings),
+                "provider_threads" => push!(provider_threads),
+                "provider_turns" => push!(provider_turns),
+                "runtime_requests" => push!(runtime_requests),
+                "messages" => push!(messages),
+                "plans" => push!(plans),
+                "turn_items" => push!(turn_items),
+                "turn_item_positions" => push!(turn_item_positions),
+                "checkpoint_scopes" => push!(checkpoint_scopes),
+                "checkpoints" => push!(checkpoints),
+                "context_handoffs" => push!(context_handoffs),
+                "context_transfers" => push!(context_transfers),
+                "effect_outbox" => records.effects.push(effect_row(row)?),
+                "projection_projects" => records.projects.push(project_row(row)?),
+                // Today's derived counters and schema notes: the new tables do not have them.
+                "metadata" | "turn_item_ordinal_buckets" => {}
+                _ => {
+                    return Err(LoadError(format!(
+                        "{what}: a table the loader does not know"
+                    )));
+                }
+            }
+        }
+        Ok(records)
+    }
+
+    /// The settings a case ran under.
+    pub fn settings(&self, case: &Value) -> Result<Arc<ServerSettings>, LoadError> {
+        if case["settings"].is_null() {
+            // Cases without a row ran with the defaults.
+            return decode(&json!({}), "default settings").map(Arc::new);
+        }
+        let (_, row) = self.row(&case["settings"])?;
+        let mut row = row.clone();
+        encode_durations(&mut row);
+        decode(&row, "settings").map(Arc::new)
+    }
+
+    /// Everything a `decisions` case holds.
+    pub fn decision(&self, case: &Value) -> Result<DecisionCase, LoadError> {
+        let command = decode(&case["command"], "command")?;
+        let mut state = self.state(&case["state"])?;
+        let mut providers = BTreeMap::new();
+        let mut sessions = BTreeMap::new();
+        let mut policy = RecordedPolicy::default();
+        let mut adapter = None;
+        for id in case["asked"].as_array().into_iter().flatten() {
+            let (_, asked) = self.row(id)?;
+            let (args, result) = (&asked["args"], &asked["result"]);
+            match asked["ask"].as_str().unwrap_or_default() {
+                "adapters.get" => {
+                    let instance = decode(&result["instanceId"], "adapters.get instance")?;
+                    let provider = providers.entry(instance).or_insert_with(no_provider);
+                    provider.driver = Some(decode(&result["driver"], "adapters.get driver")?);
+                    adapter = Some(decode(&result["instanceId"], "adapters.get instance")?);
+                }
+                "adapters.get.getCapabilities" => {
+                    let instance = adapter
+                        .clone()
+                        .ok_or_else(|| LoadError("capabilities before an adapter".to_owned()))?;
+                    providers
+                        .entry(instance)
+                        .or_insert_with(no_provider)
+                        .capabilities = Some(decode(result, "capabilities")?);
+                }
+                "adapters.list" => {
+                    for instance in result.as_array().into_iter().flatten() {
+                        providers
+                            .entry(decode(instance, "adapters.list")?)
+                            .or_insert_with(no_provider);
+                    }
+                }
+                "sessions.get" => {
+                    if !result["providerSession"].is_null() {
+                        let provider_session: Box<
+                            vanish_contracts::OrchestrationV2ProviderSession,
+                        > = decode(&result["providerSession"], "sessions.get")?;
+                        sessions.insert(
+                            provider_session.id.clone(),
+                            SessionFacts {
+                                provider_session,
+                                background_tasks_end_with_process: false,
+                                idle_timeout: None,
+                                running_detached_command: None,
+                            },
+                        );
+                    }
+                }
+                "projects.get" => {
+                    if !result.is_null() {
+                        let project: ProjectRecord = decode(result, "projects.get")?;
+                        if !state
+                            .projects
+                            .iter()
+                            .any(|stored| stored.project_id == project.project_id)
+                        {
+                            state.projects.push(project);
+                        }
+                    }
+                }
+                "runtimePolicy.resolve" => {
+                    let input = &args[0];
+                    policy.answers.push((
+                        input["thread"]["id"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                        input["modelSelection"].clone(),
+                        decode(result, "runtimePolicy.resolve")?,
+                    ));
+                }
+                other => return Err(LoadError(format!("unknown question {other:?}"))),
+            }
+        }
+        let facts = Facts {
+            settings: self.settings(case)?,
+            providers,
+            sessions,
+            missing_directories: BTreeSet::new(),
+            held_for_limit_reset: BTreeSet::new(),
+            runtime_policy: Arc::new(policy),
+        };
+        Ok(DecisionCase {
+            command,
+            now: time(&case["now"])?,
+            state,
+            facts,
+            ids: RecordedIds::new(&case["ids"]),
+        })
+    }
+}
+
+/// The recorder kept settings as they were in memory: a span is
+/// `{"value":{"_tag":"Millis","millis":n}}` where the wire has `n`.
+fn encode_durations(value: &mut Value) {
+    if value["value"]["_tag"] == "Millis" {
+        *value = value["value"]["millis"].take();
+        return;
+    }
+    match value {
+        Value::Object(object) => object.values_mut().for_each(encode_durations),
+        Value::Array(array) => array.iter_mut().for_each(encode_durations),
+        _ => {}
+    }
+}
+
+fn no_provider() -> ProviderFacts {
+    ProviderFacts {
+        driver: None,
+        capabilities: None,
+        supported_runtime_modes: Vec::new(),
+    }
+}
+
+/// Some TypeScript tests planted `{}` or `{"obsolete":true}` to see rows deleted. They are not
+/// records, and the loader leaves them out.
+#[must_use]
+pub fn is_placeholder(row: &Value) -> bool {
+    row.as_object()
+        .is_some_and(|row| row.is_empty() || (row.len() == 1 && row.contains_key("obsolete")))
+}
+
+/// An `orchestration_v2_effect_outbox` row as today's columns hold it.
+pub fn effect_row(row: &Value) -> Result<Effect, LoadError> {
+    let request: Value = serde_json::from_str(row["payload_json"].as_str().unwrap_or_default())
+        .map_err(|error| LoadError(format!("effect payload: {error}")))?;
+    decode(
+        &json!({
+            "id": row["effect_id"],
+            "commandId": row["command_id"],
+            "threadId": row["thread_id"],
+            "request": request,
+            "status": row["status"],
+            "attemptCount": row["attempt_count"],
+            "availableAt": row["available_at"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+            "completedAt": row["completed_at"],
+            "lastError": row["last_error"],
+        }),
+        "effect_outbox row",
+    )
+}
+
+/// A row of an `outbox` recording as an [`Effect`] would be written. Those recordings kept no
+/// timestamps, so compare with
+/// `diff(&outbox_snapshot(row)?, &effect, &["createdAt", "updatedAt", "completedAt"])`.
+pub fn outbox_snapshot(row: &Value) -> Result<Value, LoadError> {
+    let request: Value = serde_json::from_str(row["payload_json"].as_str().unwrap_or_default())
+        .map_err(|error| LoadError(format!("effect payload: {error}")))?;
+    Ok(json!({
+        "id": row["effect_id"],
+        "commandId": row["command_id"],
+        "threadId": row["thread_id"],
+        "request": request,
+        "status": row["status"],
+        "attemptCount": row["attempt_count"],
+        "availableAt": row["available_at"],
+        "lastError": row["last_error"],
+    }))
+}
+
+/// A `projection_projects` row as today's columns hold it.
+pub fn project_row(row: &Value) -> Result<ProjectRecord, LoadError> {
+    let parsed = |column: &str| -> Result<Value, LoadError> {
+        match row[column].as_str() {
+            Some(text) => serde_json::from_str(text)
+                .map_err(|error| LoadError(format!("project {column}: {error}"))),
+            None => Ok(Value::Null),
+        }
+    };
+    let list = |column: &str| -> Result<Value, LoadError> {
+        let value = parsed(column)?;
+        Ok(if value.is_null() { json!([]) } else { value })
+    };
+    decode(
+        &json!({
+            "projectId": row["project_id"],
+            "title": row["title"],
+            "hasCustomTitle": row["has_custom_title"].as_i64() == Some(1),
+            "workspaceRoot": row["workspace_root"],
+            "defaultModelSelection": parsed("default_model_selection_json")?,
+            "defaultThreadEnvMode": row["default_thread_env_mode"],
+            "autoPull": row["auto_pull"].as_i64() == Some(1),
+            "faviconPath": row["favicon_path"],
+            "projectIcon": parsed("project_icon_json")?,
+            "scripts": list("scripts_json")?,
+            "trackedFolders": list("tracked_folders_json")?,
+            "pinnedAt": row["pinned_at"],
+            "archivedAt": row["archived_at"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+            "deletedAt": row["deleted_at"],
+        }),
+        "projection_projects row",
+    )
+}
+
+/// Answers `runtimePolicy.resolve` from the recording.
+#[derive(Debug, Default)]
+struct RecordedPolicy {
+    /// (thread id, model selection, answer)
+    answers: Vec<(String, Value, RuntimePolicy)>,
+}
+
+impl ResolveRuntimePolicy for RecordedPolicy {
+    fn resolve(&self, input: PolicyInput<'_>) -> Result<RuntimePolicy, Error> {
+        let selection = serde_json::to_value(input.model_selection).unwrap_or_default();
+        self.answers
+            .iter()
+            .find(|(thread, asked, _)| {
+                thread == input.thread.id.as_str() && diff(asked, &selection, &[]).is_none()
+            })
+            .map(|(_, _, policy)| policy.clone())
+            .ok_or_else(|| Error::Projection {
+                thread_id: input.thread.id.clone(),
+                cause: Some("the recording has no runtime policy for this question".to_owned()),
+            })
+    }
+}
+
+/// Hands out a case's ids in order, by kind. An id the recording does not have reads
+/// `unrecorded:<kind>:<n>`, so it shows up in the comparison.
+#[derive(Debug, Default)]
+pub struct RecordedIds {
+    queues: Mutex<(BTreeMap<String, VecDeque<String>>, usize)>,
+}
+
+impl RecordedIds {
+    /// `ids` is a case's list of `{kind, input, id}`.
+    #[must_use]
+    pub fn new(ids: &Value) -> Self {
+        let mut queues: BTreeMap<String, VecDeque<String>> = BTreeMap::new();
+        for entry in ids.as_array().into_iter().flatten() {
+            if let (Some(kind), Some(id)) = (entry["kind"].as_str(), entry["id"].as_str()) {
+                queues
+                    .entry(kind.to_owned())
+                    .or_default()
+                    .push_back(id.to_owned());
+            }
+        }
+        Self {
+            queues: Mutex::new((queues, 0)),
+        }
+    }
+
+    /// How many recorded ids were not asked for.
+    #[must_use]
+    pub fn left(&self) -> usize {
+        let queues = self.queues.lock().unwrap_or_else(PoisonError::into_inner);
+        queues.0.values().map(VecDeque::len).sum()
+    }
+}
+
+impl IdSource for RecordedIds {
+    fn allocate(&self, request: IdRequest<'_>) -> String {
+        let mut queues = self.queues.lock().unwrap_or_else(PoisonError::into_inner);
+        let (queues, missing) = &mut *queues;
+        queues
+            .get_mut(request.kind())
+            .and_then(VecDeque::pop_front)
+            .unwrap_or_else(|| {
+                *missing += 1;
+                format!("unrecorded:{}:{missing}", request.kind())
+            })
+    }
+}
+
+/// A clock that stands at the recorded time.
+#[derive(Debug, Clone, Copy)]
+pub struct FixedClock(pub DateTimeUtc);
+
+impl Clock for FixedClock {
+    fn now(&self) -> DateTimeUtc {
+        self.0
+    }
+}
+
+/// The settings of one case.
+pub struct FixedSettings(pub Arc<ServerSettings>);
+
+impl SettingsSource for FixedSettings {
+    fn settings(&self) -> Arc<ServerSettings> {
+        Arc::clone(&self.0)
+    }
+}
+
+/// Compares a result with its recording, both as the type writes them, so that the decoding
+/// defaults of the contract types do not count. `None` when equal, else the differences as
+/// [`diff`] shows them.
+///
+/// `compare(&case["out"]["events"], &plan.events, &[])`
+#[must_use]
+pub fn compare<T: DeserializeOwned + Serialize>(
+    recorded: &Value,
+    result: &T,
+    ignored: &[&str],
+) -> Option<String> {
+    let written = |value: &T| {
+        serde_json::to_value(value).map_err(|error| format!("cannot be written: {error}"))
+    };
+    let expected = T::deserialize(recorded)
+        .map_err(|error| format!("the recording is not read: {error}"))
+        .and_then(|value| written(&value));
+    match (expected, written(result)) {
+        (Ok(expected), Ok(actual)) => diff(&expected, &actual, ignored),
+        (Err(error), _) | (_, Err(error)) => Some(error),
+    }
+}
+
+/// Where two JSON values differ. `None` when equal; else one line per difference with its
+/// place, 20 at most. Object keys in `ignored` are skipped at every depth.
+#[must_use]
+pub fn diff(expected: &Value, actual: &Value, ignored: &[&str]) -> Option<String> {
+    let mut lines = differences(expected, actual, ignored);
+    if lines.is_empty() {
+        return None;
+    }
+    let total = lines.len();
+    lines.truncate(20);
+    if total > lines.len() {
+        lines.push(format!("... and {} more", total - lines.len()));
+    }
+    Some(lines.join("\n"))
+}
+
+/// Every line of [`diff`].
+#[must_use]
+pub fn differences(expected: &Value, actual: &Value, ignored: &[&str]) -> Vec<String> {
+    let mut lines = Vec::new();
+    walk("$", expected, actual, ignored, &mut lines);
+    lines
+}
+
+fn walk(path: &str, expected: &Value, actual: &Value, ignored: &[&str], lines: &mut Vec<String>) {
+    match (expected, actual) {
+        (Value::Object(expected), Value::Object(actual)) => {
+            walk_object(path, expected, actual, ignored, lines);
+        }
+        (Value::Array(expected), Value::Array(actual)) => {
+            if expected.len() != actual.len() {
+                lines.push(format!(
+                    "{path}: expected {} entries, got {}",
+                    expected.len(),
+                    actual.len()
+                ));
+            }
+            for (index, (expected, actual)) in expected.iter().zip(actual).enumerate() {
+                walk(
+                    &format!("{path}[{index}]"),
+                    expected,
+                    actual,
+                    ignored,
+                    lines,
+                );
+            }
+        }
+        // JavaScript has one number type.
+        (Value::Number(a), Value::Number(b)) if a.as_f64() == b.as_f64() => {}
+        _ if expected == actual => {}
+        _ => lines.push(format!(
+            "{path}: expected {}, got {}",
+            short(expected),
+            short(actual)
+        )),
+    }
+}
+
+fn walk_object(
+    path: &str,
+    expected: &Map<String, Value>,
+    actual: &Map<String, Value>,
+    ignored: &[&str],
+    lines: &mut Vec<String>,
+) {
+    let kept = |key: &&String| !ignored.contains(&key.as_str());
+    for (key, value) in expected.iter().filter(|(key, _)| kept(key)) {
+        match actual.get(key) {
+            Some(other) => walk(&format!("{path}.{key}"), value, other, ignored, lines),
+            None => lines.push(format!("{path}.{key}: missing, expected {}", short(value))),
+        }
+    }
+    for (key, value) in actual.iter().filter(|(key, _)| kept(key)) {
+        if !expected.contains_key(key) {
+            lines.push(format!(
+                "{path}.{key}: not in the recording: {}",
+                short(value)
+            ));
+        }
+    }
+}
+
+fn short(value: &Value) -> String {
+    let text = value.to_string();
+    match text.char_indices().nth(120) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text,
+    }
+}

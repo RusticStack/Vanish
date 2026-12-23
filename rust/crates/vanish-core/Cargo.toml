@@ -1,0 +1,39 @@
+[package]
+name = "vanish-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# The loader for recorded fixtures and the replay doubles. Tests only.
+testing = ["dep:flate2"]
+
+# Dependencies are listed for all packages of DESIGN.md section 7, so that none of them has to
+# edit this file for the usual ones.
+[dependencies]
+base64 = "0.23.1"
+flate2 = { version = "1.1", optional = true }
+getrandom = "0.4"
+indexmap = { version = "2", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha2 = "0.11.0"
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1.45"
+vanish-acp = { path = "../vanish-acp" }
+vanish-claude = { path = "../vanish-claude" }
+vanish-codex = { path = "../vanish-codex" }
+vanish-contracts = { path = "../vanish-contracts" }
+vanish-db = { path = "../vanish-db" }
+vanish-git = { path = "../vanish-git" }
+vanish-rpc = { path = "../vanish-rpc" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "test-util"] }
+# Integration tests use `vanish_core::testing`.
+vanish-core = { path = ".", features = ["testing"] }
+
+[lints]
+workspace = true

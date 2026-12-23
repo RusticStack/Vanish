@@ -9,16 +9,22 @@ workspace = true
 
 [dependencies]
 dunce = "1.0.5"
+encoding_rs = "0.8.44"
 notify = "9.0.1"
 regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha1 = "0.11.0"
+sha2 = "0.11.0"
 tempfile = "3.27.0"
 thiserror = "2.0.24"
 tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
 tokio-util = "0.7.20"
 tracing = "0.1.45"
+unicode-normalization = "0.1.26"
+unicode-segmentation = "1.14.0"
+url = "2.5.9"
+uuid = { version = "1.29.0", features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.7", features = ["process"] }

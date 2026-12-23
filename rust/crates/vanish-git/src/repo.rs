@@ -6,7 +6,9 @@ use std::path::Path;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::VcsError;
-use crate::git::{Git, GitCommand, WORKSPACE_HARDENED_CONFIG_ARGS, chomp, has_stderr_line, split_nul};
+use crate::git::{
+    Git, GitCommand, WORKSPACE_HARDENED_CONFIG_ARGS, chomp, has_stderr_line, split_nul,
+};
 use crate::paths;
 
 /// The operation of the error raised when Git cannot say whether a directory is a work tree.
@@ -145,7 +147,13 @@ pub async fn list_workspace_files(
     const OPERATION: &str = "GitVcsDriver.listWorkspaceFiles";
     let command = GitCommand::new(OPERATION, cwd)
         .args(WORKSPACE_HARDENED_CONFIG_ARGS)
-        .args(["ls-files", "--cached", "--others", "--exclude-standard", "-z"])
+        .args([
+            "ls-files",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+            "-z",
+        ])
         .allow_failure()
         .timeout(std::time::Duration::from_secs(20))
         .max_output(WORKSPACE_FILES_MAX_OUTPUT_BYTES)
