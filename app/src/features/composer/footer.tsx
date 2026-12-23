@@ -203,7 +203,7 @@ export function RoundButton(props: {
       tooltip={tooltip(props.hint, props.keys, "top")}
       testID="send"
       onPress={(event) => {
-        if (!props.disabled) props.onPress(event.modifiers.ctrl || event.modifiers.cmd);
+        if (!props.disabled) props.onPress(event.modifiers.control || event.modifiers.platform);
       }}
     >
       {props.busy ? <Spinner size="sm" tone="primary-foreground" /> : <Icon name={props.icon} tone="primary-foreground" />}

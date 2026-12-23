@@ -16,6 +16,8 @@ export interface RequestCardProps {
   disabled: boolean;
   /** How a number key reads now: "1", or "alt+1" while the text field has the focus. */
   keyFor: (index: number) => string;
+  /** Folds the card away to read what is behind it. */
+  onFold: () => void;
 }
 
 /** Runs `choose` for the keys 1 to 9 outside text fields, and with Alt inside them. */
@@ -63,6 +65,7 @@ export function RequestFrame(props: {
   note?: string | null;
   /** Buttons at the end of the heading. */
   actions?: JSX.Element;
+  onFold: () => void;
   children: JSX.Element;
   footer?: JSX.Element;
   problem?: string | null;
@@ -77,6 +80,7 @@ export function RequestFrame(props: {
         {props.note ? <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{props.note}</Text> : null}
         <View class="flex-1" />
         {props.actions}
+        <Button variant="ghost-muted" size="icon-xs" icon="chevron-down" accessibilityLabel="Fold away" hint="Fold away" onPress={props.onFold} />
       </View>
       {props.children}
       {props.problem ? (

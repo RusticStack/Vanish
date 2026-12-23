@@ -52,6 +52,7 @@ export interface FieldProps {
 }
 
 const nothing = () => {};
+const before = (a: EditorPosition, b: EditorPosition) => a.line < b.line || (a.line === b.line && a.column <= b.column);
 const samePlace = (a: EditorPosition, b: EditorPosition) => a.line === b.line && a.column === b.column;
 
 export function Field(props: FieldProps) {
@@ -65,6 +66,7 @@ export function Field(props: FieldProps) {
   let editor: EditorRef | undefined;
   let text = untracked(() => draft(key));
   let caret: EditorPosition = { line: 0, column: 0 };
+  let anchor = caret;
   let edited = false;
   let opened: OpenTrigger | null = null;
   let dismissed: { line: number; start: number } | null = null;
@@ -104,9 +106,9 @@ export function Field(props: FieldProps) {
   });
 
   const look = (selected: boolean) => {
-    const before = selected ? "" : lineOf(text, caret.line).slice(0, caret.column);
-    chipBefore.set(before.endsWith(")") ? (CHIP_BEFORE.exec(before)?.[0].length ?? 0) : 0);
-    const found = selected || props.literal ? null : triggerAt(before, caret.line === 0);
+    const line = selected ? "" : lineOf(text, caret.line).slice(0, caret.column);
+    chipBefore.set(line.endsWith(")") ? (CHIP_BEFORE.exec(line)?.[0].length ?? 0) : 0);
+    const found = selected || props.literal ? null : triggerAt(line, caret.line === 0);
     const at = found && { ...found, line: caret.line };
     if (!at || at.line !== dismissed?.line || at.start !== dismissed.start) dismissed = null;
     // Typing opens the list; moving the caret only closes it.
@@ -122,6 +124,30 @@ export function Field(props: FieldProps) {
     const { insert, clear } = continueList(line);
     if (clear > 0) editor!.edit([{ range: { start: { line: caret.line, column: 0 }, end: caret }, text: "" }]);
     else editor!.insert(insert);
+  };
+
+  /** Puts a Markdown mark around the selection, or takes it away. */
+  const mark = (sign: string) => {
+    const [from, to] = before(anchor, caret) ? [anchor, caret] : [caret, anchor];
+    const outer = { from: { line: from.line, column: from.column - sign.length }, to: { line: to.line, column: to.column + sign.length } };
+    const marked =
+      outer.from.column >= 0 &&
+      lineOf(text, from.line).slice(outer.from.column, from.column) === sign &&
+      lineOf(text, to.line).slice(to.column, outer.to.column) === sign;
+    if (marked) {
+      editor!.edit([
+        { range: { start: outer.from, end: from }, text: "" },
+        { range: { start: to, end: outer.to }, text: "" },
+      ]);
+      return;
+    }
+    const shift = (at: EditorPosition) => ({ line: at.line, column: at.column + (at.line === from.line ? sign.length : 0) });
+    const selection = { anchor: shift(from), head: shift(to) };
+    editor!.edit([
+      { range: { start: from, end: from }, text: sign },
+      { range: { start: to, end: to }, text: sign },
+    ]);
+    editor!.setSelections([selection]);
   };
 
   const recall = async (step: 1 | -1) => {
@@ -145,10 +171,15 @@ export function Field(props: FieldProps) {
     bind({ "mod+/": nothing, "shift+alt+a": nothing, "shift+alt+i": nothing, "mod+.": nothing, f12: nothing });
     const mustModify = props.requiresModifier;
     bind({ enter: () => (mustModify ? newLine() : props.onEnter()), "shift+enter": newLine });
-    bind({ "mod+shift+v": () => {
-      plainPaste = true;
-      editor!.run("paste");
-    } });
+    bind({
+      "mod+shift+v": () => {
+        plainPaste = true;
+        editor!.run("paste");
+      },
+      "mod+b": () => mark("**"),
+      "mod+i": () => mark("*"),
+      "mod+e": () => mark("`"),
+    });
     bind({
       tab: () => (isListItem(lineOf(text, caret.line)) ? editor!.run("indent") : props.onLeave(1)),
       "shift+tab": () => (isListItem(lineOf(text, caret.line)) ? editor!.run("outdent") : props.onLeave(-1)),
@@ -238,9 +269,10 @@ export function Field(props: FieldProps) {
           props.onTyped(value);
         }}
         onSelectionChange={({ selections }) => {
-          const { anchor, head } = selections.at(-1)!;
-          caret = head;
-          look(selections.length > 1 || !samePlace(anchor, head));
+          const last = selections.at(-1)!;
+          anchor = last.anchor;
+          caret = last.head;
+          look(selections.length > 1 || !samePlace(anchor, caret));
         }}
       />
     </View>

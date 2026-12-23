@@ -17,8 +17,9 @@ import {
   type ChatProps,
 } from "../../shell/api";
 import { AttachmentStrip } from "./attachments";
-import { composing, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
+import { composing, provideComposing, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
 import { Field, type FieldHandle } from "./field";
+import { fixtureComposing } from "./fixture";
 import { AttachButton, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
 import { deliveryFor, LARGE_PASTE, tooLong } from "./logic";
 import { ModelPicker } from "./model-picker";
@@ -30,6 +31,8 @@ import { StashButton } from "./stash";
 import { appendDraft, composerState, frontRequest, typingGate } from "./state";
 import { Strip } from "./strip";
 import { SuggestionList, suggestions } from "./suggestions";
+
+provideComposing(fixtureComposing);
 
 /** A lost connection is mentioned after this long: most come back sooner. */
 const OFFLINE_AFTER = 2_000;
@@ -113,6 +116,16 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     }
     void attempt("Could not attach the file", data.attach(files));
   };
+  /** A pasted key never stands in the text: a private file does. */
+  const secure = async (pasted: string) => {
+    const asText = { label: "Paste it as text", onPress: () => field?.insert(pasted) };
+    try {
+      field?.insert(await data.secure(pasted));
+      toast({ type: "info", title: "The key is kept out of the chat", description: "This chat's commands can read it from a private file for 24 hours." });
+    } catch (error) {
+      toast({ type: "error", title: "The key was not pasted", description: error instanceof Error ? error.message : String(error), actions: [asText] });
+    }
+  };
   const onPaste = (paste: PasteEvent, plain: boolean) => {
     if (plain) return false;
     for (const file of paste.tooLarge) toast({ type: "error", title: `${file.name} is too large`, description: "A file can have up to 50 MB." });
@@ -120,6 +133,10 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     // A program that copies a picture and its text means the text.
     if (files.length > 0 && !(paste.text && paste.uris.length === 0)) {
       attach(files);
+      return true;
+    }
+    if (!question() && data.hasKey(paste.text)) {
+      void secure(paste.text);
       return true;
     }
     if (paste.text.length < LARGE_PASTE || question()) return false;
@@ -162,13 +179,11 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
   const stash = async () => {
     const text = untracked(() => draft(key));
     setDraft(key, "");
-    const done = await attempt("Could not put the prompt aside", data.stash(text).then(() => true));
-    if (!done) appendDraft(key, text);
+    if (!(await attempt("Could not put the prompt aside", data.stash(text)))) appendDraft(key, text);
     focusField();
   };
   const unstash = async (entry: Stashed) => {
-    const text = await attempt("Could not take the prompt back", data.unstash(entry.id));
-    if (text) appendDraft(key, text);
+    await attempt("Could not take the prompt back", data.unstash(entry.id).then((text) => text && appendDraft(key, text)));
     queueMicrotask(() => {
       focusField();
       field?.toEnd();
@@ -277,7 +292,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
         <Requests data={data} state={state} requests={waiting()} fieldFocused={fieldFocused()} onCard={(made) => (card = made)} />
         <View
           ref={(made: ViewRef) => box.set(made)}
-          onLayout={(event) => width.set(event.bounds.width)}
+          onLayout={(event) => width.set(event.bounds.size.width)}
           class={cx("rounded-2xl border bg-card", fieldFocused() ? "border-ring/50" : "border-border")}
         >
           <If when={!literal()}>
