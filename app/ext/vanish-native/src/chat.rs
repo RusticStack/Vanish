@@ -11,7 +11,7 @@ use nsh_core::prelude::*;
 
 pub fn register(registry: &mut Registry) {
     registry
-        .module::<links::ChatText>()
+        .module::<links::ChatLinks>()
         .class::<feed::ChatFeed>()
         .class::<output::ChatOutput>();
 }
