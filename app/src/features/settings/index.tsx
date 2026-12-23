@@ -18,6 +18,7 @@ import { ProjectsPage } from "./projects";
 import { SourceControlPage } from "./source-control";
 import { WorktreesPage } from "./worktrees";
 import { ConnectionsPage } from "./connections";
+import { OrcaPage } from "./orca";
 import { SecretsPage } from "./secrets";
 import { MaintenancePage } from "./maintenance";
 import { LabsPage } from "./labs";
@@ -41,6 +42,7 @@ const pages: Record<SettingsPage, () => JSX.Element> = {
   "source-control": SourceControlPage,
   worktrees: WorktreesPage,
   connections: ConnectionsPage,
+  orca: OrcaPage,
   secrets: SecretsPage,
   maintenance: MaintenancePage,
   labs: LabsPage,

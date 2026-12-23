@@ -43,6 +43,7 @@ export const settingsNav: readonly { heading: string; items: readonly SettingsNa
     heading: "Connections",
     items: [
       { page: "connections", label: "Environments", icon: "server" },
+      { page: "orca", label: "Move from Orca", icon: "folder-input" },
       { page: "secrets", label: "Secrets", icon: "key-round" },
     ],
   },
