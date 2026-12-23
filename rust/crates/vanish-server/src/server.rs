@@ -13,17 +13,24 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use vanish_core::store::Store;
 use vanish_db::{Database, LockError, OwnerLock};
+use vanish_github::clone::CloneTracker;
 use vanish_http::secrets::{SecretError, SecretStore};
 use vanish_http::{Body, Limits, ListenError, ServerOptions};
 use vanish_settings::keybindings::Keybindings;
 use vanish_settings::ownership::{self, Published, RuntimeState};
 use vanish_settings::paths::{self, DataFolderError, DataPaths};
 use vanish_settings::settings::Settings;
+use vanish_terminal::TerminalManager;
+use vanish_usage::Usage;
 
+use crate::background::Background;
 use crate::disk::{Disk, Folders};
 use crate::environment::Environment;
 use crate::host::records::{CurrentSettings, Records};
+use crate::host::source::Source;
 use crate::host::task_folders;
+use crate::host::terminals::TerminalHost;
+use crate::host::usage::UsageHost;
 use crate::lifecycle::Lifecycle;
 use crate::rpc::{Connection, blocking};
 use crate::{VERSION, logs};
@@ -70,6 +77,8 @@ pub enum StartError {
     Secrets(#[from] SecretError),
     #[error("cannot read the id of this server: {0}")]
     Identity(std::io::Error),
+    #[error("cannot start the terminals: {0}")]
+    Terminals(std::io::Error),
     #[error("cannot watch for Tailscale: {0}")]
     Tailscale(String),
     #[error(transparent)]
@@ -86,6 +95,11 @@ pub(crate) struct Server {
     pub(crate) db: Database,
     pub(crate) records: Records,
     pub(crate) disk: Disk,
+    pub(crate) background: Arc<Background>,
+    pub(crate) source: Source,
+    pub(crate) terminals: TerminalManager,
+    pub(crate) clones: CloneTracker,
+    pub(crate) usage: Usage,
     /// Work that belongs to no request. It ends when `stop` says so.
     pub(crate) tasks: TaskTracker,
     pub(crate) stop: CancellationToken,
@@ -207,11 +221,42 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     };
     let disk = Disk::new(
         &Folders {
+            base_dir: paths.base_dir.clone(),
             state_dir: paths.state_dir.clone(),
             secrets_dir: paths.secrets_dir.clone(),
             worktrees_dir: paths.worktrees_dir.clone(),
         },
         &records,
+    );
+    let background = Arc::new(Background::default());
+    let source = Source::new(
+        &disk,
+        &records,
+        Arc::clone(&background),
+        &paths.state_dir,
+        &paths.secrets_dir,
+    );
+    let mut terminals = vanish_terminal::Options::new(&paths.terminal_logs_dir);
+    terminals.version = VERSION.to_owned();
+    terminals.home = records.home_text();
+    terminals.host = Arc::new(TerminalHost {
+        records: records.clone(),
+        leases: disk.leases.clone(),
+        restorer: Arc::clone(&disk.restorer),
+    });
+    let terminals = TerminalManager::start(terminals).map_err(StartError::Terminals)?;
+    let clones = CloneTracker::new(source.control.clone());
+    let usage = Usage::new(
+        vanish_usage::Config::new(
+            paths.state_dir.clone(),
+            paths.base_dir.clone(),
+            environment.home.clone(),
+            environment.hostname.clone(),
+        ),
+        Arc::new(UsageHost {
+            records: records.clone(),
+            runtime: tokio::runtime::Handle::current(),
+        }),
     );
     let server = Arc::new(Server {
         paths,
@@ -222,6 +267,11 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         db,
         records,
         disk,
+        background,
+        source,
+        terminals,
+        clones,
+        usage,
         tasks: TaskTracker::new(),
         stop: CancellationToken::new(),
         connections: AtomicU64::new(1),
@@ -323,6 +373,8 @@ impl Running {
         {
             tracing::warn!(left = server.tasks.len(), "background work did not end in time");
         }
+        server.source.shutdown();
+        server.terminals.shutdown().await;
         if let Err(error) = server.db.close().await {
             tracing::error!(%error, "could not close the database");
         }
