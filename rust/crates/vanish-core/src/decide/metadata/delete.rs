@@ -30,7 +30,7 @@ pub(super) fn delete(
         .ok_or_else(|| missing_thread(thread_id))?;
     // A message sent since the client looked keeps the thread.
     if command.only_if_unused == Some(true)
-        && (view.has_message(thread_id)? || view.newest_run(thread_id, true)?.is_some())
+        && (view.has_message(thread_id)? || view.newest_run(thread_id)?.is_some())
     {
         return Ok(());
     }

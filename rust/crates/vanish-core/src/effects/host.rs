@@ -4,6 +4,7 @@
 use vanish_contracts::{OrchestrationV2AppThread, ProviderInstanceId, ThreadId};
 
 use crate::model::{AppContextNote, BoxFuture, Error, ProjectRecord};
+use vanish_contracts::{ChatAttachment, ProjectId};
 
 /// A lease held until it is dropped.
 pub type Hold = Box<dyn Send>;
@@ -30,7 +31,35 @@ pub struct RepositoryFolder {
 /// How a server command typed as a message ended (provider sign-out).
 pub type PromptCommandResult = Result<(), String>;
 
+/// What a title is made from. The host picks the model and instructions from the settings and
+/// runs the provider's own program once.
+#[derive(Debug, Clone)]
+pub struct TitleRequest {
+    pub thread_id: ThreadId,
+    pub project_id: ProjectId,
+    pub project_title: String,
+    pub cwd: String,
+    pub message: String,
+    pub attachments: Vec<ChatAttachment>,
+    pub previous_title: Option<String>,
+    /// The title and history a fork came from.
+    pub fork_source: Option<TitleForkSource>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TitleForkSource {
+    pub title: String,
+    pub history: String,
+}
+
 pub trait Host: Send + Sync + 'static {
+    /// One title from one short run of the provider's program (`textGeneration`): every call
+    /// is a model call. The error is what the program said.
+    fn generate_title<'a>(
+        &'a self,
+        request: &'a TitleRequest,
+    ) -> BoxFuture<'a, Result<String, String>>;
+
     /// Leases for a turn that is starting in `cwd`: restores and local git changes wait, and
     /// storage cleanup leaves the folder alone. `project` is given when the thread works in
     /// the project's own checkout.
@@ -39,6 +68,9 @@ pub trait Host: Send + Sync + 'static {
         cwd: &'a str,
         project: Option<&'a ProjectRecord>,
     ) -> BoxFuture<'a, Hold>;
+
+    /// Whether git may be asked to recreate this worktree: paths come from clients.
+    fn is_managed_worktree(&self, worktree: &str) -> bool;
 
     /// Leases for a rewind in a worktree; with `restores_files` turn starts there wait too.
     fn lease_rollback<'a>(&'a self, worktree: &'a str, restores_files: bool)

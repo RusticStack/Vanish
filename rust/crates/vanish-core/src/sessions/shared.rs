@@ -1,6 +1,6 @@
 //! What the manager and the session tasks share: the open sessions and the way to the store.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -102,6 +102,13 @@ impl Shared {
         };
         held.guard = Some(lock.lock_owned().await);
         held
+    }
+
+    /// Every key with a session, or with one that is opening or closing now.
+    pub fn keys(&self) -> HashSet<Key> {
+        let registry = self.registry();
+        let open = registry.sessions.keys();
+        open.chain(registry.locks.keys()).cloned().collect()
     }
 
     pub fn remove(&self, key: &Key) -> Option<Entry> {

@@ -1,0 +1,191 @@
+//! The plan of every statement the reads run, so that none of them walks a table that grows with
+//! the chats. Run with `--nocapture` to print the plans.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+
+use rusqlite::Connection;
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
+use vanish_contracts::{DateTimeUtc, ThreadId};
+use vanish_core::model::{ClaimOptions, EffectLane, Error, ImportOrigin};
+use vanish_core::store::{Store, reads};
+use vanish_db::Database;
+
+static STATEMENTS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+fn record(event: TraceEvent<'_>) {
+    if let TraceEvent::Stmt(statement, _) = event {
+        STATEMENTS.lock().unwrap().insert(statement.sql().into_owned());
+    }
+}
+
+/// Reads that are meant to walk a whole list: all projects, and all threads at a purge sweep.
+const WHOLE_LIST: [(&str, &str); 3] = [
+    ("projects", "FROM projects"),
+    ("threads", "deleted_at IS NOT NULL"),
+    ("threads", "json_extract(body, '$.forkedFrom.type') = 'run'"),
+];
+
+/// Indexes that hold only unfinished work, so reading one whole costs what is open.
+const PARTIAL: [&str; 11] = [
+    "runs_owing",
+    "runs_live",
+    "items_open",
+    "records_open",
+    "records_pending",
+    "records_asking",
+    "subagents_open",
+    "subagents_owing",
+    "outbox_",
+    "records_owned_open",
+    "provider_sessions_live",
+];
+
+const TABLES: [&str; 13] = [
+    "events", "receipts", "outbox", "threads", "runs", "items", "positions", "messages",
+    "records", "subagents", "transfers", "session_threads", "provider_sessions",
+];
+
+/// The names a statement gives its tables.
+fn table_of<'a>(sql: &str, name: &'a str) -> Option<&'a str> {
+    let mut words = sql.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
+    let mut previous = "";
+    let mut before = "";
+    words.find_map(|word| {
+        let aliased = word == name && previous == "AS" && TABLES.contains(&before);
+        let found = (word == name && TABLES.contains(&name)).then_some(name).or_else(|| {
+            aliased.then(|| TABLES.iter().copied().find(|table| *table == before).unwrap())
+        });
+        before = previous;
+        previous = word;
+        found
+    })
+}
+
+fn every_read(conn: &Connection) -> Result<(), Error> {
+    let thread = ThreadId::new("t").unwrap();
+    macro_rules! id {
+        ($type:ident) => {
+            &vanish_contracts::$type::new("x").unwrap()
+        };
+    }
+    reads::thread(conn, &thread)?;
+    reads::runs(conn, &thread)?;
+    reads::run(conn, id!(RunId))?;
+    reads::run_attempts(conn, &thread)?;
+    reads::nodes(conn, &thread)?;
+    reads::node(conn, id!(NodeId))?;
+    reads::subagents(conn, &thread)?;
+    reads::subagent(conn, id!(NodeId))?;
+    reads::subagent_of_child(conn, &thread)?;
+    reads::provider_sessions(conn, &thread)?;
+    reads::session_bindings(conn, id!(ProviderSessionId))?;
+    reads::provider_threads(conn, &thread)?;
+    reads::provider_thread(conn, id!(ProviderThreadId))?;
+    reads::provider_turns(conn, &thread)?;
+    reads::provider_turn(conn, id!(ProviderTurnId))?;
+    reads::runtime_requests(conn, &thread)?;
+    reads::runtime_request(conn, id!(RuntimeRequestId))?;
+    reads::pending_runtime_requests(conn, &thread)?;
+    reads::messages(conn, &thread)?;
+    reads::message(conn, id!(MessageId))?;
+    reads::plans(conn, &thread)?;
+    reads::plan(conn, id!(PlanId))?;
+    reads::turn_items(conn, &thread)?;
+    reads::open_turn_items(conn, &thread)?;
+    reads::turn_item(conn, id!(TurnItemId))?;
+    reads::checkpoint_scopes(conn, &thread)?;
+    reads::checkpoints(conn, &thread)?;
+    reads::context_handoff(conn, id!(ContextHandoffId))?;
+    reads::context_handoffs(conn, &thread)?;
+    reads::context_transfers(conn, &thread)?;
+    reads::run_shown_by_live_fork(conn, &thread, id!(RunId))?;
+    reads::child_threads(conn, &thread)?;
+    reads::recovery_thread_ids(conn)?;
+    reads::project(conn, id!(ProjectId))?;
+    reads::projects(conn)?;
+    reads::receipt(conn, id!(CommandId))?;
+    reads::events_by_command(conn, id!(CommandId))?;
+    reads::latest_sequence(conn, Some(&thread))?;
+    reads::latest_sequence(conn, None)?;
+    reads::events_after(conn, Some(&thread), 0, None, 10)?;
+    reads::events_after(conn, None, 0, Some(10), 10)?;
+    reads::effect(conn, "x")?;
+    reads::effects_by_command(conn, id!(CommandId))?;
+    reads::first_steers(conn, &thread, std::slice::from_ref(id!(MessageId)))?;
+    reads::unsettled_steer_ids(conn, &thread, None)?;
+    reads::unsettled_steer_ids(conn, &thread, Some(id!(MessageId)))?;
+    reads::has_unsettled_checkpoint_capture(conn, &thread)?;
+    reads::thread_attachment_ids(conn, &thread, false)?;
+    reads::unpurged_thread_ids(conn)?;
+    reads::import_fork_pending(conn, &thread)?;
+    reads::imported_chat(
+        conn,
+        &ImportOrigin {
+            driver: vanish_contracts::ProviderDriverKind::new("codex").unwrap(),
+            native_session_id: "x".to_owned(),
+        },
+    )?;
+    for lane in [
+        None,
+        Some(EffectLane::Turns),
+        Some(EffectLane::Control),
+        Some(EffectLane::Housekeeping),
+        Some(EffectLane::Titles),
+    ] {
+        let options = ClaimOptions {
+            lane,
+            ..ClaimOptions::default()
+        };
+        reads::next_claimable_at(conn, &options, DateTimeUtc::default())?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn reads_use_indexes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.sqlite");
+    drop(Store::open(Database::open(&path).unwrap()).await.unwrap());
+    let mut conn = Connection::open(&path).unwrap();
+    conn.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, Some(record))
+        .unwrap();
+    every_read(&conn).unwrap();
+    conn.trace_v2(TraceEventCodes::SQLITE_TRACE_STMT, None::<fn(TraceEvent<'_>)>)
+        .unwrap();
+
+    let statements = STATEMENTS.lock().unwrap().clone();
+    let mut walks = Vec::new();
+    for sql in &statements {
+        let mut explain = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let nothing = vec![rusqlite::types::Null; explain.parameter_count()];
+        let steps: Vec<String> = explain
+            .query_map(rusqlite::params_from_iter(nothing), |row| row.get(3))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        println!("{sql}\n    {}", steps.join("\n    "));
+        for step in &steps {
+            let Some(rest) = step.strip_prefix("SCAN ") else {
+                continue;
+            };
+            let name = rest.split_whitespace().next().unwrap_or_default();
+            let Some(table) = table_of(sql, name).or(Some(name).filter(|n| *n == "projects"))
+            else {
+                // A common table expression or a JSON list.
+                continue;
+            };
+            let partial = PARTIAL.iter().any(|index| rest.contains(index));
+            let listed = WHOLE_LIST
+                .iter()
+                .any(|(of, part)| *of == table && sql.contains(part));
+            if !partial && !listed {
+                walks.push(format!("{step}\n  {sql}"));
+            }
+        }
+    }
+    println!("{} statements", statements.len());
+    assert!(statements.len() > 30, "the trace saw only {}", statements.len());
+    assert!(walks.is_empty(), "statements that walk a table:\n{}", walks.join("\n"));
+}

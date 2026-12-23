@@ -193,7 +193,7 @@ fn settle(
     let thread_id = &change.thread_id;
     if let Some(expected) = expected_latest_run
         && view
-            .newest_run(thread_id, true)?
+            .newest_run(thread_id)?
             .is_none_or(|run| run.id != *expected)
     {
         return Err(change.refuse("The thread received another run before settlement."));
@@ -311,7 +311,7 @@ fn settled(
 fn session_work_holds(plan: &PlanBuilder<'_>, change: &Change) -> Result<bool, Error> {
     let view = plan.decision().view;
     let thread_id = &change.thread_id;
-    let latest = view.newest_run(thread_id, false)?;
+    let latest = view.latest_unqueued_run(thread_id)?;
     let items = delegation::open_background_items(plan, thread_id)?;
     let items: Vec<&OrchestrationV2TurnItem> = items
         .iter()

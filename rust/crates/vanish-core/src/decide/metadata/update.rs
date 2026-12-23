@@ -143,7 +143,7 @@ fn ensure_expected(
     let view = plan.decision().view;
     if command.expected_empty == Some(true)
         && (view.has_message(&change.thread_id)?
-            || view.newest_run(&change.thread_id, true)?.is_some())
+            || view.newest_run(&change.thread_id)?.is_some())
     {
         return Err(change.refuse_thread("is no longer empty."));
     }
