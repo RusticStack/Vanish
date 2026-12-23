@@ -1,0 +1,35 @@
+[package]
+name = "vanish-client"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# Lets a test talk to today's TypeScript server, which still demands a session.
+ts-server = []
+
+[dependencies]
+bytes = "1"
+getrandom = "0.4"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["client", "http1"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
+indexmap = { version = "2", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+thiserror = "2"
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+vanish-contracts = { path = "../vanish-contracts" }
+vanish-rpc = { path = "../vanish-rpc" }
+
+[dev-dependencies]
+# The fake server of the tests runs beside the client on its own runtime.
+tempfile = "3"
+tokio = { version = "1", features = ["process", "rt-multi-thread", "test-util"] }
+
+[[test]]
+name = "ts_server"
+required-features = ["ts-server"]
+
+[lints]
+workspace = true

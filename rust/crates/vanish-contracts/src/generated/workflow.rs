@@ -329,12 +329,6 @@ pub struct WorkflowRunsAboutInput {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub issue: Option<IssueRef>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub pull_request: Option<PullRequestRef>,
 }
 
@@ -414,7 +408,5 @@ pub enum WorkflowRunsUpdate {
     WorkflowRunsSnapshot(WorkflowRunsSnapshot),
     WorkflowRunsChange(WorkflowRunsChange),
 }
-
-pub type WorkflowIssueAddress = IssueRef;
 
 pub type WorkflowPullRequestAddress = PullRequestRef;

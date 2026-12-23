@@ -146,6 +146,14 @@ fn reset_time(limits: &[(String, Option<i64>)]) -> Option<i64> {
 
 impl Translator {
     pub(super) fn result(&mut self, result: &Value, out: &mut Out) {
+        out.events.push_back(Event::ResultMessage(result.clone()));
+        if result["subtype"] == "success"
+            && result["is_error"] != true
+            && result["local_command"] == "rename"
+            && let Some(title) = self.title.take()
+        {
+            out.events.push_back(Event::Renamed { title });
+        }
         // A background task's report can end a native turn that ran no model request.
         if result["origin"]["kind"] == "task-notification" && result["num_turns"] == 0 {
             return;

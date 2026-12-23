@@ -293,7 +293,7 @@ impl Serialize for ProviderInstanceEnvironmentVariable {
 
 /// Host kinds travel in separate lists; decoded they are all in `hosts`.
 const HOST_LISTS: [(&str, &[&str]); 3] = [
-    ("hosts", &["local", "ssh"]),
+    ("hosts", &["local"]),
     ("easHosts", &["eas"]),
     ("simlockHosts", &["simlock"]),
 ];

@@ -2,6 +2,7 @@
 //! `RunExecutionService.ts`, `ProviderEventIngestor.ts`, `ProviderCommitBatch.ts`), and the
 //! bridges to the provider crates. Package F.
 
+pub mod attachments;
 pub mod bridge;
 pub mod claude;
 pub mod codex;
@@ -15,6 +16,9 @@ mod run;
 mod shared;
 mod stall;
 mod trim;
+pub mod mcp;
+pub mod notification;
+pub mod presentation;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -147,9 +151,10 @@ impl Sessions {
         }
     }
 
-    /// The provider instances changed. Sessions already open keep their adapter until they end:
-    /// [`Self::close_instances`] ends those of a changed or removed instance.
-    pub fn set_adapters(&self, adapters: Vec<Arc<dyn ProviderAdapter>>) {
+    /// Replaces the accounts, after the user added, changed or removed one. Sessions that are
+    /// open keep the adapter they were opened with: [`Self::close_instances`] ends those of a
+    /// changed or removed instance.
+    pub fn use_adapters(&self, adapters: Vec<Arc<dyn ProviderAdapter>>) {
         let mut held = self.adapters.write().unwrap_or_else(PoisonError::into_inner);
         *held = by_instance(adapters);
     }
@@ -225,6 +230,8 @@ impl Sessions {
                 let facts = ProviderFacts {
                     supported_runtime_modes: self.offered_modes(id, &driver),
                     driver: Some(driver),
+                    continuation_key: adapter.continuation_key(),
+                    enabled: adapter.enabled(),
                     capabilities: Some(Box::new(adapter.capabilities())),
                 };
                 (id.clone(), facts)

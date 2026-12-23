@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use vanish_orca::{Continuation, Provider, ScanOptions, read_history, scan};
+use vanish_orca::{Continuation, Models, Provider, ScanOptions, read_history, scan, wire};
 
 fn count(rows: impl IntoIterator<Item = String>) -> BTreeMap<String, usize> {
     rows.into_iter().fold(BTreeMap::new(), |mut map, row| {
@@ -78,10 +78,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
     );
 
+    let screen = wire::Scan::from(&found);
+    println!(
+        "on the wire: {} KiB, {} KiB of them for {} chats",
+        serde_json::to_vec(&screen)?.len() / 1024,
+        serde_json::to_vec(&screen.chats)?.len() / 1024,
+        screen.chats.len()
+    );
     if !std::env::args().any(|arg| arg == "--history") {
         return Ok(());
     }
+    let models = Models::from_manifest(&std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../apps/server/src/provider/model-manifest.json"
+    ))?)?;
     for provider in [Provider::Antigravity, Provider::Codex, Provider::Claude] {
+        let (mut named, mut leveled) = (0, 0);
         let started = Instant::now();
         let (mut messages, mut bytes, mut truncated, mut empty, mut failed) = (0, 0, 0, 0, 0);
         let mut slowest = Duration::ZERO;
@@ -92,8 +104,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect();
         for chat in &chats {
             let one = Instant::now();
-            match read_history(chat.provider, &chat.transcript) {
+            match read_history(chat.provider, &chat.transcript, &models) {
                 Ok(history) => {
+                    named += usize::from(history.model.is_some());
+                    leveled += usize::from(history.reasoning.is_some());
                     messages += history.messages.len();
                     bytes += history.messages.iter().map(|m| m.text.len()).sum::<usize>();
                     truncated += usize::from(history.truncated);
@@ -105,7 +119,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         println!(
             "history of {} {}: {:.1} s, slowest {:.2} s, {messages} messages, {} KiB text, \
-             {truncated} truncated, {empty} empty, {failed} failed",
+             {truncated} truncated, {empty} empty, {failed} failed, {named} with a model, \
+             {leveled} with a level",
             chats.len(),
             provider.as_str(),
             started.elapsed().as_secs_f64(),

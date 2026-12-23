@@ -333,11 +333,6 @@ pub struct ServerSettingsFullWire {
     )]
     pub enable_agent_browser_access: bool,
     #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub enable_preview_tunnel: bool,
-    #[serde(
         default,
         deserialize_with = "de_null_default_index_map_project_id_bool"
     )]
@@ -381,8 +376,6 @@ pub struct ServerSettingsFullWire {
     pub device_onboarding_completed: bool,
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub github_star_prompt_dismissed: bool,
-    #[serde(default, deserialize_with = "de_vec_ssh_device_host_config")]
-    pub device_hosts: Vec<SshDeviceHostConfig>,
     #[serde(default, deserialize_with = "de_vec_eas_device_host_config")]
     pub eas_device_hosts: Vec<EasDeviceHostConfig>,
     #[serde(default, deserialize_with = "de_vec_simlock_device_host_config")]
@@ -528,8 +521,6 @@ pub struct ServerSettingsFullWire {
     pub branch_name_prefix: String,
     #[serde(default, deserialize_with = "de_string")]
     pub branch_name_instructions: String,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub remove_agent_credits_on_merge: bool,
     #[serde(
         default = "default_server_settings_full_wire_source_control_writing_style",
         deserialize_with = "de_null_default_source_control_writing_style_settings"
@@ -537,14 +528,6 @@ pub struct ServerSettingsFullWire {
     pub source_control_writing_style: SourceControlWritingStyleSettings,
     #[serde(default)]
     pub source_control_writer_model_selection: Option<ModelSelection>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub review_guides_enabled: bool,
-    #[serde(default)]
-    pub review_guide_model_selection: Option<ModelSelection>,
-    #[serde(default, deserialize_with = "de_string")]
-    pub review_guide_instructions: String,
-    #[serde(default)]
-    pub pull_request_merge_method: Option<PullRequestMergeMethod>,
     #[serde(
         default,
         deserialize_with = "de_null_default_index_map_provider_instance_id_provider_"
@@ -631,7 +614,6 @@ impl Default for ServerSettingsFullWire {
             continue_threads_after_server_update: true,
             keep_awake_while_agents_work: true,
             enable_agent_browser_access: true,
-            enable_preview_tunnel: true,
             project_agent_browser_access_overrides: IndexMap::new(),
             default_auto_pull: false,
             default_project_scripts: Vec::new(),
@@ -646,7 +628,6 @@ impl Default for ServerSettingsFullWire {
             enable_device_support: false,
             device_onboarding_completed: false,
             github_star_prompt_dismissed: false,
-            device_hosts: Vec::new(),
             eas_device_hosts: Vec::new(),
             simlock_device_hosts: Vec::new(),
             simlock_device_hosts_enabled: false,
@@ -736,17 +717,12 @@ impl Default for ServerSettingsFullWire {
             branch_naming_mode: BranchNamingMode::Static,
             branch_name_prefix: "t3".to_owned(),
             branch_name_instructions: String::new(),
-            remove_agent_credits_on_merge: false,
             source_control_writing_style: SourceControlWritingStyleSettings {
                 mode: SourceControlWritingStyleMode::RepoConventions,
                 custom_instructions: String::new(),
                 follow_change_request_templates: true,
             },
             source_control_writer_model_selection: None,
-            review_guides_enabled: false,
-            review_guide_model_selection: None,
-            review_guide_instructions: String::new(),
-            pull_request_merge_method: None,
             provider_instances: IndexMap::new(),
             observability: ObservabilitySettings {
                 otlp_traces_url: String::new(),
@@ -949,25 +925,7 @@ pub struct ServerSettingsFullWireProjectSettingsOverridesValue {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub review_guide_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub review_guide_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub source_control_writing_style: Option<SourceControlWritingStyleSettings>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub remove_agent_credits_on_merge: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -986,12 +944,6 @@ pub struct ServerSettingsFullWireProjectSettingsOverridesValue {
         deserialize_with = "de_option_string"
     )]
     pub branch_name_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pull_request_merge_method: Option<Option<PullRequestMergeMethod>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -1560,12 +1512,6 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub enable_preview_tunnel: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub project_agent_browser_access_overrides: Option<IndexMap<ProjectId, Option<bool>>>,
     #[serde(
         default,
@@ -1640,12 +1586,6 @@ pub struct ClientServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub github_star_prompt_dismissed: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_ssh_device_host_config"
-    )]
-    pub device_hosts: Option<Vec<SshDeviceHostConfig>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -1893,12 +1833,6 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub remove_agent_credits_on_merge: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub source_control_writing_style: Option<ClientServerSettingsPatchSourceControlWritingStyle>,
     #[serde(
         default,
@@ -1906,30 +1840,6 @@ pub struct ClientServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub source_control_writer_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub review_guides_enabled: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub review_guide_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub review_guide_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pull_request_merge_method: Option<Option<PullRequestMergeMethod>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -2256,25 +2166,7 @@ pub struct ClientServerSettingsPatchProjectSettingsOverridesValue {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub review_guide_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub review_guide_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub source_control_writing_style: Option<SourceControlWritingStyleSettings>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub remove_agent_credits_on_merge: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -2293,12 +2185,6 @@ pub struct ClientServerSettingsPatchProjectSettingsOverridesValue {
         deserialize_with = "de_option_string"
     )]
     pub branch_name_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pull_request_merge_method: Option<Option<PullRequestMergeMethod>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -2695,16 +2581,6 @@ pub struct ClientSettingsSchema {
     pub provider_model_preferences:
         IndexMap<ProviderInstanceId, ServerSettingsFullWireProviderModelPreferencesValue>,
     #[serde(
-        default,
-        deserialize_with = "de_index_map_string_pull_request_merge_meth"
-    )]
-    pub pull_request_merge_method_overrides: IndexMap<String, PullRequestMergeMethod>,
-    #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub pull_request_links_open_in_app: bool,
-    #[serde(
         default = "default_server_settings_full_wire_enable_provider_update_checks",
         deserialize_with = "de_null_default_bool_2"
     )]
@@ -2897,8 +2773,6 @@ impl Default for ClientSettingsSchema {
             shared_panel_width: false,
             favorites: Vec::new(),
             provider_model_preferences: IndexMap::new(),
-            pull_request_merge_method_overrides: IndexMap::new(),
-            pull_request_links_open_in_app: true,
             composer_rich_text_enabled: true,
             send_shortcut: ClientSettingsSchemaSendShortcut::Enter,
             follow_up_behavior: ClientSettingsSchemaFollowUpBehavior::Steer,
@@ -3202,25 +3076,7 @@ pub struct ProjectSettingsOverrides {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub review_guide_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub review_guide_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub source_control_writing_style: Option<SourceControlWritingStyleSettings>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub remove_agent_credits_on_merge: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -3239,12 +3095,6 @@ pub struct ProjectSettingsOverrides {
         deserialize_with = "de_option_string"
     )]
     pub branch_name_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pull_request_merge_method: Option<Option<PullRequestMergeMethod>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -3347,11 +3197,6 @@ pub struct ServerSettings {
     )]
     pub enable_agent_browser_access: bool,
     #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub enable_preview_tunnel: bool,
-    #[serde(
         default,
         deserialize_with = "de_null_default_index_map_project_id_bool"
     )]
@@ -3395,8 +3240,6 @@ pub struct ServerSettings {
     pub device_onboarding_completed: bool,
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub github_star_prompt_dismissed: bool,
-    #[serde(default, deserialize_with = "de_vec_ssh_device_host_config")]
-    pub device_hosts: Vec<SshDeviceHostConfig>,
     #[serde(default, deserialize_with = "de_vec_eas_device_host_config")]
     pub eas_device_hosts: Vec<EasDeviceHostConfig>,
     #[serde(default, deserialize_with = "de_vec_simlock_device_host_config")]
@@ -3545,8 +3388,6 @@ pub struct ServerSettings {
     pub branch_name_prefix: String,
     #[serde(default, deserialize_with = "de_string")]
     pub branch_name_instructions: String,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub remove_agent_credits_on_merge: bool,
     #[serde(
         default = "default_server_settings_full_wire_source_control_writing_style",
         deserialize_with = "de_null_default_source_control_writing_style_settings"
@@ -3554,14 +3395,6 @@ pub struct ServerSettings {
     pub source_control_writing_style: SourceControlWritingStyleSettings,
     #[serde(default)]
     pub source_control_writer_model_selection: Option<ModelSelection>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub review_guides_enabled: bool,
-    #[serde(default)]
-    pub review_guide_model_selection: Option<ModelSelection>,
-    #[serde(default, deserialize_with = "de_string")]
-    pub review_guide_instructions: String,
-    #[serde(default)]
-    pub pull_request_merge_method: Option<PullRequestMergeMethod>,
     #[serde(
         default,
         deserialize_with = "de_null_default_index_map_provider_instance_id_provider_"
@@ -3648,7 +3481,6 @@ impl Default for ServerSettings {
             continue_threads_after_server_update: true,
             keep_awake_while_agents_work: true,
             enable_agent_browser_access: true,
-            enable_preview_tunnel: true,
             project_agent_browser_access_overrides: IndexMap::new(),
             default_auto_pull: false,
             default_project_scripts: Vec::new(),
@@ -3663,7 +3495,6 @@ impl Default for ServerSettings {
             enable_device_support: false,
             device_onboarding_completed: false,
             github_star_prompt_dismissed: false,
-            device_hosts: Vec::new(),
             eas_device_hosts: Vec::new(),
             simlock_device_hosts: Vec::new(),
             simlock_device_hosts_enabled: false,
@@ -3753,17 +3584,12 @@ impl Default for ServerSettings {
             branch_naming_mode: BranchNamingMode::Static,
             branch_name_prefix: "t3".to_owned(),
             branch_name_instructions: String::new(),
-            remove_agent_credits_on_merge: false,
             source_control_writing_style: SourceControlWritingStyleSettings {
                 mode: SourceControlWritingStyleMode::RepoConventions,
                 custom_instructions: String::new(),
                 follow_change_request_templates: true,
             },
             source_control_writer_model_selection: None,
-            review_guides_enabled: false,
-            review_guide_model_selection: None,
-            review_guide_instructions: String::new(),
-            pull_request_merge_method: None,
             provider_instances: IndexMap::new(),
             observability: ObservabilitySettings {
                 otlp_traces_url: String::new(),
@@ -3936,12 +3762,6 @@ pub struct ServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub enable_preview_tunnel: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub project_agent_browser_access_overrides: Option<IndexMap<ProjectId, Option<bool>>>,
     #[serde(
         default,
@@ -4016,12 +3836,6 @@ pub struct ServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub github_star_prompt_dismissed: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_ssh_device_host_config"
-    )]
-    pub device_hosts: Option<Vec<SshDeviceHostConfig>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -4305,12 +4119,6 @@ pub struct ServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub remove_agent_credits_on_merge: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub source_control_writing_style: Option<ClientServerSettingsPatchSourceControlWritingStyle>,
     #[serde(
         default,
@@ -4318,30 +4126,6 @@ pub struct ServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub source_control_writer_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub review_guides_enabled: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub review_guide_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub review_guide_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pull_request_merge_method: Option<Option<PullRequestMergeMethod>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -4476,11 +4260,6 @@ pub struct ServerSettingsUpdateResult {
     )]
     pub enable_agent_browser_access: bool,
     #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub enable_preview_tunnel: bool,
-    #[serde(
         default,
         deserialize_with = "de_null_default_index_map_project_id_bool"
     )]
@@ -4524,8 +4303,6 @@ pub struct ServerSettingsUpdateResult {
     pub device_onboarding_completed: bool,
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub github_star_prompt_dismissed: bool,
-    #[serde(default, deserialize_with = "de_vec_ssh_device_host_config")]
-    pub device_hosts: Vec<SshDeviceHostConfig>,
     #[serde(default, deserialize_with = "de_vec_eas_device_host_config")]
     pub eas_device_hosts: Vec<EasDeviceHostConfig>,
     #[serde(default, deserialize_with = "de_vec_simlock_device_host_config")]
@@ -4671,8 +4448,6 @@ pub struct ServerSettingsUpdateResult {
     pub branch_name_prefix: String,
     #[serde(default, deserialize_with = "de_string")]
     pub branch_name_instructions: String,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub remove_agent_credits_on_merge: bool,
     #[serde(
         default = "default_server_settings_full_wire_source_control_writing_style",
         deserialize_with = "de_null_default_source_control_writing_style_settings"
@@ -4680,14 +4455,6 @@ pub struct ServerSettingsUpdateResult {
     pub source_control_writing_style: SourceControlWritingStyleSettings,
     #[serde(default)]
     pub source_control_writer_model_selection: Option<ModelSelection>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub review_guides_enabled: bool,
-    #[serde(default)]
-    pub review_guide_model_selection: Option<ModelSelection>,
-    #[serde(default, deserialize_with = "de_string")]
-    pub review_guide_instructions: String,
-    #[serde(default)]
-    pub pull_request_merge_method: Option<PullRequestMergeMethod>,
     #[serde(
         default,
         deserialize_with = "de_null_default_index_map_provider_instance_id_provider_"
@@ -4784,7 +4551,6 @@ impl Default for ServerSettingsUpdateResult {
             continue_threads_after_server_update: true,
             keep_awake_while_agents_work: true,
             enable_agent_browser_access: true,
-            enable_preview_tunnel: true,
             project_agent_browser_access_overrides: IndexMap::new(),
             default_auto_pull: false,
             default_project_scripts: Vec::new(),
@@ -4799,7 +4565,6 @@ impl Default for ServerSettingsUpdateResult {
             enable_device_support: false,
             device_onboarding_completed: false,
             github_star_prompt_dismissed: false,
-            device_hosts: Vec::new(),
             eas_device_hosts: Vec::new(),
             simlock_device_hosts: Vec::new(),
             simlock_device_hosts_enabled: false,
@@ -4889,17 +4654,12 @@ impl Default for ServerSettingsUpdateResult {
             branch_naming_mode: BranchNamingMode::Static,
             branch_name_prefix: "t3".to_owned(),
             branch_name_instructions: String::new(),
-            remove_agent_credits_on_merge: false,
             source_control_writing_style: SourceControlWritingStyleSettings {
                 mode: SourceControlWritingStyleMode::RepoConventions,
                 custom_instructions: String::new(),
                 follow_change_request_templates: true,
             },
             source_control_writer_model_selection: None,
-            review_guides_enabled: false,
-            review_guide_model_selection: None,
-            review_guide_instructions: String::new(),
-            pull_request_merge_method: None,
             provider_instances: IndexMap::new(),
             observability: ObservabilitySettings {
                 otlp_traces_url: String::new(),
@@ -5142,19 +4902,6 @@ fn de_null_default_index_map_project_id_server_settings_ful<'de, D: Deserializer
     d: D,
 ) -> Result<IndexMap<ProjectId, ServerSettingsFullWireProjectSettingsOverridesValue>, D::Error> {
     Ok(Option::deserialize(d)?.unwrap_or_default())
-}
-
-fn check_vec_ssh_device_host_config(v: &mut [SshDeviceHostConfig]) -> check::Checked {
-    custom::unique_ids(v.iter().map(|h| h.id.as_str()))?;
-    Ok(())
-}
-
-fn de_vec_ssh_device_host_config<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Vec<SshDeviceHostConfig>, D::Error> {
-    let mut value: Vec<_> = Option::deserialize(d)?.unwrap_or_default();
-    check_vec_ssh_device_host_config(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
 }
 
 fn check_vec_eas_device_host_config(v: &mut [EasDeviceHostConfig]) -> check::Checked {
@@ -5931,23 +5678,6 @@ fn de_null_default_claude_settings_idle_compaction<'de, D: Deserializer<'de>>(
     Ok(Option::deserialize(d)?.unwrap_or_else(default_claude_settings_idle_compaction))
 }
 
-fn check_option_vec_ssh_device_host_config(
-    v: &mut Option<Vec<SshDeviceHostConfig>>,
-) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        custom::unique_ids(x0.iter().map(|h| h.id.as_str()))?;
-    }
-    Ok(())
-}
-
-fn de_option_vec_ssh_device_host_config<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Vec<SshDeviceHostConfig>>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_vec_ssh_device_host_config(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
 fn check_option_vec_eas_device_host_config(
     v: &mut Option<Vec<EasDeviceHostConfig>>,
 ) -> check::Checked {
@@ -6524,21 +6254,6 @@ fn de_null_default_index_map_provider_instance_id_server_se<'de, D: Deserializer
     D::Error,
 > {
     Ok(Option::deserialize(d)?.unwrap_or_default())
-}
-
-fn check_index_map_string_pull_request_merge_meth(
-    v: &mut IndexMap<String, PullRequestMergeMethod>,
-) -> check::Checked {
-    check::map_keys(v, &[Rule::Trim, Rule::NonBlank])?;
-    Ok(())
-}
-
-fn de_index_map_string_pull_request_merge_meth<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<IndexMap<String, PullRequestMergeMethod>, D::Error> {
-    let mut value = Option::deserialize(d)?.unwrap_or_default();
-    check_index_map_string_pull_request_merge_meth(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
 }
 
 fn default_client_settings_schema_send_shortcut() -> ClientSettingsSchemaSendShortcut {

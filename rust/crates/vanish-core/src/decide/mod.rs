@@ -13,6 +13,7 @@ pub mod citations;
 pub mod delegation;
 pub mod fork;
 pub mod handoff;
+pub mod idle_compaction;
 pub mod items;
 pub mod messages;
 pub mod metadata;
@@ -24,9 +25,14 @@ pub mod provider_switch;
 pub mod pull_requests;
 pub mod queue;
 pub mod requests;
+pub mod restart_note;
 pub mod runs;
 pub mod settlement;
 pub mod stop;
+pub(crate) mod text;
+pub mod background;
+pub(crate) mod limit_recovery;
+pub mod thread_state;
 pub mod view;
 
 use vanish_contracts::{DateTimeUtc, OrchestrationV2Command};
@@ -76,10 +82,7 @@ fn route(command: &Command) -> Planner {
             | C::ThreadMetadataUpdate(_)
             | C::ThreadPullRequestLink(_)
             | C::ThreadPullRequestUnlink(_)
-            | C::ThreadPullRequestLinkSync(_)
-            | C::ThreadIssueLink(_)
-            | C::ThreadIssueUnlink(_)
-            | C::ThreadPullRequestWatch(_)
+            | C::ThreadPullRequestLinkSync(_)            | C::ThreadPullRequestWatch(_)
             | C::ThreadPullRequestSync(_)
             | C::ThreadTitleRegenerationComplete(_)
             | C::ThreadRuntimeModeSet(_)

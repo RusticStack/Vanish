@@ -581,7 +581,7 @@ async fn detaching_and_shutting_down_close_the_session() -> Outcome {
     assert_eq!(setup.closed.load(Ordering::SeqCst), 3);
     assert_eq!(setup.session_status().await?["status"], "stopped");
 
-    setup.sessions.set_adapters(Vec::new());
+    setup.sessions.use_adapters(Vec::new());
     let error = setup.open().await.err().ok_or("opened")?;
     assert!(error.to_string().contains("is not available."), "{error}");
     Ok(())

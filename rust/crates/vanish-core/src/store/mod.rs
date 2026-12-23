@@ -2,11 +2,14 @@
 //! published. No clock and no decisions here. Package A.
 
 mod apply;
+mod attachments;
 mod commit;
+mod import;
 mod load;
 pub mod outbox;
 mod positions;
 mod project;
+mod prune;
 pub mod reads;
 mod rows;
 mod schema;
@@ -14,16 +17,15 @@ mod schema;
 use std::sync::Arc;
 
 use tokio::sync::{Mutex, Notify, broadcast};
-use vanish_contracts::{DateTimeUtc, ThreadId};
+use vanish_contracts::ThreadId;
 use vanish_db::Database;
 use vanish_db::rusqlite::Connection;
 use vanish_db::rusqlite::Transaction;
 
-use crate::model::{
-    EffectLane, EffectStatus, Error, Imported, ImportedThread, Publication, Records,
-};
+use crate::model::{EffectLane, EffectStatus, Error, Publication, Records};
 
 pub use positions::ItemPlacement;
+pub(crate) use rows::{decode, many, one};
 
 /// Publications a subscriber may fall behind by before it resumes from the database.
 const PUBLICATIONS_BUFFERED: usize = 1024;
@@ -231,26 +233,5 @@ impl Tx<'_> {
         let threads = load::records(self.conn, records)?;
         crate::read::rebuild_derived(self.conn, &threads, load::newest(records))?;
         Ok(())
-    }
-
-    /// Writes or updates a finished thread from another program, matched by its origin or by
-    /// the native session id of a thread started here. A thread that has run here since keeps
-    /// what it has.
-    pub fn import_thread(
-        &mut self,
-        imported: ImportedThread,
-        now: DateTimeUtc,
-    ) -> Result<Imported, Error> {
-        todo!("package A")
-    }
-
-    /// The first turn opened a copy of the imported session: later turns resume the copy.
-    pub fn import_forked(&mut self, thread_id: &ThreadId) -> Result<(), Error> {
-        todo!("package A")
-    }
-
-    /// Deletes events older than `before`; they only serve resumes (`ProjectionMaintenance`).
-    pub fn prune_events(&mut self, before: DateTimeUtc) -> Result<usize, Error> {
-        todo!("package A")
     }
 }

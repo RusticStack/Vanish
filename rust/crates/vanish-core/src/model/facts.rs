@@ -74,6 +74,8 @@ pub enum IdRequest<'a> {
         run_id: Option<&'a RunId>,
         driver: &'a ProviderDriverKind,
     },
+    /// The id of a new thread group.
+    ThreadGroup,
 }
 
 impl IdRequest<'_> {
@@ -94,6 +96,7 @@ impl IdRequest<'_> {
             Self::ContextHandoff { .. } => "contextHandoff",
             Self::ContextTransfer { .. } => "contextTransfer",
             Self::Plan { .. } => "plan",
+            Self::ThreadGroup => "threadGroup",
         }
     }
 }
@@ -114,6 +117,9 @@ pub trait SettingsSource: Send + Sync {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProviderFacts {
     pub driver: Option<ProviderDriverKind>,
+    /// Instances with the same key resume each other's native threads; absent, each its own.
+    pub continuation_key: Option<String>,
+    pub enabled: bool,
     pub capabilities: Option<Box<OrchestrationV2ProviderCapabilities>>,
     /// Empty when the instance supports every mode.
     pub supported_runtime_modes: Vec<RuntimeMode>,

@@ -45,7 +45,7 @@ fn taken(command_id: &CommandId, by: &str) -> Error {
 }
 
 /// Stores events and returns them with their sequences.
-fn append(
+pub(super) fn append(
     conn: &Connection,
     command_id: Option<&CommandId>,
     events: Vec<DomainEvent>,
@@ -204,7 +204,11 @@ fn holds(conn: &Connection, guard: Guard) -> Result<bool, Error> {
 
 impl Tx<'_> {
     /// Writes the rows of stored events and what is derived from them, and publishes them.
-    fn record(&mut self, stored: Vec<StoredEvent>, now: DateTimeUtc) -> Result<(), Error> {
+    pub(super) fn record(
+        &mut self,
+        stored: Vec<StoredEvent>,
+        now: DateTimeUtc,
+    ) -> Result<(), Error> {
         apply::apply(self.conn, &stored)?;
         crate::read::apply_derived(self.conn, &stored, now)?;
         if crate::streams::attention::record(self.conn, &stored, now)? {
@@ -271,7 +275,7 @@ impl Tx<'_> {
         if let Some(run_id) = &plan.delegated_completion_only_run_id {
             apply::delegated_completion_only(self.conn, &mut events, Some(run_id))?;
         }
-        apply::normalize(self.conn, &mut events, None, false)?;
+        apply::normalize(self.conn, &mut events, None, None, false)?;
         let stored = append(self.conn, Some(&command_id), events)?;
         receipt.result_sequence = match stored.last() {
             Some(last) => last.sequence,
@@ -445,6 +449,7 @@ impl Tx<'_> {
             self.conn,
             &mut events,
             write.move_turn_item_to_end.as_ref(),
+            write.run_start_item.as_ref(),
             write.keep_stored_context_usage,
         )?;
         let stored = append(self.conn, write.command_id.as_ref(), events)?;

@@ -73,6 +73,7 @@ impl Fixture {
             let mut value: Value = serde_json::from_str(&line).map_err(|error| fail(&error))?;
             match value["k"].as_str() {
                 Some("row") => {
+                    drop_issue_links(&mut value);
                     let id = value["id"]
                         .as_u64()
                         .ok_or_else(|| fail(&"a row without id"))?;
@@ -80,7 +81,15 @@ impl Fixture {
                     fixture.rows.insert(id, (table, value["row"].take()));
                 }
                 Some("schema") => {}
-                _ => fixture.cases.push(value),
+                // The recordings hold thread issue links, which were dropped: their commands
+                // are skipped and the links are taken out of everything else.
+                _ => {
+                    let kind = value["command"]["type"].as_str().unwrap_or_default();
+                    if !kind.starts_with("thread.issue.") {
+                        drop_issue_links(&mut value);
+                        fixture.cases.push(value);
+                    }
+                }
             }
         }
         Ok(fixture)
@@ -254,6 +263,17 @@ impl Fixture {
     }
 }
 
+fn drop_issue_links(value: &mut Value) {
+    match value {
+        Value::Object(members) => {
+            members.remove("issues");
+            members.values_mut().for_each(drop_issue_links);
+        }
+        Value::Array(items) => items.iter_mut().for_each(drop_issue_links),
+        _ => {}
+    }
+}
+
 /// The recorder kept settings as they were in memory: a span is
 /// `{"value":{"_tag":"Millis","millis":n}}` where the wire has `n`.
 fn encode_durations(value: &mut Value) {
@@ -271,6 +291,8 @@ fn encode_durations(value: &mut Value) {
 fn no_provider() -> ProviderFacts {
     ProviderFacts {
         driver: None,
+        continuation_key: None,
+        enabled: true,
         capabilities: None,
         supported_runtime_modes: Vec::new(),
     }

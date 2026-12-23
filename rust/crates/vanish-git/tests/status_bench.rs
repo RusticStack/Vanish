@@ -241,11 +241,15 @@ async fn status_cost_on_a_large_repository() {
             }
         }
 
-        // Git processes of one call, cold and then warm.
+        // Git processes of one call. Each side is counted on its second call in a row: its first
+        // may refresh an index that the other side has rewritten since.
         oracle.call("trace", json!({ "directory": trace }));
         traced(&trace);
+        eprintln!("{op} ts first:");
         ts(&mut oracle, op, &repo);
+        let ts_cold = traced(&trace);
         eprintln!("{op} ts:");
+        ts(&mut oracle, op, &repo);
         let ts_processes = traced(&trace);
         oracle.call("trace", json!({ "directory": null }));
         eprintln!("{op} rs cold:");
@@ -256,7 +260,7 @@ async fn status_cost_on_a_large_repository() {
         let rs_processes = traced(&trace);
 
         eprintln!(
-            "{op}\n  ts first {} ms, then {}; {ts_processes} git processes; own CPU {:.0} ms/call\n  \
+            "{op}\n  ts first {} ms, then {}; {ts_processes} git processes ({ts_cold} first); own CPU {:.0} ms/call\n  \
              rs first {} ms, then {}; {rs_processes} git processes ({rs_cold} cold); own CPU {:.0} ms/call",
             ts_first.as_millis(),
             summary(&ts_times),
