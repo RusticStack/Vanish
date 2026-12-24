@@ -7,11 +7,10 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use flate2::read::GzDecoder;
-use regex::Regex;
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf};
 use tokio::sync::mpsc;
@@ -30,26 +29,13 @@ use vanish_core::sessions::acp::{AcpAdapter, AcpConfig, AcpHost};
 use vanish_core::sessions::mcp::{McpSession, McpSessions};
 use vanish_core::sessions::replay;
 use vanish_core::store::Store;
-use vanish_core::testing::FixedSettings;
+use vanish_core::testing::{FixedSettings, renamed};
 use vanish_db::Database;
 
 /// Virtual time a step may take; the clock is paused, so this costs nothing.
 const STEP: Duration = Duration::from_secs(3_600);
 
 // Recording
-
-/// The recording with the names of our MCP server and its tools as they are now.
-fn renamed(line: &str) -> String {
-    static TOOL: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?-u:\b)t3_(?P<tool>thread|queue|pending|workflow|submit|worktree|preview|environment|theme|widget|mcp_server|project|background|attachment)")
-            .expect("constant pattern")
-    });
-    let line = line
-        .replace("t3-code", "vanish")
-        .replace("t3_code_", "vanish_")
-        .replace("t3-tool-exposure", "x-vanish-tool-exposure");
-    TOOL.replace_all(&line, "vanish_${tool}").into_owned()
-}
 
 fn recording() -> Vec<(String, Vec<Value>)> {
     let path = concat!(
@@ -209,7 +195,9 @@ struct Setup {
 }
 
 fn text_of(value: &Value) -> String {
-    value.as_str().map_or_else(|| value.to_string(), str::to_owned)
+    value
+        .as_str()
+        .map_or_else(|| value.to_string(), str::to_owned)
 }
 
 impl Setup {
@@ -463,7 +451,8 @@ fn agent_state(rows: &[Value], s: &Value, p: &Value) -> AgentState {
         }
     }
     if state.initialize.is_null() {
-        state.initialize = json!({"protocolVersion": 1, "agentInfo": {"name": "agy", "version": "1.6.3"}});
+        state.initialize =
+            json!({"protocolVersion": 1, "agentInfo": {"name": "agy", "version": "1.6.3"}});
     }
     state
 }
@@ -727,8 +716,7 @@ impl Replay<'_> {
                 };
                 let recorded = self.recorded(s, &row["instance"]);
                 let adapter = Arc::clone(&recorded.adapter);
-                recorded.opening =
-                    Some(tokio::spawn(async move { adapter.open(request).await }));
+                recorded.opening = Some(tokio::spawn(async move { adapter.open(request).await }));
                 Outcome::Nothing
             }
             "ensureThread" | "resumeThread" => Outcome::Open,
@@ -817,7 +805,9 @@ impl Replay<'_> {
                 let awaited = args["awaited"].as_bool().unwrap_or(true);
                 let session = self.session(s).await?;
                 Outcome::Value(tokio::spawn(async move {
-                    Ok(json!(session.await_background_tasks(ids, awaited, false).await?))
+                    Ok(json!(
+                        session.await_background_tasks(ids, awaited, false).await?
+                    ))
                 }))
             }
             // Nothing the core asks of this bridge.
@@ -874,7 +864,9 @@ impl Replay<'_> {
                 .await
                 .map_err(|error| format!("{name} {error}"))?
                 .map(|()| Value::Null),
-            Outcome::Value(task) => done(task).await.map_err(|error| format!("{name} {error}"))?,
+            Outcome::Value(task) => done(task)
+                .await
+                .map_err(|error| format!("{name} {error}"))?,
         };
         match actual {
             Ok(value) if failed.is_null() => {
@@ -923,7 +915,8 @@ impl Replay<'_> {
         let p = row["p"].as_u64().unwrap_or_default();
         let id = row["id"].as_u64().unwrap_or_default();
         let method = row["m"].as_str().unwrap_or_default();
-        self.wait_until(row["at"].as_i64().unwrap_or_default()).await;
+        self.wait_until(row["at"].as_i64().unwrap_or_default())
+            .await;
         match row["k"].as_str().unwrap_or_default() {
             "call" => self.call(row, rest).await,
             "ret" => self.returned(row).await,
@@ -1024,16 +1017,16 @@ impl Replay<'_> {
                 }
                 let recorded = &self.recorded(s, &Value::Null).setup;
                 if *recorded != setup {
-                    return Err(format!("the agent is set to {setup:?}, recorded {recorded:?}"));
+                    return Err(format!(
+                        "the agent is set to {setup:?}, recorded {recorded:?}"
+                    ));
                 }
                 Ok(())
             }
             "cancel" => {
                 let double = self.double(s, p).await?;
                 double
-                    .wait(|state| {
-                        (state.cancels > 0).then(|| state.cancels -= 1)
-                    })
+                    .wait(|state| (state.cancels > 0).then(|| state.cancels -= 1))
                     .await
                     .ok_or_else(|| "no session/cancel was sent".to_owned())
             }
@@ -1230,7 +1223,9 @@ async fn play(rows: &[Value], scene: &str) -> Result<Vec<Value>, String> {
                 decision: read(&json!("accept"), "decision")?,
                 feedback: None,
                 answers: read(
-                    &form.then(|| json!({"schema_vs_ui_flexibility": "UI flexibility"})).into(),
+                    &form
+                        .then(|| json!({"schema_vs_ui_flexibility": "UI flexibility"}))
+                        .into(),
                     "answers",
                 )?,
             };
@@ -1254,7 +1249,11 @@ fn the_replay_provider_plays_every_scene() {
     for scene in replay::SCENES {
         let updates = runtime().block_on(play(&rows, scene.id));
         let updates = updates.unwrap_or_else(|error| panic!("{}: {error}", scene.id));
-        let status = if scene.id == "failure" { "failed" } else { "completed" };
+        let status = if scene.id == "failure" {
+            "failed"
+        } else {
+            "completed"
+        };
         let last = updates.last().expect("an end");
         assert_eq!(last["status"], status, "{}: {last}", scene.id);
         let rows: std::collections::BTreeMap<_, _> = updates
@@ -1290,6 +1289,9 @@ fn replays_the_antigravity_adapter_tests() {
             Err(error) => failures.push(format!("## {name}\n{error}")),
         }
     }
-    println!("{passed} passed, {skipped} skipped, {} failed", failures.len());
+    println!(
+        "{passed} passed, {skipped} skipped, {} failed",
+        failures.len()
+    );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

@@ -17,10 +17,12 @@ mod modes;
 mod pins;
 pub mod protocol;
 mod providers;
+pub mod sessions;
 mod spawn;
 mod text;
 pub mod token;
 mod tools;
+pub mod user_tools;
 
 use std::sync::Arc;
 

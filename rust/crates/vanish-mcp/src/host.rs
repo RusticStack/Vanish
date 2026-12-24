@@ -58,6 +58,9 @@ pub trait Host: Send + Sync + 'static {
     /// How this server is reached from the computer it runs on, such as `http://127.0.0.1:3773`.
     fn origin(&self) -> Option<String>;
 
+    /// An environment variable of the user: of this process, else of their login shell.
+    fn variable(&self, name: &str) -> Option<String>;
+
     /// This server's id, name, version and platform.
     fn environment(&self) -> BoxFuture<'_, ExecutionEnvironmentDescriptor>;
 

@@ -18,14 +18,14 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use tokio::time::Instant;
-use vanish_git::driver::GitDriver;
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2ContextHandoff, OrchestrationV2ProviderFailureClass,
-    OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
-    OrchestrationV2ProviderTurnStatus, OrchestrationV2RunStatus, OrchestrationV2SubagentOrigin,
-    OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId, ProviderSessionId,
-    ProviderTurnId, ThreadId, TurnItemId,
+    OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus,
+    OrchestrationV2RunStatus, OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
+    ProviderDriverKind, ProviderInstanceId, ProviderSessionId, ProviderTurnId, ThreadId,
+    TurnItemId,
 };
+use vanish_git::driver::GitDriver;
 
 use serde_json::Value;
 
@@ -39,8 +39,8 @@ use super::ingest::Ingest;
 use crate::effects::Launches;
 use crate::effects::launches::{Observation, TimedRetries};
 use crate::model::{
-    DomainEvent, Error, IngestInput, StoredEvent, ProviderSession, ProviderThreadOwner, RunCurrent, TerminalStatus,
-    ThreadDisposition, TurnInput, TurnTerminal, Update,
+    DomainEvent, Error, IngestInput, ProviderSession, ProviderThreadOwner, RunCurrent, StoredEvent,
+    TerminalStatus, ThreadDisposition, TurnInput, TurnTerminal, Update,
 };
 use crate::store::{ItemPlacement, Store, Tx, reads};
 
@@ -591,11 +591,9 @@ impl Run {
             return;
         };
         let (rate_limited, retry_model, model_cooldown) = match update {
-            Update::TurnTerminal(terminal) => (
-                terminal.rate_limited,
-                None,
-                terminal.model_cooldown.clone(),
-            ),
+            Update::TurnTerminal(terminal) => {
+                (terminal.rate_limited, None, terminal.model_cooldown.clone())
+            }
             _ => match error_item(update) {
                 Some((rate_limited, retry_model)) => (rate_limited, retry_model, None),
                 None => return,
@@ -810,7 +808,9 @@ impl Run {
             .terminal
             .as_ref()
             .is_some_and(|terminal| terminal.prompt_dropped == Some(true))
-            || snapshot.as_ref().is_some_and(|turn| turn.prompt_dropped.is_some());
+            || snapshot
+                .as_ref()
+                .is_some_and(|turn| turn.prompt_dropped.is_some());
         let turn_id = self
             .routing
             .root_provider_turn_id
@@ -881,7 +881,11 @@ impl Run {
         }
         let turn_id = self.unstarted_turn_id.clone();
         let terminal = self.terminal_of(TerminalStatus::Failed, turn_id);
-        let ending = self.ending(failed_start(terminal, message, self.latest_item_ordinal + 1));
+        let ending = self.ending(failed_start(
+            terminal,
+            message,
+            self.latest_item_ordinal + 1,
+        ));
         write_ending(&self.deps, Arc::new(ending)).await
     }
 
@@ -1005,7 +1009,7 @@ fn lost(error: &Error) -> Lost {
     let message = if matches!(error, Error::Provider(_)) {
         detail
     } else {
-        "The T3 Code server could not complete this database request. Retry once; if it still \
+        "The Vanish server could not complete this database request. Retry once; if it still \
          fails, check the server logs for the database error."
             .to_owned()
     };

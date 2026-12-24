@@ -15,7 +15,7 @@ use super::Shared;
 use crate::model::{OptionChange, RuntimePolicy};
 use crate::sessions::instructions::PULL_REQUEST_LINKING_INSTRUCTIONS;
 use crate::sessions::mcp::McpSession;
-use crate::sessions::presentation::t3_tools;
+use crate::sessions::presentation::vanish_tools;
 
 /// Our own MCP server, as the agent sees it.
 pub(super) const OWN_SERVER: &str = "vanish";
@@ -98,7 +98,7 @@ pub(super) fn session_options(
         options.mcp_servers = mcp_servers(mcp);
         options.own_mcp_tools = Some(OwnMcpTools {
             server: OWN_SERVER.to_owned(),
-            tools: t3_tools().map(str::to_owned).collect(),
+            tools: vanish_tools().map(str::to_owned).collect(),
         });
     }
     options

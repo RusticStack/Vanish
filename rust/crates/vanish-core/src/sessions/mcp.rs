@@ -1,4 +1,4 @@
-//! What a bridge needs to know about T3's MCP server and the user's tool settings for a
+//! What a bridge needs to know about Vanish's MCP server and the user's tool settings for a
 //! thread (`McpProviderSessionConfig`). The server implements [`McpSessions`] and gives the
 //! same object to every bridge.
 
@@ -11,7 +11,7 @@ use vanish_contracts::{
 
 use crate::model::BoxFuture;
 
-/// T3's MCP server as one thread reaches it, with the user's settings that go with it.
+/// Vanish's MCP server as one thread reaches it, with the user's settings that go with it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct McpSession {
     pub endpoint: String,
@@ -23,8 +23,6 @@ pub struct McpSession {
     pub browser_tools: bool,
     /// The session holds the `device` capability.
     pub device_tools: bool,
-    /// The server offers `vanish_widget_set`.
-    pub home_widgets: bool,
     /// Variables the device shim needs; `PATH` is put in front of the process's own.
     pub device_environment: BTreeMap<String, Redacted<String>>,
     /// The user's enabled MCP servers, sorted by name, secrets filled in.
@@ -43,7 +41,6 @@ impl Default for McpSession {
             headers: Vec::new(),
             browser_tools: false,
             device_tools: false,
-            home_widgets: false,
             device_environment: BTreeMap::new(),
             servers: Vec::new(),
             disabled_skills: Vec::new(),

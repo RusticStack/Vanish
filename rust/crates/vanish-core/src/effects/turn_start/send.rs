@@ -11,16 +11,17 @@ use vanish_contracts::{
 
 use crate::decide::thread_state::is_scheduled_fresh_run;
 use crate::decide::view::View;
-use crate::recovery::{TurnNotes, turn_context_notes};
 use crate::model::{
     DomainEvent, Error, EventBody, ProviderError, ProviderErrorKind, TurnInput, TurnMessage, Write,
 };
+use crate::recovery::{TurnNotes, turn_context_notes};
 use crate::sessions::OpenedSession;
 use crate::store::reads;
 
 use super::super::checkpoint::record;
 use super::super::delivery::{
-    self, BUDGET_EXCEEDED, Delivery, Refused, UNCERTAIN_DELIVERY, native_thread_id, quote_slash_commands, wire,
+    self, BUDGET_EXCEEDED, Delivery, Refused, UNCERTAIN_DELIVERY, native_thread_id,
+    quote_slash_commands, wire,
 };
 use super::super::start_context::{self, Handoffs, Native, signal_item_id};
 use super::super::{Effects, Failure, control, prompt};
@@ -88,10 +89,8 @@ impl Effects {
     ) -> Result<(), Failure> {
         let codex = start.loaded.provider_thread.driver.as_str() == "codex";
         let user_text = self.user_text(&mut start, &request).await?;
-        let (baseline, opened) = tokio::join!(
-            self.run_baseline(&start.loaded),
-            self.load_thread(&start)
-        );
+        let (baseline, opened) =
+            tokio::join!(self.run_baseline(&start.loaded), self.load_thread(&start));
         baseline?;
         let Some(opened) = opened? else {
             return Ok(());
@@ -140,10 +139,7 @@ impl Effects {
             self.refuse_resume(&start).await?;
             return Ok(());
         }
-        let Some(running) = self
-            .write_running(&start, &opened, &loaded_thread)
-            .await?
-        else {
+        let Some(running) = self.write_running(&start, &opened, &loaded_thread).await? else {
             return Ok(());
         };
         let carried = self.carried_steers(&start, &request, codex).await?;
@@ -196,26 +192,33 @@ impl Effects {
             }
         }
         let projected = control::provider_text(message, &message.text, codex, opens_thread);
-        let goal = matches!(loaded.provider_thread.driver.as_str(), "codex" | "claudeAgent")
-            && crate::decide::policy::parse_goal_command(&message.text, &message.attachments)
+        let goal =
+            matches!(
+                loaded.provider_thread.driver.as_str(),
+                "codex" | "claudeAgent"
+            ) && crate::decide::policy::parse_goal_command(&message.text, &message.attachments)
                 .is_some();
         let command = message.attachments.is_empty() && {
             let text = message.text.trim();
             text.starts_with('/')
                 && (text.eq_ignore_ascii_case("/compact")
                     || text.eq_ignore_ascii_case("/logout")
-                    || crate::decide::policy::parse_goal_command(&message.text, &message.attachments)
-                        .is_some())
+                    || crate::decide::policy::parse_goal_command(
+                        &message.text,
+                        &message.attachments,
+                    )
+                    .is_some())
         };
         let text = match &loaded.run.output_schema {
             Some(schema) if !goal && !command => {
-                let schema = serde_json::to_string(schema).map_err(|error| Error::StoredRecord {
-                    table: "run",
-                    cause: error.to_string(),
-                })?;
+                let schema =
+                    serde_json::to_string(schema).map_err(|error| Error::StoredRecord {
+                        table: "run",
+                        cause: error.to_string(),
+                    })?;
                 format!(
                     "{projected}\n\nA program reads the result of this turn, not a person.\n\
-                     When the work is done, call the `t3_submit_output` tool once with `json` set to \
+                     When the work is done, call the `vanish_submit_output` tool once with `json` set to \
                      JSON text matching this JSON Schema:\n{schema}\n\
                      If you could not finish, still submit, with the fields that say so. A rejected \
                      submission names what did not fit: correct it and submit again."
@@ -344,8 +347,7 @@ impl Effects {
         let thread_id = &loaded.provider_thread.id;
         let mut unanswered: Vec<RunId> = Vec::new();
         for handoff in &start.handoffs {
-            if handoff.thread_id != loaded.thread.id
-                || &handoff.to_provider_thread_id != thread_id
+            if handoff.thread_id != loaded.thread.id || &handoff.to_provider_thread_id != thread_id
             {
                 continue;
             }
@@ -433,7 +435,8 @@ impl Effects {
                         continue;
                     };
                     if wire(&item.status) != "pending"
-                        || item.provider_thread_id.as_ref() != Some(&loaded.attempt.provider_thread_id)
+                        || item.provider_thread_id.as_ref()
+                            != Some(&loaded.attempt.provider_thread_id)
                         || item.message_id == prompt_id
                         || delivery::is_slash_command(&item.text)
                         || !matches!(
@@ -542,7 +545,10 @@ impl Effects {
                 ),
                 false,
             ),
-            (EventBody::ProviderThreadUpdated(Box::new(running.clone())), false),
+            (
+                EventBody::ProviderThreadUpdated(Box::new(running.clone())),
+                false,
+            ),
         ] {
             let mut meta = self.meta(&loaded.thread.id)?;
             meta.driver = Some(stored.driver.clone());
@@ -564,15 +570,24 @@ impl Effects {
             consumed.error = None;
             consumed.updated_at = now;
             consumed.consumed_at = Some(now);
-            events.push(event(EventBody::ContextTransferUpdated(Box::new(consumed)), false)?);
+            events.push(event(
+                EventBody::ContextTransferUpdated(Box::new(consumed)),
+                false,
+            )?);
         }
         let mut run_start_item = None;
         if let Some(item) = &opened.recovery_item {
             run_start_item = Some(crate::decide::items::TurnItemExt::item_id(item).clone());
-            events.push(event(EventBody::TurnItemUpdated(Box::new(item.clone())), false)?);
+            events.push(event(
+                EventBody::TurnItemUpdated(Box::new(item.clone())),
+                false,
+            )?);
         }
         events.push(event(EventBody::RunUpdated(Box::new(updated)), true)?);
-        events.push(event(EventBody::RunAttemptUpdated(Box::new(attempt)), true)?);
+        events.push(event(
+            EventBody::RunAttemptUpdated(Box::new(attempt)),
+            true,
+        )?);
         events.push(event(EventBody::NodeUpdated(Box::new(node)), true)?);
         for item in self.moved_handoff_rows(start, now).await? {
             if let OrchestrationV2TurnItem::Handoff(handoff) = &item {
@@ -581,7 +596,14 @@ impl Effects {
             events.push(event(EventBody::TurnItemUpdated(Box::new(item)), false)?);
         }
         let written = self
-            .write_if_current(&loaded.thread.id, &run.id, &loaded.attempt.id, "starting", events, run_start_item)
+            .write_if_current(
+                &loaded.thread.id,
+                &run.id,
+                &loaded.attempt.id,
+                "starting",
+                events,
+                run_start_item,
+            )
             .await?;
         Ok(written.then_some(running))
     }
@@ -598,8 +620,10 @@ impl Effects {
             &loaded.attempts,
             &loaded.turns,
         )?;
-        let selection = start_context::previous_selection(loaded, measured.as_ref().map(|found| found.1));
-        let same_selection = selection.is_none_or(|selection| *selection == loaded.run.model_selection);
+        let selection =
+            start_context::previous_selection(loaded, measured.as_ref().map(|found| found.1));
+        let same_selection =
+            selection.is_none_or(|selection| *selection == loaded.run.model_selection);
         let thread_usage = target
             .context_usage
             .clone()
@@ -627,12 +651,16 @@ impl Effects {
             return Ok(Vec::new());
         };
         let loaded = Arc::clone(&start.loaded);
-        let id = signal_item_id(&rewound.target_run_id, &format!("context-handoff:{}", rewound.id));
+        let id = signal_item_id(
+            &rewound.target_run_id,
+            &format!("context-handoff:{}", rewound.id),
+        );
         self.inner
             .env
             .store
             .read(move |conn| {
-                let Some(OrchestrationV2TurnItem::Handoff(mut prior)) = reads::turn_item(conn, &id)?
+                let Some(OrchestrationV2TurnItem::Handoff(mut prior)) =
+                    reads::turn_item(conn, &id)?
                 else {
                     return Ok(Vec::new());
                 };
@@ -643,10 +671,8 @@ impl Effects {
                 prior.to_model = Some(loaded.run.model_selection.model.clone());
                 prior.updated_at = now;
                 let mut rows = vec![OrchestrationV2TurnItem::Handoff(prior)];
-                let prompt = reads::turn_item(
-                    conn,
-                    &crate::ids::user_turn_item(&loaded.message.id),
-                )?;
+                let prompt =
+                    reads::turn_item(conn, &crate::ids::user_turn_item(&loaded.message.id))?;
                 if let Some(OrchestrationV2TurnItem::UserMessage(mut prompt)) = prompt
                     && prompt.model_switch.take().is_some()
                 {
@@ -723,7 +749,11 @@ impl Effects {
         let mut all = start.handoffs.clone();
         all.extend(target.retry.handoff.clone());
         // Delivery is what first stores a retry handoff; every other one is stored.
-        let retry_id = target.retry.handoff.as_ref().map(|handoff| handoff.id.clone());
+        let retry_id = target
+            .retry
+            .handoff
+            .as_ref()
+            .map(|handoff| handoff.id.clone());
         let mut unstored = retry_id.clone();
         let injects = provider_thread.driver.as_str() == "codex";
         let mut context = String::new();
@@ -734,7 +764,14 @@ impl Effects {
         } else {
             let native = Native::of(loaded, provider_thread);
             let budget = self.budget(start, provider_thread, &[]).await?;
-            delivery::prepare(&all, provider_thread, budget, defer, injects, &native.delivered_items)
+            delivery::prepare(
+                &all,
+                provider_thread,
+                budget,
+                defer,
+                injects,
+                &native.delivered_items,
+            )
         };
         match prepared {
             Err(Refused::Budget) => return Ok(Err(BUDGET_EXCEEDED)),
@@ -746,8 +783,12 @@ impl Effects {
                     if prepared.uncertain() {
                         return Ok(Err(UNCERTAIN_DELIVERY));
                     }
-                    self.persist_handoffs(start, prepared.marked("pending", run_id)?, &mut unstored)
-                        .await?;
+                    self.persist_handoffs(
+                        start,
+                        prepared.marked("pending", run_id)?,
+                        &mut unstored,
+                    )
+                    .await?;
                     let session = self
                         .inner
                         .sessions
@@ -756,13 +797,21 @@ impl Effects {
                     if let Some(session) = session
                         && session.inject_history(prepared.text()).await?
                     {
-                        self.persist_handoffs(start, prepared.marked("injected", run_id)?, &mut unstored)
-                            .await?;
+                        self.persist_handoffs(
+                            start,
+                            prepared.marked("injected", run_id)?,
+                            &mut unstored,
+                        )
+                        .await?;
                         injected = true;
                     }
                 } else {
-                    self.persist_handoffs(start, prepared.marked("pending", run_id)?, &mut unstored)
-                        .await?;
+                    self.persist_handoffs(
+                        start,
+                        prepared.marked("pending", run_id)?,
+                        &mut unstored,
+                    )
+                    .await?;
                 }
                 if !injected {
                     if defer {
@@ -880,7 +929,8 @@ impl Effects {
                 handoff.body_omitted = Some(record(Value::Bool(true))?);
             }
             handoff.updated_at = self.inner.env.clock.now();
-            events.push(self.run_event(start, EventBody::ContextHandoffUpdated(Box::new(handoff)))?);
+            events
+                .push(self.run_event(start, EventBody::ContextHandoffUpdated(Box::new(handoff)))?);
         }
         self.write_events(events).await
     }
@@ -950,7 +1000,11 @@ impl Effects {
     async fn start_session_turn(&self, start: &Start, parcel: &Parcel) -> Result<(), Error> {
         self.inner
             .sessions
-            .start_turn(&start.session_id, parcel.turn.clone(), parcel.inline.clone())
+            .start_turn(
+                &start.session_id,
+                parcel.turn.clone(),
+                parcel.inline.clone(),
+            )
             .await
     }
 
@@ -979,8 +1033,11 @@ impl Effects {
         running: &OrchestrationV2ProviderThread,
     ) -> Result<OpenedSession, Error> {
         let initial = native_thread_id(running);
-        self.open(start, Self::open_request(start, Some(running.clone()), initial))
-            .await
+        self.open(
+            start,
+            Self::open_request(start, Some(running.clone()), initial),
+        )
+        .await
     }
 
     async fn recover_lost_session(
@@ -1023,10 +1080,20 @@ impl Effects {
         attempt.status = record(Value::from("running"))?;
         attempt.started_at = Some(recovered.updated_at);
         attempt.native_thread_id = native_thread_id(&recovered);
-        events.push(self.run_event(start, EventBody::ProviderThreadUpdated(Box::new(recovered.clone())))?);
+        events.push(self.run_event(
+            start,
+            EventBody::ProviderThreadUpdated(Box::new(recovered.clone())),
+        )?);
         events.push(self.run_event(start, EventBody::RunAttemptUpdated(Box::new(attempt)))?);
         if !self
-            .write_if_current(&loaded.thread.id, &loaded.run.id, &loaded.attempt.id, "running", events, None)
+            .write_if_current(
+                &loaded.thread.id,
+                &loaded.run.id,
+                &loaded.attempt.id,
+                "running",
+                events,
+                None,
+            )
             .await?
         {
             return Ok(None);
@@ -1071,7 +1138,8 @@ impl Effects {
             handoff.summary_text = String::new();
             handoff.body_omitted = Some(record(Value::Bool(true))?);
             handoff.updated_at = now;
-            events.push(self.run_event(start, EventBody::ContextHandoffUpdated(Box::new(handoff)))?);
+            events
+                .push(self.run_event(start, EventBody::ContextHandoffUpdated(Box::new(handoff)))?);
         }
         self.inner
             .env

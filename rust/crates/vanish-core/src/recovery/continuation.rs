@@ -347,8 +347,8 @@ fn next(
     };
     let summary = match cause {
         LossCause::ProviderExit => "The agent runtime exited and stopped background work",
-        LossCause::ServerRestart if settled => "T3 Code restarted and stopped background work",
-        LossCause::ServerRestart => "T3 Code restarted and resumed this turn",
+        LossCause::ServerRestart if settled => "Vanish restarted and stopped background work",
+        LossCause::ServerRestart => "Vanish restarted and resumed this turn",
     };
     let command = serde_json::from_value(json!({
         "type": "message.dispatch",

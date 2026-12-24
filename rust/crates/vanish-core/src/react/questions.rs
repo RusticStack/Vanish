@@ -273,7 +273,7 @@ impl Reactors {
             "threadId": parent_id,
             "messageId": message_id(parent_id, &request.id),
             "text": format!(
-                "{situation} Read it with t3_pending_request action read, threadId {}, and requestId {}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.",
+                "{situation} Read it with vanish_pending_request action read, threadId {}, and requestId {}. Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it. If it is no longer pending, it was answered or dismissed.",
                 child_id.as_str(),
                 request.id.as_str()
             ),

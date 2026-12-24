@@ -16,8 +16,7 @@ use super::ClaudeConfig;
 use super::model::CompiledModel;
 use crate::model::RuntimePolicy;
 use crate::sessions::instructions::{
-    self, BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, Orchestration,
-    Runtime,
+    self, BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, Runtime,
 };
 use crate::sessions::mcp::McpSession;
 
@@ -48,7 +47,7 @@ const READ_ONLY_MCP_TOOLS: [&str; 20] = [
     "vanish_submit_output",
 ];
 
-const BACKGROUND_MOVE_INSTRUCTIONS: &str = "\n\n\"Manually backgrounded by user\" means T3 Code moved it to deliver a message, not the user.";
+const BACKGROUND_MOVE_INSTRUCTIONS: &str = "\n\n\"Manually backgrounded by user\" means Vanish moved it to deliver a message, not the user.";
 const BACKGROUND_WAIT_INSTRUCTIONS: &str = "
 ### Waiting
 
@@ -328,19 +327,14 @@ pub(super) fn launch(
     additional_directories.push(config.attachments_dir.clone());
     additional_directories.extend(config.additional_directories.iter().cloned());
 
-    // Without the pull request section: this app has no pull request pages.
     let mut prompt = instructions::runtime_instructions(Runtime {
         harness: "Claude Code",
-        without_pull_request_linking: true,
         policy: Some(runtime),
         ..Runtime::default()
     });
     prompt.push_str(BACKGROUND_MOVE_INSTRUCTIONS);
     if let Some(mcp) = mcp {
-        prompt.push_str(&instructions::orchestration_instructions(Orchestration {
-            widget_routing: mcp.home_widgets,
-            ..Orchestration::default()
-        }));
+        prompt.push_str(&instructions::orchestration_instructions());
         prompt.push_str(BACKGROUND_WAIT_INSTRUCTIONS);
         prompt.push_str(SEND_TO_USER_INSTRUCTIONS);
         if mcp.browser_tools {
