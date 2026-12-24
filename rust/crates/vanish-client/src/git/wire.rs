@@ -12,9 +12,9 @@ use super::branches::Ref;
 use super::progress::{Done, Progress, done};
 use super::repositories::{Member, OwnFolder, Touched, Tracked};
 use super::status::{Against, ChangedFile, Local, Remote, StatusEvent};
-use super::worktree::{Used, name};
+use super::worktree::{Used, below, name};
 use crate::chat::ChatData;
-use crate::shell::ThreadShell;
+use crate::shell::{ProjectShell, ThreadShell};
 
 #[must_use]
 pub fn status_event(event: VcsStatusStreamEvent) -> StatusEvent {
@@ -65,6 +65,49 @@ fn remote(sent: contracts::VcsStatusRemoteResult) -> Remote {
         ahead: sent.ahead_count,
         behind: sent.behind_count,
         refs_revision: sent.refs_revision,
+    }
+}
+
+/// Where the new chats of a project work while the user chooses nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WorkspaceDefaults {
+    /// None: no setting says it, so the file of the project may.
+    pub mode: Option<contracts::ThreadEnvMode>,
+    /// A new worktree starts from the branch as it is on the remote.
+    pub from_origin: bool,
+}
+
+/// The settings of a project count before those of its server.
+#[must_use]
+pub fn workspace_defaults(
+    config: &contracts::ServerConfig,
+    project: &ProjectShell,
+    has_chats: bool,
+) -> WorkspaceDefaults {
+    use contracts::ThreadEnvMode as Mode;
+    let settings = &config.settings;
+    let mut own = settings.project_settings_overrides.iter();
+    let own = own
+        .find(|(id, _)| id.as_str() == project.id.as_str())
+        .map(|(_, own)| own);
+    let of_project = own
+        .and_then(|own| own.default_thread_env_mode)
+        .or_else(|| project.default_thread_env_mode.flatten());
+    // A project that Vanish just made has nothing to branch from before its first chat.
+    let is_new = || {
+        let root = config.new_projects_root.as_deref();
+        let below = root.and_then(|root| below(root, &project.workspace_root));
+        !has_chats && below.is_some_and(|name| !name.contains('/'))
+    };
+    let of_server = || match settings.default_thread_env_mode {
+        Some(Mode::Worktree) if is_new() => Some(Mode::Local),
+        mode => mode,
+    };
+    WorkspaceDefaults {
+        mode: of_project.or_else(of_server),
+        from_origin: own
+            .and_then(|own| own.new_worktrees_start_from_origin)
+            .unwrap_or(settings.new_worktrees_start_from_origin),
     }
 }
 

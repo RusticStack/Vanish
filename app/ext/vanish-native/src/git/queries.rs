@@ -8,7 +8,7 @@ use std::thread::LocalKey;
 
 use vanish_client::ServerKey;
 use vanish_client::contracts::{
-    ProjectId, VcsListRefsInput, WorkspaceListFoldersInput, WorkspaceTaskFolderInput, methods,
+    ProjectId, ThreadEnvMode, VcsListRefsInput, WorkspaceListFoldersInput, WorkspaceTaskFolderInput, methods,
 };
 use vanish_client::git::branches::{self, Ref};
 use vanish_client::git::repositories::{OwnFolder, Tracked};
@@ -17,6 +17,7 @@ use vanish_client::git::wire;
 use super::ask::ask;
 use super::folders::{self, Folder};
 use super::{views, world};
+use crate::settings::project_file::{self, ProjectFile};
 
 /// What is known of an answer.
 #[derive(Debug, Clone)]
@@ -40,6 +41,7 @@ thread_local! {
     static TRACKED: Kept<(ServerKey, String), Vec<Tracked>> = RefCell::new(HashMap::new());
     static OWN: Kept<Folder, Option<OwnFolder>> = RefCell::new(HashMap::new());
     static BASES: Kept<Folder, Option<String>> = RefCell::new(HashMap::new());
+    static MODES: Kept<(ServerKey, String), Option<ThreadEnvMode>> = RefCell::new(HashMap::new());
 }
 
 /// The answer as far as it is known. It is asked for when `mark` differs from the last time.
@@ -112,11 +114,13 @@ pub fn retry() {
     again(&TRACKED, |_, entry| entry.failed);
     again(&OWN, |_, entry| entry.failed);
     again(&BASES, |_, entry| entry.failed);
+    again(&MODES, |_, entry| entry.failed);
 }
 
 /// The folders of a project, which are read again: a repository can be made at any time.
 pub fn read_tracked_again(server: &ServerKey, project: &str) {
     again(&TRACKED, |key, _| key.0 == *server && key.1 == project);
+    again(&MODES, |key, _| key.0 == *server && key.1 == project);
 }
 
 /// The same for every project on screen.
@@ -129,6 +133,22 @@ pub fn forget() {
     TRACKED.with(|kept| kept.borrow_mut().clear());
     OWN.with(|kept| kept.borrow_mut().clear());
     BASES.with(|kept| kept.borrow_mut().clear());
+    MODES.with(|kept| kept.borrow_mut().clear());
+}
+
+/// Where the project's own file wants new chats to work.
+pub fn mode_of_file(server: &ServerKey, id: &str) -> Option<ThreadEnvMode> {
+    let key = (server.clone(), id.to_owned());
+    let known = known(&MODES, server, &key, "", || {
+        let (server, id) = key.clone();
+        async move {
+            Ok(match project_file::read(server, &id).await? {
+                ProjectFile::Read(file) => file.default_thread_env_mode,
+                ProjectFile::None | ProjectFile::Broken => None,
+            })
+        }
+    });
+    known.value.flatten()
 }
 
 pub fn tracked(server: &ServerKey, id: &str, project: &world::Project) -> Known<Vec<Tracked>> {

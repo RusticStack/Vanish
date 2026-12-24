@@ -51,6 +51,8 @@ thread_local! {
     /// Whether the app starts and ends this server at all.
     static KEPT: Cell<bool> = const { Cell::new(false) };
     static STARTS_LEFT: Cell<u32> = const { Cell::new(STARTS) };
+    /// The app ended it, so nobody misses it.
+    static STOPPED: Cell<bool> = const { Cell::new(false) };
 }
 
 fn say(state: LocalServerState, error: Option<String>) {
@@ -152,6 +154,10 @@ impl LocalServer {
             let here = launch.clone();
             let running = spawn_blocking(move || here.running()).await.ok().flatten();
             if running.is_none() && STARTS_LEFT.get() == 0 {
+                if !STOPPED.get() {
+                    let text = format!("The server on this computer ended {STARTS} times in a row.");
+                    say(LocalServerState::Failed, Some(text));
+                }
                 look.notified().await;
                 continue;
             }
@@ -185,6 +191,7 @@ impl LocalServer {
 
     /// Looks for it, and starts it, once more.
     pub fn retry() {
+        STOPPED.set(false);
         STARTS_LEFT.set(STARTS);
         LOOK.with(|look| look.notify_one());
     }
@@ -195,6 +202,7 @@ impl LocalServer {
             return true;
         };
         // Its connection is about to be lost, which is no reason to start it again.
+        STOPPED.set(true);
         STARTS_LEFT.set(0);
         spawn_blocking(move || {
             let given_up = Instant::now() + Duration::from_secs(10);

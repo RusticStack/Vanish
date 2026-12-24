@@ -17,8 +17,8 @@ import { command, registerCommands, runCommand } from "./commands";
 import { focusWithin, provideKeyContext } from "./keys/context";
 import { shortcutFor } from "./keys/engine";
 import { fullPath, openNewDiff } from "./files";
-import { currentChat, route } from "./navigation";
-import { activateSurface, closeSurfaces, isUnsaved, keepSurface, moveSurface, openSurface, panel, surfaceKinds, type Surface, type SurfaceKind } from "./panels";
+import { route } from "./navigation";
+import { activateSurface, closeSurfaces, isUnsaved, keepSurface, moveSurface, openSurface, panel, panelChat, surfaceKinds, type Surface, type SurfaceKind } from "./panels";
 import { registerRegion } from "./regions";
 import { Reply } from "./Reply";
 import { Slot } from "./Slot";
@@ -61,7 +61,7 @@ const sideChats = () => !!command("composer.sideChat");
 /** A side chat is started by the composer of the chat on screen, a diff starts as new ones do; everything else just opens. */
 function openKind(kind: SurfaceKind) {
   if (kind === "thread") runCommand("composer.sideChat");
-  else if (kind === "diff") openNewDiff(untracked(currentChat));
+  else if (kind === "diff") openNewDiff(untracked(panelChat));
   else openSurface(kind);
 }
 
@@ -99,7 +99,7 @@ function tabMenu(id: string): MenuEntry[] {
   const surface = all[at];
   if (!surface) return [];
   const copyPath = async () => {
-    const path = await fullPath(currentChat(), surface.resource!);
+    const path = await fullPath(panelChat(), surface.resource!);
     if ((await Clipboard.writeText(path)) === "failed") toast({ type: "error", title: "Failed to copy path" });
   };
   return [
@@ -194,7 +194,7 @@ function Show(props: { surface: Surface | null }) {
           const Body = bodies[surface().kind];
           return (
             <Slot name={surface().title}>
-              <Body chat={currentChat()} surface={surface()} />
+              <Body chat={panelChat()} surface={surface()} />
             </Slot>
           );
         }}

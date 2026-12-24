@@ -59,6 +59,9 @@ pub use shell::{ChatList, ProjectShell, Projects, ThreadShell, Threads};
 pub use snapshot::{ChatSnapshot, PendingMessage, ServerSnapshot};
 pub use transfers::{AssetAddress, SaveStep};
 /// The protocol's types, as this crate's snapshots use them.
+/// The version of Vanish this belongs to. A server beside it has the same.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub use vanish_contracts as contracts;
 pub use vanish_contracts::ServerConfig;
 
