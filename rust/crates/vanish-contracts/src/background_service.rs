@@ -1,5 +1,4 @@
-//! The server as a part of its computer: started with it, and again after a crash. Not in the
-//! TypeScript contracts.
+//! The server as a part of its computer: started with it, and again after a crash.
 
 use serde::Serialize;
 

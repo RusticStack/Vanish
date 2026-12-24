@@ -7,7 +7,7 @@ An app for working with coding agents: Claude Code, Codex and Antigravity, each 
 - **Your computers.** Reach your other PCs over Tailscale and rented machines over SSH. There is no account to make and nothing in a cloud.
 - **Work on a schedule.** Tasks at set times, and workflows of several steps in one file.
 
-[How to use it](docs/user/README.md)
+[Install it](docs/user/installing.md) · [How to use it](docs/user/README.md)
 
 ## Build it
 

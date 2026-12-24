@@ -277,7 +277,7 @@ async fn the_client_behaves_as_recorded() {
 }
 
 #[test]
-fn frames_split_where_the_typescript_server_splits_them() {
+fn frames_split_where_the_recording_splits_them() {
     let cases = common::fixture("frame-parts.json");
     for (index, case) in cases.as_array().expect("cases").iter().enumerate() {
         let frame: String = case["segments"]
