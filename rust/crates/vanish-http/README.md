@@ -14,6 +14,8 @@ in the port decisions).
 - Otherwise the server listens on 127.0.0.1 and on this PC's Tailscale addresses, nowhere else. It follows
   Tailscale starting, stopping and changing address by the operating system's address notices
   (`netwatcher`), and asks `tailscale status` a few times after each. Nothing runs otherwise.
+- A development build leaves Tailscale alone, as if it were not installed, unless `VANISH_TAILNET=1`
+  (`vanish-tailnet`).
 - From 127.0.0.1 or this PC's own Tailscale address: accepted. Any program on this PC can use the
   server, agents' commands included.
 - From another device: only if `tailscale whois --json` says it has this PC's Tailscale user and no
@@ -53,5 +55,5 @@ successor.
 ## Proof
 
 `cargo test`; `cargo test --features ts-client` (needs Node and the repository's `node_modules`);
-`cargo test -- --ignored installed` asks the installed Tailscale, read-only. The socket tests run on
+`VANISH_TAILNET=1 cargo test -- --ignored installed` asks the installed Tailscale, read-only. The socket tests run on
 Linux; `--test socket -- --ignored` as root shows that another account cannot connect.

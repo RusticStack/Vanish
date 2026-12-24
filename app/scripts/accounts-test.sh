@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 program=${VANISH_SERVER_BIN:?set VANISH_SERVER_BIN}
 fakes=$(cd ../rust/crates/vanish-providers/tests && pwd)
 folder=$(mktemp -d)
-mkdir -p "$folder/home" "$folder/data/userdata" "$folder/tmp"
+mkdir -p "$folder/home/AppData/Roaming" "$folder/home/AppData/Local" "$folder/data/userdata" "$folder/tmp"
 port=${PORT:-47611}
 
 windows() { if command -v cygpath > /dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
@@ -24,17 +24,21 @@ OPEN_IN=$opener node scripts/invented-orca.mjs "$(windows "$folder")" "${CHATS:-
 
 home=$(windows "$folder/home")
 path="$(dirname "$(command -v node)"):${SYSTEMROOT:+$(cygpath "$SYSTEMROOT")/System32:}/usr/bin:/bin"
-# The server asks the `orca` program it finds, and a real one would answer with this person's accounts.
-if (PATH=$path; command -v orca orca.exe orca.cmd orca-ide > /dev/null); then
-  echo "an orca program is in the PATH of the test: $path" >&2
+# Real ones would answer with this person's accounts and computers.
+real() { (PATH=$1; command -v orca orca.exe orca.cmd orca-ide tailscale tailscale.exe > /dev/null); }
+if real "$path"; then
+  echo "an orca or tailscale program is in the PATH of the test: $path" >&2
   exit 1
 fi
+mkdir -p "$folder/programs"
+# Behind `env`, which would put the real ProgramFiles back.
+apart=("$(command -v node)" scripts/without-programs.mjs "$(windows "$folder/programs")")
 clean() {
   env -i PATH="$path" \
     HOME="$home" USERPROFILE="$home" APPDATA="$home/AppData/Roaming" LOCALAPPDATA="$home/AppData/Local" \
     TMP="$(windows "$folder/tmp")" TEMP="$(windows "$folder/tmp")" \
     ${SYSTEMROOT:+SystemRoot="$SYSTEMROOT" ComSpec="$COMSPEC" PATHEXT="$PATHEXT"} \
-    VANISH_FAKE_PROGRAMS="$(windows "$folder")" "$@"
+    VANISH_FAKE_PROGRAMS="$(windows "$folder")" "${apart[@]}" "$@"
 }
 clean "$program" serve --base-dir "$(windows "$folder/data")" --port "$port" > "$folder/server.log" 2>&1 &
 trap 'curl -s -X POST -H "x-vanish-app: 1" "http://127.0.0.1:$port/api/shutdown" > /dev/null || true; wait; [ -n "${KEEP:-}" ] && echo "kept: $folder" || rm -rf "$folder"' EXIT
@@ -43,11 +47,10 @@ for _ in $(seq 600); do curl -s -o /dev/null "http://127.0.0.1:$port/" && break;
 
 # The app reads ~/.ssh/config, asks Tailscale and saves its list of computers: all in the invented
 # home. It finds the running server in the data folder and has no program to start another one.
-mkdir -p "$folder/home/.ssh" "$folder/programs"
+mkdir -p "$folder/home/.ssh"
 printf 'Host lab\n  HostName lab.harbor.example\n  User ada\n' > "$folder/home/.ssh/config"
 without=
 IFS=: read -ra parts <<< "$PATH"
-real() { (PATH=$1; command -v orca orca.exe orca.cmd orca-ide tailscale tailscale.exe > /dev/null); }
 for part in "${parts[@]}"; do
   real "$part" || without+="${without:+:}$part"
 done
@@ -56,7 +59,8 @@ if real "$without"; then
   exit 1
 fi
 env -u VANISH_SERVER PATH="$without" HOME="$home" USERPROFILE="$home" APPDATA="$home/AppData/Roaming" \
-  XDG_CONFIG_HOME="$home/.config" PROGRAMFILES="$(windows "$folder/programs")" \
+  LOCALAPPDATA="$home/AppData/Local" XDG_CONFIG_HOME="$home/.config" \
+  NSH_HOME="${NSH_HOME:-$(windows "${USERPROFILE:-$HOME}")/.nsh}" \
   VANISH_HOME="$(windows "$folder/data")" VANISH_SERVER_BIN="$(windows "$folder/none")" \
-  VANISH_FIXTURES=0 VANISH_REPLAY=1 VANISH_INVENTED_HOME=1 \
-  "${NSH:-nsh}" test Accounts.test.tsx "$@" || { tail -40 "$folder/server.log"; exit 1; }
+  VANISH_FIXTURES=0 VANISH_REPLAY=1 TERM=vanish-invented \
+  "${apart[@]}" "${NSH:-nsh}" test Accounts.test.tsx "$@" || { tail -40 "$folder/server.log"; exit 1; }

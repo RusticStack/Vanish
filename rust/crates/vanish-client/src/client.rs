@@ -557,6 +557,7 @@ fn add_server(core: &Rc<Core>, target: ServerTarget) {
                 target: target.clone(),
                 connection: ConnectionStatus::default(),
                 config: None,
+                clock_ahead: 0,
                 shell: ShellStore::default(),
                 session: watch::Sender::new(None),
                 control,

@@ -93,5 +93,5 @@ The mark, the word and the start animation live in `src/shell/brand` (shape and 
 
 - Zoom changes text size only (NSH has no window zoom), so spacing keeps its points.
 - Scroll bars are drawn by NSH at 6 points and show while scrolling.
-- Files: the path over a file shows its folders without a menu for the deeper ones; one tab at a time is selected; results of a content search have no syntax colors; HTML shows its source and a button for the preview browser; a file over 100 MB shows its start.
+- Files: the path over a file shows its folders without a menu for the deeper ones; one tab at a time is selected; results of a content search have no syntax colors; HTML shows its source and a button for the preview browser; a file over 100 MB shows its start; Mermaid diagrams are drawn by another program than Mermaid's own, so their layout differs.
 - Diffs: file headers are one line high; a changed image opens in the files panel instead of inside the diff; a commit's short id is copied, not linked.

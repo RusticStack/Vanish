@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jiff::{Timestamp, ZonedDateTime};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use vanish_contracts::{ProjectId, ThreadId};
+use vanish_github::pull::{Detail, PullRef};
 use vanish_workflows::host::*;
 use vanish_workflows::time::Clock;
 
@@ -50,10 +52,14 @@ pub struct Seen {
     pub ends: VecDeque<AgentEnd>,
     /// Launches that never return, as when the server stops in the middle of one.
     pub hang: Option<Hang>,
+    /// The pull requests that are followed.
+    pub pulls: Vec<(PullRef, UnboundedSender<Reading>)>,
     /// The setting that switches workflows off.
     pub off: bool,
     threads: HashMap<String, ThreadId>,
 }
+
+pub type Reading = Result<Arc<Detail>, vanish_github::Error>;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Hang {
@@ -105,6 +111,12 @@ impl Host for StandIn {
 
     fn repository<'a>(&'a self, _: &'a str) -> HostResult<'a, Option<Repository>> {
         ready(Ok(None))
+    }
+
+    fn follow_pull_request(&self, pull: PullRef) -> UnboundedReceiver<Reading> {
+        let (sender, readings) = unbounded_channel();
+        self.seen.lock().unwrap().pulls.push((pull, sender));
+        readings
     }
 
     fn thread<'a>(&'a self, _: &'a ThreadId) -> HostResult<'a, Option<Thread>> {

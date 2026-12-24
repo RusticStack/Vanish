@@ -2,9 +2,11 @@
 import { Image, keymap, signal, Text, untracked, Video, View } from "nsh";
 import { Dialog as Base } from "nsh/base";
 import { attempt, focusRegion } from "../../shell/api";
-import { ContextMenu, cx, Icon, tooltip, type IconName } from "../../ui";
-import { addToChat, loading, mediaMenu, type Asset } from "./assets";
+import { Button, ContextMenu, cx, Icon, tooltip, type IconName } from "../../ui";
+import { takesMessages } from "./alone";
+import { addToChat, isWebPage, loading, mediaMenu, type Asset } from "./assets";
 import type { ChatView } from "./view";
+import { openWeb } from "./web";
 
 const LARGEST = 8;
 /** How far an arrow key moves a picture that is larger than the window. */
@@ -140,11 +142,20 @@ function Arrows(props: { step: (by: number) => void }) {
   return null;
 }
 
+const Missing = (props: { asset: Asset }) => (
+  <View class="items-center gap-3" onPress={() => {}}>
+    <Text class="text-sm text-white">{`${props.asset.media ? "File" : "Image"} unavailable. The file may have been moved or deleted.`}</Text>
+    <If when={isWebPage.test(props.asset.at)}>
+      <Button variant="outline" size="sm" icon="external-link" label="Open original" onPress={() => void openWeb(props.asset.at)} />
+    </If>
+  </View>
+);
+
 function Large(props: { view: ChatView; asset: Asset; onStep: (by: number) => void }) {
   const picture = loading(props.view, () => props.asset);
   const { asset } = props;
   return (
-    <If when={!picture.failed()} else={<Text class="text-sm text-white">{`${asset.media ? "File" : "Image"} unavailable. The file may have been moved or deleted.`}</Text>}>
+    <If when={!picture.failed()} else={<Missing asset={asset} />}>
       <ContextMenu
         class="h-full w-full items-center justify-center"
         items={mediaMenu(props.view, asset)}
@@ -214,7 +225,7 @@ export function GalleryDialog(props: { view: ChatView }) {
         <Text class="min-w-0 flex-1 truncate text-sm font-medium text-white/90" accessibilityLiveRegion="polite">
           {title()}
         </Text>
-        <If when={shown() && shown()!.kind !== "web" && !props.view.embedded ? shown() : null}>
+        <If when={shown() && !(shown()!.kind === "web" && shown()!.media) && props.view.chat && takesMessages(props.view.chat) ? shown() : null}>
           {(asset) => <Press icon="message-square-plus" label="Add to chat" onPress={() => void add(asset())} />}
         </If>
         <Press icon="x" label={shown()?.media ? "Close video preview" : "Close image preview"} onPress={close} />

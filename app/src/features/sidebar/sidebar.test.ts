@@ -61,6 +61,18 @@ test("a thread's details go when it is opened, and come back with the pointer", 
   await app.waitFor("Error occurred");
 });
 
+test("a right click opens the menu of a thread while its details show", async () => {
+  const app = await start();
+  const row = "role:button[Write the setup guide]";
+  await app.waitFor(row);
+  const elsewhere = app.count("main");
+  await app.hover(row);
+  await app.waitUntil(() => app.count("main") > elsewhere);
+  await app.rightClick(row);
+  await app.waitFor("role:menuitem[Rename…]");
+  expect(app.count("main")).toBe(elsewhere);
+});
+
 test("a title being typed stays while its thread goes on changing", async () => {
   const app = await open("./sample-app.tsx", { platform: "windows", width: 1100, height: 780, storage: settled });
   await app.rightClick("role:button[Fix the flaky upload test]");
@@ -87,6 +99,18 @@ test("a folder found by going through the folders becomes the project of a new t
   await app.waitFor("role:header[What should we build in orchard?]");
 });
 
+test("a new thread leaves its project and takes another one, with its text", async () => {
+  const app = await start();
+  await app.type("label:Message", "Draw the map");
+  await app.press("role:button[or start without a project]");
+  await app.waitFor("role:header[What should we work on?]");
+  expect(app.value("label:Message")).toBe("Draw the map");
+  await app.press("role:button[Project: No project]");
+  await app.press("role:menuitem[orchard]");
+  await app.waitFor("role:header[What should we build in orchard?]");
+  expect(app.value("label:Message")).toBe("Draw the map");
+});
+
 test("a thread starts on the branch of a pull request, in a worktree of its own", async () => {
   const app = await start();
   await app.waitFor("role:button[Refactor the event queue]");
@@ -110,4 +134,21 @@ test("deleting a thread asks once more about a worktree nobody else uses", async
   await app.press("role:alertdialog >> role:button[Delete]");
   await app.press("role:alertdialog[Delete the worktree too?] >> role:button[Keep worktree]");
   await app.waitFor("role:button[Refactor the event queue]", { state: "gone" });
+});
+
+test("the project filter goes by keyboard: arrows, Enter, and the pin shortcut for the marked project", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.press("role:button[Filter threads]");
+  await app.type("label:Search projects", "lantern");
+  await app.keyboard.press("mod+shift+p");
+  await app.waitFor("role:button[Unpin paper-lantern]");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:button[Refactor the event queue]", { state: "gone" });
+  await app.waitFor("role:button[Write the setup guide]");
+  await app.press("role:button[Shown: paper-lantern]");
+  expect(app.value("label:Search projects")).toBe("");
+  await app.keyboard.press("up");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:button[Refactor the event queue]");
 });

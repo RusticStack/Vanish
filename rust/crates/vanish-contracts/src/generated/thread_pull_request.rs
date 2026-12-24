@@ -35,6 +35,9 @@ pub struct ThreadLinkedPullRequest {
     pub number: u64,
     #[serde(deserialize_with = "de_string")]
     pub url: String,
+    /// What the server last read of a branch's pull request. Not in the original.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<ThreadPullRequestSnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

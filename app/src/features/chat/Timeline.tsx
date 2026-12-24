@@ -2,7 +2,6 @@
 import { cleanup, computed, effect, List, reduceMotion, signal, View, type ListRef } from "nsh";
 import { chatKey, setting } from "../../shell/api";
 import { provideChatScroll } from "../../shell/chat-scroll";
-import { keyContext } from "../../shell/keys/context";
 import { cx } from "../../ui";
 import { Foot, Head } from "./edges";
 import { Row } from "./Row";
@@ -15,7 +14,7 @@ const NEAR = 40;
 const ABOVE = 24;
 
 /** Where the reader was in each chat, while the app runs; none means at the end. */
-const places = new Map<string, { row: string; offset: number }>();
+const places = new Map<string, { row: string; offset: number; y: number }>();
 
 // By then the rows around a place are measured.
 const SETTLED = 1000;
@@ -46,7 +45,7 @@ export interface Position {
 function lastMessage(view: ChatView) {
   if (!once(() => setting("openThreadsAtLastUserMessage"))) return undefined;
   const last = once(view.marks).at(-1);
-  return last && { row: last.key, offset: 0 };
+  return last && { row: last.key, offset: 0, y: 0 };
 }
 
 export function Timeline(props: { view: ChatView; onReady: (position: Position | null) => void }) {
@@ -71,6 +70,8 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position |
 
   const start = (id === null ? undefined : places.get(id)) ?? lastMessage(view);
   const startAt = start ? once(view.rows.keys).indexOf(start.row) : -1;
+  // Its row is folded away or gone: about there is better than at the end.
+  const about = start && startAt < 0 ? start.y : null;
   // The way back to where the reader was. A row that is not measured yet counts as its estimate, so
   // the list lands wrong when the place is further into it: asked again until all is measured.
   let back = start && startAt >= 0 ? { ...start, seen: 0 } : null;
@@ -112,7 +113,7 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position |
       return;
     }
     if (id === null) return;
-    if (once(away)) places.set(id, { row, offset: at.offset });
+    if (once(away)) places.set(id, { row, offset: at.offset, y: offset });
     else places.delete(id);
   };
   const settle = () => {
@@ -203,13 +204,9 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position |
     });
   }
   // A message sent from here is followed wherever the reader was.
-  const newest = computed(() => view.state().lastPrompt ?? null);
-  let known = once(newest);
+  const sent = computed(() => view.state().sent ?? null);
   effect(() => {
-    const prompt = newest();
-    if (prompt === known) return;
-    known = prompt;
-    if (prompt && once(() => keyContext("composerFocus"))) toEnd();
+    if (sent()) once(toEnd);
   });
 
   return (
@@ -224,7 +221,8 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position |
       contentClass={view.embedded ? "px-3" : "px-3 sm:px-12"}
       estimatedItemSize={90}
       fadingEdgeLength={{ start: 24, end: 0 }}
-      initialScrollAtEnd={startAt < 0}
+      initialScrollAtEnd={startAt < 0 && about === null}
+      contentOffset={about === null ? undefined : { y: about }}
       initialScrollIndex={startAt < 0 ? undefined : startAt}
       maintainVisibleContentPosition={held() || view.finding() ? undefined : { autoscrollToBottomThreshold: NEAR, animated: view.state().working && !reduceMotion() }}
       header={<Head view={view} />}
