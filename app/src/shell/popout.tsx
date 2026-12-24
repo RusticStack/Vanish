@@ -1,4 +1,4 @@
-// A chat in a window of its own, as the web app's pop-out.
+// A chat in a window of its own.
 import { effect, Text, untracked, View } from "nsh";
 import { currentWindow, Window, windows } from "nsh/desktop";
 import { FileDialog } from "../features/files";

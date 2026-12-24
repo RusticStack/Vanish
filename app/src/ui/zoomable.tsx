@@ -76,7 +76,7 @@ export function Zoomable(props: { src: string; name: string; onError: () => void
     right: () => (large() ? place.move(-PAN, 0) : props.onStep(1)),
     up: () => place.move(0, PAN),
     down: () => place.move(0, -PAN),
-    "+": () => place.times(1.5),
+    plus: () => place.times(1.5),
     "=": () => place.times(1.5),
     "-": () => place.times(1 / 1.5),
     "0": () => place.to(1),

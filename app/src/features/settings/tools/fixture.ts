@@ -25,8 +25,8 @@ const first = (): McpState => ({
   error: null,
   gatewayOff: null,
   found: [
-    agent("figma", "https://mcp.figma.com/mcp", "Claude, Codex", ["claudeAgent", "codex"]),
-    agent("filesystem", "npx @modelcontextprotocol/server-filesystem C:\\projects", "Claude · harbor-api", ["claudeAgent"]),
+    agent("figma", "https://mcp.figma.com/mcp", "Codex, Antigravity", ["codex", "antigravity"]),
+    agent("filesystem", "npx @modelcontextprotocol/server-filesystem C:\\projects", "Antigravity", ["antigravity"]),
     agent("context7", "https://mcp.context7.com/mcp", "Codex", ["codex"], { state: "added" }),
     agent("old-search", "", "Antigravity", ["antigravity"], { address: null, state: "unsupported" }),
   ],

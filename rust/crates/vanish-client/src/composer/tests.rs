@@ -446,7 +446,7 @@ fn a_reached_limit_never_moves_a_new_chat_to_another_account() {
     ] {
         settings["settings"]["defaultModelSelection"] = default;
         let config = server(settings.clone());
-        let taken = default_selection(&config, None, &Threads::default()).unwrap();
+        let taken = default_selection(&config, None, &Threads::default(), None).unwrap();
         assert_eq!(taken.instance, "claudeAgent");
 
         let (found, next) = notices(None, Some(&config), Some(&taken), "test-pc", now);
@@ -463,6 +463,20 @@ fn a_reached_limit_never_moves_a_new_chat_to_another_account() {
         let after = notices(None, Some(&config), Some(&taken), "test-pc", at(reset));
         assert_eq!(after, (Vec::new(), None));
     }
+}
+
+#[test]
+fn a_new_chat_goes_on_with_the_model_of_the_open_one_unless_a_default_is_set() {
+    let mut settings = config();
+    let open = chosen("claudeAgent", "claude-opus-5-6");
+    let taken = |settings: &Value| {
+        let config = server(settings.clone());
+        default_selection(&config, None, &Threads::default(), Some(&open)).unwrap()
+    };
+    assert_eq!(taken(&settings), open);
+    settings["settings"]["defaultModelSelection"] =
+        json!({ "instanceId": "codex", "model": "gpt-5.6-sol" });
+    assert_eq!(taken(&settings).instance, "codex");
 }
 
 #[test]

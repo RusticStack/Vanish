@@ -1,4 +1,4 @@
-//! Whether a folder only holds a repository's metadata and worktrees (`worktreeContainer.ts`).
+//! Whether a folder only holds a repository's metadata and worktrees.
 
 use tokio_util::sync::CancellationToken;
 use vanish_git::checkpoint::parse_gitfile_target;

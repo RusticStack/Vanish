@@ -1,7 +1,7 @@
 //! The stored server secrets: one file each in the secrets folder.
 //!
 //! On Unix the folder is `0700` and the files `0600`. On Windows they are protected only by the
-//! access list they inherit from the user's profile, as in the TypeScript server.
+//! access list they inherit from the user's profile.
 
 use std::fs;
 use std::io::{self, Write as _};

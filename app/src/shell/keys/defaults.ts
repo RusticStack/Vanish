@@ -1,8 +1,8 @@
-// The original's default shortcuts (packages/shared/src/keybindings.ts) in NSH's key
-// names, without the theme commands and the macOS-only rules. Extra rules go first: later wins.
+// The default shortcuts in NSH's key names, without the macOS-only rules. Extra rules go first:
+// later wins.
 import type { KeyRule } from "../client";
 
-/** What the desktop app's menu did there. No server has these in its file. */
+/** Shortcuts of the app itself. No server has these in its file. */
 export const APP_KEYBINDINGS: readonly KeyRule[] = [
   { keys: "mod+plus", command: "zoom.in", when: "!previewFocus" },
   { keys: "mod+shift+plus", command: "zoom.in", when: "!previewFocus" },

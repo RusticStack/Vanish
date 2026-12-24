@@ -1,5 +1,4 @@
 //! What a changed file is, by its path alone: code, tests, generated output, documentation.
-//! The rules of `packages/shared/src/changedFileKind.ts`.
 
 use std::sync::LazyLock;
 

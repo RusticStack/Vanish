@@ -34,8 +34,21 @@ pub(super) fn stoppable_group(table: &[Member], pid: u32, server: u32) -> Option
     members.find(is_guarded).is_none().then_some(group)
 }
 
+/// The command that a process with `environ` is, by `variable`: none when `parent` has the same
+/// value, so that it was only inherited.
+pub(super) fn own_command(environ: &[u8], parent: &[u8], variable: &str) -> Option<String> {
+    let value = |environ: &[u8]| {
+        let entries = environ.split(|byte| *byte == 0);
+        let value = entries
+            .filter_map(|entry| entry.strip_prefix(variable.as_bytes())?.strip_prefix(b"="))
+            .next()?;
+        Some(String::from_utf8_lossy(value).into_owned())
+    };
+    value(environ).filter(|command| !command.is_empty() && value(parent).as_ref() != Some(command))
+}
+
 #[cfg(unix)]
-pub(super) use unix::{end, table};
+pub(super) use unix::{finish, table, terminate};
 
 #[cfg(unix)]
 mod unix {
@@ -92,11 +105,13 @@ mod unix {
         }
     }
 
-    /// Asks the group to end and kills it when it does not within three seconds.
-    pub(crate) async fn end(group: u32, before: &[Member]) -> io::Result<()> {
-        if !signal(group, Signal::TERM)? {
-            return Ok(());
-        }
+    /// Asks the group to end. `false` when it already has.
+    pub(crate) fn terminate(group: u32) -> io::Result<bool> {
+        signal(group, Signal::TERM)
+    }
+
+    /// Kills the group when it does not end within three seconds of being asked to.
+    pub(crate) async fn finish(group: u32, before: &[Member]) -> io::Result<()> {
         // While one of the first members is still in the group, the id was not given away.
         let is_running = || {
             table().is_ok_and(|now| {
@@ -122,6 +137,17 @@ mod unix {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_is_named_by_its_own_variable_only() {
+        let command =
+            |environ: &str, parent: &str| own_command(environ.as_bytes(), parent.as_bytes(), "ID");
+        assert_eq!(command("A=1\0ID=7\0", "ID=6\0").as_deref(), Some("7"));
+        assert_eq!(command("ID=7\0", "A=1\0").as_deref(), Some("7"));
+        for (environ, parent) in [("ID=7\0", "ID=7\0"), ("ID=\0", ""), ("IDS=7\0", "")] {
+            assert_eq!(command(environ, parent), None, "{environ}");
+        }
+    }
 
     #[test]
     fn a_group_with_an_agent_a_shell_or_the_server_is_never_ended() {

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use vanish_claude::{Claude, WorkerConfig};
 use vanish_contracts::{
@@ -21,12 +21,14 @@ use vanish_contracts::{
 };
 use vanish_core::model::{BoxFuture, ProviderAdapter};
 use vanish_core::sessions::Sessions;
+use vanish_core::sessions::codex::SampleUsage;
 use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure};
 use vanish_providers::adapters::ChatHost;
 use vanish_providers::env::Env;
 use vanish_providers::registry::{Options, Providers};
 use vanish_settings::paths::{self, DataPaths};
 use vanish_settings::settings::Settings;
+use vanish_usage::Usage;
 
 use crate::replay::{self, Accounts};
 use crate::rpc::{End, Out, blocking};
@@ -80,6 +82,19 @@ pub(crate) fn environment(accounts: &Accounts, inherited: Env) -> Env {
     env
 }
 
+/// The environment with what the user's `PATH` has got since this process started.
+fn read_again() -> Env {
+    let mut env = vanish_providers::env::inherited();
+    #[cfg(windows)]
+    let saved = vanish_machine::saved_paths();
+    #[cfg(unix)]
+    let saved = crate::login::path();
+    for path in saved {
+        vanish_providers::env::add_folders(&mut env, std::env::split_paths(&path));
+    }
+    environment(&Accounts::Real, env)
+}
+
 /// The accounts of the settings, shown with what their last check said. Reads files, so call it off
 /// the async threads.
 ///
@@ -104,6 +119,7 @@ pub(crate) fn open(
     let options = Options {
         claude: Claude::new(worker),
         env: environment(accounts, vanish_providers::env::inherited()),
+        read_again: (*accounts == Accounts::Real).then_some(read_again as fn() -> Env),
         folder: home.to_owned(),
         cache: paths.provider_status_cache_dir.clone(),
         profiles: folder.join("antigravity"),
@@ -120,6 +136,7 @@ pub(crate) struct Chats {
     pub(crate) mcp: Arc<dyn McpSessions>,
     pub(crate) attachments_dir: PathBuf,
     pub(crate) settings: Arc<Settings>,
+    pub(crate) usage: Usage,
     /// For the account of the same kind.
     pub(crate) replay: Option<Arc<dyn ProviderAdapter>>,
     #[cfg(target_os = "linux")]
@@ -140,6 +157,15 @@ impl McpSessions for Chats {
     ) {
         self.mcp
             .report_mcp_startup(thread_id, instance_id, server, failure);
+    }
+
+    fn own_result(
+        &self,
+        thread_id: &ThreadId,
+        tool: &str,
+        same: &dyn Fn(&Value) -> bool,
+    ) -> Option<Value> {
+        self.mcp.own_result(thread_id, tool, same)
     }
 
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
@@ -180,6 +206,29 @@ impl ChatHost for Chats {
 
     fn replay(&self) -> Option<Arc<dyn ProviderAdapter>> {
         self.replay.clone()
+    }
+
+    fn record_sample(&self, instance_id: &ProviderInstanceId, sample: SampleUsage<'_>) {
+        let usage = self.usage.clone();
+        let instance_id = instance_id.to_string();
+        let thread = sample.native_thread_id.to_owned();
+        let turn = sample.native_turn_id.to_owned();
+        let model = sample.model.to_owned();
+        let tier = sample.service_tier.map(str::to_owned);
+        let response = sample.response.clone();
+        tokio::task::spawn_blocking(move || {
+            let recorded = usage.record_sample(vanish_usage::Sample {
+                instance_id: &instance_id,
+                native_thread_id: &thread,
+                native_turn_id: &turn,
+                model: &model,
+                service_tier: tier.as_deref(),
+                response: &response,
+            });
+            if let Err(error) = recorded {
+                tracing::warn!(%error, "the usage of a side request was not recorded");
+            }
+        });
     }
 
     fn remember_tool_approval(&self, approval: CodexMcpToolApproval) -> BoxFuture<'_, bool> {

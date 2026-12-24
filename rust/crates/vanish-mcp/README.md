@@ -64,10 +64,17 @@ and a secret of the settings goes only to the server's own origin or an address 
 The relay reads the settings for each request, so a change or a sign-out counts at once. Nothing is
 renewed in the background: the first request after the end of a token renews it.
 
+## Pages in the chat
+
+`html_render` stores a page with its local images in it, and pictures of it for a wide and a narrow
+row (`page/`, `tools/pages.rs`). The row shows the picture; a click opens the stored page in the
+browser of the app. A still picture needs no web view in the chat and costs nothing while it is
+shown. `agy` reports only a summary of a call, so its bridge asks for the result (`kept.rs`).
+
 ## Later
 
-`html_preview`, `html_render`, `device_*`; signing in to the user's MCP servers for agents where the server has no address (the bridge); servers that are programs, started only when
-they are used.
+`device_*`; signing in to the user's MCP servers for agents where the server has no address (the
+bridge); servers that are programs, started only when they are used.
 
 ## Decisions
 

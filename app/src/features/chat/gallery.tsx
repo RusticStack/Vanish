@@ -2,7 +2,7 @@
 import { keymap, Text, untracked, Video, View } from "nsh";
 import { Dialog as Base } from "nsh/base";
 import { attempt, focusRegion } from "../../shell/api";
-import { Button, ContextMenu, Icon, tooltip, Zoomable, type IconName } from "../../ui";
+import { Button, ContextMenu, CoversWindow, Icon, tooltip, Zoomable, type IconName } from "../../ui";
 import { takesMessages } from "./alone";
 import { addToChat, isWebPage, loading, mediaMenu, type Asset } from "./assets";
 import type { ChatView } from "./view";
@@ -94,6 +94,7 @@ export function GalleryDialog(props: { view: ChatView }) {
       backdropClass="bg-black/75"
       class="m-auto h-[92%] w-[92%] gap-2"
     >
+      <CoversWindow />
       <View class="min-h-8 flex-row items-center gap-2 px-12">
         <Text class="min-w-0 flex-1 truncate text-sm font-medium text-white/90" accessibilityLiveRegion="polite">
           {title()}

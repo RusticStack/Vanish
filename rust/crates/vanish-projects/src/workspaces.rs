@@ -1,5 +1,5 @@
 //! Where a thread works: moving it to another project or folder, and turning its folder into a
-//! project (`ThreadWorkspaceService.ts`).
+//! project.
 
 use std::io;
 use std::sync::Arc;
