@@ -1,5 +1,5 @@
 //! All threads of all servers, with what depends on more than one of them: which have a row, what
-//! their children ask, and what runs for them elsewhere (`threadShell.ts`, `threadTagFilter.ts`).
+//! their children ask, and what runs for them elsewhere.
 
 use std::collections::{BTreeSet, HashSet};
 

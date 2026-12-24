@@ -1,20 +1,18 @@
-# Vanish desktop
+# The Vanish app
 
-The Vanish app for Windows and Linux, built with NSH 0.11.0 (only by path: `C:/dev-overflow/nsh-0.11.0/x/nsh/bin/nsh.exe`, below `nsh`).
+For Windows, Linux and Android, built with NSH 0.11.0 (`nsh` below; NSH changes a lot before 1.0, so use this version).
 
 `src/ui` holds the controls (`src/ui/README.md`), `src/shell` the window, navigation and shortcuts, `src/features/<name>` the screens, `src/fixtures` invented data, `ext/vanish-native` the Rust binding. The design is in `DESIGN.md`.
 
 ## Before building
 
-On the shared development PC, start every heavy command (`cargo` and `nsh` build, check, test, run) through the limiter, one command per call: `bash C:/dev-overflow/vanish-target/slot.sh nsh check`.
-
-Set a target folder outside the repository and limit the jobs:
+Set a target folder outside the repository; the build of the binding is large and its first run takes a long time:
 
 ```sh
-export CARGO_TARGET_DIR=C:/dev-overflow/vanish-target/app CARGO_BUILD_JOBS=6
+export CARGO_TARGET_DIR=<folder> CARGO_BUILD_JOBS=6
 ```
 
-If `C:/Projects/Vanish-nsh-trial/MEASURING` exists, wait until it is gone. The first build of the binding takes several minutes.
+`nsh` writes into `app/.nsh`, so two runs in one checkout disturb each other.
 
 ## Run
 

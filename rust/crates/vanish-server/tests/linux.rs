@@ -1,6 +1,6 @@
 //! The server as it runs on a Linux computer reached over SSH: behind a socket file, started by
 //! something that knows no login shell, ended by a signal.
-#![cfg(all(target_os = "linux", not(feature = "ts-client")))]
+#![cfg(target_os = "linux")]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[allow(dead_code, reason = "shared with the other tests")]

@@ -315,6 +315,7 @@ pub struct BrowserTabs(Rc<Shared>);
 
 #[class]
 impl BrowserTabs {
+    /// Those of one chat of a server.
     pub fn new(server: String, thread: String) -> Self {
         let left = LEFT.with_borrow_mut(|left| {
             let of_chat =

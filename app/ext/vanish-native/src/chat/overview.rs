@@ -145,6 +145,7 @@ pub fn search_messages(
 ) -> ChatHit {
     let query = query.to_lowercase();
     let mut hits: Vec<(String, u64)> = Vec::new();
+    let mut start = 0;
     for source in timeline.items() {
         let text = match &source.item {
             Item::UserMessage(message) => &message.text,
@@ -153,16 +154,18 @@ pub fn search_messages(
         };
         let count = text.to_lowercase().matches(&query).count() as u64;
         let id = entry_id(source);
+        if let Some((_, occurrence)) = from.filter(|(item, _)| item == id) {
+            start = hits.len() + usize::try_from(*occurrence).unwrap_or(0);
+        }
         hits.extend((0..count).map(|occurrence| (id.to_owned(), occurrence)));
     }
     let count = i64::try_from(hits.len()).unwrap_or(i64::MAX);
     if count == 0 {
         return ChatHit::default();
     }
-    let at = from.and_then(|from| hits.iter().position(|hit| hit == from));
-    let index = at.map_or(count - 1, |at| {
-        (i64::try_from(at).unwrap_or(0) + step).rem_euclid(count)
-    });
+    // After the last match comes the first one again.
+    let start = i64::try_from(start).ok().filter(|start| *start < count);
+    let index = (start.unwrap_or(0) + step).rem_euclid(count);
     let (item, occurrence) = hits.swap_remove(usize::try_from(index).unwrap_or(0));
     #[allow(clippy::cast_precision_loss)]
     ChatHit {

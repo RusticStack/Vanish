@@ -1,6 +1,6 @@
 //! Chats and their pull requests with the real program and a fake `gh`: found, shown to the apps,
 //! and the chats settled once they are merged or closed.
-#![cfg(all(debug_assertions, not(feature = "ts-client")))]
+#![cfg(debug_assertions)]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[allow(dead_code, reason = "shared with the other tests")]

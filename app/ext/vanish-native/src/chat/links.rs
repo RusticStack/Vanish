@@ -1,7 +1,7 @@
 //! Which links of a message are files, and where in them they point.
 
 use nsh_core::prelude::*;
-use vanish_client::chat::Mentions;
+use vanish_client::chat::{Chip, Mentions};
 
 use super::rows::shared;
 use super::{chips, notes};
@@ -41,6 +41,12 @@ impl ChatLinks {
 pub(super) fn marked(text: &str, names: &Mentions) -> Option<String> {
     let rewritten = notes::rewritten(text);
     chips::marked(rewritten.as_deref().unwrap_or(text), names).or(rewritten)
+}
+
+/// The text as it is read, with its chips.
+pub(super) fn with_chips(text: &str, names: &Mentions) -> (String, Vec<Chip>) {
+    let rewritten = notes::rewritten(text);
+    chips::with_chips(rewritten.as_deref().unwrap_or(text), names)
 }
 
 pub(super) fn file_link(url: &str) -> Option<ChatFileLink> {

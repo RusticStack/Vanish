@@ -2,7 +2,7 @@
 // app icon assets/icon.svg from the Vanish mark (src/shell/brand/mark.ts).
 //   node scripts/icon.mjs <name>...   add icons by their lucide.dev name
 //   node scripts/icon.mjs             after deleting a file or changing the mark
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,34 +10,7 @@ const app = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dir = join(app, "src", "ui", "icons");
 const version = "0.564.0";
 
-// The web app's own lucide-react, when its packages are installed: no network.
-function fromRepository(name) {
-  const file = join(
-    app, "..", "node_modules", ".pnpm", `lucide-react@${version}_react@19.3.0`,
-    "node_modules", "lucide-react", "dist", "esm", "icons", `${name}.js`,
-  );
-  if (!existsSync(file)) return null;
-  const source = readFileSync(file, "utf8");
-  const match = source.match(/const __iconNode = (\[[\s\S]*?\]);\nconst /);
-  if (!match) {
-    // An alias file re-exports another icon.
-    const alias = source.match(/from '\.\/([a-z0-9-]+)\.js'/);
-    return alias ? fromRepository(alias[1]) : null;
-  }
-  const nodes = new Function(`return ${match[1]}`)();
-  const body = nodes
-    .map(([tag, attributes]) => {
-      const list = Object.entries(attributes)
-        .filter(([key]) => key !== "key")
-        .map(([key, value]) => `${key}="${value}"`)
-        .join(" ");
-      return `<${tag} ${list}/>`;
-    })
-    .join("");
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>\n`;
-}
-
-async function fromNetwork(name) {
+async function lucide(name) {
   const response = await fetch(`https://unpkg.com/lucide-static@${version}/icons/${name}.svg`);
   if (!response.ok) return null;
   const svg = await response.text();
@@ -56,7 +29,7 @@ for (const name of process.argv.slice(2)) {
     failed = true;
     continue;
   }
-  const svg = fromRepository(name) ?? (await fromNetwork(name));
+  const svg = await lucide(name);
   if (svg === null) {
     console.error(`lucide has no icon "${name}"`);
     failed = true;

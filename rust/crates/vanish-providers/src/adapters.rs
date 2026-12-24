@@ -27,7 +27,7 @@ use vanish_core::model::{
 use vanish_core::sessions::Sessions;
 use vanish_core::sessions::acp::{AcpAdapter, AcpConfig, AcpHost};
 use vanish_core::sessions::claude::{ClaudeAdapter, ClaudeApp, ClaudeConfig, CompiledModel, Skill};
-use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost};
+use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost, SampleUsage};
 use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure};
 
 use crate::claude::launch::Chat;
@@ -68,6 +68,11 @@ pub trait ChatHost: McpSessions + 'static {
     fn remember_tool_approval(&self, approval: CodexMcpToolApproval) -> BoxFuture<'_, bool> {
         let _ = approval;
         Box::pin(std::future::ready(false))
+    }
+
+    /// Counts a `thread/sample` request of a Codex account: it leaves no rollout to read.
+    fn record_sample(&self, instance_id: &ProviderInstanceId, sample: SampleUsage<'_>) {
+        let _ = (instance_id, sample);
     }
 }
 
@@ -299,6 +304,10 @@ impl CodexHost for Link {
             .unwrap_or_default()
     }
 
+    fn sample_usage(&self, sample: SampleUsage<'_>) {
+        self.host.record_sample(self.account.id(), sample);
+    }
+
     fn usage_limits(&self, windows: &[UsageWindow]) {
         // A process goes on with the sign-in it started with, and reports the limits of that one.
         if self
@@ -500,7 +509,10 @@ fn bridge(
             continuation_key: codex.continuation_key(),
             enabled: account.enabled(),
         };
-        return Ok(Arc::new(CodexAdapter::new(env, Arc::new(link), config)));
+        let providers = link.providers.clone();
+        let adapter = CodexAdapter::new(env, Arc::new(link), config);
+        providers.keep_codex(adapter.downgrade());
+        return Ok(Arc::new(adapter));
     }
     if let Some(claude) = account.claude() {
         let config = ClaudeConfig {

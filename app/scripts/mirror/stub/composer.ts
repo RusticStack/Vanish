@@ -345,6 +345,29 @@ const idle = async (): Promise<never> => {
   throw new Error("Not connected to a server.");
 };
 
+export interface ComposerAnswerFiles {
+  question: string;
+  slot: string;
+}
+
+export interface ComposerQueuedEdit {
+  text: string;
+  contexts: unknown;
+  selection?: ComposerModelSelection | null;
+}
+
+export class ComposerFiles {
+  constructor(_server: string, _thread: string, _slot: string) {}
+  close: () => void = () => {};
+  attachments: () => ComposerAttachment[] = () => [];
+  onAttachments: (listener: (value: ComposerAttachment[]) => void) => () => void = none;
+  attach: (files: ComposerFile[], resize: boolean) => Promise<string> = idle;
+  detach: (id: string) => void = () => {};
+  retryAttachment: (id: string) => void = () => {};
+  clear: () => void = () => {};
+  moveToMessage: () => void = () => {};
+}
+
 export interface ComposerPlace {
   server: string;
   thread?: string;
@@ -392,7 +415,6 @@ export class Composer {
   setRuntimeMode: (mode: ComposerRuntimeMode) => Promise<void> = idle;
   setInteractionMode: (mode: ComposerInteractionMode) => Promise<void> = idle;
   leastBusy: () => Promise<string | null> = async () => null;
-  moveTo: (server: string, project: string | null) => void = () => {};
   history: (before: number) => Promise<string | null> = async () => null;
   modeLimits: () => Promise<(ComposerModeLimit)[]> = async () => [];
   attach: (files: (ComposerFile)[], resize: boolean) => Promise<string> = idle;
@@ -406,14 +428,17 @@ export class Composer {
   storeSecret: (name: string, value: string) => Promise<string> = idle;
   suggest: (marker: ComposerSuggestionMarker, query: string, atStart: boolean, skills: boolean) => Promise<(ComposerSuggestion)[]> = idle;
   send: (message: ComposerMessage) => Promise<ComposerChat> = idle;
+  startLike: (thread: string) => void = () => {};
+  sendToModels: (message: ComposerMessage, models: ComposerModelSelection[]) => Promise<(string | null)[]> = idle;
   stop: () => Promise<void> = idle;
   resume: () => Promise<void> = idle;
   sendQueued: (runId: string) => Promise<void> = idle;
-  editQueued: (runId: string, text: string) => Promise<void> = idle;
+  openQueued: (runId: string, slot: string) => ComposerQueuedEdit | null = () => null;
+  editQueued: (runId: string, slot: string, edit: ComposerQueuedEdit) => Promise<void> = idle;
   moveQueued: (runId: string, before: string | null) => Promise<void> = idle;
   removeQueued: (runId: string) => Promise<void> = idle;
   decide: (thread: string, request: string, decision: ComposerApprovalDecision, feedback: string | null) => Promise<void> = idle;
-  answer: (thread: string, request: string, answers: unknown) => Promise<void> = idle;
+  answer: (thread: string, request: string, answers: unknown, files: ComposerAnswerFiles[]) => Promise<void> = idle;
   dismissQuestion: (thread: string, request: string) => Promise<void> = idle;
   implement: (request: string, newChat: boolean) => Promise<ComposerChat | null> = idle;
   dismissPlan: (request: string) => void = () => {};
@@ -424,7 +449,7 @@ export class Composer {
   onNextPrompt: (listener: (value: string | null) => void) => () => void = none;
   dismissNextPrompt: () => void = () => {};
   setGoal: (action: ComposerGoalAction) => Promise<void> = idle;
-  stash: (text: string) => Promise<string | null> = async () => null;
+  stash: (text: string, slot: string | null) => Promise<string | null> = async () => null;
   unstash: (id: string) => Promise<string> = idle;
   dropStashed: (id: string) => Promise<void> = idle;
   startSideChat: (text: string) => Promise<ComposerChat> = idle;

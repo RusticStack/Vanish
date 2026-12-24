@@ -1,5 +1,4 @@
-//! Projects as the sidebar groups them: one repository can be a project on several servers
-//! (`projectGrouping.ts`, `sidebarProjectGrouping.ts`, `useSidebarProjectGroups.ts`).
+//! Projects as the sidebar groups them: one repository can be a project on several servers.
 
 use std::borrow::Cow;
 use std::cmp::Reverse;

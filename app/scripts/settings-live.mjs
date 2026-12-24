@@ -11,8 +11,14 @@ const ofFile = { scripts: [{ name: "Lint", command: "echo lint", icon: "lint" }]
 const logo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path fill="#3a6df0" d="M0 0h8v8H0z"/></svg>';
 const harbor = place.repository("harbor", { "vanish.json": JSON.stringify(ofFile), "logo.svg": logo, "a.txt": "a\n" });
 place.git(harbor, "branch", "develop");
-place.put(place.at("home"), { ".claude.json": JSON.stringify({ mcpServers: { notes: { type: "stdio", command: "notes-mcp", args: ["--all"] } } }) });
 const lantern = place.repository("lantern", { "a.txt": "a\n" });
+
+// The same repository twice. Its address leads nowhere.
+const atlas = ["atlas", "atlas-copy"].map((name) => {
+  const dir = place.repository(name, { "a.txt": "a\n" });
+  place.git(dir, "remote", "add", "origin", "https://git.example.invalid/acme/atlas.git");
+  return dir;
+});
 
 const only = process.env.ONLY;
 let code = 1;
@@ -20,6 +26,8 @@ const server = await serve(place, program);
 try {
   await server.project("harbor", harbor);
   await server.project("lantern", lantern);
+  await server.project("atlas", atlas[0]);
+  await server.project("atlas-copy", atlas[1]);
   await server.chat("open", "harbor", "Work in harbor", { branch: "main" });
   for (const [id, title] of [["old", "Split the upload worker"], ["older", "Draft the landing page"]]) {
     await server.chat(id, "harbor", title, { branch: "main" });
@@ -37,7 +45,7 @@ try {
     projects: archived.projects.map((project) => project.title).sort(),
   };
   console.log(JSON.stringify(kept, null, 1));
-  if (code === 0 && !only) assert.deepEqual(kept, { keepAwake: false, ofHarbor: !kept.everywhere, everywhere: kept.everywhere, archived: ["Draft the landing page"], projects: ["harbor", "Paper lantern"].sort() });
+  if (code === 0 && !only) assert.deepEqual(kept, { keepAwake: false, ofHarbor: !kept.everywhere, everywhere: kept.everywhere, archived: ["Draft the landing page"], projects: ["Atlas", "harbor", "Paper lantern"].sort() });
 } finally {
   await server.stop();
 }

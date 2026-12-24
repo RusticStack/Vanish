@@ -1,5 +1,6 @@
 //! What leaves the composer: messages, answers, and going on with work that stopped.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use serde_json::{Value, json};
@@ -272,15 +273,32 @@ pub fn send_queued(client: &Client, chat: ChatKey, run_id: Id) -> Reply<()> {
     })
 }
 
-/// Changes the text of a waiting message. Its attachments and contexts stay.
-pub fn edit_queued(client: &Client, chat: &ChatKey, run: &str, text: &str) -> Reply<()> {
-    let command = json!({
+/// What a waiting message is to be.
+#[derive(Debug, Clone)]
+pub struct QueuedEdit {
+    pub text: String,
+    pub context: Option<Value>,
+    pub attachments: Vec<ChatAttachment>,
+    /// Another model than it waits with.
+    pub selection: Option<ModelSelection>,
+}
+
+/// Changes a waiting message.
+pub fn edit_queued(client: &Client, chat: &ChatKey, run: &str, edit: QueuedEdit) -> Reply<()> {
+    // Without a context the server keeps the old one.
+    let none = || json!({ "version": 1, "records": [] });
+    let mut command = json!({
         "type": "queued-run.edit",
         "commandId": &*crate::new_id(),
         "threadId": &*chat.thread,
         "runId": run,
-        "text": text,
+        "text": edit.text,
+        "context": edit.context.unwrap_or_else(none),
+        "attachments": edit.attachments,
     });
+    if let Some(selection) = edit.selection {
+        command["modelSelection"] = json!(selection);
+    }
     send_command(client, chat, command)
 }
 
@@ -310,7 +328,11 @@ pub enum RequestAnswer {
         decision: ProviderApprovalDecision,
         feedback: Option<String>,
     },
-    Answers(Value),
+    Answers {
+        answers: Value,
+        /// By question.
+        files: BTreeMap<String, Vec<ChatAttachment>>,
+    },
     Dismissed,
 }
 
@@ -320,7 +342,7 @@ impl RequestAnswer {
     pub fn value(&self) -> Value {
         match self {
             Self::Decision { decision, feedback } => json!([decision, feedback]),
-            Self::Answers(answers) => answers.clone(),
+            Self::Answers { answers, files } => json!([answers, files]),
             Self::Dismissed => Value::Null,
         }
     }
@@ -335,16 +357,24 @@ pub fn answer_request(
     command_id: &str,
 ) -> Reply<()> {
     let request = request.clone();
+    let mut attached = BTreeMap::new();
     let command = match answer {
         RequestAnswer::Decision { decision, feedback } => ThreadCommand::Approve {
             request,
             decision,
             feedback,
         },
-        RequestAnswer::Answers(answers) => ThreadCommand::Answer { request, answers },
+        RequestAnswer::Answers { answers, files } => {
+            attached = files;
+            ThreadCommand::Answer { request, answers }
+        }
         RequestAnswer::Dismissed => ThreadCommand::DismissQuestion { request },
     };
-    send_command(client, chat, command.wire(&chat.thread, command_id))
+    let mut command = command.wire(&chat.thread, command_id);
+    if !attached.is_empty() {
+        command["attachmentsByQuestionId"] = json!(attached);
+    }
+    send_command(client, chat, command)
 }
 
 /// Gives the agent a secret, or declines. `values` are by the names of the request's fields; one

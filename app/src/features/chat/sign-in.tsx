@@ -1,8 +1,8 @@
 // An agent's MCP server needs a sign-in: a card when the agent asked for it, else words after its notice.
-import { signal, Text, View } from "nsh";
+import { Image, signal, Text, View } from "nsh";
 import type { ChatSignIn, McpState } from "vanish-native";
 import { attempt } from "../../shell/api";
-import { Button, Icon } from "../../ui";
+import { Button, cx, Icon } from "../../ui";
 import { serverValue } from "../settings/servers";
 import { settingsData } from "../settings/source";
 import { SignInDialog } from "../settings/tools/sign-in";
@@ -23,6 +23,10 @@ const knownTools = (server: string) => {
   return serverValue<McpState>({ now: (server) => Mcp.now(server, null), onChange: (server, listener) => Mcp.onChange(server, null, listener) }, () => server);
 };
 
+const ServerIcon = (props: { url?: string | null; class: string }) => (
+  <If when={props.url} else={<Icon name="plug" class={props.class} />}>{(url) => <Image src={url()} class={cx(props.class, "rounded-sm object-contain")} />}</If>
+);
+
 export function SignInCard(props: { view: ChatView; line: string; signIn: ChatSignIn }) {
   const open = signal(false);
   const state = () => stateOf(props.view, props.line);
@@ -39,7 +43,7 @@ export function SignInCard(props: { view: ChatView; line: string; signIn: ChatSi
           <View class="my-1 w-full gap-3 rounded-xl border border-border/60 bg-card p-4">
             <View class="flex-row items-center gap-3">
               <View class="size-9 items-center justify-center rounded-lg border border-border/60 bg-background">
-                <Icon name="plug" size="lg" />
+                <ServerIcon url={props.signIn.icon} class="size-5" />
               </View>
               <View class="min-w-0 flex-1 gap-0.5">
                 <Text class="truncate text-sm font-medium text-foreground">{`Sign in to ${name()}`}</Text>
@@ -52,7 +56,7 @@ export function SignInCard(props: { view: ChatView; line: string; signIn: ChatSi
         }
       >
         <View class="min-h-6 w-full select-none flex-row items-center gap-1.5 px-0.5 py-0.5">
-          <Icon name="plug" />
+          <ServerIcon url={props.signIn.icon} class="size-4" />
           <Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{`Signed in to ${name()}`}</Text>
           <Icon name="check" size="sm" class="tint-success-foreground" />
         </View>
