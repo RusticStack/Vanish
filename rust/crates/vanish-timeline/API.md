@@ -11,11 +11,15 @@ One `Timeline` per open chat. It owns the turn items and keeps `rows()`, the fla
 | `upsert_item(item)`, `remove_item(id)` | a turn item changed |
 | `append_text(item_id, chunk)` | streamed text (answer, reasoning, plan); use the delta's `mirror_item_id` for message and plan targets |
 | `set_context(ChatContext)` | runs, attempts, nodes, plans, checkpoints, requests or provider threads changed |
+| `change_context(\|context\| …)` | the same, when the caller knows which tables differ |
 | `set_client(ClientState)`, `set_view(View)`, `set_settings(Settings)` | send state, what is open, settings |
 
 Every call returns `Update { removed, inserted, changed, appended }`. Apply in this order: delete the old
 indices in `removed` (descending), insert the new rows at the `inserted` indices (ascending), replace the rows at
 `changed`. `appended` is the index in `changed` of a message whose text only grew by the chunk.
+
+Several changes at once: `let batch = timeline.begin()`, the calls, `timeline.finish(batch)`. They share one walk over
+the chat, and only `finish` returns the `Update`. Setting what is already set does nothing.
 
 ## Rows
 

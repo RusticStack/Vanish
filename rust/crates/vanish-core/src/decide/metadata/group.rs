@@ -29,9 +29,7 @@ pub(super) fn set(
     if let Some(expected) = &command.expected_group
         && !same_group(expected.as_ref(), stored.as_ref())
     {
-        return Err(
-            change.refuse("The thread group changed. Review its membership and try again.")
-        );
+        return Err(change.refuse("The thread group changed. Review its membership and try again."));
     }
     if let Some(ThreadGroup {
         icon: Some(ProjectIconOverride::Monogram(icon)),
@@ -86,7 +84,10 @@ fn joined_sleep(
         || thread.pinned_at.flatten().is_some()
         || change.is_settled()
         || thread.settled_at.is_some()
-        || thread.snoozed_until.flatten().is_some_and(|until| until > now)
+        || thread
+            .snoozed_until
+            .flatten()
+            .is_some_and(|until| until > now)
     {
         return Ok(None);
     }
@@ -131,7 +132,11 @@ fn joined_sleep(
 /// Whether the clients show the thread asleep (`isSnoozed`): a new approval or question, a
 /// failure or a wait for the user after the snooze wakes it.
 fn sleeps(thread: &OrchestrationV2ThreadShell, now: DateTimeUtc) -> bool {
-    if thread.snoozed_until.flatten().is_none_or(|until| until <= now) {
+    if thread
+        .snoozed_until
+        .flatten()
+        .is_none_or(|until| until <= now)
+    {
         return false;
     }
     let since = thread.snoozed_at.flatten();

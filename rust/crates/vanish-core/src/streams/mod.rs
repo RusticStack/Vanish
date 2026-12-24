@@ -19,11 +19,11 @@ use tokio::sync::watch;
 use vanish_contracts::lit;
 use vanish_contracts::{
     OrchestrationSearchThreadsError as SearchThreadsError,
-    OrchestrationV2SearchThreadsResult as SearchThreadsResult,
     OrchestrationV2CommandOutputError as CommandOutputError,
     OrchestrationV2GetShellSnapshotError as ShellError,
     OrchestrationV2GetThreadProjectionError as ProjectionError,
-    OrchestrationV2SearchThreadError as FindError, ThreadId,
+    OrchestrationV2SearchThreadError as FindError,
+    OrchestrationV2SearchThreadsResult as SearchThreadsResult, ThreadId,
 };
 use vanish_rpc::{Exit, Pacing, Request, Service, Sink};
 
@@ -57,6 +57,7 @@ pub struct CoreStreams {
     identities: Arc<Identities>,
     named: watch::Sender<()>,
     opened: Box<dyn Fn(&ThreadId) + Send + Sync>,
+    unchanged_resend: std::time::Duration,
 }
 
 /// What a request cannot be answered with.
@@ -101,7 +102,16 @@ impl CoreStreams {
             identities: Arc::new(|_: &str| None),
             named: watch::Sender::new(()),
             opened: Box::new(|_: &ThreadId| ()),
+            unchanged_resend: shell::UNCHANGED_RESEND,
         }
+    }
+
+    /// A shell subscription never tells an unchanged row again, however long it runs.
+    #[cfg(feature = "testing")]
+    #[must_use]
+    pub fn without_unchanged_resend(mut self) -> Self {
+        self.unchanged_resend = std::time::Duration::MAX;
+        self
     }
 
     /// How project rows learn which repository a folder belongs to. Called while the database is
@@ -165,7 +175,16 @@ impl CoreStreams {
     async fn shell<O: Outlet>(&self, payload: &str, out: &mut O) -> Result<Exit, Failure> {
         let input = decoded(payload)?;
         let identities = Arc::clone(&self.identities);
-        match shell::subscribe(&self.env.store, identities, self.named.subscribe(), input, out).await {
+        match shell::subscribe(
+            &self.env.store,
+            identities,
+            self.named.subscribe(),
+            input,
+            self.unchanged_resend,
+            out,
+        )
+        .await
+        {
             Ok(()) | Err(Stop::Gone) => Ok(Exit::void()),
             Err(stop) => {
                 let error = match stop {
@@ -199,11 +218,7 @@ impl CoreStreams {
         }
     }
 
-    async fn command_output<O: Outlet>(
-        &self,
-        payload: &str,
-        out: &mut O,
-    ) -> Result<Exit, Failure> {
+    async fn command_output<O: Outlet>(&self, payload: &str, out: &mut O) -> Result<Exit, Failure> {
         let input: vanish_contracts::OrchestrationV2SubscribeCommandOutputInput = decoded(payload)?;
         let failed = |message: &str, error: Option<Value>| {
             Exit::fail(&CommandOutputError {
@@ -225,7 +240,9 @@ impl CoreStreams {
             Ok(Ok(())) | Err(Stop::Gone) => Exit::void(),
             Ok(Err(output::NoSuchCommand)) => failed("No such command.", None),
             Err(Stop::Behind) => failed("Lost the thread's event stream.", None),
-            Err(Stop::Failed(error)) => failed("Failed to read command output.", Some(cause(&error))),
+            Err(Stop::Failed(error)) => {
+                failed("Failed to read command output.", Some(cause(&error)))
+            }
         })
     }
 
@@ -437,7 +454,8 @@ impl Service for CoreStreams {
     }
 
     async fn call(self: Arc<Self>, request: Request, mut sink: Sink) -> Exit {
-        self.respond(&request.tag, request.payload.get(), &mut sink).await
+        self.respond(&request.tag, request.payload.get(), &mut sink)
+            .await
     }
 }
 
@@ -467,10 +485,7 @@ pub mod testing {
         streams: Arc<CoreStreams>,
         tag: &str,
         payload: &serde_json::Value,
-    ) -> (
-        tokio::task::JoinHandle<Exit>,
-        mpsc::UnboundedReceiver<Json>,
-    ) {
+    ) -> (tokio::task::JoinHandle<Exit>, mpsc::UnboundedReceiver<Json>) {
         let (sender, receiver) = mpsc::unbounded_channel();
         let (tag, payload) = (tag.to_owned(), payload.to_string());
         let task = tokio::spawn(async move {

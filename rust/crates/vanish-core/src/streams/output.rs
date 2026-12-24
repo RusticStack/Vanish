@@ -34,7 +34,11 @@ fn stored_of(item: TurnItem) -> Option<Stored> {
     })
 }
 
-fn load(conn: &Connection, thread_id: &ThreadId, item_id: &TurnItemId) -> Result<Option<Stored>, Error> {
+fn load(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    item_id: &TurnItemId,
+) -> Result<Option<Stored>, Error> {
     let body: Option<String> = conn
         .prepare_cached("SELECT body FROM items WHERE id = ?1 AND thread_id = ?2")?
         .query_row((item_id.as_str(), thread_id.as_str()), |row| row.get(0))
@@ -195,7 +199,9 @@ pub(super) async fn suggestion<O: Outlet>(
         let now = live.suggestion(&thread_id);
         if first || now != sent {
             let value = match &now {
-                Some((run_id, text)) => json(&serde_json::json!({ "runId": run_id, "text": text }))?,
+                Some((run_id, text)) => {
+                    json(&serde_json::json!({ "runId": run_id, "text": text }))?
+                }
                 None => raw("null".to_owned())?,
             };
             out.send(&[value]).await?;

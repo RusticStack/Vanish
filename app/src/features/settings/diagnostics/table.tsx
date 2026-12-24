@@ -1,8 +1,6 @@
 // Plain tables of numbers: a line of headings, then lines of the same columns.
-import { signal, Text, View, type JSX } from "nsh";
-import { Button as Press } from "nsh/base";
-import { Button, cx, focusRing } from "../../../ui";
-import { useCopy } from "../accounts/parts";
+import { Text, View, type JSX } from "nsh";
+import { cx } from "../../../ui";
 
 export interface Col {
   title: string;
@@ -63,23 +61,3 @@ export function Facts(props: { facts: readonly Fact[] }) {
 }
 
 export const None = (props: { children: string }) => <Text class="px-4 py-6 text-center text-sm text-muted-foreground">{props.children}</Text>;
-
-/** A long text on two lines, whole after a press. */
-export function LongText(props: { text: string; mono?: boolean }) {
-  const open = signal(false);
-  return (
-    <Press class={cx("min-w-0 self-stretch rounded-sm", focusRing)} expanded={open()} accessibilityLabel={props.text} onPress={() => open.set(!open())}>
-      <Text class={cx("text-xs text-foreground", props.mono && "font-mono", !open() && "line-clamp-2")}>{props.text}</Text>
-    </Press>
-  );
-}
-
-export function TraceId(props: { id: string }) {
-  const { copied, copy } = useCopy();
-  return (
-    <View class="flex-row items-center gap-1 self-stretch">
-      <Text class="min-w-0 flex-1 font-mono text-xs text-muted-foreground truncate">{props.id}</Text>
-      <Button size="icon-xs" variant="ghost-muted" icon={copied() ? "check" : "copy"} accessibilityLabel={copied() ? "Copied" : `Copy the trace ID ${props.id}`} hint="Copy" onPress={() => copy(props.id)} />
-    </View>
-  );
-}

@@ -1,9 +1,8 @@
-// What a server does right now, what it used, what went wrong, and where it reports to.
+// What a server does right now, what it used, its version and its logs.
 import { client } from "../../shell/api";
 import { EmptyState, SettingsGroup } from "../../ui";
-import { TelemetryExport } from "./diagnostics/export";
 import { History } from "./diagnostics/history";
-import { Logs } from "./diagnostics/logs";
+import { VersionsAndLogs } from "./diagnostics/logs";
 import { Processes } from "./diagnostics/processes";
 import { PageColumn } from "./page";
 import { oneServer, ScopeBar } from "./ScopeBar";
@@ -28,8 +27,7 @@ export function DiagnosticsPage() {
           >
             <Target id="processes"><Processes server={server().server} /></Target>
             <History server={server().server} />
-            <Target id="logs"><Logs server={server().server} /></Target>
-            <Target id="telemetry-export"><TelemetryExport server={server().server} /></Target>
+            <VersionsAndLogs server={server().server} />
           </If>
         )}
       </Each>

@@ -10,14 +10,14 @@ use vanish_contracts::{
     OrchestrationV2TurnItemStatus as Status, ProviderApprovalDecision, RuntimeRequestId,
 };
 
-use super::config::{T3_DIRECT_SERVER, T3_SERVER};
+use super::config::{VANISH_DIRECT_SERVER, VANISH_SERVER};
 use super::items::str_of;
 use super::state::State;
 use super::turns::Turn;
 use crate::ids;
 use crate::model::{IdRequest, ProviderError, ProviderErrorKind, RequestAnswer, Update};
 use crate::sessions::bridge::{ItemBase, strong_ref, turn_item, weak_ref};
-use crate::sessions::presentation::t3_tool_id;
+use crate::sessions::presentation::vanish_tool_id;
 
 #[derive(Default)]
 pub(super) struct SessionRequests {
@@ -34,7 +34,7 @@ struct Pending {
 enum PendingKind {
     Approval {
         kind: &'static str,
-        /// A T3 server's confirmation: "always" is T3's to remember, not Codex's.
+        /// A Vanish server's confirmation: "always" is Vanish's to remember, not Codex's.
         own_server: bool,
         project: Option<CodexMcpToolApproval>,
     },
@@ -169,9 +169,9 @@ impl State {
         };
         let token = owner.session;
         let elicitation = request.kind == ApprovalKind::McpElicitation;
-        // A confirmation is named after its server; a URL one of T3 does not exist.
+        // A confirmation is named after its server; a URL one of Vanish does not exist.
         let own_server = elicitation
-            && [T3_SERVER, T3_DIRECT_SERVER].iter().any(|server| {
+            && [VANISH_SERVER, VANISH_DIRECT_SERVER].iter().any(|server| {
                 request
                     .mcp
                     .as_ref()
@@ -223,7 +223,7 @@ impl State {
         self.emit_all(token, records.updates);
     }
 
-    /// The approval of a T3 tool that the project can remember.
+    /// The approval of a Vanish tool that the project can remember.
     fn project_approval(
         &self,
         turn: &Turn,
@@ -231,7 +231,8 @@ impl State {
     ) -> Option<CodexMcpToolApproval> {
         let tool = tool?;
         let session = self.sessions.get(&turn.session)?;
-        if !session.loaded.has_t3_mcp || t3_tool_id(&tool.tool) != Some(tool.tool.as_str()) {
+        if !session.loaded.has_vanish_mcp || vanish_tool_id(&tool.tool) != Some(tool.tool.as_str())
+        {
             return None;
         }
         read(json!({
@@ -614,7 +615,7 @@ impl State {
                     )));
                 };
                 let always = given == ProviderApprovalDecision::AcceptAlways;
-                // T3 checks its own grant on every call, so Codex is told only "accept".
+                // Vanish checks its own grant on every call, so Codex is told only "accept".
                 let sent = if always && *own_server {
                     Decision::Accept
                 } else {
@@ -657,7 +658,7 @@ impl State {
         );
         base.title = Some("Tool approval not saved".to_owned());
         let message = format!(
-            "Approved {} for this call only. T3 Code couldn't save the project approval and \
+            "Approved {} for this call only. Vanish couldn't save the project approval and \
              will ask again next time.",
             approval.tool
         );

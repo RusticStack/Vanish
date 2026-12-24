@@ -16,7 +16,8 @@ fn is_unsafe(c: char) -> bool {
 pub fn thread_link(environment: &EnvironmentId, thread: &ThreadId, title: &str) -> String {
     let part = |text: &str| {
         if text.contains(is_unsafe) || text.contains('/') {
-            encoded(text)
+            // Round brackets are kept by URLs and would end the Markdown link.
+            encoded(text).replace('(', "%28").replace(')', "%29")
         } else {
             text.to_owned()
         }

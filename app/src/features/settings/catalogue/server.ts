@@ -432,7 +432,7 @@ export const maintenance = page("maintenance", [
         id: "diagnostics",
         title: "Diagnostics",
         description: "Look at a server's processes, resource use and logs.",
-        terms: "traces history failures spans cpu memory monitor timeline opentelemetry export",
+        terms: "history failures cpu memory monitor timeline versions",
         kind: "custom",
       },
     ],

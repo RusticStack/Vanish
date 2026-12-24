@@ -23,7 +23,7 @@ const ROOT_CHECKPOINT_SCOPE_NAME: &str = "root";
 const MAX_SCHEMA_CHARS: usize = 32_000;
 
 /// Why a message cannot be asked for a result under this schema (`outputRequestProblem`).
-pub(crate) fn output_request_problem(
+pub fn output_request_problem(
     schema: &IndexMap<String, Value>,
     text: &str,
     attachments: &[ChatAttachment],
@@ -137,9 +137,7 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
             OrchestrationV2Command::PreparedRunRelease(command) => prepared::release(plan, command),
             OrchestrationV2Command::PreparedRunFail(command) => prepared::fail(plan, command),
             OrchestrationV2Command::PreparedRunRetry(command) => prepared::retry(plan, command),
-            OrchestrationV2Command::CheckpointRollback(command) => {
-                rollback::request(plan, command)
-            }
+            OrchestrationV2Command::CheckpointRollback(command) => rollback::request(plan, command),
             OrchestrationV2Command::ProviderSessionDetach(command) => detach(plan, command),
             _ => Ok(()),
         },

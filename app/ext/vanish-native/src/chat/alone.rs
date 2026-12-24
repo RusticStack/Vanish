@@ -1,0 +1,121 @@
+//! A chat nobody can write to: a subagent that its provider runs by itself.
+
+use nsh_core::prelude::*;
+use vanish_client::chat::model_name;
+use vanish_client::contracts::{
+    DateTimeUtc, OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
+    OrchestrationV2CreationSource as CreationSource, OrchestrationV2ShellThreadStatus as Status,
+};
+use vanish_client::{Client, ServerKey};
+
+use super::rows::{ChatAgentState, number, shared, wire};
+use crate::live::LiveValue;
+use crate::threads::{Provider, provider};
+
+/// How such a chat stands.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatLone {
+    /// The chat that started it.
+    pub parent: Option<SharedString>,
+    pub provider: Option<Provider>,
+    pub model: SharedString,
+    pub state: ChatAgentState,
+    /// "Needs approval", "Needs input".
+    pub needs: Option<SharedString>,
+    /// Epoch milliseconds.
+    pub started_at: Option<f64>,
+    pub ended_at: Option<f64>,
+}
+
+/// Follows a chat for as long as nobody can write to it.
+#[class]
+pub struct ChatAlone(LiveValue<Option<ChatLone>>);
+
+#[class]
+impl ChatAlone {
+    pub fn new(server: String, thread: String) -> ChatAlone {
+        let server = ServerKey::new(server);
+        let key = server.clone();
+        let id = thread.clone();
+        ChatAlone(LiveValue::new(
+            move |changes| {
+                let changed = changes.servers.get(&key);
+                changed.is_some_and(|server| {
+                    server.chats_reset
+                        || server.config
+                        || server.chats.iter().any(|chat| **chat == *id)
+                })
+            },
+            move |client| alone(client, &server, &thread),
+        ))
+    }
+
+    /// Null when it takes messages.
+    pub fn now(&self) -> Option<ChatLone> {
+        self.0.now()
+    }
+
+    /// Hears every later state.
+    pub fn on_change(&self, #[args(chat)] listener: Callback<Option<ChatLone>>) -> Stop {
+        self.0.on_change(listener)
+    }
+}
+
+const fn state(status: &Status) -> ChatAgentState {
+    match status {
+        Status::Idle => ChatAgentState::Idle,
+        Status::Preparing | Status::Queued | Status::Starting => ChatAgentState::Queued,
+        Status::Running => ChatAgentState::Running,
+        Status::Waiting => ChatAgentState::Waiting,
+        Status::Completed => ChatAgentState::Completed,
+        Status::Failed => ChatAgentState::Failed,
+        Status::Interrupted | Status::Cancelled | Status::RolledBack => ChatAgentState::Stopped,
+    }
+}
+
+fn alone(client: &Client, server: &ServerKey, thread: &str) -> Option<ChatLone> {
+    let server = client.server(server)?;
+    let shell = server.chats.threads.get(thread)?;
+    let subagent = shell.lineage.relationship_to_parent == Some(Relationship::Subagent);
+    if !subagent || shell.creation_source != CreationSource::Provider {
+        return None;
+    }
+    let at = |time: &Option<Option<DateTimeUtc>>| {
+        let time = time.as_ref().and_then(Option::as_ref);
+        time.map(|time| number(time.epoch_millis()))
+    };
+    let state = state(&shell.status);
+    let works = matches!(
+        state,
+        ChatAgentState::Queued | ChatAgentState::Running | ChatAgentState::Waiting
+    );
+    let needs =
+        shell
+            .pending_runtime_request
+            .as_ref()
+            .map(|request| match wire(&request.kind).as_str() {
+                "user_input" | "mcp_elicitation" => "Needs input",
+                _ => "Needs approval",
+            });
+    Some(ChatLone {
+        parent: shell
+            .lineage
+            .parent_thread_id
+            .as_ref()
+            .map(|parent| shared(parent.as_str())),
+        provider: provider(server.config.as_deref(), shell),
+        model: shared(server.config.as_deref().map_or_else(
+            || shell.model_selection.model.to_string(),
+            |config| {
+                let instance = shell.model_selection.instance_id.as_str();
+                model_name(&config.providers, instance, &shell.model_selection.model)
+            },
+        )),
+        state,
+        needs: needs.map(Into::into),
+        started_at: at(&shell.latest_run_started_at),
+        ended_at: (!works)
+            .then(|| at(&shell.latest_run_completed_at))
+            .flatten(),
+    })
+}
