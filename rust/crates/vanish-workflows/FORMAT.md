@@ -52,11 +52,11 @@ of `limit` places shared by all runs; `limit: 1` is a lock).
 - id: review
   agent: Review the change for ${{ input.tag }}.
   project: C:/code/app             # or thread: ${{ steps.earlier.thread }}
-  model: { instance: claude, model: claude-sonnet-5-6 }
+  model: { instanceId: claudeAgent, model: claude-sonnet-5-6 }
   returns: { type: object, required: [ok], properties: { ok: { type: boolean } } }
   timeout: 1h                      # then the turn is stopped and the step failed
   quiet: 10m                       # the agent may answer from a later turn
-  workspace: { type: worktree }    # also title, environment, runtime_mode, interaction_mode
+  workspace: { type: worktree, baseRef: main }   # also title, environment, runtime_mode, interaction_mode
   # A turn that dies is tried once more. Then the run pauses until someone resumes it.
 
 - id: ok
