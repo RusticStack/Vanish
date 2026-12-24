@@ -17,7 +17,7 @@ Assistant = "assistant",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationThreadSearchMatch {
     pub thread_id: ThreadId,
@@ -48,7 +48,7 @@ pub struct OrchestrationThreadSearchMatch {
     pub message_id: Option<MessageId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationSearchThreadsError {
     #[serde(rename = "_tag")]
@@ -63,7 +63,7 @@ pub struct OrchestrationSearchThreadsError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationSearchThreadsInput {
     #[serde(deserialize_with = "de_string_3")]
@@ -76,7 +76,7 @@ pub struct OrchestrationSearchThreadsInput {
     pub limit: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationSearchThreadsResult {
     pub matches: Vec<OrchestrationThreadSearchMatch>,

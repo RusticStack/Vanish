@@ -2253,6 +2253,16 @@ dependencies = [
  "serde_json",
  "url",
  "vanish-contracts",
+ "vanish-contracts-derive",
+]
+
+[[package]]
+name = "vanish-contracts-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2408,12 +2418,14 @@ dependencies = [
  "getrandom 0.4.4",
  "indexmap",
  "regex-lite",
+ "saphyr-parser",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror",
  "tokio",
  "tracing",
+ "url",
  "vanish-acp",
  "vanish-claude",
  "vanish-codex",

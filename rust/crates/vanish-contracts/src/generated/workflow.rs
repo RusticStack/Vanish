@@ -20,7 +20,7 @@ Cancelled = "cancelled",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowAnswerInput {
     pub run_id: String,
@@ -30,7 +30,7 @@ pub struct WorkflowAnswerInput {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowCounts {
     #[serde(serialize_with = "json::numbers")]
@@ -41,14 +41,14 @@ pub struct WorkflowCounts {
     pub total: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowDefinitionChangeResult {
     pub changed: bool,
     pub problems: Vec<WorkflowDefinitionProblem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowDefinitionProblem {
     pub message: String,
@@ -62,13 +62,13 @@ pub struct WorkflowDefinitionProblem {
     pub line: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowDefinitionDeleteInput {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowDefinitionFile {
     pub name: String,
@@ -77,7 +77,7 @@ pub struct WorkflowDefinitionFile {
     pub problems: Vec<WorkflowDefinitionProblem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowDefinitionFiles {
     pub directory: String,
@@ -90,17 +90,16 @@ pub struct WorkflowDefinitionFiles {
     pub problem: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct WorkflowDefinitionGetInput {}
+pub type WorkflowDefinitionGetInput = AgentSessionScanInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowDefinitionSaveInput {
     pub name: String,
     pub source: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowDefinitionState {
     #[serde(serialize_with = "json::numbers")]
@@ -109,7 +108,7 @@ pub struct WorkflowDefinitionState {
     pub problem: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowHook {
     pub workflow: String,
@@ -117,7 +116,7 @@ pub struct WorkflowHook {
     pub path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowQuestion {
     pub run_id: String,
@@ -130,7 +129,7 @@ pub struct WorkflowQuestion {
     pub thread: Option<WorkflowQuestionThread>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowQuestionThread {
     pub thread_id: String,
@@ -138,7 +137,7 @@ pub struct WorkflowQuestionThread {
     pub environment_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRequestError {
     #[serde(rename = "_tag")]
@@ -146,7 +145,7 @@ pub struct WorkflowRequestError {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRun {
     pub run_id: String,
@@ -180,7 +179,7 @@ pub struct WorkflowRun {
     pub ended_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunSubject {
     pub kind: String,
@@ -191,7 +190,7 @@ pub struct WorkflowRunSubject {
     pub url: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunProgress {
     #[serde(serialize_with = "json::numbers")]
@@ -202,7 +201,7 @@ pub struct WorkflowRunProgress {
     pub step: Option<WorkflowRunProgressStep>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunProgressStep {
     pub name: String,
@@ -211,7 +210,7 @@ pub struct WorkflowRunProgressStep {
     pub started_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunCancelInput {
     pub run_id: String,
@@ -219,7 +218,7 @@ pub struct WorkflowRunCancelInput {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunDetail {
     pub run: WorkflowRun,
@@ -231,7 +230,7 @@ pub struct WorkflowRunDetail {
     pub children: Option<Vec<WorkflowRun>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowStep {
     pub name: String,
@@ -279,7 +278,7 @@ Failed = "failed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunReference {
     pub kind: String,
@@ -301,26 +300,22 @@ Step = "step",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunGetInput {
     pub run_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkflowRunResumeInput {
-    pub run_id: String,
-}
+pub type WorkflowRunResumeInput = WorkflowRunGetInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunsAbout {
     pub runs: Vec<WorkflowRun>,
     pub questions: Vec<WorkflowQuestion>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunsAboutInput {
     pub subject: String,
@@ -332,7 +327,7 @@ pub struct WorkflowRunsAboutInput {
     pub pull_request: Option<PullRequestRef>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunsChange {
     #[serde(rename = "_tag")]
@@ -345,14 +340,14 @@ pub struct WorkflowRunsChange {
     pub unlisted: Option<WorkflowRunsUnlisted>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunsChangeClosedItem {
     pub run_id: String,
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunsUnlisted {
     #[serde(serialize_with = "json::numbers")]
@@ -361,7 +356,7 @@ pub struct WorkflowRunsUnlisted {
     pub questions: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunsSnapshot {
     pub workflows: Vec<WorkflowSummary>,
@@ -373,7 +368,7 @@ pub struct WorkflowRunsSnapshot {
     pub unlisted: Option<WorkflowRunsUnlisted>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowSummary {
     pub name: String,
@@ -384,14 +379,14 @@ pub struct WorkflowSummary {
     pub asks: Option<Vec<WorkflowSummaryAsksItem>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowSummaryAsksItem {
     pub kind: String,
     pub label: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunsSubscribeInput {
     #[serde(

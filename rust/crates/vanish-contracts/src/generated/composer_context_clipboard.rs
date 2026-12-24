@@ -8,7 +8,7 @@ use crate::*;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposerContextClipboardFragment {
     pub version: lit::N1,
@@ -17,7 +17,7 @@ pub struct ComposerContextClipboardFragment {
     pub records: Vec<ComposerContextRecord>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ComposerContextClipboardFragmentSource {
     pub environment_id: EnvironmentId,
