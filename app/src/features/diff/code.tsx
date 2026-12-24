@@ -355,18 +355,20 @@ export function Code(props: {
           </View>
         )}
       </Each>
-      {query() ? (
+      <If when={query()}>
+        {(now) => (
         <FindBar
           ref={(input) => (field = input)}
-          query={query()!}
+          query={now()}
           result={result()}
-          invalid={hits().failure !== null || (query()!.text !== "" && hits().count === 0)}
+          invalid={hits().failure !== null || (now().text !== "" && hits().count === 0)}
           onChange={search}
           onNext={() => goTo(untracked(current) + 1)}
           onPrevious={() => goTo(untracked(current) < 0 ? -1 : untracked(current) - 1)}
           onClose={() => query.set(null)}
         />
-      ) : null}
+        )}
+      </If>
     </View>
   );
 }

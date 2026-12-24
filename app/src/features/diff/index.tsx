@@ -114,10 +114,11 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
 
   return (
     <View class="min-h-0 flex-1">
-      {folder() ? (
+      <If when={folder()}>
+        {(place) => (
         <Toolbar
           chat={props.chat}
-          folder={folder()!}
+          folder={place()}
           scope={scope()}
           title={title()}
           state={state()}
@@ -128,10 +129,9 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
           onRefresh={() => shown()?.rust.refresh()}
           onFoldAll={(open) => shown()?.rust.setAllOpen(open)}
         />
-      ) : null}
-      {problem() ? (
-        <Message text={problem()!} />
-      ) : (
+        )}
+      </If>
+      <If when={problem() === null} else={<Message text={problem() ?? ""} />}>
         <Each of={shown() ? [shown()!] : []} key={(on) => on.key}>
           {(on) => (
             <Comparison
@@ -147,8 +147,10 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
             />
           )}
         </Each>
-      )}
-      {!problem() && !shown() ? <Loading label="Checking file access..." /> : null}
+        <If when={shown() === null}>
+          <Loading label="Checking file access..." />
+        </If>
+      </If>
     </View>
   );
 }
@@ -168,6 +170,7 @@ function Comparison(
   const state = props.shown.state;
   const phase = computed(() => state().phase);
   const none = computed(() => state().files === 0);
+  const withTree = computed(() => treeOpen() && phase() === "ready" && !none());
   const body = () => {
     if (phase() === "loading") return <Loading label={props.label} />;
     if (phase() === "failed") {
@@ -196,12 +199,14 @@ function Comparison(
   };
   return (
     <View class="min-h-0 flex-1">
-      {state().notice ? (
-        <View class="border-b border-border bg-muted px-3 py-1.5" accessibilityLiveRegion="polite">
-          <Text class="text-2xs text-muted-foreground">{state().notice}</Text>
-        </View>
-      ) : null}
-      {treeOpen() && phase() === "ready" && !none() ? (
+      <If when={state().notice}>
+        {(notice) => (
+          <View class="border-b border-border bg-muted px-3 py-1.5" accessibilityLiveRegion="polite">
+            <Text class="text-2xs text-muted-foreground">{notice()}</Text>
+          </View>
+        )}
+      </If>
+      {withTree() ? (
         <Split onResize={(sizes) => batch(() => sizes[1] && setTreeWidth(sizes[1]))}>
           <SplitPanel minSize={256}>{body()}</SplitPanel>
           <SplitPanel size={untracked(treeWidth)} minSize={TREE.min} maxSize={TREE.max}>
