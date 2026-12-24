@@ -31,16 +31,14 @@ async fn start(
 ) -> Result<OrchestrationV2ThreadLaunchResult, IntakeError> {
     let checks = matches!(&input.workspace_strategy, Strategy::Worktree(new) if new.base_ref.is_none());
     let project_check_started_at = checks.then(iso_now);
-    let launches = &server.launches;
+    let launches = &server.intake.launches;
     let workspace_strategy = launches.resolve_client_workspace_strategy(&input).await?;
     launches
         .check_worktree_base(&input.project_id, &workspace_strategy, Some(&input.command_id))
         .await?;
     let launched = server
         .intake
-        .launch(
-            launches,
-            LaunchInput {
+        .launch(LaunchInput {
                 command_id: input.command_id,
                 thread_id: input.thread_id,
                 reuse_existing_thread: input.reuse_existing_thread == Some(true),
@@ -75,8 +73,7 @@ async fn start(
                 delegated_from: None,
                 launched_from: None,
                 workflow_run: None,
-            },
-        )
+            })
         .await?;
     let id = launched.thread_id.clone();
     let projection = server

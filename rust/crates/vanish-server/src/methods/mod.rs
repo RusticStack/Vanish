@@ -8,6 +8,7 @@ mod discovery;
 mod files;
 mod folders;
 mod git;
+mod launch;
 pub(crate) mod machine;
 mod orca;
 mod orchestration;
@@ -244,6 +245,7 @@ pub(crate) fn call(
         Method::ProviderInstallSubscribe => {
             many!(ProviderInstallSubscribe, providers::install_states)
         }
+        Method::LaunchThread => one!(LaunchThread, launch::launch),
         Method::OrcaScan => one!(OrcaScan, orca::scan),
         Method::OrcaImport => many!(OrcaImport, orca::import),
         _ => Box::pin(std::future::ready(not_available(method))),

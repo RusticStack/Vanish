@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use vanish_assets::Assets;
 use vanish_core::dispatch::Dispatcher;
+use vanish_core::dispatch::launch::Launches;
 use vanish_core::effects::Effects;
 use vanish_core::model::SettingsSource as _;
 use vanish_core::recovery;
@@ -53,6 +54,7 @@ use crate::host::assets::AssetHost;
 use crate::host::chats::ChatHost;
 use crate::host::cleanup::CleanupHost;
 use crate::host::core::{CoreHost, Policy, Preparing};
+use crate::host::launch::ChatStarts;
 use crate::host::projects::{Overrides, ProjectsHost};
 use crate::host::records::{CurrentSettings, Records};
 use crate::host::secret_requests::SecretRequests;
@@ -363,6 +365,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         source: Arc::clone(&source.host),
         secrets: Arc::clone(&secrets),
         threads: threads.clone(),
+        environment_id: environment.id.clone(),
+        launches: OnceLock::new(),
     });
     let wake = Arc::new(Notify::new());
     let scheduled = ScheduledTasks::open(
@@ -374,7 +378,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     .await?;
     let workflows = Workflows::open(
         db.clone(),
-        host,
+        Arc::clone(&host) as _,
         Arc::new(SystemClock),
         Arc::clone(&wake),
         workflow::Config {
@@ -435,7 +439,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         }),
     );
     let stop = CancellationToken::new();
-    let host = CoreHost {
+    let setup_scripts = SetupScripts::new(terminals.clone(), stop.clone());
+    let core_host = CoreHost {
         records: records.clone(),
         leases: disk.leases.clone(),
         restorer: Arc::clone(&disk.restorer),
@@ -446,18 +451,18 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         terminals: terminals.clone(),
         scheduled: scheduled.clone(),
         preparing,
-        setup_scripts: SetupScripts::new(terminals.clone(), stop.clone()),
+        setup_scripts: setup_scripts.clone(),
         stop: stop.clone(),
     };
     let policy = Arc::new(Policy {
-        folders: host.folders(),
+        folders: core_host.folders(),
         runtime: tokio::runtime::Handle::current(),
         modes: Arc::new({
             let providers = providers.clone();
             move |id| providers.runtime_modes(id)
         }),
     });
-    let effects = core.effects(&disk, Arc::new(host), policy);
+    let effects = core.effects(&disk, Arc::new(core_host), policy);
     let cleanup = StorageCleanup::new(
         Arc::new(CleanupHost {
             records: records.clone(),
@@ -495,6 +500,23 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         vanish_workspace::paths::text(&paths.base_dir),
         tokio::runtime::Handle::current(),
     );
+    let launches = Launches::new(
+        Dispatcher::clone(&core.dispatcher),
+        Arc::new(ChatStarts {
+            records: records.clone(),
+            driver: disk.driver.clone(),
+            task_folders: Arc::clone(&disk.task_folders),
+            clones: clones.clone(),
+            managed: Arc::clone(workspaces.folders()),
+            setup_scripts,
+            terminals: terminals.clone(),
+            providers: providers.clone(),
+            stop: stop.clone(),
+        }),
+        setups.clone(),
+    );
+    // The projects behind a launch ask the schedules, which ask this host.
+    let _ = host.launches.set(launches.clone());
     let server = Arc::new(Server {
         cleanup,
         database: DatabaseCare::new(records.clone()),
@@ -512,6 +534,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             records: records.clone(),
             dispatcher: Dispatcher::clone(&core.dispatcher),
             assets: assets.clone(),
+            launches,
         },
         diffs: Diffs {
             store: records.store.clone(),
