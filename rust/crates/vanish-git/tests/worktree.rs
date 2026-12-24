@@ -12,6 +12,7 @@ use std::path::Path;
 use driver_support::{Oracle, Step, call, compare};
 use serde_json::{Value, json};
 use support::{commit_all, remove, run, write};
+use vanish_recordings::ORIGINAL_PROJECT_FILE;
 
 /// `root/repo` with an ignore rule and one commit.
 fn repository(root: &Path) {
@@ -190,7 +191,7 @@ async fn removes_worktrees_like_the_typescript_driver() {
         (
             "locked by an interrupted creation",
             |r| {
-                let reason = "t3-create-0f9b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
+                let reason = "vanish-create-0f9b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
                 run(
                     &r.join("repo"),
                     &["worktree", "lock", "--reason", reason, "../wt"],
@@ -472,7 +473,7 @@ async fn creates_worktrees_like_the_typescript_driver() {
         ),
         (
             "new branch with a base",
-            json!({ "refName": "main", "newRefName": "t3/one", "baseRefName": "main" }),
+            json!({ "refName": "main", "newRefName": "vanish/one", "baseRefName": "main" }),
             json!({}),
             true,
         ),
@@ -590,6 +591,12 @@ async fn creates_worktrees_like_the_typescript_driver() {
     assert!(second.ends_with("-2"), "{second}");
 }
 
+/// The project's file under the name each side looks for.
+fn project_file(root: &Path, contents: &str) {
+    write(root, "repo/vanish.json", contents);
+    write(root, &format!("repo/{ORIGINAL_PROJECT_FILE}"), contents);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn honors_project_files_and_hooks_like_the_typescript_driver() {
     let Some(mut oracle) = Oracle::start() else {
@@ -600,9 +607,8 @@ async fn honors_project_files_and_hooks_like_the_typescript_driver() {
 
     let sparse = |root: &Path| {
         repository(root);
-        write(
+        project_file(
             root,
-            "repo/t3.json",
             "{ // sparse\n \"worktreeSparsePatternsPath\": \"./sparse\", }",
         );
         write(root, "repo/sparse", "/dir/\n");
@@ -626,7 +632,7 @@ async fn honors_project_files_and_hooks_like_the_typescript_driver() {
     ] {
         let setup = |root: &Path| {
             repository(root);
-            write(root, "repo/t3.json", project);
+            project_file(root, project);
             commit_all(&root.join("repo"), "project");
         };
         let answers = compare(oracle, name, &setup, &[creation(input(), json!({}))]).await;
@@ -716,7 +722,7 @@ async fn checks_out_submodules_like_the_typescript_driver() {
         let setup = |root: &Path| {
             nested_submodules(root);
             if let Some(project) = project {
-                write(root, "repo/t3.json", project);
+                project_file(root, project);
                 commit_all(&root.join("repo"), "project");
             }
         };

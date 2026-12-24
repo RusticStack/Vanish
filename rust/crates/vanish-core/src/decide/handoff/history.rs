@@ -13,7 +13,7 @@ use super::super::items::TurnItemExt;
 use super::super::text::{utf16_len, utf16_prefix, utf16_suffix};
 use super::super::thread_state::{Sender, is_compaction_command, with_sender_note};
 
-/// The token cap of a handoff. Today's `T3CODE_CONTEXT_HANDOFF_TOKEN_CAP` override is gone.
+/// The token cap of a handoff, unless `VANISH_CONTEXT_HANDOFF_TOKEN_CAP` names another.
 pub const DEFAULT_HANDOFF_TOKEN_CAP: u64 = 16_000;
 const HANDOFF_BYTE_CAP: u64 = 64_000;
 pub const HANDOFF_COMMAND_OUTPUT_CHARS: usize = 2_000;

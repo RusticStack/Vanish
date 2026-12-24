@@ -12,7 +12,7 @@ use crate::ServerConfig;
 use crate::composer::{REASONING_IDS, continues, last_begun, provider_label};
 
 /// The protocol's word for the effort an account does not name.
-const UNNAMED_EFFORT: &str = "t3:default";
+const UNNAMED_EFFORT: &str = "vanish:default";
 
 fn provider<'a>(providers: &'a [ServerProvider], instance: &str) -> Option<&'a ServerProvider> {
     providers

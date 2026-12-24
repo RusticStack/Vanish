@@ -58,7 +58,7 @@ use crate::model::{Command, EffectRequest, Error, EventBody, IdRequest, Provider
 
 /// The longest message a provider takes (`PROVIDER_SEND_TURN_MAX_INPUT_CHARS`).
 const MAX_INPUT_CHARS: usize = 120_000;
-const WORKSPACE_MISSING_ERROR_CODE: &str = "t3_workspace_missing";
+const WORKSPACE_MISSING_ERROR_CODE: &str = "vanish_workspace_missing";
 pub(super) const WORKSPACE_PREPARATION_INPUT: &str = "Preparing workspace";
 /// An agent's queued message that waited this long stops later ones from steering past it.
 const QUEUED_TURN_STEER_WINDOW_MS: i64 = 5 * 60_000;

@@ -657,7 +657,7 @@ fn progress_sink(
             }
             WorktreeProgress::SubmodulesDisabled(by) => {
                 let source = match by {
-                    SubmodulesDisabledBy::ProjectFile => "t3.json",
+                    SubmodulesDisabledBy::ProjectFile => "vanish.json",
                     SubmodulesDisabledBy::Settings => "settings",
                 };
                 let detail = format!("disabled in {source}");
