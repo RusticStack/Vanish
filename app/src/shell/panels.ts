@@ -144,12 +144,12 @@ function save() {
   if (saving !== null) return;
   saving = setTimeout(() => {
     saving = null;
-    const list = [...untracked(states)].flatMap(([key, state]) => {
+    const list = [...untracked(states)].flatMap(([key, state]): [string, PanelState][] => {
       const surfaces = state.surfaces.filter((surface) => lasting.has(surface.kind)).map(({ place: _, ...surface }) => surface);
       const { width } = state;
-      if (surfaces.length === 0) return width === null ? [] : [[key, { ...closed, width }] as const];
+      if (surfaces.length === 0) return width === null ? [] : [[key, { ...closed, width }]];
       const active = surfaces.some((surface) => surface.id === state.active) ? state.active : surfaces[0]!.id;
-      return [[key, { ...closed, open: state.open, surfaces, active, width }] as const];
+      return [[key, { ...closed, open: state.open, surfaces, active, width }]];
     });
     void read.then(() => Storage.setItem(KEY, JSON.stringify(list))).catch((error) => console.warn("the open panels could not be saved", error));
   }, 400);
