@@ -23,7 +23,6 @@ function ThisComputer(props: { machine: Machine }) {
   const data = connectionsData();
   const { copied, copy } = useCopy();
   const tailscale = () => data.tailscale();
-  const missing = computed(() => tailscale().phase === "missing");
   const toggle = async (enabled: boolean) => {
     const { id } = props.machine;
     if (!enabled && !(await confirm({ title: "Stop running agents on this computer?", description: "Agents and terminals running here stop, and your other devices cannot reach this computer. Projects and chats stay.", confirmLabel: "Turn off", destructive: true }))) return;
@@ -31,6 +30,7 @@ function ThisComputer(props: { machine: Machine }) {
   };
   const words = () =>
     ({
+      unknown: "Looking for it…",
       on: `On, as “${tailscale().name}”. Your phone and your other computers reach this one without signing in, as long as they use your Tailscale account.`,
       off: "Tailscale is off, so only this computer can use Vanish here. Turn it on to use your phone or another computer.",
       missing: "Not installed. With it, your phone and your other computers reach this one safely, from anywhere and without signing in to Vanish.",
@@ -41,14 +41,15 @@ function ThisComputer(props: { machine: Machine }) {
         <Switch checked={props.machine.enabled} accessibilityLabel="Run agents on this computer" onChange={(enabled) => void toggle(enabled)} />
       </SettingsRow>
       <SettingsRow title="Tailscale" description={words()}>
-        {missing() ? (
+        <If when={tailscale().phase === "missing"}>
           <Button size="sm" variant="outline" icon="external-link" label="Get Tailscale" onPress={() => void openWebPage("https://tailscale.com/download")} />
-        ) : (
+        </If>
+        <If when={tailscale().phase === "on" || tailscale().phase === "off"}>
           <View class="flex-row items-center gap-1.5">
             <Icon name={tailscale().phase === "on" ? "circle-check" : "circle-minus"} size="sm" tone={tailscale().phase === "on" ? "success" : "muted"} />
             <Text class="text-sm text-foreground">{tailscale().phase === "on" ? "On" : "Off"}</Text>
           </View>
-        )}
+        </If>
       </SettingsRow>
       <If when={data.mcpUrl() && props.machine.enabled}>
         <SettingsRow title="Address for agents" description={`Gives an agent on this computer Vanish's tools (MCP): ${data.mcpUrl()}`}>
@@ -84,6 +85,7 @@ function LoadBalancing(props: { machines: readonly Machine[] }) {
 
 export function ConnectionsPage() {
   const data = connectionsData();
+  const phase = computed(() => data.phase());
   const adding = signal(false);
   const refreshing = signal(false);
   const of = (kind: Machine["kind"]) => pinnedFirst(data.machines().filter((machine) => machine.kind === kind));
@@ -93,12 +95,13 @@ export function ConnectionsPage() {
     await attempt("Could not look for computers", () => data.refresh());
     refreshing.set(false);
   };
+  void refresh();
   return (
     <Page
       title="Environments"
       description="The computers your projects and agents run on."
       actions={
-        data.phase() === "ready" ? (
+        phase() === "ready" ? (
           <View class="flex-row items-center gap-1">
             <Button size="icon-sm" variant="ghost-muted" icon="refresh-cw" loading={refreshing()} accessibilityLabel="Look for computers again" hint="Look again" onPress={() => void refresh()} />
             <Button size="sm" variant="outline" icon="plus" label="Add server" onPress={() => adding.set(true)} />
@@ -106,13 +109,13 @@ export function ConnectionsPage() {
         ) : undefined
       }
     >
-      {data.phase() === "loading" ? (
+      {phase() === "loading" ? (
         <View class="gap-3 rounded-2xl border border-border bg-card p-4" accessibilityLabel="Loading computers">
           <Skeleton class="h-4 w-40" />
           <Skeleton class="h-4 w-full" />
           <Skeleton class="h-4 w-2/3" />
         </View>
-      ) : data.phase() === "failed" ? (
+      ) : phase() === "failed" ? (
         <EmptyState class="min-h-80" icon="circle-alert" title="Computers could not be loaded" description={data.message() ?? undefined} actions={<Button variant="outline" icon="refresh-cw" label="Try again" loading={refreshing()} onPress={() => void refresh()} />} />
       ) : (
         <View class="gap-6">

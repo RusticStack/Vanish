@@ -176,6 +176,7 @@ impl LaunchSlot {
             capacity,
             key: 0,
             released: mpsc::unbounded_channel().0,
+            waiting: Arc::new(watch::Sender::new(false)),
             resend: None,
         }
     }
