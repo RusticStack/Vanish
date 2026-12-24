@@ -21,6 +21,7 @@ use vanish_contracts::{
     ServerProviderUsageLimits, ServerProviderUsageWindow, ServerProviderVersionAdvisoryStatus,
     ServerProviderWorkspaceSnapshot, ServerSettings,
 };
+use vanish_core::sessions::codex::{CodexAdapter, WeakCodexAdapter};
 
 use crate::antigravity::AntigravityAccount;
 use crate::auth::{self, Flow, setup_error};
@@ -473,6 +474,8 @@ pub(crate) struct Inner {
     programs: [Arc<RwLock<()>>; 3],
     pub(crate) maintenance: Maintenance,
     sessions: OnceLock<Arc<dyn OpenSessions>>,
+    /// The Codex bridges that still have a chat, or may open one.
+    codex: Mutex<Vec<WeakCodexAdapter>>,
     redemptions: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Option<String>>>>>,
     /// Held while the cache files are written.
     caching: Mutex<()>,
@@ -529,6 +532,7 @@ impl Providers {
             programs: Default::default(),
             maintenance: Maintenance::default(),
             sessions: OnceLock::new(),
+            codex: Mutex::default(),
             facts: watch::Sender::new(()),
             redemptions: Mutex::default(),
             caching: Mutex::default(),
@@ -882,6 +886,32 @@ impl Providers {
                 &format!("Provider instance {id} was reconfigured."),
             )
             .await;
+        }
+    }
+
+    pub(crate) fn keep_codex(&self, adapter: WeakCodexAdapter) {
+        let mut kept = lock(&self.0.codex);
+        kept.retain(|kept| kept.upgrade().is_some());
+        kept.push(adapter);
+    }
+
+    fn codex(&self) -> Vec<CodexAdapter> {
+        let kept = lock(&self.0.codex);
+        kept.iter().filter_map(WeakCodexAdapter::upgrade).collect()
+    }
+
+    /// The user stopped the command of this item outside a turn: its end wakes nobody. Only the
+    /// Codex chat that runs it takes note.
+    pub async fn command_stopped(&self, item_id: &str) {
+        for adapter in self.codex() {
+            adapter.command_stopped(item_id.to_owned()).await;
+        }
+    }
+
+    /// That stop did not happen: the command's end asks for a new turn again.
+    pub async fn command_stop_abandoned(&self, item_id: &str) {
+        for adapter in self.codex() {
+            adapter.command_stop_abandoned(item_id.to_owned()).await;
         }
     }
 

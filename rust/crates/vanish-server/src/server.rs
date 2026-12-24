@@ -58,7 +58,7 @@ use crate::environment::Environment;
 use crate::host::assets::AssetHost;
 use crate::host::chats::ChatHost;
 use crate::host::cleanup::CleanupHost;
-use crate::host::computer::Computer;
+use crate::host::computer::{Computer, Stops};
 use crate::host::core::{CoreHost, Policy, Preparing};
 use crate::host::launch::ChatStarts;
 use crate::host::mcp::ToolHost;
@@ -477,6 +477,10 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     };
     core.sessions
         .use_machine(Arc::new(Computer(machine.local_servers.clone())));
+    machine.local_servers.use_command_stops(
+        vanish_core::sessions::codex::COMMAND_ITEM_ENV,
+        Arc::new(Stops(providers.clone())),
+    );
     let preparing = Preparing::default();
     let mut terminals = vanish_terminal::Options::new(&paths.terminal_logs_dir);
     terminals.version = VERSION.to_owned();
@@ -834,6 +838,7 @@ fn start_core(server: &Arc<Server>, is_replay: bool) -> [JoinHandle<()>; 2] {
             mcp: Arc::clone(&server.tools) as _,
             attachments_dir,
             settings: Arc::clone(&server.settings),
+            usage: server.usage.clone(),
             replay: replay.map(|agent| Arc::new(agent) as _),
         },
     );

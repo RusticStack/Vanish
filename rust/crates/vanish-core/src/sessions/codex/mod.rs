@@ -27,7 +27,7 @@ mod usage;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Weak};
 
 use tokio::sync::Mutex;
 use vanish_codex::{Codex, Events, Launch, UsageWindow};
@@ -87,9 +87,9 @@ pub trait CodexHost: McpSessions + 'static {
     /// The instance's published models.
     fn models(&self) -> Vec<ServerProviderModel>;
 
-    /// Native thread ids with a live shell worker in the app-server's Windows job (their
-    /// processes carry `CODEX_THREAD_ID`). `Start-Process` can end while such a worker still
-    /// runs, and closing the app-server would kill it.
+    /// Native thread ids with a live shell worker, for a host that ends the app-server with
+    /// everything it started: `Start-Process` can end while such a worker still runs, and closing
+    /// the app-server would kill it. The server here ends only the app-server, so it names none.
     fn shell_worker_threads(&self) -> BoxFuture<'_, Vec<String>> {
         Box::pin(std::future::ready(Vec::new()))
     }
@@ -117,9 +117,24 @@ pub struct SampleUsage<'a> {
     pub response: &'a serde_json::Value,
 }
 
+/// The variable Codex sets on each command it starts, naming the item of that command.
+pub const COMMAND_ITEM_ENV: &str = "CODEX_TOOL_CALL_ID";
+
 /// The Codex instance's adapter.
 pub struct CodexAdapter {
     shared: Arc<Shared>,
+}
+
+/// Reaches an adapter for as long as it or one of its sessions lives.
+#[derive(Clone)]
+pub struct WeakCodexAdapter(Weak<Shared>);
+
+impl WeakCodexAdapter {
+    #[must_use]
+    pub fn upgrade(&self) -> Option<CodexAdapter> {
+        let shared = self.0.upgrade()?;
+        Some(CodexAdapter { shared })
+    }
 }
 
 /// What every session of one instance shares.
@@ -156,6 +171,11 @@ impl CodexAdapter {
                 thread_names: std::sync::Mutex::default(),
             }),
         }
+    }
+
+    #[must_use]
+    pub fn downgrade(&self) -> WeakCodexAdapter {
+        WeakCodexAdapter(Arc::downgrade(&self.shared))
     }
 
     /// Signs an MCP server of a thread in through Codex: the page to open, or `None` when it is
