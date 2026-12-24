@@ -2355,6 +2355,7 @@ dependencies = [
  "hyper-util",
  "image",
  "indexmap",
+ "jiff",
  "parking_lot",
  "regex",
  "serde",
