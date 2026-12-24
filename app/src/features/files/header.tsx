@@ -4,6 +4,7 @@ import { Command, type CommandRef } from "nsh/base";
 import { Files, type FolderEntry } from "vanish-native";
 import { Button, cx, fileIcon, focusKeys, Icon, Menu, Popover, Spinner, type MenuEntry } from "../../ui";
 import { shortcutFor, type ChatFolderState } from "../../shell/api";
+import type { FileLook } from "./content";
 import type { Document } from "./documents";
 import { copyText, editorsOf, openFileIn, preferredEditor, saveCopy, type Workspace } from "./open";
 import { errorText, fileName, isAbsolute, parentOf, wholePath } from "./paths";
@@ -22,14 +23,7 @@ export function FileHeader(props: {
   project: string;
   path: string;
   document: Document | null;
-  wrap: boolean;
-  onWrap: (on: boolean) => void;
-  /** Its text is on screen, not a rendered view. */
-  source: boolean;
-  /** The view it has beside its text. */
-  drawn: keyof typeof views | null;
-  rendered: boolean;
-  onRendered: (on: boolean) => void;
+  look: FileLook;
   /** Left out: there is no tree to show beside it. */
   explorer?: boolean;
   onExplorer: (on: boolean) => void;
@@ -37,14 +31,7 @@ export function FileHeader(props: {
   onFolder: (path: string) => void;
 }) {
   const state = () => props.document?.state() ?? null;
-  const ready = computed(() => state()?.phase === "text");
   const whole = () => wholePath(props.place.path ?? "", props.path);
-  const copied = signal(false);
-  const copy = async () => {
-    await copyText(props.document!.rust.text(), "file");
-    copied.set(true);
-    setTimeout(() => copied.set(false), 1200);
-  };
   return (
     <View class="min-h-10 flex-row items-center gap-2 border-b border-border/60 px-3">
       <Breadcrumbs {...props} />
@@ -52,43 +39,7 @@ export function FileHeader(props: {
         <If when={state()?.phase !== "failed" && (props.place.local || editorsOf(props.at.server).length > 0)}>
           <OpenIn at={props.at} path={whole()} line={() => props.document?.selections?.at(-1)?.head.line ?? null} />
         </If>
-        <If when={ready() && props.source}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            icon="text-wrap"
-            selected={props.wrap}
-            accessibilityLabel={props.wrap ? "Disable word wrap" : "Enable word wrap"}
-            hint={props.wrap ? "Disable word wrap" : "Enable word wrap"}
-            onPress={() => props.onWrap(!props.wrap)}
-          />
-        </If>
-        <If when={ready() ? props.drawn : null}>
-          {(view) => (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              icon={props.rendered ? "code-2" : views[view()].icon}
-              selected={props.rendered}
-              accessibilityLabel={props.rendered ? views[view()].on : views[view()].off}
-              hint={props.rendered ? views[view()].on : views[view()].off}
-              onPress={() => props.onRendered(!props.rendered)}
-            />
-          )}
-        </If>
-        <If when={ready() && !state()?.partial && (state()?.bytes ?? 0) > 0}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            icon={copied() ? "check" : "copy"}
-            accessibilityLabel={copied() ? "Copied" : "Copy contents"}
-            hint={copied() ? "Copied" : "Copy contents"}
-            onPress={() => void copy()}
-          />
-        </If>
-        <If when={state() !== null && state()!.phase !== "failed" && state()!.phase !== "loading"}>
-          <Button variant="ghost" size="icon-sm" icon="download" accessibilityLabel="Save file" hint="Save a copy" onPress={() => void saveCopy(props.at.server, props.place.path ?? "", props.path)} />
-        </If>
+        <FileActions document={props.document} look={props.look} />
         <If when={props.explorer !== undefined}>
           <Button
             variant="ghost"
@@ -101,6 +52,64 @@ export function FileHeader(props: {
           />
         </If>
       </View>
+    </View>
+  );
+}
+
+/** What can be done with a file wherever it comes from. */
+export function FileActions(props: { document: Document | null; look: FileLook }) {
+  const { drawn, rendered, setRendered, view, wrap, setWrap } = untracked(() => props.look);
+  const state = () => props.document?.state() ?? null;
+  const ready = computed(() => state()?.phase === "text");
+  const copied = signal(false);
+  const copy = async () => {
+    await copyText(props.document!.rust.text(), "file");
+    copied.set(true);
+    setTimeout(() => copied.set(false), 1200);
+  };
+  const save = () => {
+    const { server, folder, path } = props.document!;
+    void saveCopy(server, folder, path);
+  };
+  return (
+    <View class="flex-row items-center gap-0.5">
+      <If when={view() === "text"}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          icon="text-wrap"
+          selected={wrap()}
+          accessibilityLabel={wrap() ? "Disable word wrap" : "Enable word wrap"}
+          hint={wrap() ? "Disable word wrap" : "Enable word wrap"}
+          onPress={() => setWrap(!wrap())}
+        />
+      </If>
+      <If when={ready() ? drawn() : null}>
+        {(kind) => (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            icon={rendered() ? "code-2" : views[kind()].icon}
+            selected={rendered()}
+            accessibilityLabel={rendered() ? views[kind()].on : views[kind()].off}
+            hint={rendered() ? views[kind()].on : views[kind()].off}
+            onPress={() => setRendered(!rendered())}
+          />
+        )}
+      </If>
+      <If when={ready() && !state()?.partial && (state()?.bytes ?? 0) > 0}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          icon={copied() ? "check" : "copy"}
+          accessibilityLabel={copied() ? "Copied" : "Copy contents"}
+          hint={copied() ? "Copied" : "Copy contents"}
+          onPress={() => void copy()}
+        />
+      </If>
+      <If when={state() !== null && state()!.phase !== "failed" && state()!.phase !== "loading"}>
+        <Button variant="ghost" size="icon-sm" icon="download" accessibilityLabel="Save file" hint="Save a copy" onPress={save} />
+      </If>
     </View>
   );
 }

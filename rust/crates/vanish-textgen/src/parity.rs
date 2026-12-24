@@ -1,5 +1,4 @@
-//! Compares prompts and text rules with `tests/fixtures/texts.json.gz`, recorded from the
-//! TypeScript server by `tests/record/texts.mjs`.
+//! Compares prompts and text rules with the recorded ones (`tests/fixtures/texts.json.gz`).
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

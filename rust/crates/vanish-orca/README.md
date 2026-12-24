@@ -1,7 +1,7 @@
 # vanish-orca
 
-Moving over from Orca ADE ("Moving over from Orca" in DECISIONS.md). A new feature, not a port.
-Read only: nothing of Orca's or a vendor's is written, and no login file is opened.
+Moving over from Orca ADE. Read only: nothing of Orca's or a vendor's is written, and no login file
+is opened.
 
 - `scan(ScanOptions)`: accounts, SSH servers, projects with worktrees, chats, what was left out and why.
 - `known(&Scan, &impl Host)`: which of these Vanish has, and which the user removed there.
@@ -55,8 +55,7 @@ agents; titles Orca itself gave a chat; reasoning and tool calls in history; Ant
 transcripts split into chunks; Orca notes without an end mark. Linux is not tested
 (Orca's program there is `orca-ide`; its data folder is assumed to be `~/.config/orca`).
 
-## TypeScript
+## Tests
 
-Replaces none. The Claude and Codex record and title rules follow
-`apps/server/src/project/AgentSessionScanner.ts` (`tests/fixtures/generate.mjs` produces the
-expected results from it). `examples/counts.rs` prints numbers for this PC.
+`tests/fixtures/transcripts.json` holds invented Claude and Codex transcripts with what must be read
+from them. `examples/counts.rs` prints numbers for this PC.

@@ -40,15 +40,19 @@ use super::{Shared, protocol, uuid_v4};
 use crate::ids;
 use crate::model::{
     ForkInput, ProviderError, ProviderErrorKind, ProviderResult, RequestAnswer, RollbackTarget,
-    SteerInput, StoppedOutcome, TurnInput, Update,
+    SteerInput, StoppedOutcome, TurnInput, TurnMessage, Update,
 };
 use crate::sessions::bridge::{strong_ref, weak_ref};
 use crate::sessions::mcp::McpStartupFailure;
+use crate::sessions::sign_in::{self, not_reconnected};
 
 /// How long a stop or an interrupt may take to be confirmed.
 const STOP_CONFIRM: Duration = Duration::from_secs(10);
 /// How long a stopped subagent may take to report it.
 const STOP_SUBAGENT: Duration = Duration::from_secs(2);
+/// How long the program may take to say whether it moved a command.
+const MOVE_ANSWER: Duration = Duration::from_secs(2);
+const WORK_WOULD_END: &str = "Claude has background or scheduled work that this model or setting change would cancel. Wait for it to finish, or press Stop, then send the message again.";
 /// Records waiting for the reader before the program is read no further.
 const OUTBOX: usize = 256;
 
@@ -71,6 +75,9 @@ pub(super) enum Command {
     StopSubagent(String, Option<DateTimeUtc>, Answer<Option<StoppedOutcome>>),
     ApplySelection(Box<ModelSelection>, Answer<()>),
     ApplyTitle(String, Answer<()>),
+    StartMcpSignIn(String, Answer<Option<String>>),
+    CompleteMcpSignIn(String, String, Answer<()>),
+    ReconnectMcpServer(String, Answer<()>),
     AwaitTasks(Vec<String>, bool, bool, Answer<Vec<String>>),
     NeedsOwnTurn(String, Answer<bool>),
 }
@@ -192,6 +199,8 @@ pub(super) struct Actor {
     /// What the program said after a turn without being asked: the continuation's output.
     wake: Vec<Event>,
     wake_requested: bool,
+    /// The turn the program began may be its wakeup, fired early.
+    early_wake: bool,
     /// The message the program writes now is one it made up itself.
     synthetic: bool,
     /// Set while the process is being stopped, with who waits for it.
@@ -224,6 +233,16 @@ fn outcome(status: Status) -> &'static str {
 fn is_continuation(turn: &TurnInput) -> bool {
     turn.message.origin.created_by == OrchestrationV2Actor::Agent
         && turn.message.origin.creation_source == OrchestrationV2CreationSource::Provider
+}
+
+/// Whether a person typed the message just now.
+fn is_direct(message: &TurnMessage) -> bool {
+    message.origin.scheduled_task_id.is_none()
+        && message.origin.created_by == OrchestrationV2Actor::User
+        && matches!(
+            message.origin.creation_source,
+            OrchestrationV2CreationSource::Web | OrchestrationV2CreationSource::Mobile
+        )
 }
 
 pub(super) struct Opening {
@@ -283,6 +302,7 @@ impl Actor {
             budget,
             wake: Vec::new(),
             wake_requested: false,
+            early_wake: false,
             synthetic: false,
             stopping: None,
             subagent_stops: Vec::new(),
@@ -301,9 +321,13 @@ impl Actor {
 
     fn deadline(&self) -> Option<Instant> {
         let flush = self.turn.as_ref().and_then(Turn::due);
+        let moves = match &self.stopping {
+            Some(_) => None,
+            None => self.turn.as_ref().and_then(Turn::move_due),
+        };
         let stop = self.stopping.as_ref().map(|(_, at)| *at);
         let subagent = self.subagent_stops.iter().map(|(_, _, at)| *at).min();
-        [flush, stop, subagent].into_iter().flatten().min()
+        [flush, moves, stop, subagent].into_iter().flatten().min()
     }
 
     pub(super) async fn run(mut self, mut commands: mpsc::Receiver<Command>) {
@@ -329,7 +353,7 @@ impl Actor {
                 },
                 event = next(&mut self.query), if reading => self.event(event).await,
                 () = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)),
-                    if deadline.is_some() => self.expire(),
+                    if deadline.is_some() => self.expire().await,
             }
             self.pending_work.store(
                 !self.background.is_empty()
@@ -350,7 +374,8 @@ impl Actor {
         }
     }
 
-    fn expire(&mut self) {
+    async fn expire(&mut self) {
+        self.move_commands().await;
         let instant = Instant::now();
         let now = self.now();
         let mut out = Vec::new();
@@ -381,6 +406,35 @@ impl Actor {
         }
         self.outbox.extend(out);
         self.settle_stops();
+    }
+
+    /// Moves the commands a message waits on to the background, so that Claude reads it.
+    async fn move_commands(&mut self) {
+        if self.stopping.is_some() {
+            return;
+        }
+        let Some(turn) = &mut self.turn else {
+            return;
+        };
+        for id in turn.moves(Instant::now()) {
+            let moved = match &mut self.query {
+                Some(query) => {
+                    let control = Control::BackgroundTasks(Some(id.clone()));
+                    let answer = query.session.control(control);
+                    match tokio::time::timeout(MOVE_ANSWER, answer).await {
+                        // No: the program may not have registered the command yet.
+                        Ok(Ok(value)) => value == true,
+                        Ok(Err(cause)) => {
+                            tracing::warn!("moving a command to the background: {cause}");
+                            false
+                        }
+                        Err(_) => false,
+                    }
+                }
+                None => false,
+            };
+            turn.moved(&id, moved, Instant::now());
+        }
     }
 
     fn settle_stops(&mut self) {
@@ -447,6 +501,18 @@ impl Actor {
                 let result = self.apply_title(title).await;
                 let _ = answer.send(result);
             }
+            Command::StartMcpSignIn(server, answer) => {
+                let result = self.start_mcp_sign_in(server).await;
+                let _ = answer.send(result);
+            }
+            Command::CompleteMcpSignIn(server, callback, answer) => {
+                let result = self.complete_mcp_sign_in(server, &callback).await;
+                let _ = answer.send(result);
+            }
+            Command::ReconnectMcpServer(server, answer) => {
+                let result = self.reconnect_mcp_server(server).await;
+                let _ = answer.send(result);
+            }
             Command::NeedsOwnTurn(text, answer) => {
                 let needed = self.turn.is_some() && self.names_skill(&text).await;
                 let _ = answer.send(Ok(needed));
@@ -477,6 +543,8 @@ impl Actor {
         self.app_thread = Some(input.app_thread.clone());
         self.record = (*input.provider_thread).clone();
         self.record.provider_session_id = Some(self.session_id.clone());
+        // What the program last named holds over what the core has stored.
+        self.record.native_thread_ref = Some(strong_ref(&self.driver, &self.native_id));
         let now = self.now();
         let start = TurnStart {
             driver: &self.driver,
@@ -506,6 +574,9 @@ impl Actor {
         self.goal.turn_started();
         self.continuing = continuation;
         if !continuation {
+            if self.background.wakeup_due(now) {
+                self.thread_update(None);
+            }
             self.background.prompted();
             self.prompt(&input).await?;
         }
@@ -549,7 +620,15 @@ impl Actor {
             _ => None,
         };
         let policy = query_policy(runtime, availability.as_ref());
-        let launch = launch(config, runtime, &input.app_thread, mcp.as_ref(), policy);
+        let mut launch = launch(config, runtime, &input.app_thread, mcp.as_ref(), policy);
+        // A changed folder list alone ends nothing; a later process picks the folders up.
+        if let Some(query) = &self.query
+            && self.would_end_work(&query.launch, &launch)
+        {
+            launch
+                .additional_directories
+                .clone_from(&query.launch.additional_directories);
+        }
         if let Some(query) = &mut self.query
             && query.launch == launch
             && (query.model == model || query.model.applies_live(&model))
@@ -560,6 +639,11 @@ impl Actor {
             if query.model == model {
                 return Ok(());
             }
+        }
+        if let Some(query) = &self.query
+            && self.would_end_work(&query.launch, &launch)
+        {
+            return Err(error(ProviderErrorKind::TurnStart, WORK_WOULD_END));
         }
         self.close_query();
 
@@ -602,6 +686,33 @@ impl Actor {
             self.title = Some(input.app_thread.title.clone());
         }
         Ok(())
+    }
+
+    /// Whether replacing the process would end something the agent left running in it: a
+    /// command, a monitor, a subagent or a workflow; with other tool servers also what the
+    /// program waits to go on for.
+    fn would_end_work(&self, running: &Launch, next: &Launch) -> bool {
+        // What the program has reported as ended, in a turn of its own that has not run yet.
+        let ended: Vec<&str> = self
+            .wake
+            .iter()
+            .filter_map(|event| match event {
+                Event::BackgroundTask(task) if task.status != Status::Running => {
+                    Some(task.task_id.as_str())
+                }
+                Event::Subagent(task) if task.status != Status::Running => {
+                    Some(task.task_id.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        let subagents = self.subagents.running(|_, _| true);
+        let works = self
+            .background
+            .task_ids()
+            .chain(subagents.iter().map(String::as_str))
+            .any(|id| !ended.contains(&id));
+        works || (running.mcp_servers != next.mcp_servers && self.background.waits())
     }
 
     /// Whether the program is to take up the turn a restart cut off, and where its history then
@@ -844,6 +955,7 @@ impl Actor {
                     message_id: message.message_id.clone(),
                     text: message.text.clone(),
                     requeued_if_unread: input.requeued_if_unread,
+                    direct: is_direct(message),
                 },
                 &mut out,
             );
@@ -928,6 +1040,10 @@ impl Actor {
                 return;
             }
             Event::RateLimit(limit) => self.shared.app.usage_limit(limit),
+            Event::Session { id } => {
+                self.adopt(id);
+                return;
+            }
             Event::Started => {
                 if let Some(cwd) = self.query.as_ref().and_then(|q| q.launch.cwd.as_deref()) {
                     self.shared.app.session_started(cwd);
@@ -970,6 +1086,19 @@ impl Actor {
             }
         }
         self.apply(event).await;
+    }
+
+    /// The program keeps the conversation under `id`: its word holds over what was asked for,
+    /// and it is what a later process resumes.
+    fn adopt(&mut self, id: &str) {
+        if self.native_id == id {
+            return;
+        }
+        id.clone_into(&mut self.native_id);
+        self.record.native_thread_ref = Some(strong_ref(&self.driver, id));
+        // A message of the other conversation names no place in this one.
+        self.record.native_conversation_head_ref = None;
+        self.thread_update(None);
     }
 
     /// The prompt has been read: what was held is its answer.
@@ -1173,7 +1302,7 @@ impl Actor {
                 self.process_gone(error).await;
             }
             // Handled as they arrive; see `event`.
-            Event::OtherTurn | Event::Started | Event::Unknown { .. } => {}
+            Event::OtherTurn | Event::Session { .. } | Event::Started | Event::Unknown { .. } => {}
             Event::StopHookGaveUp => self.goal.unchecked(),
         }
         self.outbox.extend(out);
@@ -1196,12 +1325,26 @@ impl Actor {
 
     /// Keeps what woke the program for the run it asks the core for.
     fn hold(&mut self, event: Event) {
+        // A turn that began before its wakeup's time and was not started by a task's report was
+        // the wakeup.
+        if let Event::ResultMessage(result) = &event
+            && std::mem::take(&mut self.early_wake)
+            && result["origin"]["kind"] != "task-notification"
+            && self.background.wakeup_fired()
+        {
+            self.thread_update(None);
+        }
         self.wake.push(event);
         if self.wake_requested {
             return;
         }
         self.wake_requested = true;
         let notification = self.background.take_notification();
+        let now = self.now();
+        self.early_wake = self.background.may_be_wakeup(now);
+        if self.background.wakeup_due(now) {
+            self.thread_update(None);
+        }
         self.outbox.push_back(Update::ContinuationRequested {
             driver: self.driver.clone(),
             request: Box::new(crate::model::ContinuationRequest {
@@ -1575,6 +1718,76 @@ impl Actor {
                 failure,
             );
         }
+    }
+
+    /// For a sign-in, which only the process that asked for it can take part in.
+    async fn sign_in_control(
+        &mut self,
+        control: Control,
+        detail: impl FnOnce() -> String,
+    ) -> ProviderResult<Value> {
+        let Some(query) = &mut self.query else {
+            return Err(error(
+                ProviderErrorKind::SessionStopped,
+                "Claude has no running process.",
+            ));
+        };
+        let answer = query.session.control(control).await;
+        // The cause can hold an address with a code in it.
+        answer.map_err(|_| sign_in::refused(detail()))
+    }
+
+    async fn start_mcp_sign_in(&mut self, server: String) -> ProviderResult<Option<String>> {
+        let control = Control::AuthenticateMcpServer(server.clone());
+        let detail = || format!("Claude couldn't start the sign-in to {server}.");
+        let answer = self.sign_in_control(control, detail).await?;
+        let answer = &answer["response"];
+        let page = answer["authUrl"]
+            .as_str()
+            .filter(|_| answer["requiresUserAction"] == true);
+        Ok(page.map(str::to_owned))
+    }
+
+    async fn reconnect_mcp_server(&mut self, server: String) -> ProviderResult<()> {
+        let control = Control::ReconnectMcpServer(server.clone());
+        self.sign_in_control(control, || not_reconnected(&server))
+            .await?;
+        if let Some(query) = &mut self.query {
+            query.check_mcp = true;
+        }
+        Ok(())
+    }
+
+    async fn complete_mcp_sign_in(&mut self, server: String, callback: &str) -> ProviderResult<()> {
+        let statuses = self
+            .sign_in_control(Control::McpServerStatus, || {
+                format!("Claude couldn't finish the sign-in to {server}.")
+            })
+            .await?;
+        let connected = statuses
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|status| status["name"] == server.as_str() && status["status"] == "connected");
+        // A browser on this computer may have finished it on Claude's own page.
+        if connected {
+            return Ok(());
+        }
+        let url = sign_in::pasted_url(callback).ok_or_else(|| {
+            sign_in::refused("That isn't an address. Paste the whole address from your browser.")
+        })?;
+        let control = Control::SubmitMcpCallback {
+            server: server.clone(),
+            url: url.into(),
+        };
+        self.sign_in_control(control, || {
+            "Claude didn't accept that address. Paste the address your browser went to after you \
+             approved, or start again."
+                .to_owned()
+        })
+        .await?;
+        // The CLI connects by itself after its own page, but not after a pasted address.
+        self.reconnect_mcp_server(server).await
     }
 
     /// The thread's record as it is now.
