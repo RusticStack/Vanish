@@ -59,6 +59,7 @@ export function Field(props: FieldProps) {
   const key = props.textKey;
   const editable = trackEditable();
   const focused = signal(false);
+  const selecting = signal(false);
   const empty = computed(() => draft(key) === "");
   const chips = signal<EditorDecoration[]>([]);
   const chipBefore = signal(0);
@@ -179,6 +180,8 @@ export function Field(props: FieldProps) {
       "mod+i": () => mark("*"),
       "mod+e": () => mark("`"),
     });
+    // Without a selection it is the sidebar's.
+    if (selecting()) bind({ "mod+b": () => mark("**") });
     bind({
       tab: () => (isListItem(lineOf(text, caret.line)) ? editor!.run("indent") : props.onLeave(1)),
       "shift+tab": () => (isListItem(lineOf(text, caret.line)) ? editor!.run("outdent") : props.onLeave(-1)),
@@ -272,7 +275,9 @@ export function Field(props: FieldProps) {
           const last = selections.at(-1)!;
           anchor = last.anchor;
           caret = last.head;
-          look(selections.length > 1 || !samePlace(anchor, caret));
+          const some = selections.length > 1 || !samePlace(anchor, caret);
+          selecting.set(some);
+          look(some);
         }}
       />
     </View>

@@ -76,6 +76,9 @@ fn load(
         "pastedSecretReferences": true,
         "serverTime": iso_now(),
     });
+    if server.replay {
+        config["providers"] = json!([crate::replay::status(&iso_now())]);
+    }
     if let Some(kind) = installed.reveal_kind {
         config["shellRevealInFileManager"] = true.into();
         config["shellRevealInFileManagerKind"] = json!(kind);

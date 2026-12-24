@@ -1,0 +1,45 @@
+[package]
+name = "vanish-machine"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+indexmap = "2"
+serde_json = "1.0.157"
+tokio = { version = "1.55.0", features = ["io-util", "macros", "process", "rt", "sync", "time"] }
+tracing = "0.1.45"
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+url = "2.5.9"
+vanish-contracts = { path = "../vanish-contracts" }
+vanish-terminal = { path = "../vanish-terminal" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Wdk_System_Threading",
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Power",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.7", features = ["fs", "param", "process"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "test-util"] }

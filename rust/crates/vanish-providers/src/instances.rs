@@ -129,11 +129,12 @@ pub fn is_enabled(config: &ProviderInstanceConfig) -> bool {
 }
 
 /// The accounts the settings ask for: the user's, one per driver without any, and accounts only
-/// a project turned on.
+/// a project turned on. With `replay`, also the replay agent.
 #[must_use]
-pub fn configured(settings: &ServerSettings) -> IndexMap<ProviderInstanceId, ProviderInstanceConfig> {
+pub fn configured(settings: &ServerSettings, replay: bool) -> IndexMap<ProviderInstanceId, ProviderInstanceConfig> {
     let mut instances = settings.provider_instances.clone();
-    for driver in Driver::DEFAULTS {
+    let replay = replay && !instances.values().any(|known| known.driver.as_str() == Driver::Replay.kind());
+    for driver in Driver::DEFAULTS.into_iter().chain(replay.then_some(Driver::Replay)) {
         if let (Ok(id), Ok(kind)) = (
             ProviderInstanceId::new(driver.kind()),
             ProviderDriverKind::new(driver.kind()),

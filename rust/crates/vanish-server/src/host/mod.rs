@@ -4,6 +4,7 @@ pub(crate) mod assets;
 pub(crate) mod cleanup;
 pub(crate) mod core;
 pub(crate) mod git;
+pub(crate) mod projects;
 pub(crate) mod records;
 pub(crate) mod secret_requests;
 pub(crate) mod source;
