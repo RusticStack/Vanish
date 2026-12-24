@@ -11,7 +11,7 @@ pub(crate) fn now() -> DateTimeUtc {
     DateTimeUtc::from_epoch_millis(millis).unwrap_or_default()
 }
 
-/// A random (version 4) UUID in its usual text form, as the original's ids are.
+/// A random (version 4) UUID in its usual text form.
 pub(crate) fn uuid() -> Result<String, getrandom::Error> {
     let mut bytes = [0_u8; 16];
     getrandom::fill(&mut bytes)?;

@@ -1,4 +1,4 @@
-//! Where a newly pinned thread goes (`useThreadActions.ts`).
+//! Where a newly pinned thread goes.
 
 use crate::{ChatKey, ServerSnapshot, ThreadCommand};
 

@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/orchestrationV2.ts`.
-
 use crate::check::{self, Rule};
 use crate::custom;
 use crate::de;
@@ -580,7 +578,6 @@ pub struct OrchestrationV2ThreadHandoffDeparting {
         deserialize_with = "de_option_string_4"
     )]
     pub sent_scratch: Option<String>,
-    // Not in the TypeScript contracts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step: Option<OrchestrationV2ThreadHandoffStep>,
 }

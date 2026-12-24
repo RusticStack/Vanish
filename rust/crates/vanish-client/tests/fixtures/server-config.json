@@ -2129,7 +2129,7 @@
         "status": "unknown"
       },
       "checkedAt": "2026-12-23T20:31:56.995Z",
-      "message": "Codex is disabled in T3 Code settings.",
+      "message": "Codex is disabled in Vanish settings.",
       "models": [],
       "slashCommands": [],
       "skills": []
@@ -2156,7 +2156,7 @@
         "status": "unknown"
       },
       "checkedAt": "2026-12-23T20:31:57.001Z",
-      "message": "Claude is disabled in T3 Code settings.",
+      "message": "Claude is disabled in Vanish settings.",
       "models": [
         {
           "slug": "claude-opus-5-6",
@@ -3040,7 +3040,7 @@
         "type": "oauth-personal"
       },
       "checkedAt": "2026-12-23T20:31:55.549Z",
-      "message": "Antigravity is disabled in T3 Code settings.",
+      "message": "Antigravity is disabled in Vanish settings.",
       "models": [],
       "slashCommands": [],
       "skills": []
@@ -3268,7 +3268,7 @@
     },
     "threadTitleInstructions": "",
     "branchNamingMode": "static",
-    "branchNamePrefix": "t3",
+    "branchNamePrefix": "vanish",
     "branchNameInstructions": "",
     "removeAgentCreditsOnMerge": false,
     "sourceControlWritingStyle": {

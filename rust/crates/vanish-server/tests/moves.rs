@@ -1,5 +1,4 @@
 //! Chats that move between two servers of one person, both the real program with the replay agent.
-#![cfg(not(feature = "ts-client"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[allow(dead_code, reason = "shared with the other tests")]

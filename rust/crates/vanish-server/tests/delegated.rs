@@ -1,6 +1,5 @@
 //! A task an agent gives to another account through Vanish's tools, with fakes of the vendors'
 //! programs.
-#![cfg(not(feature = "ts-client"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[allow(dead_code, reason = "shared with the other tests")]

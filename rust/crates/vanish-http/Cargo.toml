@@ -4,11 +4,6 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-[features]
-# Answers today's TypeScript client that it is signed in, and lets it leave out the app header.
-# For tests only.
-ts-client = []
-
 [dependencies]
 base64 = "0.23.0"
 bytes = "1"
