@@ -52,6 +52,7 @@ function ScopeMenu() {
     const words = filter().trim().toLowerCase();
     return sidebarData().projects().filter((project) => project.title.toLowerCase().includes(words));
   });
+  const first = computed(() => scoped()[0]?.title);
   const servers = () => client().connections();
   const filtered = () => viewed("hiddenServers").some((key) => servers().some((server) => server.server === key));
   return (
@@ -75,7 +76,7 @@ function ScopeMenu() {
             accessibilityLabel={scoped().length > 0 ? `Shown: ${scoped().map((project) => project.title).join(", ")}` : "Filter threads"}
             hint="Filter by project"
           >
-            {scoped()[0] ? <ProjectIcon name={scoped()[0]!.title} size="xs" /> : undefined}
+            {first() ? <ProjectIcon name={first()!} size="xs" /> : undefined}
           </Button>
       }
     >

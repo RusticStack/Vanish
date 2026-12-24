@@ -80,7 +80,7 @@ function Form(props: { chats: ChatRef[] }) {
         tabs={[{ value: "date", label: "Date and time" }, { value: "duration", label: "Duration" }]}
         onChange={(value) => { mode.set(value === "duration" ? "duration" : "date"); problem.set(null); }}
       />
-      {mode() === "date" ? (
+      <If when={mode() === "date"}>
         <View class="flex-row gap-3">
           <Field label="Date" class="flex-1">
             <Popover
@@ -102,7 +102,8 @@ function Form(props: { chats: ChatRef[] }) {
             <Input accessibilityLabel="Time" value={time()} onChange={(value) => { time.set(value); problem.set(null); }} onSubmit={submit} />
           </Field>
         </View>
-      ) : (
+      </If>
+      <If when={mode() === "duration"}>
         <View class="flex-row gap-3">
           <Field label="Snooze for" class="flex-1">
             <Input accessibilityLabel="Snooze for" value={amount()} onChange={(value) => { amount.set(value); problem.set(null); }} onSubmit={submit} />
@@ -116,7 +117,7 @@ function Form(props: { chats: ChatRef[] }) {
             />
           </Field>
         </View>
-      )}
+      </If>
       <If when={problem()}><Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="assertive">{problem()}</Text></If>
     </Dialog>
   );

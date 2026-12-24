@@ -151,7 +151,7 @@ function Form(props: AddProjectProps) {
       <View class="h-56 rounded-lg border border-border p-1">
         <If
           when={listing()}
-          else={<View class="flex-1 items-center justify-center">{problem() ? <Button variant="outline" size="sm" label="Try again" onPress={() => void look()} /> : <Spinner size="sm" tone="muted" label="Reading folders" />}</View>}
+          else={<View class="flex-1 items-center justify-center"><If when={problem()} else={<Spinner size="sm" tone="muted" label="Reading folders" />}><Button variant="outline" size="sm" label="Try again" onPress={() => void look()} /></If></View>}
         >
           {(shown) => (
             <>
