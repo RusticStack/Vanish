@@ -7,10 +7,11 @@ use std::collections::HashMap;
 use serde_json::Value;
 use vanish_codex::{AccountUsage, UsageWindow, UsageWindowKind};
 use vanish_contracts::{
-    HttpQuotaAccountWindowsItemKind as Kind, ProviderUsageLimitsUpdate, ServerProvider,
-    ServerProviderAvailability, ServerProviderResetCredits, ServerProviderSlashCommand,
-    ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailable,
-    ServerProviderUsageLimitsUnavailableReason as Unavailable, ServerProviderUsageWindow, lit,
+    ProviderUsageLimitsUpdate, ServerProvider, ServerProviderAvailability,
+    ServerProviderResetCredits, ServerProviderSlashCommand, ServerProviderUsageLimits,
+    ServerProviderUsageLimitsUnavailable,
+    ServerProviderUsageLimitsUnavailableReason as Unavailable, ServerProviderUsageWindow,
+    UsageLimitWindowKind as Kind, lit,
 };
 
 use crate::time;

@@ -24,7 +24,7 @@ pub use agent::Agent;
 pub use antigravity::{
     ApiKey, Home, MINIMUM_VERSION, OwnMcpTools, Profile, SignIn, StepStatus, Steps, TodoStep,
     UpdateSteps, answered_option, approval_options, configured_mcp_servers, launch, option_of_kind,
-    parse_version, permission_disposition, question, session_mode,
+    parse_version, permission_disposition, question, session_modes,
 };
 pub use ask::{ApprovalOption, Decision, Question, QuestionOption};
 pub use attachments::{Attachment, AttachmentKind, prompt_blocks};

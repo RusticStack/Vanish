@@ -16,6 +16,10 @@ Press **Mark something on the page for the agent**. Select elements, mark a regi
 
 **Add a picture of the page to the message** takes only the picture. **Record the page** makes a video of what you do on it.
 
+## Let agents use it
+
+Agents can open pages, click, type and look at the result. You see their page over the chat, and **Take control** lets you use it yourself. **Settings → Browser → Agent browser access** turns this off, also for one project.
+
 ## Sizes and looks
 
 **Show device toolbar** gives the page the size of a phone, a tablet or any other width and height. The menu also has zoom, light or dark appearance, and **Hard reload**.

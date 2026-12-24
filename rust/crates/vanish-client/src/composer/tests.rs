@@ -477,8 +477,6 @@ fn a_reached_limit_never_moves_a_new_chat_to_another_account() {
     other["instanceId"] = "claude-second".into();
     other.as_object_mut().unwrap().remove("usageLimits");
     settings["providers"] = json!([settings["providers"][1], other]);
-    settings["settings"]["fallbackModelSelection"] =
-        json!({ "instanceId": "claude-second", "model": "claude-opus-5-6" });
 
     // Nothing was chosen, then the limited account is the default.
     for default in [

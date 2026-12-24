@@ -543,7 +543,7 @@ async fn stored_conversations_are_read_in_the_accounts_own_process() {
 #[tokio::test]
 async fn the_installed_sdk_reads_an_accounts_history_and_settings() {
     if !common::crate_dir().join("worker/node_modules").is_dir() {
-        panic!("run `npm install --omit=optional` in crates/vanish-claude/worker first");
+        panic!("run `npm ci` in crates/vanish-claude/worker first");
     }
     let temp = tempfile::tempdir().expect("temp dir");
     let worker = vanish_claude::WorkerConfig::installed(Duration::from_secs(1), temp.path());

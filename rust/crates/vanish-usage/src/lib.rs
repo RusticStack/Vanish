@@ -10,7 +10,6 @@ mod cache;
 mod claude;
 mod codex;
 mod http;
-mod limit_sources;
 pub mod limits;
 mod pricing;
 mod rates;

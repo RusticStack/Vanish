@@ -1,9 +1,9 @@
 //! How much of an account's limits is left, and whether it lasts until they start over.
 
 use vanish_contracts::{
-    DateTimeUtc, HttpQuotaAccountWindowsItemKind as Kind, ServerProvider,
-    ServerProviderUsageLimits as Reported, ServerProviderUsageLimitsUnavailableReason as Reason,
-    ServerProviderUsageWindow as Window,
+    DateTimeUtc, ServerProvider, ServerProviderUsageLimits as Reported,
+    ServerProviderUsageLimitsUnavailableReason as Reason, ServerProviderUsageWindow as Window,
+    UsageLimitWindowKind as Kind,
 };
 
 /// Points the used share may differ from the passed time and still be on pace.

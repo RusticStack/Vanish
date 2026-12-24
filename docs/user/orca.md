@@ -25,7 +25,7 @@ You can do it again at any time. It adds what is missing, and brings chats up to
 
 ## A chat that is open in Orca
 
-Two programs must not write one chat. Close it in Orca and press **Look again**, or press **Take a copy**. The copy and the chat in Orca then go their own ways.
+Two programs must not write one chat. Close it in Orca and press **Look again**, or tick **Take a copy**. The copy and the chat in Orca then go their own ways.
 
 ## Before you remove Orca
 

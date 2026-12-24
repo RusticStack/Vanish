@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use vanish_acp::{
     Agent, Incoming, Launch, RuntimeMode, SessionInfo, SessionOptions, display_text, question,
-    session_mode,
+    session_modes,
 };
 use vanish_contracts::{ModelSelection, ProviderOptionSelectionValue};
 use vanish_git::text::{js_trim, utf16_len};
@@ -362,7 +362,7 @@ impl Talk<'_> {
         self.select_thinking(session).await?;
         let mode = session
             .info
-            .mode_request(session_mode(RuntimeMode::ApprovalRequired));
+            .mode_request(session_modes(RuntimeMode::ApprovalRequired));
         if let Some((method, params)) = mode {
             let set = session.set(method, params).await;
             set.map_err(|error| self.failed(&error))?;

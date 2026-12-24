@@ -14,7 +14,7 @@ use nsh_core::prelude::*;
 use tokio::sync::Mutex;
 use vanish_client::accounts::{self as rules, AccountError, Agent, Change, ModelChange};
 use vanish_client::contracts::{
-    DateTimeUtc, HttpQuotaAccountWindowsItemKind as Window, ProviderAuthCancelInput,
+    DateTimeUtc, UsageLimitWindowKind as Window, ProviderAuthCancelInput,
     ProviderAuthCompleteInput, ProviderAuthInteraction, ProviderAuthInteractionBrowserCallbackKind,
     ProviderAuthRespondInput, ProviderAuthResponse, ProviderAuthResponseCredentials,
     ProviderAuthStartInput, ProviderAuthState, ProviderAuthStatePhase as Signing,
@@ -450,7 +450,6 @@ impl Accounts {
             refresh_models: Some(true),
             model_catalog_only: None,
             limits_only: None,
-            reload_secrets: None,
             workspace_snapshots_on_demand: None,
             usage_limits_command: None,
             provider_catalogs_on_demand: None,

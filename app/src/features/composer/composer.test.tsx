@@ -606,3 +606,14 @@ test("of a chat and its side chat, the one used last has the shortcuts", async (
   await app.keyboard.press("w");
   expect(app.value(`${message} >> nth=0`)).toBe("zw");
 });
+
+test("Control, Shift and H opens the list of computers for a new chat", async () => {
+  const app = await open("../../fixtures/two-servers.tsx", { platform: "windows", width: 1280, height: 800, storage: settled, host: {} });
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.keyboard.press("mod+n");
+  await app.waitFor("New thread in");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:machine");
+  await app.keyboard.press("mod+shift+h");
+  await app.waitFor("Workshop (project not there)");
+});

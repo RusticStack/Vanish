@@ -16,7 +16,6 @@ AlreadyAnswered = "already_answered",
 FieldsMismatch = "fields_mismatch",
 AgentStopped = "agent_stopped",
 StoreFailed = "store_failed",
-ReferenceUnreadable = "reference_unreadable",
 RecordFailed = "record_failed",
 InvalidRef = "invalid_ref",
 ReadFailed = "read_failed",
@@ -40,7 +39,6 @@ pub enum SecretRequestAnswerInputAnswer: "type" {
 Save(SecretRequestAnswerInputAnswerSave) = Some("save"),
 Save2(SecretRequestAnswerInputAnswerSave2) = Some("save"),
 Decline(SecretRequestAnswerInputAnswerDecline) = Some("decline"),
-Reference(SecretRequestAnswerInputAnswerReference) = Some("reference"),
 }
 }
 
@@ -68,13 +66,6 @@ pub struct SecretRequestAnswerInputAnswerDecline {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct SecretRequestAnswerInputAnswerReference {
-    pub r#type: lit::Reference,
-    pub reference: SecretReference,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct SecretRequestError {
     #[serde(rename = "_tag")]
     pub tag: lit::SecretRequestError,
@@ -84,35 +75,15 @@ pub struct SecretRequestError {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub provider: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum SecretStorePastedInput {
-    Value(SecretStorePastedInputValue),
-    Reference(SecretStorePastedInputReference),
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct SecretStorePastedInputValue {
+pub struct SecretStorePastedInput {
     pub thread_id: ThreadId,
     #[serde(deserialize_with = "de_string_2")]
     pub value: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct SecretStorePastedInputReference {
-    pub thread_id: ThreadId,
-    pub reference: SecretReference,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

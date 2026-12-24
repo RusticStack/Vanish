@@ -40,7 +40,8 @@ test("a chat opens again where the reader left it", async () => {
   await app.waitFor("Now use it in the volume slider.");
   await app.press(`role:button[${long}]`);
   await app.waitFor(`text:${seen}`);
-  expect(Math.abs(app.layout(`text:${seen}`)!.y - before) < 2).toBe(true);
+  // It is transparent until its rows are measured and it stands there.
+  await app.waitUntil(() => Math.abs(app.layout(`text:${seen}`)!.y - before) < 2);
 });
 
 test("a finished turn opens under its header, which stays where it is", async () => {

@@ -135,7 +135,6 @@ pub(crate) async fn save_server(core: &Rc<Core>, key: &ServerKey) {
         let mut kept = config.clone();
         // What the machine reports right now would be stale when read back.
         kept.environment_themes = None;
-        kept.usage_limit_sources = None;
         kept.host_pressure = None;
         let (server_version, database_migration) = resume_identity(config);
         let list = ListFile {
