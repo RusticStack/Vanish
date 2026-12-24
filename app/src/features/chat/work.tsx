@@ -1,8 +1,10 @@
 // What the agent did: one line for each step, groups of steps, and the line of what runs now.
-import { List, signal, Text, View, windowSize, type PressEvent } from "nsh";
+import { computed, List, signal, Text, View, windowSize, type PressEvent } from "nsh";
 import type { ChatAgent, ChatAgents, ChatFailure, ChatFold, ChatGroup, ChatHandoff, ChatLine, ChatLive, ChatMarker, ChatModel, ChatSetup, ChatThinking, ChatWork, ChatWorking } from "vanish-native";
 import { attempt } from "../../shell/api";
-import { Button, ContextMenu, cx, focusRing, Icon, Popover, ProviderIcon, Spinner, tooltip } from "../../ui";
+import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Popover, ProviderIcon, Spinner, tooltip } from "../../ui";
+import { openAgents } from "../subagents/data";
+import { AgentCard } from "../subagents/parts";
 import { Detail } from "./details";
 import { openChat, opens, openWeb, places, serverLabel } from "./links";
 import { Counting, Follow, LineIcon, looks, prose, TextButton, Time, took, ToolIcon } from "./parts";
@@ -403,6 +405,26 @@ export function AgentTime(props: { agent: ChatAgent }) {
   );
 }
 
+/** What an agent runs with and how it is doing. Read when the card opens. */
+function AboutAgent(props: { view: ChatView; agent: ChatAgent }) {
+  const agents = props.view.chat && openAgents(props.view.chat);
+  const known = computed(() => agents?.rows.keys().map((key) => agents.rows.row(key)).find((row) => row.thread != null && row.thread === props.agent.thread));
+  return (
+    <If
+      when={known()}
+      else={
+        <View class="w-72 gap-2">
+          <Text class="text-sm font-medium text-foreground">{props.agent.title}</Text>
+          <Text class="text-xs text-muted-foreground">{props.agent.needs ?? states[props.agent.state]}</Text>
+          <If when={props.agent.detail}>{(detail) => <Text class="line-clamp-4 text-xs text-muted-foreground">{detail()}</Text>}</If>
+        </View>
+      }
+    >
+      {(row) => <AgentCard row={row()} />}
+    </If>
+  );
+}
+
 function AgentLine(props: { view: ChatView; agent: ChatAgent }) {
   const link = () => (props.agent.thread ? { thread: props.agent.thread, server: props.agent.server, title: props.agent.title } : null);
   const line = (
@@ -442,7 +464,8 @@ function AgentLine(props: { view: ChatView; agent: ChatAgent }) {
       </View>
     </View>
   );
-  return <ContextMenu class="w-full" items={places(props.view, link())} trigger={line} />;
+  const hovered = <HoverCard placement="top" trigger={line}><AboutAgent view={props.view} agent={props.agent} /></HoverCard>;
+  return <ContextMenu class="w-full" items={places(props.view, link())} trigger={hovered} />;
 }
 
 export function Agents(props: { view: ChatView; agents: ChatAgents }) {

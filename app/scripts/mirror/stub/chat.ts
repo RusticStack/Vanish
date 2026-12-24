@@ -765,6 +765,7 @@ export class ChatOutput {
 
 /** A subagent that takes no messages: two of the fixture's agents. */
 export class ChatAlone {
+  static async close(_server: string, _thread: string): Promise<void> {}
   static async work(_server: string, _thread: string): Promise<ChatChild[]> { return []; }
   constructor(_server: string, private thread: string) {}
   now(): ChatLone | null {

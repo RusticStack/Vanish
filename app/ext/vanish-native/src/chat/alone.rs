@@ -7,7 +7,7 @@ use vanish_client::contracts::{
     OrchestrationV2CreationSource as CreationSource, OrchestrationV2GetNativeChildWorkInput,
     OrchestrationV2NativeChildStep, OrchestrationV2ShellThreadStatus as Status, ThreadId, methods,
 };
-use vanish_client::{Client, ServerKey};
+use vanish_client::{ChatKey, Client, ServerKey, ThreadCommand};
 
 use super::rows::{ChatAgentState, number, shared, wire};
 use crate::live::{self, LiveValue};
@@ -108,6 +108,28 @@ impl ChatAlone {
     /// Hears every later state.
     pub fn on_change(&self, #[args(chat)] listener: Callback<Option<ChatLone>>) -> Stop {
         self.0.on_change(listener)
+    }
+
+    /// Throws a side chat away whose tab was closed. The server keeps one that somebody wrote in.
+    pub async fn close(server: String, thread: String) -> Result<(), String> {
+        let chat = ChatKey::new(ServerKey::new(server), thread);
+        let is_side = live::client()
+            .and_then(|client| client.server(&chat.server))
+            .is_some_and(|server| {
+                let shell = server.chats.threads.get(&chat.thread);
+                shell.is_some_and(|shell| shell.lineage.side_chat == Some(true))
+            });
+        if !is_side {
+            return Ok(());
+        }
+        let command = ThreadCommand::Delete {
+            only_if_unused: true,
+        };
+        // Its tab is gone already.
+        let work = live::keep_running(async move {
+            live::command(|client| client.thread_command(chat, command)).await
+        });
+        work.await.map(|_| ())
     }
 
     /// What the agents of such a chat did, which its provider keeps.
