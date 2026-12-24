@@ -44,6 +44,7 @@ use crate::model::{
 };
 use crate::sessions::bridge::{strong_ref, weak_ref};
 use crate::sessions::mcp::McpStartupFailure;
+use crate::sessions::sign_in::{self, not_reconnected};
 
 /// How long a stop or an interrupt may take to be confirmed.
 const STOP_CONFIRM: Duration = Duration::from_secs(10);
@@ -74,6 +75,9 @@ pub(super) enum Command {
     StopSubagent(String, Option<DateTimeUtc>, Answer<Option<StoppedOutcome>>),
     ApplySelection(Box<ModelSelection>, Answer<()>),
     ApplyTitle(String, Answer<()>),
+    StartMcpSignIn(String, Answer<Option<String>>),
+    CompleteMcpSignIn(String, String, Answer<()>),
+    ReconnectMcpServer(String, Answer<()>),
     AwaitTasks(Vec<String>, bool, bool, Answer<Vec<String>>),
     NeedsOwnTurn(String, Answer<bool>),
 }
@@ -497,6 +501,18 @@ impl Actor {
                 let result = self.apply_title(title).await;
                 let _ = answer.send(result);
             }
+            Command::StartMcpSignIn(server, answer) => {
+                let result = self.start_mcp_sign_in(server).await;
+                let _ = answer.send(result);
+            }
+            Command::CompleteMcpSignIn(server, callback, answer) => {
+                let result = self.complete_mcp_sign_in(server, &callback).await;
+                let _ = answer.send(result);
+            }
+            Command::ReconnectMcpServer(server, answer) => {
+                let result = self.reconnect_mcp_server(server).await;
+                let _ = answer.send(result);
+            }
             Command::NeedsOwnTurn(text, answer) => {
                 let needed = self.turn.is_some() && self.names_skill(&text).await;
                 let _ = answer.send(Ok(needed));
@@ -527,6 +543,8 @@ impl Actor {
         self.app_thread = Some(input.app_thread.clone());
         self.record = (*input.provider_thread).clone();
         self.record.provider_session_id = Some(self.session_id.clone());
+        // What the program last named holds over what the core has stored.
+        self.record.native_thread_ref = Some(strong_ref(&self.driver, &self.native_id));
         let now = self.now();
         let start = TurnStart {
             driver: &self.driver,
@@ -1023,6 +1041,10 @@ impl Actor {
                 return;
             }
             Event::RateLimit(limit) => self.shared.app.usage_limit(limit),
+            Event::Session { id } => {
+                self.adopt(id);
+                return;
+            }
             Event::Started => {
                 if let Some(cwd) = self.query.as_ref().and_then(|q| q.launch.cwd.as_deref()) {
                     self.shared.app.session_started(cwd);
@@ -1065,6 +1087,19 @@ impl Actor {
             }
         }
         self.apply(event).await;
+    }
+
+    /// The program keeps the conversation under `id`: its word holds over what was asked for,
+    /// and it is what a later process resumes.
+    fn adopt(&mut self, id: &str) {
+        if self.native_id == id {
+            return;
+        }
+        id.clone_into(&mut self.native_id);
+        self.record.native_thread_ref = Some(strong_ref(&self.driver, id));
+        // A message of the other conversation names no place in this one.
+        self.record.native_conversation_head_ref = None;
+        self.thread_update(None);
     }
 
     /// The prompt has been read: what was held is its answer.
@@ -1268,7 +1303,7 @@ impl Actor {
                 self.process_gone(error).await;
             }
             // Handled as they arrive; see `event`.
-            Event::OtherTurn | Event::Started | Event::Unknown { .. } => {}
+            Event::OtherTurn | Event::Session { .. } | Event::Started | Event::Unknown { .. } => {}
             Event::StopHookGaveUp => self.goal.unchecked(),
         }
         self.outbox.extend(out);
@@ -1684,6 +1719,76 @@ impl Actor {
                 failure,
             );
         }
+    }
+
+    /// For a sign-in, which only the process that asked for it can take part in.
+    async fn sign_in_control(
+        &mut self,
+        control: Control,
+        detail: impl FnOnce() -> String,
+    ) -> ProviderResult<Value> {
+        let Some(query) = &mut self.query else {
+            return Err(error(
+                ProviderErrorKind::SessionStopped,
+                "Claude has no running process.",
+            ));
+        };
+        let answer = query.session.control(control).await;
+        // The cause can hold an address with a code in it.
+        answer.map_err(|_| sign_in::refused(detail()))
+    }
+
+    async fn start_mcp_sign_in(&mut self, server: String) -> ProviderResult<Option<String>> {
+        let control = Control::AuthenticateMcpServer(server.clone());
+        let detail = || format!("Claude couldn't start the sign-in to {server}.");
+        let answer = self.sign_in_control(control, detail).await?;
+        let answer = &answer["response"];
+        let page = answer["authUrl"]
+            .as_str()
+            .filter(|_| answer["requiresUserAction"] == true);
+        Ok(page.map(str::to_owned))
+    }
+
+    async fn reconnect_mcp_server(&mut self, server: String) -> ProviderResult<()> {
+        let control = Control::ReconnectMcpServer(server.clone());
+        self.sign_in_control(control, || not_reconnected(&server))
+            .await?;
+        if let Some(query) = &mut self.query {
+            query.check_mcp = true;
+        }
+        Ok(())
+    }
+
+    async fn complete_mcp_sign_in(&mut self, server: String, callback: &str) -> ProviderResult<()> {
+        let statuses = self
+            .sign_in_control(Control::McpServerStatus, || {
+                format!("Claude couldn't finish the sign-in to {server}.")
+            })
+            .await?;
+        let connected = statuses
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|status| status["name"] == server.as_str() && status["status"] == "connected");
+        // A browser on this computer may have finished it on Claude's own page.
+        if connected {
+            return Ok(());
+        }
+        let url = sign_in::pasted_url(callback).ok_or_else(|| {
+            sign_in::refused("That isn't an address. Paste the whole address from your browser.")
+        })?;
+        let control = Control::SubmitMcpCallback {
+            server: server.clone(),
+            url: url.into(),
+        };
+        self.sign_in_control(control, || {
+            "Claude didn't accept that address. Paste the address your browser went to after you \
+             approved, or start again."
+                .to_owned()
+        })
+        .await?;
+        // The CLI connects by itself after its own page, but not after a pasted address.
+        self.reconnect_mcp_server(server).await
     }
 
     /// The thread's record as it is now.

@@ -53,10 +53,11 @@ of that host can reach it.
 
 ## Tests
 
-- `cargo test -p vanish-ssh`: comparison with the TypeScript (`tests/fixtures/generate.mjs` writes
-  `parity.json`), and a fake `ssh` for the flows and failures.
+- `cargo test -p vanish-ssh`: comparison with recorded answers (`tests/fixtures/parity.json`), and a fake `ssh` for the flows and failures.
 - `VANISH_SERVER_BIN=…/vanish cargo test -p vanish-ssh --test real_server -- --ignored --nocapture` on
   Linux: the system's `ssh` and `sshd` with throwaway keys, and the real server.
+- `VANISH_TEST_DISTRIBUTION=… VANISH_SERVER_BIN=…/linux-x64/vanish cargo test -p vanish-ssh --test real_wsl -- --ignored --nocapture`
+  on Windows: the real server in a WSL distribution that is there for such tests.
 - `cargo test -p vanish-ssh --release --test real_ssh -- --ignored --nocapture`: the system's `ssh`
   against an OpenSSH server that `tests/wsl/sshd.sh` runs in WSL on `127.0.0.1` with throwaway keys
   and two throwaway accounts, and removes afterwards. Needs root in the default distribution and `python3`. Set

@@ -34,6 +34,9 @@ Start: folders, owner lock, log, database, settings, hosts, tasks and workflows,
 Stop: the published address goes, the door closes, workflows close, background work, terminals, the
 log, the database, the lock. Whoever started the server can wait for the lock.
 
+`server.getQuitEffects` (not in the TypeScript server) tells the app what would stop with the server when
+its last window closes. A server started with `--service` answers that it goes on.
+
 While nobody is connected and no chat works, only file watches and the next due task are waited for.
 
 ## Which accounts it uses
@@ -77,7 +80,6 @@ capability is announced only when its methods work (`environment`).
 | Methods | |
 | --- | --- |
 | `preview.*`, `subscribePreviewEvents` | come with the browser |
-| `mcpGateway.*`, `provider.mcpSignIn.*` | later: signing in to the user's MCP servers |
 | `provider.chatgpt.*` | later: a second ChatGPT profile |
 | `server.listTextGeneratorModels` | dropped with the text generators that need a key |
 | `server.checkSecretSource` | dropped with secrets from password managers |

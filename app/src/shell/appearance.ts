@@ -6,6 +6,9 @@ import { setting } from "./settings";
 /** How wide the rows of a chat and its composer get, by the setting. */
 export const chatWidths = { comfortable: "max-w-184", wide: "max-w-[1152px]", full: "max-w-none" } as const;
 
+/** The same in points. */
+export const chatColumn = () => ({ comfortable: 736, wide: 1152, full: Infinity })[setting("chatWidth")];
+
 type Rgba = [r: number, g: number, b: number, a: number];
 
 const BLACK: Rgba = [0, 0, 0, 1];

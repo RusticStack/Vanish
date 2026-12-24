@@ -2,8 +2,8 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use http::{Request, Response};
@@ -28,14 +28,14 @@ use vanish_git::checkpoint::Checkpoints;
 use vanish_github::clone::CloneTracker;
 use vanish_github::{GhProgram, GitHub};
 use vanish_http::secrets::{SecretError, SecretStore};
+use vanish_http::{Body, Limits, ListenError, ServerOptions};
+use vanish_machine::{Editors, HostResources, LocalServers, Processes};
 use vanish_mcp::host::Bridge;
 use vanish_mcp::sessions::ChatSessions;
 use vanish_mcp::{Mcp, Services};
-use vanish_http::{Body, Limits, ListenError, ServerOptions};
-use vanish_machine::{Editors, HostResources, LocalServers, Processes};
 use vanish_preview::Preview;
-use vanish_providers::registry::Providers;
 use vanish_projects::{Projects, Workspaces};
+use vanish_providers::registry::Providers;
 use vanish_settings::cleanup::StorageCleanup;
 use vanish_settings::keybindings::Keybindings;
 use vanish_settings::ownership::{self, Published, RuntimeState};
@@ -65,9 +65,9 @@ use crate::host::mcp::ToolHost;
 use crate::host::projects::{Overrides, ProjectsHost};
 use crate::host::records::{CurrentSettings, Records};
 use crate::host::secret_requests::SecretRequests;
+use crate::host::settling::SettleHost;
 use crate::host::source::Source;
 use crate::host::task_folders;
-use crate::host::settling::SettleHost;
 use crate::host::terminals::TerminalHost;
 use crate::host::texts::Texts;
 use crate::host::usage::UsageHost;
@@ -96,6 +96,8 @@ pub struct Options {
     pub port: u16,
     /// Listen on this socket file and nowhere else.
     pub socket: Option<PathBuf>,
+    /// A service of this computer started it, so it goes on when the app quits.
+    pub is_service: bool,
 }
 
 impl Options {
@@ -105,6 +107,7 @@ impl Options {
             base_dir: None,
             port,
             socket: None,
+            is_service: false,
         }
     }
 }
@@ -196,6 +199,9 @@ pub(crate) struct Server {
     pub(crate) tasks: TaskTracker,
     pub(crate) stop: CancellationToken,
     connections: AtomicU64,
+    /// How many of them are open.
+    pub(crate) connected: AtomicU32,
+    pub(crate) is_service: bool,
 }
 
 impl Server {
@@ -274,6 +280,7 @@ impl vanish_http::App for Door {
 
     fn rpc(&self) -> Arc<Connection> {
         let number = self.0.connections.fetch_add(1, Ordering::Relaxed);
+        self.0.connected.fetch_add(1, Ordering::Relaxed);
         Arc::new(Connection {
             server: Arc::clone(&self.0),
             id: format!("connection-{number}"),
@@ -326,7 +333,12 @@ fn prepare(options: &Options) -> Result<Prepared, StartError> {
     // Before the log: a second server must not write into the first one's.
     let owner = OwnerLock::claim(&paths.state_dir)?;
     logs::start(&paths.logs_dir).map_err(StartError::Log)?;
-    Ok(Prepared { paths, owner, home, whose })
+    Ok(Prepared {
+        paths,
+        owner,
+        home,
+        whose,
+    })
 }
 
 /// Starts a server and returns once it answers.
@@ -340,7 +352,12 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         (options, prepared)
     })
     .await;
-    let Prepared { paths, owner, home, whose } = prepared?;
+    let Prepared {
+        paths,
+        owner,
+        home,
+        whose,
+    } = prepared?;
     tracing::info!(version = VERSION, folder = %paths.base_dir.display(), "starting");
 
     let db = blocking({
@@ -366,8 +383,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             if let Err(error) = keybindings.sync_defaults() {
                 tracing::warn!(%error, "could not bring the shortcuts up to date");
             }
-            let providers = providers::open(&data, &home, &settings, &whose)
-                .map_err(StartError::Program)?;
+            let providers =
+                providers::open(&data, &home, &settings, &whose).map_err(StartError::Program)?;
             let environment =
                 Environment::open(&paths.environment_id_path, home, Arc::clone(&settings))
                     .map_err(StartError::Identity)?;
@@ -701,6 +718,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         effects,
         setups,
         connections: AtomicU64::new(1),
+        connected: AtomicU32::new(0),
+        is_service: options.is_service,
     });
     watch_files(&server);
     // Before anybody can ask for a turn, or it would end what they just started.
@@ -720,7 +739,10 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         let server = Arc::clone(&server);
         async move {
             let (records, streams) = (server.records.clone(), Arc::clone(&server.core.streams));
-            server.repositories.run(records, streams, server.projects.clone()).await;
+            server
+                .repositories
+                .run(records, streams, server.projects.clone())
+                .await;
         }
     });
     server.spawn(awake::run(
@@ -759,8 +781,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         #[cfg(not(unix))]
         Some(_) => return Err(StartError::Tailscale("no socket files here".to_owned())),
         None => {
-            let tailscale =
-                vanish_http::Cli::new().map_err(|error| StartError::Tailscale(error.to_string()))?;
+            let tailscale = vanish_http::Cli::new()
+                .map_err(|error| StartError::Tailscale(error.to_string()))?;
             let door = vanish_http::Server::bind(
                 app,
                 ServerOptions {
@@ -819,7 +841,8 @@ fn agents_tools(
     address: &str,
     bridge: Option<Bridge>,
 ) -> Result<Arc<Mcp>, String> {
-    let descriptor = serde_json::from_value(descriptor.clone()).map_err(|error| error.to_string())?;
+    let descriptor =
+        serde_json::from_value(descriptor.clone()).map_err(|error| error.to_string())?;
     let mcp = Mcp::new(Services {
         threads: server.threads.clone(),
         launches: server.intake.launches.clone(),
@@ -829,6 +852,8 @@ fn agents_tools(
         workspaces: server.workspaces.clone(),
         assets: server.assets.clone(),
         settings: Arc::clone(&server.settings),
+        secrets: SecretStore::open(&server.paths.secrets_dir).map_err(|error| error.to_string())?,
+        sessions: Arc::clone(&server.core.sessions),
         source: server.source.control.clone(),
         clones: server.clones.clone(),
         host: Arc::new(ToolHost {
@@ -901,7 +926,10 @@ fn start_core(server: &Arc<Server>, is_replay: bool) -> [JoinHandle<()>; 2] {
     }
     let (reactors, settling) = (Arc::clone(&server.core.reactors), server.settling.clone());
     let mut changes = server.settings.subscribe();
-    let (settings, workflows) = (Arc::clone(&server.records.settings), server.workflows.clone());
+    let (settings, workflows) = (
+        Arc::clone(&server.records.settings),
+        server.workflows.clone(),
+    );
     server.spawn(async move {
         let mut enabled = settings.settings().workflows_enabled;
         while !matches!(changes.recv().await, Err(RecvError::Closed)) {
@@ -982,7 +1010,10 @@ impl Running {
             .await
             .is_err()
         {
-            tracing::warn!(left = server.tasks.len(), "background work did not end in time");
+            tracing::warn!(
+                left = server.tasks.len(),
+                "background work did not end in time"
+            );
         }
         // No effect runs any more, and the sessions still live.
         if let Err(error) = recovery::prepare_for_shutdown(&server.core.env).await {

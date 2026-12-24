@@ -1,4 +1,4 @@
-//! What the TypeScript original answers (tests/fixtures/generate.mjs) against this crate.
+//! Recorded answers (`tests/fixtures/parity.json`) against this crate.
 
 use serde_json::{Value, json};
 

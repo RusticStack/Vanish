@@ -2,12 +2,12 @@
 // "CONFLICT" finds the file changed on disk, "DISK FULL" cannot be written.
 import { expect, open, test } from "nsh/test";
 
-const start = async (settings: Record<string, unknown> = {}, thread = "Refactor the event queue") => {
+const start = async (settings: Record<string, unknown> = {}, thread = "Refactor the event queue", storage: Record<string, string> = {}) => {
   const app = await open("../../../App.tsx", {
     platform: "windows",
     width: 1400,
     height: 860,
-    storage: { "vanish.settings": JSON.stringify({ introSeen: true, rightPanelWidth: 760, ...settings }) },
+    storage: { "vanish.settings": JSON.stringify({ introSeen: true, rightPanelWidth: 760, ...settings }), ...storage },
   });
   await app.waitFor("What should we build in harbor-api?");
   await app.press(`role:button[${thread}]`);
@@ -83,7 +83,7 @@ test("find and replace keep the field while typing", async () => {
   await app.keyboard.press("ctrl+alt+f");
   await app.waitFor("label:Replace with");
   await app.type("label:Find", "timeoutMs");
-  await app.waitUntil(() => app.texts("role:search").join(" ").includes("result") || app.texts("role:search").join(" ").includes(" of "));
+  await app.waitUntil(() => /\d (of|result)/.test(app.texts("role:search").join(" ")));
   // Letter by letter: a field made anew would lose them.
   await app.type("label:Replace with", "limitMs");
   expect(app.value("label:Replace with")).toBe("limitMs");
@@ -107,6 +107,22 @@ test("a line number opens a comment that goes to the composer", async () => {
   await app.waitUntil(() => !app.shows("worker.ts L3"));
 });
 
+test("a file that came with a message opens beside the chat, to read and to save", async () => {
+  const tab = { id: "attachment:log-1", kind: "attachment", title: "queue.log", resource: "log-1" };
+  const app = await start({}, undefined, { "vanish.panels": JSON.stringify([["local/queue", { open: true, surfaces: [tab], active: tab.id }]]) });
+  await app.waitFor("label:Contents of queue.log");
+  expect(text(app, "queue.log")).toContain("job 118 failed");
+  expect(app.shows("label:Copy contents")).toBe(true);
+  expect(app.shows("label:Save file")).toBe(true);
+  // The agent knows no path for it, so its lines take no comments.
+  await app.press("id:file-text >> 2");
+  expect(app.shows("label:Comment on lines L2")).toBe(false);
+  // The press gives the panel the keyboard one frame later.
+  await app.wait(50);
+  await app.keyboard.press("ctrl+f");
+  await app.waitFor("label:Find");
+});
+
 test("Markdown reads rendered and switches back to its source", async () => {
   const app = await start();
   await goTo(app, "README.md");
@@ -122,6 +138,18 @@ test("a table shows its rows, a binary file and a missing one say so", async () 
   await app.waitFor("station 0");
   await pick(app, "harbor.bin");
   await app.waitFor("No preview for this file");
+});
+
+test("a picture opens over the app, and its menu copies it", async () => {
+  const app = await start();
+  await pick(app, "logo.png");
+  await app.waitFor("id:picture");
+  await app.rightClick("id:picture");
+  await app.waitFor("Copy image");
+  expect(app.shows("Copy relative path")).toBe(true);
+  await app.keyboard.press("escape");
+  await app.press("label:Open in a window over the app");
+  await app.waitFor("role:dialog[logo.png]");
 });
 
 test("text is searched in all files and opens at its line", async () => {

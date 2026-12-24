@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use vanish_contracts::{
-    Empty, Never, ProjectCloneActionInput, ProjectCloneActionResult,
-    SourceControlCloneProtocol, SourceControlCloneRepositoryInput,
-    SourceControlCloneRepositoryResult, SourceControlProviderKind,
-    SourceControlRepositoryInfo, SourceControlRepositoryLookupInput, methods as m,
+    Empty, Never, ProjectCloneActionInput, ProjectCloneActionResult, SourceControlCloneProtocol,
+    SourceControlCloneRepositoryInput, SourceControlCloneRepositoryResult,
+    SourceControlProviderKind, SourceControlRepositoryInfo, SourceControlRepositoryLookupInput,
+    methods as m,
 };
 use vanish_github::clone::{CloneInput, Protocol, RepositoryInfo};
 

@@ -37,5 +37,4 @@ The transcript reading in `vanish-claude` (`usage_history`) does part of this an
 
 ## Proof
 
-`tests/parity.rs` replays `tests/fixtures/cases.json` and compares with what the TypeScript
-server answered (`fixtures/generate.ts` records it). `tests/measure.rs` is ignored by default.
+`tests/parity.rs` replays `tests/fixtures/cases.json` and compares with the recorded answers. `tests/measure.rs` is ignored by default.
