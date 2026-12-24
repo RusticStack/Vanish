@@ -130,7 +130,10 @@ pub fn waiting(timeline: &Timeline) -> Option<ChatWaiting> {
     let commands = tasks
         .iter()
         .all(|task| matches!(task.kind, BackgroundKind::Command | BackgroundKind::Monitor));
-    let names: Vec<&str> = tasks.iter().filter_map(|task| task.description.as_deref()).collect();
+    let names: Vec<&str> = tasks
+        .iter()
+        .filter_map(|task| task.description.as_deref())
+        .collect();
     let (title, detail, started_at) = match tasks.as_slice() {
         [] => return None,
         [task] => {
@@ -142,7 +145,9 @@ pub fn waiting(timeline: &Timeline) -> Option<ChatWaiting> {
             };
             let item = timeline.item(task.native_item_id.as_deref().unwrap_or(&task.task_id));
             let started = item.and_then(|source| serde_json::to_value(&source.item).ok());
-            let started = started.as_ref().and_then(|item| item.get("startedAt")?.as_str());
+            let started = started
+                .as_ref()
+                .and_then(|item| item.get("startedAt")?.as_str());
             (title, None, millis(started))
         }
         tasks => {
@@ -160,27 +165,43 @@ pub fn waiting(timeline: &Timeline) -> Option<ChatWaiting> {
 }
 
 /// Asks the server, which searches the whole chat, also what is not loaded here.
-pub async fn search(chat: ChatKey, query: &str, from: Option<&(String, u64)>, step: i64) -> Result<ChatHit, String> {
-    let start = from.map(|(item, occurrence)| serde_json::json!({ "entryId": item, "occurrence": occurrence }));
+pub async fn search(
+    chat: ChatKey,
+    query: &str,
+    from: Option<&(String, u64)>,
+    step: i64,
+) -> Result<ChatHit, String> {
+    let start = from
+        .map(|(item, occurrence)| serde_json::json!({ "entryId": item, "occurrence": occurrence }));
     let mut input = serde_json::json!({ "threadId": &*chat.thread, "query": query, "theme": "dark", "offset": step });
     if let (Some(start), Some(fields)) = (start, input.as_object_mut()) {
         fields.insert("start".to_owned(), start);
     }
     let input: OrchestrationV2SearchThreadInput =
         serde_json::from_value(input).map_err(|error| error.to_string())?;
-    let found = live::command(|client| client.call::<methods::SearchThread>(chat.server.clone(), &input)).await?;
+    let found =
+        live::command(|client| client.call::<methods::SearchThread>(chat.server.clone(), &input))
+            .await?;
     #[allow(clippy::cast_precision_loss)]
     let number = |value: u64| value as f64;
     Ok(ChatHit {
         total: number(found.total_matches),
         index: number(found.active_index),
-        occurrence: found.r#match.as_ref().map_or(0.0, |hit| number(hit.occurrence)),
+        occurrence: found
+            .r#match
+            .as_ref()
+            .map_or(0.0, |hit| number(hit.occurrence)),
         item: found.r#match.map(|hit| shared(hit.entry_id)),
     })
 }
 
 /// The same for a sample, in what its messages say.
-pub fn search_rows(timeline: &Timeline, query: &str, from: Option<&(String, u64)>, step: i64) -> ChatHit {
+pub fn search_rows(
+    timeline: &Timeline,
+    query: &str,
+    from: Option<&(String, u64)>,
+    step: i64,
+) -> ChatHit {
     let query = query.to_lowercase();
     let mut hits: Vec<(String, u64)> = Vec::new();
     for row in timeline.rows() {
@@ -195,7 +216,9 @@ pub fn search_rows(timeline: &Timeline, query: &str, from: Option<&(String, u64)
         return ChatHit::default();
     }
     let at = from.and_then(|from| hits.iter().position(|hit| hit == from));
-    let index = at.map_or(count - 1, |at| (i64::try_from(at).unwrap_or(0) + step).rem_euclid(count));
+    let index = at.map_or(count - 1, |at| {
+        (i64::try_from(at).unwrap_or(0) + step).rem_euclid(count)
+    });
     let (item, occurrence) = hits.swap_remove(usize::try_from(index).unwrap_or(0));
     #[allow(clippy::cast_precision_loss)]
     ChatHit {

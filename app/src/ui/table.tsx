@@ -49,13 +49,16 @@ export function Table<T>(props: {
             <Each of={props.columns} key={(column) => column.key}>
               {(column) => (
                 <View class={cell(column())} style={{ width: column().width }}>
-                  {column().render ? (
-                    column().render!(row)
-                  ) : (
-                    <Text class="text-sm text-foreground truncate">
-                      {column().text?.(row()) ?? ""}
-                    </Text>
-                  )}
+                  <If
+                    when={column().render !== undefined}
+                    else={
+                      <Text class="text-sm text-foreground truncate">
+                        {column().text?.(row()) ?? ""}
+                      </Text>
+                    }
+                  >
+                    {column().render!(row)}
+                  </If>
                 </View>
               )}
             </Each>
