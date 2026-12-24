@@ -13,7 +13,7 @@ export function Page(props: { title: string; description?: string; actions?: JSX
             <Text class="text-base font-semibold text-foreground" role="header">
               {props.title}
             </Text>
-            {props.description ? <Text class="text-sm text-muted-foreground">{props.description}</Text> : null}
+            <If when={props.description}><Text class="text-sm text-muted-foreground">{props.description}</Text></If>
           </View>
           {props.actions}
         </View>
@@ -32,7 +32,7 @@ export function Section(props: { title: string; description?: string; actions?: 
           <Text class="text-base font-semibold text-foreground" role="header">
             {props.title}
           </Text>
-          {props.description ? <Text class="text-xs text-muted-foreground">{props.description}</Text> : null}
+          <If when={props.description}><Text class="text-xs text-muted-foreground">{props.description}</Text></If>
         </View>
         {props.actions}
       </View>
