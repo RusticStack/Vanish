@@ -18,6 +18,7 @@ use crate::model::{
     ProviderErrorKind,
 };
 use crate::store::{Store, reads};
+use crate::supervise;
 
 use super::{LaneLimits, lane_limits};
 
@@ -247,20 +248,37 @@ struct Running {
 impl Worker {
     /// Runs every lane until the future is dropped; its executions stop with it, and their rows
     /// stay running for [`crate::store::Tx::reconcile_after_process_loss`].
-    pub async fn run(&self, limits: impl Fn(EffectLane) -> LaneLimits) -> Result<(), Error> {
+    pub async fn run(&self, limits: impl Fn(EffectLane) -> LaneLimits) {
         let mut lanes = JoinSet::new();
         for lane in EffectLane::ALL {
-            lanes.spawn(self.clone().run_lane(lane, limits(lane)));
+            let (worker, limits) = (self.clone(), limits(lane));
+            let mut died = false;
+            lanes.spawn(supervise::keep("work queued by commands", move || {
+                let (worker, again) = (worker.clone(), std::mem::replace(&mut died, true));
+                async move {
+                    if again {
+                        worker.take_back(lane).await?;
+                    }
+                    worker.run_lane(lane, limits).await;
+                    Ok::<_, Error>(())
+                }
+            }));
         }
-        // A lane only returns by panicking; the others go on without it if ignored.
-        match lanes.join_next().await {
-            Some(Err(error)) => Err(Error::EffectOutbox {
-                operation: "run",
-                effect_id: None,
-                cause: error.to_string(),
-            }),
-            _ => Ok(()),
+        // A lane never ends by itself.
+        while lanes.join_next().await.is_some() {}
+    }
+
+    /// The executions of a lane that died went with it. Left running, their rows would hold back
+    /// every later effect of their threads.
+    async fn take_back(&self, lane: EffectLane) -> Result<(), Error> {
+        let lost = self
+            .store
+            .read(move |conn| reads::running_effects(conn, lane))
+            .await?;
+        for effect in lost {
+            self.recover_unsettled(&effect, "The worker panicked.").await;
         }
+        Ok(())
     }
 
     async fn run_lane(self, lane: EffectLane, limits: LaneLimits) {

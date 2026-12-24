@@ -791,7 +791,7 @@ impl Disk {
         );
         recovery::at_start(&env).await?;
         let mut running = JoinSet::new();
-        let executing = running.spawn(async move { effects.run().await.expect("effects") });
+        let executing = running.spawn(async move { effects.run().await });
         let run = Arc::clone(&reactors);
         let reacting = running.spawn(async move { run.run().await.expect("reactions") });
         Ok(Server {

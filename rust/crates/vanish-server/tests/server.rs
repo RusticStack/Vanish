@@ -219,7 +219,8 @@ fn the_methods_of_accounts_answer() {
         peer.call::<m::McpGatewaySignInStart>(nobody).unwrap_err(),
         peer.call::<m::McpGatewaySignInComplete>(ended).unwrap_err(),
         peer.call::<m::ProviderMcpSignInStart>(chat).unwrap_err(),
-        peer.call::<m::ProviderMcpSignInComplete>(chat_ended).unwrap_err(),
+        peer.call::<m::ProviderMcpSignInComplete>(chat_ended)
+            .unwrap_err(),
     ] {
         let refused = format!("{refused:?}");
         assert!(refused.contains("ProviderMcpSignInError"), "{refused}");
@@ -384,6 +385,23 @@ fn a_chat_starts_in_a_worktree_of_its_own() {
     // Another one cannot take the same chat.
     let taken = peer.call::<m::LaunchThread>(launch("command:other", json!({ "type": "root" })));
     assert!(taken.is_err());
+
+    // With the chat goes its folder, at once and not at the next hourly clean-up.
+    let on_delete = json!({ "patch": { "storageCleanup": { "worktreeOnDelete": true } } });
+    peer.call::<m::ServerUpdateSettings>(on_delete).unwrap();
+    assert!(folder.exists());
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "thread.delete", "commandId": "command:delete", "threadId": "thread-one",
+    }))
+    .unwrap();
+    let began = Instant::now();
+    while folder.exists() {
+        assert!(
+            began.elapsed() < Duration::from_secs(60),
+            "the worktree stays"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
     program.end();
 }
 
