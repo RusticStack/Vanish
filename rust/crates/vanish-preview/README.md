@@ -2,14 +2,14 @@
 
 The browser that agents and the user share: Chrome's headless shell, driven by the server. The app shows its pages as pictures and sends the input back. Runs without Node.
 
-Replaces `apps/server/src/preview`, `apps/server/src/mcp/PreviewAutomationBroker.ts`, the `preview_*` tools of `apps/server/src/mcp/toolkits` and the command that set up its browser. `vanish-preview-wire` has what the app needs too: addresses, sizes, the messages of the stream.
+`vanish-preview-wire` has what the app needs too: addresses, sizes, the messages of the stream.
 
 ## What it covers
 
 - **Install** (`install`): one pinned version of the headless shell from Chrome for Testing, checked by size and SHA-256, on first use. Linux setup (`setup`, `vanish browser setup`): AppArmor profile, libraries, fonts.
 - **Browsers** (`browsers`): one process for each profile, because Chromium locks a profile's folder, and one shared process with a context of its own for each incognito tab. A process starts with its first tab and ends five minutes after its last.
 - **Tabs** (`tabs`, `manager`): navigation, dialogs, sign-ins, downloads, file pickers, windows a page opens, sizes, zoom, light and dark, crashes. At most 8 tabs of one agent and 32 of all agents, and 20 windows that the user's pages open in one chat; an agent's tab nobody looks at closes when it was not used for 30 minutes.
-- **Tools** (`agent`, `tools`): `Preview::tool` answers the 14 tools as the TypeScript server did, `tests/tools.rs` compares.
+- **Tools** (`agent`, `tools`): `Preview::tool` answers the 14 tools as the original did, `tests/tools.rs` compares.
 - **Stream** (`viewer`): JPEG pictures over a WebSocket, only while somebody looks and something changes, each one acknowledged; the user's mouse, wheel, keys, text, dropdowns and control of the tab.
 - **Notes** (`viewer/note`): the viewer marks elements, regions and drawings over the page, tries other styles on them, and gets what is marked with a picture. A script of ours draws the marks in a world the page does not see; the page hears nothing of that input and has its styles back afterwards. What a component is called and where its source is comes from `react-grab` (0.1.44, MIT, `src/react-grab`), which reads the page's own React and is told as the page's word.
 - **Search** (`viewer/find`): what the user looks for, marked by a script of ours in that same world: across inline elements, in shadow roots and in frames, without regard to case and accents, at most 2,000 places.
@@ -23,7 +23,7 @@ Replaces `apps/server/src/preview`, `apps/server/src/mcp/PreviewAutomationBroker
 
 Over two pipes with the Chrome DevTools Protocol, in `cdp`. The maintained crates were compared first (December 2026): `chromiumoxide` 0.9.1 and `headless_chrome` 1.0.22 only speak WebSocket, which opens a port that every program of the computer can use, and both compile the whole protocol. The commands used here are about sixty.
 
-What tools promise is Playwright's behavior: snapshots with refs, `role=` and `text=` locators, waiting until an element can take a click. The page side of that is Playwright's own script, unchanged, in `src/playwright` (playwright-core 1.64.1, Apache-2.0, see `LICENSE` and `NOTICE`); a test checks its hash. The steps around it (scroll, wait until still, check what is hit, try again) are ported in `page/actions.rs`. To update: take `injectedScriptSource` of the new version, change the version here and the hash, run the browser tests.
+What tools promise is Playwright's behavior: snapshots with refs, `role=` and `text=` locators, waiting until an element can take a click. The page side of that is Playwright's own script, unchanged, in `src/playwright` (playwright-core 1.64.1, Apache-2.0, see `LICENSE` and `NOTICE`); a test checks its hash. The steps around it (scroll, wait until still, check what is hit, try again) are ours, in `page/actions.rs`, and follow Playwright's. To update: take `injectedScriptSource` of the new version, change the version here and the hash, run the browser tests.
 
 ## Protections
 
@@ -55,12 +55,7 @@ Pages are untrusted. Each line names its test.
 VANISH_TEST_BROWSER=<that program> cargo test -p vanish-preview -- --include-ignored
 ```
 
-`tests/fixtures/tools.json` is what the TypeScript server answered to `tests/record/scenarios.json`. Recorded again with, from `apps/server` of that server:
-
-```
-VANISH_REPO=<its folder> VANISH_TEST_BROWSER=<that program> VANISH_OUT=<answers.json> \
-  ../../node_modules/.bin/vp test run -c <this folder>/tests/record/vite.config.mts
-```
+`tests/fixtures/tools.json` is what the original answered to `tests/fixtures/scenarios.json`.
 
 ## Missing
 

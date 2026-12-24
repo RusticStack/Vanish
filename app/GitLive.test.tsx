@@ -107,6 +107,10 @@ live("a new chat starts from a branch of the project", async () => {
   await app.press("role:button[Work in harbor]");
   await app.waitFor("id:git", LONG);
   await app.keyboard.press("mod+n");
+  await app.waitFor("New thread in", LONG);
+  await app.type("label:Commands", "harbor");
+  await app.waitUntil(() => app.count("lantern") === 1, LONG);
+  await app.keyboard.press("enter");
   await app.waitFor("role:button[Workspace: Current checkout]", LONG);
   // The card beside the new chat has the same choice.
   await press(app, "id:workspace");

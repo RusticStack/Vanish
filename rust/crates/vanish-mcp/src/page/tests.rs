@@ -52,8 +52,14 @@ fn local_images_are_put_into_the_page_and_nothing_else_is_touched() {
     let slashes = png.replace('\\', "/");
     let address = format!("file:///{}", slashes.trim_start_matches('/'));
     for (html, expected) in [
-        (format!("<img src=\"{png}\">"), format!("<img src=\"{png_uri}\">")),
-        (format!("<img src='{address}'>"), format!("<img src='{png_uri}'>")),
+        (
+            format!("<img src=\"{png}\">"),
+            format!("<img src=\"{png_uri}\">"),
+        ),
+        (
+            format!("<img src='{address}'>"),
+            format!("<img src='{png_uri}'>"),
+        ),
         (
             format!("<img src=\"{}\">", ampersand.replace('&', "&amp;")),
             format!("<img src=\"{png_uri}\">"),
@@ -80,7 +86,9 @@ fn local_images_are_put_into_the_page_and_nothing_else_is_touched() {
         ),
         (
             format!("<svg><title/></svg><!--><img src=\"{png}\"><!-- note --!><img src=\"{png}\">"),
-            format!("<svg><title/></svg><!--><img src=\"{png_uri}\"><!-- note --!><img src=\"{png_uri}\">"),
+            format!(
+                "<svg><title/></svg><!--><img src=\"{png_uri}\"><!-- note --!><img src=\"{png_uri}\">"
+            ),
         ),
     ] {
         let page = prepared(&html);
@@ -192,8 +200,14 @@ fn the_look_of_vanish_comes_before_the_page() {
     let theme = "<style>:root{color-scheme:dark;";
     for (html, start) in [
         ("<p>x</p>", "<!doctype html><head><meta name=\"viewport\""),
-        ("<!DOCTYPE html><p>x</p>", "<!DOCTYPE html><head><meta name=\"viewport\""),
-        ("<html lang=en><body>x", "<html lang=en><head><meta name=\"viewport\""),
+        (
+            "<!DOCTYPE html><p>x</p>",
+            "<!DOCTYPE html><head><meta name=\"viewport\"",
+        ),
+        (
+            "<html lang=en><body>x",
+            "<html lang=en><head><meta name=\"viewport\"",
+        ),
         (
             "<!-- <head> --><html><head><title><head></title>",
             "<!-- <head> --><html><head><meta name=\"viewport\"",

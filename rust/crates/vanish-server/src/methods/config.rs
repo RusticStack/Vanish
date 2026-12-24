@@ -186,6 +186,12 @@ pub(super) async fn subscribe(
     let mut file_failure = server.settings.file_failure();
     let mut keybindings_changes = server.keybindings.subscribe();
 
+    // Apps follow this only while they are in front, where the user may come back to from
+    // installing a program.
+    tokio::spawn({
+        let providers = server.providers.clone();
+        async move { providers.look_again(false).await }
+    });
     let mut statuses = server.providers.statuses(ConfigView::from(&input));
     let providers = statuses.first().to_vec();
     let mut pressure =

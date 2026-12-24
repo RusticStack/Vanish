@@ -104,6 +104,19 @@ pub(crate) fn take_environment() {
     eprintln!("Vanish could not take the login shell's environment: {error}");
 }
 
+/// The `PATH` of the login shell now, for programs installed since. Waits for the shell.
+pub(crate) fn path() -> Option<OsString> {
+    let accounts = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+    let shell = std::env::var_os("SHELL")
+        .filter(|shell| !shell.is_empty())
+        .or_else(|| {
+            let user = rustix::process::getuid().as_raw();
+            account_shell(&accounts, user).map(OsString::from)
+        })
+        .unwrap_or_else(|| "/bin/bash".into());
+    ask(&shell, &Variables::new(), RESERVE)?.remove(OsStr::new("PATH"))
+}
+
 /// Becomes `arguments` in a new session.
 pub(crate) fn run(arguments: &[OsString]) -> std::io::Error {
     let Some((program, arguments)) = arguments.split_first() else {

@@ -1,8 +1,7 @@
-//! Replays the recorded app-server transcripts of the TypeScript testkit.
+//! Replays recorded transcripts of real app-server sessions (`fixtures/transcripts`).
 //!
 //! Every frame the client writes must equal the recorded one (bar `clientInfo`, which names
-//! this app), and the events must tell what `CodexAdapter.ts` projected from the same
-//! transcript (`fixtures/ts`, made by `fixtures/dump_ts_projection.ts`).
+//! this app), and the events must tell what `fixtures/projected` shows for the same transcript.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -38,12 +37,12 @@ async fn within<T>(what: &str, future: impl Future<Output = T>) -> T {
     }
 }
 
-fn testkit() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../apps/server/testkit/fixtures")
+fn fixtures() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
 fn entries(scenario: &str) -> Vec<Value> {
-    let path = testkit().join(scenario).join("codex_transcript.ndjson");
+    let path = fixtures().join(format!("transcripts/{scenario}.ndjson"));
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     text.lines()
@@ -422,8 +421,8 @@ async fn replay(scenario: &str) -> Vec<Event> {
     log.lock().unwrap().clone()
 }
 
-/// What `dump_ts_projection.ts` records for an item, reduced to what this crate reports.
-fn ts_items(dump: &Value) -> Vec<Value> {
+/// The recorded items, reduced to what this crate reports.
+fn recorded_items(dump: &Value) -> Vec<Value> {
     let mut items = Vec::new();
     for thread in dump["threads"].as_array().unwrap() {
         for item in thread["items"].as_array().unwrap() {
@@ -595,7 +594,7 @@ fn by_thread(items: Vec<Value>) -> BTreeMap<String, Vec<Value>> {
     threads
 }
 
-fn ts_turns(dump: &Value) -> BTreeMap<String, Value> {
+fn recorded_turns(dump: &Value) -> BTreeMap<String, Value> {
     let mut turns = BTreeMap::new();
     for thread in dump["threads"].as_array().unwrap() {
         for turn in thread["providerTurns"].as_array().unwrap() {
@@ -640,18 +639,16 @@ fn our_turns(events: &[Event]) -> BTreeMap<String, Value> {
     turns
 }
 
-async fn matches_typescript(scenario: &str) {
+async fn matches_the_recording(scenario: &str) {
     let events = replay(scenario).await;
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/ts")
-        .join(format!("{scenario}.json"));
+    let path = fixtures().join(format!("projected/{scenario}.json"));
     let dump: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(
         by_thread(our_items(&events)),
-        by_thread(ts_items(&dump)),
+        by_thread(recorded_items(&dump)),
         "{scenario} items"
     );
-    let expected = ts_turns(&dump);
+    let expected = recorded_turns(&dump);
     let mut ours = our_turns(&events);
     ours.retain(|turn, _| expected.contains_key(turn));
     assert_eq!(ours, expected, "{scenario} turns");
@@ -661,7 +658,7 @@ macro_rules! scenarios {
     ($($name:ident)*) => {$(
         #[tokio::test]
         async fn $name() {
-            matches_typescript(stringify!($name)).await;
+            matches_the_recording(stringify!($name)).await;
         }
     )*};
 }
@@ -675,7 +672,7 @@ scenarios! {
     turn_interrupt_mid_tool web_search
 }
 
-/// These have no TypeScript projection dump; the client must still send the recorded frames.
+/// These have no recorded projection; the client must still send the recorded frames.
 #[tokio::test]
 async fn resume_and_delegated_transcripts_send_the_recorded_frames() {
     for scenario in ["provider_thread_resume", "delegated_task_status"] {

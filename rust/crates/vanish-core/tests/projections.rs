@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 use vanish_contracts::{ApplicationProjectEvent, DateTimeUtc, ProjectId, ThreadId};
 use vanish_core::model::{DomainEvent, Error, ProjectCommit, Write};
-use vanish_core::store::{Store, reads};
+use vanish_core::store::{STEPS_AT_ONCE, Store, reads, threads_with_old_steps};
 use vanish_core::testing::{Fixture, decode, diff};
 use vanish_db::Database;
 use vanish_db::rusqlite::Connection;
@@ -260,4 +260,73 @@ async fn recorded_batches_give_the_recorded_threads() {
             .collect::<Vec<_>>()
             .join("\n")
     );
+}
+
+/// Rows of the thread: its messages, its items that are no steps, and the steps that may go.
+fn kept_and_foldable(conn: &Connection, id: &ThreadId) -> Result<(i64, i64, i64), Error> {
+    let steps = "type IN ('command_execution', 'reasoning', 'file_change', 'file_search',
+      'web_search', 'dynamic_tool') AND status IN ('completed', 'interrupted', 'cancelled')
+      AND inline_output = 0";
+    let count = |sql: &str| conn.query_row(sql, [id.as_str()], |row| row.get(0));
+    Ok((
+        count("SELECT count(*) FROM messages WHERE thread_id = ?1")?,
+        count(&format!("SELECT count(*) FROM items WHERE thread_id = ?1 AND NOT ({steps})"))?,
+        count(&format!("SELECT count(*) FROM items WHERE thread_id = ?1 AND {steps}"))?,
+    ))
+}
+
+#[tokio::test]
+async fn the_steps_of_idle_threads_go_and_what_was_said_stays() {
+    let fixture = Fixture::load("projections").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (long_ago, later) = (
+        DateTimeUtc::parse("1970-01-01T00:00:00.000Z").unwrap(),
+        DateTimeUtc::parse("2100-01-01T00:00:00.000Z").unwrap(),
+    );
+    let mut gone = 0;
+    for (index, case) in fixture.cases.iter().enumerate() {
+        let db = Database::open(dir.path().join(format!("{index}.sqlite"))).unwrap();
+        let store = Store::open(db).await.unwrap();
+        for batch in case["batches"].as_array().unwrap() {
+            apply(&store, batch).await;
+        }
+        let idle = |now| store.read(move |conn| threads_with_old_steps(conn, now));
+        assert_eq!(idle(long_ago).await.unwrap(), [], "case {index}");
+        for id in idle(later).await.unwrap() {
+            let thread = id.clone();
+            let before = store.read(move |conn| kept_and_foldable(conn, &thread)).await.unwrap();
+            let thread = id.clone();
+            let early = store.transact(move |tx| tx.prune_steps(&thread, long_ago)).await;
+            assert_eq!(early.unwrap(), 0, "case {index} {id}: used since");
+            let mut removed = 0;
+            loop {
+                let thread = id.clone();
+                let batch = store.transact(move |tx| tx.prune_steps(&thread, later)).await;
+                let batch = batch.unwrap();
+                removed += i64::try_from(batch).unwrap();
+                if batch < STEPS_AT_ONCE {
+                    break;
+                }
+            }
+            let thread = id.clone();
+            let (after, shown) = store
+                .read(move |conn| {
+                    let shown = conn.query_row(
+                        "SELECT items FROM shell WHERE thread_id = ?1",
+                        [thread.as_str()],
+                        |row| row.get::<_, i64>(0),
+                    )?;
+                    projection(conn, &thread)?;
+                    Ok((kept_and_foldable(conn, &thread)?, shown))
+                })
+                .await
+                .unwrap();
+            assert_eq!(after, (before.0, before.1, before.2 - removed), "case {index} {id}");
+            // The row leaves out what was rewound.
+            assert!(shown <= after.1 + after.2, "case {index} {id}: {shown} of {after:?}");
+            assert!(after.2 == 0 || removed > 0, "case {index} {id}: {after:?}");
+            gone += removed;
+        }
+    }
+    assert!(gone > 100, "{gone}");
 }

@@ -48,7 +48,9 @@ skills are compared field by field.
 ## Left out, to keep vendor accounts safe
 
 - Claude: reset credits and the organization id (both read the login file), usage read with a copied
-  token, the account in `.claude.json`, the SDK's private `getSettings`.
+  token, the account in `.claude.json`, the SDK's private `getSettings`. Claude in Chrome is not
+  switched on by itself: whether the user turned it off stands only in `.claude.json`, beside the
+  account. `--chrome` in the launch arguments does it.
 - Antigravity: the sign-in helper that reads its token file, its usage and the account's address.
 - Codex: the shared token broker and moving ChatGPT profiles between servers
   (`provider.chatgpt.*`), OpenAI's models endpoint, the originator override.
@@ -66,4 +68,9 @@ skills are compared field by field.
 - Antigravity needs 1.5.30 (one sign-in per folder). A check runs only `agy --version`; whether it is
   signed in shows after a sign-in, a model refresh or a chat. No Gemini Enterprise.
 - Effort caps and addresses of Claude come from its settings files, not from Windows policies.
+- `/feedback` of Codex, which sends the chat and logs to OpenAI, is not offered.
+- A program installed while the server runs is looked for when an app comes to the front, on "Check
+  accounts" and when a chat cannot start (`Providers::look_again`), by no clock.
+- `VANISH_CLAUDE_PROBE_TIMEOUT_MS`, `VANISH_CODEX_…` and `VANISH_ANTIGRAVITY_…` give checks more time
+  on a slow computer.
 - Secrets kept in an external secret provider are not resolved: such an account says so.
