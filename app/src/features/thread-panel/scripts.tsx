@@ -2,7 +2,6 @@
 import { signal, Text, untracked, View } from "nsh";
 import { ActionDialog, actionIcons } from "../../shell/actions";
 import { attempt, registerCommands } from "../../shell/api";
-import { openInBrowser } from "../../shell/browser";
 import { runInTerminal } from "../../shell/terminals";
 import { cx, focusRing, Icon } from "../../ui";
 import { followPanel, type Beside, type PanelScript, type ThreadPanelState } from "./data";
@@ -11,9 +10,7 @@ import { lastRun, setLastRun } from "./state";
 
 const run = (beside: Beside, script: PanelScript) => {
   setLastRun(beside.server, beside.projectId, script.id);
-  const { preview } = script;
-  const running = runInTerminal(beside.chat, script.command);
-  void attempt(`Could not run ${script.name}`, running).then((started) => started && preview && openInBrowser(preview));
+  void attempt(`Could not run ${script.name}`, runInTerminal(beside.chat, script.command));
 };
 
 /** The project's scripts as commands: in the palette, and for shortcuts to `script.<id>.run`. */

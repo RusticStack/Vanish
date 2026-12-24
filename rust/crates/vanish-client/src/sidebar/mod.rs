@@ -38,5 +38,5 @@ pub use parking::{after_parking, after_sending};
 pub use pins::pin;
 pub use projects::{Favicon, NO_PROJECT, ProjectEntry, ProjectMember, projects};
 pub use pull_requests::{
-    Checks as PullRequestChecks, LinkedPullRequest, ThreadPullRequest, pull_request, pull_requests,
+    Checks as PullRequestChecks, ListedPullRequest, ThreadPullRequest, pull_request, pull_requests,
 };

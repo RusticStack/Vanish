@@ -213,7 +213,7 @@ pub fn pull_request(shell: &ThreadShell) -> Option<ThreadPullRequest> {
 
 /// A pull request in the full list of a thread.
 #[derive(Debug, Clone, PartialEq)]
-pub struct LinkedPullRequest {
+pub struct ListedPullRequest {
     pub pull_request: ThreadPullRequest,
     /// None until a server read it.
     pub title: Option<String>,
@@ -231,10 +231,10 @@ fn title_of(snapshot: Option<&Snapshot>) -> Option<String> {
 /// Every pull request of a thread: the one it is about, then stack by stack, the last changed
 /// first and each from its top.
 #[must_use]
-pub fn pull_requests(shell: &ThreadShell) -> Vec<LinkedPullRequest> {
+pub fn pull_requests(shell: &ThreadShell) -> Vec<ListedPullRequest> {
     let links: Vec<&Link> = visible(shell).collect();
     let Some(current) = current(&links) else {
-        let branch = of_branch(shell).map(|branch| LinkedPullRequest {
+        let branch = of_branch(shell).map(|branch| ListedPullRequest {
             pull_request: of_reference(branch),
             title: title_of(branch.snapshot.as_ref()),
             watched: false,
@@ -248,7 +248,7 @@ pub fn pull_requests(shell: &ThreadShell) -> Vec<LinkedPullRequest> {
     std::iter::once(current)
         .chain(chains.iter().flat_map(|chain| from_top(chain)))
         .filter(|link| seen.insert(Key::of(link)))
-        .map(|link| LinkedPullRequest {
+        .map(|link| ListedPullRequest {
             pull_request: of_link(link),
             title: title_of(link.snapshot.as_ref()),
             watched: link.watch.is_some() && is_open(link),

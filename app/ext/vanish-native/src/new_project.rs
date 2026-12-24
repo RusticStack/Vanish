@@ -255,8 +255,14 @@ impl NewProjects {
         mutate(server, change).await
     }
 
-    /// Starts a clone into a folder of `into` and gives the id of its project. It goes on by
-    /// itself; `ProjectClones` tells how far it is.
+    /// Which of these paths of this computer are folders.
+    pub fn folders(paths: Vec<String>) -> Vec<String> {
+        let is_folder = |path: &String| std::path::Path::new(path).is_dir();
+        paths.into_iter().filter(is_folder).collect()
+    }
+
+    /// Starts a clone into a folder of `into`, or below it by host and owner if the server is set
+    /// so, and gives the id of its project. It goes on by itself; `ProjectClones` tells how far.
     pub async fn clone_repository(
         server: String,
         repository: String,
@@ -266,6 +272,13 @@ impl NewProjects {
         let (_, snapshot) = connected(&server)?;
         let repository = adding::repository(&repository)?;
         let into = adding::folder(&into, runs_windows(&snapshot))?;
+        let config = snapshot.config.as_ref();
+        let by_host = config.is_some_and(|config| config.settings.ghq_clone_layout);
+        let folders = by_host.then(|| adding::by_host(&repository.address)).flatten();
+        let folders = folders.unwrap_or_else(|| vec![repository.name.clone()]);
+        let destination = folders
+            .iter()
+            .fold(into, |folder, name| adding::inside(&folder, name));
         let started = contracts::DateTimeUtc::from_epoch_millis(crate::sidebar::now())
             .map_err(|error| error.to_string())?;
         let input = text(serde_json::json!({
@@ -273,7 +286,7 @@ impl NewProjects {
             "title": repository.name,
             "createdAt": started.to_string(),
             "remoteUrl": repository.address,
-            "destinationPath": adding::inside(&into, &repository.name),
+            "destinationPath": destination,
         }))?;
         let started =
             live::command(|client| client.call::<methods::ProjectCloneStart>(server, &input))

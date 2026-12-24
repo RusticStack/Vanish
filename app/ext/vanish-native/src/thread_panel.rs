@@ -7,7 +7,7 @@ use vanish_client::composer::context_use;
 use vanish_client::contracts::{ProjectScriptIcon as Icon, ServerProvider};
 use vanish_client::panel::{editors, limits, tasks};
 use vanish_client::settings::scripts;
-use vanish_client::sidebar::{LinkedPullRequest, pull_requests};
+use vanish_client::sidebar::{ListedPullRequest, pull_requests};
 use vanish_client::{Changes, ChatKey, Client, ServerKey};
 
 use crate::live::{self, Listening, LiveValue};
@@ -38,8 +38,6 @@ pub struct PanelScript {
     pub icon: PanelScriptIcon,
     /// Runs by itself after a worktree was made.
     pub on_worktree: bool,
-    /// The page to show once it runs; null for a script that opens none.
-    pub preview: Option<String>,
 }
 
 /// How fast a limit is used, measured by the time that has passed.
@@ -135,8 +133,8 @@ pub struct PanelPullRequest {
     pub repository: Option<String>,
 }
 
-impl From<LinkedPullRequest> for PanelPullRequest {
-    fn from(linked: LinkedPullRequest) -> Self {
+impl From<ListedPullRequest> for PanelPullRequest {
+    fn from(linked: ListedPullRequest) -> Self {
         let shown = PullRequestState::from(linked.pull_request);
         let (host, repository) = linked.link.unzip();
         Self {
@@ -344,10 +342,6 @@ fn read(client: &Client, beside: &Beside) -> ThreadPanelState {
                     Icon::Debug => PanelScriptIcon::Debug,
                 },
                 on_worktree: script.run_on_worktree_create,
-                preview: script
-                    .preview_url
-                    .clone()
-                    .filter(|_| script.auto_open_preview == Some(true)),
             })
             .collect(),
         primary: scripts::primary(list).map(|script| script.id.clone()),

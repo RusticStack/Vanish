@@ -12,10 +12,12 @@
 //!   call goes to [`live::keep_running`].
 
 mod accounts;
+mod agent_news;
 mod alerts;
 #[cfg(target_os = "android")]
 mod android;
 mod ask;
+mod busy_terminals;
 mod chat;
 mod composer;
 mod connections;
@@ -77,6 +79,8 @@ fn native(registry: &mut Registry) {
         .module::<sidebar::Sidebar>()
         .class::<thread_origin::ThreadOrigins>()
         .class::<thread_panel::ThreadPanelFeed>()
+        .module::<agent_news::AgentProgramNews>()
+        .class::<busy_terminals::BusyTerminalFeed>()
         .class::<dev_servers::DevServers>()
         .class::<machine_load::MachineLoad>()
         .module::<machine_load::MachineWarnings>()

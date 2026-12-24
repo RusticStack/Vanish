@@ -37,7 +37,7 @@ export const fixturePanel: FollowPanel = (beside) => {
       scripts: project
         ? [
             { id: "setup", name: "Install", command: "pnpm install", icon: "configure" as const, onWorktree: true },
-            { id: "dev", name: "Dev server", command: "pnpm dev", icon: "play" as const, onWorktree: false, preview: "http://localhost:5173" },
+            { id: "dev", name: "Dev server", command: "pnpm dev", icon: "play" as const, onWorktree: false },
             { id: "test", name: "Tests", command: "pnpm test", icon: "test" as const, onWorktree: false },
           ]
         : [],

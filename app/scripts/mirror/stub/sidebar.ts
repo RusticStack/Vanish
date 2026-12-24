@@ -495,8 +495,6 @@ export interface PanelScript {
   icon: PanelScriptIcon;
   /** Runs by itself after a worktree was made. */
   onWorktree: boolean;
-  /** The page to show once it runs; null for a script that opens none. */
-  preview?: string | null;
 }
 
 /** How fast a limit is used, measured by the time that has passed. */
