@@ -8,8 +8,9 @@ mod listeners;
 mod stop;
 
 use std::collections::{HashMap, HashSet};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use tokio::sync::Notify;
@@ -49,9 +50,20 @@ struct Shared {
     live: Arc<Live<Snapshot>>,
     scan_now: Notify,
     next_id: AtomicU64,
+    /// Who is told, and the variable an agent names each command it starts with.
+    command_stops: OnceLock<(&'static str, Arc<dyn CommandStops>)>,
 }
 
 type Members = Arc<dyn Fn() -> Vec<u32> + Send + Sync>;
+
+/// Told when the user stops a server that is a command of an agent, so that the command's end is
+/// not taken for one the agent waits for.
+pub trait CommandStops: Send + Sync {
+    /// The command is about to be signaled.
+    fn stopped<'a>(&'a self, command: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+    /// The signal never reached it: it still runs, or ended by itself.
+    fn abandoned<'a>(&'a self, command: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+}
 
 #[derive(Default)]
 struct Registry {
@@ -168,7 +180,16 @@ impl LocalServers {
                 live: Live::new(),
                 scan_now: Notify::new(),
                 next_id: AtomicU64::new(0),
+                command_stops: OnceLock::new(),
             }),
+        }
+    }
+
+    /// `variable` is what an agent sets on each command it starts, naming that command. Call it
+    /// once.
+    pub fn use_command_stops(&self, variable: &'static str, told: Arc<dyn CommandStops>) {
+        if self.shared.command_stops.set((variable, told)).is_err() {
+            tracing::warn!("command stops were wired twice");
         }
     }
 
@@ -419,7 +440,26 @@ impl LocalServers {
         if table.iter().any(|member| member.pid == pid) {
             let group = stop::stoppable_group(&table, pid, std::process::id())
                 .ok_or_else(|| stop_error(StopReason::SharedGroup, None))?;
-            stop::end(group, &table).await.map_err(failed)?;
+            // Told before the signal: the agent can report the end before this goes on.
+            let command = self
+                .shared
+                .command_stops
+                .get()
+                .and_then(|(variable, told)| {
+                    Some((agents::command(group, &table, variable)?, told))
+                });
+            if let Some((command, told)) = &command {
+                told.stopped(command).await;
+            }
+            let signaled = stop::terminate(group);
+            if !matches!(signaled, Ok(true))
+                && let Some((command, told)) = &command
+            {
+                told.abandoned(command).await;
+            }
+            if signaled.map_err(failed)? {
+                stop::finish(group, &table).await.map_err(failed)?;
+            }
         }
         if self.shared.live.is_watched() {
             self.shared.scan_now.notify_one();

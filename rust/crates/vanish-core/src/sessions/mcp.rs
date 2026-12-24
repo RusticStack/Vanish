@@ -4,6 +4,7 @@
 
 use std::fmt;
 
+use serde_json::Value;
 use vanish_contracts::{
     McpServerTransport, ProviderInstanceId, ProviderThreadId, Redacted, ThreadId,
 };
@@ -123,6 +124,18 @@ pub trait McpSessions: Send + Sync {
         failure: Option<McpStartupFailure>,
     ) {
         let _ = (thread_id, instance_id, server, failure);
+    }
+
+    /// The result a call of one of Vanish's tools gave, for an agent that reports only a summary
+    /// of it. `same` knows the call by its input. Each result is given once.
+    fn own_result(
+        &self,
+        thread_id: &ThreadId,
+        tool: &str,
+        same: &dyn Fn(&Value) -> bool,
+    ) -> Option<Value> {
+        let _ = (thread_id, tool, same);
+        None
     }
 
     /// A delegated task this thread started will wake it with its result.

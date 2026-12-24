@@ -34,7 +34,10 @@ use vanish_github::pull::{Detail, PullRef, PullRequest};
 use vanish_http::{Body, Run, Tailscale, empty};
 use vanish_mcp::Mcp;
 use vanish_mcp::elsewhere::Others;
-use vanish_mcp::host::{Browser, Devices, Fresh, Host, HostAnswer, Saved, SecretError};
+use vanish_mcp::host::{
+    Browser, Devices, Fresh, Host, HostAnswer, PagePicture, PageShot, PictureError, Saved,
+    SecretError,
+};
 use vanish_mcp::token::Origin;
 use vanish_projects::Enrichment;
 use vanish_settings::settings::Settings;
@@ -124,6 +127,8 @@ pub struct Double {
     pub looked_at: Mutex<Vec<String>>,
     /// Whether there is a browser, and devices.
     pub browses: AtomicBool,
+    /// The pages it drew.
+    pub drawn: Mutex<Vec<PageShot>>,
     /// Its name among several computers.
     pub place: OnceLock<EnvironmentId>,
     pub others: OnceLock<Arc<dyn Others>>,
@@ -147,6 +152,7 @@ impl Double {
             secrets: Mutex::default(),
             looked_at: Mutex::default(),
             browses: AtomicBool::default(),
+            drawn: Mutex::default(),
             place: OnceLock::new(),
             others: OnceLock::new(),
         }
@@ -682,6 +688,21 @@ impl Host for Double {
         self.browses.load(Ordering::Relaxed).then_some(self)
     }
 
+    fn picture(&self, page: PageShot) -> BoxFuture<'_, Result<PagePicture, PictureError>> {
+        if !self.browses.load(Ordering::Relaxed) {
+            return ready(Err(PictureError("No browser".to_owned())));
+        }
+        let picture = PagePicture {
+            png: b"\x89PNG\r\n\x1a\n".to_vec(),
+            width: page.width,
+            content_height: 5000,
+            captured_height: page.max_height,
+            console: vec![json!({"level": "log", "text": "drawn"})],
+        };
+        self.drawn.lock().unwrap().push(page);
+        ready(Ok(picture))
+    }
+
     fn environment_id(&self) -> EnvironmentId {
         let place = self.place.get().cloned();
         place.unwrap_or_else(|| EnvironmentId::new("environment:recorded").unwrap())
@@ -713,6 +734,7 @@ impl Host for Double {
             secrets: Mutex::default(),
             looked_at: Mutex::default(),
             browses: AtomicBool::default(),
+            drawn: Mutex::default(),
             place: self.place.clone(),
             others: OnceLock::new(),
         })

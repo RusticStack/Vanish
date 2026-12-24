@@ -67,6 +67,8 @@ pub const VANISH_TOOLS: &[&str] = &[
     "list_thread_pull_requests",
     "watch_pull_request",
     "unwatch_pull_request",
+    "html_preview",
+    "html_render",
     "preview_dialog",
     "preview_status",
     "preview_open",

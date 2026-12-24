@@ -54,7 +54,7 @@
      "status": "completed",
      "title": null,
      "requestKind": "command",
-     "prompt": "/bin/bash -lc \"printf '%s' 'codex app-server approval fixture' > .codex-probe-write-action.txt\"\ncwd /home/replay-user/t3code/packages/effect-codex-app-server",
+     "prompt": "/bin/bash -lc \"printf '%s' 'codex app-server approval fixture' > .codex-probe-write-action.txt\"\ncwd /home/replay-user/vanish/packages/effect-codex-app-server",
      "reason": "May I create or overwrite .codex-probe-write-action.txt with the exact text you requested?"
     },
     {

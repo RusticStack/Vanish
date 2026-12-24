@@ -1,7 +1,7 @@
 // What floats over the rows: errors at the top, the way back to the end, and the strip of turns.
 import { computed, effect, signal, Text, View, type Accessor } from "nsh";
 import type { ChatMark } from "vanish-native";
-import { Button, cx, focusRing, Icon, press } from "../../ui";
+import { Button, cx, focusRing, Icon, onPhone, phone, press } from "../../ui";
 import { TextButton } from "./parts";
 import type { Position } from "./Timeline";
 import type { Turns } from "./turns";
@@ -34,7 +34,8 @@ export function ToEnd(props: { view: ChatView; position: Position }) {
           role="button"
           focusable={false}
           accessibilityLabel={["Scroll to end", more()].filter(Boolean).join(", ")}
-          class={cx("h-6 select-none flex-row items-center gap-1.5 rounded-full border border-border bg-popover px-2 shadow-sm hover:border-foreground/20", press)}
+          class={cx("h-6 select-none flex-row items-center gap-1.5 rounded-full border border-border bg-popover px-2 shadow-sm hover:border-foreground/20", phone("h-10 px-3.5"), press)}
+          hitSlop={onPhone() ? 4 : undefined}
           onPress={props.position.toEnd}
         >
           <Icon name="chevron-down" size="sm" />

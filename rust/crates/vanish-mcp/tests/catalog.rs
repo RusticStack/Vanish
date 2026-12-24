@@ -17,14 +17,13 @@ use vanish_mcp::exposure::{Exposure, TOOL_CALL, TOOL_SEARCH, list};
 
 /// The tools whose text says less than it did, for what this server does not have: the store of
 /// workflows and the origins only other machines set.
-const SHORTER: [(&str, &[&str]); 7] = [
+const SHORTER: [(&str, &[&str]); 6] = [
     ("create_threads", &["threads"]),
     ("vanish_thread_launch", &["delegatedFrom", "workflowRun"]),
     ("vanish_thread_group", &["description"]),
     ("vanish_workflow", &["description", "key", "action"]),
     ("vanish_environment_read", &["description"]),
-    // The way to show a result is not here yet, and every tab is a tab of this server.
-    ("preview_evaluate", &["description"]),
+    // Every tab is a tab of this server.
     ("vanish_preview_list", &["description"]),
 ];
 
@@ -76,7 +75,7 @@ fn the_wording_is_kept() {
     let catalog = Catalog::load().unwrap();
     let old: Vec<Value> = serde_json::from_str(include_str!("fixtures/catalog.json")).unwrap();
     let devices = |tool: &&vanish_mcp::catalog::Tool| tool.when == Some(When::Devices);
-    let new = 4 + catalog.all().iter().filter(devices).count();
+    let new = 6 + catalog.all().iter().filter(devices).count();
     assert_eq!(old.len() + new, catalog.all().len());
     for old in old {
         let name = old["name"].as_str().unwrap();
@@ -210,6 +209,7 @@ fn every_tool_does_something() {
         let own = [TOOL_SEARCH, TOOL_CALL].contains(&tool.name.as_str());
         assert!(
             own || matches!(tool.when, Some(When::Browser | When::Devices))
+                || tool.name == "html_preview"
                 || arms.contains(&format!("\"{}\" =>", tool.name)),
             "{}",
             tool.name
@@ -234,7 +234,7 @@ fn the_lists_stay_small() {
     );
     println!("all {all}, direct {direct}, proxy {proxy}");
     // 2 KB of it are `environmentId`, which 38 tools have, and 5.4 KB the devices.
-    assert!(all < 64_900, "{all}");
-    assert!(direct < 2_900, "{direct}");
+    assert!(all < 67_600, "{all}");
+    assert!(direct < 2_950, "{direct}");
     assert!(proxy < 4_300, "{proxy}");
 }

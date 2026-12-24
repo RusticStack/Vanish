@@ -14,8 +14,10 @@ pub mod exposure;
 mod gateway;
 pub mod host;
 mod ids;
+mod kept;
 mod links;
 mod modes;
+mod page;
 mod pins;
 pub mod protocol;
 mod providers;
@@ -112,6 +114,7 @@ pub struct Mcp {
     uploads: tools::Uploads,
     watches: tools::Watches,
     handoffs: tools::Handoffs,
+    kept: kept::Kept,
 }
 
 /// Why the tools cannot be offered. Neither happens on a working computer.
@@ -157,6 +160,7 @@ impl Mcp {
             uploads: tools::Uploads::default(),
             watches: tools::Watches::default(),
             handoffs: tools::Handoffs::default(),
+            kept: kept::Kept::default(),
         })
     }
 
@@ -269,10 +273,28 @@ impl Mcp {
             return call.run_there(&there, arguments).await.map(Answer::Value);
         }
         match tool.when {
-            Some(When::Browser) => call.browse(arguments).await.map(Answer::Host),
-            Some(When::Devices) => call.use_device(arguments).await.map(Answer::Host),
-            _ => call.run(arguments).await.map(Answer::Value),
+            Some(When::Browser) => return call.browse(arguments).await.map(Answer::Host),
+            Some(When::Devices) => return call.use_device(arguments).await.map(Answer::Host),
+            _ => {}
         }
+        if tool.name == "html_preview" {
+            let input = call.input(arguments)?;
+            return call.preview_page(input).await.map(Answer::Host);
+        }
+        let kept = caller.asker.chat().filter(|origin| {
+            kept::Kept::is_for(&tool.name)
+                && self
+                    .host
+                    .driver(&origin.instance_id)
+                    .is_some_and(|driver| driver.as_str() == "antigravity")
+        });
+        let kept = kept.map(|origin| (origin.thread_id.clone(), arguments.clone()));
+        let answer = call.run(arguments).await?;
+        if let Some((thread, input)) = kept {
+            self.kept
+                .add(thread, &tool.name, input.into(), answer.clone());
+        }
+        Ok(Answer::Value(answer))
     }
 }
 

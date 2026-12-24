@@ -431,6 +431,17 @@ pub struct HtmlRenderRow {
     pub height: u32,
     /// Measured (width, height) pairs.
     pub heights: Vec<(u32, u32)>,
+    /// Still pictures of the page, the widest first. Without any, only its title is shown.
+    pub pictures: Vec<PagePicture>,
+}
+
+/// A picture of a page at double density.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PagePicture {
+    pub attachment_id: Text,
+    /// In CSS pixels, as the height.
+    pub width: u32,
+    pub height: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]

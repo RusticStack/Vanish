@@ -36,12 +36,12 @@
      "type": "file_change",
      "status": "completed",
      "title": null,
-     "fileName": "/home/replay-user/t3code/packages/effect-codex-app-server/.codex-probe-write-action.txt",
-     "diffStr": "diff --git \"a//home/replay-user/t3code/packages/effect-codex-app-server/.codex-probe-write-action.txt\" \"b//home/replay-user/t3code/packages/effect-codex-app-server/.codex-probe-write-action.txt\"\nnew file mode 100644\n--- /dev/null\n+++ \"b//home/replay-user/t3code/packages/effect-codex-app-server/.codex-probe-write-action.txt\"\n@@ -0,0 +1,1 @@\n+codex app-server approval fixture.\n",
+     "fileName": "/home/replay-user/vanish/packages/effect-codex-app-server/.codex-probe-write-action.txt",
+     "diffStr": "diff --git \"a//home/replay-user/vanish/packages/effect-codex-app-server/.codex-probe-write-action.txt\" \"b//home/replay-user/vanish/packages/effect-codex-app-server/.codex-probe-write-action.txt\"\nnew file mode 100644\n--- /dev/null\n+++ \"b//home/replay-user/vanish/packages/effect-codex-app-server/.codex-probe-write-action.txt\"\n@@ -0,0 +1,1 @@\n+codex app-server approval fixture.\n",
      "changes": [
       {
        "operation": "add",
-       "path": "/home/replay-user/t3code/packages/effect-codex-app-server/.codex-probe-write-action.txt"
+       "path": "/home/replay-user/vanish/packages/effect-codex-app-server/.codex-probe-write-action.txt"
       }
      ]
     },
@@ -52,7 +52,7 @@
      "status": "completed",
      "title": null,
      "requestKind": "file-change",
-     "prompt": "add /home/replay-user/t3code/packages/effect-codex-app-server/.codex-probe-write-action.txt"
+     "prompt": "add /home/replay-user/vanish/packages/effect-codex-app-server/.codex-probe-write-action.txt"
     },
     {
      "nativeItemId": "msg_08bfce1a588b6283016ab5c3b7ef0c87d096aba0299c914020",

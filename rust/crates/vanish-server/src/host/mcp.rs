@@ -20,7 +20,7 @@ use vanish_github::pull::{PullRef, PullRequest};
 use vanish_mcp::elsewhere::Others;
 use vanish_mcp::host::{
     AgentConfig, Bridge, Browser, ConfigFormat, Devices as DeviceTools, Fresh, Host, HostAnswer,
-    Saved, SecretError,
+    PagePicture, PageShot, PictureError, Saved, SecretError,
 };
 use vanish_mcp::token::Origin;
 use vanish_preview::{Preview, ToolCaller, ToolContent};
@@ -160,6 +160,32 @@ impl Host for ToolHost {
                 }
             }
             self.providers.snapshots().to_vec()
+        })
+    }
+
+    fn picture(&self, page: PageShot) -> BoxFuture<'_, Result<PagePicture, PictureError>> {
+        let shot = vanish_preview::PageShot {
+            html: page.html,
+            width: page.width,
+            scale: page.scale,
+            max_height: page.max_height,
+            transparent: page.transparent,
+            fragment: String::new(),
+            limit: page.limit,
+            install: page.install,
+        };
+        Box::pin(async move {
+            let drawn = self.preview.picture(&shot).await;
+            let drawn = drawn.map_err(|error| PictureError(error.to_string()))?;
+            let line =
+                |line: vanish_preview::PageMessage| json!({"level": line.level, "text": line.text});
+            Ok(PagePicture {
+                png: drawn.png,
+                width: drawn.width,
+                content_height: drawn.content_height,
+                captured_height: drawn.captured_height,
+                console: drawn.console.into_iter().map(line).collect(),
+            })
         })
     }
 
