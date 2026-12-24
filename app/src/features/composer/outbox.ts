@@ -4,6 +4,7 @@ import { onPhone, toast } from "../../ui";
 import { attempt, clearContexts, currentChat, draft, draftContexts, draftKey, navigate, openSurface, putContext, runCommand, sameChat, setDraft, type DraftContext } from "../../shell/api";
 import { draftGroup, setDraftGroup } from "../../shell/draft-group";
 import { approveWorktreeCommands, clearWorkspaceChoice, workspaceChoice } from "../../shell/git";
+import { nextNewChat } from "../../shell/new-chat";
 import type { AgentRequest, Composing, Outgoing, Target } from "./data";
 import { sendLater } from "./later";
 import { deliveryFor, tooLong } from "./logic";
@@ -129,11 +130,15 @@ export function outbox(options: {
     });
     try {
       const chat = await data.send(message);
-      if (target.chat === null) {
-        clearWorkspaceChoice(target.server, target.projectId);
-        setDraftGroup(key, null);
-      }
-      goOn(intent, chat);
+      // At once: the panels beside the unsent chat are those of the sent one.
+      batch(() => {
+        if (target.chat === null) {
+          clearWorkspaceChoice(target.server, target.projectId);
+          setDraftGroup(key, null);
+          nextNewChat(target);
+        }
+        goOn(intent, chat);
+      });
     } catch (error) {
       if (message.freshContext) state.fresh.set(true);
       giveBack(text, contexts, error);

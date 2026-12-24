@@ -683,12 +683,15 @@ fn pull_request_rows_link_to_github() {
 fn files_go_back_only_where_the_server_restores_them() {
     const AT: &str = "2026-01-01T00:00:00.000Z";
     let scope = |id: &str, repository: Option<&str>| {
-        json!({
+        let mut scope = json!({
             "id": id, "threadId": "t", "runId": null, "nodeId": "n", "parentScopeId": null,
             "providerThreadId": null, "kind": "root_run", "ordinalWithinParent": 0,
-            "advancesAppRunCount": true, "cwd": "/work", "repositoryPath": repository,
-            "createdAt": AT,
-        })
+            "advancesAppRunCount": true, "cwd": "/work", "createdAt": AT,
+        });
+        if let Some(repository) = repository {
+            scope["repositoryPath"] = repository.into();
+        }
+        scope
     };
     let snapshot = |scope: &str, turn: u64, run: Option<&str>, status: &str| {
         json!({

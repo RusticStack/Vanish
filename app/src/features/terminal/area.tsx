@@ -2,7 +2,7 @@
 // what opening, closing and the server's own list do to them.
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { TerminalList as Listing, Terminals, type TerminalListing } from "vanish-native";
-import { attempt, client, confirm, focusRegion, focusWithin, liveValue, provideKeyContext, providePageActions, registerCommands, registerRegion, setting } from "../../shell/api";
+import { attempt, client, confirm, focusRegion, focusWithin, isOpening, liveValue, provideKeyContext, providePageActions, registerCommands, registerRegion, setting } from "../../shell/api";
 import { Button, EmptyState, Menu, onePage, onPhone, Split, SplitPanel, trackEditable, type MenuEntry } from "../../ui";
 import { activate, activeGroup, add, canSplit, close, ended, follow, freeId, idleTerminal, labelOf, split, step, terminalsOf, type Layout } from "./layout";
 import { Pane, type PaneRef } from "./pane";
@@ -60,7 +60,7 @@ export function TerminalArea(props: {
   onHide?: () => void;
   onEmpty: () => void;
 }) {
-  // An area belongs to one chat: it is made anew for another.
+  // An area belongs to one chat, also while that is not sent yet: it is made anew for another.
   const { home, place, drawer } = untracked(() => ({ home: props.home, place: props.place, drawer: props.drawer }));
   const area = focusWithin();
   const editable = trackEditable();
@@ -71,9 +71,12 @@ export function TerminalArea(props: {
   const update = (next: (layout: Layout) => Layout) => change(place, next);
   const panes = new Map<string, PaneRef>();
   const finding = signal(false);
-  // Grows when the terminal in front should take the keyboard.
-  const wanted = signal(1);
+  // Grows when the terminal in front should take the keyboard, and is 0 once it has it: a
+  // terminal that merely comes on screen, with its chat or from another window, does not take it.
+  const wanted = signal(untracked(isOpening) ? 1 : 0);
   const focus = () => wanted.update((n) => n + 1);
+  // Not at once: one change can lay the terminals out twice.
+  const focused = () => void setTimeout(() => wanted.set(0), 0);
 
   if (drawer) {
     registerRegion("terminal", focus, area.focused);
@@ -91,9 +94,13 @@ export function TerminalArea(props: {
       return freeId([...terminalsOf(layout()), ...inPanel(home), ...terminalsOf(layoutOf(`${home.server}/${home.thread}`)), ...closingOf(home), ...listed], listing() === null);
     });
 
-  const open = (next: (layout: Layout, terminal: string) => Layout) => {
+  const bring = (next: (layout: Layout, terminal: string) => Layout) => {
     const terminal = fresh();
     update((layout) => next(layout, terminal));
+    return terminal;
+  };
+  const open = (next: (layout: Layout, terminal: string) => Layout) => {
+    const terminal = bring(next);
     focus();
     return terminal;
   };
@@ -167,7 +174,8 @@ export function TerminalArea(props: {
   if (page) providePageActions(page, () => <Menu items={menu()} align="end" trigger={<Button variant="ghost" size="icon" icon="ellipsis" accessibilityLabel="Terminal options" />} />);
 
   const runScript = async (script: Script) => {
-    const idle = untracked(() => idleTerminal(layout(), listing(), closingOf(home)));
+    // A shell that ends with the chat is its own, and none of those that are there.
+    const idle = script.command.stopOnSettle ? null : untracked(() => idleTerminal(layout(), listing(), closingOf(home)));
     const terminal = idle ?? open((layout, terminal) => add(layout, terminal));
     if (idle) actions.activate(idle);
     try {
@@ -178,6 +186,10 @@ export function TerminalArea(props: {
     }
   };
 
+  const group = () => activeGroup(layout());
+  // A split is laid out anew when its terminals change; what they show is kept in Rust.
+  const panesKey = () => (group() ? `${group()!.stacked}/${group()!.terminals.join("/")}` : "");
+
   const scripts = signal<readonly Script[]>([]);
   let before: TerminalListing | null = null;
   effect(() => {
@@ -187,7 +199,9 @@ export function TerminalArea(props: {
       const shown = terminalsOf(layout()).length;
       if (now) {
         const elsewhere = new Set([...closingOf(home), ...(drawer ? inPanel(home) : [])]);
+        const [had, laidOut] = [area.focused(), panesKey()];
         update((layout) => follow(layout, before, now, { elsewhere, adopt: drawer }));
+        if (had && panesKey() !== laidOut) focus();
         for (const { id } of ended(now)) {
           if (!elsewhere.has(id)) void Terminals.close(home.server, home.thread, id).catch((error) => console.warn("an ended terminal was not cleared away", error));
         }
@@ -197,7 +211,7 @@ export function TerminalArea(props: {
       if (!now || terminalsOf(layout()).length > 0) return;
       if (!first && shown > 0) props.onEmpty();
       // Opened with nothing to show, unless a script brings its own.
-      else if (first && untracked(scripts).length === 0) actions.add();
+      else if (first && untracked(scripts).length === 0) bring((layout, terminal) => add(layout, terminal));
     });
   });
 
@@ -215,10 +229,7 @@ export function TerminalArea(props: {
     });
   });
 
-  const group = () => activeGroup(layout());
   const several = () => terminalsOf(layout()).length > 1;
-  // A split is laid out anew when its terminals change; what they show is kept in Rust.
-  const panesKey = () => (group() ? `${group()!.stacked}/${group()!.terminals.join("/")}` : "");
   const connection = () => client().connections().find((item) => item.server === home.server);
   // The list comes at once: until it is late, nothing is said about it.
   const late = signal(false);
@@ -243,10 +254,12 @@ export function TerminalArea(props: {
                     <View class="min-h-0 min-w-0 flex-1" onFocusIn={() => update((layout) => activate(layout, terminal))}>
                       <Pane
                         home={home}
+                        chat={props.home.chat}
                         terminal={terminal}
                         label={label(terminal)}
                         wanted={layout().active === terminal ? wanted() : 0}
                         ref={(pane) => panes.set(terminal, pane)}
+                        onFocused={focused}
                         onFinding={finding.set}
                         onClose={() => void actions.close(terminal)}
                       />
