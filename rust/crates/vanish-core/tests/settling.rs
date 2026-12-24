@@ -64,7 +64,7 @@ impl CommandSink for Refusing {
     fn dispatch(&self, command: Command) -> BoxFuture<'_, Result<DispatchResult, Error>> {
         let is_refused = self
             .left
-            .fetch_update(SeqCst, SeqCst, |left| left.checked_sub(1));
+            .try_update(SeqCst, SeqCst, |left| left.checked_sub(1));
         if is_refused.is_ok() {
             return Box::pin(async {
                 Err(Error::StoredRecord {

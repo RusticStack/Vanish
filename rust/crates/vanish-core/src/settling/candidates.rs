@@ -15,7 +15,8 @@ use crate::decide::pull_requests::links_of;
 use crate::decide::thread_state::is_subagent_lineage;
 use crate::model::Error;
 use crate::read;
-use crate::store::reads;
+use crate::read::shell::{first, is_idle_compaction};
+use crate::store::{many, reads};
 
 /// Every chat somebody still works in.
 pub(super) const OPEN: &str = "SELECT id FROM threads
@@ -36,13 +37,6 @@ pub(super) struct Candidate {
 
 pub(super) fn is_settled(thread: &OrchestrationV2AppThread) -> bool {
     thread.settled_override == Some(OrchestrationV2AppThreadSettledOverride::Settled)
-}
-
-fn invalid(table: &'static str) -> impl Fn(serde_json::Error) -> Error {
-    move |error| Error::StoredRecord {
-        table,
-        cause: error.to_string(),
-    }
 }
 
 pub(super) fn ids(
@@ -105,14 +99,7 @@ fn is_released(
     }) {
         return Ok(true);
     }
-    let mut statement = conn.prepare_cached(TASKS)?;
-    let tasks = statement
-        .query_map([thread.id.as_str()], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    let tasks: Vec<OrchestrationV2Subagent> = tasks
-        .iter()
-        .map(|body| vanish_contracts::json::from_str(body).map_err(invalid("subagents")))
-        .collect::<Result<_, _>>()?;
+    let tasks: Vec<OrchestrationV2Subagent> = many(conn, "subagents", TASKS, [thread.id.as_str()])?;
     let has_ended = match &shell.latest_run_id {
         Some(_) => matches!(
             shell.status,
@@ -130,20 +117,20 @@ fn is_released(
 
 /// The last message by which the user, or an agent for them, went on with the chat.
 fn resumed_at(conn: &Connection, thread_id: &ThreadId) -> Result<Option<i64>, Error> {
-    let mut statement = conn.prepare_cached(USER_MESSAGES)?;
-    let mut rows = statement.query([thread_id.as_str()])?;
-    while let Some(row) = rows.next()? {
-        let body: String = row.get(0)?;
-        let message: OrchestrationV2ConversationMessage =
-            vanish_contracts::json::from_str(&body).map_err(invalid("messages"))?;
-        let resumes = message.created_by == OrchestrationV2Actor::User
+    let resumes = |message: &OrchestrationV2ConversationMessage| {
+        let is_theirs = message.created_by == OrchestrationV2Actor::User
             || (message.created_by == OrchestrationV2Actor::Agent
                 && message.creation_source == OrchestrationV2CreationSource::Mcp);
-        if resumes && !read::shell::is_idle_compaction(&message) {
-            return Ok(Some(message.updated_at.epoch_millis()));
-        }
-    }
-    Ok(None)
+        Ok(is_theirs && !is_idle_compaction(message))
+    };
+    let message = first(
+        conn,
+        "messages",
+        USER_MESSAGES,
+        [thread_id.as_str()],
+        resumes,
+    )?;
+    Ok(message.map(|message| message.updated_at.epoch_millis()))
 }
 
 /// The chat, unless it is settled, gone, or a subagent whose work is still wanted.

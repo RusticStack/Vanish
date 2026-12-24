@@ -16,7 +16,7 @@ use crate::model::Error;
 use crate::store::{decode, many, one};
 
 /// The first row \`keep\` accepts, decoding no further than that.
-fn first<T: serde::de::DeserializeOwned>(
+pub(crate) fn first<T: serde::de::DeserializeOwned>(
     conn: &Connection,
     table: &'static str,
     sql: &str,

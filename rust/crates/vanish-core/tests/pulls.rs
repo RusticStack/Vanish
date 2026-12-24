@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use serde_json::json;
+use vanish_github::model::CheckStatus;
 
 mod chats;
 use chats::fake::{Fake, check_run, detail_routes, reference};
@@ -242,7 +243,7 @@ async fn a_follower_gets_every_change_from_the_shared_reads() {
     let mut readings = server.pulls.follow(reference("o/r", 1));
     server.quiet().await;
     let first = readings.try_recv().unwrap().unwrap();
-    assert!(first.checks[0].conclusion.is_none());
+    assert_eq!(first.checks[0].status, CheckStatus::Pending);
     assert_eq!(server.after(MINUTE).await, 1);
     assert!(readings.try_recv().is_err(), "nothing changed");
     server
@@ -251,11 +252,8 @@ async fn a_follower_gets_every_change_from_the_shared_reads() {
         .unwrap();
     server.world(&[("o/r", counted(pull("o/r", 1), "SUCCESS", "aaaaaaa"))]);
     server.after(MINUTE).await;
-    assert!(
-        readings.try_recv().unwrap().unwrap().checks[0]
-            .conclusion
-            .is_some()
-    );
+    let second = readings.try_recv().unwrap().unwrap();
+    assert_eq!(second.checks[0].status, CheckStatus::Success);
     drop(readings);
     assert_eq!(server.after(5 * MINUTE).await, 0);
     assert_eq!(server.quiet().await, None);
