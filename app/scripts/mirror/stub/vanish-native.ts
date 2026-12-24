@@ -1,6 +1,7 @@
 // Stand-in for the Rust module, only for quick looks at the screens.
 export * from "./chat";
 export * from "./types";
+export * from "./files";
 export * from "./settings";
 import type { ConnectionsModule, DiagnosticsModule, LiveModule, ProjectsModule, ThreadsModule } from "./types";
 
