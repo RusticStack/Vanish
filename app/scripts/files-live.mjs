@@ -47,7 +47,7 @@ const harbor = repository("harbor", {
   "src/berths.ts": code("berth", 60),
   "src/tides.ts": code("tide", 40),
   "src/large.ts": code("large", 12_500),
-  "logs.txt": code("log", 150_000),
+  "logs.txt": code("log", 120_000),
 });
 put(harbor, { "dist/out.js": "built();\n" });
 git(harbor, "checkout", "-qb", "work");
@@ -68,7 +68,8 @@ try {
   /** A turn that writes files while it runs, as an agent does. */
   const turn = async (chat, folder, files) => {
     await server.say(chat, "Write the files. ".repeat(12));
-    await wait(600);
+    // The state before the turn is kept first, which takes a while on a busy computer.
+    await wait(2500);
     put(folder, files);
   };
   for (const [name, dir] of [["harbor", harbor], ["wide", wide], ["agent", agent], ["plain", at("work", "plain")]]) await server.project(name, dir);
