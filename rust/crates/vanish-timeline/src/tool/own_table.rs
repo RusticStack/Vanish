@@ -1,6 +1,4 @@
 //! The Vanish MCP tools: verb forms, object, summary action and icon.
-//! Generated from `packages/shared/src/t3McpToolPresentation.ts`, without the
-//! tools of the dropped pull request pages, issue pages, themes and widgets.
 
 use super::own::{Definition, def};
 use crate::Icon::{Browser, Device, PullRequest, Vanish};

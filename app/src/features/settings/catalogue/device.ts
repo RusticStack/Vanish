@@ -1,5 +1,6 @@
 // The pages whose settings are all kept on this device.
 import { setting } from "../../../shell/api";
+import { onPhone } from "../../../ui";
 import { page } from "./types";
 
 export const general = page("general", [
@@ -163,7 +164,9 @@ export const general = page("general", [
 
 /** The keys that do the other thing for one message, which depend on the send shortcut. */
 const otherWay = () =>
-  setting("sendShortcut") === "enter"
+  onPhone()
+    ? "Holding the send button does"
+    : setting("sendShortcut") === "enter"
     ? "Ctrl + Enter does"
     : setting("sendShortcut") === "mod-enter"
       ? "Ctrl + Shift + Enter does"

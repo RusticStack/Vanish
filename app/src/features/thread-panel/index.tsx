@@ -5,7 +5,7 @@ import { client } from "../../shell/api";
 import { FamilySections } from "../../shell/family";
 import { chooseEditor, editorsOf, openInEditor, preferredEditor } from "../../shell/files";
 import { GitSection, workspaceChoice, WorkspacePicker } from "../../shell/git";
-import { ContextMenu, cx, EditorIcon, Icon, onPhone } from "../../ui";
+import { ContextMenu, cx, EditorIcon, Icon, onePage, onPhone } from "../../ui";
 import { Automations } from "./automations";
 import { followPanel, type Beside, type ThreadPanelState } from "./data";
 import { MachineLoadRows } from "./machine-load";
@@ -75,7 +75,7 @@ export function ThreadPanel(props: Beside & { floating?: boolean }) {
         <ContextMenu
           items={choices()}
           trigger={
-            <View class={cx(onPhone() ? "max-h-full w-full" : "w-70", !onPhone() && (props.floating ? "min-h-0 shrink" : "max-h-full rounded-2xl border border-border bg-card"))} accessibilityLabel="Thread details" role="group">
+            <View class={cx(onePage() ? "max-h-full w-full" : "w-70", !onePage() && (props.floating ? "min-h-0 shrink" : "max-h-full rounded-2xl border border-border bg-card"))} accessibilityLabel="Thread details" role="group">
               <Scroll class="min-h-0 shrink" contentClass="gap-0.5 p-2">
                 <If when={shows("server")}><Server server={props.server} thisMachine={panel().thisMachine} /></If>
                 <If when={git()}>{(project) => <WorkspacePicker chat={props.chat} server={props.server} projectId={project()} layout="panel" />}</If>
@@ -98,7 +98,7 @@ export function ThreadPanel(props: Beside & { floating?: boolean }) {
                 <If when={shows("usage") ? panel().limits : null}>{(limits) => <UsageRows limits={limits()} />}</If>
                 <If when={shows("context") ? panel().context : null}>{(context) => <ContextRow context={context()} />}</If>
                 <If when={shows("machineLoad") ? props.server : null}>{(server) => <MachineLoadRows server={server()} />}</If>
-                <If when={nothing()}><Text class="px-2 py-1 text-xs text-muted-foreground">Right-click to choose what to show</Text></If>
+                <If when={nothing()}><Text class="px-2 py-1 text-xs text-muted-foreground">{onPhone() ? "Touch and hold to choose what to show" : "Right-click to choose what to show"}</Text></If>
               </Scroll>
             </View>
           }

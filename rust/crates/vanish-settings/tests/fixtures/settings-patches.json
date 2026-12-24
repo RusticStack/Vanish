@@ -116,7 +116,7 @@
   },
   "threadTitleInstructions": "",
   "branchNamingMode": "static",
-  "branchNamePrefix": "t3",
+  "branchNamePrefix": "vanish",
   "branchNameInstructions": "",
   "removeAgentCreditsOnMerge": false,
   "sourceControlWritingStyle": {
@@ -556,7 +556,7 @@
     "rememberCodexMcpToolApproval": {
      "projectId": "p1",
      "instanceId": "codex",
-     "server": "t3-code",
+     "server": "vanish",
      "tool": "t"
     }
    },
@@ -565,7 +565,7 @@
      {
       "projectId": "p1",
       "instanceId": "codex",
-      "server": "t3-code",
+      "server": "vanish",
       "tool": "t"
      }
     ]
@@ -576,7 +576,7 @@
     "rememberCodexMcpToolApproval": {
      "projectId": "p1",
      "instanceId": "codex",
-     "server": "t3-code",
+     "server": "vanish",
      "tool": "t"
     }
    },
@@ -588,7 +588,7 @@
      {
       "projectId": "p1",
       "instanceId": "codex",
-      "server": "t3-code",
+      "server": "vanish",
       "tool": "t"
      }
     ]

@@ -1,12 +1,13 @@
 // The phone: one stack of pages, the lists at its bottom, and what floats over them.
 import { computed, effect, lifecycle, signal, untracked, UrlScheme, View } from "nsh";
 import { createNavStack, NavStack } from "nsh/base";
+import { SendLater } from "../../features/composer/send-later";
 import { FilesOverlays } from "../../features/files";
 import { hasComputers } from "../../features/phone/computers";
 import { useNotices } from "../../features/phone/notices";
+import { useShared } from "../../features/phone/shared";
 import { Welcome } from "../../features/phone/welcome";
-import { WorkflowsBar, WorkflowsPage } from "../../features/workflows";
-import { Toaster } from "../../ui";
+import { onePage, Toaster, useForm } from "../../ui";
 import { useAppearance } from "../appearance";
 import { chatKey, client, findThread } from "../client";
 import { DialogHost } from "../dialogs";
@@ -21,14 +22,14 @@ import { ThreadsHost } from "../projects";
 import { useSession } from "../session";
 import { loadSettings, settingsLoaded } from "../settings";
 import { useShellCommands } from "../shell-commands";
-import { Slot } from "../Slot";
 import { useUpdates } from "../updates";
+import { useZoom } from "../zoom";
 import { ChatPage, DraftPage } from "./Chat";
 import { Home, homeTab } from "./Home";
-import { Page } from "./page";
 import { SettingsPageView } from "./settings";
 import { SurfaceView } from "./Surface";
 import { leaveSurface, surfacePages, useSurfaces, type SurfacePage } from "./surfaces";
+import { Wide } from "./Wide";
 
 type PhonePage = Route | SurfacePage;
 
@@ -68,6 +69,7 @@ function useClosedChats() {
 function show(page: PhonePage) {
   switch (page.name) {
     case "home":
+    case "workflows":
     case "usage":
     case "gallery":
       return <Home />;
@@ -77,12 +79,6 @@ function show(page: PhonePage) {
       return <DraftPage route={page} />;
     case "settings":
       return <SettingsPageView page={page.page} />;
-    case "workflows":
-      return (
-        <Page title="Workflows" heading={<WorkflowsBar />}>
-          <Slot name="Workflows"><WorkflowsPage /></Slot>
-        </Page>
-      );
     case "surface":
       return <SurfaceView page={page} />;
   }
@@ -91,12 +87,12 @@ function show(page: PhonePage) {
 function Pages() {
   useSurfaces();
   useClosedChats();
-  // The usage is a tab: asking for it shows the first page with that tab.
+  // Two of them are tabs: asking for one shows the first page with it.
   effect(() => {
-    const top = pages().at(-1)!;
-    if (top.name !== "usage") return;
+    const { name } = pages().at(-1)!;
+    if (name !== "usage" && name !== "workflows") return;
     untracked(() => {
-      homeTab.set("usage");
+      homeTab.set(name);
       navigate({ name: "home" });
     });
   });
@@ -125,9 +121,11 @@ function Pages() {
 }
 
 export function Phone() {
+  useForm();
   void loadSettings();
   useShellCommands();
   useShortcuts();
+  useZoom();
   useAppearance();
   useNotifications();
   useLinks();
@@ -136,6 +134,10 @@ export function Phone() {
   useNotices();
   // A phone has no windows of single chats.
   useUpdates(() => {});
+  useShared(() => pages().at(-1)!, () => {
+    homeTab.set("chats");
+    openFresh({ name: "home" });
+  });
   // The first steps stay until their last one is answered.
   const welcome = signal(!untracked(hasComputers));
   effect(() => {
@@ -145,7 +147,8 @@ export function Phone() {
     <View class="flex-1 bg-background text-foreground">
       <If when={settingsLoaded()}>
         <If when={!welcome()} else={<Welcome onDone={() => welcome.set(false)} />}>
-          <Pages />
+          <If when={onePage()} else={<Wide />}><Pages /></If>
+          <SendLater />
         </If>
       </If>
       <Palette />

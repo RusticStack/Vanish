@@ -211,7 +211,15 @@ pub struct ActiveLimit {
 pub fn active_usage_limits(conn: &Connection, now: DateTimeUtc) -> Result<Vec<ActiveLimit>, Error> {
     let mut limits = Vec::new();
     for thread_id in limit_recovery::limited_threads(conn)? {
-        limits.extend(limit_recovery::active_limit(conn, &thread_id, now)?.map(
+        let limit = match limit_recovery::active_limit(conn, &thread_id, now) {
+            // The server starts with a damaged thread too.
+            Err(error) if is_unreadable(&error) => {
+                tracing::error!(%thread_id, %error, "whether a chat is at its limit could not be read");
+                continue;
+            }
+            limit => limit?,
+        };
+        limits.extend(limit.map(
             |(thread, run, reset_at)| ActiveLimit {
                 provider_instance_id: thread.provider_instance_id,
                 reset_at,
