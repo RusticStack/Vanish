@@ -402,7 +402,11 @@ impl Dispatcher {
         options: DispatchOptions,
         waiting: Waiting,
     ) -> Result<Written, Error> {
-        let facts = self.facts().await;
+        let mut facts = self.facts().await;
+        let mut outside = self.outside(&command).await?;
+        facts
+            .missing_directories
+            .extend(outside.missing_directory.take());
         let env = self.env.clone();
         // A side chat waits for its source's worktree.
         let held = match client(&command) {
@@ -413,6 +417,7 @@ impl Dispatcher {
             pending_restart_stop: waiting.restart_stop,
             worktree_setup_held: held,
             workspace_retry_stopped: waiting.retry_stopped,
+            outside,
             deferred_start: self
                 .rewinds()
                 .get(command.thread_id())

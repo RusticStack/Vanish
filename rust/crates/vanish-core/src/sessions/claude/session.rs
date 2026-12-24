@@ -72,6 +72,7 @@ pub(super) enum Command {
     ApplySelection(Box<ModelSelection>, Answer<()>),
     ApplyTitle(String, Answer<()>),
     AwaitTasks(Vec<String>, bool, bool, Answer<Vec<String>>),
+    NeedsOwnTurn(String, Answer<bool>),
 }
 
 /// The running `claude` process.
@@ -439,6 +440,10 @@ impl Actor {
                 let result = self.apply_title(title).await;
                 let _ = answer.send(result);
             }
+            Command::NeedsOwnTurn(text, answer) => {
+                let needed = self.turn.is_some() && self.names_skill(&text).await;
+                let _ = answer.send(Ok(needed));
+            }
             Command::AwaitTasks(ids, awaited, needs_user_action, answer) => {
                 let now = self.now();
                 let matched = self
@@ -696,6 +701,21 @@ impl Actor {
         Ok(())
     }
 
+    /// Whether the text calls a skill. A skill expands only from a `/name` block, which the
+    /// program holds for a turn of its own, so a steer naming one would sit unread until the
+    /// running turn ends.
+    async fn names_skill(&self, text: &str) -> bool {
+        if !message::mentions_skill(text) {
+            return false;
+        }
+        let Some(query) = &self.query else {
+            return false;
+        };
+        let cwd = query.launch.cwd.clone();
+        let skills = self.shared.app.skills(cwd.as_deref()).await;
+        message::calls_skill(text, &skills)
+    }
+
     async fn steer(&mut self, input: SteerInput) -> ProviderResult<()> {
         let ended = || {
             error(
@@ -714,6 +734,12 @@ impl Actor {
         {
             return Err(ended());
         }
+        if self.names_skill(&input.message.text).await {
+            return Err(error(
+                ProviderErrorKind::SteerDeclined,
+                "The message calls a skill, which Claude runs only as a turn of its own.".to_owned(),
+            ));
+        }
         if let Some(selection) = &input.model_selection {
             self.apply_selection(selection.clone()).await?;
         }
@@ -727,12 +753,6 @@ impl Actor {
             None => uuid_v4()?,
         };
         let text = query.model.prompt(&message.text);
-        let skills = if message::mentions_skill(&message.text) {
-            let cwd = query.launch.cwd.clone();
-            Some(self.shared.app.skills(cwd.as_deref()).await)
-        } else {
-            None
-        };
         let seen = self
             .record
             .native_metadata
@@ -745,7 +765,8 @@ impl Actor {
                 user_text: &message.text,
                 attachments: &message.attachments,
                 attachments_dir: &config.attachments_dir,
-                skills: skills.as_ref(),
+                // One that is called was declined above.
+                skills: None,
                 notes: &notes,
                 uuid: Some(uuid.clone()),
                 priority: Some("next"),

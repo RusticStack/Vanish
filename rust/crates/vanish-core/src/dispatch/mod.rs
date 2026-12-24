@@ -7,6 +7,7 @@ mod command;
 mod context;
 pub mod launch;
 mod locks;
+mod outside;
 mod project;
 mod queue;
 mod restore;
@@ -17,6 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use vanish_contracts::{RunId, ThreadId};
 use vanish_setup::WorktreeSetups;
+use vanish_workspace::taskfolders::TaskFolders;
 
 pub use context::decide_context;
 use locks::KeyedLocks;
@@ -74,6 +76,7 @@ struct State {
     host: OnceLock<Arc<dyn PolicyHost>>,
     /// The workspaces being set up, once launches exist.
     setups: OnceLock<WorktreeSetups>,
+    task_folders: OnceLock<Arc<TaskFolders>>,
 }
 
 /// Clones share their locks.
@@ -100,8 +103,9 @@ impl Dispatcher {
     }
 
     /// Set by [`launch::Launches::new`].
-    fn use_setups(&self, setups: WorktreeSetups) {
+    fn use_workspaces(&self, setups: WorktreeSetups, task_folders: Arc<TaskFolders>) {
         let _ = self.state.setups.set(setups);
+        let _ = self.state.task_folders.set(task_folders);
     }
 
     /// Something still prepares or removes the thread's worktree.

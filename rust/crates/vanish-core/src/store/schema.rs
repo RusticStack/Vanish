@@ -5,8 +5,14 @@ use vanish_db::Schema;
 
 pub(super) const SCHEMA: Schema = Schema {
     owner: "core",
-    steps: &[TABLES],
+    steps: &[TABLES, WORKTREES],
 };
+
+/// Launches and rewinds ask who else works in a folder.
+const WORKTREES: &str = "
+CREATE INDEX threads_worktree ON threads (worktree)
+  WHERE worktree IS NOT NULL AND deleted_at IS NULL;
+";
 
 const TABLES: &str = "
 CREATE TABLE events (

@@ -14,6 +14,7 @@ use vanish_contracts::{
     ProviderTurnId, RunId, ServerSettings, ThreadId,
 };
 use vanish_core::Env;
+use vanish_core::dispatch::{CommandSink as _, Dispatcher};
 use vanish_core::model::{
     BoxFuture, DomainEvent, ForkInput, IngestInput, OpenSession, Opened, ProviderAdapter,
     ProviderError, ProviderErrorKind, ProviderResult, ProviderSession, Records, RequestAnswer,
@@ -186,6 +187,10 @@ impl ProviderSession for FakeSession {
         Box::pin(async { Ok(()) })
     }
 
+    fn needs_own_turn(&self, text: String) -> BoxFuture<'_, bool> {
+        Box::pin(async move { text.contains("$ship") })
+    }
+
     fn idle_timeout(&self) -> Option<Duration> {
         Some(self.idle)
     }
@@ -319,6 +324,7 @@ async fn answer(
 }
 
 struct Setup {
+    env: Env,
     sessions: Arc<Sessions>,
     store: Store,
     turn: TurnInput,
@@ -461,8 +467,13 @@ async fn drive(
         closed: Arc::clone(&closed),
         stream: Arc::default(),
     };
-    let sessions = Sessions::new(env, Arc::new(Live::default()), vec![Arc::new(adapter)]);
+    let sessions = Sessions::new(
+        env.clone(),
+        Arc::new(Live::default()),
+        vec![Arc::new(adapter)],
+    );
     Ok(Setup {
+        env,
         sessions,
         store,
         turn,
@@ -1082,4 +1093,53 @@ async fn replay_session_write(
     .await??;
     let written: Vec<DomainEvent> = serde_json::from_value(without_ids(written))?;
     Ok(compare(&without_ids(expected.to_vec()), &written, &[]))
+}
+
+/// The recorded promotion of a queued message to a steer: the open session says whether the
+/// message can join its turn.
+#[tokio::test]
+async fn a_queued_message_that_calls_a_skill_stays_queued() -> Outcome {
+    let fixture = Fixture::load("decisions")?;
+    let case = fixture
+        .cases
+        .iter()
+        .find(|case| case["command"]["commandId"] == "promote-steer")
+        .ok_or("the recorded promotion")?;
+    for (text, refusal) in [
+        (
+            "$ship the lights",
+            Some("Skills can't join a running turn; this message will run when the turn ends."),
+        ),
+        ("after this, check the lights", None),
+    ] {
+        let mut decision = fixture.decision(case)?;
+        let queued = decision
+            .state
+            .messages
+            .iter_mut()
+            .find(|message| message.id.as_str() == "message:queued")
+            .ok_or("the queued message")?;
+        text.clone_into(&mut queued.text);
+        let setup = drive(
+            decision.state,
+            &RunId::new("run:secret-steer-dismiss")?,
+            Script::Hang,
+            Value::Null,
+            decision.facts.settings,
+            decision.now,
+            Duration::from_secs(600),
+        )
+        .await?;
+        setup.open().await?;
+        let dispatcher = Dispatcher::new(setup.env.clone(), Arc::clone(&setup.sessions));
+        let answer = dispatcher.dispatch(decision.command).await;
+        match (refusal, answer) {
+            (None, Ok(_)) => {}
+            (Some(refusal), Err(error)) => {
+                assert!(error.receipt_message().contains(refusal), "{error}");
+            }
+            (_, answer) => return Err(format!("{text}: {answer:?}").into()),
+        }
+    }
+    Ok(())
 }

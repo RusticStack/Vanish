@@ -44,55 +44,8 @@ pub fn output_request_problem(
         ));
     }
     let root = Value::Object(schema.clone().into_iter().collect());
-    (!usable_schema(&root, &root, 0))
+    (!crate::output_schema::is_usable(&root))
         .then(|| "The output schema is not a usable JSON Schema.".to_owned())
-}
-
-/// Known `type` names, and no `$ref` that leads back to itself without reading a property or an
-/// element first, which no value could ever satisfy.
-fn usable_schema(root: &Value, schema: &Value, hops: usize) -> bool {
-    let Some(object) = schema.as_object() else {
-        return schema.is_boolean();
-    };
-    let known = |name: &Value| {
-        matches!(
-            name.as_str(),
-            Some("object" | "array" | "string" | "number" | "integer" | "boolean" | "null")
-        )
-    };
-    match object.get("type") {
-        Some(Value::Array(names)) if !names.iter().all(known) => return false,
-        Some(name @ Value::String(_)) if !known(name) => return false,
-        _ => {}
-    }
-    if let Some(reference) = object.get("$ref") {
-        let target = reference
-            .as_str()
-            .and_then(|reference| reference.strip_prefix('#'))
-            .and_then(|pointer| root.pointer(pointer));
-        // More hops than a schema of this size has places to go is a loop.
-        return hops < 64 && target.is_some_and(|target| usable_schema(root, target, hops + 1));
-    }
-    let branches = ["anyOf", "oneOf", "allOf"]
-        .iter()
-        .filter_map(|key| object.get(*key).and_then(Value::as_array))
-        .flatten();
-    if !branches
-        .into_iter()
-        .all(|branch| usable_schema(root, branch, hops))
-    {
-        return false;
-    }
-    let properties = object
-        .get("properties")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flat_map(|properties| properties.values());
-    let items = object.get("items").filter(|items| !items.is_array());
-    // Below a property or an element a reference may recurse.
-    properties
-        .chain(items)
-        .all(|child| child.get("$ref").is_some() || usable_schema(root, child, hops))
 }
 
 /// The checkpoint scope of a run's root turn.

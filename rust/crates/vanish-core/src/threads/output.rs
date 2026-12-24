@@ -8,6 +8,7 @@ use super::{ThreadError, Threads};
 use crate::decide::View;
 use crate::decide::thread_state::{context_boundary_ordinal, is_active_run};
 use crate::model::{Command, DomainEvent, Error, ReceiptStatus, ServerCommand};
+use crate::output_schema;
 use crate::recovery::notes::cancelled_before_start;
 use crate::store::reads;
 
@@ -64,14 +65,12 @@ fn submitted(conn: &Connection, command_id: &CommandId) -> Result<Option<RunId>,
 }
 
 impl Threads {
-    /// Hands in the result a run was asked for. `check` compares it with the run's schema and
-    /// says what does not fit.
+    /// Hands in the result a run was asked for, once it fits the run's schema.
     pub async fn submit_output(
         &self,
         thread_id: &ThreadId,
         command_id: CommandId,
         json: &str,
-        check: impl FnOnce(&Value, &Value) -> Result<(), String>,
     ) -> Result<RunId, ThreadError> {
         let (id, command) = (thread_id.clone(), command_id.clone());
         let (earlier, (active, run)) = self
@@ -100,8 +99,9 @@ impl Threads {
         let value: Value = serde_json::from_str(json)
             .map_err(|_| rejected("`json` is not valid JSON text.", None))?;
         let schema = Value::Object(schema.into_iter().collect());
-        check(&schema, &value)
-            .map_err(|cause| rejected("The result does not match the schema.", Some(cause)))?;
+        if let Some(cause) = output_schema::mismatch(&schema, &value) {
+            return Err(rejected("The result does not match the schema.", Some(cause)));
+        }
         self.dispatch(Command::from(ServerCommand::RunOutputSubmit {
             command_id,
             thread_id: thread_id.clone(),
