@@ -3,7 +3,9 @@
 // It needs a development build and Windows: the agents are the stand-ins of vanish-server's tests,
 // which only such a build starts. ONLY names the test to run.
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { readFile, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve, test, world } from "./live-world.mjs";
 
@@ -48,6 +50,17 @@ laptop.put(laptop.at("page"), {
   "serve.cmd": `@"${process.execPath}" "%~dp0serve.cjs"\r\n`,
 });
 
+// A project that only Desk has. Both reach its repository at the same address.
+const orchard = desk.repository("orchard", { "trees.txt": "apple\n" });
+desk.git(orchard, "clone", "-q", "--bare", orchard, desk.at("remote", "orchard.git"));
+desk.git(desk.at("remote", "orchard.git"), "update-server-info");
+const hub = createServer(({ url }, answer) => {
+  readFile(join(desk.at("remote"), new URL(url, "http://hub").pathname), (missing, data) => answer.writeHead(missing ? 404 : 200).end(data));
+});
+await new Promise((go) => hub.listen(0, "127.0.0.1", go));
+desk.git(orchard, "remote", "add", "origin", `http://127.0.0.1:${hub.address().port}/orchard.git`);
+desk.put(orchard, { "trees.txt": "apple\npear\n", "notes.txt": "new\n" });
+
 const read = (server, thread) => server.call("orchestration.getThreadProjection", { threadId: thread });
 const until = async (what, look) => {
   const began = Date.now();
@@ -67,15 +80,15 @@ const state = (dir) => ({
   diff: desk.git(dir, "diff"),
 });
 
-/** What the tests of the app left on both computers. */
-async function looksRight(here, away) {
-  const stayed = await read(here, "moves");
+/** What a test of the app left on both computers. */
+async function looksRight(here, away, thread, folder) {
+  const stayed = await read(here, thread);
   assert.equal(stayed.thread.handoff?.state, "departed");
   const moved = await read(away, stayed.thread.handoff.threadId);
   assert.ok(!heard(stayed).some((text) => text.includes("Go on there")), "Desk took the message after the move");
   assert.ok(heard(moved).some((text) => text.includes("Go on there")), "Laptop did not take it");
-  assert.deepEqual(state(moved.thread.worktreePath ?? there), state(harbor));
-  console.log("Both computers have the same branch, commits and changes.");
+  assert.deepEqual(state(moved.thread.worktreePath), state(folder));
+  console.log(`${thread}: both computers have the same branch, commits and changes.`);
 }
 
 let code = 1;
@@ -94,6 +107,11 @@ try {
   await here.say("moves", "Remember the number 42");
   await until("The first answer", rests(here, "moves"));
 
+  await here.project("orchard", orchard);
+  await here.chat("travels", "orchard", "Plant another tree", codex);
+  await here.say("travels", "Remember the number 42");
+  await until("The second answer", rests(here, "travels"));
+
   const { environment } = await away.call("server.getConfig", {});
   await here.chat("gives", "harbor", "Give work away", codex);
   const task = { task: "Hold on", title: "Count the orchards", target: { environmentId: environment.environmentId } };
@@ -107,8 +125,12 @@ try {
   const env = { ...here.env, VANISH_REPLAY: "1" };
   code = await test("MachinesLive.test.tsx", { url: `${here.url},${away.url}`, env }, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
 
-  if (code === 0 && !process.env.ONLY) await looksRight(here, away);
+  if (code === 0 && !process.env.ONLY) {
+    await looksRight(here, away, "moves", harbor);
+    await looksRight(here, away, "travels", orchard);
+  }
 } finally {
+  hub.close();
   await Promise.all(servers.map((server) => server.stop()));
 }
 process.exit(code);

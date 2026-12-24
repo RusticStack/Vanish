@@ -21,14 +21,16 @@ const pressMenu = async (app: App, item: string) => {
   await app.press(`role:menuitem[${item}]`);
 };
 
-live("a chat goes on on the other computer, with what was typed and not sent", async () => {
-  const app = await chat("Make the list faster");
+/** Opens a chat, types something and asks for another computer. */
+async function leave(title: string) {
+  const app = await chat(title);
   await app.waitFor("text:/codex heard Remember the number 42/", LONG);
   await app.type("label:Message", "Go on there");
-  await app.rightClick("role:button[Make the list faster]");
+  await app.rightClick(`role:button[${title}]`);
   await pressMenu(app, "Continue on another machine…");
-  await app.waitFor("role:button[Move to Laptop]", LONG);
-  await app.press("role:button[Move to Laptop]");
+  return app;
+}
+async function goOnThere(app: App) {
   await app.waitFor("role:dialog", { state: "gone", ...LONG });
   // The script looks up on which of the two computers this message arrives.
   await app.waitUntil(() => app.value("label:Message") === "Go on there" && app.enabled("label:Message"), LONG);
@@ -36,6 +38,24 @@ live("a chat goes on on the other computer, with what was typed and not sent", a
   await app.press("label:Message");
   await app.keyboard.press("enter");
   await app.waitFor("text:/codex heard [^]*Go on there/", LONG);
+}
+
+live("a chat goes on on the other computer, with what was typed and not sent", async () => {
+  const app = await leave("Make the list faster");
+  await app.waitFor("role:button[Move to Laptop]", LONG);
+  await app.press("role:button[Move to Laptop]");
+  await goOnThere(app);
+});
+
+live("a chat takes its project along to a computer that does not have it", async () => {
+  const app = await leave("Plant another tree");
+  await app.waitFor("role:button[Add project and move]", LONG);
+  await app.press("role:button[Add project and move]");
+  const clone = "text:/^Clone to /";
+  await app.waitFor(clone, LONG);
+  await app.waitUntil(() => app.enabled(clone), LONG);
+  await app.press(clone);
+  await goOnThere(app);
 });
 
 live("an agent on the other computer shows beside the chat that asked it, and opens", async () => {
