@@ -347,14 +347,17 @@ impl Antigravity {
             let run = &chat["runs"][number - 1];
             run["completedAt"].as_str()?;
             let items = chat["turnItems"].as_array().unwrap().iter();
-            let said = items.rev().filter(|item| item["runId"] == run["id"]).find_map(|item| {
-                let text = match item["type"].as_str()? {
-                    "assistant_message" if run["status"] == "completed" => &item["text"],
-                    "error" => &item["failure"]["message"],
-                    _ => return None,
-                };
-                Some(text.as_str().unwrap().to_owned())
-            });
+            let said = items
+                .rev()
+                .filter(|item| item["runId"] == run["id"])
+                .find_map(|item| {
+                    let text = match item["type"].as_str()? {
+                        "assistant_message" if run["status"] == "completed" => &item["text"],
+                        "error" => &item["failure"]["message"],
+                        _ => return None,
+                    };
+                    Some(text.as_str().unwrap().to_owned())
+                });
             Some((run["status"].clone(), said?))
         })
     }
@@ -366,7 +369,8 @@ impl Antigravity {
             .map(|line| serde_json::from_str::<Value>(line).unwrap())
             .filter(|entry| {
                 let folder = entry["folder"].as_str().map(Path::new);
-                entry["program"] == "agy" && folder.is_some_and(|folder| folder.ends_with("project"))
+                entry["program"] == "agy"
+                    && folder.is_some_and(|folder| folder.ends_with("project"))
             })
             .map(|mut entry| {
                 let method = entry["method"].as_str().unwrap().to_owned();
@@ -383,12 +387,18 @@ fn an_antigravity_chat_goes_on_in_its_conversation_after_a_restart() {
     let (program, peer) = antigravity.start();
     antigravity.create(&peer);
     let (status, said) = antigravity.say(&peer, 1, "Good morning");
-    assert!(status == "completed" && said.contains("Good morning"), "{status} {said}");
+    assert!(
+        status == "completed" && said.contains("Good morning"),
+        "{status} {said}"
+    );
     program.end();
 
     let (program, peer) = antigravity.start();
     let (status, said) = antigravity.say(&peer, 2, "Good evening");
-    assert!(status == "completed" && said.contains("Good evening"), "{status} {said}");
+    assert!(
+        status == "completed" && said.contains("Good evening"),
+        "{status} {said}"
+    );
     // It has the conversation, so it is not told what was said before.
     assert!(!said.contains("Good morning"), "{said}");
     program.end();
@@ -417,13 +427,23 @@ fn an_antigravity_chat_that_only_fails_goes_on_in_a_new_conversation() {
     assert_eq!(said, "Antigravity stopped this turn because of an error.");
     let (status, said) = antigravity.say(&peer, 2, "Try again");
     assert_eq!(status, "failed");
-    assert!(said.contains("starts a fresh Antigravity session"), "{said}");
+    assert!(
+        said.contains("starts a fresh Antigravity session"),
+        "{said}"
+    );
 
     std::fs::remove_file(marker).unwrap();
     let (status, said) = antigravity.say(&peer, 3, "And now");
     assert_eq!(status, "completed", "{said}");
-    assert!(said.contains("Look at my harbor") && said.contains("And now"), "{said}");
+    assert!(
+        said.contains("Look at my harbor") && said.contains("And now"),
+        "{said}"
+    );
     program.end();
-    let how: Vec<String> = antigravity.opened().into_iter().map(|(how, ..)| how).collect();
+    let how: Vec<String> = antigravity
+        .opened()
+        .into_iter()
+        .map(|(how, ..)| how)
+        .collect();
     assert_eq!(how, ["session/new", "session/new"]);
 }
