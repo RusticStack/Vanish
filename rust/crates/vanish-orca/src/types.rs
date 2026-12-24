@@ -1,27 +1,10 @@
-//! What a scan finds, with everything an import needs. The screen gets [`crate::wire`].
+//! What a scan finds, with everything an import needs. The screen gets
+//! [`vanish_contracts::OrcaScan`].
 
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Provider {
-    Claude,
-    Codex,
-    Antigravity,
-}
-
-impl Provider {
-    #[must_use]
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Claude => "claude",
-            Self::Codex => "codex",
-            Self::Antigravity => "antigravity",
-        }
-    }
-}
+use serde::Serialize;
+pub use vanish_contracts::{OrcaLeftOut as LeftOut, OrcaProvider as Provider};
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,13 +17,6 @@ pub struct Scan {
     /// Things that were seen and cannot be listed as items.
     pub left_out: Vec<LeftOut>,
     pub warnings: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LeftOut {
-    pub what: String,
-    pub reason: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -63,6 +39,8 @@ pub struct Account {
     /// `None` is the program's own default: its folder variable must then be unset.
     pub folder: Option<PathBuf>,
     pub access: Access,
+    /// The folder lies in Orca's data.
+    pub in_orca_folder: bool,
     pub selected: bool,
 }
 
@@ -121,7 +99,7 @@ pub enum Continuation {
         /// `None` is `~/.codex`.
         only_codex_home: Option<PathBuf>,
     },
-    /// ACP `session/resume` from `agy acp --gemini-dir <gemini_dir> --app-data-dir <app_data_dir>`.
+    /// ACP `session/resume` (copy: `session/fork`) from `agy acp --gemini-dir <gemini_dir> --app-data-dir <app_data_dir>`.
     #[serde(rename_all = "camelCase")]
     Antigravity {
         gemini_dir: PathBuf,
@@ -140,7 +118,7 @@ pub struct Chat {
     /// The vendor's session, thread or conversation id.
     pub session_id: String,
     pub title: String,
-    /// [`Account::key`], when the chat is bound to one.
+    /// [`Account::key`], when the chat is bound to one and that one's folder holds the session.
     pub account: Option<String>,
     /// The folder the session runs in. Resuming needs the same one.
     pub cwd: Option<PathBuf>,

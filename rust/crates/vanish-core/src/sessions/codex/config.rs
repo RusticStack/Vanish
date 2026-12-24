@@ -15,11 +15,11 @@ use crate::sessions::mcp::{McpServer, McpSession};
 
 /// `request_secret` can wait an hour; Codex's MCP timeout stays above that.
 const T3_TOOL_TIMEOUT_SECS: u64 = 65 * 60;
-pub(super) const T3_SERVER: &str = "t3-code";
+pub(super) const T3_SERVER: &str = "vanish";
 /// Holds the T3 tools Codex must call directly, never from Code Mode.
-pub(super) const T3_DIRECT_SERVER: &str = "t3-code-direct";
-const DIRECT_ONLY_TOOLS: [&str; 2] = ["t3_thread_wait", "delegate_task"];
-const DIRECT_TOOLS_HEADER: &str = "t3-direct-tools";
+pub(super) const T3_DIRECT_SERVER: &str = "vanish-direct";
+const DIRECT_ONLY_TOOLS: [&str; 2] = ["vanish_thread_wait", "delegate_task"];
+const DIRECT_TOOLS_HEADER: &str = "x-vanish-direct-tools";
 
 /// A package runner that starts the Playwright or Chrome DevTools MCP server itself, one
 /// argument per line.
@@ -138,10 +138,15 @@ pub(super) fn thread_config(
                 user_server(server, thread_id),
             );
         }
+        let mut headers = Map::new();
+        headers.insert("Authorization".to_owned(), mcp.authorization.expose().as_str().into());
+        for (name, value) in &mcp.headers {
+            headers.insert(name.clone(), value.as_str().into());
+        }
         let t3 = json!({
             "url": mcp.endpoint,
             "tool_timeout_sec": T3_TOOL_TIMEOUT_SECS,
-            "http_headers": { "Authorization": mcp.authorization.expose() },
+            "http_headers": headers,
         });
         let mut plain = t3.clone();
         plain["disabled_tools"] = json!(DIRECT_ONLY_TOOLS);

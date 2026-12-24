@@ -128,8 +128,6 @@ pub(super) struct Turn {
     pub steers: IndexMap<String, Arc<TurnMessage>>,
     /// The model Codex rerouted this turn to.
     pub rerouted_model: Option<String>,
-    /// The model of a subagent's turn.
-    pub subagent_model: Option<String>,
     /// The service tier a steer or a change of options applied.
     pub service_tier: Option<String>,
     pub failure: Option<NativeFailure>,
@@ -143,6 +141,8 @@ pub(super) struct Turn {
     pub watchdog: Option<Instant>,
     /// When the empty continuation of a failed turn starts.
     pub backoff: Option<Instant>,
+    /// When Codex said the turn that is being retried ended.
+    pub failed_at: Option<DateTimeUtc>,
     /// Stop calls waiting for the turn to end.
     pub waiters: Vec<oneshot::Sender<()>>,
     /// Stop calls waiting for Codex to report that it started.
@@ -266,7 +266,6 @@ impl Turn {
             carried_steers_recorded: false,
             steers: IndexMap::new(),
             rerouted_model: None,
-            subagent_model: None,
             service_tier: None,
             failure: None,
             retry: None,
@@ -275,6 +274,7 @@ impl Turn {
             recovered: None,
             watchdog: None,
             backoff: None,
+            failed_at: None,
             waiters: Vec::new(),
             start_waiters: Vec::new(),
             work: Work::default(),
@@ -441,7 +441,7 @@ impl State {
         turn.prompt_pending = pending.has_prompt;
         turn.started = started;
         if let Some(continuation) = session.turns.continuation.take() {
-            continuation.apply(&mut turn);
+            continuation.apply(&mut turn, self.shared.env.clock.now());
         }
         session.turns.limited = None;
         session.provider_thread = (*input.provider_thread).clone();
@@ -530,10 +530,13 @@ impl State {
                 .sessions
                 .get(&token)
                 .is_some_and(|session| session.turns.goals.holds_runs());
-        let executed = turn
-            .rerouted_model
-            .clone()
-            .or_else(|| turn.subagent_model.clone());
+        // The model Codex says it ran the turn on; after a reroute only the reroute names it.
+        let executed = turn.rerouted_model.clone().or_else(|| {
+            (!self.subagents.rerouted.contains(&turn.native_thread_id))
+                .then(|| self.subagents.model_of(&turn.native_thread_id))
+                .flatten()
+                .map(str::to_owned)
+        });
         let usage = self
             .usage
             .entry(turn.native_thread_id.clone())

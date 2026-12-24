@@ -86,6 +86,7 @@ impl State {
             "thread/tokenUsage/updated" => self.token_usage(thread_id, params),
             "thread/closed" => self.thread_closed(thread_id),
             "thread/settings/updated" => {
+                self.subagents.rerouted.remove(thread_id);
                 let settings = &params["threadSettings"];
                 self.update_subagent_selection(
                     thread_id,
@@ -99,6 +100,7 @@ impl State {
                 if let Some(turn) = str_of(params, "turnId").and_then(|id| self.turns.get_mut(id)) {
                     turn.rerouted_model = model.map(str::to_owned);
                 }
+                self.subagents.rerouted.insert(thread_id.to_owned());
                 self.update_subagent_selection(thread_id, model, None, None);
             }
             "mcpServer/startupStatus/updated" => self.mcp_startup(thread_id, params),
@@ -461,6 +463,9 @@ impl State {
 
     /// Codex recorded a user message: the steer it carries was read.
     pub(super) fn message_recorded(&mut self, turn_id: &str, client_id: Option<&str>) {
+        if let Some(turn) = self.turns.get_mut(turn_id) {
+            turn.prompt_pending = false;
+        }
         let Some(client_id) = client_id else {
             return;
         };

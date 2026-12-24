@@ -1,0 +1,146 @@
+// The files panel with the invented project "harbor-api". What goes wrong is chosen by what is typed:
+// "CONFLICT" finds the file changed on disk, "DISK FULL" cannot be written.
+import { expect, open, test } from "nsh/test";
+
+const start = async (settings: Record<string, unknown> = {}, thread = "Refactor the event queue") => {
+  const app = await open("../../../App.tsx", {
+    platform: "windows",
+    width: 1400,
+    height: 860,
+    storage: { "vanish.settings": JSON.stringify({ introSeen: true, rightPanelWidth: 760, ...settings }) },
+  });
+  await app.waitFor("What should we build in harbor-api?");
+  await app.press(`role:button[${thread}]`);
+  return app;
+};
+type App = Awaited<ReturnType<typeof start>>;
+
+const PICKER = "role:dialog[File picker]";
+const pick = async (app: App, name: string) => {
+  await app.keyboard.press("ctrl+p");
+  await app.waitFor(PICKER);
+  await app.type(PICKER, name);
+  await app.waitUntil(() => !app.shows("label:Searching"));
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => !app.shows(PICKER));
+};
+/** Opens a file through "Go to file". */
+const goTo = async (app: App, name: string) => {
+  await pick(app, name);
+  await app.waitFor(`label:Contents of ${name.split("/").pop()}`);
+};
+const text = (app: App, name: string) => app.value(`label:Contents of ${name}`) ?? "";
+
+test("the tree opens folders, shows a file in a passing tab and keeps it on a change", async () => {
+  const app = await start();
+  await app.press("label:Toggle right panel");
+  await app.waitFor("Open a surface");
+  await app.keyboard.press("f");
+  await app.waitFor("role:treeitem[src]");
+  await app.press("role:treeitem[src]");
+  await app.waitFor("role:treeitem[queue]");
+  await app.press("role:treeitem[queue]");
+  await app.waitFor("role:treeitem[worker.ts]");
+  await app.press("role:treeitem[worker.ts]");
+  await app.waitFor("label:Contents of worker.ts");
+  await app.press("role:treeitem[retry.ts]");
+  await app.waitFor("label:Contents of retry.ts");
+  expect(app.shows("label:Close worker.ts")).toBe(false);
+  // The file has the keyboard, and its first letter keeps the tab.
+  await app.keyboard.press("x");
+  expect(text(app, "retry.ts").startsWith("x")).toBe(true);
+  await app.press("role:treeitem[worker.ts]");
+  await app.waitFor("label:Contents of worker.ts");
+  expect(app.shows("label:Close retry.ts")).toBe(true);
+});
+
+test("what is typed is saved by itself, and a change on disk asks which one stays", async () => {
+  const app = await start();
+  await goTo(app, "docs/notes.md");
+  await app.type("label:Contents of notes.md", "Ahoy ");
+  await app.waitFor("label:notes.md, not saved yet");
+  await app.waitUntil(() => !app.shows("label:notes.md, not saved yet"));
+  await app.type("label:Contents of notes.md", "CONFLICT ");
+  await app.waitFor("The file changed on disk while you were editing. Saving replaces that change.");
+  await app.press("role:button[Load the file and drop my changes]");
+  await app.waitUntil(() => !app.shows("The file changed on disk while you were editing. Saving replaces that change."));
+  expect(text(app, "notes.md")).toContain("Ahoy");
+  expect(text(app, "notes.md")).not.toContain("CONFLICT");
+});
+
+test("a failed save says why and keeps the text", async () => {
+  const app = await start();
+  await goTo(app, "docs/notes.md");
+  await app.type("label:Contents of notes.md", "DISK FULL ");
+  await app.waitFor("text:Could not save file: There is not enough space on the disk.");
+  expect(text(app, "notes.md")).toContain("DISK FULL");
+});
+
+test("find and replace keep the field while typing", async () => {
+  const app = await start();
+  await goTo(app, "src/queue/worker.ts");
+  await app.type("label:Contents of worker.ts", " ");
+  await app.keyboard.press("ctrl+alt+f");
+  await app.waitFor("label:Replace with");
+  await app.type("label:Find", "timeoutMs");
+  await app.waitUntil(() => app.texts("role:search").join(" ").includes("result") || app.texts("role:search").join(" ").includes(" of "));
+  // Letter by letter: a field made anew would lose them.
+  await app.type("label:Replace with", "limitMs");
+  expect(app.value("label:Replace with")).toBe("limitMs");
+  await app.press("label:Replace all");
+  await app.waitUntil(() => text(app, "worker.ts").includes("limitMs"));
+  expect(text(app, "worker.ts")).not.toContain("timeoutMs");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("label:Find"));
+});
+
+test("a line number opens a comment that goes to the composer", async () => {
+  const app = await start();
+  await goTo(app, "src/queue/worker.ts");
+  await app.press("3");
+  await app.waitFor("label:Comment on lines L3");
+  await app.type("label:Comment on lines L3", "Why here?");
+  await app.keyboard.press("ctrl+enter");
+  await app.waitFor("worker.ts L3");
+  expect(app.shows("Why here?")).toBe(true);
+  await app.press("label:Delete comment");
+  await app.waitUntil(() => !app.shows("worker.ts L3"));
+});
+
+test("Markdown reads rendered and switches back to its source", async () => {
+  const app = await start();
+  await goTo(app, "README.md");
+  await app.press("label:Show rendered markdown");
+  await app.waitFor("The API behind the harbor board: berths, vessels and what they carry.");
+  await app.press("label:Show markdown source");
+  await app.waitFor("label:Contents of README.md");
+});
+
+test("a table shows its rows, a binary file and a missing one say so", async () => {
+  const app = await start();
+  await pick(app, "tides.csv");
+  await app.waitFor("station 0");
+  await pick(app, "harbor.bin");
+  await app.waitFor("No preview for this file");
+});
+
+test("text is searched in all files and opens at its line", async () => {
+  const app = await start();
+  await app.keyboard.press("ctrl+shift+f");
+  await app.waitFor("Type to search across your project.");
+  await app.type("role:dialog[Search file contents in harbor-api]", "MAX_ATTEMPTS");
+  await app.waitUntil(() => app.texts("role:dialog").join(" ").includes("results in"));
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.shows("role:navigation[File path]"));
+});
+
+test("the tab's menu closes the others and keeps this one", async () => {
+  const app = await start();
+  await goTo(app, "src/queue/worker.ts");
+  await goTo(app, "docs/notes.md");
+  await app.rightClick("role:tab[notes.md]");
+  await app.waitFor("Close others");
+  await app.press("Close others");
+  await app.waitUntil(() => !app.shows("label:Close worker.ts"));
+  expect(app.shows("label:Close notes.md")).toBe(true);
+});

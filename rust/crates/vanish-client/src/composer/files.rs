@@ -1,0 +1,388 @@
+//! Files on their way into a message: read, checked and made small enough, never on the screen's
+//! thread.
+
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use super::links::file_link;
+use super::picture::{self, MAX_SOURCE};
+use super::wire::{Reply, run};
+use crate::{Client, CommandError, Id};
+
+pub const MAX_ATTACHMENTS: usize = 100;
+/// All pictures of a message together.
+pub const MAX_PICTURES: u64 = 80 * 1024 * 1024;
+/// A larger file of this computer is linked instead of copied.
+const MAX_FILE: u64 = 50 * 1024 * 1024;
+/// What a server on another machine takes at most.
+const MAX_REMOTE_FILE: u64 = 2 * 1024 * 1024 * 1024;
+/// Copies nobody sent are removed after this long.
+const KEEP_COPIES: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// A file the user picked, dropped or pasted.
+#[derive(Clone)]
+pub enum NewFile {
+    Path(PathBuf),
+    Bytes { name: String, bytes: Vec<u8> },
+}
+
+impl std::fmt::Debug for NewFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Path(path) => f.debug_tuple("Path").field(path).finish(),
+            Self::Bytes { name, bytes } => f
+                .debug_struct("Bytes")
+                .field("name", name)
+                .field("bytes", &bytes.len())
+                .finish(),
+        }
+    }
+}
+
+/// Where the server of the message runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServerPlace {
+    /// Its agents can open the files of this computer.
+    ThisComputer,
+    Elsewhere,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileKind {
+    Image,
+    File,
+}
+
+/// A file ready to be uploaded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Prepared {
+    pub id: Id,
+    pub name: String,
+    pub kind: FileKind,
+    pub mime: String,
+    pub path: PathBuf,
+    /// The file is a copy of ours and goes when the attachment goes.
+    pub owned: bool,
+    pub size: u64,
+    /// Of the source, to notice the same file twice.
+    pub digest: Option<String>,
+}
+
+impl Prepared {
+    /// Whether two attachments are the same file.
+    #[must_use]
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.name == other.name && self.digest.is_some() && self.digest == other.digest
+    }
+}
+
+/// What became of a new file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Intake {
+    Attached(Prepared),
+    /// A link for the message: the agent opens it where it is.
+    Linked(String),
+}
+
+fn told(message: String) -> CommandError {
+    CommandError::Refused { tag: None, message }
+}
+
+fn mime_of(name: &str) -> &'static str {
+    let extension = Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase);
+    match extension.as_deref() {
+        Some("txt" | "log" | "text") => "text/plain",
+        Some("md" | "markdown") => "text/markdown",
+        Some("csv") => "text/csv",
+        Some("html" | "htm") => "text/html",
+        Some("json") => "application/json",
+        Some("xml") => "application/xml",
+        Some("pdf") => "application/pdf",
+        Some("zip") => "application/zip",
+        Some("svg") => "image/svg+xml",
+        Some("heic") => "image/heic",
+        Some("mp3") => "audio/mpeg",
+        Some("wav") => "audio/wav",
+        Some("mp4") => "video/mp4",
+        Some("mov") => "video/quicktime",
+        Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        Some("pptx") => {
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        }
+        _ => "application/octet-stream",
+    }
+}
+
+fn digest(bytes: &[u8]) -> String {
+    let hash = Sha256::digest(bytes);
+    hash.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Writes a new file completely or not at all.
+pub(super) fn write_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let partial = path.with_extension("partial");
+    let mut file = File::create(&partial)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    fs::rename(partial, path)
+}
+
+/// A name for a copy that no file system objects to.
+fn copy_name(id: &str, name: &str) -> String {
+    let extension: String = Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .filter(|extension| extension.len() <= 10)
+        .filter(|extension| extension.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+        .map(|extension| format!(".{}", extension.to_ascii_lowercase()))
+        .unwrap_or_default();
+    format!("{id}{extension}")
+}
+
+fn with_extension(name: &str, extension: &str) -> String {
+    let stem = Path::new(name).file_stem().and_then(|stem| stem.to_str());
+    format!("{}.{extension}", stem.unwrap_or("image"))
+}
+
+fn attach_picture(
+    folder: &Path,
+    name: &str,
+    bytes: &[u8],
+    format: image::ImageFormat,
+) -> Result<Prepared, CommandError> {
+    let fitted = picture::fit(bytes, format).map_err(|why| told(format!("'{name}': {why}.")))?;
+    let digest = Some(digest(bytes));
+    let (bytes, format, name) = match &fitted {
+        Some((smaller, format)) => (
+            smaller.as_slice(),
+            *format,
+            with_extension(name, picture::extension(*format)),
+        ),
+        None => (bytes, format, name.to_owned()),
+    };
+    let id = crate::new_id();
+    let path = folder.join(format!("{id}.{}", picture::extension(format)));
+    write_file(&path, bytes).map_err(|_| told(format!("'{name}' could not be copied.")))?;
+    Ok(Prepared {
+        id,
+        name,
+        kind: FileKind::Image,
+        mime: format.to_mime_type().to_owned(),
+        path,
+        owned: true,
+        size: bytes.len() as u64,
+        digest,
+    })
+}
+
+fn read_all(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    File::open(path)?.take(limit).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn intake(folder: &Path, file: NewFile, place: ServerPlace) -> Result<Intake, CommandError> {
+    let (name, bytes, path) = match file {
+        NewFile::Bytes { name, bytes } => (name, Some(bytes), None),
+        NewFile::Path(path) => {
+            let name = path
+                .file_name()
+                .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy())
+                .into_owned();
+            (name, None, Some(path))
+        }
+    };
+    let unreadable = || told(format!("'{name}' is empty or could not be read."));
+    let size = match (&bytes, &path) {
+        (Some(bytes), _) => bytes.len() as u64,
+        (None, Some(path)) => {
+            let about = fs::metadata(path).map_err(|_| unreadable())?;
+            if about.is_dir() {
+                return match place {
+                    ServerPlace::ThisComputer => {
+                        Ok(Intake::Linked(file_link(&path.to_string_lossy())))
+                    }
+                    ServerPlace::Elsewhere => Err(told(format!(
+                        "'{name}' is a folder of this computer, and this chat works on another one. Attach its files instead."
+                    ))),
+                };
+            }
+            about.len()
+        }
+        (None, None) => 0,
+    };
+    if size == 0 {
+        return Err(unreadable());
+    }
+    let bytes = match (bytes, &path) {
+        (Some(bytes), _) => bytes,
+        (None, Some(path)) if size > MAX_FILE => {
+            if place == ServerPlace::ThisComputer {
+                return Ok(Intake::Linked(file_link(&path.to_string_lossy())));
+            }
+            if size > MAX_REMOTE_FILE {
+                return Err(told(format!(
+                    "'{name}' is too large to send to another computer. A file can have up to 2 GB."
+                )));
+            }
+            return Ok(Intake::Attached(Prepared {
+                id: crate::new_id(),
+                mime: mime_of(&name).to_owned(),
+                name,
+                kind: FileKind::File,
+                path: path.clone(),
+                owned: false,
+                size,
+                digest: None,
+            }));
+        }
+        (None, path) => {
+            let read = path.as_ref().map(|path| read_all(path, MAX_FILE + 1));
+            read.transpose()
+                .ok()
+                .flatten()
+                .filter(|bytes| !bytes.is_empty())
+                .ok_or_else(unreadable)?
+        }
+    };
+    if bytes.len() as u64 <= MAX_SOURCE
+        && let Some(format) = picture::kind(&bytes)
+    {
+        return attach_picture(folder, &name, &bytes, format).map(Intake::Attached);
+    }
+    if bytes.len() as u64 > MAX_FILE {
+        return Err(told(format!(
+            "'{name}' is too large. A file can have up to 50 MB."
+        )));
+    }
+    let id = crate::new_id();
+    let (path, owned) = match path {
+        Some(path) => (path, false),
+        None => {
+            let path = folder.join(copy_name(&id, &name));
+            write_file(&path, &bytes).map_err(|_| told(format!("'{name}' could not be saved.")))?;
+            (path, true)
+        }
+    };
+    Ok(Intake::Attached(Prepared {
+        id,
+        mime: mime_of(&name).to_owned(),
+        name,
+        kind: FileKind::File,
+        path,
+        owned,
+        size: bytes.len() as u64,
+        digest: Some(digest(&bytes)),
+    }))
+}
+
+/// Runs file work where waiting for the disk blocks nobody.
+pub(super) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, CommandError> + Send + 'static,
+) -> Result<T, CommandError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or(Err(CommandError::Stopped))
+}
+
+/// Reads a new file. Copies and smaller pictures go into `folder`.
+pub fn prepare(client: &Client, folder: PathBuf, file: NewFile, place: ServerPlace) -> Reply<Intake> {
+    run(client, move |_| {
+        blocking(move || intake(&folder, file, place))
+    })
+}
+
+/// Removes a copy that is no longer needed.
+pub fn discard(client: &Client, prepared: &Prepared) {
+    if !prepared.owned {
+        return;
+    }
+    let path = prepared.path.clone();
+    // Whoever removes it does not wait, and a file that is gone already is as good.
+    drop(run(client, move |_| {
+        blocking(move || {
+            let _ = fs::remove_file(path);
+            Ok(())
+        })
+    }));
+}
+
+/// Removes copies that an earlier run left behind.
+pub fn clean(client: &Client, folder: PathBuf) {
+    drop(run(client, move |_| {
+        blocking(move || {
+            for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+                let old = entry
+                    .metadata()
+                    .and_then(|about| about.modified())
+                    .ok()
+                    .and_then(|at| SystemTime::now().duration_since(at).ok())
+                    .is_some_and(|age| age > KEEP_COPIES);
+                if old {
+                    let _ = fs::remove_file(entry.path());
+                }
+            }
+            Ok(())
+        })
+    }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bytes(name: &str, bytes: &[u8]) -> NewFile {
+        NewFile::Bytes {
+            name: name.to_owned(),
+            bytes: bytes.to_vec(),
+        }
+    }
+
+    #[test]
+    fn a_pasted_text_is_kept_and_a_picked_file_stays_where_it_is() {
+        let folder = tempfile::tempdir().unwrap();
+        let place = ServerPlace::ThisComputer;
+        let Intake::Attached(pasted) =
+            intake(folder.path(), bytes("note.txt", b"hello"), place).unwrap()
+        else {
+            panic!("linked");
+        };
+        assert_eq!((pasted.size, pasted.mime.as_str()), (5, "text/plain"));
+        assert!(pasted.owned && pasted.path.starts_with(folder.path()));
+
+        let source = folder.path().join("own.bin");
+        fs::write(&source, b"hello").unwrap();
+        let Intake::Attached(picked) =
+            intake(folder.path(), NewFile::Path(source.clone()), place).unwrap()
+        else {
+            panic!("linked");
+        };
+        assert!(!picked.owned);
+        assert_eq!(picked.path, source);
+        assert!(!picked.same_as(&pasted), "the names differ");
+    }
+
+    #[test]
+    fn a_folder_is_linked_only_where_the_agent_can_open_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = NewFile::Path(folder.path().to_owned());
+        let linked = intake(folder.path(), path.clone(), ServerPlace::ThisComputer).unwrap();
+        assert!(matches!(linked, Intake::Linked(link) if link.starts_with('[')));
+        assert!(intake(folder.path(), path, ServerPlace::Elsewhere).is_err());
+        assert!(intake(folder.path(), bytes("a.txt", b""), ServerPlace::Elsewhere).is_err());
+    }
+}

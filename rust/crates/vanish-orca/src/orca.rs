@@ -2,7 +2,6 @@
 //! copies of its databases. Formats follow stablyai/orca at the tested version.
 
 use std::collections::{BTreeMap, HashMap};
-use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -84,34 +83,42 @@ pub(crate) fn copy_database(source: &Path) -> Result<DatabaseCopy, ReadError> {
 /// from an Orca terminal (its hook variables, its injected account folders and wrappers).
 #[must_use]
 pub fn clean_environment(
-    environment: impl IntoIterator<Item = (OsString, OsString)>,
+    environment: impl IntoIterator<Item = (String, String)>,
     orca_data: &Path,
-) -> BTreeMap<OsString, OsString> {
-    let fold = |path: &Path| crate::folders::key(path);
-    let data = fold(orca_data);
-    let inside = |value: &std::ffi::OsStr| {
-        let value = fold(Path::new(value));
-        value == data || value.starts_with(&format!("{data}/"))
+) -> BTreeMap<String, String> {
+    let data = crate::folders::key(orca_data);
+    let is_orcas = |folder: &Path| {
+        let folder = crate::folders::key(folder);
+        let mut parts = folder.split('/').rev().map(str::to_ascii_lowercase);
+        crate::folders::within(&folder, &data)
+            || folder.split('/').any(|part| part == ".orca")
+            // Its `orca` command, in the program's own folder.
+            || (parts.next().as_deref() == Some("bin")
+                && parts.next().as_deref() == Some("resources")
+                && parts.any(|part| part == "orca" || part == "orca.app"))
     };
     environment
         .into_iter()
         .filter_map(|(name, value)| {
-            let upper = name.to_string_lossy().to_ascii_uppercase();
-            if upper.starts_with("ORCA_")
-                || (matches!(
-                    upper.as_str(),
-                    "CLAUDE_CONFIG_DIR" | "CODEX_HOME" | "CODEX_SQLITE_HOME" | "GEMINI_HOME"
-                ) && inside(&value))
-            {
+            let upper = name.to_ascii_uppercase();
+            let is_added = match upper.as_str() {
+                "CLAUDE_CONFIG_DIR" | "CODEX_HOME" | "CODEX_SQLITE_HOME" | "GEMINI_HOME" => {
+                    is_orcas(Path::new(&value))
+                }
+                "TERM_PROGRAM" => value.eq_ignore_ascii_case("orca"),
+                _ => upper.starts_with("ORCA_"),
+            };
+            if is_added {
                 return None;
             }
-            if upper == "PATH" {
-                let kept = std::env::split_paths(&value).filter(|p| !inside(p.as_os_str()));
-                return Some(
-                    std::env::join_paths(kept).map_or((name.clone(), value), |v| (name, v)),
-                );
+            if upper != "PATH" {
+                return Some((name, value));
             }
-            Some((name, value))
+            let kept = std::env::split_paths(&value).filter(|folder| !is_orcas(folder));
+            let kept = std::env::join_paths(kept)
+                .ok()
+                .and_then(|kept| kept.into_string().ok());
+            Some((name, kept.unwrap_or(value)))
         })
         .collect()
 }
@@ -333,6 +340,7 @@ fn account(
         organization: None,
         folder,
         access,
+        in_orca_folder: false,
         selected: false,
     }
 }
@@ -478,6 +486,13 @@ fn accounts(
                 Access::NeedsSignIn,
             ));
         }
+    }
+
+    let data = crate::folders::key(orca_data);
+    for account in &mut found.accounts {
+        let folder = account.folder.as_deref().map(crate::folders::key);
+        account.in_orca_folder =
+            folder.is_some_and(|folder| crate::folders::within(&folder, &data));
     }
 }
 

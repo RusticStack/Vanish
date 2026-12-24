@@ -19,9 +19,9 @@ use vanish_contracts::{
     OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus, OrchestrationV2Run,
     OrchestrationV2RunStatus, OrchestrationV2RuntimeRequestResponseCapability,
     OrchestrationV2RuntimeRequestStatus, OrchestrationV2Subagent, OrchestrationV2SubagentOrigin,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus,
-    ProviderDriverKind, ProviderOptionSelectionValue, ProviderThreadId, ProviderTurnId, RunId,
-    RuntimeRequestId, ThreadId, TurnItemId,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus, ProviderDriverKind,
+    ProviderOptionSelectionValue, ProviderThreadId, ProviderTurnId, RunId, RuntimeRequestId,
+    ThreadId, TurnItemId,
 };
 
 use super::bridge::{self, ItemBase, turn_item};
@@ -1039,9 +1039,10 @@ pub(super) fn failure_item(
         "Provider error"
     };
     let base = ItemBase {
-        id: terminal.failure_item_id.clone().unwrap_or_else(|| {
-            bridge::failure_item_id(driver, &terminal.provider_turn_id)
-        }),
+        id: terminal
+            .failure_item_id
+            .clone()
+            .unwrap_or_else(|| bridge::failure_item_id(driver, &terminal.provider_turn_id)),
         thread_id: thread_id.clone(),
         run_id: run_id.cloned(),
         node_id: node_id.cloned(),

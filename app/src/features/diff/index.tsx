@@ -2,9 +2,9 @@
 import { batch, computed, effect, signal, Text, untracked, View } from "nsh";
 import type { ComparisonInput } from "vanish-native";
 import { Button, EmptyState, ScrollArea, Skeleton, Split, SplitPanel } from "../../ui";
-import { findThread, registerCommands, setting, type PanelProps } from "../../shell/api";
+import { chatFolder, findThread, registerCommands, setting, type PanelProps } from "../../shell/api";
 import { Code, type CodeControl } from "./code";
-import { chatFolder, comparing, type Shown } from "./comparison";
+import { comparing, type Shown } from "./comparison";
 import { FileTree } from "./file-tree";
 import { choice, hideTests, setHideTests, setTreeWidth, takeWanted, TREE, treeOpen, treeWidth, whitespaceHidden, type DiffScope } from "./state";
 import { Toolbar } from "./toolbar";
@@ -18,7 +18,11 @@ const loading: Record<ComparisonInput["kind"], string> = {
 };
 
 export function DiffPanel(props: PanelProps) {
-  return props.chat ? <Panel {...props} chat={props.chat} /> : <Message text="Select a thread to inspect turn diffs." />;
+  return (
+    <If when={props.chat} else={<Message text="Select a thread to inspect turn diffs." />}>
+      {(chat) => <Panel {...props} chat={chat()} />}
+    </If>
+  );
 }
 
 function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
@@ -170,6 +174,7 @@ function Comparison(
   const state = props.shown.state;
   const phase = computed(() => state().phase);
   const none = computed(() => state().files === 0);
+  const tests = () => state().tests;
   const withTree = computed(() => treeOpen() && phase() === "ready" && !none());
   const body = () => {
     if (phase() === "loading") return <Loading label={props.label} />;
@@ -185,14 +190,13 @@ function Comparison(
     }
     if (phase() === "raw") return <Raw reason={state().message ?? ""} text={props.shown.rust.text()} />;
     if (none()) {
-      const tests = state().tests;
-      return tests > 0 ? (
-        <View class="flex-1 items-center justify-center gap-2 px-5">
-          <Text class="text-center text-xs text-muted-foreground">{`${tests} test ${tests === 1 ? "file" : "files"} hidden`}</Text>
-          <Button variant="link" size="xs" label="Show test files" onPress={() => setHideTests(false)} />
-        </View>
-      ) : (
-        <Message text="No net changes in this selection." />
+      return (
+        <If when={tests() > 0} else={<Message text="No net changes in this selection." />}>
+          <View class="flex-1 items-center justify-center gap-2 px-5">
+            <Text class="text-center text-xs text-muted-foreground">{`${tests()} test ${tests() === 1 ? "file" : "files"} hidden`}</Text>
+            <Button variant="link" size="xs" label="Show test files" onPress={() => setHideTests(false)} />
+          </View>
+        </If>
       );
     }
     return <Code chat={props.chat} shown={props.shown} wrap={props.wrap} section={props.section} windows={props.windows} control={props.control} />;
@@ -206,16 +210,14 @@ function Comparison(
           </View>
         )}
       </If>
-      {withTree() ? (
-        <Split onResize={(sizes) => batch(() => sizes[1] && setTreeWidth(sizes[1]))}>
-          <SplitPanel minSize={256}>{body()}</SplitPanel>
-          <SplitPanel size={untracked(treeWidth)} minSize={TREE.min} maxSize={TREE.max}>
+      <Split onResize={(sizes) => batch(() => sizes[1] && setTreeWidth(sizes[1]))}>
+        <SplitPanel minSize={256}>{body()}</SplitPanel>
+        <SplitPanel size={untracked(treeWidth)} minSize={TREE.min} maxSize={TREE.max} visible={withTree()}>
+          <If when={withTree()}>
             <FileTree shown={props.shown} onOpen={props.onOpen} />
-          </SplitPanel>
-        </Split>
-      ) : (
-        body()
-      )}
+          </If>
+        </SplitPanel>
+      </Split>
     </View>
   );
 }
