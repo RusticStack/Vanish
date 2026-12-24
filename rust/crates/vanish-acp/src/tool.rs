@@ -133,6 +133,14 @@ fn bounded_value(value: &Value, budget: &mut Budget, depth: usize, field: &str) 
                 if image && (key == "data" || key == "blob") || image_blob {
                     continue;
                 }
+                // The same text as `combinedOutput`.
+                let twice = matches!(key.as_str(), "formatted_output" | "formattedOutput")
+                    && ["combinedOutput", "combined_output"]
+                        .iter()
+                        .any(|other| object.get(*other) == Some(entry));
+                if twice {
+                    continue;
+                }
                 if let Some(entry) = bounded_value(entry, budget, depth + 1, key) {
                     kept.insert(key.clone(), entry);
                 }

@@ -144,6 +144,22 @@ test("the lines between the changes open, and the whole file", async () => {
   await app.waitUntil(() => !app.shows("  /** Waits for the jobs that run and takes no new ones. */"));
 });
 
+test("the diff stays as it is while the tree comes and goes", async () => {
+  const app = await start();
+  await app.waitFor(`label:Expand ${WORKER}`);
+  await app.press("label:Copy file path >> nth=0");
+  await app.keyboard.press("ctrl+f");
+  await app.waitFor("label:Find");
+  await app.type("label:Find", "MAX_ATTEMPTS");
+  await app.waitFor("3 results");
+  await app.press("label:Show file tree");
+  await app.waitFor("label:Hide file tree");
+  expect(app.shows("3 results")).toBe(true);
+  await app.press("label:Hide file tree");
+  await app.waitFor("label:Show file tree");
+  expect(app.shows("3 results")).toBe(true);
+});
+
 test("the tree unfolds a file and brings it up", async () => {
   const app = await start();
   await app.waitFor(`label:Expand ${WORKER}`);

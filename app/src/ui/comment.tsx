@@ -1,4 +1,4 @@
-import { signal, Text, View, type JSX } from "nsh";
+import { signal, Text, View, type JSX, type Signal } from "nsh";
 import { Button } from "./button";
 import { focusKeys } from "./focus-keys";
 import { Icon } from "./icon";
@@ -9,12 +9,14 @@ import { Kbd } from "./kbd";
 export function CommentForm(props: {
   /** "+12", "12 to 18". */
   range: string;
+  /** Holds what is written while its lines are out of view. */
+  text?: Signal<string>;
   onCancel: () => void;
   /** Takes the lines without a comment. */
   onQuote: () => void;
   onSubmit: (text: string) => void;
 }) {
-  const text = signal("");
+  const text = props.text ?? signal("");
   const submit = () => {
     if (text().trim()) props.onSubmit(text().trim());
   };

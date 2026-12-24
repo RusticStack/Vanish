@@ -13,7 +13,8 @@ use tokio_util::sync::CancellationToken;
 use vanish_contracts::{
     OrchestrationV2NativeRefStrength, OrchestrationV2ProviderCapabilities,
     OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus,
-    ProviderDriverKind, ProviderInstanceId, ProviderTurnId,
+    ProviderDriverKind, ProviderInstanceId, ProviderInstanceMutation, ProviderTurnId,
+    ServerSettingsPatch,
 };
 use vanish_core::Env;
 use vanish_core::ids;
@@ -25,6 +26,7 @@ use vanish_core::model::{
 use vanish_core::sessions::bridge::{
     Failure, ItemPositions, TextItem, TextKind, TurnScope, provider_failure, strong_ref, terminal,
 };
+use vanish_settings::settings::Settings;
 
 pub(crate) const ENV: &str = "VANISH_REPLAY";
 const NAME: &str = "Replay (dev)";
@@ -35,6 +37,26 @@ const MODELS: [(&str, &str); 4] = [
     ("slow", "Slow reply"),
     ("fail", "Fail"),
 ];
+
+/// An account in the settings, so that it can be turned off like the others. Kept as it is when
+/// it is there.
+pub(crate) fn offer(settings: &Settings) -> Result<(), String> {
+    let text = |error: &dyn std::fmt::Display| error.to_string();
+    let current = settings.get().map_err(|error| text(&error))?;
+    if current.provider_instances.keys().any(|id| id.as_str() == ID) {
+        return Ok(());
+    }
+    let account: ProviderInstanceMutation = serde_json::from_value(json!({
+        "operation": "upsert",
+        "instanceId": ID,
+        "instance": { "displayName": NAME, "driver": ID, "enabled": true },
+    }))
+    .map_err(|error| text(&error))?;
+    settings
+        .update_provider_instance(&account, &ServerSettingsPatch::default())
+        .map_err(|error| text(&error))?;
+    Ok(())
+}
 
 type Sender = mpsc::Sender<ProviderResult<Update>>;
 

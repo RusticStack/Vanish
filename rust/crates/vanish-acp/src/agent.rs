@@ -123,7 +123,7 @@ impl Agent {
     }
 }
 
-pub(crate) fn initialize_params(client: &ClientInfo) -> Value {
+pub(crate) fn initialize_params(client: &ClientInfo, serves_files: bool) -> Value {
     let info = json!({"name": client.name, "title": client.title, "version": client.version});
     // `info` and `capabilities` are how a protocol 2 agent reads the same request.
     json!({
@@ -131,7 +131,7 @@ pub(crate) fn initialize_params(client: &ClientInfo) -> Value {
         "info": info,
         "capabilities": {"elicitation": {"form": {}}},
         "clientCapabilities": {
-            "fs": {"readTextFile": true, "writeTextFile": false},
+            "fs": {"readTextFile": serves_files, "writeTextFile": false},
             "terminal": false,
             "session": {"notices": {}, "compaction": {}},
             "elicitation": {"form": {}},
@@ -222,7 +222,7 @@ pub(crate) async fn handshake(
         limit: options.timeouts.startup,
     };
     let agent = startup
-        .call("initialize", initialize_params(&options.client))
+        .call("initialize", initialize_params(&options.client, options.serves_files))
         .await?;
     if let Some(method) = options.launch.auth_method {
         startup

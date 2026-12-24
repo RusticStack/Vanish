@@ -1,6 +1,7 @@
 // The window: sidebar, main area, right panel, and what floats over them.
-import { effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } from "nsh";
+import { computed, effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } from "nsh";
 import { Application, focusedWindow, titleBar } from "nsh/desktop";
+import { FilesOverlays } from "../features/files";
 import { SshPrompts } from "../features/settings/connections/ssh-prompts";
 import { FirstRun } from "../features/settings/first-run/first-run";
 import { Sheet, Split, SplitPanel, Toaster } from "../ui";
@@ -93,7 +94,8 @@ export function Shell() {
   useSession();
 
   const narrow = () => windowSize().width < NARROW;
-  const beside = () => panel().open && !narrow();
+  // Computed: the panel stays as it is while its surfaces change.
+  const beside = computed(() => panel().open && !narrow());
   const maximized = () => beside() && panel().maximized;
   const sidebar = () => (setting("sidebarOpen") ? setting("sidebarWidth") : 0);
   // The panel gives way first, so that it never reaches past the window.
@@ -135,6 +137,7 @@ export function Shell() {
       <Palette />
       <ThreadsHost />
       <DialogHost />
+      <FilesOverlays />
       <Toaster />
       <StartAnimation />
       <SshPrompts />

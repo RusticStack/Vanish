@@ -151,15 +151,19 @@ function ShortcutRow(props: { row: KeyRow; editor: Editor; locked: boolean }) {
     !none() && row().source === "default" && { label: "Unassign", icon: "x" as const, destructive: true, onSelect: () => void unassign(row()) },
     !none() && (row().source === "custom" || row().source === "project") && { label: "Remove", icon: "trash-2" as const, destructive: true, onSelect: () => void unassign(row()) },
   ];
+  // Which controls stand there. The row and its draft are new objects with every change.
+  const lead = computed(() => (draft()?.error ? "failed" : menu().some(Boolean) && !props.locked ? "menu" : "none"));
+  const input = computed(() => (row().source === "app" ? "fixed" : draft()?.recording ? "keys" : "button"));
+  const about = computed(() => (row().source === "app" ? "fixed" : none() && !draft() ? "none" : "when"));
   return (
     <SettingsRow
       title={row().label}
       mark={row().source === "custom" || row().source === "project" ? <Badge variant="outline" label={row().source === "custom" ? "Custom" : "Project"} /> : null}
       note={
         <View class="gap-0.5">
-          {row().source === "app" ? (
+          {about() === "fixed" ? (
             <Text class="text-xs text-muted-foreground">Always the same. It cannot be changed.</Text>
-          ) : none() && !draft() ? (
+          ) : about() === "none" ? (
             <Text class="text-xs text-muted-foreground">No shortcut.</Text>
           ) : (
             <View class="flex-row items-center gap-1">
@@ -167,29 +171,29 @@ function ShortcutRow(props: { row: KeyRow; editor: Editor; locked: boolean }) {
               <When when={draft()?.when ?? row().when} label={row().label} disabled={props.locked} onChange={(when) => props.editor.when(row(), when)} />
             </View>
           )}
-          {clash().length > 0 ? (
+          <If when={clash().length > 0}>
             <Text class="text-xs text-warning-foreground">{`Also used by ${clash().slice(0, 3).join(", ")}${clash().length > 3 ? " and more" : ""}. Where both apply, the newest rule wins.`}</Text>
-          ) : null}
-          {draft()?.error ? (
+          </If>
+          <If when={draft()?.error}>
             <Text class="text-xs text-destructive-foreground" accessibilityLiveRegion="polite">
               {`Not saved: ${draft()!.error}`}
             </Text>
-          ) : null}
+          </If>
         </View>
       }
     >
       <View class="flex-row items-center gap-1.5">
-        {draft()?.error ? (
+        {lead() === "failed" ? (
           <>
             <Button size="sm" label="Try again" onPress={() => void props.editor.save(row())} />
             <Button variant="outline" size="sm" label="Cancel" onPress={props.editor.cancel} />
           </>
-        ) : menu().some(Boolean) && !props.locked ? (
-          <Menu trigger={<Button variant="ghost-muted" size="icon-sm" icon="ellipsis" accessibilityLabel={`More for ${row().label} ${keyText(row().keys)}`} />} items={menu()} />
+        ) : lead() === "menu" ? (
+          <Menu trigger={<Button variant="ghost-muted" size="icon-sm" icon="ellipsis" accessibilityLabel={`More for ${row().label}${none() ? "" : ` ${keyText(row().keys)}`}`} />} items={menu()} />
         ) : null}
-        {row().source === "app" ? (
+        {input() === "fixed" ? (
           <Kbd keys={row().keys} />
-        ) : draft()?.recording ? (
+        ) : input() === "keys" ? (
           <ShortcutInput
             ref={focusNow}
             value=""
@@ -245,8 +249,8 @@ function NewShortcut(props: { rows: readonly KeyRow[]; onDone: () => void }) {
             <Text class="text-xs text-muted-foreground">When</Text>
             <When when={when()} label="the new shortcut" disabled={saving()} onChange={when.set} />
           </View>
-          {clash().length > 0 ? <Text class="text-xs text-warning-foreground">{`Also used by ${clash().slice(0, 3).join(", ")}. Where both apply, the newest rule wins.`}</Text> : null}
-          {error() ? <Text class="text-xs text-destructive-foreground">{`Not saved: ${error()}`}</Text> : null}
+          <If when={clash().length > 0}><Text class="text-xs text-warning-foreground">{`Also used by ${clash().slice(0, 3).join(", ")}. Where both apply, the newest rule wins.`}</Text></If>
+          <If when={error()}><Text class="text-xs text-destructive-foreground">{`Not saved: ${error()}`}</Text></If>
         </View>
       }
     >
@@ -294,7 +298,7 @@ export function KeybindingsPage() {
             onPress={() => void attempt("Could not open keybindings.json", settingsData().Keybindings.open(untracked(shown)))}
           />
         </View>
-        {locked() ? <SettingsRow title="Shortcuts cannot be changed now" description={client().connections().length === 0 ? "Connect to a server first." : `${serverName(shown())} is away.`} /> : null}
+        <If when={locked()}><SettingsRow title="Shortcuts cannot be changed now" description={client().connections().length === 0 ? "Connect to a server first." : `${serverName(shown())} is away.`} /></If>
         <Each of={state()?.problems ?? []} key={(problem) => problem}>
           {(problem) => (
             <View class="flex-row items-center gap-2 border-t border-border px-4 py-2.5">
@@ -320,9 +324,9 @@ export function KeybindingsPage() {
           </SettingsGroup>
         )}
       </Each>
-      {groups().length === 0 ? (
+      <If when={groups().length === 0}>
         <EmptyState icon="search" title="No keybindings match your search" actions={<Button variant="outline" size="sm" label="Clear search" onPress={() => query.set("")} />} />
-      ) : null}
+      </If>
     </PageColumn>
   );
 }
