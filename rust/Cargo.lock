@@ -3821,7 +3821,6 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "vanish-recordings",
 ]
 
 [[package]]

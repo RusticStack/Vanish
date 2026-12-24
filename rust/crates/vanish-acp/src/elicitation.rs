@@ -1,7 +1,4 @@
 //! Questions an agent asks through `elicitation/create` forms.
-//!
-//! Replaces `packages/provider-acp/src/server/elicitationForm.ts` and the `ask_question` form
-//! handling of `AntigravityProtocol.ts`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;

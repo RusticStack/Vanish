@@ -1,7 +1,7 @@
 # vanish-acp
 
 The Agent Client Protocol client that drives Google's own, unmodified `agy acp`, the only ACP
-agent Vanish keeps. Nothing here reads a vendor's token files or calls a vendor's servers.
+agent Vanish drives. Nothing here reads a vendor's token files or calls a vendor's servers.
 
 ## What it does
 
@@ -37,9 +37,9 @@ Only documented interfaces are used. Older releases lack them:
 | 1.5.23 | `session/fork`, announced as `sessionCapabilities.fork` (`SessionInfo::can_fork`) |
 | 1.5.30 | one sign-in per profile; older releases share one for all |
 
-## Not ported
+## Not here
 
-- Install and download of `agy`; the caller passes the executable's path.
+- Installing `agy` (`vanish-providers` does); the caller passes the executable's path.
 - Gemini Enterprise as its own sign-in choice, and the fake `SSH_CONNECTION` and `BROWSER`
   helper (`agy` may open a browser on the server).
 - ACP `authenticate` for a Google account: a signed-out `agy` surfaces as
@@ -48,18 +48,10 @@ Only documented interfaces are used. Older releases lack them:
   of running subagents, why a turn ended, MCP readiness, where in a file an edit is.
 - Client terminals and file writes: `agy` is told there are none.
 
-## Replaces
-
-`apps/server/src/provider/acp/Antigravity{AcpSupport,ClientFiles,Protocol}.ts`,
-the login and URL checks of
-`Drivers/AntigravityDriver.ts` and `antigravityAuthSupport.ts`, and the parts of
-`packages/provider-acp` and `packages/effect-acp` those use.
-
 ## Tests
 
-- `src/parity.rs`: `tests/fixtures/expected.json` is the TypeScript code's answer for each
-  case in `cases.json`; `generate.ts` says how to write it again.
-- `tests/replay.rs`: the test binary plays the agent. `acp_*.ndjson` are recorded transcripts
-  from `apps/server/testkit/fixtures`. No recording of `agy` exists, so `antigravity_*.ndjson`
-  are derived from the TypeScript tests' frames.
+- `src/parity.rs`: `tests/fixtures/expected.json` is the recorded answer for each case in
+  `cases.json`.
+- `tests/replay.rs`: the test binary plays the agent. `acp_*.ndjson` are recorded transcripts.
+  No recording of `agy` exists, so `antigravity_*.ndjson` are written by hand.
 - Turns are tested in `vanish-core` (`tests/acp_replay.rs`).
