@@ -228,7 +228,8 @@ fn the_lists_stay_small() {
         bytes(Exposure::Proxy),
     );
     println!("all {all}, direct {direct}, proxy {proxy}");
-    assert!(all < 58_600, "{all}");
+    // 2 KB of it are `environmentId`, which 38 tools have.
+    assert!(all < 59_500, "{all}");
     assert!(direct < 2_800, "{direct}");
     assert!(proxy < 4_000, "{proxy}");
 }

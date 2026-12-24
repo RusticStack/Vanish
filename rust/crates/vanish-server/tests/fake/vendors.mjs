@@ -43,6 +43,8 @@ async function use(name, args) {
 
 /** Hears the user's answer to codex's question. */
 let asked;
+/** Ends codex's turn early. */
+let stop;
 
 function codex({ id, method, params }) {
   const answer = (result) => say({ id, result });
@@ -69,6 +71,10 @@ function codex({ id, method, params }) {
     const model = params.model ?? "gpt-test";
     return answer({ thread, model, modelProvider: "openai", cwd: params.cwd });
   }
+  if (method === "turn/interrupt") {
+    answer({});
+    return stop();
+  }
   if (method === "turn/start") {
     const { threadId } = params;
     const text = `codex heard ${params.input.map((part) => part.text).join("")}`;
@@ -79,15 +85,20 @@ function codex({ id, method, params }) {
     tell("turn/started", { turn: { ...turn, startedAt: now() } });
     tell("item/started", { turnId: turn.id, item: { ...item, text: "" } });
     tell("item/completed", { turnId: turn.id, item });
+    const complete = () => tell("turn/completed", { turn: { ...turn, status: "completed", completedAt: now() } });
+    stop = () => tell("turn/completed", { turn: { ...turn, status: "interrupted", completedAt: now() } });
     // The turn goes on until it is stopped.
     const target = text.match(/Give this to (\w+)/)?.[1];
     if (target) {
       return void use("delegate_task", { task: "Count to three", title: "Counting", target: { providerInstanceId: target } });
     }
+    const goesOn = text.includes("Hold on");
     const call = text.match(/Use (\w+) (\{.*\})/);
-    if (call) return void use(call[1], JSON.parse(call[2]));
-    if (text.includes("Hold on")) return;
-    const complete = () => tell("turn/completed", { turn: { ...turn, status: "completed", completedAt: now() } });
+    if (call) {
+      const used = use(call[1], JSON.parse(call[2]));
+      return void (goesOn ? used : used.then(complete));
+    }
+    if (goesOn) return;
     if (text.includes("Ask me first")) {
       const options = ["Big", "Small"].map((label) => ({ label, description: label }));
       const questions = [{ id: "size", header: "Size", question: "Which size?", options }];
@@ -97,7 +108,7 @@ function codex({ id, method, params }) {
         tell("item/completed", { turnId: turn.id, item: told });
         complete();
       };
-      return say({ id: "ask-1", method: "item/tool/requestUserInput", params: { threadId, turnId: turn.id, itemId: "ask-1", questions } });
+      return say({ id: "ask-1", method: "item/tool/requestUserInput", params: { threadId, turnId: turn.id, itemId: "ask-1", isBlocking: true, questions } });
     }
     return complete();
   }

@@ -94,7 +94,7 @@ impl World {
         result["structuredContent"].clone()
     }
 
-    /// The agent of the chat here calls a tool, and its turn goes on.
+    /// The agent of the chat here calls a tool. With "Hold on" in it, its turn goes on.
     fn agent_uses(&self, tool: &str, arguments: &Value) -> Value {
         self.here.peer().say(&format!("Use {tool} {arguments}"));
         let log = self.here.log();
@@ -304,7 +304,7 @@ fn tools_act_where_they_are_told_to() {
     );
     let waited = world.outside(
         "vanish_thread_wait",
-        &json!({ "environmentId": there, "threadId": child, "timeoutMs": 60_000 }),
+        &json!({ "environmentId": there, "threadId": child, "timeoutMs": 45_000 }),
     );
     assert_eq!(waited["status"], "completed", "{waited}");
     let listed = world.outside(

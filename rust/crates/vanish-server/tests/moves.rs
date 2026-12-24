@@ -49,7 +49,7 @@ impl World {
         here.peer().create_project(&source);
         there.peer().create_project(&target);
 
-        here.peer().create_chat("echo");
+        here.peer().create_chat("reply");
         here.peer().say("Remember the number 42");
         here.wait_until_idle("thread-one");
 
@@ -298,7 +298,7 @@ fn a_chat_without_a_project_takes_its_files_and_pictures_along() {
         "threadId": "thread-one",
         "projectId": project,
         "title": "A chat",
-        "modelSelection": { "instanceId": "devReplay", "model": "echo" },
+        "modelSelection": { "instanceId": "devReplay", "model": "reply" },
         "runtimeMode": "full-access",
         "interactionMode": "default",
         "workspaceStrategy": { "type": "root" },

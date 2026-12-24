@@ -148,15 +148,6 @@ impl Reactors {
         }
     }
 
-    /// Delivers finished delegated tasks to their parent (`offerDelegatedCompletionDeliveries`).
-    pub async fn offer_delegated_completions(
-        &self,
-        parent_thread_id: &ThreadId,
-    ) -> Result<(), Error> {
-        let mut waiting = Waiting::default();
-        self.offer_thread(parent_thread_id, &mut waiting).await
-    }
-
     async fn due(&self, waiting: &mut Waiting) {
         let now = self.env.clock.now();
         while waiting.timers.first().is_some_and(|(at, _)| *at <= now) {

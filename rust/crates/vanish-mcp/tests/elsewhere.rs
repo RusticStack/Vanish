@@ -70,7 +70,11 @@ impl Others for Road {
             // As it comes over the wire.
             let question = serde_json::to_vec(question).unwrap();
             let question = serde_json::from_slice(&question).unwrap();
-            let reply = self.there.call_from(question, cancel).await;
+            // Two servers do not share a stack either.
+            let there = Arc::clone(&self.there);
+            let reply = tokio::spawn(async move { there.call_from(question, cancel).await })
+                .await
+                .unwrap();
             if std::mem::take(&mut *self.loses.lock().unwrap()) {
                 return Err(NoReply::Lost("Laptop".to_owned()));
             }
@@ -124,7 +128,9 @@ impl Pair {
     async fn result(&self, tool: &str, arguments: Value) -> Value {
         let token = self.here.token(CALLER, "codex");
         let reply = self.here.client.call(&token, &[], tool, &arguments).await;
-        reply.message()["result"].clone()
+        let message = reply.message();
+        assert!(message["error"].is_null(), "{tool}: {message}");
+        message["result"].clone()
     }
 
     async fn call(&self, tool: &str, arguments: Value) -> Value {
@@ -207,7 +213,10 @@ async fn a_tool_runs_on_the_computer_it_names() {
     assert_eq!(message["linkedSender"], sender, "{message}");
 
     let (code, text) = pair
-        .refusal("vanish_thread_read", json!({ "environmentId": THERE }))
+        .refusal(
+            "vanish_queue",
+            json!({ "environmentId": THERE, "action": "list" }),
+        )
         .await;
     assert_eq!(
         (code.as_str(), text.as_str()),
