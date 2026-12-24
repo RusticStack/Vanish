@@ -115,7 +115,8 @@ fn viewed_image(call: &ToolCall) -> Option<String> {
 fn presentation(call: &ToolCall, source: &ToolSource) -> Presentation {
     mcp_presentation(McpTool {
         tool_name: Some(&call.name),
-        server_name: None,
+        // The program names the server; the tool name may carry how it was connected.
+        server_name: source.key.strip_prefix("mcp:"),
         title: call.title.as_deref(),
         server_display_name: Some(&source.name),
         icon_url: source.icon_url.as_deref(),
