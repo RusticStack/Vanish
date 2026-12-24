@@ -13,6 +13,7 @@ export function scopedRegistry<T>() {
   const stacks = new Map<string, Entry<T>[]>();
   const version = signal(0);
   const changed = () => version.set(untracked(version) + 1);
+  const newest = (name: string, window: string | undefined) => stacks.get(name)?.findLast((entry) => entry.window === window && (entry.live?.() ?? true));
   return {
     /** Adds until the returned function runs or the adding component goes away. While `live`
      *  says no, an older entry of the window stands in. */
@@ -44,9 +45,12 @@ export function scopedRegistry<T>() {
       version();
       const stack = stacks.get(name);
       if (!stack) return undefined;
-      const front = focusedWindow()?.id;
-      const newest = (window: string | undefined) => stack.findLast((entry) => entry.window === window && (entry.live?.() ?? true));
-      return (newest(front) ?? newest("main") ?? stack.at(-1))?.value;
+      return (newest(name, focusedWindow()?.id) ?? newest(name, "main") ?? stack.at(-1))?.value;
+    },
+    /** The newest of a name from the focused window alone. Reactive. */
+    own(name: string): T | undefined {
+      version();
+      return newest(name, focusedWindow()?.id ?? "main")?.value;
     },
     /** Every name, in the order first added. Reactive. */
     names(): string[] {

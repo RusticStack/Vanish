@@ -1,8 +1,8 @@
 // The terminals each chat has open, in the drawer and in the right panel. Kept while the app
 // runs; the drawers also in the app's storage, so that tabs and splits are there again.
 import { signal, Storage, untracked } from "nsh";
-import { chatKey, client, findThread, route, setTerminalOpen, type ChatRef } from "../../shell/api";
-import { EMPTY, terminalsOf, type Layout } from "./layout";
+import { chatKey, client, findThread, navigate, route, setTerminalOpen, type ChatRef } from "../../shell/api";
+import { add, EMPTY, terminalsOf, type Layout } from "./layout";
 
 /** Whose terminals: a chat's, or those of the new chat of a project. */
 export interface Home {
@@ -79,6 +79,13 @@ export function setClosing(home: Home, terminal: string, on: boolean) {
   if (on) next.add(closingKey(home, terminal));
   else next.delete(closingKey(home, terminal));
   closing.set(next);
+}
+
+/** Goes to a chat and shows one of its terminals in the drawer. */
+export function showTerminal(chat: ChatRef, terminal: string) {
+  navigate({ name: "chat", chat });
+  change(chatKey(chat), (layout) => add(layout, terminal));
+  setTerminalOpen(true);
 }
 
 /** Something to type into a terminal of a chat's drawer. */

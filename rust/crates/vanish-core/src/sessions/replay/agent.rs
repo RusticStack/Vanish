@@ -355,10 +355,19 @@ impl Player {
 
 /// The user's own words in a prompt. The first one of a session comes with instructions.
 fn user_text(blocks: &Value) -> String {
-    let texts = || blocks.as_array().into_iter().flatten().filter_map(|block| block["text"].as_str());
+    let texts = || {
+        blocks
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|block| block["text"].as_str())
+    };
     let request = texts().find_map(|text| {
         let (_, request) = text.split_once("<user_request>\n")?;
         Some(request.rsplit_once("\n</user_request>")?.0)
     });
-    request.or_else(|| texts().next()).unwrap_or_default().to_owned()
+    request
+        .or_else(|| texts().next())
+        .unwrap_or_default()
+        .to_owned()
 }

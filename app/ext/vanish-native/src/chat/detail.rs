@@ -204,6 +204,8 @@ pub struct ChatTodo {
 pub struct ChatField {
     pub name: SharedString,
     pub value: SharedString,
+    /// The value is a list or an object.
+    pub json: bool,
 }
 
 /// A call of any other tool.
@@ -697,13 +699,16 @@ fn argument<'a>(input: &'a Value, names: &[&str]) -> Option<&'a str> {
 /// The arguments of a tool, one line each.
 fn fields(input: &Value) -> Vec<ChatField> {
     let field = |name: &str, value: &Value| {
+        let json = matches!(value, Value::Array(_) | Value::Object(_));
         let text = match value {
             Value::String(text) => Cow::Borrowed(text.as_str()),
+            other if json => Cow::Owned(serde_json::to_string_pretty(other).unwrap_or_default()),
             other => Cow::Owned(other.to_string()),
         };
         ChatField {
             name: shared(name),
             value: shared(cut(&text).0),
+            json,
         }
     };
     match input {
@@ -789,8 +794,14 @@ fn numbered(path: &str, output: &str) -> Option<ChatRead> {
         let sign = rest
             .chars()
             .next()
-            .filter(|sign| matches!(sign, '→' | '\t'))?;
-        Some((number, start + digits + sign.len_utf8()))
+            .filter(|sign| matches!(sign, '→' | '\t'))
+            .map(char::len_utf8);
+        // `12: text`; a line without text has no blank after it.
+        let sign = sign.or_else(|| match rest.strip_prefix(':')? {
+            "" => Some(1),
+            text => text.starts_with(' ').then_some(2),
+        })?;
+        Some((number, start + digits + sign))
     };
     let (first, _) = number_of(output.lines().next()?)?;
     let mut code = String::new();
@@ -803,6 +814,13 @@ fn numbered(path: &str, output: &str) -> Option<ChatRead> {
         code.push_str(&lines.next()?[at..]);
         code.push('\n');
         next += 1;
+    }
+    // One line alone may just begin like this, as `1: one` in a list does.
+    let sign = output
+        .trim_start()
+        .trim_start_matches(|sign: char| sign.is_ascii_digit());
+    if sign.starts_with(':') && next == first + 1 && lines.peek().is_some() {
+        return None;
     }
     let note: Vec<&str> = lines.collect();
     let note = note.join("\n");
@@ -857,6 +875,11 @@ mod tests {
         assert_eq!((read.from, read.to), (Some(7.0), Some(9.0)));
         assert_eq!(read.note.as_deref(), Some("[2 more lines]"));
         assert!(numbered("a.rs", "plain text").is_none());
+
+        let read = numbered("a.rs", "12: a: b\n13:\n14:   c").expect("numbered");
+        assert_eq!(read.code.as_str(), "a: b\n\n  c");
+        assert_eq!((read.from, read.to), (Some(12.0), Some(14.0)));
+        assert!(numbered("a.yml", "1: one\nkey: 2").is_none());
     }
 
     #[test]

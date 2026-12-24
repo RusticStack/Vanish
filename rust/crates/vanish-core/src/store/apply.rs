@@ -5,12 +5,13 @@ use std::collections::{HashMap, HashSet};
 
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom,
-    OrchestrationV2DomainEventProviderSessionAttachedType, OrchestrationV2ExecutionNodeStatus,
-    OrchestrationV2PendingBackgroundTask, OrchestrationV2PendingRuntimeRequestSummaryKind,
-    OrchestrationV2ProviderThread, OrchestrationV2ProviderThreadStatus,
-    OrchestrationV2RuntimeRequestResponseCapability, OrchestrationV2RuntimeRequestStatus,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus, RunId, ThreadId,
-    ThreadLinkedPullRequest, ThreadPullRequestLink, TurnItemId,
+    OrchestrationV2DomainEventProviderSessionAttachedType,
+    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent,
+    OrchestrationV2ExecutionNodeStatus, OrchestrationV2PendingBackgroundTask,
+    OrchestrationV2PendingRuntimeRequestSummaryKind, OrchestrationV2ProviderThread,
+    OrchestrationV2ProviderThreadStatus, OrchestrationV2RuntimeRequestResponseCapability,
+    OrchestrationV2RuntimeRequestStatus, OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus,
+    RunId, ThreadId, ThreadLinkedPullRequest, ThreadPullRequestLink, TurnItemId,
 };
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, params};
 
@@ -257,6 +258,43 @@ impl Threads {
     }
 }
 
+/// Queues the settle script of a new settlement in a worktree. A thread that is reopened, deleted
+/// or moved to another worktree loses it: the script tears down the one it was settled in.
+fn settle_script(
+    conn: &Connection,
+    kind: ThreadEvent,
+    thread: &OrchestrationV2AppThread,
+) -> Result<(), Error> {
+    match (kind, thread.settled_at) {
+        (ThreadEvent::ThreadSettled, Some(settled_at)) if thread.worktree_path.is_some() => {
+            rows::execute(
+                conn,
+                "INSERT INTO settle_scripts (thread_id, settled_at) SELECT ?1, ?2
+                 WHERE NOT EXISTS (SELECT 1 FROM threads WHERE id = ?1 AND settled_at = ?2)
+                 ON CONFLICT (thread_id) DO UPDATE SET settled_at = ?2",
+                params![thread.id.as_str(), settled_at.epoch_millis()],
+            )?;
+        }
+        (ThreadEvent::ThreadUnsettled | ThreadEvent::ThreadDeleted, _) => {
+            rows::execute(
+                conn,
+                "DELETE FROM settle_scripts WHERE thread_id = ?1",
+                [thread.id.as_str()],
+            )?;
+        }
+        (ThreadEvent::ThreadMetadataUpdated, _) => {
+            rows::execute(
+                conn,
+                "DELETE FROM settle_scripts WHERE thread_id = ?1
+                   AND EXISTS (SELECT 1 FROM threads WHERE id = ?1 AND worktree IS NOT ?2)",
+                params![thread.id.as_str(), thread.worktree_path],
+            )?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Writes the rows of stored events, in order. Gives what they did to the threads' item counts.
 pub(super) fn apply(conn: &Connection, events: &[StoredEvent]) -> Result<ItemCounts, Error> {
     let mut threads = Threads::default();
@@ -265,6 +303,12 @@ pub(super) fn apply(conn: &Connection, events: &[StoredEvent]) -> Result<ItemCou
     for stored in events {
         note_count(conn, &stored.event, &mut counts)?;
         apply_one(conn, &stored.event, &mut threads, &mut forks)?;
+    }
+    // Before the rows change: both compare with the thread as it was.
+    for stored in events {
+        if let DomainEvent::ThreadArchived(event) = &stored.event {
+            settle_script(conn, event.r#type, &event.payload)?;
+        }
     }
     for thread in &threads.changed {
         rows::thread(conn, thread)?;

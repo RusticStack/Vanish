@@ -12,7 +12,7 @@ use vanish_contracts::{
 };
 
 use crate::entry::{self, Attempt, Derived, Entry, Kind};
-use crate::input::{ChatContext, ClientState, Settings, View};
+use crate::input::{ChatContext, ClientState, Settings, ToolCallVisibility, View};
 use crate::item::head;
 use crate::row::{
     PlanStatus, Role, Row, RowKind, Source, Text, WorkEntry, WorkingRow, WorktreeSetupRow,
@@ -527,6 +527,28 @@ impl Timeline {
         Some(update)
     }
 
+    /// Brings the words up to date that the line at the end shows of a hidden answer.
+    fn patch_preview(&mut self, update: &mut Update) {
+        if self.settings.tool_call_visibility != ToolCallVisibility::Zen {
+            return;
+        }
+        let tail = self.segments.last().map_or(0, |part| part.entries.len());
+        let from = self.entries.len().saturating_sub(tail);
+        for (index, row) in self.rows.iter_mut().enumerate().rev() {
+            let RowKind::Thinking(line) = &row.kind else {
+                continue;
+            };
+            let words = rows::newest_words(&self.entries[from..]);
+            if line.preview != words
+                && let RowKind::Thinking(line) = &mut Arc::make_mut(row).kind
+            {
+                line.preview = words;
+                update.changed.push(index);
+            }
+            return;
+        }
+    }
+
     /// Text added to a streaming answer changes that row and nothing else.
     /// `None` when the answer is not in the list of entries yet.
     fn patch_answer(&mut self, source: &Source) -> Option<Update> {
@@ -566,7 +588,10 @@ impl Timeline {
                 break;
             }
         }
-        // Without a row of its own (a closed fold) nothing on screen changed.
+        if update.changed.is_empty() {
+            self.patch_preview(&mut update);
+        }
+        // Without a row of its own (a closed fold) nothing else on screen changed.
         Some(update)
     }
 

@@ -75,7 +75,11 @@ pub const SCENES: &[Scene] = &[
         include_str!("scenes/background.ndjson"),
     ),
     recorded("failure", "Failure", include_str!("scenes/failure.ndjson")),
-    recorded("reply", "Repeats the message", include_str!("scenes/reply.ndjson")),
+    recorded(
+        "reply",
+        "Repeats the message",
+        include_str!("scenes/reply.ndjson"),
+    ),
     recorded(
         "bench-heavy",
         "Heavy turn",

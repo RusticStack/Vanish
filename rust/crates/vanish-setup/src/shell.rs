@@ -35,6 +35,46 @@ pub(crate) fn sentinel(token: &str) -> String {
     format!("__VANISH_SETUP_DONE___{token}:")
 }
 
+/// Where PowerShell on Windows finds its wrapped script, in numbered parts.
+const SCRIPT_ENV: &str = "VANISH_SETUP_SCRIPT_";
+/// UTF-16 units; Windows allows a variable 32,767 of them.
+const SCRIPT_ENV_MAX: usize = 30_000;
+
+/// Variables a shell needs before it starts, whichever it will be.
+pub(crate) fn script_env(command: &str, sentinel: &str) -> Vec<(String, String)> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let mut parts = vec![String::new()];
+    let mut units = 0;
+    for char in powershell(&with_returns(command), sentinel).chars() {
+        units += char.len_utf16();
+        if units > SCRIPT_ENV_MAX {
+            parts.push(String::new());
+            units = char.len_utf16();
+        }
+        if let Some(part) = parts.last_mut() {
+            part.push(char);
+        }
+    }
+    parts
+        .into_iter()
+        .enumerate()
+        .map(|(number, part)| (format!("{SCRIPT_ENV}{number}"), part))
+        .collect()
+}
+
+/// Without PSReadLine (a screen reader is on, or the module is missing) PowerShell waits for an
+/// empty line after a command of several lines. An Enter more would answer a question of the
+/// script, so the typed command is one short line.
+fn powershell_from_env(command: &str, sentinel: &str) -> String {
+    let parts: Vec<String> = script_env(command, sentinel)
+        .into_iter()
+        .map(|(name, _)| format!("$env:{name}"))
+        .collect();
+    format!(". ([scriptblock]::Create({}))", parts.join(" + "))
+}
+
 /// The lines to type, separated by CR.
 pub(crate) fn wrap(command: &str, shell: CompletionShell, sentinel: &str) -> String {
     let body = with_returns(command);
@@ -43,6 +83,7 @@ pub(crate) fn wrap(command: &str, shell: CompletionShell, sentinel: &str) -> Str
         CompletionShell::Fish => {
             format!("begin\r{body}\rend; printf '\\n{sentinel}%s\\n' $status")
         }
+        CompletionShell::PowerShell if cfg!(windows) => powershell_from_env(command, sentinel),
         CompletionShell::PowerShell => powershell(&body, sentinel),
         CompletionShell::Nushell => nushell(command, sentinel),
     }
@@ -114,6 +155,8 @@ fn powershell(body: &str, sentinel: &str) -> String {
     }
     script.push('\r');
     [
+        // Programs of the script have no use for it.
+        &format!("Remove-Item Env:{SCRIPT_ENV}*"),
         &format!(
             "$global:LASTEXITCODE = $null; $global:__vanish_ok = $null; $__vanish_s = '{script}'"
         ),
