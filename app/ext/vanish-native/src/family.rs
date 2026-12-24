@@ -16,6 +16,7 @@ use vanish_client::panel::family::{
 };
 use vanish_client::{ChatKey, Client, Id, ServerKey, ThreadCommand};
 
+use crate::chat::server_of;
 use crate::live::{self, ListChange, Listening, LiveList, LiveValue, Rows};
 use crate::sidebar::{driver, millis};
 use crate::threads::Provider;
@@ -74,6 +75,10 @@ pub struct FamilyRow {
     pub kind: FamilyKind,
     /// The chat a press opens; null when there is none.
     pub thread: Option<String>,
+    /// The server of that chat, when it is not the one of the chat it belongs to.
+    pub server: Option<SharedString>,
+    /// The name of the other computer on which an agent works.
+    pub computer: Option<String>,
     pub title: String,
     /// Whose agent it is.
     pub provider: Option<Provider>,
@@ -155,8 +160,9 @@ fn count(count: usize) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 
-impl From<&Row> for FamilyRow {
-    fn from(row: &Row) -> Self {
+impl FamilyRow {
+    /// A row of a chat on the server `own`.
+    fn new(row: &Row, own: &ServerKey) -> Self {
         let (kind, open, settled, members) = match row.kind {
             Kind::Chat(relation) => {
                 let kind = match relation {
@@ -187,6 +193,10 @@ impl From<&Row> for FamilyRow {
             depth: count(row.depth),
             kind,
             thread: row.thread.as_deref().map(str::to_owned),
+            server: row.away.as_ref().and_then(|away| {
+                live::client().and_then(|client| server_of(&client, own, &away.environment))
+            }),
+            computer: row.away.as_ref().map(|away| away.label.clone()),
             title: row.title.clone(),
             provider: row.driver.as_deref().and_then(driver),
             status: row.status.to_owned(),
@@ -308,7 +318,8 @@ impl Source {
         ];
         held.stops = stops(sections.into_iter().flatten());
         held.merge.clone_from(&found.merge);
-        let rows = |rows: &[Row]| rows.iter().map(FamilyRow::from).collect();
+        let own = &self.chat.server;
+        let rows = |rows: &[Row]| rows.iter().map(|row| FamilyRow::new(row, own)).collect();
         ChatFamily {
             chats: rows(&found.chats),
             active: rows(&found.active),
@@ -692,7 +703,8 @@ impl AgentsFeed {
 
     /// One row, or null when it is gone.
     pub fn row(&self, key: String) -> Option<FamilyRow> {
-        self.rows.row(&key).map(|row| FamilyRow::from(&row))
+        let own = &self.source.chat.server;
+        self.rows.row(&key).map(|row| FamilyRow::new(&row, own))
     }
 
     /// Hears how the rows change.
@@ -784,7 +796,7 @@ fn side_thread(client: &Client, chat: &ChatKey, held: &RefCell<Belonging>) -> Op
     }
     held.stop = subject.row.stop.clone();
     Some(SideThread {
-        row: FamilyRow::from(&subject.row),
+        row: FamilyRow::new(&subject.row, &chat.server),
         parent: subject.parent.to_string(),
         parent_title: subject.parent_title,
         used: subject.used,

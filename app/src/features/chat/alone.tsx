@@ -1,5 +1,5 @@
 // Stands in place of the composer in a subagent that its provider runs by itself.
-import { announce, cleanup, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
+import { announce, cleanup, computed, effect, lifecycle, Scroll, signal, Text, untracked, View } from "nsh";
 import { ChatAlone, type ChatChild, type ChatLone } from "vanish-native";
 import { navigate, type ChatRef } from "../../shell/api";
 import { instanceState } from "../../shell/instance";
@@ -127,7 +127,7 @@ export function SubagentBar(props: { chat: ChatRef; member: ChatLone }) {
   const member = () => props.member;
   const counts = computed(() => (member().state === "running" || member().state === "waiting") && member().startedAt != null);
   effect(() => {
-    if (!counts()) return;
+    if (!counts() || lifecycle() === "background") return;
     now.set(Date.now());
     const timer = setInterval(() => now.set(Date.now()), 1000);
     return () => clearInterval(timer);

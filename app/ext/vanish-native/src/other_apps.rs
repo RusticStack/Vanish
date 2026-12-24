@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 use nsh_core::prelude::*;
 
 #[cfg(target_os = "android")]
-use crate::android::other_apps as device;
+use crate::android::{launcher, other_apps as device};
 
 #[cfg(not(target_os = "android"))]
 mod device {
@@ -28,6 +28,11 @@ mod device {
     pub async fn share(_: PathBuf) -> Result<(), String> {
         Err(NONE.to_owned())
     }
+}
+
+#[cfg(not(target_os = "android"))]
+mod launcher {
+    pub const fn offer(_: &[(String, String)]) {}
 }
 
 /// Another app may still read a copy long after the sheet closed.
@@ -64,7 +69,16 @@ fn clear(folder: &Path, before: SystemTime) {
     }
 }
 
-/// The phone's camera, its share sheet and its question where a file goes.
+/// A line of the menu that a long press on the app's icon opens.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct LauncherLink {
+    /// What it is called there.
+    pub title: String,
+    /// One of Vanish's own links.
+    pub link: String,
+}
+
+/// The phone's camera, its share sheet, its question where a file goes, and its launcher.
 #[module]
 pub struct OtherApps;
 
@@ -96,6 +110,12 @@ impl OtherApps {
     /// Offers the copy to the other apps.
     pub async fn share(path: String) -> Result<(), String> {
         device::share(PathBuf::from(path)).await
+    }
+
+    /// Puts these into the menu of the app's icon, instead of what was there.
+    pub fn offer(links: Vec<LauncherLink>) {
+        let links: Vec<_> = links.into_iter().map(|at| (at.title, at.link)).collect();
+        launcher::offer(&links);
     }
 }
 

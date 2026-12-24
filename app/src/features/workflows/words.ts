@@ -1,5 +1,5 @@
 // Times and counts of runs as text, and the clock they are told by.
-import { cleanup, computed, effect, signal, type Accessor } from "nsh";
+import { cleanup, computed, effect, lifecycle, signal, type Accessor } from "nsh";
 
 /** "340ms", "4.2s", "3m 5s", "2h 10m 0s". */
 export function duration(ms: number): string {
@@ -50,12 +50,14 @@ export function clock(running: () => boolean): Accessor<number> {
   const beats = signal(0);
   const fast = computed(running);
   effect(() => {
+    if (lifecycle() === "background") return;
     const timer = setInterval(() => beats.update((n) => n + 1), fast() ? 1000 : 60_000);
     cleanup(() => clearInterval(timer));
   });
   return computed(() => {
     beats();
     fast();
+    lifecycle();
     return Date.now();
   });
 }

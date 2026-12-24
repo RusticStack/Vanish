@@ -1,5 +1,5 @@
 // Invented answers for the pages, for tests and pictures. Nothing here reads the computer.
-import type { CleanupRun, CleanupState, GitHubState, KeybindingsState, KeyRule, ModelChoice, SampleServer, SecretStore, SettingsFileFault } from "vanish-native";
+import type { CleanupRun, CleanupState, GitHubState, KeybindingsState, KeyRule, ModelChoice, SampleServer, SecretStore, ServerService, SettingsFileFault } from "vanish-native";
 import { APP_KEYBINDINGS, DEFAULT_KEYBINDINGS } from "../../shell/api";
 import type { SettingsData } from "./source";
 import { fixtureDiagnostics, type DiagnosticsScenario } from "./diagnostics/fixture";
@@ -87,6 +87,9 @@ export interface SettingsScenario {
   projects?: ProjectsScenario;
   archive?: ArchiveScenario;
   secretStores?: SecretStore[];
+  /** Whether the servers start with their computers. */
+  service?: ServerService;
+  serviceFails?: string;
 }
 
 const sameRule = (a: KeyRule, b: KeyRule) => a.command === b.command && a.keys === b.keys && (a.when ?? "") === (b.when ?? "");
@@ -106,6 +109,19 @@ export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
     if (scenario.keybindingsFail) throw new Error(scenario.keybindingsFail);
     const now = keybindings.now(server)!;
     keybindings.put(server, { ...now, rules: change(now.rules) });
+  };
+  const services = perServer<ServerService>(() => scenario.service ?? { state: "off" });
+  const service = {
+    async service(server: string) {
+      await wait(20);
+      return services.now(server);
+    },
+    async setService(server: string, enabled: boolean) {
+      await wait(20);
+      if (scenario.serviceFails) throw new Error(scenario.serviceFails);
+      services.put(server, { state: enabled ? "on" : "off" });
+      return services.now(server);
+    },
   };
   const stores = perServer<SecretStore[] | null>(() => scenario.secretStores ?? [{ id: "personal", label: "Personal", account: "robin@example.test", supported: true, uses: ["Claude · ANTHROPIC_BASE_URL"] }]);
   return {
@@ -128,7 +144,7 @@ export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
       },
     },
     ServerDiagnostics: fixtureDiagnostics(scenario.diagnostics),
-    ServerInfo: { now: () => ({ version: "0.1.0", system: "Windows x64", logs: "C:\\Users\\sam\\.vanish\\userdata\\logs" }), onChange: () => () => {} },
+    ServerInfo: { now: () => ({ version: "0.1.0", system: "Windows x64", logs: "C:\\Users\\sam\\.vanish\\userdata\\logs" }), onChange: () => () => {}, ...service },
     ...fixtureProjects(scenario.projects),
     Archive: fixtureArchive(scenario.archive),
     Licenses: fixtureLicenses(),

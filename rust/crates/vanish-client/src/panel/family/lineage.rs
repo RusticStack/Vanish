@@ -11,6 +11,7 @@ use vanish_contracts::{
 
 use super::bonds::{Bond, Tie, bonds, origin};
 use super::card::{Around, Asked};
+use super::elsewhere::{self, elsewhere};
 use super::progress::{
     Kept, Progress, chat_word, is_active, is_agent_chat, label, latest_by_chat, tone,
 };
@@ -399,6 +400,17 @@ pub fn related(
         };
         rows.show(relative, section);
     }
+    for agent in elsewhere(chat) {
+        let Some(row) = elsewhere::row(agent, &rows.around) else {
+            continue;
+        };
+        if is_finished(Some(agent.status.as_str())) {
+            related.previous.push(row);
+        } else {
+            related.running += usize::from(agent.status == Status::Running);
+            related.active.push(row);
+        }
+    }
     let runs_alone = |agent: &&std::sync::Arc<Subagent>| {
         agent.child_thread_id.is_none()
             && agent.remote_child.is_none()
@@ -406,6 +418,7 @@ pub fn related(
     };
     related.running += tasks.filter(runs_alone).count();
     related.has_agents = !related.active.is_empty()
+        || related.previous.iter().any(|row| row.away.is_some())
         || match presence(server, thread, chat, unlisted, &listed) {
             Presence::No => false,
             Presence::Yes => true,
