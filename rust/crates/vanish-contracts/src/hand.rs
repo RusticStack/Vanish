@@ -24,7 +24,7 @@ pub struct ChatFileAttachment {
 const MAX_WRITTEN_FILE_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 struct ChatFileAttachmentWire {
     r#type: lit::File,
@@ -175,7 +175,7 @@ pub struct ModelSelection {
 
 impl<'de> Deserialize<'de> for ModelSelection {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
+        #[derive(Read)]
         #[serde(rename_all = "camelCase")]
         struct Wire {
             instance_id: Option<String>,
@@ -231,7 +231,7 @@ pub struct ProviderInstanceEnvironmentVariable {
 
 impl<'de> Deserialize<'de> for ProviderInstanceEnvironmentVariable {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
+        #[derive(Read)]
         #[serde(rename_all = "camelCase")]
         struct Wire {
             name: String,
@@ -503,7 +503,7 @@ impl Serialize for OrchestrationV2UnknownThreadStreamEvent {
 
 impl<'de> Deserialize<'de> for OrchestrationV2UnknownThreadStreamEvent {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
+        #[derive(Read)]
         struct Event {
             r#type: String,
             payload: Option<Value>,

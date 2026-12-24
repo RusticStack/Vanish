@@ -18,7 +18,7 @@ AlreadyRedeemed = "alreadyRedeemed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpQuotaAccount {
     #[serde(deserialize_with = "de_string")]
@@ -30,7 +30,7 @@ pub struct HttpQuotaAccount {
     pub windows: Vec<HttpQuotaAccountWindowsItem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpQuotaAccountWindowsItem {
     #[serde(deserialize_with = "de_string")]
@@ -53,14 +53,14 @@ Other = "other",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct HttpQuotaResponse {
     pub version: lit::N1,
     pub accounts: Vec<HttpQuotaAccount>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderConsumeResetCreditInput {
     pub instance_id: ProviderInstanceId,
@@ -72,7 +72,7 @@ pub struct ProviderConsumeResetCreditInput {
     pub credit_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderConsumeResetCreditResult {
     pub outcome: ProviderConsumeResetCreditOutcome,
@@ -84,13 +84,13 @@ pub struct ProviderConsumeResetCreditResult {
     pub warning: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderUsageLimitsUpdate {
     pub windows: Vec<ServerProviderUsageWindow>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderUsageWindow {
     #[serde(deserialize_with = "de_string")]
@@ -110,7 +110,7 @@ pub struct ServerProviderUsageWindow {
     pub window_duration_mins: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderResetCredits {
     #[serde(deserialize_with = "de_u64")]
@@ -119,7 +119,7 @@ pub struct ServerProviderResetCredits {
     pub next_expires_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderUsageLimits {
     pub checked_at: String,
@@ -143,7 +143,7 @@ pub struct ServerProviderUsageLimits {
     pub unavailable: Option<ServerProviderUsageLimitsUnavailable>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderUsageLimitsExternalUsage {
     #[serde(deserialize_with = "de_string")]
@@ -152,7 +152,7 @@ pub struct ServerProviderUsageLimitsExternalUsage {
     pub url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProviderUsageLimitsUnavailable {
     pub reason: ServerProviderUsageLimitsUnavailableReason,
@@ -171,7 +171,7 @@ ProbeFailed = "probeFailed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageLimitSourceSnapshot {
     pub id: UsageLimitSourceId,
@@ -200,7 +200,7 @@ pub struct UsageLimitSourceSnapshot {
     pub error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageLimitsReport {
     pub created_at: String,
@@ -208,7 +208,7 @@ pub struct UsageLimitsReport {
     pub notices: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageLimitsReportAccountsItem {
     #[serde(deserialize_with = "de_string")]

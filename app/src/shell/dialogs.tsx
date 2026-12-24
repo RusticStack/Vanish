@@ -1,0 +1,90 @@
+// Questions any part of the app can ask: `await confirm(...)`, `await prompt(...)`.
+import { signal, untracked } from "nsh";
+import { AlertDialog, Button, Dialog, Input } from "../ui";
+
+interface Confirm {
+  kind: "confirm";
+  title: string;
+  description?: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  done: (answer: boolean) => void;
+}
+
+interface Prompt {
+  kind: "prompt";
+  title: string;
+  description?: string;
+  label: string;
+  value?: string;
+  confirmLabel: string;
+  done: (answer: string | null) => void;
+}
+
+const queue = signal<readonly (Confirm | Prompt)[]>([]);
+const push = (question: Confirm | Prompt) => queue.set([...untracked(queue), question]);
+const drop = (question: Confirm | Prompt) => queue.set(untracked(queue).filter((item) => item !== question));
+
+export function confirm(options: Omit<Confirm, "kind" | "done">): Promise<boolean> {
+  return new Promise((done) => push({ ...options, kind: "confirm", done }));
+}
+
+/** Resolves with the text, or null when the user backed out. */
+export function prompt(options: Omit<Prompt, "kind" | "done">): Promise<string | null> {
+  return new Promise((done) => push({ ...options, kind: "prompt", done }));
+}
+
+function answer<Q extends Confirm | Prompt>(question: Q, value: Parameters<Q["done"]>[0]) {
+  drop(question);
+  (question.done as (v: typeof value) => void)(value);
+}
+
+function PromptDialog(props: { question: Prompt }) {
+  const text = signal(props.question.value ?? "");
+  const submit = () => {
+    const value = text().trim();
+    if (value) answer(props.question, value);
+  };
+  return (
+    <Dialog
+      open
+      size="sm"
+      title={props.question.title}
+      description={props.question.description}
+      onOpenChange={(open) => {
+        if (!open) answer(props.question, null);
+      }}
+      footer={
+        <>
+          <Button variant="outline" label="Cancel" onPress={() => answer(props.question, null)} />
+          <Button label={props.question.confirmLabel} disabled={!text().trim()} onPress={submit} />
+        </>
+      }
+    >
+      <Input accessibilityLabel={props.question.label} placeholder={props.question.label} value={text()} onChange={text.set} onSubmit={submit} autoFocus />
+    </Dialog>
+  );
+}
+
+/** Shows the oldest open question. Mounted once, in the main window. */
+export function DialogHost() {
+  return (
+    <Each of={queue().slice(0, 1)} key={(question) => question}>
+      {(question) =>
+        question().kind === "confirm" ? (
+          <AlertDialog
+            open
+            title={question().title}
+            description={question().description}
+            confirmLabel={question().confirmLabel}
+            confirmVariant={(question() as Confirm).destructive ? "destructive" : "default"}
+            onConfirm={() => answer(question() as Confirm, true)}
+            onCancel={() => answer(question() as Confirm, false)}
+          />
+        ) : (
+          <PromptDialog question={question() as Prompt} />
+        )
+      }
+    </Each>
+  );
+}

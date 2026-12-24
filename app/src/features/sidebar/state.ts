@@ -1,0 +1,188 @@
+// What the sidebar remembers on this device: what is folded, filtered and selected.
+import { batch, computed, effect, signal, Storage, untracked } from "nsh";
+import { chatKey, client, currentChat, draftKey, route, setting, unsentChats, type ChatRef } from "../../shell/api";
+import { sidebarData, type Options, type ProjectEntry } from "./data";
+
+/** Kept between starts. */
+interface View {
+  scope: string[];
+  hiddenServers: string[];
+  workingOpen: boolean;
+  snoozedOpen: boolean;
+  settledOpen: boolean;
+  toggledGroups: string[];
+  manualOrder: string[];
+  collapsedProjects: string[];
+}
+
+const KEY = "vanish.sidebar";
+const initial: View = {
+  scope: [],
+  hiddenServers: [],
+  workingOpen: true,
+  snoozedOpen: false,
+  settledOpen: true,
+  toggledGroups: [],
+  manualOrder: [],
+  collapsedProjects: [],
+};
+
+const view = signal<View>(initial);
+
+function accept(stored: unknown): View {
+  if (typeof stored !== "object" || stored === null) return initial;
+  const result: Record<string, unknown> = { ...initial };
+  for (const [key, fallback] of Object.entries(initial)) {
+    const value = (stored as Record<string, unknown>)[key];
+    const fits = Array.isArray(fallback)
+      ? Array.isArray(value) && value.every((item) => typeof item === "string")
+      : typeof value === typeof fallback;
+    if (fits) result[key] = value;
+  }
+  return result as unknown as View;
+}
+
+void Storage.getItem(KEY)
+  .then((text) => {
+    // A choice made before the read finished wins.
+    if (text && untracked(view) === initial) view.set(accept(JSON.parse(text)));
+  })
+  .catch((error) => console.warn("the sidebar's view could not be read", error));
+
+export const viewed = <K extends keyof View>(key: K): View[K] => view()[key];
+
+export function setView(patch: Partial<View>) {
+  view.update((all) => ({ ...all, ...patch }));
+  void Storage.setItem(KEY, JSON.stringify(untracked(view))).catch((error) => console.warn("the sidebar's view could not be saved", error));
+}
+
+const toggled = (list: readonly string[], item: string) =>
+  list.includes(item) ? list.filter((other) => other !== item) : [...list, item];
+
+export const toggleGroup = (key: string) => setView({ toggledGroups: toggled(untracked(view).toggledGroups, key) });
+export const toggleProjectFolder = (key: string) => setView({ collapsedProjects: toggled(untracked(view).collapsedProjects, key) });
+export const toggleServer = (key: string) => setView({ hiddenServers: toggled(untracked(view).hiddenServers, key) });
+
+/** Shows one project, or with `add` takes it into or out of those shown. */
+export function scopeTo(key: string | null, add = false) {
+  if (key === null) return setView({ scope: [] });
+  setView({ scope: add ? toggled(untracked(view).scope, key) : [key] });
+}
+
+/** Projects in the scope that still exist. */
+export const scoped = computed((): readonly ProjectEntry[] => {
+  const keys = viewed("scope");
+  return keys.length === 0 ? [] : sidebarData().projects().filter((project) => keys.includes(project.key));
+});
+
+const SETTLED_FIRST = 10;
+const SETTLED_MORE = 25;
+const settledShown = signal(SETTLED_FIRST);
+export const showMoreSettled = () => settledShown.update((count) => count + SETTLED_MORE);
+
+const expandedProjects = signal<readonly string[]>([]);
+export const toggleProjectRest = (key: string) => expandedProjects.update((list) => toggled(list, key));
+
+export function toggleShelf(section: "working" | "snoozed" | "settled") {
+  const now = untracked(view);
+  if (section === "working") return setView({ workingOpen: !now.workingOpen });
+  if (section === "snoozed") return setView({ snoozedOpen: !now.snoozedOpen });
+  batch(() => {
+    settledShown.set(SETTLED_FIRST);
+    setView({ settledOpen: !now.settledOpen });
+  });
+}
+
+/** The new chat on screen; the first screen is one in the first project. */
+function openDraft(): string | null {
+  const at = route();
+  if (at.name === "draft") return draftKey({ chat: null, ...at });
+  const first = at.name === "home" ? client().projects()[0] : undefined;
+  return first ? draftKey({ chat: null, server: first.server, projectId: first.id }) : null;
+}
+
+/** "new/server/project" as its parts; a chat without a project has none. */
+function draftOf({ key, preview, startedAt }: ReturnType<typeof unsentChats>[number]): Options["drafts"][number] {
+  const [, server = "", ...project] = key.split("/");
+  return { key, server, projectId: project.join("/") || null, preview, createdAt: startedAt };
+}
+
+/** Keeps the list on the user's choices while the caller lives. */
+export function useOptions() {
+  const order = () => {
+    const value = setting("sidebarProjectSortOrder");
+    return value === "manual" ? "manual" : value === "created_at" ? "created" : "updated";
+  };
+  effect(() => {
+    const options: Options = {
+      open: currentChat(),
+      openDraft: openDraft(),
+      scope: scoped().map((project) => project.key),
+      hiddenServers: viewed("hiddenServers"),
+      workingOpen: viewed("workingOpen"),
+      snoozedOpen: viewed("snoozedOpen"),
+      settledOpen: viewed("settledOpen"),
+      settledShown: settledShown(),
+      toggledGroups: viewed("toggledGroups"),
+      byProject: setting("boringSidebarEnabled"),
+      twoLines: setting("boringSidebarMultilineRows"),
+      projectOrder: order(),
+      manualOrder: viewed("manualOrder"),
+      collapsedProjects: viewed("collapsedProjects"),
+      expandedProjects: [...expandedProjects()],
+      workingShelf: setting("sidebarWorkingShelfEnabled"),
+      drafts: unsentChats().map(draftOf),
+    };
+    untracked(() => sidebarData().setOptions(options));
+  });
+}
+
+// Selection: rows by key, with the one a range starts from.
+const selected = signal<ReadonlySet<string>>(new Set());
+let anchor: string | null = null;
+
+export const isSelected = (key: string) => selected().has(key);
+export const selectionSize = computed(() => selected().size);
+
+export function clearSelection() {
+  anchor = null;
+  if (untracked(selected).size > 0) selected.set(new Set());
+}
+
+export function toggleSelected(key: string) {
+  anchor = key;
+  selected.update((keys) => {
+    const next = new Set(keys);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  });
+}
+
+/** Selects the threads from the last chosen one, else the open one, to `key`. */
+export function selectTo(key: string) {
+  const open = untracked(currentChat);
+  const from = anchor ?? (open ? chatKey(open) : key);
+  const data = sidebarData();
+  const threads = untracked(() => data.keys().filter((item) => data.row(item).kind === "thread"));
+  const a = threads.indexOf(from);
+  const b = threads.indexOf(key);
+  if (b < 0) return;
+  anchor = from;
+  selected.set(new Set(a < 0 ? [key] : threads.slice(Math.min(a, b), Math.max(a, b) + 1)));
+}
+
+/** The chats an action on `chat` means: the selection when it is part of it. */
+export function chosen(chat: ChatRef): ChatRef[] {
+  const keys = untracked(selected);
+  if (!keys.has(chatKey(chat)) || keys.size < 2) return [chat];
+  const data = sidebarData();
+  return untracked(() =>
+    data.keys().flatMap((key) => {
+      const thread = keys.has(key) ? data.row(key).thread : null;
+      return thread ? [{ server: thread.server, thread: thread.thread }] : [];
+    }),
+  );
+}
+
+/** The row whose title is being typed. */
+export const renaming = signal<string | null>(null);

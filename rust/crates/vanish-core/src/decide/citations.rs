@@ -23,23 +23,7 @@ pub fn expand_for_provider(prompt: &str) -> Cow<'_, str> {
     let mut sources: Vec<(&str, String)> = Vec::new();
     let mut text = String::new();
     let mut copied = 0;
-    let mut searched = 0;
-    while let Some(found) = prompt[searched..].find(LINK) {
-        let start = searched + found;
-        let href_start = start + LINK.len();
-        searched = href_start;
-        let rest = &prompt[href_start..];
-        let Some(href_end) = rest.find(|c: char| c == ')' || is_space(c)) else {
-            continue;
-        };
-        if !rest[href_end..].starts_with(')') {
-            continue;
-        }
-        let href = &rest[..href_end];
-        let Some(citation) = parse_href(href) else {
-            continue;
-        };
-        let end = href_start + href_end + 1;
+    for (start, end, citation) in quotes(prompt) {
         let source = &prompt[start..end];
         let id = match sources.iter().find(|(known, _)| *known == source) {
             Some((_, id)) => id.clone(),
@@ -58,7 +42,6 @@ pub fn expand_for_provider(prompt: &str) -> Cow<'_, str> {
         text.push_str(&id);
         text.push(']');
         copied = end;
-        searched = end;
     }
     if entries.is_empty() {
         return Cow::Borrowed(prompt);
@@ -83,6 +66,52 @@ pub fn expand_for_provider(prompt: &str) -> Cow<'_, str> {
     Cow::Owned(format!(
         "{text}\n\n<assistant_citations>\n{description}\n{data}\n</assistant_citations>"
     ))
+}
+
+/// Each quote link as its quoted text, with the comment under it
+/// (`assistantCitationsToPlainText`).
+pub(crate) fn to_plain_text(prompt: &str) -> Cow<'_, str> {
+    let mut text = String::new();
+    let mut copied = 0;
+    for (start, end, citation) in quotes(prompt) {
+        text.push_str(&prompt[copied..start]);
+        text.push_str(&citation.text);
+        if let Some(comment) = &citation.comment {
+            text.push_str("\nComment: ");
+            text.push_str(comment);
+        }
+        copied = end;
+    }
+    if copied == 0 {
+        return Cow::Borrowed(prompt);
+    }
+    text.push_str(&prompt[copied..]);
+    Cow::Owned(text)
+}
+
+/// The quote links of a prompt that parse, with where they are.
+fn quotes(prompt: &str) -> Vec<(usize, usize, AssistantCitation)> {
+    let mut found_quotes = Vec::new();
+    let mut searched = 0;
+    while let Some(found) = prompt[searched..].find(LINK) {
+        let start = searched + found;
+        let href_start = start + LINK.len();
+        searched = href_start;
+        let rest = &prompt[href_start..];
+        let Some(href_end) = rest.find(|c: char| c == ')' || is_space(c)) else {
+            continue;
+        };
+        if !rest[href_end..].starts_with(')') {
+            continue;
+        }
+        let Some(citation) = parse_href(&rest[..href_end]) else {
+            continue;
+        };
+        let end = href_start + href_end + 1;
+        found_quotes.push((start, end, citation));
+        searched = end;
+    }
+    found_quotes
 }
 
 /// What JavaScript's `\s` matches.

@@ -1,0 +1,149 @@
+import { Text, View } from "nsh";
+import { Combobox as BaseCombobox, Select as Base, type SelectEntry } from "nsh/base";
+import { cx, focusRing, popupFrom, popupSurface, popupTransition } from "./cx";
+import { Icon, type IconName } from "./icon";
+
+export interface Option {
+  value: string;
+  label: string;
+  /** A second line in the list. */
+  description?: string;
+  icon?: IconName;
+  /** Heading the option sits under. */
+  group?: string;
+  disabled?: boolean;
+}
+
+const popup = cx(popupSurface, popupTransition, "max-h-80 p-1");
+const item = "group min-h-7 flex-row items-center gap-2 rounded-sm px-2 py-1 text-sm text-popover-foreground hover:bg-accent focus:bg-accent disabled:opacity-64";
+const heading = "px-2 py-1 text-xs font-medium text-muted-foreground";
+
+const sizes = { xs: "min-h-6 px-1.5 text-xs", compact: "min-h-7 px-2 text-xs", default: "min-h-8 px-2.5 text-sm", lg: "min-h-9 px-3 text-sm" };
+
+export interface SelectProps {
+  options: readonly Option[];
+  value: string | null;
+  placeholder?: string;
+  accessibilityLabel: string;
+  size?: keyof typeof sizes;
+  variant?: "default" | "ghost";
+  disabled?: boolean;
+  testID?: string;
+  class?: string;
+  onChange: (value: string) => void;
+}
+
+const items = (options: readonly Option[]) =>
+  options.map((option) => ({ value: option.value, title: option.label, group: option.group, disabled: option.disabled }));
+
+function Row(props: { option: Option | undefined; label: string }) {
+  return (
+    <View class="min-w-0 flex-1 flex-row items-center gap-2">
+      {props.option?.icon ? <Icon name={props.option.icon} /> : null}
+      <View class="min-w-0 flex-1">
+        <Text class="text-sm text-popover-foreground truncate">
+          {props.label}
+        </Text>
+        {props.option?.description ? (
+          <Text class="text-xs text-muted-foreground truncate">
+            {props.option.description}
+          </Text>
+        ) : null}
+      </View>
+      <Icon name="check" size="sm" tone="foreground" class="opacity-0 group-selected:opacity-100" />
+    </View>
+  );
+}
+
+/** One value of a short list, shown on its trigger. */
+export function Select(props: SelectProps) {
+  const chosen = () => props.options.find((option) => option.value === props.value);
+  const row = (entry: SelectEntry) => (
+    <Row option={props.options.find((option) => option.value === entry.value)} label={entry.title} />
+  );
+  return (
+    <Base
+      items={items(props.options)}
+      value={props.value}
+      placeholder={props.placeholder}
+      disabled={props.disabled}
+      accessibilityLabel={props.accessibilityLabel}
+      testID={props.testID}
+      offset={4}
+      align="start"
+      class={cx(
+        "min-w-36 rounded-lg border disabled:opacity-64",
+        focusRing,
+        props.variant === "ghost" ? "border-transparent hover:bg-accent" : "border-input bg-input/32 hover:bg-input/64",
+        sizes[props.size ?? "default"],
+        props.class,
+      )}
+      trigger={
+        <View class="h-full flex-1 flex-row items-center gap-2">
+          {chosen()?.icon ? <Icon name={chosen()!.icon!} size="sm" /> : null}
+          <Text class={cx("truncate", "min-w-0 flex-1", chosen() ? "text-foreground" : "text-muted-foreground")}>
+            {chosen()?.label ?? props.placeholder ?? ""}
+          </Text>
+          <Icon name="chevron-down" size="sm" class="opacity-70" />
+        </View>
+      }
+      popupClass={popup}
+      popupStartingClass={popupFrom}
+      popupEndingClass="opacity-0"
+      itemClass={item}
+      groupClass={heading}
+      renderItem={row}
+      onChange={(event) => {
+        if (event.value !== null) props.onChange(event.value);
+      }}
+    />
+  );
+}
+
+export interface ComboboxProps {
+  options: readonly Option[];
+  value: string | null;
+  placeholder?: string;
+  accessibilityLabel: string;
+  disabled?: boolean;
+  loading?: boolean;
+  empty?: string;
+  testID?: string;
+  class?: string;
+  onChange: (value: string | null) => void;
+  onQueryChange?: (query: string) => void;
+}
+
+/** One value of a long list, filtered by typing. */
+export function Combobox(props: ComboboxProps) {
+  return (
+    <BaseCombobox
+      items={items(props.options)}
+      value={props.value === null ? [] : [props.value]}
+      placeholder={props.placeholder}
+      disabled={props.disabled}
+      loading={props.loading}
+      accessibilityLabel={props.accessibilityLabel}
+      testID={props.testID}
+      offset={4}
+      align="start"
+      class={cx(
+        "min-h-8 min-w-36 flex-row items-center gap-1 rounded-lg border border-input bg-input/32 px-2.5 focus-within:border-ring disabled:opacity-64",
+        props.class,
+      )}
+      inputClass="min-w-0 flex-1 text-sm text-foreground placeholder:text-muted-foreground"
+      triggerButton={<Icon name="chevrons-up-down" size="sm" class="opacity-70" />}
+      popupClass={popup}
+      popupStartingClass={popupFrom}
+      popupEndingClass="opacity-0"
+      itemClass={item}
+      groupClass={heading}
+      renderItem={(entry) => (
+        <Row option={props.options.find((option) => option.value === entry.value)} label={entry.title} />
+      )}
+      empty={<Text class="px-2 py-1.5 text-sm text-muted-foreground">{props.empty ?? "No matches"}</Text>}
+      onChange={(event) => props.onChange(event.value[0] ?? null)}
+      onQueryChange={(event) => props.onQueryChange?.(event.query)}
+    />
+  );
+}
