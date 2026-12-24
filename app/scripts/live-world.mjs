@@ -19,16 +19,15 @@ export function world(folder) {
   for (const name of ["home", "data", "work", "remote", "programs"]) mkdirSync(at(name));
   writeFileSync(at("home", ".gitconfig"), "[user]\n  name = Test\n  email = test@example.invalid\n[init]\n  defaultBranch = main\n[core]\n  autocrlf = false\n");
 
-  // Only the system's own programs and Git are found, so no vendor's program is ever started, and
-  // nobody's Tailscale tells its devices. That one is also looked for in the folder of all programs.
+  // Only the system's own programs and Git are found, so no vendor's program is ever started.
   const vendors = ["claude", "codex", "agy", "gh", "orca", "orca-ide", "tailscale"].flatMap((name) => ["", ".exe", ".cmd"].map((end) => name + end));
   const PATH = process.env.PATH.split(delimiter).filter((dir) => !vendors.some((name) => existsSync(join(dir, name)))).join(delimiter);
   const home = at("home");
-  const programs = resolve(at("programs"));
-  const own = { PATH, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home, ProgramFiles: programs, "ProgramFiles(x86)": programs, ProgramW6432: programs, VANISH_REPLAY: "1", VANISH_REPLAY_PAUSE: "8", GIT_TERMINAL_PROMPT: "0" };
-  // Windows reads these names in any case, and Git Bash writes them in capitals.
-  const replaced = new Set([...Object.keys(own), ...PERSONAL].map((name) => name.toUpperCase()));
-  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !replaced.has(name.toUpperCase()))), ...own };
+  // Windows reads these names in any case, and Git Bash writes some of them its own way.
+  const programs = /^(path|program(files|w6432|files\(x86\)))$/i;
+  const others = Object.fromEntries(Object.entries(process.env).filter(([name]) => !programs.test(name) && !PERSONAL.includes(name.toUpperCase())));
+  const empty = at("programs").replaceAll("/", "\\");
+  const env = { ...others, PATH, ProgramFiles: empty, "ProgramFiles(x86)": empty, ProgramW6432: empty, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home, VANISH_REPLAY: "1", VANISH_REPLAY_PAUSE: "8", GIT_TERMINAL_PROMPT: "0" };
 
   const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const put = (dir, files) => {

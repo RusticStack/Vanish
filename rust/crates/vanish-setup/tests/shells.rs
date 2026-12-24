@@ -17,13 +17,17 @@ const BASH: &str = "C:\\Program Files\\Git\\bin\\bash.exe";
 /// While builds use every core, Git Bash needs up to 0.2 s for each typed character.
 const PATIENCE: Duration = Duration::from_secs(600);
 
-struct Clean;
+/// Starts PowerShell with this command after its usual one.
+struct Clean(&'static str);
+
+const NO_HISTORY: &str = "; Set-PSReadLineOption -HistorySaveStyle SaveNothing";
+/// As with a screen reader, or where the module is missing.
+const NO_LINE_EDITOR: &str = "; Remove-Module PSReadLine";
 
 impl PtySpawner for Clean {
     fn spawn(&self, mut request: PtySpawn) -> std::io::Result<Spawned> {
         if let Some(command) = request.args.iter().position(|arg| arg == "-Command") {
-            request.args[command + 1]
-                .push_str("; Set-PSReadLineOption -HistorySaveStyle SaveNothing");
+            request.args[command + 1].push_str(self.0);
             request.args.insert(command, "-NoProfile".to_owned());
         }
         NativePty.spawn(request)
@@ -41,10 +45,14 @@ struct World {
 
 impl World {
     fn new(shell: &str) -> Self {
+        Self::with(shell, NO_HISTORY)
+    }
+
+    fn with(shell: &str, startup: &'static str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let mut options = Options::new(folder.path().join("logs"));
         options.shell = Some(shell.to_owned());
-        options.spawner = Arc::new(Clean);
+        options.spawner = Arc::new(Clean(startup));
         let home = folder.path().to_string_lossy().into_owned();
         options.env.insert("HOME".to_owned(), home);
         options.env.remove("HISTFILE");
@@ -126,30 +134,40 @@ impl World {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn powershell_reports_how_a_script_ended() {
-    let world = World::new("pwsh.exe");
-    world
-        .check(&[
-            (
-                "Write-Output \"it's ready\"\r\nWrite-Output 'it\u{2019}\u{2019}s $literal'",
-                0,
-                &["it's ready", "it\u{2019}s $literal"],
-            ),
-            (
-                "Write-Output $env:VANISH_WORKTREE_PATH.Length.GetType().Name",
-                0,
-                &["Int32"],
-            ),
-            ("if (", 1, &[]),
-            ("Write-Output started\nthrow 'boom'", 1, &["started"]),
-            ("cmd /c exit 7", 7, &[]),
-            ("cmd /c exit 0\nGet-Item ./missing", 1, &[]),
-            ("cmd /c exit 3\nWrite-Output ok", 3, &["ok"]),
-            ("end {\n  Get-Item ./missing\n}", 1, &[]),
-        ])
-        .await;
-    // Each success closed its terminal, and the next run replaced the one before it.
-    assert!(world.terminals.list_metadata().len() <= 1);
-    world.terminals.shutdown().await;
+    // Longer than one variable can be.
+    let long = format!("('{}').Length", "x".repeat(40_000));
+    for startup in [NO_HISTORY, NO_LINE_EDITOR] {
+        let world = World::with("pwsh.exe", startup);
+        world
+            .check(&[
+                (
+                    "Write-Output \"it's ready\"\r\nWrite-Output 'it\u{2019}\u{2019}s $literal'",
+                    0,
+                    &["it's ready", "it\u{2019}s $literal"],
+                ),
+                (
+                    "Write-Output $env:VANISH_WORKTREE_PATH.Length.GetType().Name",
+                    0,
+                    &["Int32"],
+                ),
+                ("if (", 1, &[]),
+                ("Write-Output started\nthrow 'boom'", 1, &["started"]),
+                ("cmd /c exit 7", 7, &[]),
+                ("cmd /c exit 0\nGet-Item ./missing", 1, &[]),
+                ("cmd /c exit 3\nWrite-Output ok", 3, &["ok"]),
+                ("end {\n  Get-Item ./missing\n}", 1, &[]),
+                (
+                    "Write-Output \"[$(Get-ChildItem Env:VANISH_SETUP_SCRIPT_*)]\"",
+                    0,
+                    &["[]"],
+                ),
+                (&long, 0, &["40000"]),
+            ])
+            .await;
+        // Each success closed its terminal, and the next run replaced the one before it.
+        assert!(world.terminals.list_metadata().len() <= 1);
+        world.terminals.shutdown().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -314,6 +314,8 @@ pub struct WorkToggleRow {
 pub struct ThinkingRow {
     /// `Waiting on 2 subagents`; `None` shows the plain thinking indicator.
     pub label: Option<Text>,
+    /// The newest words of the agent, as one plain line, when their rows are hidden.
+    pub preview: Option<Text>,
     /// Set when the line opens the failed tool call it follows.
     pub group_id: Option<Text>,
     pub expanded: bool,

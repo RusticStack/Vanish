@@ -19,6 +19,7 @@ export { browserProfileName, browserProfiles, DEFAULT_PROFILE, firstBrowserProfi
 export { fitPageSize, PageSizeFields, pageSizeOf, pageSizeOption, pageSizeOptions, turnedPage, type Box } from "./browser-sizes";
 export { Placeholder } from "./Placeholder";
 export { attempt, liveList, liveText, liveValue, type LiveList } from "./live";
+export { chatInFront } from "./front";
 export { focusRegion, registerRegion, type Region } from "./regions";
 export { clockTime, timeAgo } from "./time";
 export { chatWidths, codeFont, promptFont, terminalFont, type TextFont } from "./appearance";

@@ -4,12 +4,13 @@ import { chatKey, client, findProject, findThread } from "./client";
 import { registerCommands, type Command } from "./commands";
 import { openPullRequest } from "./PullRequestBadge";
 import { prompt } from "./dialogs";
+import { chatInFront, popoutInFront } from "./front";
 import { provideKeyContext } from "./keys/context";
 import { attempt } from "./live";
 import { canGoBack, canGoForward, currentChat, goBack, goForward, navigate, route } from "./navigation";
 import { canReopen, closeSurfaces, openSurface, panel, panelKey, reopenSurface, setPanelOpen, showSurfaceList, toggleMaximized, togglePanel, toggleTerminal, type SurfaceKind } from "./panels";
 import { openPalette, togglePalette } from "./Palette";
-import { popOut } from "./popout";
+import { bringBack, popOut } from "./popout";
 import { focusNextRegion } from "./regions";
 import { setSetting, setting } from "./settings";
 import { resetZoom, zoomBy } from "./zoom";
@@ -101,26 +102,33 @@ export function useShellCommands() {
       id: "thread.rename",
       title: "Rename thread",
       icon: "pencil",
-      enabled: inChat,
+      enabled: () => chatInFront() !== null,
       run: async () => {
-        const chat = currentChat()!;
-        const title = await prompt({ title: "Rename thread", label: "Thread name", value: thread()?.title ?? "", confirmLabel: "Rename" });
+        const chat = chatInFront()!;
+        const title = await prompt({ title: "Rename thread", label: "Thread name", value: findThread(chat)?.title ?? "", confirmLabel: "Rename" });
         if (title) await attempt("Could not rename the thread", client().renameThread(chat, title));
       },
     },
     {
       id: "thread.popout",
-      title: "Pop out into window",
+      // In that window it is the way back.
+      get title() {
+        return popoutInFront() ? "Return to main window" : "Pop out into window";
+      },
       icon: "app-window",
-      enabled: () => inChat() && setting("threadPopoutWindowsEnabled"),
-      run: () => popOut(currentChat()!),
+      enabled: () => popoutInFront() !== null || (inChat() && setting("threadPopoutWindowsEnabled")),
+      run: () => {
+        const chat = popoutInFront();
+        if (chat) bringBack(chat);
+        else popOut(currentChat()!);
+      },
     },
     {
       id: "thread.copyReference",
       title: "Copy thread link",
       icon: "copy",
-      enabled: inChat,
-      run: () => void Clipboard.writeText(`vanish://thread/${chatKey(currentChat()!)}`),
+      enabled: () => chatInFront() !== null,
+      run: () => void Clipboard.writeText(`vanish://thread/${chatKey(chatInFront()!)}`),
     },
     { id: "gallery.open", title: "Open control gallery", icon: "panels-top-left", enabled: () => appInfo().development, run: () => navigate({ name: "gallery" }) },
   ];

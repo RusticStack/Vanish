@@ -735,6 +735,20 @@ fn working_row(
     )
 }
 
+/// The last line the agent wrote or thought in its current response.
+pub(crate) fn newest_words(entries: &[Entry]) -> Option<Text> {
+    let from = folds::last_response_boundary(entries).map_or(0, |at| at + 1);
+    entries[from..].iter().rev().find_map(|entry| {
+        let text = match entry.item() {
+            TurnItem::AssistantMessage(message) => &message.text,
+            TurnItem::Reasoning(thought) => &thought.text,
+            _ => return None,
+        };
+        let line = crate::thought::live_thought_line(text);
+        (!line.is_empty()).then(|| line.into())
+    })
+}
+
 pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
     let entries = row_entries(input, chat);
     let entries = entries.as_slice();
@@ -1415,6 +1429,7 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
         && !chat.setup_owns_slot
         && (failed.is_some() || !has_activity && pending.is_empty())
     {
+        let preview = zen.then(|| newest_words(input)).flatten();
         match failed {
             Some((group_id, visible)) => {
                 let works: Vec<&Work> = visible.iter().filter_map(|&i| entries[i].work()).collect();
@@ -1424,6 +1439,7 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
                     None,
                     RowKind::Thinking(ThinkingRow {
                         label: None,
+                        preview,
                         group_id: Some(Arc::clone(group_id)),
                         expanded: open,
                     }),
@@ -1445,6 +1461,7 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
                     None,
                     RowKind::Thinking(ThinkingRow {
                         label,
+                        preview,
                         group_id: None,
                         expanded: false,
                     }),

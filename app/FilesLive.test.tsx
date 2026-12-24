@@ -45,7 +45,7 @@ const scope = async (app: App, now: string, ...path: string[]) => {
 const timed = async (what: string, body: () => Promise<unknown>) => {
   const began = Date.now();
   await body();
-  console.log(`${what}: ${Date.now() - began} ms`);
+  console.log(`${what}: ${Date.now() - began} ms, at ${new Date().toISOString().slice(11, 21)}`);
 };
 
 live("the tree reads folders as they open, with what is ignored and changed", async () => {

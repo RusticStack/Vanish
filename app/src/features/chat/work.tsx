@@ -6,11 +6,12 @@ import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Popover, ProviderI
 import { openAgents } from "../subagents/data";
 import { AgentCard } from "../subagents/parts";
 import { Detail } from "./details";
-import { openChat, opens, openWeb, places, serverLabel } from "./links";
+import { openChat, opens, places, serverLabel } from "./links";
 import { Counting, Follow, LineIcon, looks, prose, TextButton, Time, took, ToolIcon } from "./parts";
 import { Setup } from "./setup";
 import { SignInActions, SignInCard } from "./sign-in";
 import { once, type ChatView } from "./view";
+import { openWeb } from "./web";
 
 const row = "min-h-6 w-full flex-row items-start gap-1.5 rounded-md px-0.5 py-0.5";
 const focus = "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
@@ -28,6 +29,11 @@ const HoverTime = (props: { line: { time?: ChatLine["time"] } }) => (
   <If when={props.line.time}>{(time) => <Time time={time()} class="hidden h-6 justify-center pr-1 group-hover:flex group-focus-visible:flex" />}</If>
 );
 
+/** A tool's own picture takes no color that says the call failed. */
+const FailedLogo = (props: { shown: boolean }) => (
+  <If when={props.shown}><View class="h-6 shrink-0 justify-center"><Icon name="x" size="xs" class={looks.failedCall.icon} /></View></If>
+);
+
 function Step(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail?: (height: number) => void }) {
   const look = () => looks[props.line.look];
   // Nothing opens the rest of a line without a detail, and every chat's name is a link.
@@ -43,6 +49,7 @@ function Step(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail
         onPress={props.line.expandable ? () => props.view.toggle("line", props.line.id) : undefined}
       >
         <ToolIcon logo={props.line.logo} name={props.line.icon} tint={look().icon} />
+        <FailedLogo shown={props.line.look === "failedCall" && props.line.logo != null} />
         <Text class={cx("min-w-0 shrink", prose, look().text, wraps() ? "py-px" : "truncate")}>{props.line.label}</Text>
         <If when={props.line.answer}>{(answer) => <Text class={cx("min-w-0 shrink truncate", prose, props.line.open ? "text-muted-foreground" : "text-foreground")}>{answer()}</Text>}</If>
         <If when={props.line.beforeChats}>{(before) => <Text class={cx("shrink-0 text-muted-foreground", prose)}>{before()}</Text>}</If>
@@ -138,7 +145,7 @@ export function Work(props: { view: ChatView; work: ChatWork }) {
         </If>
       }
     >
-      <Follow live={props.view.state().working} class="max-h-96" contentClass="gap-2" label="Thoughts">
+      <Follow live={props.view.state().working && props.work.thinking} class="max-h-96" contentClass="gap-2" label="Thoughts">
         <Each of={props.work.lines} key={(line) => line.id}>
           {(line) => <If when={line().detail}>{(detail) => <Detail view={props.view} line={line().id} detail={detail()} />}</If>}
         </Each>
@@ -157,6 +164,7 @@ export function Group(props: { view: ChatView; group: ChatGroup }) {
       onPress={() => props.view.toggle("group", props.group.group)}
     >
       <ToolIcon logo={props.group.logo} name={props.group.icon} tint={props.group.failed ? looks.failedCall.icon : undefined} />
+      <FailedLogo shown={props.group.failed && props.group.logo != null} />
       <Text class={cx("min-w-0 flex-1 truncate text-muted-foreground", prose)}>{props.group.label}</Text>
       <HoverTime line={props.group} />
     </View>
@@ -180,6 +188,7 @@ export function Live(props: { view: ChatView; live: ChatLive }) {
       </If>
       <View class={row}>
         <ToolIcon logo={props.live.logo} name={props.live.icon} tint={props.live.failed ? looks.failedCall.icon : props.live.active ? "tint-foreground" : undefined} />
+        <FailedLogo shown={props.live.failed && props.live.logo != null} />
         <Text class={cx("min-w-0 flex-1 truncate", prose, props.live.active && !props.live.failed ? "text-foreground" : "text-muted-foreground")}>{props.live.label}</Text>
       </View>
     </View>
@@ -202,7 +211,7 @@ export function Thinking(props: { view: ChatView; thinking: ChatThinking }) {
           </LineIcon>
         )}
       </If>
-      <Text class={cx("min-w-0 flex-1 truncate text-foreground", prose)}>{starting()?.label ?? props.thinking.label ?? "Thinking"}</Text>
+      <Text class={cx("min-w-0 flex-1 truncate text-foreground", prose)}>{starting()?.label ?? props.thinking.label ?? props.thinking.preview ?? "Thinking"}</Text>
     </View>
   );
 }
@@ -239,7 +248,7 @@ export function Working(props: { view: ChatView; working: ChatWorking }) {
   const words = () => (
     <>
       <If when={props.working.compacting}><Icon name="minimize-2" size="xs" /></If>
-      <If when={said()} else={<Counting class="text-sm" since={props.working.startedAt ?? 0} before={props.working.compacting ? "Compacting for " : "Working for "} />}>
+      <If when={said()} else={<Counting view={props.view} class="text-sm" since={props.working.startedAt ?? 0} before={props.working.compacting ? "Compacting for " : "Working for "} />}>
         {(said) => <Text class="text-sm text-muted-foreground">{said()}</Text>}
       </If>
     </>
@@ -380,7 +389,7 @@ export function Marker(props: { view: ChatView; marker: ChatMarker }) {
   );
 }
 
-const states: Record<ChatAgent["state"], string> = {
+export const states: Record<ChatAgent["state"], string> = {
   queued: "Queued",
   running: "Running",
   waiting: "Waiting",
@@ -391,7 +400,7 @@ const states: Record<ChatAgent["state"], string> = {
 };
 export const agentRuns = (agent: ChatAgent) => agent.state === "queued" || agent.state === "running" || agent.state === "waiting";
 
-export function AgentTime(props: { agent: ChatAgent }) {
+export function AgentTime(props: { view: ChatView; agent: ChatAgent }) {
   const since = () => props.agent.startedAt ?? 0;
   return (
     <If when={props.agent.startedAt != null}>
@@ -399,14 +408,14 @@ export function AgentTime(props: { agent: ChatAgent }) {
         when={agentRuns(props.agent)}
         else={<Text class="text-xs text-muted-foreground tabular-nums">{props.agent.endedAt == null ? "" : took(props.agent.endedAt - since())}</Text>}
       >
-        <Counting since={since()} />
+        <Counting view={props.view} since={since()} />
       </If>
     </If>
   );
 }
 
 /** What an agent runs with and how it is doing. Read when the card opens. */
-function AboutAgent(props: { view: ChatView; agent: ChatAgent }) {
+export function AboutAgent(props: { view: ChatView; agent: ChatAgent }) {
   const agents = props.view.chat && openAgents(props.view.chat);
   const known = computed(() => agents?.rows.keys().map((key) => agents.rows.row(key)).find((row) => row.thread != null && row.thread === props.agent.thread));
   return (
@@ -446,7 +455,7 @@ function AgentLine(props: { view: ChatView; agent: ChatAgent }) {
       </If>
       <View class="h-6 shrink-0 flex-row items-center gap-2 pr-1">
         <If when={props.agent.server}>{(server) => <Text class="max-w-40 truncate text-xs text-muted-foreground">{`on ${serverLabel(server())}`}</Text>}</If>
-        <If when={props.agent.event} else={<AgentTime agent={props.agent} />}>
+        <If when={props.agent.event} else={<AgentTime view={props.view} agent={props.agent} />}>
           {(event) => <Text class="text-xs text-muted-foreground tabular-nums">{event()}</Text>}
         </If>
         <If
