@@ -18,6 +18,7 @@ mod android;
 mod ask;
 mod chat;
 mod composer;
+mod computers;
 mod connections;
 mod dev_servers;
 mod editors;
@@ -67,6 +68,7 @@ fn native(registry: &mut Registry) {
         .module::<Diagnostics>()
         .module::<Live>()
         .module::<alerts::Alerts>()
+        .module::<computers::Computers>()
         .module::<connections::Connections>()
         .module::<machines::Machines>()
         .module::<projects::Projects>()
@@ -96,8 +98,6 @@ fn native(registry: &mut Registry) {
     terminal::register(registry);
     usage::register(registry);
     workflows::register(registry);
-    #[cfg(target_os = "android")]
-    registry.module::<android::Background>();
 }
 
 #[cfg(not(target_os = "android"))]
@@ -140,9 +140,8 @@ impl Live {
             saves_power: vanish_launch::saves_power,
             ..Options::default()
         })?;
-        if cfg!(target_os = "android") {
-            // A phone runs no server of its own; android.rs connects to the one that was named.
-            machines::do_without();
+        if computers::on_phone() {
+            computers::start(&client);
             return Ok(());
         }
         let named = asked("VANISH_SERVER");

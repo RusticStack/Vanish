@@ -125,41 +125,112 @@ async fn concurrent_writes_and_reads_all_happen() {
     assert_eq!(count(&database).await, 100);
 }
 
-#[tokio::test]
-async fn applies_each_schema_step_once() {
-    let (dir, database) = open();
-    database.migrate(NOTES).await.unwrap();
-    database.migrate(NOTES).await.unwrap();
-    add(&database, "old").await.unwrap();
-    database.close().await.unwrap();
+const TAGS: Schema = Schema {
+    owner: "tags",
+    steps: &["CREATE TABLE tags (name TEXT)"],
+};
 
-    const LATER: Schema = Schema {
-        owner: "notes",
-        steps: &[
-            "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)",
-            "ALTER TABLE notes ADD COLUMN starred INTEGER NOT NULL DEFAULT 0",
-        ],
-    };
-    let database = Database::open(dir.path().join("state.sqlite")).unwrap();
-    database.migrate(LATER).await.unwrap();
+const STARRED: Schema = Schema {
+    owner: "notes",
+    steps: &[
+        NOTES.steps[0],
+        "ALTER TABLE notes ADD COLUMN starred INTEGER NOT NULL DEFAULT 0",
+    ],
+};
+
+fn files(dir: &tempfile::TempDir) -> Vec<String> {
+    let entries = std::fs::read_dir(dir.path()).unwrap();
+    let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let mut names: Vec<_> = names.filter(|name| !name.contains('-')).collect();
+    names.sort();
+    names
+}
+
+async fn reopen(dir: &tempfile::TempDir, database: Database) -> Database {
+    database.close().await.unwrap();
+    Database::open(dir.path().join("state.sqlite")).unwrap()
+}
+
+#[tokio::test]
+async fn an_older_file_is_copied_once_and_brought_up_to_date() {
+    let (dir, database) = open();
+    database.update(&[NOTES, TAGS]).await.unwrap();
+    add(&database, "old").await.unwrap();
+    let database = reopen(&dir, database).await;
+    database.update(&[NOTES, TAGS]).await.unwrap();
+    assert_eq!(files(&dir), ["state.sqlite"]);
+
+    // What an earlier update kept goes.
+    std::fs::write(dir.path().join("state.sqlite.v1"), "").unwrap();
+    database.update(&[STARRED, TAGS]).await.unwrap();
+    database.migrate(STARRED).await.unwrap();
     assert_eq!(count(&database).await, 1);
-    // An older build must not run against tables it does not know.
+    let version = database.read(|connection| {
+        let version =
+            "SELECT user_version + (SELECT max(starred) FROM notes) FROM pragma_user_version";
+        Ok::<i64, Error>(connection.query_row(version, [], |row| row.get(0))?)
+    });
+    assert_eq!(version.await.unwrap(), 3);
+    assert_eq!(files(&dir), ["state.sqlite", "state.sqlite.v2"]);
+    let copy = Database::open(dir.path().join("state.sqlite.v2")).unwrap();
+    copy.update(&[NOTES, TAGS]).await.unwrap();
+    assert_eq!(count(&copy).await, 1);
+}
+
+#[tokio::test]
+async fn a_file_of_a_newer_program_is_left_alone() {
+    let (dir, database) = open();
+    database.update(&[STARRED, TAGS]).await.unwrap();
+    // Also when only a crate this program does not know has more.
+    for older in [&[NOTES, TAGS][..], &[STARRED][..]] {
+        let error = database.update(older).await.unwrap_err();
+        assert!(matches!(error, Error::Newer(_)), "{error}");
+        assert!(error.to_string().contains("newer version of Vanish"));
+    }
+    assert_eq!(files(&dir), ["state.sqlite"]);
+}
+
+#[tokio::test]
+async fn a_changed_step_and_a_file_without_versions_are_other_tables() {
+    const CHANGED: Schema = Schema {
+        owner: "notes",
+        steps: &["CREATE TABLE notes (id INTEGER PRIMARY KEY, body BLOB NOT NULL)"],
+    };
+    const INDENTED: Schema = Schema {
+        owner: "notes",
+        steps: &["CREATE TABLE notes\r\n  (id INTEGER PRIMARY KEY, body TEXT NOT NULL)"],
+    };
+    let (dir, database) = open();
+    database.update(&[NOTES]).await.unwrap();
+    database.update(&[INDENTED]).await.unwrap();
+    let error = database.update(&[CHANGED]).await.unwrap_err();
+    assert!(matches!(error, Error::OtherTables(_)), "{error}");
+    #[cfg(debug_assertions)]
+    assert!(error.to_string().contains("Delete this folder"), "{error}");
+    drop(dir);
+
+    let (_dir, database) = open();
+    let made = database.write(|tx| Ok::<_, Error>(tx.execute_batch("CREATE TABLE notes (id)")?));
+    made.await.unwrap();
     assert!(matches!(
-        database.migrate(NOTES).await,
-        Err(Error::NewerSchema { owner: "notes" })
+        database.update(&[NOTES]).await,
+        Err(Error::OtherTables(_))
     ));
 }
 
 #[tokio::test]
-async fn a_failed_step_leaves_no_half_schema() {
+async fn a_failed_step_keeps_the_ones_before_it() {
     let (_dir, database) = open();
     const BROKEN: Schema = Schema {
         owner: "notes",
-        steps: &["CREATE TABLE notes (id INTEGER)", "NOT SQL"],
+        steps: &[NOTES.steps[0], "CREATE TABLE half (id); NOT SQL"],
     };
     assert!(database.migrate(BROKEN).await.is_err());
-    database.migrate(NOTES).await.unwrap();
+    database.migrate(STARRED).await.unwrap();
     add(&database, "works").await.unwrap();
+    let half = database
+        .read(|connection| Ok::<_, Error>(connection.prepare("SELECT 1 FROM half").is_ok()));
+    assert!(!half.await.unwrap());
 }
 
 #[tokio::test]

@@ -174,7 +174,14 @@ fn a_project_shows_where_its_value_comes_from() {
     let mut pair = Pair::new(json!({}));
     let a = project("a");
     let path = "worktreeSubmodules";
-    assert_eq!(pair.value(&a, path), (json!("recursive"), Source::BuiltIn));
+    for scope in [&a, &Scope::AllServers] {
+        assert_eq!(
+            pair.value(scope, path),
+            (json!("recursive"), Source::BuiltIn)
+        );
+        let all = pair.client.layers(scope, path);
+        assert_eq!(all, [(Source::BuiltIn, json!("recursive"))]);
+    }
     pair.client
         .set_project_file(&key("pc"), "a", Some(json!({"worktreeSubmodules": "none"})));
     assert_eq!(pair.value(&a, path), (json!("none"), Source::ProjectFile));

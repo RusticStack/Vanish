@@ -2,11 +2,11 @@
 // what opening, closing and the server's own list do to them.
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { TerminalList as Listing, Terminals, type TerminalListing } from "vanish-native";
-import { attempt, client, confirm, focusRegion, focusWithin, isOpening, liveValue, provideKeyContext, registerCommands, registerRegion, setting } from "../../shell/api";
-import { Button, EmptyState, Split, SplitPanel, trackEditable } from "../../ui";
+import { attempt, client, confirm, focusRegion, focusWithin, isOpening, liveValue, provideKeyContext, providePageActions, registerCommands, registerRegion, setting } from "../../shell/api";
+import { Button, EmptyState, Menu, onPhone, Split, SplitPanel, trackEditable, type MenuEntry } from "../../ui";
 import { activate, activeGroup, add, canSplit, close, ended, follow, freeId, idleTerminal, labelOf, split, step, terminalsOf, type Layout } from "./layout";
 import { Pane, type PaneRef } from "./pane";
-import { change, closingOf, inPanel, layoutOf, layoutsReady, setClosing, takeScripts, type Home, type Script } from "./state";
+import { change, closingOf, inPanel, layoutOf, layoutsReady, phoneSizes, phoneText, setClosing, takeScripts, type Home, type Script } from "./state";
 import { Buttons, TerminalList, type Actions } from "./tabs";
 
 /** An area on screen, as the commands need it. */
@@ -54,6 +54,8 @@ export function TerminalArea(props: {
   place: string;
   /** The drawer also shows the terminals of the chat that nobody shows yet. */
   drawer: boolean;
+  /** The page it is on a phone, whose header has its menu. */
+  page?: string;
   /** Hides it, or takes it away once its last terminal closed. */
   onHide?: () => void;
   onEmpty: () => void;
@@ -80,7 +82,7 @@ export function TerminalArea(props: {
     registerRegion("terminal", focus, area.focused);
     // A drawer that hides while one types in it hands the keyboard to the composer.
     cleanup(() => {
-      if (untracked(area.focused)) requestAnimationFrame(() => focusRegion("composer"));
+      if (untracked(area.focused) && !onPhone()) requestAnimationFrame(() => focusRegion("composer"));
     });
   }
 
@@ -148,6 +150,28 @@ export function TerminalArea(props: {
     },
     pane: () => panes.get(untracked(layout).active ?? ""),
   });
+
+  const pane = () => panes.get(untracked(layout).active ?? "");
+  const resize = (by: number) => phoneText.change({ size: Math.min(phoneSizes.most, Math.max(phoneSizes.least, untracked(phoneText.now).size + by)) });
+  const menu = (): MenuEntry[] => {
+    const active = layout().active;
+    const { size } = phoneText.now();
+    return [
+      ...terminalsOf(layout()).map((terminal) => ({ label: label(terminal), icon: "square-terminal" as const, checked: terminal === active, onSelect: () => actions.activate(terminal) })),
+      { label: "New terminal", icon: "plus", onSelect: actions.add },
+      "separator",
+      { label: "Larger text", icon: "a-large-small", detail: `${size}`, disabled: size >= phoneSizes.most, onSelect: () => resize(1) },
+      { label: "Smaller text", icon: "a-large-small", disabled: size <= phoneSizes.least, onSelect: () => resize(-1) },
+      { label: "Find", icon: "search", disabled: active === null, onSelect: () => pane()?.find() },
+      { label: "Select all", icon: "list-checks", disabled: active === null, onSelect: () => pane()?.selectAll() },
+      { label: "Clear", icon: "eraser", disabled: active === null, onSelect: () => pane()?.clear() },
+      { label: "Restart", icon: "refresh-cw", disabled: active === null, onSelect: () => pane()?.restart() },
+      "separator",
+      { label: "Close terminal", icon: "trash-2", destructive: true, disabled: active === null, onSelect: () => active !== null && actions.close(active) },
+    ];
+  };
+  const page = untracked(() => props.page);
+  if (page) providePageActions(page, () => <Menu items={menu()} align="end" trigger={<Button variant="ghost" size="icon" icon="ellipsis" accessibilityLabel="Terminal options" />} />);
 
   const runScript = async (script: Script) => {
     // A shell that ends with the chat is its own, and none of those that are there.
@@ -246,13 +270,13 @@ export function TerminalArea(props: {
             );
           }}
         </Each>
-        <If when={group() !== undefined && !several() && !finding()}>
+        <If when={group() !== undefined && !several() && !finding() && !onPhone()}>
           <View class="absolute right-2 top-2 flex-row items-center rounded-md border border-border bg-background">
             <Buttons layout={layout()} actions={actions} />
           </View>
         </If>
       </View>
-      <If when={several()}>
+      <If when={several() && !onPhone()}>
         <TerminalList layout={layout()} label={label} actions={actions} />
       </If>
     </View>

@@ -25,6 +25,7 @@ use crate::core::{Control, Core, Server, Settings, Shared, Task};
 use crate::errors::CommandError;
 use crate::feed::{self, FeedEvent};
 use crate::mode::Mode;
+use crate::reach::{self, Found, Reach, Trouble};
 use crate::rewind;
 use crate::shell::ShellStore;
 use crate::snapshot::{ChatSnapshot, ServerSnapshot};
@@ -320,6 +321,12 @@ impl Client {
                 }
             });
         });
+    }
+
+    /// Asks an address (`ws://host:port`) once whether Vanish answers there, and what is in the
+    /// way if not. No server is added.
+    pub fn look(&self, url: String, reach: Reach) -> Pending<Result<Found, Trouble>> {
+        self.answer(move |core| reach::look(core, url, reach))
     }
 
     /// Tells every connection that the app or the network changed.

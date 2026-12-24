@@ -7,6 +7,7 @@ mod paint;
 mod sample;
 mod shapes;
 mod shell;
+mod touch;
 mod view;
 
 use std::cell::RefCell;

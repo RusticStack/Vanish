@@ -185,19 +185,22 @@ export function RightPanel(props: { sheet?: boolean }) {
   );
 }
 
+/** What a surface shows. */
+export function SurfaceBody(props: { surface: Surface }) {
+  const Body = bodies[untracked(() => props.surface.kind)];
+  return (
+    <Slot name={props.surface.title}>
+      <Body chat={panelChat()} surface={props.surface} />
+    </Slot>
+  );
+}
+
 /** The body of the active surface, made anew for each surface; all files share one. */
 function Show(props: { surface: Surface | null }) {
   return (
     <If when={props.surface} else={<SurfaceList />}>
       <Each of={props.surface ? [props.surface] : []} key={(surface) => (surface.kind === "file" ? "files" : surface.id)}>
-        {(surface) => {
-          const Body = bodies[surface().kind];
-          return (
-            <Slot name={surface().title}>
-              <Body chat={panelChat()} surface={surface()} />
-            </Slot>
-          );
-        }}
+        {(surface) => <SurfaceBody surface={surface()} />}
       </Each>
     </If>
   );

@@ -920,12 +920,7 @@ impl Call<'_> {
         let run = self
             .mcp
             .threads
-            .submit_output(
-                self.thread_id(),
-                id,
-                &input.json,
-                vanish_workflows::schema::validate,
-            )
+            .submit_output(self.thread_id(), id, &input.json)
             .await?;
         Ok(json!({ "runId": run }))
     }

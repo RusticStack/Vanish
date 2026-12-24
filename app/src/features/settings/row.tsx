@@ -1,7 +1,7 @@
 // A setting's row: what it is, where its value comes from, how to put it back, and whether it is saved.
 import { effect, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { ServerSettings, type Setting, type ValueSource } from "vanish-native";
-import { Button, Popover, SettingsRow } from "../../ui";
+import { Button, cx, Popover, SettingsRow } from "../../ui";
 import { client, findProject } from "../../shell/api";
 import { bind, type Bound } from "./bound";
 import type { Entry } from "./catalogue/types";
@@ -121,11 +121,12 @@ function SaveNote(props: { bound: Bound; path: string }) {
     return now.mixed ? "The servers differ. A change goes to all of them." : null;
   };
   const failed = () => setting()?.save === "failed";
+  const tone = () => (failed() ? "text-destructive-foreground" : setting()?.serverOnly ? "text-muted-foreground" : "text-warning-foreground");
   return (
     <If when={text()}>
       {(line) => (
         <View class="flex-row flex-wrap items-center gap-x-2 pt-0.5" accessibilityLiveRegion="polite">
-          <Text class={failed() ? "min-w-0 shrink text-xs text-destructive-foreground" : "min-w-0 shrink text-xs text-warning-foreground"}>{line()}</Text>
+          <Text class={cx("min-w-0 shrink text-xs", tone())}>{line()}</Text>
           <If when={failed()}><Button variant="link" size="micro" label="Try again" onPress={() => ServerSettings.retry(untracked(scope), props.path)} /></If>
           <If when={failed() || setting()?.save === "waiting"}>
             <Button variant="link" size="micro" label="Undo" onPress={() => ServerSettings.discard(untracked(scope), props.path)} />

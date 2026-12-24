@@ -1,0 +1,118 @@
+// Pictures of the phone's screens in a window as large as one. They need `--target`.
+import { open, test, type App, type OpenOptions } from "nsh/test";
+
+const SLOW = 180_000;
+const SHOTS = "C:/Projects/Vanish-port-audit/shots/android";
+const settings = (more: object = {}) => ({ "vanish.settings": JSON.stringify({ introSeen: true, ...more }) });
+const size = { width: 412, height: 915, safeArea: { top: 32, bottom: 24, left: 0, right: 0 } };
+const start = (entry = "./sample-app.tsx", options: OpenOptions = {}) => open(entry, { platform: "windows", ...size, storage: settings(), ...options });
+const shot = (app: App, name: string) => app.screenshot(`${SHOTS}/${name}.png`);
+
+test("the first start", async () => {
+  const app = await start("./first-app.tsx");
+  await app.waitFor("Which computer runs your agents?");
+  await shot(app, "welcome");
+  for (const host of ["offline", "untailed", "nowhere", "example.com", "asleep", "empty", "router", "?"]) {
+    await app.clear("label:Computer");
+    await app.type("label:Computer", host);
+    await app.press(app.shows("Try again") ? "Try again" : "Connect");
+    await app.waitFor("Try again");
+    await shot(app, `welcome-${host === "?" ? "wrong" : host}`);
+  }
+  await app.clear("label:Computer");
+  await app.type("label:Computer", "studio-pc");
+  await app.press("Connect");
+  await app.waitFor("Turn on notifications");
+  await shot(app, "welcome-notices");
+}, SLOW);
+
+test("the list", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Refactor the event queue]");
+  await shot(app, "chats");
+  await app.press("label:Search chats");
+  await app.type("label:Search chats", "flick");
+  await app.waitUntil(() => !app.shows("Write the setup guide"));
+  await shot(app, "chats-search");
+  await app.press("label:Go back");
+  await app.waitFor("Write the setup guide");
+  await app.press("label:Filter threads");
+  await shot(app, "chats-filter");
+}, SLOW);
+
+test("a chat", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await shot(app, "chat");
+  await app.press("label:Branch, changes and scripts");
+  await app.waitFor("role:dialog[This chat]");
+  await shot(app, "chat-about");
+}, SLOW);
+
+test("a chat that needs an answer", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("role:button[Add rate limits to the public routes]");
+  await app.waitFor("role:header[Add rate limits to the public routes]");
+  await shot(app, "chat-approval");
+  await app.press("label:Go back");
+  await app.press("role:button[Why does the sidebar flicker on resize?]");
+  await app.waitFor("role:header[Why does the sidebar flicker on resize?]");
+  await shot(app, "chat-question");
+}, SLOW);
+
+test("what the composer opens", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.press("Opus 5.6");
+  await shot(app, "chat-model");
+}, SLOW);
+
+test("the surfaces of a chat", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.press("label:Files");
+  await app.waitFor("role:header[Files]");
+  await shot(app, "files");
+  await app.press("label:Go back");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.press("label:Terminal");
+  await app.waitFor("role:header[Terminal]");
+  await shot(app, "terminal");
+}, SLOW);
+
+test("the tabs", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.press("role:tab[Usage]");
+  await shot(app, "usage");
+  await app.press("role:tab[Settings]");
+  await app.waitFor("Environments");
+  await shot(app, "settings");
+  await app.press("Environments");
+  await app.waitFor("Studio PC");
+  await shot(app, "computers");
+}, SLOW);
+
+test("a new chat", async () => {
+  const app = await start();
+  await app.press("label:New chat");
+  await app.waitFor("What should we build in");
+  await shot(app, "new-chat");
+}, SLOW);
+
+test("every settings page", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("role:tab[Settings]");
+  for (const page of ["General", "Appearance", "Notifications", "Chat", "Diffs", "Providers", "Tools", "Threads", "Scheduled tasks", "Projects", "Source control", "Worktrees", "Environments", "Maintenance", "Diagnostics", "Archive", "About"]) {
+    if (!app.shows(page)) continue;
+    await app.press(page);
+    await app.waitFor(`role:header[${page}]`);
+    await app.wait(150);
+    await shot(app, `settings-${page.toLowerCase().replaceAll(" ", "-")}`);
+    await app.press("label:Go back");
+    await app.waitFor("role:tab[Settings]");
+  }
+}, SLOW);

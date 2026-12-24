@@ -1,6 +1,6 @@
 // Which side panel and terminal drawer are open for each chat. The tabs of the chats visited last come back
 // with the app.
-import { computed, context, signal, Storage, untracked } from "nsh";
+import { cleanup, computed, context, signal, Storage, untracked, type JSX } from "nsh";
 import { ChatAlone, Live } from "vanish-native";
 import { chatKey, firstProject, type ChatRef } from "./client";
 import { chatInFront, hasWindow, popoutInFront } from "./front";
@@ -8,6 +8,7 @@ import { currentChat, route } from "./navigation";
 import { newChat } from "./new-chat";
 import { setSetting, setting } from "./settings";
 import type { IconName } from "../ui";
+import { onPhone } from "../ui/form";
 
 export const surfaceKinds = {
   preview: { title: "Browser", icon: "globe", key: "b" },
@@ -131,7 +132,9 @@ const read = Storage.getItem(KEY)
   .then((text) => {
     const list: unknown = text ? JSON.parse(text) : [];
     if (!Array.isArray(list)) return;
-    states.set(new Map([...(list as [string, PanelState][]), ...untracked(states)]));
+    // On a phone a panel is a page of its own, and a chat opens as itself.
+    const stored = (list as [string, PanelState][]).map(([key, state]): [string, PanelState] => [key, onPhone() ? { ...state, open: false } : state]);
+    states.set(new Map([...stored, ...untracked(states)]));
   })
   .catch((error) => console.warn("the open panels could not be read", error));
 
@@ -292,6 +295,11 @@ export function reopenSurface() {
   }
 }
 
+/** Closes the panel of a chat that is not on screen any more. */
+export function closePanel(key: string) {
+  if (untracked(states).get(key)?.open) update(key, (state) => ({ ...state, open: false, maximized: false }));
+}
+
 /** Shows the empty panel's list, or the surface that was open. */
 export function setPanelOpen(open: boolean) {
   if (open) byHand();
@@ -306,8 +314,25 @@ export const showSurfaceList = () => here((state) => ({ ...state, open: true, ac
 export const panelWidth = () => (!setting("sharedPanelWidth") && panel().width) || setting("rightPanelWidth");
 export const setPanelWidth = (width: number) => (setting("sharedPanelWidth") ? setSetting("rightPanelWidth", width) : here((state) => ({ ...state, width })));
 
+/** The terminals under the chat; on a phone they are a page like the other panels. */
 export function setTerminalOpen(open: boolean) {
+  if (onPhone()) return open ? openSurface("terminal") : closeSurface("terminal");
   if (open) byHand();
   here((state) => ({ ...state, terminal: open }));
 }
 export const toggleTerminal = () => setTerminalOpen(!untracked(panel).terminal);
+
+/** What a panel shows at the end of its page's header, by its surface. Only a phone has these pages. */
+const pageActions = signal<ReadonlyMap<string, () => JSX.Element>>(new Map());
+export const pageActionsOf = (id: string) => pageActions().get(id);
+
+export function providePageActions(id: string, actions: () => JSX.Element) {
+  if (!onPhone()) return;
+  pageActions.set(new Map(untracked(pageActions)).set(id, actions));
+  cleanup(() => {
+    if (untracked(pageActions).get(id) !== actions) return;
+    const rest = new Map(untracked(pageActions));
+    rest.delete(id);
+    pageActions.set(rest);
+  });
+}

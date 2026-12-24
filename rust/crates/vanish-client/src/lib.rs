@@ -27,6 +27,7 @@ mod mode;
 mod model;
 mod optimistic;
 pub mod panel;
+mod reach;
 pub mod preview;
 pub mod prompt_links;
 mod rewind;
@@ -55,15 +56,16 @@ pub use model::{
     ChatKey, ConnectionStatus, Failure, FailureReason, Id, Phase, ServerKey, ServerTarget, Stage,
     SyncStatus, Wake,
 };
+pub use reach::{Found, Reach, Trouble, is_tailnet};
 pub use shell::{ChatList, ProjectShell, Projects, ThreadShell, Threads};
 pub use snapshot::{ChatSnapshot, PendingMessage, ServerSnapshot};
 pub use transfers::{AssetAddress, SaveStep};
 /// The protocol's types, as this crate's snapshots use them.
-/// The version of Vanish this belongs to. A server beside it has the same.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
 pub use vanish_contracts as contracts;
 pub use vanish_contracts::ServerConfig;
+
+/// The version of Vanish this belongs to. A server beside it has the same.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// A new thread, message or command id.
 ///

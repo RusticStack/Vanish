@@ -2,7 +2,7 @@
 import { appInfo, effect, lifecycle, network, wakeCount } from "nsh";
 import { Application } from "nsh/desktop";
 import { Diagnostics, Live } from "vanish-native";
-import { toast } from "../ui";
+import { onPhone, toast } from "../ui";
 import { flushDrafts } from "./drafts";
 
 let quitReason = "the last window closed";
@@ -30,7 +30,11 @@ export function useSession() {
   effect(() => {
     if (wakeCount() > 0) Live.woke();
   });
-  if (Diagnostics.start(appInfo().version ?? "unknown").uncleanEnd) {
+  // Android ends an app without a word, and may do so whenever it is not on screen.
+  effect(() => {
+    if (onPhone() && lifecycle() !== "active") void flushDrafts();
+  });
+  if (Diagnostics.start(appInfo().version ?? "unknown").uncleanEnd && !onPhone()) {
     toast({
       id: "unclean-end",
       type: "warning",
