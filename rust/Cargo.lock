@@ -1057,6 +1057,7 @@ dependencies = [
  "http",
  "http-body",
  "pin-project-lite",
+ "tokio",
 ]
 
 [[package]]
@@ -2555,8 +2556,15 @@ checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
 dependencies = [
  "bitflags",
  "memchr",
+ "pulldown-cmark-escape",
  "unicase",
 ]
+
+[[package]]
+name = "pulldown-cmark-escape"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "007d8adb5ddab6f8e3f491ac63566a7d5002cc7ed73901f72057943fa71ae1ae"
 
 [[package]]
 name = "pxfm"
@@ -3864,8 +3872,12 @@ name = "vanish-claude"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "regex",
+ "ruzstd",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
+ "tar",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
@@ -3889,6 +3901,8 @@ dependencies = [
  "jiff",
  "merman",
  "parking_lot",
+ "percent-encoding",
+ "pulldown-cmark",
  "regex",
  "rusqlite",
  "serde",
@@ -3940,9 +3954,7 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
- "vanish-contracts",
  "vanish-contracts-derive",
- "vanish-recordings",
 ]
 
 [[package]]
@@ -4009,6 +4021,7 @@ version = "0.1.0"
 dependencies = [
  "dunce",
  "encoding_rs",
+ "flate2",
  "notify",
  "regex",
  "rustix",
@@ -4025,7 +4038,6 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "uuid",
- "vanish-recordings",
 ]
 
 [[package]]
@@ -4135,6 +4147,7 @@ dependencies = [
  "indexmap",
  "jiff",
  "oauth2",
+ "percent-encoding",
  "regex",
  "reqwest",
  "rmcp",
@@ -4190,6 +4203,36 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "vanish-contracts",
+]
+
+[[package]]
+name = "vanish-peers"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "ignore",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+ "vanish-assets",
+ "vanish-contracts",
+ "vanish-core",
+ "vanish-db",
+ "vanish-git",
+ "vanish-http",
+ "vanish-projects",
+ "vanish-tailnet",
+ "vanish-workspace",
 ]
 
 [[package]]
@@ -4258,6 +4301,7 @@ dependencies = [
  "getrandom 0.4.4",
  "indexmap",
  "regex-lite",
+ "rustix",
  "saphyr-parser",
  "serde",
  "serde_json",
@@ -4311,6 +4355,7 @@ dependencies = [
  "hyper-util",
  "indexmap",
  "percent-encoding",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -4332,6 +4377,7 @@ dependencies = [
  "vanish-machine",
  "vanish-mcp",
  "vanish-orca",
+ "vanish-peers",
  "vanish-preview",
  "vanish-preview-wire",
  "vanish-projects",
@@ -4339,6 +4385,7 @@ dependencies = [
  "vanish-rpc",
  "vanish-settings",
  "vanish-setup",
+ "vanish-ssh",
  "vanish-terminal",
  "vanish-textgen",
  "vanish-usage",
@@ -4405,6 +4452,11 @@ dependencies = [
 [[package]]
 name = "vanish-tailnet"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+]
 
 [[package]]
 name = "vanish-terminal"
@@ -4434,6 +4486,7 @@ dependencies = [
  "flate2",
  "jiff",
  "regex",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
@@ -4517,7 +4570,6 @@ dependencies = [
  "vanish-contracts",
  "vanish-db",
  "vanish-github",
- "vanish-recordings",
  "vanish-terminal",
 ]
 
