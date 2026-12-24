@@ -2,7 +2,7 @@
 // shortcut that pins a thread pins the marked project instead.
 import { computed, linkedSignal, List, signal, Text, untracked, View, type ListRef } from "nsh";
 import { registerCommands, shortcutFor } from "../../shell/api";
-import { Button, cx, focusKeys, Icon, Input, type IconName } from "../../ui";
+import { Button, cx, focusKeys, Icon, Input, onPhone, type IconName } from "../../ui";
 import { sidebarData, type ProjectEntry } from "./data";
 import { pinProject } from "./menus";
 import { findProjects } from "./move-dialog";
@@ -19,8 +19,8 @@ export interface ProjectChoice {
   pick: (add: boolean) => void;
 }
 
-const LINE = 32;
-const TALLEST = 10 * LINE;
+const LINE = onPhone() ? 48 : 32;
+const TALLEST = (onPhone() ? 7 : 10) * LINE;
 
 function PinButton(props: { project: ProjectEntry }) {
   const over = signal(false);
@@ -41,7 +41,7 @@ function PinButton(props: { project: ProjectEntry }) {
 function Line(props: { choice: ProjectChoice; marked: boolean; onMark: () => void; onSettings?: (project: ProjectEntry) => void }) {
   return (
     <View
-      class={cx("h-8 flex-row items-center gap-2 rounded-md pl-2 pr-1", props.marked && "bg-accent")}
+      class={cx("flex-row items-center gap-2 rounded-md pl-2 pr-1", onPhone() ? "h-12 active:bg-accent" : "h-8", props.marked && !onPhone() && "bg-accent")}
       role="menuitem"
       accessible
       accessibilityLabel={props.choice.label}
@@ -55,10 +55,10 @@ function Line(props: { choice: ProjectChoice; marked: boolean; onMark: () => voi
       </If>
       <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.choice.label}</Text>
       <If when={props.choice.chosen}><Icon name="check" size="sm" tone="foreground" /></If>
-      <If when={props.choice.project && (props.marked || props.choice.project.pinned) ? props.choice.project : null}>
+      <If when={props.choice.project && (onPhone() || props.marked || props.choice.project.pinned) ? props.choice.project : null}>
         {(project) => <PinButton project={project()} />}
       </If>
-      <If when={props.marked && props.onSettings ? props.choice.project : null}>
+      <If when={(onPhone() || props.marked) && props.onSettings ? props.choice.project : null}>
         {(project) => <Button size="icon-xs" variant="ghost-muted" icon="settings" hint={`Project settings for ${project().title}`} onPress={() => props.onSettings!(project())} />}
       </If>
     </View>
@@ -108,7 +108,7 @@ export function ProjectList(props: {
   const keys = focusKeys({ down: () => move(1), up: () => move(-1), enter: () => take(false), "shift+enter": () => take(true), "shift+f10": settings }, { repeat: true });
   return (
     <View {...keys}>
-      <Input bare size="sm" icon="search" autoFocus placeholder="Search projects…" accessibilityLabel="Search projects" value={filter()} onChange={filter.set} />
+      <Input bare size="sm" icon="search" autoFocus={!onPhone()} placeholder="Search projects…" accessibilityLabel="Search projects" value={filter()} onChange={filter.set} />
       <View class="my-1 h-px bg-border" />
       <If when={choices().length > 0} else={<Text class="px-2 py-2 text-xs text-muted-foreground">No matching projects.</Text>}>
         <List

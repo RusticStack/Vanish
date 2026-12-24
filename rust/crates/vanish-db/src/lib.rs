@@ -1,21 +1,23 @@
 //! The store every other part keeps its data in: one SQLite file, one writer, a few readers.
 //!
-//! Each crate owns its tables and hands [`Database::migrate`] a [`Schema`]. [`OwnerLock`]
+//! Each crate owns its tables and describes them in a [`Schema`]; [`Database::update`] applies them. [`OwnerLock`]
 //! keeps a second server out of the same data folder.
 
 mod lock;
+mod versions;
 
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use rusqlite::{Connection, ErrorCode, OptionalExtension, TransactionBehavior};
+use rusqlite::{Connection, ErrorCode, TransactionBehavior};
 use tokio::sync::{Mutex as AsyncMutex, Semaphore};
 
 pub use lock::{LockError, OwnerLock};
 pub use rusqlite;
 pub use rusqlite::Transaction;
+pub use versions::Schema;
 
 const READERS: u32 = 4;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -39,20 +41,38 @@ pub enum Error {
     },
     #[error("Database query failed: {0}")]
     Sqlite(#[from] rusqlite::Error),
-    #[error("The database holds newer \"{owner}\" tables than this version of Vanish knows.")]
-    NewerSchema { owner: &'static str },
+    #[error(
+        "The data in {} was last used by a newer version of Vanish, so this version leaves it alone. \
+         Update Vanish, or start it with another folder.",
+        .0.display()
+    )]
+    Newer(PathBuf),
+    #[error("{}", other_tables(.0))]
+    OtherTables(PathBuf),
+    #[error("The database was not updated, because it could not be copied first: {0}")]
+    Copy(String),
     #[error("The database is closed.")]
     Closed,
     #[error("A database task stopped before it finished.")]
     Task,
 }
 
-/// The tables of one crate. Append steps; never change or remove one that has shipped.
-#[derive(Debug, Clone, Copy)]
-pub struct Schema {
-    pub owner: &'static str,
-    /// SQL batches, applied once each and in order.
-    pub steps: &'static [&'static str],
+/// Only a build from before the first release makes such a file.
+fn other_tables(path: &Path) -> String {
+    if cfg!(debug_assertions) {
+        let folder = path.parent().unwrap_or(path);
+        return format!(
+            "The data in {} was made by an earlier development build with other tables. Delete this \
+             folder and start again.",
+            folder.display()
+        );
+    }
+    format!(
+        "The database at {} was made by an unfinished version of Vanish and cannot be used. Quit \
+         Vanish, then move that file and any -wal and -shm files next to it out of the folder. \
+         Vanish creates a new database on the next start.",
+        path.display()
+    )
 }
 
 /// A handle to the open database. Clones share the same connections.
@@ -83,36 +103,23 @@ impl Database {
         })
     }
 
-    /// Applies the steps of `schema` that this database has not seen yet.
+    /// Brings the file to the version of this program: `schemas` are all that have tables in it.
+    /// A file that lacks steps is copied beside itself first, and the last such copy is kept.
+    pub async fn update(&self, schemas: &'static [Schema]) -> Result<(), Error> {
+        self.bring(schemas.to_vec(), true).await
+    }
+
+    /// Applies the steps of `schema` that the file lacks. Nothing to do after [`Self::update`].
     pub async fn migrate(&self, schema: Schema) -> Result<(), Error> {
-        self.write(move |tx| {
-            tx.execute_batch(
-                "CREATE TABLE IF NOT EXISTS schema_steps (
-                    owner TEXT PRIMARY KEY, applied INTEGER NOT NULL
-                )",
-            )?;
-            let applied: usize = tx
-                .query_row(
-                    "SELECT applied FROM schema_steps WHERE owner = ?1",
-                    [schema.owner],
-                    |row| row.get::<_, i64>(0),
-                )
-                .optional()?
-                .map_or(0, |applied| usize::try_from(applied).unwrap_or(usize::MAX));
-            let Some(pending) = schema.steps.get(applied..) else {
-                return Err(Error::NewerSchema {
-                    owner: schema.owner,
-                });
-            };
-            for step in pending {
-                tx.execute_batch(step)?;
-            }
-            tx.execute(
-                "INSERT INTO schema_steps (owner, applied) VALUES (?1, ?2)
-                 ON CONFLICT (owner) DO UPDATE SET applied = excluded.applied",
-                (schema.owner, schema.steps.len() as i64),
-            )?;
-            Ok(())
+        self.bring(vec![schema], false).await
+    }
+
+    async fn bring(&self, schemas: Vec<Schema>, all: bool) -> Result<(), Error> {
+        let mut writer = Arc::clone(&self.inner.writer).lock_owned().await;
+        let inner = Arc::clone(&self.inner);
+        blocking(move || {
+            let connection = writer.as_mut().ok_or(Error::Closed)?;
+            versions::update(connection, &inner.path, &schemas, all)
         })
         .await
     }

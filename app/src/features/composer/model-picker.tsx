@@ -1,7 +1,7 @@
 // Which account, model and effort the next message goes to.
-import { batch, cleanup, computed, effect, keymap, signal, Text, untracked, View, type InputRef, type ListRef, List } from "nsh";
+import { batch, cleanup, computed, effect, keymap, Scroll, signal, Text, untracked, View, type InputRef, type JSX, type ListRef, List } from "nsh";
 import { Button as Press } from "nsh/base";
-import { Badge, Button, cx, focusRing, Icon, monogram, Popover, ProviderIcon, ScrollArea, SearchInput, Select, Switch, tooltip } from "../../ui";
+import { Badge, Button, cx, focusRing, Icon, monogram, onPhone, phone, Popover, ProviderIcon, ScrollArea, SearchInput, Select, Switch, tooltip } from "../../ui";
 import { attempt, provideKeyContext, registerCommands, shortcutFor } from "../../shell/api";
 import type { Composing, Model, ModelOption, ProviderInstance } from "./data";
 import { onModel, optionValue, reasoningOption, withOption } from "./logic";
@@ -9,7 +9,7 @@ import { instanceOf, modelOf, optionsText } from "./modes";
 import { hasKeys } from "./state";
 
 const FAVORITES = "favorites";
-const ROW = 32;
+const ROW = onPhone() ? 48 : 32;
 
 interface Row {
   id: string;
@@ -43,7 +43,7 @@ function score(words: readonly string[], row: Row): number | null {
 
 function OptionRow(props: { option: ModelOption; value: string | null; onChange: (value: string) => void }) {
   return (
-    <View class="min-h-8 flex-row items-center gap-2 px-2">
+    <View class={cx("min-h-8 flex-row items-center gap-2 px-2", phone("min-h-12 px-4"))}>
       <Text class="min-w-0 flex-1 text-sm text-popover-foreground">{props.option.label}</Text>
       <If
         when={props.option.type === "boolean"}
@@ -62,6 +62,26 @@ function OptionRow(props: { option: ModelOption; value: string | null; onChange:
         <Switch accessibilityLabel={props.option.label} checked={props.value === "true"} onChange={(on) => props.onChange(String(on))} />
       </If>
     </View>
+  );
+}
+
+/** The accounts: a column beside the models, on a phone a row above them. */
+function Rail(props: { children: JSX.Element }) {
+  return (
+    <If when={onPhone()} else={<View class="w-11 items-center gap-1 border-r border-border py-2">{props.children}</View>}>
+      <Scroll horizontal scrollbar={false} class="shrink-0 border-b border-border" contentClass="flex-row items-center gap-1 px-3 pb-2">
+        {props.children}
+      </Scroll>
+    </If>
+  );
+}
+
+/** What the model can be told: beside the models, on a phone under them. */
+function Options(props: { children: JSX.Element }) {
+  return (
+    <If when={onPhone()} else={<View class="w-56 border-l border-border bg-muted"><ScrollArea contentClass="p-1">{props.children}</ScrollArea></View>}>
+      <View class="shrink-0 border-t border-border py-1">{props.children}</View>
+    </If>
   );
 }
 
@@ -178,6 +198,8 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
       placement="top"
       align="end"
       padding="none"
+      flush
+      title="Choose a model"
       trigger={
         <Button
           variant="ghost-muted"
@@ -195,8 +217,8 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
         </Button>
       }
     >
-      <View class="h-86 flex-row" accessibilityLabel="Choose model" role="group">
-        <View class="w-11 items-center gap-1 border-r border-border py-2">
+      <View class={onPhone() ? "h-140 min-h-0 shrink" : "h-86 flex-row"} accessibilityLabel="Choose model" role="group">
+        <Rail>
           <Button
             variant="ghost-muted"
             size="icon"
@@ -206,7 +228,7 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
             selected={tab() === FAVORITES && query() === ""}
             onPress={() => batch(() => (tab.set(FAVORITES), query.set(""), at.set(0)))}
           />
-          <View class="h-px w-6 bg-border" />
+          <View class={onPhone() ? "h-6 w-px bg-border" : "h-px w-6 bg-border"} />
           <Each of={providers()} key={(candidate) => candidate.instanceId}>
             {(candidate) => (
               <View tooltip={tooltip(blocked(candidate()) ? `${candidate().label}: ${blocked(candidate())}` : candidate().label, undefined, "left")}>
@@ -223,12 +245,12 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
               </View>
             )}
           </Each>
-        </View>
-        <View class="w-72">
+        </Rail>
+        <View class={onPhone() ? "min-h-0 flex-1" : "w-72"}>
           <View class="border-b border-border p-1.5">
             <SearchInput
               bare
-              autoFocus
+              autoFocus={!onPhone()}
               size="sm"
               ref={(made) => (search = made)}
               accessibilityLabel="Search models"
@@ -255,12 +277,12 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
               keyExtractor={(row) => row.id}
               estimatedItemSize={ROW}
               class="min-h-0 flex-1"
-              contentClass="p-1"
+              contentClass={onPhone() ? "px-2 py-1" : "p-1"}
               accessibilityLabel="Models"
             >
               {(row, index) => (
                 <Press
-                  class={cx("h-8 flex-row items-center gap-2 rounded-md px-2 disabled:opacity-50", index() === at() && "bg-accent", focusRing)}
+                  class={cx("h-8 flex-row items-center gap-2 rounded-md px-2 disabled:opacity-50", phone("h-12 gap-3 active:bg-accent"), index() === at() && !onPhone() && "bg-accent", focusRing)}
                   focusable={false}
                   selected={row().id === current()}
                   disabled={blocked(row().instance) !== null}
@@ -269,16 +291,17 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
                   onMouseMove={() => at.set(index())}
                   onPress={() => {
                     pick(row());
-                    search?.focus();
+                    if (onPhone()) close();
+                    else search?.focus();
                   }}
                 >
                   <ProviderMark instance={row().instance} size="md" />
-                  <Text class="min-w-0 shrink truncate text-sm text-popover-foreground">{row().model.name}</Text>
+                  <Text class={cx("min-w-0 shrink truncate text-popover-foreground", onPhone() ? "text-base" : "text-sm")}>{row().model.name}</Text>
                   <If when={row().id === current()}><Icon name="check" size="sm" tone="foreground" /></If>
                   <If when={row().model.subProvider}><Text class="shrink truncate text-xs text-muted-foreground">{row().model.subProvider}</Text></If>
                   <If when={row().model.isNew}><Badge label="New" variant="info" size="sm" class="self-center" /></If>
                   <View class="flex-1" />
-                  <If when={isFavorite(row()) || index() === at()}>
+                  <If when={onPhone() || isFavorite(row()) || index() === at()}>
                     <Button
                       variant="ghost-muted"
                       size="icon-micro"
@@ -299,11 +322,13 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
             </View>
           </If>
         </View>
-        <View class="w-56 border-l border-border bg-muted">
-          <ScrollArea contentClass="p-1">
+        <Options>
+            <If when={onPhone() ? reasoning() : undefined}>
+              {(levels) => <OptionRow option={levels()} value={selection() ? optionValue(levels(), selection()!) : null} onChange={(value) => setOption(levels(), value)} />}
+            </If>
             <If
-              when={reasoning()}
-              else={<Text class="px-2 py-1.5 text-xs text-muted-foreground">{others().length > 0 ? "Options" : "This model has no options."}</Text>}
+              when={onPhone() ? undefined : reasoning()}
+              else={onPhone() ? undefined : <Text class="px-2 py-1.5 text-xs text-muted-foreground">{others().length > 0 ? "Options" : "This model has no options."}</Text>}
             >
               {(levels) => (
                 <View role="radiogroup" accessibilityLabel={levels().label}>
@@ -313,7 +338,7 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
                       const on = () => !!selection() && optionValue(levels(), selection()!) === choice().id;
                       return (
                         <Press
-                          class={cx("h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
+                          class={cx("h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("h-12"), focusRing)}
                           role="radio"
                           selected={on()}
                           accessibilityState={{ checked: on() }}
@@ -332,12 +357,11 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
                 </View>
               )}
             </If>
-            <If when={reasoning() && others().length > 0}><View class="mx-2 my-1 h-px bg-border" /></If>
+            <If when={!onPhone() && reasoning() && others().length > 0}><View class="mx-2 my-1 h-px bg-border" /></If>
             <Each of={others()} key={(option) => option.id}>
               {(option) => <OptionRow option={option()} value={selection() ? optionValue(option(), selection()!) : null} onChange={(value) => setOption(option(), value)} />}
             </Each>
-          </ScrollArea>
-        </View>
+        </Options>
       </View>
     </Popover>
   );
