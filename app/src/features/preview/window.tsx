@@ -2,12 +2,13 @@
 import { effect, signal, Text, untracked, View } from "nsh";
 import { currentWindow, Window } from "nsh/desktop";
 import type { BrowserTab } from "vanish-native";
+import type { ChatHome } from "../../shell/api";
 import { Button, Spinner } from "../../ui";
 import { LoosePage } from "./player";
 import { ControlBar, usePage } from "./stage";
-import { endFloat, float, startSession, titleOf, type Home } from "./state";
+import { endFloat, float, startSession, titleOf } from "./state";
 
-function PageWindow(props: { home: Home; tab: string }) {
+function PageWindow(props: { home: ChatHome; tab: string }) {
   const window = currentWindow();
   const { home } = props;
   const shown = signal(props.tab);
@@ -50,9 +51,9 @@ function PageWindow(props: { home: Home; tab: string }) {
 }
 
 /** Takes a page out of the app. Its window closes with the page. */
-export function openPageWindow(home: Home, tab: BrowserTab) {
+export function openPageWindow(home: ChatHome, tab: BrowserTab) {
   // The chat of the window stays the one it is now.
-  const fixed: Home = { ...home, chat: home.chat };
+  const fixed: ChatHome = { ...home, chat: home.chat };
   Window.open(() => <PageWindow home={fixed} tab={tab.id} />, {
     id: `page-${home.server}/${tab.id}`,
     title: titleOf(tab),

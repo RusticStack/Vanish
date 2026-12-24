@@ -193,6 +193,25 @@ export function deliveryFor(turn: Turn, followUp: "steer" | "queue", alternate: 
   return followUp === "steer" ? "queue" : "steer";
 }
 
+/** How much the controls under the text give way: with all their words, only the model with words, the model without
+ *  its options, most of them in one menu, the usage meter there too. */
+export type FooterStep = 0 | 1 | 2 | 3 | 4;
+const STEPS = [450, 350, 295, 245];
+// Its buttons are bigger and never have words.
+const PHONE_STEPS = [Number.POSITIVE_INFINITY, 380, 330, 275];
+
+/** `width`: of the composer, without what stands there only for now. */
+export const footerStep = (width: number, onPhone: boolean) => (width === 0 ? 0 : (onPhone ? PHONE_STEPS : STEPS).filter((least) => width < least).length) as FooterStep;
+
+/** What is left for the model's button at a step. `more`: the buttons that stand there only for now. */
+export function modelRoom(width: number, step: FooterStep, more: number, onPhone: boolean): number {
+  if (width === 0) return Number.POSITIVE_INFINITY;
+  const button = onPhone ? 44 : 32;
+  const others = [3, 3, 3, 2, 1][step]!;
+  // The edges, the button that sends and the one that attaches.
+  return width - 16 - button * (2 + others) - more - (step === 0 && !onPhone ? 90 : 0);
+}
+
 export function tooLong(length: number): string | null {
   const over = length - MAX_LENGTH;
   if (over <= 0) return null;

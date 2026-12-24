@@ -71,6 +71,8 @@ The files and diff panels add none: tabs, folds, the tree, the find bar and a ch
 
 The browser adds three, all of opacity and at most 4 points of travel: the agent's pointer fades out 0.7 s after it rested (150 ms), the zoom shows for 1.5 s after a change (200 ms), and the line under the address moves only while a page loads. The page itself, the floating player and what is dragged follow the pointer at once, without a spring: the picture under them comes from a server and would lag behind twice.
 
+The devices add none: the screen, its floating frame (the same as the browser's, `src/shell/floating.tsx`), the tools beside it and the boxes of its elements appear and change at once, since the device moves by itself and a second motion over it would blur what it does.
+
 Git in the thread panel adds none either: its rows and counts change at once, in rows of a fixed height. While an action runs, the row's icon is the spinner and its text says the step and the time; the time is the one thing that changes by itself, once a second.
 
 The settings add one: the row that a search led to is tinted and fades back over 300 ms, or at once under reduced motion. Rows, lists and what a server measures change in place, without travel.

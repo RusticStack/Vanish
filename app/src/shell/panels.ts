@@ -1,6 +1,6 @@
 // Which side panel and terminal drawer are open for each chat. The tabs of the chats visited last come back
 // with the app.
-import { cleanup, computed, context, signal, Storage, untracked, type JSX } from "nsh";
+import { batch, cleanup, computed, context, signal, Storage, untracked, type JSX } from "nsh";
 import { ChatAlone, Live } from "vanish-native";
 import { chatKey, firstProject, type ChatRef } from "./client";
 import { chatInFront, hasWindow, popoutInFront } from "./front";
@@ -78,13 +78,16 @@ let meant: string | null = null;
 
 /** Runs something for the panels of a chat or draft that may not be in front, as when its server reports a change. */
 export function onPanelsOf<T>(key: string, run: () => T): T {
-  const before = meant;
-  meant = key;
-  try {
-    return run();
-  } finally {
-    meant = before;
-  }
+  // What shows the panels hears of a change only after this: until then it would read those of the chat meant here.
+  return batch(() => {
+    const before = meant;
+    meant = key;
+    try {
+      return run();
+    } finally {
+      meant = before;
+    }
+  });
 }
 
 /**
