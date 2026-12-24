@@ -405,6 +405,8 @@ fn prepare(options: &Options) -> Result<Prepared, StartError> {
     paths.ensure()?;
     // Before the log: a second server must not write into the first one's.
     let owner = OwnerLock::claim(&paths.state_dir)?;
+    // Left by a crash, it sends the app to whoever listens at the old address by now.
+    let _ = std::fs::remove_file(&paths.runtime_state_path);
     logs::start(&paths.logs_dir).map_err(StartError::Log)?;
     Ok(Prepared {
         paths,
