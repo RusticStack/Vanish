@@ -11,7 +11,7 @@ export const focusRingApart = "focus-visible:outline-2 focus-visible:outline-off
 export const press = "transition duration-100 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100";
 
 /** What a menu or list becomes on a phone: a sheet at the bottom, clear of the system's bar. */
-export const popupSheet = "max-h-[80%] rounded-t-2xl border-t border-border bg-popover px-2 pb-[calc(env(safe-area-inset-bottom)+12px)] text-popover-foreground";
+export const popupSheet = "mx-auto w-full max-w-160 max-h-[80%] rounded-t-2xl border-t border-border bg-popover px-2 pb-[calc(env(safe-area-inset-bottom)+12px)] text-popover-foreground";
 export const sheetGrabber = "mx-auto my-2.5 h-1 w-9 rounded-full bg-muted-foreground/40";
 
 /** The surface of everything that floats over the app. */

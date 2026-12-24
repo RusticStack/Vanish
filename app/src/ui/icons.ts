@@ -200,6 +200,7 @@ import icon_search from "./icons/search.svg";
 import icon_server from "./icons/server.svg";
 import icon_settings from "./icons/settings.svg";
 import icon_settings_2 from "./icons/settings-2.svg";
+import icon_share_2 from "./icons/share-2.svg";
 import icon_shield from "./icons/shield.svg";
 import icon_shield_alert_filled from "./icons/shield-alert-filled.svg";
 import icon_shield_check from "./icons/shield-check.svg";
@@ -451,6 +452,7 @@ export const icons = {
   "server": icon_server,
   "settings": icon_settings,
   "settings-2": icon_settings_2,
+  "share-2": icon_share_2,
   "shield": icon_shield,
   "shield-alert-filled": icon_shield_alert_filled,
   "shield-check": icon_shield_check,

@@ -1,5 +1,5 @@
 import { computed, signal, untracked } from "nsh";
-import { onPhone } from "../ui/form";
+import { onePage, onPhone } from "../ui/form";
 import { sameChat, type ChatRef } from "./client";
 
 export const settingsPages = [
@@ -63,14 +63,14 @@ export const pages = computed(() => state().entries);
 /** Opens a page right on the list, whatever was open: from a notification or a link. */
 export function openFresh(to: Route) {
   const [list] = untracked(state).entries;
-  if (onPhone()) show(stacked([list!], to));
+  if (onePage()) show(stacked([list!], to));
   else navigate(to);
 }
 
 export function navigate(to: Route) {
   const { entries, index } = untracked(state);
   if (sameRoute(entries[index]!, to)) return;
-  if (onPhone()) return show(stacked(entries, to));
+  if (onePage()) return show(stacked(entries, to));
   const next = [...entries.slice(0, index + 1), to].slice(-LIMIT);
   state.set({ entries: next, index: next.length - 1 });
 }
@@ -78,14 +78,14 @@ export function navigate(to: Route) {
 /** Puts `to` in place of the current entry: after deleting what it showed. */
 export function replace(to: Route) {
   const { entries, index } = untracked(state);
-  if (onPhone()) return show(stacked(entries.slice(0, Math.max(1, index)), to));
+  if (onePage()) return show(stacked(entries.slice(0, Math.max(1, index)), to));
   state.set({ entries: entries.map((entry, i) => (i === index ? to : entry)), index });
 }
 
 export function goBack() {
   const { entries, index } = untracked(state);
   if (index === 0) return;
-  if (onPhone()) show(entries.slice(0, index));
+  if (onePage()) show(entries.slice(0, index));
   else state.set({ entries, index: index - 1 });
 }
 
@@ -96,7 +96,7 @@ export function goForward() {
 
 /** From a utility page or settings, back to the chat or draft that was last on screen. */
 export function leaveUtility() {
-  if (onPhone()) return goBack();
+  if (onePage()) return goBack();
   const { entries, index } = untracked(state);
   for (let at = index - 1; at >= 0; at--) {
     const entry = entries[at]!;

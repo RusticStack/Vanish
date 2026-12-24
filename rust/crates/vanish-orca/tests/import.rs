@@ -18,8 +18,8 @@ use vanish_contracts::{
 };
 use vanish_orca::{
     Access, Account, Chat, Continuation, Existing, Host, HostError, Known, KnownChat, Lookup,
-    MAX_TITLE, Models, NewChat, Project, Provider, Scan, apply, clean_environment, known,
-    read_history, scan, total,
+    MAX_TITLE, Models, NewChat, Project, Provider, Scan, ScanOptions, apply, clean_environment,
+    known, read_history, scan, scan_programs, total,
 };
 
 const THREAD: &str = "11111111-2222-3333-4444-555555555555";
@@ -795,6 +795,103 @@ async fn what_was_removed_in_vanish_stays_out_until_it_is_chosen() {
     // Antigravity can fork too.
     assert_eq!(outcome(&last, "chat:antigravity:cli"), &Outcome::Refreshed);
     assert!(store.last("cli").fork);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_programs_own_chats_come_over_without_orca() {
+    let pc = Pc::new();
+    std::fs::remove_dir(pc.orca()).unwrap();
+    let home = pc.home();
+    let work = home.parent().unwrap().join("work");
+    let (repo, worktree) = (work.join("repo"), work.join("repo-feature"));
+    let (download, own) = (
+        home.join("Downloads/unpacked"),
+        work.join("vanish/worktrees/a"),
+    );
+    for folder in [&repo.join(".git/worktrees/a"), &worktree, &download, &own] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    put(
+        &worktree.join(".git"),
+        &format!("gitdir: {}/.git/worktrees/a\n", repo.display()),
+    );
+    let options = || ScanOptions {
+        scratch: vec![work.join("vanish")],
+        ..pc.options()
+    };
+    assert!(scan_programs(options()).await.unwrap().is_none());
+
+    for (id, folder) in [
+        ("plain", &repo),
+        ("tree", &worktree),
+        ("open", &repo),
+        ("home", &home),
+        ("download", &download),
+        ("own", &own),
+    ] {
+        claude_session(&pc, id, folder, "A request");
+    }
+    let session = json!({"pid": std::process::id(), "sessionId": "open"});
+    pc.write(".claude/sessions/1.json", &session.to_string());
+    pc.write(
+        &rollout(".codex", THREAD),
+        &lines(&codex_records(THREAD, &repo, "Ask Codex")),
+    );
+    agy(&pc, "antigravity-cli", "cli", "Ask Antigravity");
+    let mut before = BTreeMap::new();
+    snapshot(&home, &mut before);
+
+    assert!(scan(options()).await.is_err(), "there is no Orca");
+    let found = scan_programs(options()).await.unwrap().unwrap();
+
+    assert!(found.accounts.is_empty() && found.servers.is_empty() && found.warnings.is_empty());
+    let [project] = &found.projects[..] else {
+        panic!("{:#?}", found.projects);
+    };
+    assert_eq!(project.path, repo);
+    assert!(project.from_chats && project.git);
+    for id in ["plain", "tree", "open", THREAD] {
+        assert_eq!(
+            chat(&found, id).project.as_ref(),
+            Some(&project.key),
+            "{id}"
+        );
+    }
+    for id in ["home", "download", "own"] {
+        let chat = chat(&found, id);
+        assert_eq!(chat.project, None, "{id}");
+        assert!(matches!(
+            chat.continuation,
+            Continuation::HistoryOnly { .. }
+        ));
+    }
+    assert_eq!(found.chats.len(), 7, "Antigravity's are not read");
+
+    let store = Store::default();
+    let first = import(&found, &Choices::default(), &store).await;
+    for id in [
+        "chat:claude:plain",
+        "chat:claude:tree",
+        &chat(&found, THREAD).key,
+    ] {
+        assert_eq!(outcome(&first, id), &Outcome::Added, "{id}");
+    }
+    // Two programs must not write one session.
+    assert!(matches!(
+        outcome(&first, "chat:claude:open"),
+        Outcome::Skipped(_)
+    ));
+    let copy = choose(&[("chat:claude:open", Choice::Copy)]);
+    let second = import(&found, &copy, &store).await;
+    assert_eq!(outcome(&second, "chat:claude:open"), &Outcome::Added);
+    assert!(store.last("open").fork);
+    assert_eq!(
+        count(&second, Kind::Chat, |o| *o == Outcome::AlreadyThere),
+        3
+    );
+    let mut after = BTreeMap::new();
+    snapshot(&home, &mut after);
+    assert!(before == after, "something was changed");
 }
 
 #[tokio::test(flavor = "multi_thread")]

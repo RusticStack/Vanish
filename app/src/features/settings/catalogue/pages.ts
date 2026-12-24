@@ -1,4 +1,5 @@
 // Rows the search finds on pages that are not drawn from the catalogue. `id` is the row to point out.
+import { onPhone } from "../../../ui/form";
 import type { SettingsPage } from "../../../shell/api";
 
 export interface Place {
@@ -26,7 +27,7 @@ export const places: readonly Place[] = [
   { page: "projects", id: "project-actions", title: "Project actions", terms: "scripts commands run setup worktree" },
   { page: "projects", id: "projects", title: "Folders and checkouts of a project", terms: "grouping rule keep separate combine repositories several computers remove everywhere" },
   { page: "source-control", id: "github", title: "GitHub", terms: "gh cli account sign in login pull requests" },
-  { page: "connections", title: "Environments", terms: "servers remote ssh machines computers connect" },
+  { page: "connections", title: onPhone() ? "Computers" : "Environments", terms: "servers remote ssh machines computers connect" },
   { page: "connections", title: "Address for agents", terms: "mcp url token outside terminal" },
   { page: "connections", title: "Tailscale", terms: "network tailnet share other computers phone" },
   { page: "connections", title: "Name and icon of a computer", terms: "rename server environment symbol color" },
