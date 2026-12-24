@@ -1,6 +1,6 @@
 // One thread in the list, as a card of three lines or as a single line. Rows are reused for
-// other threads while scrolling, so nothing here is remembered: it is all read from the row.
-import { Text, untracked, View, type InputRef, type JSX } from "nsh";
+// other threads while scrolling, so nothing of a thread is remembered here: it is read from the row.
+import { signal, Text, untracked, View, type InputRef, type JSX } from "nsh";
 import { PullRequestBadge, type ChatRef } from "../../shell/api";
 import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Input, Kbd, Menu, ProjectIcon, ProviderIcon, Spinner } from "../../ui";
 import { act, openThread } from "./actions";
@@ -212,6 +212,8 @@ const insets = { card: "px-2.5 py-2", slim: "min-h-9 px-2.5 py-1", folder: "min-
 
 export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | null }): JSX.Element {
   const chat = () => chatOf(props.row);
+  // A press closes the card; it comes back once the pointer left the row and returned.
+  const pressed = signal(false);
   const press = (modifiers: { control: boolean; shift: boolean }, clicks: number) => {
     if (untracked(renaming) === props.id) return;
     if (modifiers.control) return toggleSelected(props.id);
@@ -224,7 +226,7 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
       items={threadEntries(props.row)}
       trigger={
         <HoverCard
-          disabled={renaming() !== null || selectionSize() > 0}
+          disabled={pressed() || renaming() !== null || selectionSize() > 0}
           trigger={
             <View
               class={cx(
@@ -240,6 +242,8 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
               accessibilityLabel={props.row.title}
               accessibilityValue={{ text: words(props.row) }}
               accessibilityState={{ selected: isSelected(props.id), current: props.row.open ? "page" : undefined }}
+              onPressDown={() => pressed.set(true)}
+              onMouseLeave={() => pressed.set(false)}
               onPress={(event) => press(event.modifiers, event.clickCount)}
               onKeyDown={(event) => {
                 if (event.key === "F2") renaming.set(props.id);

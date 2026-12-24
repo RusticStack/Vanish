@@ -32,3 +32,18 @@ test("search narrows the list to the threads whose title matches", async () => {
   expect(app.shows("role:button[Refactor the event queue]")).toBe(false);
   await app.screenshot(`${SHOTS}/search.png`);
 });
+
+test("a thread's details go when it is opened, and come back with the pointer", async () => {
+  const app = await start();
+  const row = "role:button[Seed the database with sample orchards]";
+  await app.hover(row);
+  await app.waitFor("Error occurred");
+  await app.press(row);
+  await app.waitUntil(() => !app.shows("Error occurred"));
+  // Longer than a resting pointer takes to open them.
+  await app.wait(1000);
+  expect(app.shows("Error occurred")).toBe(false);
+  await app.hover("role:button[Search]");
+  await app.hover(row);
+  await app.waitFor("Error occurred");
+});
