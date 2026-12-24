@@ -13,7 +13,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use vanish_acp::{
     Agent, Disposition, Form, Incoming, OwnMcpTools, RpcError, SessionInfo,
-    is_forwarded_child_call, permission_disposition, question, read_text_file,
+    is_forwarded_child_call, is_housekeeping, permission_disposition, question, read_text_file,
 };
 use vanish_contracts::{
     ModelSelection, OrchestrationV2ProviderFailureClass, OrchestrationV2ProviderThread,
@@ -212,6 +212,14 @@ impl State {
 
     pub(super) fn has_agent(&self) -> bool {
         self.agent.is_some()
+    }
+
+    /// Has the agent ask before each change, unless the turn lets it decide.
+    pub(super) fn hold_back(&self) -> Result<(), vanish_acp::Error> {
+        match &self.agent {
+            Some(agent) => agent.ask_first(!settings::decides_itself(&self.info, &self.policy)),
+            None => Ok(()),
+        }
     }
 
     /// Ends the program. The next one must not open the conversation before it is gone.
@@ -657,12 +665,16 @@ impl State {
             known.kind().unwrap_or("unknown").to_owned()
         };
         if question.is_none() {
-            let disposition = permission_disposition(
-                &self.policy,
-                self.policy.disposition(Some(&kind), &known.changed),
-                &known.merged(),
-                self.own_mcp_tools.as_ref(),
-            );
+            let disposition = if is_housekeeping(&self.policy, &kind, &known.changed, call) {
+                Disposition::Allow
+            } else {
+                permission_disposition(
+                    &self.policy,
+                    self.policy.disposition(Some(&kind), &known.changed),
+                    &known.merged(),
+                    self.own_mcp_tools.as_ref(),
+                )
+            };
             let answer = match disposition {
                 Disposition::Allow => Some(selected(&params, &["allow_once", "allow_always"])),
                 Disposition::Deny => Some(selected(&params, &["reject_once"])),

@@ -10,6 +10,7 @@ use tokio::time::timeout;
 
 use crate::antigravity;
 use crate::error::Error;
+use crate::gate::Gate;
 use crate::process::{self, Process};
 use crate::rpc::{self, Incoming, RpcError, Writer};
 use crate::session::{ClientInfo, SessionInfo, SessionOptions};
@@ -27,6 +28,8 @@ pub struct Agent {
     process: Option<Process>,
     writer: Writer,
     incoming: mpsc::Receiver<Incoming>,
+    /// After the process, which uses its folder.
+    gate: Option<Gate>,
 }
 
 impl Agent {
@@ -64,11 +67,18 @@ impl Agent {
         mut incoming: mpsc::Receiver<Incoming>,
         options: &SessionOptions,
     ) -> Result<(Self, SessionInfo), Error> {
-        let info = handshake(&mut writer, &mut incoming, options).await?;
+        let gate = options
+            .launch
+            .gates
+            .as_deref()
+            .map(Gate::create)
+            .transpose()?;
+        let info = handshake(&mut writer, &mut incoming, options, gate.as_ref()).await?;
         let agent = Self {
             process,
             writer,
             incoming,
+            gate,
         };
         Ok((agent, info))
     }
@@ -108,6 +118,19 @@ impl Agent {
     /// When the agent no longer takes input.
     pub fn respond_error(&self, id: &Value, code: i64, message: &str) -> Result<(), Error> {
         self.writer.respond_error(id, code, message)
+    }
+
+    /// Whether the agent asks before each change, whatever its own settings allow. It does until
+    /// this says otherwise, when [`Launch::gates`](crate::Launch::gates) is set.
+    ///
+    /// # Errors
+    ///
+    /// When its folder cannot be written.
+    pub fn ask_first(&self, asks: bool) -> Result<(), Error> {
+        match &self.gate {
+            Some(gate) => Ok(gate.set(asks)?),
+            None => Ok(()),
+        }
     }
 
     /// Stops the program with everything it started, and waits until it is gone. Returns its
@@ -214,6 +237,7 @@ pub(crate) async fn handshake(
     writer: &mut Writer,
     incoming: &mut mpsc::Receiver<Incoming>,
     options: &SessionOptions,
+    gate: Option<&Gate>,
 ) -> Result<SessionInfo, Error> {
     let mut startup = Startup {
         writer,
@@ -244,6 +268,13 @@ pub(crate) async fn handshake(
 
     let mut params = session_params(options, &agent);
     let capabilities = &agent["agentCapabilities"];
+    if let Some(gate) = gate {
+        if capabilities["sessionCapabilities"]["additionalDirectories"].is_null() {
+            tracing::warn!("this agent decides by its own settings what it asks for");
+        } else {
+            params["additionalDirectories"] = json!([gate.folder().to_string_lossy()]);
+        }
+    }
     let source = options.fork.as_deref().or(options.resume.as_deref());
     let method = match source {
         None => "session/new",

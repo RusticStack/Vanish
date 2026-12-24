@@ -534,6 +534,7 @@ impl Providers {
     /// until [`Providers::check_new`].
     #[must_use]
     pub fn new(options: Options, settings: &ServerSettings) -> Self {
+        crate::antigravity::tidy(&options.profiles);
         let providers = Self(Arc::new(Inner {
             env: Mutex::new(options.env.clone()),
             shown: Mutex::default(),
