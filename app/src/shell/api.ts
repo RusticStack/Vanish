@@ -1,5 +1,6 @@
 // What features may use of the shell. Features never import each other.
 export * from "./client";
+export { DEFAULT_KEYBINDINGS } from "./keys/defaults";
 export { command, listedCommands, registerCommands, runCommand, type Command } from "./commands";
 export { confirm, prompt } from "./dialogs";
 export * from "./contexts";
