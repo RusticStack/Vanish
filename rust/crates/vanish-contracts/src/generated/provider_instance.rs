@@ -37,7 +37,7 @@ text_newtype!(
     ]
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderInstanceConfig {
     pub driver: ProviderDriverKind,
@@ -87,7 +87,7 @@ pub enum ProviderInstanceMutation {
     Member2(ProviderInstanceMutationMember2),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderInstanceMutationMember0 {
     pub operation: lit::Create,
@@ -95,7 +95,7 @@ pub struct ProviderInstanceMutationMember0 {
     pub instance: ProviderInstanceConfig,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderInstanceMutationMember1 {
     pub operation: lit::Upsert,
@@ -103,7 +103,7 @@ pub struct ProviderInstanceMutationMember1 {
     pub instance: ProviderInstanceConfig,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderInstanceMutationMember2 {
     pub operation: lit::Remove,

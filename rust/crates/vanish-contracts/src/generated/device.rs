@@ -81,7 +81,7 @@ ExtraLarge = "extra-large",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct EasDeviceHostConfig {
@@ -116,7 +116,7 @@ pub struct EasDeviceHostConfig {
 }
 checked!(EasDeviceHostConfig, check_eas_device_host_config);
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SimlockDeviceHostConfig {
     pub kind: lit::Simlock,
@@ -159,7 +159,7 @@ SendPush(DeviceActionInputSendPush) = Some("sendPush"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionInputSetAppearance {
     #[serde(
@@ -174,7 +174,7 @@ pub struct DeviceActionInputSetAppearance {
     pub value: DeviceAppearance,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionInputSetTextSize {
     #[serde(
@@ -189,7 +189,7 @@ pub struct DeviceActionInputSetTextSize {
     pub value: DeviceTextSize,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionInputSetToggle {
     #[serde(
@@ -216,7 +216,7 @@ NetworkEnabled = "networkEnabled",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionInputSetLiquidGlass {
     #[serde(
@@ -238,7 +238,7 @@ Tinted = "tinted",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionInputSetColorFilter {
     #[serde(
@@ -253,7 +253,7 @@ pub struct DeviceActionInputSetColorFilter {
     pub value: DeviceColorFilter,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionInputSetOrientation {
     #[serde(
@@ -268,7 +268,7 @@ pub struct DeviceActionInputSetOrientation {
     pub value: DeviceOrientation,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionInputSetLocation {
     #[serde(
@@ -286,7 +286,7 @@ pub struct DeviceActionInputSetLocation {
     pub longitude: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionInputClearLocation {
     #[serde(
@@ -300,7 +300,7 @@ pub struct DeviceActionInputClearLocation {
     pub r#type: lit::ClearLocation,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionInputSetPermission {
     #[serde(
@@ -326,7 +326,7 @@ Reset = "reset",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionInputOpenUrl {
     #[serde(
@@ -342,7 +342,7 @@ pub struct DeviceActionInputOpenUrl {
     pub url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionInputLaunchApp {
     #[serde(
@@ -358,7 +358,7 @@ pub struct DeviceActionInputLaunchApp {
     pub app_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionInputTerminateApp {
     #[serde(
@@ -374,7 +374,7 @@ pub struct DeviceActionInputTerminateApp {
     pub app_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionInputShake {
     #[serde(
@@ -388,7 +388,7 @@ pub struct DeviceActionInputShake {
     pub r#type: lit::Shake,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionInputSendPush {
     #[serde(
@@ -412,7 +412,7 @@ pub enum DeviceActionInputSendPushPayload {
     Member1(IndexMap<String, Value>),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceActionUnavailableError {
     #[serde(rename = "_tag")]
@@ -429,7 +429,7 @@ HelperMissing = "helper_missing",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceBootError {
     #[serde(rename = "_tag")]
@@ -456,7 +456,7 @@ LaunchFailed = "launch_failed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceCloseInput {
     #[serde(
@@ -476,7 +476,7 @@ pub struct DeviceCloseInput {
     pub shutdown: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceConfigureInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -487,7 +487,7 @@ pub struct DeviceConfigureInput {
     pub onboarding_completed: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceDetail {
     #[serde(deserialize_with = "de_string_6")]
@@ -500,7 +500,7 @@ pub struct DeviceDetail {
     pub read_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -531,7 +531,7 @@ pub struct DeviceSettings {
     pub location: Option<Option<DeviceSettingsLocation>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceSettingsLocation {
     #[serde(serialize_with = "json::numbers")]
@@ -540,7 +540,7 @@ pub struct DeviceSettingsLocation {
     pub longitude: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceForegroundApp {
     pub id: String,
@@ -550,7 +550,7 @@ pub struct DeviceForegroundApp {
     pub version: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceDetailInput {
     #[serde(
@@ -563,7 +563,7 @@ pub struct DeviceDetailInput {
     pub device_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceEasAccount {
     pub signed_in_as: String,
@@ -579,14 +579,14 @@ EasLogin = "eas-login",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceEasAccountAppsItem {
     pub id: String,
     pub full_name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceEasAccountError {
     #[serde(rename = "_tag")]
@@ -594,7 +594,7 @@ pub struct DeviceEasAccountError {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceEasAccountInput {
     #[serde(
@@ -618,7 +618,7 @@ DeviceActionUnavailableError(DeviceActionUnavailableError) = Some("DeviceActionU
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceHostUnavailableError {
     #[serde(rename = "_tag")]
@@ -636,7 +636,7 @@ pub struct DeviceHostUnavailableError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DevicePlatformUnavailableError {
     #[serde(rename = "_tag")]
@@ -647,7 +647,7 @@ pub struct DevicePlatformUnavailableError {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceNotFoundError {
     #[serde(rename = "_tag")]
@@ -658,7 +658,7 @@ pub struct DeviceNotFoundError {
     pub device_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceOperationError {
     #[serde(rename = "_tag")]
@@ -685,7 +685,7 @@ PackageManagerMissing = "package_manager_missing",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceHostStatusesValue {
     pub status: DeviceHostStatus,
@@ -705,7 +705,7 @@ Simlock(Box<DeviceHostSummarySimlock>) = Some("simlock"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceHostSummaryLocal {
     #[serde(deserialize_with = "de_string_6")]
@@ -722,7 +722,7 @@ pub struct DeviceHostSummaryLocal {
     pub kind: DeviceHostSummaryLocalKind,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DevicePlatformAvailability {
     pub platform: DevicePlatform,
@@ -731,14 +731,14 @@ pub struct DevicePlatformAvailability {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceToolVersions {
     pub hub: DeviceToolVersion,
     pub agent: DeviceToolVersion,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceToolVersion {
     pub required_version: String,
@@ -753,7 +753,7 @@ Local = "local",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceHostSummaryEas {
     #[serde(deserialize_with = "de_string_6")]
@@ -770,7 +770,7 @@ pub struct DeviceHostSummaryEas {
     pub kind: lit::Eas,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceHostSummarySimlock {
     #[serde(deserialize_with = "de_string_6")]
@@ -787,7 +787,7 @@ pub struct DeviceHostSummarySimlock {
     pub kind: lit::Simlock,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceListInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -809,7 +809,7 @@ Agent = "agent",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceOpenInput {
     pub thread_id: ThreadId,
@@ -826,7 +826,7 @@ pub struct DeviceOpenInput {
     pub boot: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceServiceState {
@@ -857,7 +857,7 @@ pub struct DeviceServiceState {
     pub hosts: Vec<DeviceHostSummary>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceSummary {
     #[serde(deserialize_with = "de_string_6")]
@@ -872,7 +872,7 @@ pub struct DeviceSummary {
     pub physical: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceSession {
     pub thread_id: ThreadId,
@@ -890,7 +890,7 @@ pub struct DeviceSession {
     pub opened_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceServiceStateBootingDevicesItem {
     #[serde(deserialize_with = "de_string_6")]
@@ -906,7 +906,7 @@ pub struct DeviceServiceStateBootingDevicesItem {
     pub thread_id: ThreadId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceShutdownInput {
     #[serde(
@@ -920,7 +920,7 @@ pub struct DeviceShutdownInput {
     pub platform: DevicePlatform,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceSimlockIdentity {
     pub gateway_url: String,
@@ -936,7 +936,7 @@ Env = "env",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceSimlockIdentityError {
     #[serde(rename = "_tag")]
@@ -944,7 +944,7 @@ pub struct DeviceSimlockIdentityError {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceSimlockIdentityInput {
     #[serde(
@@ -963,7 +963,7 @@ pub struct DeviceSimlockIdentityInput {
     pub agent_token: Option<SettingsSecretValue>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceToolCloseInput {
     #[serde(
@@ -994,7 +994,7 @@ DeviceActionUnavailableError(DeviceActionUnavailableError) = Some("DeviceActionU
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceToolUnavailableError {
     #[serde(rename = "_tag")]
@@ -1008,7 +1008,7 @@ pub struct DeviceToolUnavailableError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceToolListResult {
     #[serde(deserialize_with = "de_index_map_string_device_host_statuses_va")]
@@ -1018,7 +1018,7 @@ pub struct DeviceToolListResult {
     pub open: Vec<DeviceToolListResultOpenItem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceToolListResultOpenItem {
     #[serde(deserialize_with = "de_string_6")]
@@ -1027,7 +1027,7 @@ pub struct DeviceToolListResultOpenItem {
     pub device_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceToolOpenInput {
     #[serde(
@@ -1046,7 +1046,7 @@ pub struct DeviceToolOpenInput {
     pub host_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceToolOpenResult {
     pub device: DeviceSummary,
@@ -1054,7 +1054,7 @@ pub struct DeviceToolOpenResult {
     pub quick_start: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceToolOpenResultAgentDevice {
     pub command: String,
@@ -1062,14 +1062,14 @@ pub struct DeviceToolOpenResultAgentDevice {
     pub session: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceToolScreenshotResult {
     pub device: DeviceSummary,
     pub screenshot: DeviceToolScreenshotResultScreenshot,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceToolScreenshotResultScreenshot {
     pub mime_type: lit::ImagePng,
@@ -1080,7 +1080,7 @@ pub struct DeviceToolScreenshotResultScreenshot {
     pub height: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceToolTargetInput {
     #[serde(

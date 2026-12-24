@@ -97,7 +97,7 @@ ActionFailed(GitActionProgressEventActionFailed) = Some("action_failed"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitActionProgressEventActionStarted {
     #[serde(deserialize_with = "de_string")]
@@ -109,7 +109,7 @@ pub struct GitActionProgressEventActionStarted {
     pub phases: Vec<GitActionProgressPhase>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitActionProgressEventPhaseStarted {
     #[serde(deserialize_with = "de_string")]
@@ -129,7 +129,7 @@ pub struct GitActionProgressEventPhaseStarted {
     pub created_branch: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitActionProgressEventHookStarted {
     #[serde(deserialize_with = "de_string")]
@@ -142,7 +142,7 @@ pub struct GitActionProgressEventHookStarted {
     pub hook_name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitActionProgressEventHookOutput {
     #[serde(deserialize_with = "de_string")]
@@ -158,7 +158,7 @@ pub struct GitActionProgressEventHookOutput {
     pub text: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitActionProgressEventHookFinished {
     #[serde(deserialize_with = "de_string")]
@@ -175,7 +175,7 @@ pub struct GitActionProgressEventHookFinished {
     pub duration_ms: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitActionProgressEventActionFinished {
     #[serde(deserialize_with = "de_string")]
@@ -187,7 +187,7 @@ pub struct GitActionProgressEventActionFinished {
     pub result: GitRunStackedActionResult,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRunStackedActionResult {
     pub action: GitStackedAction,
@@ -198,7 +198,7 @@ pub struct GitRunStackedActionResult {
     pub toast: GitRunStackedActionResultToast,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRunStackedActionResultBranch {
     pub status: GitRunStackedActionResultBranchStatus,
@@ -217,7 +217,7 @@ SkippedNotRequested = "skipped_not_requested",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRunStackedActionResultCommit {
     pub status: GitRunStackedActionResultCommitStatus,
@@ -243,7 +243,7 @@ SkippedNotRequested = "skipped_not_requested",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRunStackedActionResultPush {
     pub status: GitRunStackedActionResultPushStatus,
@@ -271,7 +271,7 @@ SkippedUpToDate = "skipped_up_to_date",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRunStackedActionResultPr {
     pub status: GitRunStackedActionResultPrStatus,
@@ -311,7 +311,7 @@ SkippedNotRequested = "skipped_not_requested",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRunStackedActionResultToast {
     #[serde(deserialize_with = "de_string")]
@@ -333,13 +333,13 @@ RunAction(GitRunStackedActionResultToastCtaRunAction) = Some("run_action"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRunStackedActionResultToastCtaNone {
     pub kind: lit::None,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRunStackedActionResultToastCtaOpenPr {
     pub kind: lit::OpenPr,
@@ -348,7 +348,7 @@ pub struct GitRunStackedActionResultToastCtaOpenPr {
     pub url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRunStackedActionResultToastCtaRunAction {
     pub kind: lit::RunAction,
@@ -357,13 +357,13 @@ pub struct GitRunStackedActionResultToastCtaRunAction {
     pub action: GitRunStackedActionToastRunAction,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRunStackedActionToastRunAction {
     pub kind: GitStackedAction,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitActionProgressEventActionFailed {
     #[serde(deserialize_with = "de_string")]
@@ -384,7 +384,7 @@ pub struct GitActionProgressEventActionFailed {
     pub created_branch: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitCommandError {
     #[serde(rename = "_tag")]
@@ -437,7 +437,7 @@ pub struct GitCommandError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitManagerError {
     #[serde(rename = "_tag")]
@@ -469,7 +469,7 @@ TextGenerationError(TextGenerationError) = Some("TextGenerationError"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitPullRequestMaterializationError {
     #[serde(rename = "_tag")]
@@ -487,7 +487,7 @@ pub struct GitPullRequestMaterializationError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TextGenerationError {
     #[serde(rename = "_tag")]
@@ -502,7 +502,7 @@ pub struct TextGenerationError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitPreparePullRequestThreadInput {
     #[serde(deserialize_with = "de_string_2")]
@@ -514,7 +514,7 @@ pub struct GitPreparePullRequestThreadInput {
     pub thread_id: Option<ThreadId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitPreparePullRequestThreadResult {
     pub pull_request: GitPreparePullRequestThreadResultPullRequest,
@@ -526,7 +526,7 @@ pub struct GitPreparePullRequestThreadResult {
     pub is_on_pull_request_head: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitPreparePullRequestThreadResultPullRequest {
     #[serde(deserialize_with = "de_u64")]
@@ -541,7 +541,7 @@ pub struct GitPreparePullRequestThreadResultPullRequest {
     pub state: ChangeRequestState,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitPullRequestRefInput {
     #[serde(deserialize_with = "de_string_2")]
@@ -550,13 +550,13 @@ pub struct GitPullRequestRefInput {
     pub reference: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitResolvePullRequestResult {
     pub pull_request: GitPreparePullRequestThreadResultPullRequest,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct GitRunStackedActionInput {
     #[serde(deserialize_with = "de_string")]
@@ -590,7 +590,7 @@ pub struct GitRunStackedActionInput {
     pub project_id: Option<ProjectId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsBranchStatus {
     #[serde(deserialize_with = "de::required")]
@@ -599,7 +599,7 @@ pub struct VcsBranchStatus {
     pub is_repo: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsCreateRefInput {
     #[serde(deserialize_with = "de_string_2")]
@@ -610,14 +610,14 @@ pub struct VcsCreateRefInput {
     pub switch_ref: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsCreateRefResult {
     #[serde(deserialize_with = "de_string_3")]
     pub ref_name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsCreateWorktreeInput {
     #[serde(deserialize_with = "de_string_2")]
@@ -640,13 +640,13 @@ pub struct VcsCreateWorktreeInput {
     pub path: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsCreateWorktreeResult {
     pub worktree: VcsCreateWorktreeResultWorktree,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsCreateWorktreeResultWorktree {
     #[serde(deserialize_with = "de_string_2")]
@@ -655,7 +655,7 @@ pub struct VcsCreateWorktreeResultWorktree {
     pub ref_name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsInitInput {
     #[serde(deserialize_with = "de_string_2")]
@@ -664,7 +664,7 @@ pub struct VcsInitInput {
     pub kind: Option<VcsDriverKind>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsListRefsInput {
     #[serde(deserialize_with = "de_string_2")]
@@ -703,7 +703,7 @@ Remote = "remote",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsListRefsResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -717,7 +717,7 @@ pub struct VcsListRefsResult {
     pub total_count: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsRef {
     #[serde(deserialize_with = "de_string_3")]
@@ -742,14 +742,14 @@ pub struct VcsRef {
     pub worktree_path: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsPullInput {
     #[serde(deserialize_with = "de_string_2")]
     pub cwd: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsPullResult {
     pub status: VcsPullResultStatus,
@@ -773,7 +773,7 @@ pub enum VcsRefreshStatusResponse {
     Omitted(VcsRefreshStatusResponseOmitted),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsRefreshStatusResult {
     pub is_repo: bool,
@@ -820,7 +820,7 @@ pub struct VcsRefreshStatusResult {
     pub refs_digest: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsRefreshStatusResultWorkingTree {
     #[serde(
@@ -850,7 +850,7 @@ pub struct VcsRefreshStatusResultWorkingTree {
     pub deletions: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsRefreshStatusResultWorkingTreeFilesItem {
     #[serde(deserialize_with = "de_string_4")]
@@ -861,7 +861,7 @@ pub struct VcsRefreshStatusResultWorkingTreeFilesItem {
     pub deletions: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsRefreshStatusResultBranchChanges {
     #[serde(deserialize_with = "de_option_string_6")]
@@ -872,7 +872,7 @@ pub struct VcsRefreshStatusResultBranchChanges {
     pub deletions: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsRefreshStatusResultPr {
     #[serde(deserialize_with = "de_u64")]
@@ -895,7 +895,7 @@ pub struct VcsRefreshStatusResultPr {
     pub updated_at: Option<Option<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsRefreshStatusResponseOmitted {
     pub omitted: lit::True,
@@ -907,7 +907,7 @@ pub struct VcsRefreshStatusResponseOmitted {
     pub refs_digest: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsRemoveWorktreeInput {
     #[serde(deserialize_with = "de_string_2")]
@@ -918,14 +918,9 @@ pub struct VcsRemoveWorktreeInput {
     pub force: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VcsStatusInput {
-    #[serde(deserialize_with = "de_string_2")]
-    pub cwd: String,
-}
+pub type VcsStatusInput = VcsPullInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsStatusLocalResult {
     pub is_repo: bool,
@@ -947,7 +942,7 @@ pub struct VcsStatusLocalResult {
     pub branch_changes: Option<VcsRefreshStatusResultBranchChanges>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsStatusRemoteResult {
     pub has_upstream: bool,
@@ -971,7 +966,7 @@ pub struct VcsStatusRemoteResult {
     pub refs_revision: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsStatusResult {
     pub is_repo: bool,
@@ -1020,7 +1015,7 @@ RemoteUpdated(Box<VcsStatusStreamEventRemoteUpdated>) = Some("remoteUpdated"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsStatusStreamEventSnapshot {
     #[serde(rename = "_tag")]
@@ -1030,7 +1025,7 @@ pub struct VcsStatusStreamEventSnapshot {
     pub remote: Option<VcsStatusRemoteResult>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsStatusStreamEventLocalUpdated {
     #[serde(rename = "_tag")]
@@ -1038,7 +1033,7 @@ pub struct VcsStatusStreamEventLocalUpdated {
     pub local: VcsStatusLocalResult,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsStatusStreamEventRemoteUpdated {
     #[serde(rename = "_tag")]
@@ -1047,7 +1042,7 @@ pub struct VcsStatusStreamEventRemoteUpdated {
     pub remote: Option<VcsStatusRemoteResult>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsStatusSubscriptionInput {
     #[serde(deserialize_with = "de_string_2")]
@@ -1058,7 +1053,7 @@ pub struct VcsStatusSubscriptionInput {
     pub omit_working_tree_files: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsSwitchRefInput {
     #[serde(deserialize_with = "de_string_2")]
@@ -1067,7 +1062,7 @@ pub struct VcsSwitchRefInput {
     pub ref_name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsSwitchRefResult {
     #[serde(deserialize_with = "de_option_string_6")]

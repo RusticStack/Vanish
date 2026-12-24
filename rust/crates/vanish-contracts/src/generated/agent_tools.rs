@@ -11,7 +11,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerProjectOverride {
     #[serde(
@@ -42,7 +42,7 @@ Http(McpHttpTransport) = Some("http"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpStdioTransport {
     pub r#type: lit::Stdio,
@@ -54,7 +54,7 @@ pub struct McpStdioTransport {
     pub env: Vec<McpServerVariable>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerVariable {
     #[serde(deserialize_with = "de_string")]
@@ -77,7 +77,7 @@ pub struct McpServerVariable {
     pub stored_as: Option<McpServerVariableStoredAs>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerVariableStoredAs {
     #[serde(deserialize_with = "de_string")]
@@ -86,7 +86,7 @@ pub struct McpServerVariableStoredAs {
     pub variable: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpHttpTransport {
     pub r#type: lit::Http,
@@ -102,7 +102,7 @@ pub struct McpHttpTransport {
     pub oauth: Option<McpServerOAuth>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerOAuth {
     #[serde(deserialize_with = "de_string")]
@@ -127,7 +127,7 @@ pub struct McpServerOAuth {
     pub client_secret: Option<McpServerOAuthClientSecret>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerOAuthClientSecret {
     #[serde(default, deserialize_with = "de_null_default_string")]
@@ -148,14 +148,14 @@ pub struct McpServerOAuthClientSecret {
     pub stored_as: Option<McpServerOAuthClientSecretStoredAs>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerOAuthClientSecretStoredAs {
     #[serde(deserialize_with = "de_string")]
     pub server: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerConfig {
     #[serde(
@@ -166,7 +166,7 @@ pub struct McpServerConfig {
     pub transport: McpServerTransport,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentMcpServer {
     pub name: String,
@@ -193,7 +193,7 @@ pub struct AgentMcpServer {
     pub icon: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentMcpServerSource {
     pub agent: String,
@@ -213,20 +213,20 @@ pub struct AgentMcpServerSource {
     pub disabled: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentMcpServers {
     pub servers: Vec<AgentMcpServer>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentToolsList {
     pub mcp_servers: Vec<AgentToolsMcpServer>,
     pub skills: Vec<AgentToolsSkill>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentToolsMcpServer {
     #[serde(deserialize_with = "de_string_2")]
@@ -244,7 +244,7 @@ Project = "project",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentToolsSkill {
     pub name: String,
@@ -259,7 +259,7 @@ pub struct AgentToolsSkill {
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentToolsListError {
     #[serde(rename = "_tag")]
@@ -274,7 +274,7 @@ pub struct AgentToolsListError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentToolsListInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -283,7 +283,7 @@ pub struct AgentToolsListInput {
     pub project_id: Option<ProjectId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadToolOverrides {
     #[serde(

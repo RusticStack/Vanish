@@ -66,6 +66,11 @@ fn parse_url(url: &str) -> Option<(&str, Option<(&str, u64)>)> {
     Some((host, page))
 }
 
+/// The host of a pull request's address.
+pub(crate) fn host(url: &str) -> Option<&str> {
+    Some(parse_url(url)?.0)
+}
+
 fn is_visible(link: &Link) -> bool {
     link.source != Source::StackDismissed
 }

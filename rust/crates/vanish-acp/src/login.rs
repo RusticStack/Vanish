@@ -158,6 +158,12 @@ impl Login {
         &self.url
     }
 
+    /// Whether the user's input is a code of this sign-in, so that they can be asked again.
+    #[must_use]
+    pub fn accepts(&self, response: &str) -> bool {
+        accepted_response(&self.state, response).is_some()
+    }
+
     /// Passes the code from the sign-in page to `agy` and waits for it to finish.
     ///
     /// # Errors

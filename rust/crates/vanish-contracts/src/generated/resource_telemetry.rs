@@ -82,7 +82,7 @@ Stopped = "stopped",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct HostPressure {
     pub memory: HostPressureLevel,
@@ -107,7 +107,7 @@ pub struct HostPressure {
     pub severe_since: Option<HostPressureSevereSince>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct HostPressureAgent {
     #[serde(deserialize_with = "de::required")]
@@ -120,7 +120,7 @@ pub struct HostPressureAgent {
     pub cpu_cores: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct HostPressureMacOsMemory {
     #[serde(deserialize_with = "de_u64")]
@@ -129,7 +129,7 @@ pub struct HostPressureMacOsMemory {
     pub agent_bytes: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct HostPressureSevereSince {
     #[serde(
@@ -158,7 +158,7 @@ pub struct HostPressureSevereSince {
     pub io: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopElectronProcessMetric {
     #[serde(deserialize_with = "de_u64_2")]
@@ -195,7 +195,7 @@ pub struct DesktopElectronProcessMetric {
     pub peak_working_set_bytes: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopHostTelemetryHello {
     pub version: lit::N1,
@@ -213,7 +213,7 @@ DesktopUpdateStatus(Box<DesktopUpdateStatusReport>) = Some("desktopUpdateStatus"
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopShellEnvironmentSnapshot {
     pub version: lit::N1,
@@ -223,7 +223,7 @@ pub struct DesktopShellEnvironmentSnapshot {
     pub environment: ShellEnvironmentPatch,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ShellEnvironmentPatch {
     #[serde(
@@ -459,7 +459,7 @@ pub struct ShellEnvironmentPatch {
     pub fnm_multishell_path: Option<Option<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopHostTelemetrySnapshot {
     pub version: lit::N1,
@@ -476,23 +476,9 @@ pub struct DesktopHostTelemetrySnapshot {
     pub electron_processes: Vec<DesktopElectronProcessMetric>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DesktopHostTelemetrySnapshotPower {
-    pub source: HostPowerSource,
-    pub idle: BackgroundBooleanState,
-    #[serde(deserialize_with = "de::required", serialize_with = "json::numbers")]
-    pub idle_seconds: Option<f64>,
-    pub locked: BackgroundBooleanState,
-    pub suspended: bool,
-    pub on_battery: BackgroundBooleanState,
-    pub low_power_mode: BackgroundBooleanState,
-    pub thermal_state: HostPowerThermalState,
-    pub stale: bool,
-    pub updated_at: DateTimeUtc,
-}
+pub type DesktopHostTelemetrySnapshotPower = HostPowerSnapshot;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopUpdateStatusReport {
     pub version: lit::N1,
@@ -524,7 +510,7 @@ pub struct DesktopUpdateStatusReport {
     pub state: DesktopUpdateStateSchema,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopTelemetryCancelDesktopUpdate {
     pub version: lit::N1,
@@ -533,7 +519,7 @@ pub struct DesktopTelemetryCancelDesktopUpdate {
     pub request_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopTelemetryCommitDesktopUpdate {
     pub version: lit::N1,
@@ -554,14 +540,14 @@ CancelDesktopUpdate(DesktopTelemetryCancelDesktopUpdate) = Some("cancelDesktopUp
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopTelemetryServerReady {
     pub version: lit::N1,
     pub r#type: lit::ServerReady,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopTelemetryRevealItemInFolder {
     pub version: lit::N1,
@@ -570,7 +556,7 @@ pub struct DesktopTelemetryRevealItemInFolder {
     pub path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopTelemetrySetDiagnosticsDemand {
     pub version: lit::N1,
@@ -578,7 +564,7 @@ pub struct DesktopTelemetrySetDiagnosticsDemand {
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopTelemetrySetHostPowerIntervals {
     pub version: lit::N1,
@@ -589,7 +575,7 @@ pub struct DesktopTelemetrySetHostPowerIntervals {
     pub idle_interval_ms: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopTelemetryRequestDesktopUpdate {
     pub version: lit::N1,
@@ -610,7 +596,7 @@ pub struct DesktopTelemetryRequestDesktopUpdate {
     pub target_version: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct HostDiskSnapshot {
     #[serde(deserialize_with = "de_string_3")]
@@ -639,7 +625,7 @@ pub struct HostDiskSnapshot {
     pub is_wsl_drive: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct HostResourcesSnapshot {
     #[serde(deserialize_with = "de_u64")]
@@ -672,7 +658,7 @@ pub struct HostResourcesSnapshot {
     pub disks: Option<Vec<HostDiskSnapshot>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceAttributionEntry {
     #[serde(deserialize_with = "de_string")]
@@ -689,14 +675,14 @@ pub struct ResourceAttributionEntry {
     pub duration_ms: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceAttributionSnapshot {
     pub read_at: DateTimeUtc,
     pub entries: Vec<ResourceAttributionEntry>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorCapabilities {
     pub cumulative_cpu_time: bool,
@@ -734,7 +720,7 @@ Shutdown(ResourceMonitorShutdownCommand) = Some("shutdown"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorConfigureCommand {
     pub version: lit::N3,
@@ -746,7 +732,7 @@ pub struct ResourceMonitorConfigureCommand {
     pub external_processes: Vec<ResourceMonitorExternalProcess>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorExternalProcess {
     #[serde(deserialize_with = "de_u64_2")]
@@ -759,7 +745,7 @@ pub struct ResourceMonitorExternalProcess {
     pub start_time_ms: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorSetExternalProcessesCommand {
     pub version: lit::N3,
@@ -767,7 +753,7 @@ pub struct ResourceMonitorSetExternalProcessesCommand {
     pub processes: Vec<ResourceMonitorExternalProcess>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorSetSampleIntervalCommand {
     pub version: lit::N3,
@@ -776,7 +762,7 @@ pub struct ResourceMonitorSetSampleIntervalCommand {
     pub sample_interval_ms: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorSetStreamingCommand {
     pub version: lit::N3,
@@ -784,7 +770,7 @@ pub struct ResourceMonitorSetStreamingCommand {
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorSampleNowCommand {
     pub version: lit::N3,
@@ -793,7 +779,7 @@ pub struct ResourceMonitorSampleNowCommand {
     pub request_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorProcessTableCommand {
     pub version: lit::N3,
@@ -814,7 +800,7 @@ pub struct ResourceMonitorProcessTableCommand {
     pub request_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorReadHistoryCommand {
     pub version: lit::N3,
@@ -825,7 +811,7 @@ pub struct ResourceMonitorReadHistoryCommand {
     pub window_ms: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorMemoryPressureCommand {
     pub version: lit::N3,
@@ -834,14 +820,14 @@ pub struct ResourceMonitorMemoryPressureCommand {
     pub request_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorShutdownCommand {
     pub version: lit::N3,
     pub r#type: lit::Shutdown,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorErrorEvent {
     pub version: lit::N3,
@@ -864,7 +850,7 @@ Error(ResourceMonitorErrorEvent) = Some("error"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorHelloEvent {
     pub version: lit::N3,
@@ -880,7 +866,7 @@ pub struct ResourceMonitorHelloEvent {
     pub capabilities: ResourceMonitorCapabilities,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorSnapshotEvent {
     pub version: lit::N3,
@@ -912,7 +898,7 @@ pub struct ResourceMonitorSnapshotEvent {
     pub processes: Vec<ResourceMonitorProcessSample>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorProcessSample {
     #[serde(deserialize_with = "de_u64_2")]
@@ -961,7 +947,7 @@ AllIo = "all-io",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorProcessTableEvent {
     pub version: lit::N3,
@@ -971,7 +957,7 @@ pub struct ResourceMonitorProcessTableEvent {
     pub processes: Vec<ResourceMonitorProcessTableEntry>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorProcessTableEntry {
     #[serde(
@@ -999,7 +985,7 @@ pub struct ResourceMonitorProcessTableEntry {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorHistoryChunkEvent {
     pub version: lit::N3,
@@ -1010,7 +996,7 @@ pub struct ResourceMonitorHistoryChunkEvent {
     pub snapshots: Vec<ResourceMonitorSnapshotEvent>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceMonitorMemoryPressureEvent {
     pub version: lit::N3,
@@ -1021,7 +1007,7 @@ pub struct ResourceMonitorMemoryPressureEvent {
     pub level: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceTelemetryAggregate {
     #[serde(deserialize_with = "de_u64")]
@@ -1048,7 +1034,7 @@ pub struct ResourceTelemetryAggregate {
     pub process_exits: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceTelemetryGroups {
     pub backend: ResourceTelemetryAggregate,
@@ -1057,7 +1043,7 @@ pub struct ResourceTelemetryGroups {
     pub all_t3: ResourceTelemetryAggregate,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceTelemetryHealth {
     pub native: ResourceTelemetrySourceHealth,
@@ -1078,7 +1064,7 @@ pub struct ResourceTelemetryHealth {
     pub inaccessible_process_count: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceTelemetrySourceHealth {
     pub status: ResourceTelemetrySourceStatus,
@@ -1087,7 +1073,7 @@ pub struct ResourceTelemetrySourceHealth {
     pub last_error: EffectOption<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceTelemetryHistory {
     pub read_at: DateTimeUtc,
@@ -1106,7 +1092,7 @@ pub struct ResourceTelemetryHistory {
     pub incremental: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceTelemetryHistoryBucket {
     pub started_at: DateTimeUtc,
@@ -1125,7 +1111,7 @@ pub struct ResourceTelemetryHistoryBucket {
     pub max_process_count: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceTelemetryProcessSummary {
     pub identity: ResourceTelemetryProcessIdentity,
@@ -1159,7 +1145,7 @@ pub struct ResourceTelemetryProcessSummary {
     pub sample_count: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceTelemetryProcessIdentity {
     #[serde(deserialize_with = "de_u64_2")]
@@ -1168,7 +1154,7 @@ pub struct ResourceTelemetryProcessIdentity {
     pub start_time_ms: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceTelemetryHistoryInput {
     #[serde(deserialize_with = "de_u64")]
@@ -1183,7 +1169,7 @@ pub struct ResourceTelemetryHistoryInput {
     pub since_timestamp: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceTelemetryProcess {
     pub identity: ResourceTelemetryProcessIdentity,
@@ -1241,14 +1227,14 @@ pub struct ResourceTelemetryProcess {
     pub last_seen_at: DateTimeUtc,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceTelemetryRetryResult {
     pub accepted: bool,
     pub snapshot: ResourceTelemetrySnapshot,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourceTelemetrySnapshot {
     pub read_at: DateTimeUtc,
