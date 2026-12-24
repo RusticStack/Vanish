@@ -19,7 +19,8 @@ use vanish_contracts::{
     ServerProviderSlashCommandInput, ServerProviderState as State, ServerProviderUsageLimits,
 };
 
-pub use launch::LaunchSettingsError;
+pub use launch::{LaunchArgumentError, LaunchSettingsError};
+use launch::Chat;
 
 use crate::env::{self, Env};
 use crate::instances::Instance;
@@ -269,6 +270,35 @@ impl ClaudeAccount {
     pub fn launch_settings(&self, cwd: Option<&Path>) -> Result<Map<String, Value>, LaunchSettingsError> {
         let settings = launch::settings(&self.arguments, cwd, &env::home(&self.env))?;
         Ok(settings.unwrap_or_default())
+    }
+
+    /// What a chat in a folder is started with. Reads the files the launch arguments name.
+    pub(crate) fn chat(&self, cwd: Option<&Path>) -> Result<Chat, LaunchArgumentError> {
+        let mut chat = launch::chat(&self.arguments, cwd, &env::home(&self.env))?;
+        let window = self.settings.auto_compact_window.trim();
+        if !window.is_empty() {
+            let number = window.parse::<u64>().map_or(Value::Null, Value::from);
+            chat.settings.insert("autoCompactWindow".to_owned(), number);
+            // Claude Code ranks this variable above the setting.
+            let env = chat.settings.entry("env").or_insert_with(|| json!({}));
+            if let Some(env) = env.as_object_mut() {
+                env.insert("CLAUDE_CODE_AUTO_COMPACT_WINDOW".to_owned(), json!(window));
+            }
+        }
+        Ok(chat)
+    }
+
+    /// How long Claude Code keeps a subagent's prompt cached, when the user chose it.
+    pub(crate) fn subagent_cache(&self, cwd: Option<&Path>) -> Option<String> {
+        let known = |value: &str| matches!(value, "5m" | "1h").then(|| value.to_owned());
+        if let Some(chosen) = env::get(&self.env, "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL").and_then(known) {
+            return Some(chosen);
+        }
+        self.sources.setting(cwd, "subagentPromptCacheTtl").and_then(|value| known(value.as_str()?))
+    }
+
+    pub(crate) fn worker(&self) -> &Claude {
+        &self.claude
     }
 
     /// Accounts with the same key can continue each other's threads.

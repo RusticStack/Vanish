@@ -1,7 +1,6 @@
 //! What clients are sent of the accounts, and the request to refresh them. Replaces the provider
 //! parts of `ws.ts`.
 
-use sha2::{Digest, Sha256};
 use vanish_contracts::{
     ProviderRuntimeModeLimitsInput, ProviderRuntimeModeLimitsResult, ProviderSetupError,
     ServerProvider, ServerProviderSkill, ServerProviderSlashCommand, ServerProviderUpdatedPayload,
@@ -63,8 +62,7 @@ fn with_usage_command(providers: &mut [ServerProvider]) {
 /// The same after a restart.
 fn digest(provider: &ServerProvider) -> Option<String> {
     let text = serde_json::to_vec(&(&provider.slash_commands, &provider.skills)).ok()?;
-    let hash = Sha256::digest(&text);
-    Some(hash.iter().take(8).map(|byte| format!("{byte:02x}")).collect())
+    Some(crate::short_hash(&text))
 }
 
 fn names(commands: &[ServerProviderSlashCommand]) -> Vec<ServerProviderSlashCommand> {
