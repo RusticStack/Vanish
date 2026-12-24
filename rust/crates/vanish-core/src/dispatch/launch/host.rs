@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use vanish_contracts::{
-    ChatAttachment, OrchestrationMessageContext, ProjectId, ThreadId,
+    ChatAttachment, ModelSelection, OrchestrationMessageContext, ProjectId, ThreadId,
 };
 use vanish_git::GitDriver;
 use vanish_workspace::taskfolders::TaskFolders;
@@ -22,6 +22,9 @@ pub struct BranchNameRequest {
     pub message: String,
     pub attachments: Vec<ChatAttachment>,
     pub context: Option<OrchestrationMessageContext>,
+    /// The new thread's own model: its account is the only one that may stand in when the
+    /// account chosen for short texts is off, missing or signed out.
+    pub model_selection: ModelSelection,
 }
 
 /// Whether the project's script may still be typed into the terminal. Asked right before,
