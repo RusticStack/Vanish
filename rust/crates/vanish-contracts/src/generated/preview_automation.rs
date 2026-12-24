@@ -82,7 +82,7 @@ EnvironmentPort(BrowserNavigationTargetEnvironmentPort) = Some("environment-port
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserNavigationTargetUrl {
     pub kind: lit::Url,
@@ -90,7 +90,7 @@ pub struct BrowserNavigationTargetUrl {
     pub url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserNavigationTargetEnvironmentPort {
     pub kind: lit::EnvironmentPort,
@@ -109,7 +109,7 @@ Https = "https",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpCapabilityUnavailableError {
     #[serde(rename = "_tag")]
@@ -129,7 +129,7 @@ pub struct McpCapabilityUnavailableError {
     pub provider_instance_id: Option<ProviderInstanceId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationActInput {
     pub action: PreviewAutomationActInputAction,
@@ -245,7 +245,7 @@ Shift = "Shift",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationActionEvent {
     pub id: String,
@@ -267,7 +267,7 @@ Interrupted = "interrupted",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationClickInput {
@@ -321,7 +321,7 @@ checked!(
     check_preview_automation_click_input
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationClientDisconnectedError {
     #[serde(rename = "_tag")]
@@ -348,7 +348,7 @@ pub struct PreviewAutomationClientDisconnectedError {
     pub timeout_ms: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationConsoleEntry {
     pub level: String,
@@ -358,7 +358,7 @@ pub struct PreviewAutomationConsoleEntry {
     pub source: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationControlInterruptedError {
     #[serde(rename = "_tag")]
@@ -405,7 +405,7 @@ Boolean = "boolean",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationDialogInput {
     #[serde(
@@ -421,7 +421,7 @@ pub struct PreviewAutomationDialogInput {
     pub auth_challenge_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationDragInput {
     #[serde(
@@ -465,7 +465,7 @@ PreviewAutomationMalformedResponseError(Box<PreviewAutomationMalformedResponseEr
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationRecordingTransferError {
     #[serde(rename = "_tag")]
@@ -479,7 +479,7 @@ pub struct PreviewAutomationRecordingTransferError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationRecordingDesktopUpdateRequiredError {
     #[serde(rename = "_tag")]
@@ -493,7 +493,7 @@ pub struct PreviewAutomationRecordingDesktopUpdateRequiredError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationRecordingTooLargeError {
     #[serde(rename = "_tag")]
@@ -507,7 +507,7 @@ pub struct PreviewAutomationRecordingTooLargeError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationRecordingDeadlineExpiredError {
     #[serde(rename = "_tag")]
@@ -521,7 +521,7 @@ pub struct PreviewAutomationRecordingDeadlineExpiredError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationUnavailableError {
     #[serde(rename = "_tag")]
@@ -540,7 +540,7 @@ pub struct PreviewAutomationUnavailableError {
     pub provider_instance_id: Option<ProviderInstanceId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationNoAvailableHostError {
     #[serde(rename = "_tag")]
@@ -603,7 +603,7 @@ pub struct PreviewAutomationNoAvailableHostError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationUnsupportedClientError {
     #[serde(rename = "_tag")]
@@ -637,7 +637,7 @@ pub struct PreviewAutomationUnsupportedClientError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationTabNotFoundError {
     #[serde(rename = "_tag")]
@@ -671,7 +671,7 @@ pub struct PreviewAutomationTabNotFoundError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationTimeoutError {
     #[serde(rename = "_tag")]
@@ -726,7 +726,7 @@ pub struct PreviewAutomationTimeoutError {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationExecutionError {
     #[serde(rename = "_tag")]
@@ -762,7 +762,7 @@ pub struct PreviewAutomationExecutionError {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationInvalidSelectorError {
     #[serde(rename = "_tag")]
@@ -813,7 +813,7 @@ Selector = "selector",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationTargetNotEditableError {
     #[serde(rename = "_tag")]
@@ -863,7 +863,7 @@ Selector = "selector",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationResultTooLargeError {
     #[serde(rename = "_tag")]
@@ -903,7 +903,7 @@ pub struct PreviewAutomationResultTooLargeError {
     pub maximum_bytes: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationRequestQueueClosedError {
     #[serde(rename = "_tag")]
@@ -930,7 +930,7 @@ pub struct PreviewAutomationRequestQueueClosedError {
     pub timeout_ms: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationRemoteUnavailableError {
     #[serde(rename = "_tag")]
@@ -964,7 +964,7 @@ pub struct PreviewAutomationRemoteUnavailableError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationMalformedResponseError {
     #[serde(rename = "_tag")]
@@ -991,7 +991,7 @@ pub struct PreviewAutomationMalformedResponseError {
     pub timeout_ms: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationEvaluateInput {
     #[serde(
@@ -1006,7 +1006,7 @@ pub struct PreviewAutomationEvaluateInput {
     pub await_promise: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationHost {
     #[serde(deserialize_with = "de_string_5")]
@@ -1016,7 +1016,7 @@ pub struct PreviewAutomationHost {
     pub supported_operations: Option<Vec<PreviewAutomationOperation>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationHostFocus {
     #[serde(deserialize_with = "de_string_5")]
@@ -1029,7 +1029,7 @@ pub struct PreviewAutomationHostFocus {
     pub live_tabs: Option<Vec<PreviewAutomationHostFocusLiveTabsItem>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationHostFocusLiveTabsItem {
     pub thread_id: ThreadId,
@@ -1039,7 +1039,7 @@ pub struct PreviewAutomationHostFocusLiveTabsItem {
     pub visible: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationHostIdentity {
     #[serde(deserialize_with = "de_string_5")]
@@ -1047,7 +1047,7 @@ pub struct PreviewAutomationHostIdentity {
     pub environment_id: EnvironmentId,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationHoverInput {
@@ -1093,7 +1093,7 @@ checked!(
     check_preview_automation_hover_input
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationLoadError {
     pub url: String,
@@ -1102,7 +1102,7 @@ pub struct PreviewAutomationLoadError {
     pub description: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationNavigateInput {
@@ -1142,7 +1142,7 @@ None = "none",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationNetworkEntry {
     pub url: String,
@@ -1155,7 +1155,7 @@ pub struct PreviewAutomationNetworkEntry {
     pub timestamp: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationOpenInput {
@@ -1189,7 +1189,7 @@ checked!(
     check_preview_automation_open_input
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationPressInput {
     #[serde(
@@ -1211,7 +1211,7 @@ pub enum PreviewAutomationPressInputKey {
     Text(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationProfile {
     #[serde(deserialize_with = "de_string_7")]
@@ -1221,7 +1221,7 @@ pub struct PreviewAutomationProfile {
     pub incognito: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationRecordingArtifact {
     pub id: String,
@@ -1234,7 +1234,7 @@ pub struct PreviewAutomationRecordingArtifact {
     pub created_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationRecordingStatus {
     #[serde(deserialize_with = "de_string_5")]
@@ -1244,7 +1244,7 @@ pub struct PreviewAutomationRecordingStatus {
     pub started_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationRequest {
     #[serde(deserialize_with = "de_string_2")]
@@ -1266,7 +1266,7 @@ pub struct PreviewAutomationRequest {
     pub timeout_ms: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationResizeInput {
@@ -1320,7 +1320,7 @@ Landscape = "landscape",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationResizeResult {
     #[serde(deserialize_with = "de_string_5")]
@@ -1330,7 +1330,7 @@ pub struct PreviewAutomationResizeResult {
     pub viewport: Option<PreviewRenderedViewportSize>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationResponse {
     #[serde(deserialize_with = "de_string_5")]
@@ -1350,7 +1350,7 @@ pub struct PreviewAutomationResponse {
     pub error: Option<PreviewAutomationResponseError>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationResponseError {
     #[serde(rename = "_tag", deserialize_with = "de_string_2")]
@@ -1364,7 +1364,7 @@ pub struct PreviewAutomationResponseError {
     pub detail: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationScrollInput {
@@ -1404,7 +1404,7 @@ checked!(
     check_preview_automation_scroll_input
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationSelectInput {
@@ -1440,13 +1440,13 @@ checked!(
     check_preview_automation_select_input
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationSelectResult {
     pub selected: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationSetColorSchemeInput {
     #[serde(
@@ -1458,7 +1458,7 @@ pub struct PreviewAutomationSetColorSchemeInput {
     pub color_scheme: PreviewAutomationColorScheme,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationSetColorSchemeResult {
     #[serde(deserialize_with = "de_string_5")]
@@ -1466,7 +1466,7 @@ pub struct PreviewAutomationSetColorSchemeResult {
     pub color_scheme: PreviewAutomationColorScheme,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationSnapshot {
     pub url: String,
@@ -1484,18 +1484,9 @@ pub struct PreviewAutomationSnapshot {
     pub full_screenshot: Option<PreviewAutomationSnapshotFullScreenshot>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PreviewAutomationSnapshotScreenshot {
-    pub mime_type: lit::ImagePng,
-    pub data: String,
-    #[serde(deserialize_with = "de_i64")]
-    pub width: i64,
-    #[serde(deserialize_with = "de_i64")]
-    pub height: i64,
-}
+pub type PreviewAutomationSnapshotScreenshot = DeviceToolScreenshotResultScreenshot;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationSnapshotFullScreenshot {
     pub data: String,
@@ -1505,7 +1496,7 @@ pub struct PreviewAutomationSnapshotFullScreenshot {
     pub height: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationSnapshotInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1514,7 +1505,7 @@ pub struct PreviewAutomationSnapshotInput {
     pub pixels_required: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationSnapshotMetadata {
     pub url: String,
@@ -1532,16 +1523,9 @@ pub struct PreviewAutomationSnapshotMetadata {
     pub full_screenshot: Option<PreviewAutomationSnapshotFullScreenshot>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PreviewAutomationSnapshotMetadataScreenshot {
-    #[serde(deserialize_with = "de_i64")]
-    pub width: i64,
-    #[serde(deserialize_with = "de_i64")]
-    pub height: i64,
-}
+pub type PreviewAutomationSnapshotMetadataScreenshot = DesktopBrowserCommandViewerSizeSize;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationStatus {
     pub available: bool,
@@ -1591,7 +1575,7 @@ pub struct PreviewAutomationStatus {
     pub default_profile_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationStatusControl {
     pub owner: PreviewAutomationTabOwner,
@@ -1600,7 +1584,7 @@ pub struct PreviewAutomationStatusControl {
     pub generation: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationStatusDialog {
     pub r#type: String,
@@ -1610,14 +1594,14 @@ pub struct PreviewAutomationStatusDialog {
     pub auth_challenge_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationStatusFileChooser {
     pub multiple: bool,
     pub accept: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationStatusDownloadsItem {
     pub file_name: String,
@@ -1628,7 +1612,7 @@ pub struct PreviewAutomationStatusDownloadsItem {
     pub completed_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationStatusTabsItem {
     #[serde(deserialize_with = "de_string_5")]
@@ -1662,7 +1646,7 @@ Request(PreviewAutomationStreamEventRequest) = Some("request"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationStreamEventConnected {
     pub r#type: lit::Connected,
@@ -1670,7 +1654,7 @@ pub struct PreviewAutomationStreamEventConnected {
     pub connection_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationStreamEventRequest {
     pub r#type: lit::Request,
@@ -1679,7 +1663,7 @@ pub struct PreviewAutomationStreamEventRequest {
     pub request: PreviewAutomationRequest,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationTabTargetInput {
     #[serde(
@@ -1690,7 +1674,7 @@ pub struct PreviewAutomationTabTargetInput {
     pub tab_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationTimeoutDetail {
     #[serde(deserialize_with = "de_u64_2")]
@@ -1699,7 +1683,7 @@ pub struct PreviewAutomationTimeoutDetail {
     pub pending_stages: Vec<PreviewAutomationSnapshotStage>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationTypeInput {
@@ -1736,7 +1720,7 @@ checked!(
     check_preview_automation_type_input
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationUploadInput {
@@ -1772,7 +1756,7 @@ checked!(
     check_preview_automation_upload_input
 );
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAutomationWaitForInput {
@@ -1818,7 +1802,7 @@ checked!(
     check_preview_automation_wait_for_input
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewUrlResolution {
     pub requested_url: String,

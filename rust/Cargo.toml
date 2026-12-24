@@ -17,6 +17,14 @@ unwrap_used = "warn"
 expect_used = "warn"
 panic = "warn"
 
+[profile.dev]
+debug = "line-tables-only"
+
+# Nothing changes this crate in most worktrees: its incremental data only cost memory and disk.
+[profile.dev.package.vanish-contracts]
+debug = false
+incremental = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

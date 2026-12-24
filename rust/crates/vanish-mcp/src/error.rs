@@ -38,7 +38,11 @@ impl Failure {
 
     #[must_use]
     pub fn json(&self) -> Value {
-        json!({"code": self.code, "message": self.message})
+        json!({
+            "_tag": "OrchestratorMcpFailure",
+            "code": self.code,
+            "message": self.message,
+        })
     }
 }
 
@@ -49,6 +53,8 @@ pub enum ToolError {
     Arguments(String),
     #[error("{0}")]
     Failure(#[from] Failure),
+    #[error("{0}")]
+    Text(String),
     /// A failure with its own fields, as some tools have.
     #[error("{0}")]
     Json(Value),

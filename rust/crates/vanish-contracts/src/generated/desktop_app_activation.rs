@@ -28,7 +28,7 @@ Win32 = "win32",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopAppActivationFailure {
     pub version: lit::N1,
@@ -40,7 +40,7 @@ pub struct DesktopAppActivationFailure {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopAppActivationRequest {
     pub version: lit::N1,
@@ -59,7 +59,7 @@ pub enum DesktopAppActivationResponse {
     DesktopAppActivationFailure(DesktopAppActivationFailure),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopAppActivationSuccess {
     pub version: lit::N1,

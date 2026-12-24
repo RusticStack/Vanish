@@ -5,9 +5,9 @@ use std::borrow::Borrow;
 
 pub use super::attachments::thread_attachment_ids;
 use vanish_contracts::{
-    CheckpointId, CommandId, ContextHandoffId, DateTimeUtc, MessageId, NodeId, OrchestrationV2AppThread,
-    OrchestrationV2Checkpoint,
-    OrchestrationV2CheckpointScope, OrchestrationV2ContextHandoff, OrchestrationV2ContextTransfer,
+    CheckpointId, CommandId, ContextHandoffId, DateTimeUtc, MessageId, NodeId,
+    OrchestrationV2AppThread, OrchestrationV2Checkpoint, OrchestrationV2CheckpointScope,
+    OrchestrationV2ContextHandoff, OrchestrationV2ContextTransfer,
     OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode, OrchestrationV2PlanArtifact,
     OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
     OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2RuntimeRequest,
@@ -46,7 +46,12 @@ pub fn runs(conn: &Connection, thread_id: &ThreadId) -> Result<Vec<Orchestration
 }
 
 pub fn run(conn: &Connection, run_id: &RunId) -> Result<Option<OrchestrationV2Run>, Error> {
-    one(conn, "run", "SELECT body FROM runs WHERE id = ?1", [run_id.as_str()])
+    one(
+        conn,
+        "run",
+        "SELECT body FROM runs WHERE id = ?1",
+        [run_id.as_str()],
+    )
 }
 
 /// The thread's records of one kind, in the order they were first written.
@@ -85,8 +90,7 @@ pub fn run_attempts(
     conn: &Connection,
     thread_id: &ThreadId,
 ) -> Result<Vec<OrchestrationV2RunAttempt>, Error> {
-    let mut attempts: Vec<OrchestrationV2RunAttempt> =
-        records_of(conn, thread_id, rows::ATTEMPT)?;
+    let mut attempts: Vec<OrchestrationV2RunAttempt> = records_of(conn, thread_id, rows::ATTEMPT)?;
     attempts.sort_by(|a, b| {
         (text_of(&a.run_id), a.attempt_ordinal).cmp(&(text_of(&b.run_id), b.attempt_ordinal))
     });
@@ -438,8 +442,7 @@ pub fn checkpoint_scopes(
     conn: &Connection,
     thread_id: &ThreadId,
 ) -> Result<Vec<OrchestrationV2CheckpointScope>, Error> {
-    let mut scopes: Vec<OrchestrationV2CheckpointScope> =
-        records_of(conn, thread_id, rows::SCOPE)?;
+    let mut scopes: Vec<OrchestrationV2CheckpointScope> = records_of(conn, thread_id, rows::SCOPE)?;
     scopes.sort_by(|a, b| {
         (a.ordinal_within_parent, text_of(&a.id)).cmp(&(b.ordinal_within_parent, text_of(&b.id)))
     });

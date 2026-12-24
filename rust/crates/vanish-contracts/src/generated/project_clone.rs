@@ -26,19 +26,15 @@ Checkout = "checkout",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectCloneActionInput {
-    pub project_id: ProjectId,
-}
+pub type ProjectCloneActionInput = ProjectCreateFromThreadResult;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectCloneActionResult {
     pub applied: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectCloneSnapshot {
     pub project_id: ProjectId,
@@ -69,7 +65,7 @@ pub struct ProjectCloneSnapshot {
     pub sequence: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectCloneStartInput {
     pub project_id: ProjectId,
@@ -102,7 +98,7 @@ pub struct ProjectCloneStartInput {
     pub subdirectory: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectCloneStartResult {
     pub project_id: ProjectId,
@@ -114,8 +110,7 @@ pub struct ProjectCloneStartResult {
     pub repository: Option<SourceControlRepositoryInfo>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct ProjectCloneSubscribeInput {}
+pub type ProjectCloneSubscribeInput = AgentSessionScanInput;
 
 pub type ProjectCloneListEvent = Vec<ProjectCloneSnapshot>;
 

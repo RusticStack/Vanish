@@ -54,7 +54,7 @@ export function NumberControl(props: {
       <Input
         class="w-14"
         size="sm"
-        accessibilityLabel={`${props.label} in ${props.unit}`}
+        accessibilityLabel={props.unit ? `${props.label} in ${props.unit}` : `${props.label}: amount`}
         disabled={props.disabled}
         placeholder={props.value === null ? "Mixed" : undefined}
         value={typed() ?? (props.value === null ? "" : String(props.value))}
@@ -75,8 +75,39 @@ export function NumberControl(props: {
         disabled={props.disabled || (props.value ?? props.min) >= props.max}
         onPress={() => step(1)}
       />
-      <Text class="min-w-8 text-xs text-muted-foreground">{props.unit}</Text>
+      {props.unit ? <Text class="min-w-8 text-xs text-muted-foreground">{props.unit}</Text> : null}
     </View>
+  );
+}
+
+/** A time of day, "HH:MM". Anything that is no time is put back. */
+export function TimeInput(props: { label: string; value: string; disabled?: boolean; onChange: (time: string) => void }) {
+  const typed = signal<string | null>(null);
+  const read = (text: string) => {
+    const match = /^(\d{1,2})[:.]?(\d{2})?$/.exec(text.trim());
+    const hours = Number(match?.[1]);
+    const minutes = Number(match?.[2] ?? 0);
+    return match && hours < 24 && minutes < 60 ? `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}` : null;
+  };
+  const commit = () => {
+    const text = untracked(typed);
+    typed.set(null);
+    const time = text === null ? null : read(text);
+    if (time !== null && time !== props.value) props.onChange(time);
+  };
+  return (
+    <Input
+      class="w-18"
+      size="sm"
+      accessibilityLabel={props.label}
+      placeholder="HH:MM"
+      disabled={props.disabled}
+      invalid={typed() !== null && typed()!.length > 4 && read(typed()!) === null}
+      value={typed() ?? props.value}
+      onChange={typed.set}
+      onSubmit={commit}
+      onBlur={commit}
+    />
   );
 }
 

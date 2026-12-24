@@ -203,6 +203,23 @@ async fn recorded_reads() {
                         found.push(("timeline", difference));
                     }
                 }
+                for (id, thread) in reads["threads"].as_object().unwrap() {
+                    let expected = &thread["find"];
+                    if expected.is_null() || expected["result"].get("failed").is_some() {
+                        continue;
+                    }
+                    checked.push("find");
+                    let input: vanish_contracts::OrchestrationV2SearchThreadInput =
+                        serde_json::from_value(serde_json::json!({
+                            "threadId": id,
+                            "query": expected["query"],
+                        }))
+                        .unwrap();
+                    let actual = read::search_thread(conn, &input)?;
+                    if let Some(difference) = compare(&expected["result"], Some(&actual)) {
+                        found.push(("find", difference));
+                    }
+                }
                 checked.push("snapshot list");
                 let mut actual = read::shell_snapshot(conn)?;
                 // Accepted: our cursor counts project changes too, TypeScript's only thread

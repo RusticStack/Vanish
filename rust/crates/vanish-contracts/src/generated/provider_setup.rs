@@ -11,7 +11,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatGptHandoffInput {
     pub instance_id: ProviderInstanceId,
@@ -24,7 +24,7 @@ pub struct ChatGptHandoffInput {
     pub profile: Option<ChatGptReconnectProfile>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatGptReconnectProfile {
     #[serde(deserialize_with = "de_string_3")]
@@ -74,14 +74,14 @@ Finished(Box<ChatGptHandoffStateFinished>) = Some("finished"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatGptHandoffStateAuth {
     pub phase: lit::Auth,
     pub state: ProviderAuthState,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthState {
     pub instance_id: ProviderInstanceId,
@@ -126,7 +126,7 @@ Cancelled = "cancelled",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthMethod {
     #[serde(deserialize_with = "de_string_4")]
@@ -167,7 +167,7 @@ Credentials(ProviderAuthInteractionCredentials) = Some("credentials"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthInteractionBrowser {
     pub r#type: lit::Browser,
@@ -197,7 +197,7 @@ Code = "code",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthInteractionDeviceCode {
     pub r#type: lit::DeviceCode,
@@ -209,7 +209,7 @@ pub struct ProviderAuthInteractionDeviceCode {
     pub user_code: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthInteractionTerminal {
     pub r#type: lit::Terminal,
@@ -225,7 +225,7 @@ pub struct ProviderAuthInteractionTerminal {
     pub output_offset: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthInteractionCredentials {
     pub r#type: lit::Credentials,
@@ -235,7 +235,7 @@ pub struct ProviderAuthInteractionCredentials {
     pub fields: Vec<ProviderAuthInteractionCredentialsFieldsItem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthInteractionCredentialsFieldsItem {
     #[serde(deserialize_with = "de_string_4")]
@@ -252,21 +252,21 @@ T3 = "t3",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatGptHandoffStateFinished {
     pub phase: lit::Finished,
     pub profile: ChatGptTransferredProfile,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatGptTransferredProfile {
     pub registration: ChatGptReconnectProfile,
     pub credentials: ChatGptTransferredProfileCredentials,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatGptTransferredProfileCredentials {
     pub client_id: String,
@@ -287,21 +287,21 @@ pub struct ChatGptTransferredProfileCredentials {
     pub email: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatGptImportProfileInput {
     pub instance_id: ProviderInstanceId,
     pub profile: ChatGptTransferredProfile,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatGptReconnectProfileInput {
     pub instance_id: ProviderInstanceId,
     pub method_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthCancelInput {
     pub instance_id: ProviderInstanceId,
@@ -309,7 +309,7 @@ pub struct ProviderAuthCancelInput {
     pub flow_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthCompleteInput {
     pub instance_id: ProviderInstanceId,
@@ -319,7 +319,7 @@ pub struct ProviderAuthCompleteInput {
     pub callback_url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthRemoveMethodInput {
     pub instance_id: ProviderInstanceId,
@@ -327,7 +327,7 @@ pub struct ProviderAuthRemoveMethodInput {
     pub method_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthRespondInput {
     pub instance_id: ProviderInstanceId,
@@ -346,7 +346,7 @@ Credentials(ProviderAuthResponseCredentials) = Some("credentials"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthResponseBrowser {
     pub r#type: lit::Browser,
@@ -360,7 +360,7 @@ Decline = "decline",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthResponseTerminal {
     pub r#type: lit::Terminal,
@@ -380,7 +380,7 @@ pub struct ProviderAuthResponseTerminal {
     pub size: Option<ProviderAuthResponseTerminalSize>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthResponseTerminalSize {
     #[serde(deserialize_with = "de_u64")]
@@ -389,7 +389,7 @@ pub struct ProviderAuthResponseTerminalSize {
     pub rows: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthResponseCredentials {
     pub r#type: lit::Credentials,
@@ -397,7 +397,7 @@ pub struct ProviderAuthResponseCredentials {
     pub values: IndexMap<String, String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderAuthStartInput {
     pub instance_id: ProviderInstanceId,
@@ -428,7 +428,7 @@ Client = "client",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderInstallCancelInput {
     pub instance_id: ProviderInstanceId,
@@ -436,7 +436,7 @@ pub struct ProviderInstallCancelInput {
     pub operation_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderInstallState {
     pub driver: ProviderDriverKind,
@@ -487,7 +487,7 @@ Local = "local",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderSetupError {
     #[serde(rename = "_tag")]
@@ -503,7 +503,7 @@ pub struct ProviderSetupError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderSetupInput {
     pub instance_id: ProviderInstanceId,

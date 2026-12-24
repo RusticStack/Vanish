@@ -278,6 +278,11 @@ impl ClaudeCatalog {
             .map_or_else(|| reported.to_owned(), |entry| entry.model.slug.clone())
     }
 
+    /// All models, whatever version is installed.
+    pub(crate) fn all(&self) -> Vec<ServerProviderModel> {
+        self.models.iter().map(|entry| entry.model.clone()).collect()
+    }
+
     /// The models the installed version knows.
     #[must_use]
     pub fn for_version(&self, installed: Option<&str>) -> Vec<ServerProviderModel> {
@@ -551,6 +556,119 @@ impl ClaudeCatalog {
         self.find(model)
             .and_then(|entry| entry.model.capabilities.as_ref())
             .is_some_and(|capabilities| select(options::descriptors(Some(capabilities)), "effort").is_some())
+    }
+}
+
+/// A list with the user's own models, which all get the switch for Ultracode.
+pub(crate) fn with_own_models(
+    models: Vec<ServerProviderModel>,
+    own: &[CustomModelSetting],
+) -> Vec<ServerProviderModel> {
+    let none = ModelCapabilities { option_descriptors: Some(Vec::new()), ..ModelCapabilities::default() };
+    let mut models = super::with_custom_models(models, own, Some(&none));
+    for model in models.iter_mut().filter(|model| model.is_custom) {
+        model.capabilities = model.capabilities.take().map(with_ultracode_switch);
+    }
+    models
+}
+
+/// The highest effort one settings file allows. Claude Code lowers every higher one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct EffortCap {
+    all: Option<usize>,
+    /// By the key of `modelSettings`.
+    models: Vec<(String, usize)>,
+}
+
+fn effort_rank(level: &str) -> Option<usize> {
+    EFFORTS.iter().position(|known| *known == level)
+}
+
+impl EffortCap {
+    pub(crate) fn read(settings: &serde_json::Map<String, Value>) -> Option<Self> {
+        let level = |settings: &serde_json::Map<String, Value>| {
+            effort_rank(settings.get("maxEffortLevel")?.as_str()?)
+        };
+        let models = settings.get("modelSettings").and_then(Value::as_object);
+        let cap = Self {
+            all: level(settings),
+            models: models
+                .into_iter()
+                .flatten()
+                .filter_map(|(model, settings)| Some((model.clone(), level(settings.as_object()?)?)))
+                .collect(),
+        };
+        (cap != Self::default()).then_some(cap)
+    }
+}
+
+impl ClaudeCatalog {
+    /// The model a key of `modelSettings` means. Only a family counts as a nickname; any other
+    /// key names the longest slug it contains.
+    fn capped_model(&self, key: &str) -> Option<&str> {
+        let key = key.trim().to_lowercase();
+        let family = key.strip_suffix("[1m]").unwrap_or(&key);
+        let mut shipped = self.models.iter().map(|entry| &entry.model).filter(|model| !model.is_custom);
+        if is_family(family) {
+            return shipped
+                .find(|model| model.aliases.iter().flatten().any(|alias| alias == family))
+                .map(|model| model.slug.as_str());
+        }
+        let mut found: Option<&str> = None;
+        for model in shipped.filter(|model| key.contains(&model.slug)) {
+            if found.is_none_or(|found| model.slug.len() > found.len()) {
+                found = Some(&model.slug);
+            }
+        }
+        found
+    }
+
+    /// Says at each effort above what the settings allow what runs instead. The choices stay, so
+    /// that a stored one keeps its meaning.
+    pub(crate) fn cap_effort(&self, models: &mut [ServerProviderModel], caps: &[EffortCap]) {
+        for model in models.iter_mut().filter(|model| !model.is_custom) {
+            let cap = caps
+                .iter()
+                .filter_map(|cap| {
+                    let own = cap.models.iter().filter(|(key, _)| {
+                        self.capped_model(key) == Some(model.slug.as_str())
+                    });
+                    own.map(|(_, rank)| *rank).min().or(cap.all)
+                })
+                // The highest level is no limit.
+                .filter(|rank| *rank + 1 < EFFORTS.len())
+                .min();
+            let (Some(cap), Some(capabilities)) = (cap, &mut model.capabilities) else { continue };
+            let map = self.find(&model.slug).map(|entry| &entry.runtime.effort_map);
+            for descriptor in capabilities.option_descriptors.iter_mut().flatten() {
+                let ProviderOptionDescriptor::Select(select) = descriptor else { continue };
+                if select.id != "effort" {
+                    continue;
+                }
+                let best = select
+                    .options
+                    .iter()
+                    .filter_map(|option| Some((effort_rank(&option.id)?, &option.label)))
+                    .filter(|(rank, _)| *rank <= cap)
+                    .fold(None, |best: Option<(usize, &String)>, option| {
+                        if best.is_none_or(|best| option.0 > best.0) { Some(option) } else { best }
+                    });
+                let Some((best, label)) = best.map(|(rank, label)| (rank, label.clone())) else {
+                    continue;
+                };
+                for option in &mut select.options {
+                    let shown = effort_rank(&option.id);
+                    let sent = match map.and_then(|map| map.get(&option.id)) {
+                        Some(sent) => sent.as_deref().and_then(effort_rank),
+                        None => shown,
+                    };
+                    let (shown, runs) = (shown.or(sent), sent.or(shown));
+                    if shown.is_some_and(|rank| rank > best) && runs.is_some_and(|rank| rank > best) {
+                        option.label = format!("{} (capped to {label})", option.label);
+                    }
+                }
+            }
+        }
     }
 }
 
