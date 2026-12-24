@@ -33,11 +33,13 @@ pub enum OutputMode {
 pub type ChunkSink<'a> = dyn FnMut(OutputStream, &[u8]) + Send + 'a;
 
 #[derive(Debug)]
-pub(crate) struct Spec {
+pub struct Spec {
     pub program: OsString,
     pub args: Vec<OsString>,
     pub cwd: Option<PathBuf>,
-    /// Changes to the inherited environment, in order; `None` removes the variable.
+    /// Start from an empty environment instead of this process's own.
+    pub clear_env: bool,
+    /// Changes to the environment, in order; `None` removes the variable.
     pub env: Vec<(OsString, Option<OsString>)>,
     pub stdin: Option<Vec<u8>>,
     pub timeout: Duration,
@@ -48,7 +50,7 @@ pub(crate) struct Spec {
 }
 
 #[derive(Debug)]
-pub(crate) struct Output {
+pub struct Output {
     pub code: Option<i32>,
     pub stdout: String,
     pub stderr: String,
@@ -58,7 +60,7 @@ pub(crate) struct Output {
 }
 
 #[derive(Debug)]
-pub(crate) enum Failure {
+pub enum Failure {
     Spawn(std::io::Error),
     Read(OutputStream, std::io::Error),
     Limit {
@@ -196,7 +198,12 @@ impl Collector {
     }
 }
 
-pub(crate) async fn run(
+/// Runs a program to its end.
+///
+/// # Errors
+///
+/// When it cannot start, is stopped by the deadline or `cancel`, or passes the output limit.
+pub async fn run(
     spec: Spec,
     sink: Option<&mut ChunkSink<'_>>,
     cancel: &CancellationToken,
@@ -216,6 +223,9 @@ pub(crate) async fn run(
         .stderr(Stdio::piped());
     if let Some(cwd) = &spec.cwd {
         command.current_dir(cwd);
+    }
+    if spec.clear_env {
+        command.env_clear();
     }
     for (name, value) in &spec.env {
         match value {

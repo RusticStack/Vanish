@@ -129,7 +129,9 @@ fn base64_cost(len: u64) -> u64 {
     4 * len.div_ceil(3) + 128
 }
 
-fn image_type(bytes: &[u8]) -> Option<&'static str> {
+/// The type of an image by its first bytes, for the kinds Claude reads.
+#[must_use]
+pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
     match bytes {
         [0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', ..] => Some("image/png"),
         [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),

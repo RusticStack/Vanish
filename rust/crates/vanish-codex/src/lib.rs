@@ -44,7 +44,7 @@ pub use home::{HomeError, HomeLayout};
 pub use items::{
     error_code, failure_class, http_status, needs_evidence, retry_progress, usage_limit,
 };
-pub use launch::{Launch, tokenize};
+pub use launch::{Launch, at_least, tokenize};
 pub use models::{Capabilities, Choice, Model, OptionDescriptor};
 pub use permissions::{Access, Permissions};
 pub use usage::{

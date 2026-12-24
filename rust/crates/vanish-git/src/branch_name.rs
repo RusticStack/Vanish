@@ -1,12 +1,26 @@
-//! Branch names made from a commit subject.
+//! Branch names made from a commit subject, a title or a model's answer.
 
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
+use regex::Regex;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::text::js_trim;
 
 const MAX_LENGTH: usize = 64;
+const FROM_TITLE_MAX_LENGTH: usize = 40;
+
+/// How the user wants a chat's branches named.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Naming<'a> {
+    /// A plain name below the user's own folder, if any.
+    Static { prefix: &'a str },
+    /// `feat/…`, `fix/…` and so on.
+    Semantic,
+    /// Whatever the user's instructions say; the model's name is taken as it is.
+    Custom,
+}
 
 /// Latin letters NFKD leaves whole or splits with a spacing mark.
 fn latin_fold(letter: char) -> Option<&'static str> {
@@ -79,6 +93,64 @@ fn fragment(raw: &str) -> String {
     } else {
         name
     }
+}
+
+/// The branch name for what a model answered, or for a name chosen without one.
+#[must_use]
+pub fn generated_branch_name(raw: &str, naming: Naming<'_>) -> String {
+    let prefix = match naming {
+        Naming::Custom => return js_trim(raw).to_owned(),
+        Naming::Semantic => String::new(),
+        Naming::Static { prefix } => folder(prefix),
+    };
+    let name = fragment(raw);
+    if prefix.is_empty() {
+        name
+    } else {
+        format!("{prefix}/{name}")
+    }
+}
+
+/// The user's branch folder with only letters, digits, `_` and `-` in each part.
+fn folder(prefix: &str) -> String {
+    let parts = prefix.split('/').map(|part| {
+        let mut clean = String::with_capacity(part.len());
+        for c in part.chars() {
+            let c = if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '-'
+            };
+            if !(c == '-' && clean.ends_with('-')) {
+                clean.push(c);
+            }
+        }
+        clean.trim_matches('-').to_owned()
+    });
+    parts
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// Names a branch after a title, cut after a whole word. `None` when the title has letters that
+/// the name would lose.
+#[must_use]
+pub fn branch_name_from_title(title: &str) -> Option<String> {
+    static LETTER: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\p{L}").ok());
+    let lowered = fold_latin(title).to_lowercase();
+    let mut letters = LETTER.as_ref()?.find_iter(&lowered).peekable();
+    letters.peek()?;
+    if !letters.all(|letter| letter.as_str().as_bytes()[0].is_ascii_lowercase()) {
+        return None;
+    }
+    let mut name = fragment(title).replace('/', "-");
+    if name.len() > FROM_TITLE_MAX_LENGTH {
+        name.truncate(FROM_TITLE_MAX_LENGTH + 1);
+        let end = name.rfind('-').unwrap_or(FROM_TITLE_MAX_LENGTH);
+        name.truncate(end);
+    }
+    Some(name)
 }
 
 /// The name under `feature/`, unless the text already names a folder.
