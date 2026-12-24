@@ -7,6 +7,7 @@
 mod accounts;
 mod alerts;
 mod chat;
+mod composer;
 mod connections;
 mod editors;
 pub mod live;
@@ -53,6 +54,7 @@ fn native(registry: &mut Registry) {
         .module::<threads::Threads>();
     accounts::register(registry);
     chat::register(registry);
+    composer::register(registry);
 }
 
 thread_local! {
