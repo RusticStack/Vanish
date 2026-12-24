@@ -87,6 +87,8 @@ impl<T: Clone + PartialEq> Choices<T> {
 #[derive(Default)]
 pub struct Local {
     pub items: Vec<Item>,
+    /// The files of messages on their way out.
+    pub leaving: Vec<logic::Prepared>,
     pub answers: logic::AnswerBook,
     /// Notices and plans the user put away.
     pub dismissed: HashSet<String>,
@@ -206,18 +208,22 @@ fn concerns(client: &Client, chat: &ChatKey, changes: &ChatChanges) -> bool {
 impl Shared {
     /// The composer of a target, the same one each time.
     pub fn of(target: Target) -> Rc<Self> {
-        KEPT.with(|kept| {
-            kept.borrow_mut()
-                .entry(target.clone())
-                .or_insert_with(|| {
-                    Rc::new(Self {
-                        target,
-                        local: RefCell::default(),
-                        parts: Parts::default(),
-                    })
-                })
-                .clone()
-        })
+        if let Some(shared) = KEPT.with_borrow(|kept| kept.get(&target).cloned()) {
+            return shared;
+        }
+        let shared = Rc::new(Self {
+            target: target.clone(),
+            local: RefCell::default(),
+            parts: Parts::default(),
+        });
+        KEPT.with_borrow_mut(|kept| kept.insert(target, Rc::clone(&shared)));
+        shared.take_kept();
+        shared
+    }
+
+    /// Every composer of this run.
+    pub fn all() -> Vec<Rc<Self>> {
+        KEPT.with_borrow(|kept| kept.values().cloned().collect())
     }
 
     pub fn chat(&self) -> Option<ChatKey> {

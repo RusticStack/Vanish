@@ -10,6 +10,7 @@ mod context;
 mod files;
 mod goal;
 mod history;
+mod kept;
 mod links;
 mod machines;
 mod models;
@@ -37,11 +38,12 @@ pub use actions::{
 pub use answers::AnswerBook;
 pub use context::{CompactionOffer, ContextUse, compaction_offer, context_use};
 pub use files::{
-    FileKind, Intake, MAX_ATTACHMENTS, MAX_PICTURES, NewFile, Prepared, ServerPlace, clean,
-    discard, prepare,
+    FileKind, Intake, MAX_ATTACHMENTS, MAX_PICTURES, NewFile, Prepared, ServerPlace, discard,
+    prepare,
 };
 pub use goal::{Goal, goal, token_text};
 pub use history::written_before;
+pub use kept::{Kept, read_kept, write_kept};
 pub use links::file_link;
 pub use machines::{Machine, machines};
 pub use models::{

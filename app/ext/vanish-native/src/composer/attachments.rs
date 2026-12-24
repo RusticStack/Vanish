@@ -1,6 +1,7 @@
 //! The files of a message: read, uploaded, shown with their progress, kept while the user looks
 //! at other chats.
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -13,6 +14,12 @@ use vanish_client::{Id, Phase};
 use super::state::{Shared, keep_running, now};
 use super::types::{ComposerAttachment, ComposerAttachmentKind, ComposerAttachmentState};
 use crate::live;
+
+thread_local! {
+    /// The files of all composers as they are on disk, and how often they changed. None until
+    /// they were read.
+    static KEPT: RefCell<Option<(logic::Kept, u64)>> = const { RefCell::new(None) };
+}
 
 /// The server deletes an upload that no message used after a day.
 const UPLOAD_LASTS: i64 = 23 * 60 * 60 * 1000;
@@ -117,10 +124,74 @@ fn address(path: &Path) -> String {
     address
 }
 
+/// Gives the composers the files that an earlier run kept for them.
+pub fn restore(kept: logic::Kept) {
+    KEPT.set(Some((kept, 0)));
+    for shared in Shared::all() {
+        shared.take_kept();
+        // What was attached before the old files were read.
+        shared.keep_files();
+    }
+}
+
 impl Shared {
     fn show_attachments(&self) {
         let items = self.local.borrow().items.iter().map(Item::view).collect();
         self.parts.attachments.set(items);
+        self.keep_files();
+    }
+
+    /// Its name on disk.
+    fn name(&self) -> String {
+        let target = &self.target;
+        match (&target.thread, &target.project) {
+            (Some(thread), _) => format!("{}/{thread}", target.server),
+            (None, Some(project)) => format!("{}/new/{project}", target.server),
+            (None, None) => format!("{}/new", target.server),
+        }
+    }
+
+    /// Attaches what an earlier run kept for this composer.
+    pub fn take_kept(self: &Rc<Self>) {
+        let name = self.name();
+        let files = KEPT.with_borrow(|kept| kept.as_ref()?.0.get(&name).cloned());
+        if let Some(files) = files {
+            self.add(files);
+        }
+    }
+
+    /// Writes down which files this composer has, when that changed. A message on its way still
+    /// has its files.
+    fn keep_files(&self) {
+        let files: Vec<Prepared> = {
+            let local = self.local.borrow();
+            let items = local.items.iter().filter_map(|item| item.prepared.clone());
+            local.leaving.iter().cloned().chain(items).collect()
+        };
+        let name = self.name();
+        let changed = KEPT.with_borrow_mut(|kept| {
+            let (all, number) = kept.as_mut()?;
+            if all.get(&name).map_or(&[][..], Vec::as_slice) == files {
+                return None;
+            }
+            if files.is_empty() {
+                all.remove(&name);
+            } else {
+                all.insert(name, files);
+            }
+            *number += 1;
+            Some((all.clone(), *number))
+        });
+        let (Some((all, number)), Some(client), Ok(folder)) = (changed, live::client(), folder())
+        else {
+            return;
+        };
+        let written = logic::write_kept(&client, folder, number, all);
+        keep_running(async move {
+            if let Err(error) = written.await {
+                eprintln!("vanish: {error}");
+            }
+        });
     }
 
     fn connected(&self) -> bool {
@@ -410,13 +481,25 @@ impl Shared {
             .into_iter()
             .partition(|item| ids.iter().any(|id| **id == *item.id));
         local.items = left;
+        let taken = Taken(taken);
+        local.leaving.extend(taken.files());
         drop(local);
         self.show_attachments();
-        Ok(Taken(taken))
+        Ok(taken)
+    }
+
+    fn has_left(&self, taken: &Taken) {
+        let mut local = self.local.borrow_mut();
+        let files = &mut local.leaving;
+        files.retain(|file| {
+            let mut gone = taken.0.iter().filter_map(|item| item.prepared.as_ref());
+            !gone.any(|gone| gone.id == file.id)
+        });
     }
 
     /// The message did not go out: its files are back.
     pub fn give_back(&self, taken: Taken) {
+        self.has_left(&taken);
         self.local.borrow_mut().items.splice(0..0, taken.0);
         self.show_attachments();
     }
@@ -428,6 +511,7 @@ impl Shared {
             return Err("Wait until the files are read.".to_owned());
         }
         let taken = Taken(std::mem::take(&mut local.items));
+        local.leaving.extend(taken.files());
         drop(local);
         self.show_attachments();
         Ok(taken)
@@ -458,6 +542,8 @@ impl Shared {
 
     /// Forgets the files of a message that went out, or was put aside.
     pub fn release(&self, taken: Taken, sent: bool) {
+        self.has_left(&taken);
+        self.keep_files();
         for item in taken.0 {
             if sent {
                 discard_all(&item);

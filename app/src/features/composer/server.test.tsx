@@ -11,6 +11,7 @@ type App = Awaited<ReturnType<typeof start>>;
 
 const message = "id:message";
 const stop = "role:button[Stop]";
+const logFile = "label:pasted-text.txt, 86 KB";
 const queued = (text: string) => `role:group[${text}]`;
 const top = (app: App, selector: string) => app.layout(selector)!.y;
 
@@ -98,14 +99,20 @@ real("files, threads and commands come from the server", async () => {
   await app.waitFor("label:Suggestions");
 });
 
-real("a file goes up and arrives with the message", async () => {
-  const app = await start();
-  await newChat(app, "Reply");
-  await app.paste(message, { text: "a long line of a log\n".repeat(4_000) });
-  await app.waitUntil(() => app.texts().some((text) => text.includes(".txt")));
-  await app.waitUntil(() => !app.texts().some((text) => text.includes("Uploading")));
-  await send(app, "Read this log");
+real("a file goes up, is still there in another run and arrives with the message", async () => {
+  const first = await start();
+  await newChat(first, "Reply");
+  await first.paste(message, { text: "a long line of a log\n".repeat(4_000) });
+  await first.waitFor(logFile);
+  await first.type(message, "Read this log");
+  await first.waitUntil(() => JSON.stringify(first.storage()).includes("Read this log"));
+  const app = await start({ storage: first.storage() });
+  await app.keyboard.press("mod+n");
+  await app.waitFor(logFile);
+  expect(app.value(message)).toBe("Read this log");
+  await app.keyboard.press("enter");
   await app.waitFor("You wrote: Read this log");
+  expect(app.shows(logFile)).toBe(false);
 });
 
 real("a prompt put aside comes back in another run", async () => {

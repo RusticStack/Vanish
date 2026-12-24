@@ -4,7 +4,6 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -21,8 +20,6 @@ pub const MAX_PICTURES: u64 = 80 * 1024 * 1024;
 const MAX_FILE: u64 = 50 * 1024 * 1024;
 /// What a server on another machine takes at most.
 const MAX_REMOTE_FILE: u64 = 2 * 1024 * 1024 * 1024;
-/// Copies nobody sent are removed after this long.
-const KEEP_COPIES: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// A file the user picked, dropped or pasted.
 #[derive(Clone)]
@@ -319,26 +316,6 @@ pub fn discard(client: &Client, prepared: &Prepared) {
     drop(run(client, move |_| {
         blocking(move || {
             let _ = fs::remove_file(path);
-            Ok(())
-        })
-    }));
-}
-
-/// Removes copies that an earlier run left behind.
-pub fn clean(client: &Client, folder: PathBuf) {
-    drop(run(client, move |_| {
-        blocking(move || {
-            for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-                let old = entry
-                    .metadata()
-                    .and_then(|about| about.modified())
-                    .ok()
-                    .and_then(|at| SystemTime::now().duration_since(at).ok())
-                    .is_some_and(|age| age > KEEP_COPIES);
-                if old {
-                    let _ = fs::remove_file(entry.path());
-                }
-            }
             Ok(())
         })
     }));

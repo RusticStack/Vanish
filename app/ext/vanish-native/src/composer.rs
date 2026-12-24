@@ -71,7 +71,7 @@ fn show_stash(stashed: &[logic::Stashed]) {
     STASH.with(|stash| stash.set(stashed.iter().map(ComposerStashed::from).collect()));
 }
 
-/// Reads what was put aside and removes copies of files nobody sent.
+/// Reads what was put aside and the files of messages that were not sent.
 fn start(client: &Client) {
     if STARTED.with(|started| started.replace(true)) {
         return;
@@ -79,8 +79,14 @@ fn start(client: &Client) {
     let (Ok(folder), Ok(files)) = (folder(), files_folder()) else {
         return;
     };
-    logic::clean(client, files);
-    let stash = logic::read_stash(client, folder);
+    let stash = logic::read_stash(client, folder.clone());
+    let kept = logic::read_kept(client, folder, files);
+    keep_running(async move {
+        match kept.await {
+            Ok(kept) => attachments::restore(kept),
+            Err(error) => eprintln!("vanish: {error}"),
+        }
+    });
     keep_running(async move {
         match stash.await {
             Ok(stashed) => show_stash(&stashed),

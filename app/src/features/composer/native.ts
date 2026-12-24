@@ -71,7 +71,7 @@ export function nativeComposing(target: Target): Composing {
     decide: (request, decision, feedback) => rust.decide(request.chat.thread, request.id, decision, feedback),
     answer: (request, answers) => rust.answer(request.chat.thread, request.id, answers),
     dismissQuestion: (request) => rust.dismissQuestion(request.chat.thread, request.id),
-    implement: async (request, newChat) => void (await rust.implement(request.id, newChat)),
+    implement: (request, newChat) => rust.implement(request.id, newChat),
     dismissPlan: async (request) => rust.dismissPlan(request.id),
     answerSecret: (request, values) => rust.answerSecret(request.id, values),
     answerHandoff: (request, place) => rust.answerHandoff(request.id, place?.environmentId ?? null, place?.projectId ?? null),
