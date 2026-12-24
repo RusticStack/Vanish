@@ -47,8 +47,9 @@ pub struct HitRange {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct TextHit {
     pub path: SharedString,
-    /// From 1.
+    /// From 1, as is the column of the first match.
     pub line: u32,
+    pub column: u32,
     pub text: SharedString,
     pub ranges: Vec<HitRange>,
 }
@@ -176,6 +177,7 @@ impl Files {
             TextHit {
                 path: shared(&hit.path),
                 line: u32::try_from(hit.line_number).unwrap_or(u32::MAX),
+                column: ranges.first().map_or(1, |(start, _)| u32::try_from(start + 1).unwrap_or(1)),
                 text: shared(shown.text),
                 ranges: shown
                     .ranges

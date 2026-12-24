@@ -1,9 +1,9 @@
 // The vendor's own sign-in, shown as its program runs it: a page in the browser, a code to enter
 // there or to bring back, or a key. Used by the providers page, "Add account" and the first run.
-import { computed, signal, Text, untracked, View } from "nsh";
+import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { confirm } from "../../../shell/api";
 import { Button, Field, Icon, Input, Select, SettingsRow, Spinner } from "../../../ui";
-import type { Account, AuthInteraction } from "./data";
+import type { Account, AuthInteraction, AuthState } from "./data";
 import { attempt, openWebPage, useCopy } from "./parts";
 import { accountsData } from "./source";
 import { isSigningIn, maskEmail, programNames } from "./words";
@@ -53,7 +53,7 @@ function LinkButtons(props: { url: string }) {
   );
 }
 
-function Step(props: { interaction: AuthInteraction; program: string; onAnswer: (values: Record<string, string>) => void }) {
+function Step(props: { interaction: AuthInteraction; program: string; onPasted: (text: string) => void; onAnswer: (values: Record<string, string>) => void }) {
   const at = () => props.interaction;
   // The program sends its state again and again: a branch is built anew only when its kind changes, so that what is typed stays.
   const kind = computed(() => props.interaction.type);
@@ -67,10 +67,10 @@ function Step(props: { interaction: AuthInteraction; program: string; onAnswer: 
           <Text class="text-sm text-muted-foreground">{`${props.program} opens its own sign-in page. Sign in there, then come back.`}</Text>
           <LinkButtons url={(at() as { url: string }).url} />
           {accepts() === "code" ? (
-            <Answer label="Code" help="The page shows a code at the end. Paste it here." onSubmit={(text) => props.onAnswer({ code: text })} />
+            <Answer label="Code" help="The page shows a code at the end. Paste it here." onSubmit={props.onPasted} />
           ) : null}
           {accepts() === "url" ? (
-            <Answer label="Address of the last page" help="Only needed when the last page does not load: copy its whole address." placeholder="http://localhost:1455/…" onSubmit={(text) => props.onAnswer({ url: text })} />
+            <Answer label="Address of the last page" help="Only needed when the last page does not load: copy its whole address." placeholder="http://localhost:1455/…" onSubmit={props.onPasted} />
           ) : null}
         </>
       ) : null}
@@ -82,14 +82,6 @@ function Step(props: { interaction: AuthInteraction; program: string; onAnswer: 
             <Button variant="ghost-muted" size="icon-sm" icon={code.copied() ? "check" : "copy"} accessibilityLabel={code.copied() ? "Copied" : "Copy code"} hint="Copy code" onPress={() => code.copy((at() as { userCode: string }).userCode)} />
           </View>
           <LinkButtons url={(at() as { url: string }).url} />
-        </>
-      ) : null}
-      {kind() === "terminal" ? (
-        <>
-          <View class="rounded-lg border border-border bg-code px-3 py-2">
-            <Text class="font-mono text-xs text-foreground">{(at() as { output: string }).output}</Text>
-          </View>
-          <Answer label="Your answer" help="Goes to the vendor's program as it is." onSubmit={(text) => props.onAnswer({ data: text })} />
         </>
       ) : null}
       {kind() === "credentials" ? (
@@ -111,10 +103,13 @@ function Step(props: { interaction: AuthInteraction; program: string; onAnswer: 
 }
 
 /** The steps of a sign-in under way, or why the last one failed. Nothing while none runs. */
-export function SignInSteps(props: { server: string; account: Account }) {
+function Steps(props: { server: string; account: Account; auth: AuthState }) {
   const data = accountsData();
-  const auth = () => data.auth(props.server, props.account.id);
-  const phase = computed(() => auth().phase);
+  const phase = computed(() => props.auth.phase);
+  const go = (send: (flow: string) => Promise<void>) => {
+    const { flow } = untracked(() => props.auth);
+    if (flow) void attempt("Could not continue the sign-in", () => send(flow));
+  };
   return (
     <>
       {phase() === "starting" || phase() === "verifying" ? (
@@ -123,21 +118,20 @@ export function SignInSteps(props: { server: string; account: Account }) {
           <Text class="text-sm text-muted-foreground">{phase() === "starting" ? "Starting the sign-in…" : "Checking your account…"}</Text>
         </View>
       ) : null}
-      <If when={auth().phase === "waiting" ? auth().interaction : null}>
+      <If when={props.auth.phase === "waiting" ? props.auth.interaction : null}>
         {(interaction) => (
           <Step
             interaction={interaction()}
             program={programNames[props.account.provider]}
-            onAnswer={(values) =>
-              void attempt("Could not continue the sign-in", () => data.answerSignIn(props.server, props.account.id, interaction().id, values))
-            }
+            onPasted={(text) => go((flow) => data.finishSignIn(props.server, props.account.id, flow, text))}
+            onAnswer={(values) => go((flow) => data.answerSignIn(props.server, props.account.id, flow, interaction().id, values))}
           />
         )}
       </If>
       {phase() === "failed" ? (
         <View class="flex-row items-start gap-2" accessibilityLiveRegion="polite">
           <Icon name="circle-alert" size="sm" tone="destructive" class="mt-0.5" />
-          <Text class="min-w-0 flex-1 text-sm text-destructive-foreground">{auth().message ?? "The sign-in did not finish. Try again."}</Text>
+          <Text class="min-w-0 flex-1 text-sm text-destructive-foreground">{props.auth.message ?? "The sign-in did not finish. Try again."}</Text>
         </View>
       ) : null}
     </>
@@ -145,33 +139,43 @@ export function SignInSteps(props: { server: string; account: Account }) {
 }
 
 /** Who is signed in, and the buttons to change that. */
-export function SignInRow(props: { server: string; account: Account; title?: string }) {
+export function SignInRow(props: { server: string; account: Account; title?: string; /** Begins by itself, once the program was found. */ begin?: boolean }) {
   const data = accountsData();
-  const auth = () => data.auth(props.server, props.account.id);
-  const methods = () => data.methods(props.server, props.account.id);
+  const auth = data.signIn(untracked(() => props.server), untracked(() => props.account.id));
+  const methods = () => auth().methods;
   const method = signal<string | null>(null);
   const signedIn = computed(() => props.account.auth.status === "authenticated");
   const running = computed(() => isSigningIn(auth()));
   const choosable = computed(() => methods().length > 1 && props.account.installed);
   const program = () => programNames[props.account.provider];
   const start = () => void attempt("Could not start the sign-in", () => data.startSignIn(props.server, props.account.id, method()));
+  const cancel = () => {
+    const { flow } = untracked(auth);
+    if (flow) void attempt("Could not cancel the sign-in", () => data.cancelSignIn(props.server, props.account.id, flow));
+  };
+  let begun = !untracked(() => props.begin);
+  effect(() => {
+    if (begun || !props.account.installed) return;
+    begun = true;
+    untracked(start);
+  });
   const signOut = async () => {
     const name = props.account.name;
     if (!(await confirm({ title: `Sign out of “${name}”?`, description: `Chats that run with this account stop. Their history stays. ${program()} removes the sign-in from this account's folder.`, confirmLabel: "Sign out", destructive: true }))) return;
     void attempt("Could not sign out", () => data.signOut(props.server, props.account.id));
   };
   const words = () => {
-    if (!props.account.installed) return `Install ${program()} first.`;
+    if (!props.account.installed) return props.account.status === "checking" ? "Checking…" : `Install ${program()} first.`;
     if (running()) return "Signing in…";
     if (signedIn()) return props.account.auth.label ?? "Signed in";
     return props.account.auth.status === "unknown" ? "Not checked yet." : "Not signed in.";
   };
   const open = computed(() => running() || auth().phase === "failed");
   return (
-    <SettingsRow title={props.title ?? "Account"} description={words()} below={open() ? <SignInSteps server={props.server} account={props.account} /> : undefined}>
+    <SettingsRow title={props.title ?? "Account"} description={words()} below={open() ? <Steps server={props.server} account={props.account} auth={auth()} /> : undefined}>
       <View class="max-w-full flex-row flex-wrap items-center gap-2">
         {running() ? (
-          <Button size="sm" variant="outline" label="Cancel" accessibilityLabel="Cancel sign-in" onPress={() => void attempt("Could not cancel the sign-in", () => data.cancelSignIn(props.server, props.account.id))} />
+          <Button size="sm" variant="outline" label="Cancel" accessibilityLabel="Cancel sign-in" onPress={cancel} />
         ) : (
           <>
             <If when={signedIn() ? props.account.auth.email : null}>{(email) => <Email email={email()} />}</If>
@@ -186,7 +190,7 @@ export function SignInRow(props: { server: string; account: Account; title?: str
               />
             ) : null}
             <Button size="sm" variant={signedIn() ? "outline" : "default"} disabled={!props.account.installed} label={signedIn() ? "Change" : auth().phase === "failed" ? "Try again" : "Sign in"} accessibilityLabel={signedIn() ? "Change account" : undefined} hint={signedIn() ? "Sign in with another account" : undefined} onPress={start} />
-            {signedIn() ? <Button size="sm" variant="destructive-outline" label="Sign out" onPress={() => void signOut()} /> : null}
+            <If when={signedIn()}><Button size="sm" variant="destructive-outline" label="Sign out" onPress={() => void signOut()} /></If>
           </>
         )}
       </View>
