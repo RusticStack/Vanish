@@ -9,6 +9,7 @@ mod connections;
 pub mod live;
 mod log;
 mod projects;
+mod settings;
 mod threads;
 
 use std::sync::Mutex;
@@ -31,6 +32,7 @@ fn native(registry: &mut Registry) {
         .module::<projects::Projects>()
         .module::<threads::Threads>();
     chat::register(registry);
+    settings::register(registry);
 }
 
 /// The client behind the app: starting it, running it, ending it.

@@ -7,6 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
+fontdb = "0.23.0"
 indexmap = "2"
 jiff = "1"
 nsh-core = "0.11.0"

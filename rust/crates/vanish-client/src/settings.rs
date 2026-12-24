@@ -13,6 +13,17 @@ use vanish_contracts::{ClientServerSettingsPatch, ServerSettings};
 
 use crate::{CommandError, ServerKey};
 
+pub mod archive;
+pub mod diagnostics;
+pub mod keys;
+pub mod mcp;
+pub mod project_file;
+pub mod projects;
+pub mod scripts;
+pub mod secrets;
+pub mod storage;
+pub mod tasks;
+
 #[cfg(test)]
 mod tests;
 
