@@ -930,7 +930,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     });
 
     let app = Arc::new(Door(Arc::clone(&server)));
-    let (door, address, published) = match &options.socket {
+    let (door, address, state) = match &options.socket {
         #[cfg(unix)]
         Some(path) => {
             let door = vanish_http::Server::bind_socket(app, path, Limits::default())?;
@@ -943,7 +943,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
                 origin: address.clone(),
                 ..RuntimeState::current(None, 0, Some(VERSION))
             };
-            (door, address, published(&server, &state))
+            (door, address, state)
         }
         #[cfg(not(unix))]
         Some(_) => return Err(StartError::Tailscale("no socket files here".to_owned())),
@@ -962,7 +962,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             let address = state.origin.clone();
             // Nobody could ask for it before.
             let _ = server.files_origin.set(address.clone());
-            (door, address, published(&server, &state))
+            (door, address, state)
         }
     };
 
@@ -985,6 +985,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         let _ = server.mcp.set(Arc::clone(mcp));
     }
     server.tools.connect(mcp);
+    // Only now: a command asks for the tools as soon as it finds the address.
+    let published = published(&server, &state);
     server
         .lifecycle
         .welcome(&descriptor, &server.environment.home.to_string_lossy());
