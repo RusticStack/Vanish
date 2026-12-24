@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 use vanish_core::testing::{DecisionCase, Fixture};
 
-/// No recording at all (`tests/record/README.md`); 65 of 74 types have one.
+/// No recording at all (`tests/fixtures/README.md`); 65 of 74 types have one.
 const NEVER_RECORDED: [&str; 9] = [
     "handoff_request.record",
     "notification.delivery.accept",

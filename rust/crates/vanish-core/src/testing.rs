@@ -1,6 +1,5 @@
-//! Test support (feature `testing`): reads the recordings of the TypeScript core in
-//! `tests/fixtures` (`tests/record/README.md`) into the crate's types, and shows where a
-//! result differs from its recording.
+//! Test support (feature `testing`): reads the recordings of `tests/fixtures` (see the README there)
+//! into the crate's types, and shows where a result differs from its recording.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
