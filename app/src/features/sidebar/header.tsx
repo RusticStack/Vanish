@@ -1,13 +1,14 @@
 // Above the list: search, which projects and servers it shows, and a new thread.
 import { computed, Scroll, signal, Text, untracked, View, type InputRef } from "nsh";
 import { client, shiftHeld, shortcutFor } from "../../shell/api";
-import { Button, cx, focusKeys, focusRing, Icon, Input, Popover, ProjectIcon, SearchInput } from "../../ui";
+import { Button, cx, focusKeys, focusRing, Icon, Input, Popover, SearchInput } from "../../ui";
 import { newThread, newThreadIn } from "./actions";
 import { Choice } from "./choice";
 import { sidebarData, type ProjectEntry } from "./data";
 import { addProjectAfter } from "./add-project";
 import { pinProject, projectSettings } from "./menus";
 import { findProjects } from "./move-dialog";
+import { ProjectBadge } from "./project-badge";
 import { openPicked, pickBy, query, searchFocus, setQuery } from "./search";
 import { scoped, scopeTo, toggleServer, viewed } from "./state";
 
@@ -26,7 +27,7 @@ function ProjectLine(props: { project: ProjectEntry; close: () => void }) {
         if (!event.modifiers.shift) props.close();
       }}
     >
-      <ProjectIcon name={props.project.title} mark={props.project.icon} size="xs" />
+      <ProjectBadge project={props.project.key} title={props.project.title} />
       <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.project.title}</Text>
       <View class={props.project.pinned ? "flex" : "hidden group-hover:flex"}>
         <Button
@@ -76,7 +77,7 @@ function ScopeMenu() {
             accessibilityLabel={scoped().length > 0 ? `Shown: ${scoped().map((project) => project.title).join(", ")}` : "Filter threads"}
             hint="Filter by project"
           >
-            {first() ? <ProjectIcon name={first()!.title} mark={first()!.icon} size="xs" /> : undefined}
+            {first() ? <ProjectBadge project={first()!.key} title={first()!.title} /> : undefined}
           </Button>
       }
     >

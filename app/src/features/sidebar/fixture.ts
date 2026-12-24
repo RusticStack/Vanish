@@ -93,6 +93,7 @@ export function fixtureSidebar(): SidebarData {
       members: [{ server: project.server, id: project.id, path: project.path }],
       pinned: pinned().has(project.id),
       icon: null,
+      pictureOpen: false,
     }));
   const has = (text: string, query: string) => text.toLowerCase().includes(query.trim().toLowerCase());
   const hit = (thread: Thread) => ({ server: thread.server, thread: thread.id, title: thread.title, project: projectKey(thread), projectTitle: title(thread), settled: thread.settled, time: thread.updatedAt, pullRequest: null, excerpt: [] });
@@ -161,6 +162,8 @@ export function fixtureSidebar(): SidebarData {
           }
         : null;
     },
+    lookForPicture() {},
+    pictureFailed() {},
     snoozePresets: () => [
       { id: "hour", label: "In 1 hour", when: "", until: Date.now() + 3_600_000 },
       { id: "tomorrow", label: "Tomorrow", when: "9:00 AM", until: Date.now() + 20 * 3_600_000 },

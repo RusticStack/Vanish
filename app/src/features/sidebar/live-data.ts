@@ -53,6 +53,8 @@ export function liveSidebar(): SidebarData {
     summary,
     projects,
     project: (key) => byKey().get(key),
+    lookForPicture: (project) => void Sidebar.lookForPicture(project),
+    pictureFailed: Sidebar.pictureFailed,
     setOptions: Sidebar.setOptions,
     menu: Sidebar.menu,
     details: ({ server, thread }) => Sidebar.details(server, thread),

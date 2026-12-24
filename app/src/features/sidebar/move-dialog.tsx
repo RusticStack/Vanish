@@ -1,8 +1,9 @@
 // Gives a thread to another project of its server.
 import { computed, Scroll, signal, Text, untracked, View } from "nsh";
 import type { ChatRef } from "../../shell/api";
-import { Button, cx, Dialog, focusRing, Icon, ProjectIcon, SearchInput, toast } from "../../ui";
+import { Button, cx, Dialog, focusRing, Icon, SearchInput, toast } from "../../ui";
 import { sidebarData, type ProjectEntry } from "./data";
+import { ProjectBadge } from "./project-badge";
 
 interface Asked {
   chat: ChatRef;
@@ -70,7 +71,7 @@ function Form(props: { asked: Asked }) {
               accessibilityState={{ checked: chosen() === project().key }}
               onPress={() => chosen.set(project().key)}
             >
-              <ProjectIcon name={project().title} mark={project().icon} size="xs" />
+              <ProjectBadge project={project().key} title={project().title} />
               <Text class="shrink-0 text-sm text-foreground">{project().title}</Text>
               <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{on(project(), chat.server)?.path ?? ""}</Text>
               <If when={chosen() === project().key}><Icon name="check" size="sm" tone="foreground" /></If>

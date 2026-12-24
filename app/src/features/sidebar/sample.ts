@@ -8,10 +8,12 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const ago = (time: number) => Date.now() - time;
 
+const ORCHARD = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PHJlY3Qgd2lkdGg9IjE2IiBoZWlnaHQ9IjE2IiBmaWxsPSIjMTQ1MzJkIi8+PGNpcmNsZSBjeD0iOCIgY3k9IjkiIHI9IjUiIGZpbGw9IiNmOTczMTYiLz48cGF0aCBkPSJNOCA1QzggMyA5IDIgMTEgMkMxMSA0IDEwIDUgOCA1IiBmaWxsPSIjODZlZmFjIi8+PC9zdmc+";
+
 const projects: ProjectEntry[] = [
-  { key: "harbor", title: "harbor-api", pinned: true, icon: null, members: [{ server: "local", id: "harbor", path: "C:/work/harbor-api" }, { server: "studio", id: "harbor", path: "/home/dev/harbor-api" }] },
-  { key: "lantern", title: "paper-lantern", pinned: false, icon: null, members: [{ server: "local", id: "lantern", path: "C:/work/paper-lantern" }] },
-  { key: "orchard", title: "orchard", pinned: false, icon: null, members: [{ server: "studio", id: "orchard", path: "/home/dev/orchard" }] },
+  { key: "harbor", title: "harbor-api", pinned: true, icon: null, pictureOpen: false, members: [{ server: "local", id: "harbor", path: "C:/work/harbor-api" }, { server: "studio", id: "harbor", path: "/home/dev/harbor-api" }] },
+  { key: "lantern", title: "paper-lantern", pinned: false, icon: null, pictureOpen: false, members: [{ server: "local", id: "lantern", path: "C:/work/paper-lantern" }] },
+  { key: "orchard", title: "orchard", pinned: false, icon: null, picture: ORCHARD, pictureOpen: false, members: [{ server: "studio", id: "orchard", path: "/home/dev/orchard" }] },
 ];
 
 const pull = (number: number, state: "draft" | "open" | "merged" | "closed", checks: "passing" | "failing" | "pending" | null = null) => ({

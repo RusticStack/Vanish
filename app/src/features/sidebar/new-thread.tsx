@@ -8,6 +8,7 @@ import { addProject, addProjectAfter } from "./add-project";
 import { Choice } from "./choice";
 import { sidebarData, type ProjectEntry } from "./data";
 import { findProjects } from "./move-dialog";
+import { ProjectBadge } from "./project-badge";
 
 interface Target {
   server: string;
@@ -38,7 +39,7 @@ function Line(props: { project: ProjectEntry; chosen: boolean; onPress: () => vo
       accessibilityState={{ checked: props.chosen }}
       onPress={() => props.onPress()}
     >
-      <ProjectIcon name={props.project.title} mark={props.project.icon} size="xs" />
+      <ProjectBadge project={props.project.key} title={props.project.title} />
       <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.project.title}</Text>
       <If when={props.project.pinned}><Icon name="pin" size="xs" /></If>
       <If when={props.chosen}><Icon name="check" size="sm" tone="foreground" /></If>

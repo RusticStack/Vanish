@@ -15,6 +15,7 @@ use vanish_client::sidebar::{self as side, drop, groups, search, snooze};
 use vanish_client::{Changes, ChatKey, Client, Phase, ServerKey, ServerSnapshot};
 
 use crate::live::{self, ListChange, LiveList, LiveValue, Rows};
+use crate::pictures::{self, Place};
 use crate::threads::Provider;
 pub use shape::{driver, millis};
 use shape::{
@@ -150,6 +151,12 @@ fn entries(servers: &[ServerSnapshot]) -> Vec<side::ProjectEntry> {
     entries
 }
 
+fn picture_places(project: &str) -> Option<Vec<Place>> {
+    let entries = entries(&snapshots(&*live::client()?));
+    let entry = entries.iter().find(|entry| &*entry.key == project)?;
+    Some(shape::places(entry))
+}
+
 fn connected() -> Result<Rc<Client>, String> {
     live::client().ok_or_else(|| "Not connected to a server.".to_owned())
 }
@@ -272,6 +279,23 @@ impl Sidebar {
     /// Hears every later state of them.
     pub fn on_projects(#[args(projects)] listener: Callback<Vec<SidebarProject>>) -> Stop {
         PROJECTS.with(|projects| projects.on_change(listener))
+    }
+
+    /// Asks for the picture a project brings along, when that is open.
+    pub async fn look_for_picture(project: String) {
+        let Some(places) = picture_places(&project) else {
+            return;
+        };
+        pictures::look_for(places).await;
+        PROJECTS.with(LiveValue::refresh);
+    }
+
+    /// The picture of a project did not load.
+    pub fn picture_failed(project: String) {
+        if let Some(places) = picture_places(&project) {
+            pictures::failed(&places);
+            PROJECTS.with(LiveValue::refresh);
+        }
     }
 
     /// Lists by other choices from now on.

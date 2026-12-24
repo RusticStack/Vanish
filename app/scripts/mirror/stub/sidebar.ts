@@ -246,6 +246,10 @@ export interface SidebarProject {
   pinned: boolean;
   /** The icon someone chose. */
   icon?: SidebarMark | null;
+  /** The address of the picture it brings along, unless it has an icon. */
+  picture?: string | null;
+  /** Whether it brings one along is not known yet: `lookForPicture` finds out. */
+  pictureOpen: boolean;
 }
 
 /** The order of projects. */
@@ -650,6 +654,10 @@ export interface SidebarModule {
   projects(): (SidebarProject)[];
   /** Hears every later state of them. */
   onProjects(listener: (value: (SidebarProject)[]) => void): () => void;
+  /** Asks for the picture a project brings along, when that is open. */
+  lookForPicture(project: string): Promise<void>;
+  /** The picture of a project did not load. */
+  pictureFailed(project: string): void;
   /** Lists by other choices from now on. */
   setOptions(options: SidebarOptions): void;
   /** Lists again because the time a summary named has come. */
@@ -766,6 +774,6 @@ export const PullRequestChats: PullRequestChatsModule = { reference: () => null,
 export const Sidebar: SidebarModule = {
   keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading" }), onSummary: none, projects: () => [], onProjects: none,
   setOptions() {}, tick() {}, menu: () => null, details: () => null, snoozes: () => [], run: done, undo: done, next: () => null,
-  dropTarget: () => null, drop: done, dropProject: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done, iconProblem: () => null,
+  dropTarget: () => null, drop: done, dropProject: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done, iconProblem: () => null, lookForPicture: done, pictureFailed() {},
   search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
 };

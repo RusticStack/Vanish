@@ -13,6 +13,7 @@ pub mod live;
 mod log;
 mod machines;
 mod new_project;
+pub mod pictures;
 mod projects;
 mod pull_request;
 mod server;

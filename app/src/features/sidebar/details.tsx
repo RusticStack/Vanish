@@ -1,8 +1,9 @@
 // The card beside a thread the pointer rests on: where it runs, with what, and what is wrong.
 import { Text, View } from "nsh";
 import { PullRequestBadge, type ChatRef } from "../../shell/api";
-import { Icon, ProjectIcon, ProviderIcon, type IconName } from "../../ui";
+import { Icon, ProviderIcon, type IconName } from "../../ui";
 import { sidebarData } from "./data";
+import { ProjectBadge } from "./project-badge";
 
 function Fact(props: { icon: IconName; text: string }) {
   return (
@@ -30,7 +31,7 @@ export function ThreadDetails(props: { chat: ChatRef }) {
           </If>
           <If when={shown().projectTitle}>
             <View class="flex-row items-center gap-2">
-              <ProjectIcon name={shown().projectTitle!} size="xs" />
+              <ProjectBadge project={shown().project} title={shown().projectTitle!} />
               <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{shown().projectTitle}</Text>
             </View>
           </If>

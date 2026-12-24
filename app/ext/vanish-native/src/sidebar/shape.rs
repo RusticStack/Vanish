@@ -5,6 +5,7 @@ use vanish_client::contracts::{ProjectIconOverride, ServerConfig, json};
 use vanish_client::sidebar::{self as side, drop, search, snooze};
 use vanish_client::{ChatKey, Id, ServerKey};
 
+use crate::pictures::{self, Picture, Place};
 use crate::threads::{Checks, Provider, PullRequestStatus};
 
 #[allow(clippy::cast_precision_loss)]
@@ -637,10 +638,36 @@ pub struct SidebarProject {
     pub pinned: bool,
     /// The icon someone chose.
     pub icon: Option<SidebarMark>,
+    /// The address of the picture it brings along, unless it has an icon.
+    pub picture: Option<String>,
+    /// Whether it brings one along is not known yet: `lookForPicture` finds out.
+    pub picture_open: bool,
+}
+
+/// Where a picture of the project may be.
+pub fn places(entry: &side::ProjectEntry) -> Vec<Place> {
+    let chosen = |member: &side::ProjectMember| {
+        let favicon = entry.favicon.as_ref()?;
+        (favicon.server == member.server && favicon.project == member.project)
+            .then(|| favicon.path.clone())
+    };
+    let members = entry.members.iter().filter(|member| !member.archived);
+    members
+        .map(|member| Place {
+            server: member.server.clone(),
+            folder: member.path.clone(),
+            chosen: chosen(member),
+        })
+        .collect()
 }
 
 impl From<&side::ProjectEntry> for SidebarProject {
     fn from(entry: &side::ProjectEntry) -> Self {
+        let picture = if entry.icon.is_some() {
+            Picture::default()
+        } else {
+            pictures::known(&places(entry))
+        };
         Self {
             key: entry.key.clone().into(),
             title: entry.title.clone().into(),
@@ -656,6 +683,8 @@ impl From<&side::ProjectEntry> for SidebarProject {
                 .collect(),
             pinned: entry.pinned,
             icon: mark(entry.icon.as_ref()),
+            picture: picture.url,
+            picture_open: picture.open,
         }
     }
 }
