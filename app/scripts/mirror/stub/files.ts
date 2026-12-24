@@ -49,7 +49,7 @@ export class Comparison implements ComparisonClass {
   async #load() {
     const input = this.#input; const first = this.#state.phase === "loading";
     if (!first) this.#post({ refreshing: true });
-    await wait(5); if (input.base === "origin/chore/node-24") await new Promise(() => {}); // never answers
+    await wait(5); if (input.base === "origin/release/2.3") await new Promise(() => {}); // never answers
     if (this.#over) return;
     if (input.base === "fix/upload-timeout") return this.#post({ phase: "failed", message: "fatal: bad revision 'fix/upload-timeout'", refreshing: false });
     let list: InventedFile[]; let base: string | null = null, head: string | null = null, title: string | null = null;
@@ -58,7 +58,7 @@ export class Comparison implements ComparisonClass {
     else if (input.kind === "commit") { const commit = invented.commits.find((c) => c.sha.startsWith(input.commit ?? "-")); if (!commit) return this.#post({ phase: "failed", message: "Unknown commit " + input.commit, refreshing: false }); list = commit.files; title = commit.subject; }
     else if (input.kind === "turn") { const turn = invented.turns.find((t) => t.number === input.turn); if (!turn) return this.#post({ phase: "failed", message: "Checkpoint unavailable for thread t turn " + input.turn + ": Checkpoint ref is unavailable for turn " + input.turn + ".", refreshing: false }); list = turn.diff.split(/^(?=diff --git )/m).filter(Boolean).map((patch) => { const m = /^diff --git a\/(.+) b\/(.+)$/m.exec(patch)!; const lines = parse(patch); return { path: m[2]!, previousPath: m[1] === m[2] ? null : m[1]!, changeType: /^new file/m.test(patch) ? "new" : /^deleted file/m.test(patch) ? "deleted" : m[1] === m[2] ? "change" : "rename-changed", additions: lines.filter((l) => l.c === "+").length, deletions: lines.filter((l) => l.c === "-").length, patch }; }); }
     else list = [{ ...invented.scopes.branch.find((f) => f.path === "src/queue/worker.ts")! }];
-    if (input.base === "feat/tide-alerts") list = [];
+    if (input.base === "feature/health-check" || !input.folder.endsWith("refactor-queue")) list = [];
     if (input.folder.endsWith("paper-lantern")) list = big(500);
     const old = new Map(this.#files.map((f) => [f.path, f]));
     this.#files = [...list].sort((a, b) => order(a.path, b.path)).map((f) => { const was = old.get(f.path); const lines = parse(f.patch); return { path: f.path, previous: f.previousPath, status: status(f.changeType), added: f.additions, deleted: f.deletions, lines, changes: lines, all: null, open: was?.open ?? (input.kind === "toolCall" || input.open), read: true, asked: was?.asked ?? false, failure: input.kind === "workingTree" && f.path === "docs/notes.md" && !was ? "Diff no longer available. Refresh the comparison." : null, section: "" }; });
@@ -119,15 +119,17 @@ export const Diffs = {
   async commits(_server: string, _folder: string, _base: string | null): Promise<CommitList> { await wait(5); return { commits: invented.commits.map((c) => ({ sha: c.sha, subject: c.subject, at: Date.parse(c.committedAt), url: null })), more: false }; },
   async refs(_server: string, _folder: string, query: string): Promise<RefRow[]> { await wait(5); const has = (n: string) => n.toLowerCase().includes(query.trim().toLowerCase()); const remote = invented.refs.filter((r) => r.remote); return [...invented.refs.filter((r) => !r.remote && r.name !== invented.branch && has(r.name)).map((r) => ({ name: r.name, remote: remote.find((x) => x.name === "origin/" + r.name)?.name ?? null, remoteOnly: false })), ...remote.filter((r) => has(r.name) && !invented.refs.some((x) => !x.remote && "origin/" + x.name === r.name)).map((r) => ({ name: r.name, remote: null, remoteOnly: true }))]; },
 };
-export interface ChatFolderState { path?: string | null; repository?: boolean | null; branch?: string | null; local: boolean; windows: boolean; access?: string | null; changes: number; turns: TurnRow[]; repositories: RepositoryPart[] }
+export interface ChatFolderState { path?: string | null; repository?: boolean | null; branch?: string | null; local: boolean; windows: boolean; changes: number; turns: TurnRow[] }
 export class ChatFolder {
   #listeners = new Set<() => void>();
   constructor(readonly server: string, readonly thread: string | null, readonly project: string | null) {}
   now(): ChatFolderState {
-    const none = { local: true, windows: true, access: null, changes: 0, turns: [], repositories: [] };
-    if (this.project === "orchard") return { ...none, path: "C:/work/orchard", repository: false, branch: null };
+    const none = { local: true, windows: true, changes: 0, turns: [] };
+    if (this.thread && !this.project) return { ...none, path: "C:/work/scratch", repository: false, branch: null };
+    if (this.project === "orchard") return { ...none, path: "C:/work/orchard", repository: true, branch: "main" };
     if (this.project === "lantern") return { ...none, path: "C:/work/paper-lantern", repository: true, branch: "main" };
-    return { ...none, path: invented.cwd, repository: true, branch: invented.branch, turns: [...invented.turns].reverse().map((t) => ({ number: t.number, at: Date.parse(t.at) })) };
+    if (this.thread !== "queue") return { ...none, path: "C:/work/harbor-api", repository: true, branch: "main" };
+    return { ...none, path: invented.cwd, repository: true, branch: invented.branch, changes: invented.scopes.workingTree.length, turns: [...invented.turns].reverse().map((t) => ({ number: t.number, at: Date.parse(t.at) })) };
   }
   onChange(listener: () => void) { this.#listeners.add(listener); return () => void this.#listeners.delete(listener); }
   dispose() { this.#listeners.clear(); }

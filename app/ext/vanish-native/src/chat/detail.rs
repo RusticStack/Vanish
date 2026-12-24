@@ -423,6 +423,27 @@ pub fn painted(output: &Output) -> ChatOutputText {
     }
 }
 
+fn given_diff(change: &OrchestrationV2TurnItemFileChange) -> Option<&str> {
+    change.diff_str.as_deref().filter(|diff| !diff.trim().is_empty())
+}
+
+/// The whole diff of an edit, as the agent gave it or made of its two texts.
+pub fn change_patch(change: &OrchestrationV2TurnItemFileChange, failed: bool) -> Option<String> {
+    let deleted = change.operation.as_ref().is_some_and(|operation| wire(operation) == "delete");
+    match (given_diff(change), &change.old_str, &change.new_str) {
+        (Some(diff), ..) if failed && !diff.contains("@@") => None,
+        (Some(diff), ..) if diff.contains("@@") => Some(whole_patch(&change.file_name, diff)),
+        (Some(text), ..) if deleted => Some(patch_of(&change.file_name, text, "")),
+        (Some(text), ..) => Some(patch_of(&change.file_name, "", text)),
+        (None, None, None) => None,
+        (None, old, new) => Some(patch_of(
+            &change.file_name,
+            old.as_deref().unwrap_or_default(),
+            new.as_deref().unwrap_or_default(),
+        )),
+    }
+}
+
 fn edit(change: &OrchestrationV2TurnItemFileChange, failed: bool) -> ChatEdit {
     let operation = change.operation.as_ref().map_or_else(|| "edit".to_owned(), wire);
     let mut files: Vec<ChatEdited> = change
@@ -442,20 +463,8 @@ fn edit(change: &OrchestrationV2TurnItemFileChange, failed: bool) -> ChatEdit {
             operation: shared(&operation),
         });
     }
-    let given = change.diff_str.as_deref().filter(|diff| !diff.trim().is_empty());
-    let patch = match (given, &change.old_str, &change.new_str) {
-        (Some(diff), ..) if failed && !diff.contains("@@") => None,
-        (Some(diff), ..) if diff.contains("@@") => Some(whole_patch(&change.file_name, diff)),
-        (Some(text), ..) if operation == "delete" => Some(patch_of(&change.file_name, text, "")),
-        (Some(text), ..) => Some(patch_of(&change.file_name, "", text)),
-        (None, None, None) => None,
-        (None, old, new) => Some(patch_of(
-            &change.file_name,
-            old.as_deref().unwrap_or_default(),
-            new.as_deref().unwrap_or_default(),
-        )),
-    };
-    let mut patch = patch.unwrap_or_default();
+    let given = given_diff(change);
+    let mut patch = change_patch(change, failed).unwrap_or_default();
     let all = patch.lines().count();
     if all > MOST_DIFF_LINES {
         let end = patch.match_indices('\n').nth(MOST_DIFF_LINES).map_or(patch.len(), |(at, _)| at);

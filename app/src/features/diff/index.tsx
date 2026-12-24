@@ -55,7 +55,7 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
     const place = folder();
     if (!place || missingTurn()) return null;
     const git = at.kind === "changes" || at.kind === "uncommitted" || at.kind === "commit";
-    if (git && (!place.path || place.repository !== true || place.access)) return null;
+    if (git && (!place.path || place.repository !== true)) return null;
     return {
       server: props.chat.server,
       folder: place.path ?? "",
@@ -110,9 +110,8 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
     const place = folder();
     if (!place) return null;
     const at = scope();
-    if (place.repository === false && place.repositories.length === 0 && at.kind !== "tool-call") return "Turn diffs are unavailable because this project is not a git repository.";
+    if (place.repository === false && at.kind !== "tool-call") return "Turn diffs are unavailable because this project is not a git repository.";
     if (missingTurn()) return "No completed turns yet.";
-    if (at.kind !== "turn" && at.kind !== "tool-call" && place.access) return place.access;
     return null;
   };
 

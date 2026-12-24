@@ -47,7 +47,7 @@ function folderNow(at: Workspace): ChatFolderState {
 /** The folder that a search looks through, null without a project. */
 export function projectFolder(at: Workspace) {
   const now = folderNow(at);
-  return now.path && !now.access ? { server: at.server, projectId: at.projectId, folder: now.path } : null;
+  return now.path ? { server: at.server, projectId: at.projectId, folder: now.path } : null;
 }
 
 /** The file in the dialog over the app. */

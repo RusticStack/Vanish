@@ -46,7 +46,6 @@ export function Toolbar(props: ToolbarProps) {
     const list = commits();
     const note = (label: string): MenuEntry => ({ label, disabled: true });
     if (failure()) return [note(failure()!)];
-    if (props.folder.access) return [note(props.folder.access)];
     if (!list) return [note("Loading commits...")];
     if (list.commits.length === 0) return [note("No commits on this branch.")];
     const scope = props.scope;

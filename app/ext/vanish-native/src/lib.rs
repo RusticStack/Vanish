@@ -4,12 +4,16 @@
 //!
 //! Live data goes through `live`; README.md shows how an area adds its own module.
 
+mod ask;
 mod chat;
 mod connections;
+mod files;
+mod git;
 pub mod live;
 mod log;
 mod projects;
 mod threads;
+mod work;
 
 use std::sync::Mutex;
 
@@ -31,6 +35,7 @@ fn native(registry: &mut Registry) {
         .module::<projects::Projects>()
         .module::<threads::Threads>();
     chat::register(registry);
+    files::register(registry);
 }
 
 /// The client behind the app: starting it, running it, ending it.

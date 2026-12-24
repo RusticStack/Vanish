@@ -1,0 +1,213 @@
+//! What the server sends and wants, as the plain types beside this file.
+
+use std::collections::BTreeSet;
+
+use vanish_contracts::{
+    OrchestrationV2CheckpointStatus as CheckpointStatus, OrchestrationV2TurnItem as Item,
+    OrchestrationV2TurnItemStatus as ItemStatus, ProjectEntry, ProjectEntryKind,
+    ProjectReadFileResult, ReviewDiffChangeType as ChangeType, ReviewDiffFileStat,
+    ReviewDiffPreviewInputFile, ReviewDiffPreviewSourceKind as SourceKind,
+};
+
+use super::diff::{Answer, Listed};
+use super::document::Read;
+use super::patch::{self, Status};
+use super::tree::Entry;
+use crate::Id;
+use crate::chat::ChatData;
+
+#[must_use]
+pub fn entries(sent: Vec<ProjectEntry>) -> Vec<Entry> {
+    sent.into_iter()
+        .map(|entry| Entry {
+            path: entry.path,
+            folder: entry.kind == ProjectEntryKind::Directory,
+            ignored: entry.ignored == Some(true),
+        })
+        .collect()
+}
+
+/// `None` when there is no such file.
+#[must_use]
+pub fn read(sent: ProjectReadFileResult) -> Option<Read> {
+    (sent.exists != Some(false)).then_some(Read {
+        text: sent.contents,
+        bytes: sent.byte_length,
+        truncated: sent.truncated,
+        read_only: sent.read_only == Some(true),
+    })
+}
+
+/// What is behind a refusal to read or write, as far as the screen has to know it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    ChangedOnDisk,
+    Binary,
+    NotAFile,
+    /// The answer got lost: it may have happened.
+    Unknown,
+    Other,
+}
+
+/// The server's texts are the same for every client, so they tell the reason.
+#[must_use]
+pub fn failure(message: &str) -> Failure {
+    if message == crate::CommandError::ConnectionLost.to_string() {
+        Failure::Unknown
+    } else if message.contains("changed on disk and was not written") {
+        Failure::ChangedOnDisk
+    } else if message.contains("is binary and cannot be previewed as text") {
+        Failure::Binary
+    } else if message.contains(" is not a file: ") {
+        Failure::NotAFile
+    } else {
+        Failure::Other
+    }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a number of lines"
+)]
+fn lines(sent: f64) -> u32 {
+    sent.max(0.0) as u32
+}
+
+#[must_use]
+pub fn listed(stat: ReviewDiffFileStat) -> Listed {
+    let status = match stat.change_type {
+        Some(ChangeType::New) => Status::Added,
+        Some(ChangeType::Deleted) => Status::Deleted,
+        Some(ChangeType::RenamePure | ChangeType::RenameChanged) => Status::Renamed,
+        Some(ChangeType::Change) => Status::Modified,
+        None if stat.previous_path.is_some() => Status::Renamed,
+        None => Status::Modified,
+    };
+    Listed {
+        path: stat.path,
+        previous: stat.previous_path,
+        status,
+        added: lines(stat.additions),
+        deleted: lines(stat.deletions),
+        version: stat.fingerprint,
+    }
+}
+
+#[must_use]
+pub fn change_type(listed: &Listed) -> ChangeType {
+    match listed.status {
+        Status::Modified => ChangeType::Change,
+        Status::Added => ChangeType::New,
+        Status::Deleted => ChangeType::Deleted,
+        Status::Renamed if listed.added + listed.deleted == 0 => ChangeType::RenamePure,
+        Status::Renamed => ChangeType::RenameChanged,
+    }
+}
+
+/// A file to ask the patch of.
+#[must_use]
+pub fn wanted(listed: &Listed, source: SourceKind) -> ReviewDiffPreviewInputFile {
+    ReviewDiffPreviewInputFile {
+        path: listed.path.clone(),
+        previous_path: listed.previous.clone(),
+        source_kind: source,
+        change_type: Some(change_type(listed)),
+    }
+}
+
+/// The files of a patch. `truncated` is about its last one: the server cuts a patch there.
+pub fn answers(patch: &str, truncated: bool) -> Result<Vec<Answer>, String> {
+    if patch.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let files = patch::read(patch).map_err(|_| "This diff could not be read.".to_owned())?;
+    let last = files.len();
+    Ok(files
+        .into_iter()
+        .enumerate()
+        .map(|(index, diff)| Answer {
+            path: diff.path.clone(),
+            diff,
+            cut: truncated && index + 1 == last,
+        })
+        .collect())
+}
+
+/// A turn whose changes can be compared.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Turn {
+    pub number: u32,
+    /// Its end, in epoch milliseconds.
+    pub at: i64,
+}
+
+/// The turns of a chat with a checkpoint, the newest first. Those a revert discarded are left out.
+#[must_use]
+pub fn turns(chat: &ChatData) -> Vec<Turn> {
+    let mut turns: Vec<Turn> = chat
+        .checkpoints
+        .values()
+        .filter(|point| point.run_id.is_some() && point.status != CheckpointStatus::Stale)
+        .filter_map(|point| {
+            Some(Turn {
+                number: u32::try_from(point.app_run_ordinal?).ok()?,
+                at: point.captured_at.epoch_millis(),
+            })
+        })
+        .collect();
+    turns.sort_by_key(|turn| std::cmp::Reverse((turn.number, turn.at)));
+    turns.dedup_by_key(|turn| turn.number);
+    turns
+}
+
+/// Whether one of these items is work that may have changed files, and is done.
+#[must_use]
+pub fn may_have_written(chat: &ChatData, items: &BTreeSet<Id>) -> bool {
+    items.iter().any(|id| {
+        let status = match chat.turn_items.get(id).map(|item| &**item) {
+            Some(Item::CommandExecution(item)) => item.status,
+            Some(Item::FileChange(item)) => item.status,
+            Some(Item::DynamicTool(item)) => item.status,
+            Some(Item::Subagent(item)) => item.status,
+            _ => return false,
+        };
+        !matches!(
+            status,
+            ItemStatus::Pending | ItemStatus::Running | ItemStatus::Waiting
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_file_of_a_cut_patch_is_cut() {
+        let patch =
+            "diff --git a/a b/a\n@@ -1 +1 @@\n-x\n+y\ndiff --git a/b b/b\n@@ -1 +1 @@\n-x\n";
+        let cut: Vec<bool> = answers(patch, true)
+            .unwrap()
+            .iter()
+            .map(|file| file.cut)
+            .collect();
+        assert_eq!(cut, [false, true]);
+        assert_eq!(answers("\n", false), Ok(Vec::new()));
+        assert!(answers("no diff", false).is_err());
+    }
+
+    #[test]
+    fn a_renamed_file_without_changes_is_asked_for_as_one() {
+        let stat = |additions| ReviewDiffFileStat {
+            path: "b".to_owned(),
+            previous_path: Some("a".to_owned()),
+            change_type: None,
+            additions,
+            deletions: 0.0,
+            fingerprint: None,
+        };
+        assert_eq!(change_type(&listed(stat(0.0))), ChangeType::RenamePure);
+        assert_eq!(change_type(&listed(stat(2.0))), ChangeType::RenameChanged);
+    }
+}
