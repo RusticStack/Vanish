@@ -874,7 +874,7 @@ fn is_stale_question_wake(
 }
 
 /// A completion's result was steered into a run that ended without reading it.
-fn is_undelivered_mailbox_steer(
+pub(crate) fn is_undelivered_mailbox_steer(
     view: &View<'_>,
     thread_id: &ThreadId,
     message: &Message,

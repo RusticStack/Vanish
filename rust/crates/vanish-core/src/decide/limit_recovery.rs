@@ -65,10 +65,12 @@ fn body<T: serde::de::DeserializeOwned>(
     let mut found = Vec::new();
     while let Some(row) = rows.next()? {
         let text: String = row.get(0)?;
-        found.push(serde_json::from_str(&text).map_err(|error| Error::Projection {
-            thread_id: thread_id.clone(),
-            cause: Some(error.to_string()),
-        })?);
+        found.push(
+            serde_json::from_str(&text).map_err(|error| Error::Projection {
+                thread_id: thread_id.clone(),
+                cause: Some(error.to_string()),
+            })?,
+        );
     }
     Ok(found)
 }
@@ -249,18 +251,21 @@ pub(crate) fn candidate(
         return Ok(None);
     }
     let recovery = thread.limit_recovery.clone().flatten();
-    let armed_for_run = recovery.as_ref().is_some_and(|armed| armed.run_id == run.id);
-    let same_reset = recovery
+    let armed_for_run = recovery
         .as_ref()
-        .map(|armed| armed.reset_at.as_str())
-        == limit.reset_at.as_deref();
+        .is_some_and(|armed| armed.run_id == run.id);
+    let same_reset =
+        recovery.as_ref().map(|armed| armed.reset_at.as_str()) == limit.reset_at.as_deref();
     let resume = armed_for_run
         && (same_reset || !limit.later)
         && recovery.as_ref().is_some_and(|armed| {
             armed.auto_resume
                 && (options.include_pending_resumes
                     || (!is_after(Some(&armed.reset_at), now)
-                        && thread.snoozed_until.flatten().is_none_or(|until| until <= now)))
+                        && thread
+                            .snoozed_until
+                            .flatten()
+                            .is_none_or(|until| until <= now)))
         });
     let arm = (!armed_for_run || (!same_reset && limit.later))
         && (options.auto_resume
@@ -295,17 +300,23 @@ pub(crate) fn candidate(
     }))
 }
 
-/// Every thread that has a usage-limit failure at all; [`candidate`] decides about each.
-pub(crate) fn limited_threads(conn: &Connection) -> Result<Vec<ThreadId>, Error> {
-    let mut statement = conn.prepare_cached(
-        "SELECT DISTINCT thread_id FROM items WHERE type = 'error' AND status = 'failed'
-           AND json_extract(body, '$.failure.class') = 'usage_limit'",
-    )?;
-    let ids = statement
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(ids.into_iter().filter_map(|id| ThreadId::new(id).ok()).collect())
-}
+/// The threads a recovery can concern: the last run failed at a usage limit, or one is armed.
+/// [`candidate`] decides about each.
+pub(crate) const CANDIDATES: &str = "SELECT item.thread_id FROM items AS item
+     JOIN runs AS run ON run.id = item.run_id
+     WHERE item.type = 'error' AND item.status = 'failed'
+       AND json_extract(item.body, '$.failure.class') = 'usage_limit'
+       AND run.status = 'failed'
+       AND NOT EXISTS (SELECT 1 FROM runs AS later WHERE later.thread_id = run.thread_id
+         AND later.ordinal > run.ordinal AND later.status <> 'queued')
+   UNION SELECT id FROM threads
+     WHERE deleted_at IS NULL AND json_extract(body, '$.limitRecovery') IS NOT NULL";
+
+const ARMED: &str =
+    "SELECT json_extract(body, '$.limitRecovery.resetAt'), json_extract(body, '$.snoozedUntil')
+     FROM threads
+     WHERE deleted_at IS NULL AND json_extract(body, '$.limitRecovery') IS NOT NULL
+       AND json_extract(body, '$.limitRecovery.autoResume') = 1";
 
 /// The command a candidate calls for now (`limitRecoveryCommand`).
 pub(crate) fn step(
@@ -358,7 +369,10 @@ pub(crate) fn step(
     };
     if !armed.auto_resume
         || reset > now
-        || thread.snoozed_until.flatten().is_some_and(|until| until > now)
+        || thread
+            .snoozed_until
+            .flatten()
+            .is_some_and(|until| until > now)
     {
         return None;
     }
@@ -374,11 +388,7 @@ pub(crate) fn step(
 
 /// The next reset or snooze end an armed resume waits for (`getLimitRecoveryWakeAt`).
 pub(crate) fn wake_at(conn: &Connection, now: DateTimeUtc) -> Result<Option<DateTimeUtc>, Error> {
-    let mut statement = conn.prepare_cached(
-        "SELECT json_extract(body, '$.limitRecovery.resetAt'), json_extract(body, '$.snoozedUntil')
-         FROM threads
-         WHERE deleted_at IS NULL AND json_extract(body, '$.limitRecovery.autoResume') = 1",
-    )?;
+    let mut statement = conn.prepare_cached(ARMED)?;
     let mut rows = statement.query([])?;
     let mut wake: Option<DateTimeUtc> = None;
     while let Some(row) = rows.next()? {

@@ -8,6 +8,7 @@ mod delivery;
 mod host;
 mod pending;
 mod prompt;
+pub(crate) use prompt::delegated_completion_text;
 mod start_context;
 mod turn_start;
 pub mod worker;

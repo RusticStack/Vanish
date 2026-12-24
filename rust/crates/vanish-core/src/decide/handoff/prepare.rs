@@ -11,16 +11,16 @@ use vanish_contracts::{
     OrchestrationV2ContextHandoffHistory as History,
     OrchestrationV2ContextHandoffHistoryOmittedRunsItem as OmittedRun,
     OrchestrationV2ContextHandoffStatus as Status,
-    OrchestrationV2ContextHandoffStrategy as Strategy, OrchestrationV2Run,
-    OrchestrationV2TurnItem, ProviderInstanceId, ProviderThreadId, RunId, ThreadId,
+    OrchestrationV2ContextHandoffStrategy as Strategy, OrchestrationV2Run, OrchestrationV2TurnItem,
+    ProviderInstanceId, ProviderThreadId, RunId, ThreadId,
 };
 
 use super::super::PlanBuilder;
 use super::super::items::TurnItemExt;
 use super::super::text::{collapse_whitespace, grapheme_prefix, utf16_len};
 use super::history::{
-    DEFAULT_HANDOFF_TOKEN_CAP, SelectInput, handoff_byte_cap, handoff_coverage,
-    historical_message, limit_command_output, render_history, select_history,
+    DEFAULT_HANDOFF_TOKEN_CAP, SelectInput, handoff_byte_cap, handoff_coverage, historical_message,
+    limit_command_output, render_history, select_history,
 };
 use super::reads::HistoryItem;
 use crate::model::{Error, IdRequest, IdSource};
@@ -106,14 +106,7 @@ pub(crate) fn provider_handoff(
     items: &[HistoryItem],
     runs: &[OrchestrationV2Run],
 ) -> Result<Handoff, Error> {
-    let mut handoff = record(
-        ids,
-        prepare,
-        from_instance,
-        transfer_id,
-        covered,
-        strategy,
-    )?;
+    let mut handoff = record(ids, prepare, from_instance, transfer_id, covered, strategy)?;
     // Items come oldest first, so the last one of a run sets how far its unread rows reach.
     let mut omitted_runs: IndexMap<&RunId, u64> = IndexMap::new();
     let mut unread = 0;
@@ -246,9 +239,7 @@ pub(super) fn fork_delta(
     );
     let messages = delta_items
         .iter()
-        .filter_map(|item| {
-            historical_message(&limit_command_output(&with_context_sources(item)))
-        })
+        .filter_map(|item| historical_message(&limit_command_output(&with_context_sources(item))))
         .collect();
     let selected = select_history(SelectInput {
         messages,
@@ -257,7 +248,10 @@ pub(super) fn fork_delta(
         omitted_item_ids: &[],
         budget: budget(),
     });
-    let mut lines: Vec<String> = delta_items.iter().filter_map(|item| delta_line(item)).collect();
+    let mut lines: Vec<String> = delta_items
+        .iter()
+        .filter_map(|item| delta_line(item))
+        .collect();
     if lines.is_empty() {
         lines.push("- No user-visible delta items.".to_owned());
     }
@@ -301,7 +295,10 @@ pub(super) struct DigestLine {
 /// The digest lines of the parent's visible items, oldest first. `page` returns the newest items
 /// before a position; reading stops once the lines fill the cap, so older history is never read.
 pub(super) fn side_chat_digest(
-    mut page: impl FnMut(usize, Option<&OrchestrationV2TurnItem>) -> Result<Vec<OrchestrationV2TurnItem>, Error>,
+    mut page: impl FnMut(
+        usize,
+        Option<&OrchestrationV2TurnItem>,
+    ) -> Result<Vec<OrchestrationV2TurnItem>, Error>,
     visible: impl Fn(&[OrchestrationV2TurnItem]) -> BTreeSet<String>,
 ) -> Result<Vec<DigestLine>, Error> {
     let mut lines = Vec::new();
@@ -411,7 +408,14 @@ pub(super) fn imported_history(
         thread_id: prepare.thread_id.clone(),
         cause: Some(error.to_string()),
     })?;
-    let mut handoff = record(plan.decision().ids, prepare, &from, None, (1, 1), Strategy::ManualContext)?;
+    let mut handoff = record(
+        plan.decision().ids,
+        prepare,
+        &from,
+        None,
+        (1, 1),
+        Strategy::ManualContext,
+    )?;
     let coverage = coverage(
         prepare.thread_id,
         (1, 1),
@@ -443,11 +447,16 @@ pub(super) fn imported_history(
 fn imported_summary(items: &[HistoryItem]) -> String {
     const HEADER: &str = "Imported conversation history from before this thread ran here. Use it as context; do not repeat it unless the user asks.";
     const MAX_CHARS: usize = 32_000;
-    let sections = items.iter().filter_map(HistoryItem::item).filter_map(|item| match item {
-        OrchestrationV2TurnItem::UserMessage(message) => Some(("User", &message.text)),
-        OrchestrationV2TurnItem::AssistantMessage(message) => Some(("Assistant", &message.text)),
-        _ => None,
-    });
+    let sections = items
+        .iter()
+        .filter_map(HistoryItem::item)
+        .filter_map(|item| match item {
+            OrchestrationV2TurnItem::UserMessage(message) => Some(("User", &message.text)),
+            OrchestrationV2TurnItem::AssistantMessage(message) => {
+                Some(("Assistant", &message.text))
+            }
+            _ => None,
+        });
     let sections: Vec<_> = sections.collect();
     let mut selected: Vec<String> = Vec::new();
     let mut remaining = MAX_CHARS - utf16_len(HEADER) - 2;
@@ -463,7 +472,10 @@ fn imported_summary(items: &[HistoryItem]) -> String {
             continue;
         }
         let prefix = format!("{label}:\n... ");
-        let Some(room) = remaining.checked_sub(utf16_len(&prefix)).filter(|room| *room > 0) else {
+        let Some(room) = remaining
+            .checked_sub(utf16_len(&prefix))
+            .filter(|room| *room > 0)
+        else {
             break;
         };
         let mut tail = super::super::text::utf16_suffix(body, room);
