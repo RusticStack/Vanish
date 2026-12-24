@@ -2,7 +2,7 @@
 import { computed, List, signal, Text, View, windowSize, type PressEvent } from "nsh";
 import type { ChatAgent, ChatAgents, ChatFailure, ChatFold, ChatGroup, ChatHandoff, ChatLine, ChatLive, ChatMarker, ChatModel, ChatSetup, ChatThinking, ChatWork, ChatWorking } from "vanish-native";
 import { attempt } from "../../shell/api";
-import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Popover, ProviderIcon, Spinner, tooltip } from "../../ui";
+import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, onPhone, phone, Popover, ProviderIcon, Spinner, tooltip } from "../../ui";
 import { openAgents } from "../subagents/data";
 import { AgentCard } from "../subagents/parts";
 import { Detail } from "./details";
@@ -13,12 +13,12 @@ import { SignInActions, SignInCard } from "./sign-in";
 import { once, type ChatView } from "./view";
 import { openWeb } from "./web";
 
-const row = "min-h-6 w-full flex-row items-start gap-1.5 rounded-md px-0.5 py-0.5";
+const row = cx("min-h-6 w-full flex-row items-start gap-1.5 rounded-md px-0.5 py-0.5", phone("min-h-10 py-2"));
 const focus = "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70";
 
 function Chevron(props: { open: boolean }) {
   return (
-    <View class={cx("h-6 w-4 shrink-0 items-center justify-center", !props.open && "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100")}>
+    <View class={cx("h-6 w-4 shrink-0 items-center justify-center", !props.open && !onPhone() && "opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100")}>
       <Icon name="chevron-right" size="xs" class={cx("transition-transform duration-200 motion-reduce:transition-none", props.open && "rotate-90")} />
     </View>
   );
@@ -96,7 +96,7 @@ function Line(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail
   );
 }
 
-const LINE = 28;
+const LINE = onPhone() ? 40 : 28;
 const MOST = 288;
 const most = () => Math.min(MOST, windowSize().height / 2);
 
@@ -259,7 +259,7 @@ export function Working(props: { view: ChatView; working: ChatWorking }) {
         {(group) => (
           <View
             role="button"
-            class="group flex-row items-center gap-1 rounded-md focus-visible:ring-2 focus-visible:ring-ring"
+            class={cx("group flex-row items-center gap-1 rounded-md focus-visible:ring-2 focus-visible:ring-ring", phone("min-h-10"))}
             accessibilityState={{ expanded: props.working.open }}
             onPress={() => props.view.toggle("group", group())}
           >
@@ -290,7 +290,7 @@ export function TurnFold(props: { view: ChatView; fold: ChatFold; attempt?: bool
     <View class="mt-1 w-full select-none flex-row border-b border-border pb-1">
       <View
         role="button"
-        class="group flex-row items-center gap-1 rounded-md px-1 focus-visible:ring-2 focus-visible:ring-ring"
+        class={cx("group flex-row items-center gap-1 rounded-md px-1 focus-visible:ring-2 focus-visible:ring-ring", phone("min-h-12"))}
         accessibilityState={{ expanded: props.fold.open }}
         accessibilityLabel={props.fold.label + agents()}
         onPress={() => props.view.toggle(props.attempt ? "attempt" : "turn", props.fold.fold)}
