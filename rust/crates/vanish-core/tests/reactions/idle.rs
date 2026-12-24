@@ -1,0 +1,69 @@
+//! What happens to a thread nobody writes to: its conversation is put away or made smaller.
+
+use std::time::Duration;
+
+use serde_json::json;
+
+use super::server::{Call, Outcome, Server};
+
+/// The provider's own programs list a task like any conversation of the user.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_task_is_archived_once_its_parent_has_the_result() -> Outcome {
+    let mut server = Server::new(json!({})).await?;
+    server.share_process(Duration::from_secs(1));
+    let (parent, parent_turn) = server.working("parent").await?;
+    let child_turn = server
+        .delegate(&parent_turn, "Review it.", "always")
+        .await?;
+    let child = child_turn.thread_id().clone();
+    child_turn.say("Looks good.").await;
+    child_turn.complete().await;
+    // The parent works on, so it does not know the result yet.
+    server.settled().await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(server.calls(), []);
+
+    parent_turn.complete().await;
+    let wake = server.turn().await;
+    assert_eq!(wake.thread_id(), &parent);
+    wake.complete().await;
+    server.stays_quiet().await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let mut calls = server.calls();
+    calls.sort_by_key(|call| matches!(call, Call::Close(_)));
+    assert_eq!(calls, [Call::Archive(child), Call::Close(parent)]);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_idle_thread_compacts_once_before_its_cache_expires() -> Outcome {
+    let chosen = json!({ "idleCompaction": "beforeCacheExpires" });
+    for (settings, tokens) in [
+        (json!({}), 250_000),
+        (chosen.clone(), 150_000),
+        (chosen, 250_000),
+    ] {
+        let compacts = settings != json!({}) && tokens > 200_000;
+        let mut server = Server::new(settings).await?;
+        let (_, turn) = server.working("chat").await?;
+        turn.fill_context(tokens, server.in_time(Duration::from_mins(60)))
+            .await;
+        turn.complete().await;
+        server.stays_quiet().await;
+        server.skip(Duration::from_mins(57));
+        server.stays_quiet().await;
+        server.skip(Duration::from_mins(2));
+        if compacts {
+            let compaction = server.turn().await;
+            assert_eq!(compaction.text(), "/compact");
+            compaction
+                .fill_context(tokens, server.in_time(Duration::from_mins(60)))
+                .await;
+            compaction.complete().await;
+            server.stays_quiet().await;
+            server.skip(Duration::from_mins(59));
+        }
+        server.stays_quiet().await;
+    }
+    Ok(())
+}
