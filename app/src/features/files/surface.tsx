@@ -2,7 +2,7 @@
 import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Button, focusKeys, Spinner, Split, SplitPanel } from "../../ui";
 import { attempt, chatFolder, findProject, setting, type Surface } from "../../shell/api";
-import { openInBrowser } from "../../shell/browser";
+import { openServerFile } from "../../shell/browser";
 import { Files } from "vanish-native";
 import { ArchiveView } from "./archive";
 import { DatabaseView } from "./database";
@@ -252,7 +252,7 @@ function Strips(props: { document: Document | null; place: { local: boolean }; s
   const page = computed(() => state()?.kind === "html" && state()?.phase === "text");
   const preview = async () => {
     const { server, folder, path } = props.document!;
-    const show = async () => void openInBrowser(await Files.url(server, folder, path));
+    const show = async () => void openServerFile(await Files.url(server, folder, path));
     await attempt("Unable to open file in browser", show());
   };
   return (

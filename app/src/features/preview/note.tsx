@@ -1,7 +1,7 @@
 // A note for the agent about the page: the marks are made on the page itself, the words and the
 // styles to try are written here. The note waits in the composer with a picture of its marks.
 import { signal, Text, View } from "nsh";
-import type { BrowserNote, BrowserNoteMarks, BrowserNoteTool } from "vanish-native";
+import type { BrowserNote, BrowserNoteMarks, BrowserNoteTool, BrowserShot } from "vanish-native";
 import { contextId, contextLimits, draftKey, offerFiles, putContext } from "../../shell/api";
 import { Button, focusKeys, Input, ScrollArea, type IconName } from "../../ui";
 import type { Page } from "./stage";
@@ -33,9 +33,14 @@ const styles: readonly { property: string; label: string; px?: boolean }[] = [
   { property: "gap", label: "Gap", px: true },
 ];
 
+const draftOf = (home: Home) => draftKey({ chat: home.chat, server: home.server, projectId: home.project });
+
+/** Gives a picture of the page to the draft of its chat. */
+export const keepShot = (home: Home, shot: BrowserShot) => offerFiles(draftOf(home), [shot]);
+
 /** Gives a finished note to the draft of its chat. */
 export function keepNote(home: Home, note: BrowserNote, words: string) {
-  const key = draftKey({ chat: home.chat, server: home.server, projectId: home.project });
+  const key = draftOf(home);
   const comment = words.trim().slice(0, contextLimits.pageNote);
   const label = (comment || note.pageTitle || "Note on a page").replace(/\s+/g, " ").slice(0, contextLimits.label);
   putContext(key, { kind: "preview-annotation", id: contextId(), label, pageUrl: note.pageUrl, pageTitle: note.pageTitle ?? null, comment, targetSummary: note.summary, details: note.details });

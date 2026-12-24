@@ -77,12 +77,12 @@ export function ReferenceChip(props: { server: string; reference: WorkflowRefere
 }
 
 /** A page a question names: opens it in the browser. */
-export function PageLink(props: { link: WorkflowLink }) {
+export function PageLink(props: { server: string; link: WorkflowLink }) {
   return (
     <Press
       class={cx("min-h-6 flex-row items-center gap-1 rounded-sm px-1 text-muted-foreground hover:text-foreground", focusRing)}
       accessibilityLabel={`Open ${props.link.label}`}
-      onPress={() => void openWeb(props.link.url)}
+      onPress={() => void openWeb(props.link.url, props.server)}
     >
       <Text class="text-xs">{props.link.label}</Text>
       <Icon name="external-link" size="xs" />

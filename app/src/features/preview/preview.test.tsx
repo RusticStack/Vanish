@@ -118,6 +118,36 @@ test("a note about the page waits in the composer", async () => {
   await app.screenshot(`${SHOTS}/note-in-message.png`);
 });
 
+test("a text is found on the page, and its picture and video are taken along", async () => {
+  const app = await browsing();
+  await go(app, "localhost:5173");
+  await app.waitFor("You have control");
+  await app.press("label:Preview menu");
+  await app.press("Find on page");
+  await app.waitFor("label:Find");
+  await app.type("label:Find", "berth");
+  await app.waitFor("1 of 3");
+  await app.keyboard.press("enter");
+  await app.waitFor("2 of 3");
+  await app.keyboard.press("shift+enter");
+  await app.keyboard.press("shift+enter");
+  await app.waitFor("3 of 3");
+  await app.screenshot(`${SHOTS}/find.png`);
+  await app.type("label:Find", " number nine");
+  await app.waitFor("No results");
+  await app.keyboard.press("escape");
+  await gone(app, "label:Find");
+  await app.press("label:Add a picture of the page to the message");
+  await app.waitFor("browser-page.png");
+  await app.press("label:Preview menu");
+  await app.press("Record the page");
+  await app.waitFor("label:Stop recording");
+  await app.screenshot(`${SHOTS}/recording.png`);
+  await app.press("label:Stop recording");
+  await app.waitFor("Downloaded recording.webm");
+  await gone(app, "label:Stop recording");
+});
+
 test("a device keeps its size in the panel", async () => {
   const app = await browsing({ browserDefaultViewport: { width: 375, height: 667, device: "iphone-se" } });
   await go(app, "localhost:5173");

@@ -220,6 +220,18 @@ pub struct Note {
     pub picture: Option<String>,
 }
 
+/// What a viewer's search found.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Found {
+    /// Empty when nothing is searched for any more, or the page is another one.
+    pub query: String,
+    pub count: u32,
+    /// Which of them is shown, from 1; 0 when there is none.
+    pub at: u32,
+    /// There are more than were counted.
+    pub more: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -284,6 +296,19 @@ pub enum FromServer {
     },
     /// The note the viewer finished.
     Noted(Box<Note>),
+    Found(Found),
+    /// The picture the viewer asked for: PNG, or JPEG when that is too large, in base64.
+    Shot {
+        picture: String,
+    },
+    /// Whether a viewer records the page. The video comes as a [`FromServer::Download`].
+    Recording {
+        on: bool,
+    },
+    /// Why the viewer does not get the picture or the video.
+    Failed {
+        message: String,
+    },
     /// Of a newer server.
     #[serde(other)]
     Unknown,
@@ -410,6 +435,18 @@ pub enum FromViewer {
     },
     /// The note is written: `FromServer::Noted` answers, and the marks go.
     NoteDone,
+    /// Marks a text wherever the page shows it and scrolls to the next place (1), the one before
+    /// (-1), or the first one in sight while the text is still typed (0). An empty text ends it.
+    Find {
+        query: String,
+        step: i32,
+    },
+    /// Asks for a picture of what the page shows.
+    Shoot,
+    /// Records the page, or ends that and asks for the video.
+    Record {
+        on: bool,
+    },
 }
 
 /// The user's answer to a [`Dialog`]. A name and a password go to the page's server only and are
@@ -515,6 +552,13 @@ mod tests {
             (
                 r#"{"type":"history","delta":-1}"#,
                 FromViewer::History { delta: -1 },
+            ),
+            (
+                r#"{"type":"find","query":"ab","step":1}"#,
+                FromViewer::Find {
+                    query: "ab".to_owned(),
+                    step: 1,
+                },
             ),
             (
                 r#"{"type":"selectMenu","id":"a","index":2}"#,

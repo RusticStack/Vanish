@@ -1,13 +1,13 @@
 // One page of the browser as it is drawn, with everything the page asks over it. The panel and the
 // floating player both show it.
-import { effect, signal, Text, untracked, View, type JSX } from "nsh";
+import { computed, effect, signal, Text, untracked, View, type JSX } from "nsh";
 import { FileDialog } from "nsh/desktop";
-import { Browser, BrowserPageView, type BrowserDialog, type BrowserDownload, type BrowserMenu, type BrowserNote, type BrowserPageState, type BrowserPageViewRef, type BrowserPointer } from "vanish-native";
+import { Browser, BrowserPageView, type BrowserDialog, type BrowserDownload, type BrowserMenu, type BrowserNote, type BrowserPageState, type BrowserPageViewRef, type BrowserPointer, type BrowserShot } from "vanish-native";
 import { attempt } from "../../shell/api";
 import { Button, Card, CodeBlock, EmptyState, Icon, Input, Menu, toast, trackEditable } from "../../ui";
 import type { Home } from "./state";
 
-const waiting: BrowserPageState = { link: "connecting", canOperate: false, drawn: false, stalled: false };
+const waiting: BrowserPageState = { link: "connecting", canOperate: false, recording: false, drawn: false, stalled: false };
 
 /** A page and what its viewer may do with it. */
 export interface Page {
@@ -23,7 +23,8 @@ export interface Page {
 export function usePage(): Page {
   const state = signal(waiting);
   const view = signal<BrowserPageViewRef | null>(null);
-  return { state, view, ours: () => state().link === "live" && state().controller === "you", hear: state.set, attach: view.set };
+  const ours = computed(() => state().link === "live" && state().controller === "you");
+  return { state, view, ours, hear: state.set, attach: view.set };
 }
 
 /** Who has the page, and the button that changes it. */
@@ -265,6 +266,7 @@ export function Stage(props: {
   /** The page opened another tab. */
   onPopup: (tab: string) => void;
   onNote?: (note: BrowserNote) => void;
+  onShot?: (shot: BrowserShot) => void;
   /** The keyboard should go on in the app. */
   onLeave: () => void;
 }) {
@@ -287,6 +289,8 @@ export function Stage(props: {
         onPopup={(event) => props.onPopup(event.tab)}
         onDownload={downloaded}
         onNote={(note) => props.onNote?.(note)}
+        onShot={(shot) => props.onShot?.(shot)}
+        onProblem={(event) => toast({ type: "error", title: "The page could not be captured", description: event.message })}
         onLeave={() => props.onLeave()}
       />
       <AgentCursor at={props.page.ours() ? null : pointer()} />

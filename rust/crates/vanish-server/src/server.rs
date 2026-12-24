@@ -177,6 +177,8 @@ pub(crate) struct Server {
     pub(crate) threads: Threads,
     /// The browser of agents and the user.
     pub(crate) preview: Preview,
+    /// Where that browser reaches the files the server shows; see `files_door`.
+    pub(crate) files_origin: tokio::sync::OnceCell<String>,
     /// What the sessions of chats connect to.
     pub(crate) tools: Arc<ChatSessions>,
     /// Set once the address is known.
@@ -613,6 +615,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         providers,
         threads,
         preview,
+        files_origin: tokio::sync::OnceCell::new(),
         tools: Arc::default(),
         mcp: OnceLock::new(),
         projects,
@@ -727,6 +730,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             )?;
             let state = RuntimeState::current(None, door.port(), Some(VERSION));
             let address = state.origin.clone();
+            // Nobody could ask for it before.
+            let _ = server.files_origin.set(address.clone());
             let published = ownership::publish(&server.paths.runtime_state_path, &state)
                 .inspect_err(|error| tracing::warn!(%error, "could not publish the address"))
                 .ok();

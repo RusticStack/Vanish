@@ -156,7 +156,7 @@ export function Inbox(props: { server: string; list: RunList }) {
       if (!at) return;
       const reference = linked()();
       if (reference) openReference(server, reference);
-      else if (at.question?.links[0]) void openWeb(at.question.links[0].url);
+      else if (at.question?.links[0]) void openWeb(at.question.links[0].url, server);
     });
   const toggleRun = () =>
     untracked(() => {

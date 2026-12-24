@@ -10,7 +10,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use support::{Reply, Site, Viewer, preview, preview_with};
 use vanish_preview_wire::stream::{
-    Controller, DialogAnswer, FromServer, FromViewer, KeyAction, MouseAction, MouseButton, NoteTool,
+    Controller, DialogAnswer, Found, FromServer, FromViewer, KeyAction, MouseAction, MouseButton,
+    NoteTool,
 };
 
 const PAGE: &str = "<!doctype html><title>Yard</title><style>body{margin:0;font:16px Arial}</style>
@@ -18,6 +19,17 @@ const PAGE: &str = "<!doctype html><title>Yard</title><style>body{margin:0;font:
 <input style='position:absolute;left:0;top:120px;width:200px;height:40px'>
 <div id=box style='position:absolute;left:300px;top:0;width:200px;height:200px;overflow:auto'><div style='height:2000px'>Tall</div></div>
 <div id=mark style='position:absolute;left:600px;top:0;width:100px;height:100px;background:#fff'></div>";
+
+const LONG: &str = "<!doctype html><title>Up</title><style>body{margin:0;font:16px Arial}#tall{height:3000px}</style>
+<h1>Grain and salt</h1><p>The <b>gra</b>in of
+  <i>SALT</i> and gr\u{e4}i\u{ad}n</p>
+<p hidden>grain</p><div style='visibility:hidden'>grain</div><p>gra</p><p>in</p>
+<form><input name=childNodes value=grain><label>A grain</label></form>
+<div id=tall></div><p>Last grain</p><iframe src='/inner'></iframe><div id=box></div>
+<script>
+  document.querySelector('#box').attachShadow({ mode: 'open' }).innerHTML = '<p>Shadow grain</p>';
+  onscroll = () => (document.title = scrollY > 1000 ? 'Down' : 'Up');
+</script>";
 
 async fn yard() -> Site {
     Site::pages(&[
@@ -36,6 +48,8 @@ async fn yard() -> Site {
             "<title>Files</title><style>*{position:absolute;left:0;width:200px;height:50px}</style><input type=file accept='.csv' style='top:0' onchange='this.files[0].text().then(text => document.title = this.files[0].name + \":\" + text)'><a href='/orders.csv' download style='top:100px'>Save</a><a href='/next' target=_blank style='top:200px'>Window</a><select style='top:300px' onchange='document.title = this.value'><option>One<option>Two</select>",
         ),
         ("/orders.csv", "a,b"),
+        ("/long", LONG),
+        ("/inner", "<title>Inner</title><p>More grain</p>"),
     ])
     .await
 }
@@ -486,6 +500,146 @@ async fn a_note_tells_what_was_marked_and_leaves_the_page_as_it_was() {
         .await
         .unwrap();
     assert_eq!(state["value"], json!(["Press", "", 2, 0]));
+    running.preview.close().await;
+}
+
+async fn finds(viewer: &mut Viewer, query: &str, step: i32) -> Found {
+    viewer.said.clear();
+    let query = query.to_owned();
+    viewer.say(&FromViewer::Find { query, step }).await;
+    viewer
+        .until(|said| match said {
+            FromServer::Found(found) => Some(found.clone()),
+            _ => None,
+        })
+        .await
+}
+
+async fn released(viewer: &mut Viewer) {
+    viewer.say(&FromViewer::ReleaseControl).await;
+    viewer
+        .until(|said| {
+            matches!(
+                said,
+                FromServer::Control {
+                    controller: Controller::Unclaimed,
+                    ..
+                }
+            )
+            .then_some(())
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VANISH_TEST_BROWSER"]
+async fn a_text_is_found_wherever_the_page_shows_it() {
+    let site = yard().await;
+    let running = preview();
+    let (tab, mut viewer) = opened(&running, &site.url("/long"), "Up").await;
+    let places = |found: &Found| (found.count, found.at, found.more);
+    // The heading, the two of the paragraph, the label, the last one, the shadow tree, the frame.
+    assert_eq!(places(&finds(&mut viewer, "grain", 0).await), (7, 1, false));
+    assert_eq!(places(&finds(&mut viewer, "GRAIN", 1).await), (7, 2, false));
+    assert_eq!(places(&finds(&mut viewer, "gr", 0).await), (8, 2, false));
+    assert_eq!(places(&finds(&mut viewer, "grain", 1).await), (7, 3, false));
+    assert_eq!(places(&finds(&mut viewer, "grain", 1).await), (7, 4, false));
+    becomes(&running, &tab, "Up").await;
+    assert_eq!(places(&finds(&mut viewer, "grain", 1).await), (7, 5, false));
+    becomes(&running, &tab, "Down").await;
+    assert_eq!(places(&finds(&mut viewer, "grain", 1).await), (7, 6, false));
+    assert_eq!(places(&finds(&mut viewer, "grain", 1).await), (7, 7, false));
+    assert_eq!(places(&finds(&mut viewer, "grain", 1).await), (7, 1, false));
+    becomes(&running, &tab, "Up").await;
+    assert_eq!(
+        places(&finds(&mut viewer, "of salt", 0).await),
+        (1, 1, false)
+    );
+    assert_eq!(
+        places(&finds(&mut viewer, "(grain", 0).await),
+        (0, 0, false)
+    );
+    assert_eq!(places(&finds(&mut viewer, " ", 0).await), (0, 0, false));
+    assert_eq!(finds(&mut viewer, "", 0).await, Found::default());
+
+    // Another document has no matches of the one before.
+    finds(&mut viewer, "grain", 0).await;
+    viewer.said.clear();
+    let url = site.url("/next");
+    viewer.say(&FromViewer::Navigate { url }).await;
+    let forgotten = FromServer::Found(Found::default());
+    viewer
+        .until(|said| (*said == forgotten).then_some(()))
+        .await;
+    becomes(&running, &tab, "Next").await;
+
+    // Nothing of ours stays in the page.
+    assert_eq!(places(&finds(&mut viewer, "page", 0).await), (1, 1, false));
+    released(&mut viewer).await;
+    let read = "[CSS.highlights.size, document.adoptedStyleSheets.length, typeof vanishFind]";
+    let input = json!({ "tabId": tab, "expression": read });
+    let state = running.call("session-1", "preview_evaluate", input).await;
+    assert_eq!(state.unwrap()["value"], json!([0, 0, "undefined"]));
+    running.preview.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VANISH_TEST_BROWSER"]
+async fn the_user_takes_a_picture_and_a_video_along() {
+    let site = yard().await;
+    let running = preview();
+    let (tab, mut viewer) = opened(&running, &site.url("/lively"), "Lively").await;
+    released(&mut viewer).await;
+    viewer.say(&FromViewer::Shoot).await;
+    let picture = viewer
+        .until(|said| match said {
+            FromServer::Shot { picture } => Some(picture.clone()),
+            _ => None,
+        })
+        .await;
+    assert!(picture.starts_with("iVBOR"), "not a PNG");
+
+    let recording =
+        |on| move |said: &FromServer| (*said == FromServer::Recording { on }).then_some(());
+    viewer.say(&FromViewer::Record { on: true }).await;
+    viewer.until(recording(true)).await;
+    // Whoever comes later knows of it, and an agent neither ends it nor gets its video.
+    let mut other = Viewer::new(&running.preview, &tab).await;
+    other.until(recording(true)).await;
+    for tool in ["preview_recording_start", "preview_recording_stop"] {
+        let refused = running
+            .call("session-1", tool, json!({ "tabId": tab }))
+            .await;
+        assert!(refused.is_err(), "{tool}: {refused:?}");
+    }
+    viewer.follow(Duration::from_secs(1)).await;
+    viewer.said.clear();
+    viewer.say(&FromViewer::Record { on: false }).await;
+    let (id, name, bytes) = viewer
+        .until(|said| match said {
+            FromServer::Download {
+                id,
+                file_name,
+                size_bytes,
+            } => Some((id.clone(), file_name.clone(), *size_bytes)),
+            _ => None,
+        })
+        .await;
+    viewer.until(recording(false)).await;
+    let (path, _) = running.preview.download("thread-1", &tab, &id).unwrap();
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), bytes);
+    assert!(bytes > 1000, "{name} has {bytes} bytes");
+    assert!(name.starts_with("recording."), "{name}");
+
+    viewer.said.clear();
+    viewer.say(&FromViewer::Record { on: false }).await;
+    let why = viewer
+        .until(|said| match said {
+            FromServer::Failed { message } => Some(message.clone()),
+            _ => None,
+        })
+        .await;
+    assert!(why.contains("No recording is active"), "{why}");
     running.preview.close().await;
 }
 

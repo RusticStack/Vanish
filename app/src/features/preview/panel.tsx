@@ -1,11 +1,11 @@
 // A browser tab in the right panel: its bar, the page, and what stands in for a page.
-import { effect, signal, Text, untracked, View, type InputRef } from "nsh";
+import { effect, linkedSignal, signal, Text, untracked, View, type InputRef } from "nsh";
 import { Browser, type BrowserNote, type BrowserSize, type BrowserTab } from "vanish-native";
 import { browserProfileName, browserProfiles, DEFAULT_PROFILE, fitPageSize, registerCommands, setPanelOpen, setting, type Box, type Surface } from "../../shell/api";
-import { Button, EmptyState, Icon, Input, Menu, Progress, Spinner, toast, type MenuEntry } from "../../ui";
+import { Button, EmptyState, emptyQuery, FindBar, Icon, Input, Menu, Progress, Spinner, toast, type MenuEntry } from "../../ui";
 import { DeviceBar } from "./device-bar";
 import { drag } from "./drag";
-import { keepNote, NoteBar } from "./note";
+import { keepNote, keepShot, NoteBar } from "./note";
 import { drawn, filling, sameSize } from "./sizes";
 import { ControlBar, Stage, usePage, type Page } from "./stage";
 import { NotShown, openOutside, Start, Unreachable } from "./start";
@@ -89,7 +89,43 @@ const appearances = [
   { value: "dark", label: "Dark" },
 ] as const;
 
+/** The search over the page. The page itself marks what is found. */
+function Find(props: { page: Page; ref: (input: InputRef) => void; onClose: () => void }) {
+  const text = signal("");
+  const find = (step: number) => props.page.view()?.find(untracked(text), step);
+  const found = () => {
+    const found = props.page.state().found;
+    return found?.query === text() ? found : null;
+  };
+  const result = () => {
+    const now = found();
+    if (!now) return "";
+    return now.count === 0 ? "No results" : `${now.at} of ${now.count}${now.more ? "+" : ""}`;
+  };
+  return (
+    <FindBar
+      plain
+      ref={props.ref}
+      placeholder="Find on page"
+      query={{ ...emptyQuery, text: text() }}
+      result={result()}
+      invalid={found()?.count === 0}
+      onChange={(query) => {
+        text.set(query.text);
+        find(0);
+      }}
+      onNext={() => find(1)}
+      onPrevious={() => find(-1)}
+      onClose={() => {
+        props.page.view()?.find("", 0);
+        props.onClose();
+      }}
+    />
+  );
+}
+
 interface Actions {
+  find: () => void;
   note: () => void;
   navigate: (url: string) => void;
   reload: () => void;
@@ -114,6 +150,7 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
     }
   };
   const adjust = (change: Parameters<Session["adjust"]>[1]) => props.session.adjust(props.tab.id, change);
+  const record = () => props.page.view()?.record(!untracked(props.page.state).recording);
   const menu = (): MenuEntry[] => [
     {
       label: "New tab in",
@@ -123,6 +160,8 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
     { label: "Duplicate tab", icon: "copy", onSelect: () => void newTab(props.session, like(props.tab)) },
     "separator",
     { label: "Hard reload", icon: "refresh-cw", disabled: !ours() || !opened(), onSelect: () => adjust({ hardReload: true }) },
+    { label: "Find on page", icon: "text-search", keys: "mod+f", disabled: !ours() || !opened(), onSelect: props.actions.find },
+    { label: props.page.state().recording ? "Stop recording" : "Record the page", icon: props.page.state().recording ? "square" : "film", disabled: !props.page.state().canOperate || !opened(), onSelect: () => record() },
     { label: props.tab.size ? "Hide device toolbar" : "Show device toolbar", icon: "smartphone", disabled: !ours(), onSelect: () => props.actions.toggleSize() },
     {
       label: "Appearance",
@@ -199,6 +238,18 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
         disabled={!ours() || !opened()}
         onPress={props.actions.note}
       />
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        icon="camera"
+        accessibilityLabel="Add a picture of the page to the message"
+        hint="Add a picture of the page to the message"
+        disabled={!props.page.state().canOperate || !props.page.state().drawn || !opened()}
+        onPress={() => props.page.view()?.shoot()}
+      />
+      <If when={props.page.state().recording}>
+        <Button variant="ghost" size="icon-xs" icon="square" selected accessibilityLabel="Stop recording" hint="Stop recording the page" onPress={record} />
+      </If>
       <Button variant="ghost" size="icon-xs" icon="external-link" accessibilityLabel="Open in system browser" hint="Open in system browser" disabled={!opened()} onPress={() => void openOutside(props.tab.url)} />
       <Button
         variant="ghost"
@@ -277,8 +328,16 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
 
   // Kept while the note is given up and taken up again.
   const words = signal("");
+  // A search ends when somebody else gets the page.
+  const finding = linkedSignal(() => (page.ours(), false));
+  let search: InputRef | undefined;
   const steps = Browser.zoomSteps();
   const actions: Actions = {
+    find: () => {
+      if (!untracked(finding)) return finding.set(true);
+      search?.focus();
+      search?.selectAll();
+    },
     note: () => {
       page.view()?.note(untracked(page.state).note ? null : "select");
       page.view()?.focus();
@@ -307,7 +366,7 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
     { id: "preview.zoomIn", enabled: page.ours, run: () => actions.zoom(1) },
     { id: "preview.zoomOut", enabled: page.ours, run: () => actions.zoom(-1) },
     { id: "preview.resetZoom", enabled: page.ours, run: () => actions.zoom(0) },
-    { id: "preview.find", run: () => toast({ id: "preview.find", title: "Find on page isn't available for this page" }) },
+    { id: "preview.find", title: "Find on the page", icon: "text-search", enabled: () => page.ours() && props.tab.phase !== "empty", run: actions.find },
   ]);
   effect(() => {
     if (page.ours() && fresh.delete(id)) address?.focus();
@@ -317,6 +376,10 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
   const noted = (note: BrowserNote) => {
     keepNote(session.home, note, untracked(words));
     words.set("");
+  };
+  const closeFind = () => {
+    finding.set(false);
+    page.view()?.focus();
   };
   return (
     <View class="min-h-0 flex-1">
@@ -329,7 +392,7 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
           class={box() ? "min-h-0" : "min-h-0 flex-1"}
           style={box() ? { width: box()!.width + 2 * RAIL, height: box()!.height + RAIL, paddingHorizontal: RAIL, paddingBottom: RAIL } : undefined}
         >
-          <Stage home={session.home} tab={id} page={page} followSize onPopup={popup} onNote={noted} onLeave={() => address?.focus()} />
+          <Stage home={session.home} tab={id} page={page} followSize onPopup={popup} onNote={noted} onShot={(shot) => keepShot(session.home, shot)} onLeave={() => address?.focus()} />
           <If when={size() && page.ours()}>
             <>
               {rails.map((rail) => (
@@ -350,6 +413,9 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
           <NotShown session={session} tab={props.tab} />
         </If>
         <ZoomNote zoom={props.tab.zoom} />
+        <If when={finding()}>
+          <Find page={page} ref={(input) => (search = input)} onClose={closeFind} />
+        </If>
       </View>
       <If when={page.ours() ? page.state().note : null}>{(marks) => <NoteBar page={page} marks={marks()} words={words()} onWords={words.set} />}</If>
       <View class="border-t border-border">

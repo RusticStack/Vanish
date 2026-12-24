@@ -15,12 +15,12 @@ use vanish_client::preview::wire::{FromViewer, MouseAction, Note, NoteTool};
 
 use super::commands::BrowserServer;
 use super::view::{
-    BrowserChooser, BrowserController, BrowserDialog, BrowserDialogKind, BrowserLink, BrowserMenu,
-    BrowserNeed, BrowserNoteMarks, BrowserNoteTool, BrowserOption, BrowserPageState, BrowserSetup,
-    BrowserStyle,
+    BrowserChooser, BrowserController, BrowserDialog, BrowserDialogKind, BrowserDownload,
+    BrowserFound, BrowserLink, BrowserMenu, BrowserNeed, BrowserNoteMarks, BrowserNoteTool,
+    BrowserOption, BrowserPageState, BrowserSetup, BrowserStyle,
 };
 
-const PAGE: &[u8] = include_bytes!("sample.jpeg");
+pub const PAGE: &[u8] = include_bytes!("sample.jpeg");
 const NOW: &str = "2026-12-23T20:00:00.000Z";
 
 thread_local! {
@@ -109,6 +109,11 @@ pub fn go(session: &mut Session, url: Option<&str>) {
 fn path(url: &str) -> &str {
     let after = url.split_once("://").map_or(url, |(_, rest)| rest);
     after.split_once('/').map_or("", |(_, path)| path)
+}
+
+/// The invented server is this computer, but for one address.
+pub fn is_only_there(url: &str) -> bool {
+    path(url) == "elsewhere"
 }
 
 fn state(url: &str) -> BrowserPageState {
@@ -250,6 +255,8 @@ pub fn take(tab: &str, message: FromViewer) -> Option<String> {
                 }
             }
             FromViewer::NoteDone => page.note = None,
+            FromViewer::Find { query, step } => page.found = find(page.found.as_ref(), query, step),
+            FromViewer::Record { on } => page.recording = on,
             _ => {}
         }
         None
@@ -302,6 +309,31 @@ pub fn note(tab: &str) -> Option<Note> {
         style_changes: Vec::new(),
         picture: None,
     })
+}
+
+/// The invented page has every text of up to eight letters three times.
+fn find(before: Option<&BrowserFound>, query: String, step: i32) -> Option<BrowserFound> {
+    if query.is_empty() {
+        return None;
+    }
+    let count = if query.len() <= 8 { 3 } else { 0 };
+    let now = before.map_or(0, |found| i64::from(found.at) - 1).max(0);
+    let next = (now + i64::from(step)).checked_rem_euclid(i64::from(count));
+    Some(BrowserFound {
+        query,
+        count,
+        at: next.map_or(0, |next| u32::try_from(next + 1).unwrap_or_default()),
+        more: false,
+    })
+}
+
+/// The video of an invented page, which nobody can save.
+pub fn recording() -> BrowserDownload {
+    BrowserDownload {
+        id: "recording_1".to_owned(),
+        name: "recording.webm".to_owned(),
+        bytes: 184_320.0,
+    }
 }
 
 /// The page got its files.
