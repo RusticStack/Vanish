@@ -161,6 +161,8 @@ pub(super) struct Work {
     pub commands: IndexMap<String, Command>,
     /// Dynamic and MCP tool calls without a result.
     pub tools: IndexMap<String, Value>,
+    /// Processes of commands that ended with a turn Stop is still settling; Stop ends them.
+    pub stop_processes: Vec<String>,
     /// Commands of a thread that closed; their late results are dropped.
     pub closed_commands: HashSet<String>,
     /// Commands whose shell was gone after the turn: a late result is still routed.
@@ -448,7 +450,7 @@ impl State {
         }
         session.turns.limited = None;
         session.provider_thread = (*input.provider_thread).clone();
-        let had_servers = std::mem::take(&mut session.starting_servers).len() > 0;
+        let had_servers = !std::mem::take(&mut session.starting_servers).is_empty();
         let running = turn.record(TurnStatus::Running);
         let update = turn.record_update(running);
         let native_thread_id = turn.native_thread_id.clone();
@@ -557,6 +559,12 @@ impl State {
         if matches!(finish.status, TurnStatus::Interrupted | TurnStatus::Failed) {
             let status = item_status(finish.status);
             updates.extend(turn.end_commands(status, finish.completed_at, None));
+            if turn.interrupting {
+                let processes = turn.work.commands.values();
+                turn.work
+                    .stop_processes
+                    .extend(processes.filter_map(|command| command.process_id.clone()));
+            }
             turn.work.commands.clear();
         }
         // A completed turn does not show whether an unfinished search succeeded.
@@ -591,7 +599,13 @@ impl State {
             turn.work.commands.clear();
             turn.work.tools.clear();
         }
-        let sample = (root && completed && !holds_for_goal).then(|| Arc::clone(&turn.input));
+        let sample = (root && completed && !holds_for_goal).then(|| {
+            let tier = turn
+                .service_tier
+                .clone()
+                .or_else(|| super::records::service_tier(&turn.input.model_selection));
+            (Arc::clone(&turn.input), tier)
+        });
         if turn.phase != Phase::Released
             || finish.continue_run
             || self.subagents.is_parent(turn_id)
@@ -608,8 +622,8 @@ impl State {
                 self.settle_exited_commands(&native_thread_id, turn_id);
             }
         }
-        if let Some(input) = sample {
-            self.sample_suggestion(token, &native_thread_id, turn_id, input);
+        if let Some((input, tier)) = sample {
+            self.sample_suggestion(token, &native_thread_id, turn_id, input, tier);
         }
         self.flush_deferred(token);
         self.drop_released(token);
@@ -617,18 +631,29 @@ impl State {
 
     /// Forgets finished turns nothing hangs from any more.
     pub(super) fn drop_released(&mut self, token: u64) {
-        let in_run: HashSet<String> = self
+        let mut in_run: HashSet<String> = self
             .turns
             .values()
             .filter(|turn| turn.session == token && turn.phase != Phase::Released)
             .flat_map(|turn| turn.run_turns.iter().cloned())
             .collect();
+        // A retry that has not started yet goes on from the failed turn.
+        if let Some(continuation) = self
+            .sessions
+            .get(&token)
+            .and_then(|session| session.turns.continuation.as_ref())
+        {
+            in_run.extend(continuation.run_turns.iter().cloned());
+            in_run.insert(continuation.turn_id.clone());
+        }
         let subagents = &self.subagents;
         self.turns.retain(|id, turn| {
             turn.session != token
                 || turn.phase != Phase::Released
                 || subagents.is_parent(id)
                 || in_run.contains(id)
+                // A Stop that is still settling ends these.
+                || !turn.work.stop_processes.is_empty()
         });
     }
 

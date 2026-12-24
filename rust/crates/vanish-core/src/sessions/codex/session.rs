@@ -215,32 +215,29 @@ impl CodexSession {
 
     async fn apply_thread_name(&self, name: String) {
         let token = self.token;
+        let native_id = self.native_id.clone();
         let wanted = name.clone();
-        let known = self
+        let send = self
             .with(move |state| {
-                state
-                    .sessions
-                    .get(&token)
-                    .is_some_and(|session| session.name.as_ref() == Some(&wanted))
+                state.deferred_names.remove(&token);
+                if state.shared.thread_names().get(&native_id) == Some(&wanted) {
+                    return false;
+                }
+                if state.is_resuming() {
+                    // Forgotten until it is sent, so that the next turn would send it again.
+                    state.shared.thread_names().remove(&native_id);
+                    state.deferred_names.insert(token, wanted);
+                    return false;
+                }
+                true
             })
             .await;
-        if known != Ok(false) {
+        if send != Ok(true) {
             return;
         }
         let Ok(codex) = self.codex() else { return };
         let renamed = codex.set_thread_name(&self.native_id, &name).await;
-        if let Err(error) = &renamed {
-            tracing::debug!(%error, "Codex did not take the thread name");
-        }
-        let name = renamed.is_ok().then_some(name);
-        // Nothing to keep once the session is gone.
-        let _ = self
-            .with(move |state| {
-                if let Some(session) = state.sessions.get_mut(&token) {
-                    session.name = name;
-                }
-            })
-            .await;
+        named(&self.shared, &self.native_id, name, &renamed);
     }
 
     // Starting turns
@@ -299,10 +296,12 @@ impl CodexSession {
                 background_compaction: background,
             });
             options.reasoning_effort = reasoning_effort(&models, &input.model_selection);
+            let resuming = self.process.resuming();
             let resumed = codex
                 .resume_thread(&self.native_id, &options)
                 .await
                 .map_err(text_of)?;
+            drop(resuming);
             let loaded = LoadedConfig {
                 servers: names.all().iter().cloned().collect(),
                 background_compaction: background,
@@ -1080,6 +1079,7 @@ impl CodexSession {
         let deadline = Instant::now() + STOP_CONFIRM;
         let mut restart = restart;
         let mut stopped_retry = false;
+        let joined_stop;
         let targets = loop {
             let id = provider_turn_id.clone();
             match self
@@ -1088,11 +1088,12 @@ impl CodexSession {
             {
                 StopPlan::Wait {
                     changed,
-                    stopping,
                     held,
                     children,
                 } => {
-                    stopped_retry |= stopping;
+                    // Whatever the retry comes to, this Stop ends it: finding nothing left to
+                    // interrupt afterwards is success.
+                    stopped_retry = true;
                     restart |= held;
                     self.stop_children(children).await?;
                     if tokio::time::timeout_at(deadline, changed).await.is_err() {
@@ -1101,8 +1102,13 @@ impl CodexSession {
                         return Err(StopError::Timeout);
                     }
                 }
-                StopPlan::Targets { targets, held } => {
+                StopPlan::Targets {
+                    targets,
+                    held,
+                    joined,
+                } => {
                     restart |= held;
+                    joined_stop = joined;
                     break targets;
                 }
             }
@@ -1119,6 +1125,7 @@ impl CodexSession {
         let codex = self.codex()?;
         let mut pending = Vec::new();
         let mut refused = None;
+        let mut refused_start = false;
         let mut commands = Vec::new();
         let mut stops = Vec::new();
         for target in targets {
@@ -1133,6 +1140,7 @@ impl CodexSession {
                 continue;
             };
             // A turn Codex has queued can only be interrupted once it started.
+            let queued = waits.started.is_some();
             if let Some(mut started) = waits.started.take()
                 && tokio::time::timeout_at(deadline, &mut started)
                     .await
@@ -1151,7 +1159,12 @@ impl CodexSession {
                 .await
             {
                 refused = Some(error);
-                continue;
+                if queued {
+                    // The turn still has to report its end.
+                    refused_start = true;
+                } else {
+                    continue;
+                }
             }
             pending.push(Pending {
                 native_thread_id: target.native_thread_id,
@@ -1161,9 +1174,14 @@ impl CodexSession {
             });
         }
         let asked = commands.clone();
-        let survived = terminate(&codex, commands).await;
+        let (survived, survivors) = terminate(&codex, commands).await;
         if let Some(error) = refused {
-            self.finish_stop(stops, asked).await?;
+            // Codex refused: the turns are settled, unless one still has to report its end.
+            if refused_start && !joined_stop {
+                self.settle_later(pending, stops, asked, survivors);
+            } else if !joined_stop {
+                self.finish_stop(stops, asked, survivors).await?;
+            }
             return Err(StopError::Failed(error));
         }
         // Only ends that Codex reports confirm the stop.
@@ -1178,14 +1196,25 @@ impl CodexSession {
             }
         }
         if unconfirmed.is_empty() {
-            self.finish_stop(stops, asked).await?;
+            self.finish_stop(stops, asked, survivors).await?;
             return match survived {
                 Some(error) => Err(StopError::Failed(error)),
                 None => Ok(()),
             };
         }
-        // Codex may still be working, so these stay open and marked as stopping. Whatever ends
-        // them later settles the rest of this Stop.
+        self.settle_later(unconfirmed, stops, asked, survivors);
+        Err(StopError::Timeout)
+    }
+
+    /// Codex may still be working, so these turns stay open and marked as stopping. Whatever
+    /// ends them later settles the rest of this Stop.
+    fn settle_later(
+        &self,
+        unconfirmed: Vec<Pending>,
+        stops: Vec<String>,
+        asked: Commands,
+        survivors: Commands,
+    ) {
         let session = self.clone();
         tokio::spawn(async move {
             for mut turn in unconfirmed {
@@ -1201,11 +1230,10 @@ impl CodexSession {
                 // A dropped sender means the turn is gone.
                 let _ = turn.done.await;
             }
-            if let Err(error) = session.finish_stop(stops, asked).await {
+            if let Err(error) = session.finish_stop(stops, asked, survivors).await {
                 tracing::debug!(%error, "a late Codex stop had nothing to settle");
             }
         });
-        Err(StopError::Timeout)
     }
 
     /// Interrupts subagent turns and ends their commands; their reports end them.
@@ -1229,7 +1257,7 @@ impl CodexSession {
                     .map(|process| (child.native_thread_id.clone(), process)),
             );
         }
-        if let Some(error) = terminate(&codex, commands).await {
+        if let (Some(error), _) = terminate(&codex, commands).await {
             tracing::warn!(%error, "a subagent's command survived the stop");
         }
         Ok(())
@@ -1242,7 +1270,7 @@ impl CodexSession {
         native_thread_id: &str,
         turn_id: &str,
     ) -> Result<(), Cause> {
-        let Err(error) = codex.interrupt(native_thread_id, turn_id).await else {
+        let Err(error) = codex.request_interrupt(native_thread_id, turn_id).await else {
             return Ok(());
         };
         let id = turn_id.to_owned();
@@ -1254,15 +1282,20 @@ impl CodexSession {
 
     /// Ends what Stop reached: turns still open end as interrupted, and so do the commands of
     /// settled ones.
-    async fn finish_stop(&self, targets: Vec<String>, asked: Commands) -> Result<(), Cause> {
+    async fn finish_stop(
+        &self,
+        targets: Vec<String>,
+        asked: Commands,
+        survivors: Commands,
+    ) -> Result<(), Cause> {
         let token = self.token;
         let (late, mut commands) = self
-            .with(move |state| state.settle_stop(token, &targets))
+            .with(move |state| state.settle_stop(token, &targets, &survivors))
             .await?;
         let codex = self.codex()?;
         for target in late {
             if let Err(error) = codex
-                .interrupt(&target.native_thread_id, &target.turn_id)
+                .request_interrupt(&target.native_thread_id, &target.turn_id)
                 .await
             {
                 tracing::debug!(%error, "a late Codex turn was not interrupted");
@@ -1276,7 +1309,7 @@ impl CodexSession {
         }
         let mut seen: HashSet<(String, String)> = asked.into_iter().collect();
         commands.retain(|command| seen.insert(command.clone()));
-        match terminate(&codex, commands).await {
+        match terminate(&codex, commands).await.0 {
             Some(error) => Err(error),
             None => Ok(()),
         }
@@ -1291,7 +1324,9 @@ impl CodexSession {
             let mut commands = Vec::new();
             for work in running {
                 if work.active
-                    && let Err(error) = codex.interrupt(&work.native_thread_id, &work.turn_id).await
+                    && let Err(error) = codex
+                        .request_interrupt(&work.native_thread_id, &work.turn_id)
+                        .await
                 {
                     tracing::debug!(%error, "a closing Codex turn was not interrupted");
                 }
@@ -1301,7 +1336,7 @@ impl CodexSession {
                         .map(|process| (work.native_thread_id.clone(), process)),
                 );
             }
-            if let Some(error) = terminate(&codex, commands).await {
+            if let Some(error) = terminate(&codex, commands).await.0 {
                 tracing::warn!(%error, "a command survived closing its Codex thread");
             }
             // Lets the app-server unload the thread and its MCP servers.
@@ -1375,7 +1410,7 @@ impl CodexSession {
                         .map(|process| (work.native_thread_id.clone(), process.clone()))
                 })
                 .collect();
-            if let Some(error) = terminate(&codex, commands).await {
+            if let Some(error) = terminate(&codex, commands).await.0 {
                 self.with(move |state| state.unmark_interrupting(&ids))
                     .await?;
                 return Err(error);
@@ -1474,10 +1509,12 @@ impl CodexSession {
                     .settings()
                     .background_compaction_enabled,
             });
+            let resuming = self.process.resuming();
             let resumed = codex
                 .resume_thread(&native, &options)
                 .await
                 .map_err(text_of)?;
+            drop(resuming);
             self.with(move |state| state.thread_resumed(&resumed))
                 .await?;
         }
@@ -1656,8 +1693,8 @@ fn turns_after<'a>(
     )
 }
 
-/// Kills the commands, and gives the first failure.
-async fn terminate(codex: &Codex, commands: Vec<(String, String)>) -> Option<Cause> {
+/// Ends the commands; gives the first failure and the commands that still run.
+async fn terminate(codex: &Codex, commands: Commands) -> (Option<Cause>, Commands) {
     let mut survivors = Vec::new();
     for (thread, process) in commands {
         if codex.terminate(&thread, &process).await.is_err() {
@@ -1666,12 +1703,14 @@ async fn terminate(codex: &Codex, commands: Vec<(String, String)>) -> Option<Cau
     }
     // A command that outlived the first try gets a second one once the others are gone.
     let mut failure = None;
+    let mut running = Vec::new();
     for (thread, process) in survivors {
         if let Err(error) = codex.terminate(&thread, &process).await {
             failure.get_or_insert_with(|| text_of(error));
+            running.push((thread, process));
         }
     }
-    failure
+    (failure, running)
 }
 
 enum SteerTarget {
@@ -1692,8 +1731,6 @@ enum StopPlan {
     /// A retry is between two native turns: ask again after.
     Wait {
         changed: oneshot::Receiver<()>,
-        /// Stop ends that retry, so nothing is left to interrupt afterwards.
-        stopping: bool,
         held: bool,
         /// Subagent turns of the run that work already.
         children: Vec<StopTarget>,
@@ -1702,6 +1739,8 @@ enum StopPlan {
         targets: Vec<StopTarget>,
         /// A run that waited for its next goal turn was settled.
         held: bool,
+        /// An earlier Stop of one of these turns is still unconfirmed.
+        joined: bool,
     },
 }
 
@@ -1745,11 +1784,30 @@ impl From<Cause> for StopError {
     }
 }
 
+/// Keeps what Codex now calls the thread; a failed rename is forgotten, so that it is sent
+/// again.
+fn named(
+    shared: &Shared,
+    native_id: &str,
+    name: String,
+    renamed: &Result<(), vanish_codex::Error>,
+) {
+    match renamed {
+        Ok(()) => {
+            shared.thread_names().insert(native_id.to_owned(), name);
+        }
+        Err(error) => {
+            tracing::debug!(%error, "Codex did not take the thread name");
+            shared.thread_names().remove(native_id);
+        }
+    }
+}
+
 fn processes(turn: &Turn) -> Vec<String> {
-    turn.work
-        .commands
-        .values()
+    let running = turn.work.commands.values();
+    running
         .filter_map(|command| command.process_id.clone())
+        .chain(turn.work.stop_processes.iter().cloned())
         .collect()
 }
 
@@ -1764,6 +1822,25 @@ fn work(turn: &Turn) -> Work {
 }
 
 impl State {
+    /// Sends the renames that waited for the resumes to end.
+    pub(super) fn send_deferred_names(&mut self) {
+        if self.is_resuming() {
+            return;
+        }
+        for (token, name) in std::mem::take(&mut self.deferred_names) {
+            let Some(session) = self.sessions.get(&token) else {
+                continue;
+            };
+            let (codex, native_id) = (self.codex.clone(), session.native_id.clone());
+            let shared = Arc::clone(&self.shared);
+            self.spawn(async move {
+                let renamed = codex.set_thread_name(&native_id, &name).await;
+                named(&shared, &native_id, name, &renamed);
+                Box::new(|_: &mut State| {}) as Job
+            });
+        }
+    }
+
     fn clear_pending(&mut self, token: u64, input: &Arc<TurnInput>) {
         if let Some(session) = self.sessions.get_mut(&token)
             && session
@@ -1828,7 +1905,7 @@ impl State {
             .turns
             .values()
             .filter(|turn| turn.session == token)
-            .filter_map(|turn| Some((turn.native_id.clone(), turn.input.attempt_id.clone())))
+            .map(|turn| (turn.native_id.clone(), turn.input.attempt_id.clone()))
             .collect();
         Ok(Step::Send(previous))
     }
@@ -2083,6 +2160,7 @@ impl State {
             return StopPlan::Targets {
                 targets: Vec::new(),
                 held,
+                joined: false,
             };
         };
         let native_id = session.native_id.clone();
@@ -2092,12 +2170,13 @@ impl State {
                 || names(&continuation.turn_id))
         {
             // A retry already sent is interrupted once it registers; one not sent never is.
+            // Either way Stop ends the retry, also when Codex then refuses to start it.
             let sent = session
                 .turns
                 .pending
                 .as_ref()
                 .is_some_and(|pending| pending.start_sent);
-            continuation.stopped |= !sent;
+            continuation.stopped = true;
             if !sent && let Some(cancel) = continuation.cancel.take() {
                 // Nobody listens once the preparation ended by itself.
                 let _ = cancel.send(());
@@ -2105,11 +2184,11 @@ impl State {
             let (waiter, changed) = oneshot::channel();
             continuation.waiters.push(waiter);
             // The run's subagents go on working meanwhile: stop them now.
-            let run_turns = continuation.run_turns.clone();
+            let mut run_turns = continuation.run_turns.clone();
+            run_turns.push(continuation.turn_id.clone());
             let children = self.stop_descendants(token, &run_turns);
             return StopPlan::Wait {
                 changed,
-                stopping: !sent,
                 held,
                 children,
             };
@@ -2132,7 +2211,7 @@ impl State {
             roots.extend(turn.run_turns.iter().cloned());
             roots.push(turn.native_id.clone());
         }
-        let targets: Vec<String> = self
+        let mut targets: Vec<String> = self
             .turns
             .values()
             .filter(|turn| turn.session == token && turn.phase != Phase::Released)
@@ -2144,12 +2223,16 @@ impl State {
             })
             .map(|turn| turn.native_id.clone())
             .collect();
+        // The run's own turns are stopped before its subagents'.
+        targets.sort_by_key(|id| !roots.contains(id));
         let mut found = Vec::with_capacity(targets.len());
         let mut waiting_retry = Vec::new();
+        let mut joined = false;
         for id in targets {
             let Some(turn) = self.turns.get_mut(&id) else {
                 continue;
             };
+            joined |= turn.interrupting && turn.is_active();
             turn.interrupting = true;
             let mut active = None;
             if turn.is_active() && turn.backoff.is_some() {
@@ -2179,11 +2262,17 @@ impl State {
         StopPlan::Targets {
             targets: found,
             held,
+            joined,
         }
     }
 
     /// Ends what is left of the stopped turns; gives the subagent turns that started meanwhile.
-    fn settle_stop(&mut self, token: u64, targets: &[String]) -> (Vec<StopTarget>, Commands) {
+    fn settle_stop(
+        &mut self,
+        token: u64,
+        targets: &[String],
+        survivors: &Commands,
+    ) -> (Vec<StopTarget>, Commands) {
         let now = self.now();
         let mut late = Vec::new();
         // Commands that started while the turns were stopping, among others.
@@ -2233,10 +2322,24 @@ impl State {
                     .into_iter()
                     .map(|process| (turn.native_thread_id.clone(), process)),
             );
-            let mut updates = turn.end_commands(Status::Interrupted, now, None);
+            // A command Codex could not end still runs: it stays, so that it shows and a
+            // later Stop asks again.
+            let ended: HashSet<String> = turn
+                .work
+                .commands
+                .iter()
+                .filter(|(_, command)| {
+                    !command.process_id.as_ref().is_some_and(|process| {
+                        survivors.contains(&(turn.native_thread_id.clone(), process.clone()))
+                    })
+                })
+                .map(|(id, _)| id.clone())
+                .collect();
+            let mut updates = turn.end_commands(Status::Interrupted, now, Some(&ended));
             updates.extend(turn.end_tools(Status::Interrupted, now, true));
             updates.extend(turn.end_images(now));
-            turn.work.commands.clear();
+            turn.work.commands.retain(|id, _| !ended.contains(id));
+            turn.work.stop_processes.clear();
             turn.work.tools.clear();
             self.emit_all(token, updates);
             self.release_if_idle(id);
@@ -2251,6 +2354,7 @@ impl State {
                 turn.interrupting = false;
                 if !turn.is_active() {
                     turn.work.commands.clear();
+                    turn.work.stop_processes.clear();
                     self.release_if_idle(id);
                 }
             }
@@ -2334,6 +2438,16 @@ impl State {
             self.finalize_turn(&id, Finish::new(TurnStatus::Interrupted, now));
         }
         self.close_stream(token);
+    }
+
+    /// Whether one of these native threads is the session's or one of its subagents'.
+    fn has_thread(&self, token: u64, threads: &[String]) -> bool {
+        let Some(session) = self.sessions.get(&token) else {
+            return false;
+        };
+        threads
+            .iter()
+            .any(|thread| *thread == session.native_id || self.subagents.serves(thread, token))
     }
 
     fn has_background_work(&self, token: u64) -> bool {
@@ -2612,9 +2726,19 @@ impl ProviderSession for CodexSession {
     fn has_pending_background_work(&self) -> BoxFuture<'_, bool> {
         Box::pin(async move {
             let token = self.token;
-            self.with(move |state| state.has_background_work(token))
+            let pending = self
+                .with(move |state| state.has_background_work(token))
                 .await
-                .unwrap_or(false)
+                .unwrap_or(false);
+            if pending {
+                return true;
+            }
+            let workers = self.shared.host.shell_worker_threads().await;
+            !workers.is_empty()
+                && self
+                    .with(move |state| state.has_thread(token, &workers))
+                    .await
+                    .unwrap_or(false)
         })
     }
 

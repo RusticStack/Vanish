@@ -4,6 +4,8 @@
 //!
 //! `VANISH_CODEX_TEST` runs only the tests whose name contains it.
 
+#![allow(clippy::expect_used, reason = "a broken recording or harness ends the test")]
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -22,12 +24,12 @@ use vanish_contracts::{
 use vanish_core::Env;
 use vanish_core::ids::RandomIds;
 use vanish_core::model::{
-    BoxFuture, ForkInput, OpenSession, Opened, ProviderAdapter, ProviderError, ProviderResult,
-    ProviderSession, RequestAnswer, RollbackTarget, SettingsSource, SteerInput, TurnInput,
-    TurnMessage, Update,
+    BoxFuture, DomainEvent, ForkInput, OpenSession, Opened, ProviderAdapter, ProviderError,
+    ProviderResult, ProviderSession, RequestAnswer, RollbackTarget, SettingsSource, SteerInput,
+    TurnInput, TurnMessage, Update, Write,
 };
 use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost};
-use vanish_core::sessions::mcp::{McpSession, McpSessions};
+use vanish_core::sessions::mcp::{McpServer, McpSession, McpSessions};
 use vanish_core::store::Store;
 use vanish_core::testing::{FixedClock, FixedSettings};
 use vanish_db::Database;
@@ -177,7 +179,9 @@ impl Matcher {
                     }
                 }
                 b.iter()
-                    .find(|(key, value)| !a.contains_key(*key) && !value.is_null() && !defaulted(key, value))
+                    .find(|(key, value)| {
+                        !a.contains_key(*key) && !value.is_null() && !defaulted(key, value)
+                    })
                     .map(|(key, value)| format!("{path}.{key}: not recorded, got {}", brief(value)))
             }
             (Value::Array(a), Value::Array(b)) if a.len() == b.len() => a
@@ -372,9 +376,17 @@ struct Host {
     mcp: Mutex<HashMap<String, McpSession>>,
     models: Vec<ServerProviderModel>,
     attachments: std::path::PathBuf,
+    /// Threads with a live shell worker in the app-server's Windows job.
+    workers: Mutex<Vec<String>>,
 }
 
 impl McpSessions for Host {
+    // The one test whose thread had a delegated task that would wake it.
+    fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
+        let waits = thread_id.as_str().contains("goal-paused-for-wake");
+        Box::pin(std::future::ready(waits))
+    }
+
     fn mcp_session<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, Option<McpSession>> {
         let session = self
             .mcp
@@ -395,6 +407,11 @@ impl CodexHost for Host {
         let _ = self.servers.send(theirs);
         let (read, write) = tokio::io::split(ours);
         Box::pin(Codex::connect(read, write))
+    }
+
+    fn shell_worker_threads(&self) -> BoxFuture<'_, Vec<String>> {
+        let workers = self.workers.lock().expect("workers").clone();
+        Box::pin(std::future::ready(workers))
     }
 
     fn remember_tool_approval(&self, approval: CodexMcpToolApproval) -> BoxFuture<'_, bool> {
@@ -420,7 +437,9 @@ fn mcp_session(params: &Value) -> Option<McpSession> {
     let config = &params["config"];
     let t3 = &config["mcp_servers.vanish"];
     let context = &params["additionalContext"];
-    let tools = context["vanish_tools"]["value"].as_str().unwrap_or_default();
+    let tools = context["vanish_tools"]["value"]
+        .as_str()
+        .unwrap_or_default();
     let mut session = McpSession {
         endpoint: "http://127.0.0.1:43123/mcp".to_owned(),
         browser_tools: tools.contains("T3 Code browser"),
@@ -433,10 +452,45 @@ fn mcp_session(params: &Value) -> Option<McpSession> {
     }
     if let Some(url) = t3["url"].as_str() {
         url.clone_into(&mut session.endpoint);
-        let header = t3["http_headers"]["Authorization"].as_str().unwrap_or_default();
+        let header = t3["http_headers"]["Authorization"]
+            .as_str()
+            .unwrap_or_default();
         session.authorization = Redacted::new(header.to_owned());
     }
     Some(session)
+}
+
+/// What that test of the adapter gave the thread's MCP session.
+fn with_user_tools(mut session: McpSession) -> McpSession {
+    let servers = json!([
+        { "name": "shared", "transport": { "type": "stdio", "command": "node", "args": ["shared.js"],
+            "env": [{ "name": "SOURCE", "value": "pilot", "sensitive": false },
+                    { "name": "T3CODE_THREAD_ID", "value": "stale", "sensitive": false }] } },
+        { "name": "managed", "transport": { "type": "stdio", "command": "node", "args": [], "env": [] } },
+        { "name": "devtools", "transport": { "type": "stdio",
+            "command": "C:\\Program Files\\nodejs\\npx.cmd",
+            "args": ["chrome-devtools-mcp@latest"], "env": [] } },
+        { "name": "switched", "transport": { "type": "http", "url": "https://example.com/mcp", "headers": [] } },
+        { "name": "linear", "transport": { "type": "http", "url": "https://mcp.linear.app/mcp",
+            "headers": [{ "name": "Authorization", "value": "Bearer lin", "sensitive": true }] } },
+        { "name": "gmail", "transport": { "type": "http", "url": "https://gmailmcp.googleapis.com/mcp/v1",
+            "headers": [], "oauth": { "clientId": "client-id",
+            "clientSecret": { "value": "client-secret", "sensitive": true } } } },
+    ]);
+    session.servers = servers
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|server| McpServer {
+            name: server["name"].as_str().unwrap_or_default().to_owned(),
+            transport: read(&server["transport"], "transport").expect("transport"),
+        })
+        .collect();
+    session.disabled_skills = vec!["grill-me".to_owned()];
+    session.disabled_agent_servers = ["absent", "dotted.name", "remote"]
+        .map(str::to_owned)
+        .to_vec();
+    session
 }
 
 /// The wire writes some notification sources for older readers; the recording holds the
@@ -501,6 +555,8 @@ struct Recorded {
     host: Arc<Host>,
     /// The recording reported a resume in progress.
     resuming: bool,
+    /// Sessions the harness unloaded: their streams end, the recorded one does not.
+    unloaded: usize,
 }
 
 enum Outcome {
@@ -649,6 +705,7 @@ impl Replay {
         self.recorded.entry(s).or_insert_with(|| {
             let (tx, servers) = mpsc::unbounded_channel();
             let host = Arc::new(Host {
+                workers: Mutex::default(),
                 servers: tx,
                 settings,
                 read_only,
@@ -687,6 +744,7 @@ impl Replay {
                 thread: None,
                 opened: None,
                 resuming: false,
+                unloaded: 0,
             }
         })
     }
@@ -764,8 +822,17 @@ impl Replay {
         }
     }
 
-    async fn session(&mut self, s: u64, thread: &Value) -> Result<Arc<dyn ProviderSession>, String> {
-        self.opened(s).await?;
+    async fn session(
+        &mut self,
+        s: u64,
+        thread: &Value,
+    ) -> Result<Arc<dyn ProviderSession>, String> {
+        // That test starts a turn while another thread of the session is still resuming.
+        let meanwhile = self.test.contains("during another thread's resume")
+            && self.recorded(s).sessions.contains_key(&native(thread));
+        if !meanwhile {
+            self.opened(s).await?;
+        }
         let recorded = self.recorded(s);
         let id = if thread.is_null() {
             recorded.latest.clone().unwrap_or_default()
@@ -775,7 +842,12 @@ impl Replay {
         recorded
             .sessions
             .get(&id)
-            .or_else(|| recorded.latest.as_ref().and_then(|id| recorded.sessions.get(id)))
+            .or_else(|| {
+                recorded
+                    .latest
+                    .as_ref()
+                    .and_then(|id| recorded.sessions.get(id))
+            })
             .cloned()
             .ok_or_else(|| format!("no open session for {id:?}: {:?}", recorded.opened))
     }
@@ -802,12 +874,41 @@ impl Replay {
         }) else {
             return;
         };
+        // The user's servers and switches of the one test that sets them.
+        let switches = self.test.contains("user MCP servers and skill switches");
         let host = Arc::clone(&self.recorded(s).host);
         let mut mcp = host.mcp.lock().expect("sessions");
-        match mcp_session(&sent["params"]) {
+        let session = mcp_session(&sent["params"]).map(|session| {
+            if switches {
+                with_user_tools(session)
+            } else {
+                session
+            }
+        });
+        match session {
             Some(session) => mcp.insert(thread.to_owned(), session),
             None => mcp.remove(thread),
         };
+    }
+
+    /// The adapter tests set which threads have a live shell worker; the recording only shows
+    /// what came of it.
+    fn set_shell_workers(&mut self, s: u64, call: &Value, rest: &[Value]) {
+        let wants = rest
+            .iter()
+            .find(|row| row["s"] == call["s"] && row["k"] == "ret" && row["id"] == call["id"])
+            .is_some_and(|row| row["ok"] == true);
+        let tracked = self.test.contains("shared Windows job")
+            || self.test.contains("but not during a second root turn");
+        if tracked {
+            let recorded = self.recorded(s);
+            let thread = if wants {
+                recorded.latest.clone().unwrap_or_default()
+            } else {
+                "another-runtime".to_owned()
+            };
+            *recorded.host.workers.lock().expect("workers") = vec![thread];
+        }
     }
 
     /// Makes the call a recorded line names.
@@ -825,6 +926,11 @@ impl Replay {
                 self.settings
                     .change(|settings| settings.codex_mcp_tool_approvals.clear());
             }
+            // And it switched suggestions off before the last one.
+            if *turns == 5 && args["appThread"]["id"] == "thread-prompt-suggestion" {
+                self.settings
+                    .change(|settings| settings.prompt_suggestions_enabled = false);
+            }
         }
         let outcome = match name.as_str() {
             "openSession" => {
@@ -838,6 +944,13 @@ impl Replay {
                     let request = open_request(&args, &load["args"][0])?;
                     self.open(s, request);
                     self.recorded(s).awaiting_load = true;
+                } else if rest
+                    .iter()
+                    .any(|next| next["s"] == row["s"] && next["method"] == "initialize")
+                {
+                    // An open that fails before there is a thread to load.
+                    let request = open_request(&args, &args)?;
+                    self.open(s, request);
                 }
                 Outcome::Nothing
             }
@@ -849,12 +962,16 @@ impl Replay {
                         .or_else(|| args["providerThread"]["providerSessionId"].as_str())
                         .map_or(id, str::to_owned);
                     let mut args = args.clone();
-                    if args["threadId"].is_null() && args["providerThread"]["appThreadId"].is_null() {
+                    if args["threadId"].is_null() && args["providerThread"]["appThreadId"].is_null()
+                    {
                         args["threadId"] = json!(self.recorded(s).thread);
                     }
                     let request = open_request(&json!({ "providerSessionId": known }), &args)?;
                     let recorded = self.recorded(s);
-                    recorded.restarted = recorded.server.as_ref().is_some_and(|server| server.closing);
+                    recorded.restarted = recorded
+                        .server
+                        .as_ref()
+                        .is_some_and(|server| server.closing);
                     self.open(s, request);
                 }
                 Outcome::Open
@@ -885,9 +1002,11 @@ impl Replay {
                 let turn = read(&args["providerTurnId"], "providerTurnId")?;
                 let restart = args["requestRuntimeRestart"].as_bool().unwrap_or_default();
                 let session = self.session(s, &args["providerThread"]).await?;
-                Outcome::Unit(tokio::spawn(
-                    async move { session.interrupt(turn, restart).await },
-                ))
+                let stop = tokio::spawn(async move { session.interrupt(turn, restart).await });
+                // The adapter's tests stopped first and answered Codex's requests afterwards.
+                // Time is paused, so this returns once the Stop has gone as far as it can.
+                tokio::time::sleep(Duration::from_millis(1)).await;
+                Outcome::Unit(stop)
             }
             "respondToRuntimeRequest" => {
                 let answer = RequestAnswer {
@@ -939,7 +1058,9 @@ impl Replay {
             "applyThreadTitle" => {
                 let title = args["title"].as_str().unwrap_or_default().to_owned();
                 let session = self.session(s, &args["providerThread"]).await?;
-                Outcome::Unit(tokio::spawn(async move { session.apply_title(title).await }))
+                Outcome::Unit(tokio::spawn(
+                    async move { session.apply_title(title).await },
+                ))
             }
             "unloadThread" => {
                 if args["archive"] == true {
@@ -949,6 +1070,7 @@ impl Replay {
                 if let Some(server) = &mut self.recorded(s).server {
                     server.closing = true;
                 }
+                self.recorded(s).unloaded += 1;
                 Outcome::Unit(tokio::spawn(async move { session.close().await }))
             }
             "injectHistory" => {
@@ -982,6 +1104,7 @@ impl Replay {
                     Value::Null
                 };
                 let session = self.session(s, &thread).await?;
+                self.set_shell_workers(s, row, rest);
                 Outcome::Value(tokio::spawn(async move {
                     Ok(Value::Bool(session.has_pending_background_work().await))
                 }))
@@ -1003,6 +1126,13 @@ impl Replay {
             recorded = recorded["providerThread"].take();
         }
         let failed = &row["err"];
+        // The recorded test gave up on the call.
+        if failed["tag"] == "Interrupted"
+            && let Outcome::Unit(task) = &outcome
+        {
+            task.abort();
+            return Ok(());
+        }
         let actual: Result<Value, ProviderError> = match outcome {
             Outcome::Nothing => return Ok(()),
             Outcome::Open => {
@@ -1055,12 +1185,25 @@ impl Replay {
     }
 
     async fn update(&mut self, s: u64) -> Result<Option<ProviderResult<Update>>, String> {
-        self.opened(s).await?;
-        tokio::time::timeout(STEP, self.recorded(s).updates.recv())
-            .await
-            .ok()
-            .flatten()
-            .ok_or_else(|| "no further update".to_owned())
+        // As for `session`: the open that resumes the other thread is not waited for.
+        if !(self.test.contains("during another thread's resume")
+            && !self.recorded(s).sessions.is_empty())
+        {
+            self.opened(s).await?;
+        }
+        loop {
+            let update = tokio::time::timeout(STEP, self.recorded(s).updates.recv())
+                .await
+                .ok()
+                .flatten()
+                .ok_or_else(|| "no further update".to_owned())?;
+            let recorded = self.recorded(s);
+            if update.is_none() && recorded.unloaded > 0 {
+                recorded.unloaded -= 1;
+                continue;
+            }
+            return Ok(update);
+        }
     }
 
     async fn next_update(&mut self, s: u64, kind: &Value) -> Result<Value, String> {
@@ -1085,16 +1228,30 @@ impl Replay {
             "ret" => self.returned(row).await,
             "req" => {
                 // The recording does not hold the calls that start an MCP sign-in.
-                if method == "mcpServerStatus/list" && self.test.contains("signs a Codex MCP server in") {
+                if method == "mcpServerStatus/list"
+                    && self.test.contains("signs a Codex MCP server in")
+                {
                     let recorded = self.recorded(s);
                     let adapter = Arc::clone(&recorded.adapter);
                     let thread = recorded.latest.clone().unwrap_or_default();
-                    let server = row["params"]["serverName"].as_str().unwrap_or_default().to_owned();
+                    let server = row["params"]["serverName"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned();
                     tokio::spawn(async move { adapter.mcp_sign_in(&thread, &server).await });
                 }
+                // A child's model is read at its spawn, which the recording need not hold.
+                let read = (method == "thread/read")
+                    .then(|| self.matcher.translate(&row["params"]["threadId"]));
                 let server = self.server(s).await?;
                 let frame = server
-                    .find(|f| f.get("id").is_some() && f["method"] == method.as_str())
+                    .find(|f| {
+                        f.get("id").is_some()
+                            && f["method"] == method.as_str()
+                            && read
+                                .as_ref()
+                                .is_none_or(|id| f["params"]["threadId"] == *id)
+                    })
                     .await
                     .ok_or_else(|| {
                         format!("no request {method}; asked instead: {:?}", server.unasked())
@@ -1105,7 +1262,17 @@ impl Replay {
                     return Ok(());
                 }
                 let expected = self.matcher.translate(&row["params"]);
-                match self.matcher.differ(&expected, &frame["params"], &method) {
+                let mut sent = frame["params"].clone();
+                // That test resumed a thread of no app thread; the port always has one.
+                if self
+                    .test
+                    .contains("without requesting history and reports startup phases")
+                    && let Some(config) = sent["config"].as_object_mut()
+                    && expected["config"]["shell_environment_policy.set.T3CODE_THREAD_ID"].is_null()
+                {
+                    config.remove("shell_environment_policy.set.T3CODE_THREAD_ID");
+                }
+                match self.matcher.differ(&expected, &sent, &method) {
                     Some(difference) => Err(difference),
                     None => Ok(()),
                 }
@@ -1115,7 +1282,9 @@ impl Replay {
                     return Ok(());
                 };
                 let frame = match &row["err"] {
-                    Value::Null => json!({ "id": id, "result": complete(self.matcher.translate(&row["ok"])) }),
+                    Value::Null => {
+                        json!({ "id": id, "result": complete(self.matcher.translate(&row["ok"])) })
+                    }
                     error if error["tag"] == "Interrupted" => return Ok(()),
                     error => json!({ "id": id, "error": {
                         "code": error["code"].as_i64().unwrap_or(-32603),
@@ -1205,16 +1374,16 @@ impl Replay {
                 }
                 let what = kind.as_str().unwrap_or_default().to_owned();
                 match self.matcher.differ(&expected, &actual, &what) {
-                    Some(difference) if actual["type"] != kind => Err(format!(
-                        "recorded {}, got {}",
-                        brief(&expected),
-                        brief(&actual)
-                    )
-                    .replace('\n', " ")
-                        + &format!(" ({difference})")),
-                    Some(difference) if std::env::var_os("VANISH_CODEX_SHOW").is_some() => Err(
-                        format!("{difference} :: {actual}").replace('\n', " "),
-                    ),
+                    Some(difference) if actual["type"] != kind => {
+                        Err(
+                            format!("recorded {}, got {}", brief(&expected), brief(&actual))
+                                .replace('\n', " ")
+                                + &format!(" ({difference})"),
+                        )
+                    }
+                    Some(difference) if std::env::var_os("VANISH_CODEX_SHOW").is_some() => {
+                        Err(format!("{difference} :: {actual}").replace('\n', " "))
+                    }
                     Some(difference) => Err(difference),
                     None => Ok(()),
                 }
@@ -1254,7 +1423,10 @@ impl Replay {
 /// as `CodexAdapter.test.ts` wrote them.
 fn attachment_bytes(test: &str, name: &str, size: u64) -> Vec<u8> {
     fn boxed(kind: &str, data: &[u8]) -> Vec<u8> {
-        let mut out = u32::try_from(8 + data.len()).expect("a small box").to_be_bytes().to_vec();
+        let mut out = u32::try_from(8 + data.len())
+            .expect("a small box")
+            .to_be_bytes()
+            .to_vec();
         out.extend_from_slice(kind.as_bytes());
         out.extend_from_slice(data);
         out
@@ -1281,7 +1453,11 @@ fn attachment_bytes(test: &str, name: &str, size: u64) -> Vec<u8> {
         return one.repeat(frames);
     }
     if lower.ends_with(".m4a") {
-        let second = if lower.starts_with("video") { "vide" } else { "text" };
+        let second = if lower.starts_with("video") {
+            "vide"
+        } else {
+            "text"
+        };
         let mut bytes = boxed("ftyp", b"isom\0\0\0\0");
         bytes.extend(boxed("mdat", b""));
         bytes.extend(boxed("moov", &[track("soun"), track(second)].concat()));
@@ -1329,7 +1505,10 @@ fn recorded_folder(rows: &[Value]) -> Option<String> {
     rows.iter().filter(|row| row["k"] == "req").find_map(|row| {
         let text = row["params"].to_string();
         let at = text.find(r"/rec/tmp\\")? + r"/rec/tmp\\".len();
-        let name: String = text[at..].chars().take_while(char::is_ascii_alphanumeric).collect();
+        let name: String = text[at..]
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect();
         Some(format!("/rec/tmp\\{name}\\"))
     })
 }
@@ -1340,7 +1519,8 @@ fn write_attachments(test: &str, rows: &[Value], folder: &std::path::Path) -> Re
         attachments_of(&row["args"], &mut found);
     }
     for attachment in found {
-        let (Some(id), Some(name)) = (attachment["id"].as_str(), attachment["name"].as_str()) else {
+        let (Some(id), Some(name)) = (attachment["id"].as_str(), attachment["name"].as_str())
+        else {
             continue;
         };
         let size = attachment["sizeBytes"].as_u64().unwrap_or_default();
@@ -1410,6 +1590,34 @@ fn left_out(test: &str) -> Option<&'static str> {
     None
 }
 
+async fn seed_provider_turns(env: &Env, rows: &[Value]) -> Result<(), String> {
+    let restart = rows
+        .iter()
+        .rposition(|row| row["k"] == "call" && row["m"] == "openSession");
+    let events = rows[..restart.unwrap_or_default()]
+        .iter()
+        .map(|row| &row["e"])
+        .filter(|event| event["type"] == "provider_turn.updated")
+        .enumerate()
+        .map(|(index, event)| {
+            let event = json!({
+                "id": format!("seed-{index}"),
+                "type": "provider-turn.updated",
+                "threadId": event["threadId"],
+                "occurredAt": "2026-01-01T00:00:00.000Z",
+                "payload": event["providerTurn"],
+            });
+            read::<DomainEvent>(&event, "seeded event")
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let write = Write {
+        events,
+        ..Write::default()
+    };
+    let written = env.store.transact(move |tx| tx.write(write)).await;
+    written.map(drop).map_err(|error| error.to_string())
+}
+
 async fn replay(test: &str, rows: &[Value]) -> Result<(), String> {
     if let Some(reason) = left_out(test) {
         return Err(format!("skip: {reason}"));
@@ -1431,6 +1639,10 @@ async fn replay(test: &str, rows: &[Value]) -> Result<(), String> {
         clock,
         settings: settings.clone(),
     };
+    // The restarted server of that test still has the turns the first adapter reported.
+    if test.contains("resumed on a fresh adapter session") {
+        seed_provider_turns(&env, rows).await?;
+    }
     let sessions_of = |wanted: &str| {
         rows.iter()
             .filter(|row| {
@@ -1452,11 +1664,17 @@ async fn replay(test: &str, rows: &[Value]) -> Result<(), String> {
         host_models: catalog(test)?,
         matcher: Matcher {
             paths: recorded_folder(rows).map(|theirs| {
-                (format!("{}{}", attachments.display(), std::path::MAIN_SEPARATOR), theirs)
+                (
+                    format!("{}{}", attachments.display(), std::path::MAIN_SEPARATOR),
+                    theirs,
+                )
             }),
             codex_times: {
                 let mut times = HashSet::new();
-                for row in rows.iter().filter(|row| row["k"] == "n" || row["k"] == "res") {
+                for row in rows
+                    .iter()
+                    .filter(|row| row["k"] == "n" || row["k"] == "res")
+                {
                     codex_times(&row["params"], &mut times);
                     codex_times(&row["ok"], &mut times);
                 }
@@ -1467,7 +1685,9 @@ async fn replay(test: &str, rows: &[Value]) -> Result<(), String> {
         attachments,
         compaction: rows
             .iter()
-            .filter(|row| row["k"] == "req" && !row["params"]["config"]["features.async_compaction"].is_null())
+            .filter(|row| {
+                row["k"] == "req" && !row["params"]["config"]["features.async_compaction"].is_null()
+            })
             .filter_map(|row| row["s"].as_u64())
             .collect(),
         recorded: HashMap::new(),
@@ -1477,7 +1697,10 @@ async fn replay(test: &str, rows: &[Value]) -> Result<(), String> {
     for (at, row) in rows.iter().enumerate() {
         replay.step(row, &rows[at + 1..]).await.map_err(|error| {
             let kind = row["k"].as_str().unwrap_or_default();
-            let what = row["method"].as_str().or(row["m"].as_str()).unwrap_or_default();
+            let what = row["method"]
+                .as_str()
+                .or(row["m"].as_str())
+                .unwrap_or_default();
             format!("line {at} ({kind} {what}): {error}")
         })?;
     }
@@ -1525,7 +1748,10 @@ async fn import(fork: bool) -> Result<(), String> {
             .map(|row| row["args"][0].clone())
             .ok_or_else(|| format!("no {method} call"))
     };
-    let open = rows.iter().find(|row| row["k"] == "open").ok_or("no open")?;
+    let open = rows
+        .iter()
+        .find(|row| row["k"] == "open")
+        .ok_or("no open")?;
     let mut thread = call("resumeThread")?;
     thread["restartContinuationRunId"] = Value::Null;
     thread["providerThread"]["nativeThreadRef"]["nativeId"] = json!("original");
@@ -1550,7 +1776,10 @@ async fn import(fork: bool) -> Result<(), String> {
         attachments: dir.path().to_owned(),
         matcher: Matcher::default(),
         compaction: HashSet::new(),
-        settings: Arc::new(ReplaySettings(Mutex::new(Arc::new(read(&json!({}), "settings")?)))),
+        settings: Arc::new(ReplaySettings(Mutex::new(Arc::new(read(
+            &json!({}),
+            "settings",
+        )?)))),
         read_only: HashSet::new(),
         turns: HashMap::new(),
         early: HashMap::new(),
@@ -1571,7 +1800,9 @@ async fn import(fork: bool) -> Result<(), String> {
         Some("config/read") => json!({ "config": {}, "origins": {} }),
         Some("thread/fork" | "thread/resume") => loaded.clone(),
         Some("thread/goal/get") => json!({ "goal": null }),
-        Some("turn/start") => json!({ "turn": { "id": "t1", "items": [], "status": "inProgress" } }),
+        Some("turn/start") => {
+            json!({ "turn": { "id": "t1", "items": [], "status": "inProgress" } })
+        }
         _ => json!({}),
     };
     let (done_tx, mut done) = tokio::sync::oneshot::channel::<()>();
@@ -1617,9 +1848,19 @@ async fn import(fork: bool) -> Result<(), String> {
     let used = if fork { "copy" } else { "original" };
     assert_eq!(native?.as_deref(), Some(used));
     let load = if fork { "thread/fork" } else { "thread/resume" };
-    assert_eq!(named.first(), Some(&(load.to_owned(), "original".to_owned())), "{named:?}");
-    assert!(named[1..].iter().all(|(_, thread)| thread == used), "{named:?}");
-    assert!(named.iter().any(|(method, _)| method == "turn/start"), "{named:?}");
+    assert_eq!(
+        named.first(),
+        Some(&(load.to_owned(), "original".to_owned())),
+        "{named:?}"
+    );
+    assert!(
+        named[1..].iter().all(|(_, thread)| thread == used),
+        "{named:?}"
+    );
+    assert!(
+        named.iter().any(|(method, _)| method == "turn/start"),
+        "{named:?}"
+    );
     Ok(())
 }
 
@@ -1651,7 +1892,11 @@ fn replays_the_codex_adapter_tests() {
             Err(error) => failures.push(format!("## {name}\n{error}")),
         }
     }
-    println!("{passed} passed, {} skipped, {} failed", skipped.len(), failures.len());
+    println!(
+        "{passed} passed, {} skipped, {} failed",
+        skipped.len(),
+        failures.len()
+    );
     for line in skipped {
         println!("skipped {line}");
     }

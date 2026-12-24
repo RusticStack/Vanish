@@ -140,28 +140,30 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
         let loaded = if request.fork_native_session {
             codex.fork_thread(native, None, &options).await
         } else {
-            codex.resume_thread(native, &options).await
+            let resuming = process.resuming();
+            let resumed = codex.resume_thread(native, &options).await;
+            drop(resuming);
+            resumed
         };
-        loaded
-            .map_err(|error| {
-                let text = error.to_string();
-                if text.contains("already has an active writer") {
-                    failed(
-                        ProviderErrorKind::ThreadInUse,
-                        THREAD_IN_USE.to_owned(),
-                        &error,
-                    )
-                } else {
-                    failed(
-                        ProviderErrorKind::ResumeThread,
-                        format!(
-                            "Failed to resume codex provider thread {}.",
-                            provider_thread.id.as_str()
-                        ),
-                        &error,
-                    )
-                }
-            })?
+        loaded.map_err(|error| {
+            let text = error.to_string();
+            if text.contains("already has an active writer") {
+                failed(
+                    ProviderErrorKind::ThreadInUse,
+                    THREAD_IN_USE.to_owned(),
+                    &error,
+                )
+            } else {
+                failed(
+                    ProviderErrorKind::ResumeThread,
+                    format!(
+                        "Failed to resume codex provider thread {}.",
+                        provider_thread.id.as_str()
+                    ),
+                    &error,
+                )
+            }
+        })?
     } else {
         let delegated = request
             .thread_id

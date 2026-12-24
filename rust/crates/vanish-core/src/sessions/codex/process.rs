@@ -1,7 +1,7 @@
 //! One `codex app-server` and the task that owns everything known about it. Sessions reach
 //! the state by sending it closures; requests to Codex are made by whoever needs the answer.
 
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::sync::{mpsc, oneshot};
@@ -28,6 +28,21 @@ pub(super) struct Process {
     jobs: mpsc::Sender<Job>,
     /// Sessions being opened: the process stays for them.
     pub opening: AtomicUsize,
+    /// `thread/resume` requests Codex has not answered.
+    resumes: AtomicUsize,
+}
+
+/// A `thread/resume` under way. Codex answers `thread/name/set` only after every one of them,
+/// and queues the thread's later requests behind it, so renames wait until the last has ended.
+pub(super) struct Resuming(Arc<Process>);
+
+impl Drop for Resuming {
+    fn drop(&mut self) {
+        if self.0.resumes.fetch_sub(1, Ordering::SeqCst) == 1 {
+            // A rename left behind by a full queue goes with the thread's next turn.
+            let _ = self.0.jobs.try_send(Box::new(State::send_deferred_names));
+        }
+    }
 }
 
 impl Process {
@@ -40,6 +55,7 @@ impl Process {
             codex: Mutex::new(Some(codex.clone())),
             jobs,
             opening: AtomicUsize::new(0),
+            resumes: AtomicUsize::new(0),
         });
         let state = State::new(Arc::clone(shared), codex, Arc::downgrade(&process));
         tokio::spawn(run(state, events.with_messages(), inbox));
@@ -52,6 +68,16 @@ impl Process {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
             .ok_or(Gone)
+    }
+
+    /// Marks a `thread/resume` as under way until the guard is dropped.
+    pub(super) fn resuming(self: &Arc<Self>) -> Resuming {
+        self.resumes.fetch_add(1, Ordering::SeqCst);
+        Resuming(Arc::clone(self))
+    }
+
+    pub(super) fn is_resuming(&self) -> bool {
+        self.resumes.load(Ordering::SeqCst) > 0
     }
 
     pub(super) fn close(&self) {

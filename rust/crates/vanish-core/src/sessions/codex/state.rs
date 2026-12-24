@@ -12,8 +12,7 @@ use tokio::sync::mpsc::error::TrySendError;
 use tokio::time::Instant;
 use vanish_codex::{Codex, Event, EventKind, Received};
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread,
-    ThreadId,
+    DateTimeUtc, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, ThreadId,
 };
 
 use super::Shared;
@@ -38,8 +37,6 @@ pub(super) struct Session {
     pub provider_session: OrchestrationV2ProviderSession,
     pub turns: super::turns::SessionTurns,
     pub requests: super::requests::SessionRequests,
-    /// The name last given to the native thread.
-    pub name: Option<String>,
     /// Extra context of the last turn, restored after a compaction on older Codex.
     pub context: Option<serde_json::Map<String, Value>>,
     pub loaded: super::open::LoadedConfig,
@@ -84,6 +81,8 @@ pub(super) struct State {
     pub compacted: HashSet<String>,
     /// Commands the user stopped: their end asks for no new turn.
     pub user_stopped: HashSet<String>,
+    /// Names waiting for Codex to finish its resumes, by session; the latest wins.
+    pub deferred_names: HashMap<u64, String>,
     finished: bool,
 }
 
@@ -104,6 +103,7 @@ impl State {
             rate_limits: Value::Null,
             compacted: HashSet::new(),
             user_stopped: HashSet::new(),
+            deferred_names: HashMap::new(),
             finished: false,
         }
     }
@@ -132,7 +132,6 @@ impl State {
             provider_session,
             turns: Default::default(),
             requests: Default::default(),
-            name: None,
             context: None,
             loaded,
             starting_servers: HashSet::new(),
@@ -282,6 +281,12 @@ impl State {
     }
 
     // Work and timers
+
+    pub(super) fn is_resuming(&self) -> bool {
+        self.process
+            .upgrade()
+            .is_some_and(|process| process.is_resuming())
+    }
 
     pub(super) fn spawn<F>(&mut self, work: F)
     where

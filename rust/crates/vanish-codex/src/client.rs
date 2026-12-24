@@ -607,6 +607,17 @@ impl Codex {
         self.0.rpc.call(method, Some(params)).await.map(drop)
     }
 
+    /// `turn/interrupt` alone: unlike [`Self::interrupt`] it ends no command and needs no
+    /// turn this client has seen. For a caller that tracks both itself.
+    ///
+    /// # Errors
+    ///
+    /// Fails like every request.
+    pub async fn request_interrupt(&self, thread_id: &str, turn_id: &str) -> Result<(), Error> {
+        let params = json!({ "threadId": thread_id, "turnId": turn_id });
+        self.thread_call("turn/interrupt", params).await
+    }
+
     /// # Errors
     ///
     /// Fails when the server rejects the name or does not answer in 10 seconds.
@@ -1209,7 +1220,8 @@ impl Codex {
     ///
     /// Fails like every request.
     pub async fn reload_skills(&self, cwd: &str) -> Result<Vec<p::SkillMetadata>, Error> {
-        self.list_skills(cwd, json!({ "cwds": [cwd], "forceReload": true })).await
+        self.list_skills(cwd, json!({ "cwds": [cwd], "forceReload": true }))
+            .await
     }
 
     async fn list_skills(&self, cwd: &str, params: Value) -> Result<Vec<p::SkillMetadata>, Error> {
