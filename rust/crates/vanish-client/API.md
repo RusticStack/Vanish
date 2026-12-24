@@ -84,6 +84,13 @@ config. Commands still work (approve from a notification). The server snapshot k
 does not repeat notifications. `Notification::origin` names another server when `server` only passes
 its items on.
 
+## Where a server may be
+
+`ServerTarget::reach` decides which addresses a connection may open, after the name is resolved:
+`Reach::Tailnet` (what a phone uses) opens nothing outside Tailscale's own ranges. `client.look(url,
+reach)` asks an address once, before it is added: who answers there (`Found`), or why nobody does
+(`Trouble`, one variant for each thing the user can change). It keeps nothing.
+
 ## Change notices
 
 Coalesced to at most one publication per `Options::frame`; `on_changes` fires only when the last
