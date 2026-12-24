@@ -38,9 +38,7 @@ export interface OrcaChat {
   key: string;
   provider: Provider;
   title: string;
-  account?: string;
   project?: string;
-  cwd?: string;
   updatedAt: string;
   /** Another program has it open right now. */
   open?: boolean;
@@ -49,7 +47,6 @@ export interface OrcaChat {
 }
 
 export interface OrcaScan {
-  orcaVersion?: string;
   accounts: readonly OrcaAccount[];
   servers: readonly OrcaServer[];
   projects: readonly OrcaProject[];

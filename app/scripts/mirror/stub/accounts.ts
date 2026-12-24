@@ -57,3 +57,19 @@ export interface MachinesModule {
   stop(id: string): Promise<void>; remove(id: string, uninstall: boolean): Promise<void>; answer(prompt: string, text: string): void; dismiss(prompt: string): void;
 }
 export const Machines = new Proxy({}, { get: () => { throw new Error("Machines is not in the stand-in"); } }) as MachinesModule;
+
+// Stands in for ext/vanish-native/src/orca.rs in the same way.
+export interface OrcaFinding {
+  accounts: { key: string; provider: Agent; label: string; organization?: string | null; needsSignIn: boolean; selected: boolean }[];
+  servers: { key: string; label: string; configHost?: string | null; host: string; port: number; user?: string | null }[];
+  projects: { key: string; name: string; path: string; git: boolean; hidden: boolean; fromChats: boolean; missing: boolean; worktrees: string[] }[];
+  chats: { key: string; provider: Agent; title: string; project?: string | null; updatedAt: string; open: boolean; historyOnly?: number | null }[];
+  reasons: string[]; leftOut: { what: string; reason: string }[]; warnings: string[]; present: string[]; removed: string[];
+}
+export interface OrcaPicks { items: { key: string; choice: "take" | "copy" | "skip" }[]; hiddenProjects: boolean; historyOnly: boolean; copyOpenChats: boolean }
+export interface OrcaMoveState { done: number; total: number; finished: boolean; failure?: string | null }
+export interface OrcaMoved { kind: "account" | "server" | "project" | "chat"; key: string; outcome: "added" | "refreshed" | "alreadyThere" | "skipped" | "failed"; detail?: string | null }
+export const Orca = new Proxy({}, { get: () => { throw new Error("Orca is not in the stand-in"); } }) as { scan(): Promise<OrcaFinding | null> };
+declare class Moving { constructor(picks: OrcaPicks); now(): OrcaMoveState; onChange(listener: (state: OrcaMoveState) => void): () => void; items(): OrcaMoved[]; dispose(): void }
+export const OrcaMove = missing as unknown as typeof Moving;
+export type OrcaMove = Moving;

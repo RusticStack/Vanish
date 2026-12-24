@@ -18,7 +18,6 @@ function small(now: number): OrcaScan {
   const at = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
   const chat = (id: number, provider: Provider, of: string | undefined, title: string, hours: number, rest: Partial<OrcaChat> = {}): OrcaChat => ({ key: `${provider}:chat-${id}`, provider, title, ...(of ? { project: `project:${of}` } : {}), updatedAt: at(hours), ...rest });
   return {
-    orcaVersion: "1.4.320",
     accounts: [
       { key: "claude:default", provider: "claude", label: "Default", needsSignIn: false, selected: true },
       { key: "claude:work", provider: "claude", label: "ada@harbor.example", organization: "Harbor", needsSignIn: false, selected: false },

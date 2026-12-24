@@ -354,6 +354,7 @@ function Items(props: { scan: OrcaScan }) {
             <Text class="min-w-40 flex-1 text-sm text-muted-foreground">
               {[plan().taken.size > 0 ? totalsText(plan().totals) : "Nothing new", plan().present.size > 0 && `${plan().present.size} in Vanish already`].filter(Boolean).join(" · ")}
             </Text>
+            <Button size="icon" variant="outline" icon="refresh-cw" accessibilityLabel="Look again" hint="Look again" onPress={again} />
             <Button label={plan().taken.size === 0 && refreshable() ? "Bring chats up to date" : "Move over"} disabled={plan().taken.size === 0 && !refreshable()} onPress={move} />
           </>
         )}
@@ -381,7 +382,8 @@ function Looking() {
 export function OrcaPage() {
   const data = orcaData();
   const phase = computed(() => data.phase());
-  if (untracked(phase) === "unknown") void data.look();
+  // Orca may have changed since the last visit; a report and a running move stay.
+  if (untracked(() => !data.progress() && !data.report())) void data.look();
   const look = () => void data.look();
   return (
     <View class="min-h-0 flex-1 items-center px-6 pt-6 pb-4">
