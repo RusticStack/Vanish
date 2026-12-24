@@ -1,8 +1,8 @@
 # Sourced by the scripts that test the app with the real server: a folder with a server program, a
 # Git project and a chat, and `stop_server` for the end. The server gets a home folder of its own
-# and finds no vendor's program. VANISH_SERVER_BIN names the server program; CARGO_TARGET_DIR is
-# used by all builds. SCENE is what the replay agent plays in the first chat.
-target=${CARGO_TARGET_DIR:?set CARGO_TARGET_DIR}
+# and finds no vendor's program. VANISH_SERVER_BIN names the server program. VANISH_FIRST_CHAT is
+# first_chat already built; without it CARGO_TARGET_DIR is where to build it. SCENE is what the
+# replay agent plays in the first chat.
 program=${VANISH_SERVER_BIN:?set VANISH_SERVER_BIN}
 folder=$(mktemp -d)
 mkdir -p "$folder/home" "$folder/project/src" "$folder/data"
@@ -12,7 +12,11 @@ git -C "$folder/project" init --quiet --initial-branch main
 git -C "$folder/project" add .
 git -C "$folder/project" -c user.name=Test -c user.email=test@example.invalid -c commit.gpgsign=false \
   -c core.hooksPath=/dev/null commit --quiet --message "First"
-cargo build --quiet --manifest-path ../rust/Cargo.toml -p vanish-launch --example first_chat
+first_chat=${VANISH_FIRST_CHAT:-}
+if [ -z "$first_chat" ]; then
+  first_chat="${CARGO_TARGET_DIR:?set CARGO_TARGET_DIR}/debug/examples/first_chat"
+  cargo build --quiet --manifest-path ../rust/Cargo.toml -p vanish-launch --example first_chat
+fi
 
 windows() { if command -v cygpath > /dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
 if command -v cygpath > /dev/null; then
@@ -37,7 +41,6 @@ fi
 VANISH_SERVER_BIN=$(windows "$serve")
 export VANISH_SERVER_BIN VANISH_REPLAY=1
 data=$(windows "$folder/data")
-first_chat="$target/debug/examples/first_chat"
 trap '"$first_chat" stop "$data"; rm -rf "$folder"' EXIT
 "$first_chat" "$data" "$(windows "$folder/project")" "${SCENE:-reply}"
 export VANISH_HOME=$data VANISH_FIXTURES=0
