@@ -1,5 +1,5 @@
 // The main area: its top bar, the page or chat, and the terminal drawer under it.
-import { computed, linkedSignal, Text, untracked, View, windowSize, type JSX, type Signal } from "nsh";
+import { computed, linkedSignal, Text, untracked, View, windowSize, type JSX, type Signal, type ViewRef } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
 import { BrowserHost } from "../features/preview";
@@ -12,6 +12,7 @@ import { Button, ContextMenu, Popover, Split, SplitPanel } from "../ui";
 import { client, findProject, findThread, sameChat, type ChatRef } from "./client";
 import { registerCommands, runCommand } from "./commands";
 import { GalleryPage } from "./GalleryPage";
+import { focusWithin } from "./keys/context";
 import { shortcutFor } from "./keys/engine";
 import { PullRequestBadge } from "./PullRequestBadge";
 import { commandEntry } from "./menu";
@@ -19,6 +20,7 @@ import { currentChat, route } from "./navigation";
 import { panel } from "./panels";
 import { isPoppedOut, PoppedOut } from "./popout";
 import { hasNoProjects, NewThreadHero, NoProjects, ProjectMark } from "./projects";
+import { registerRegion } from "./regions";
 import { Reply } from "./Reply";
 import { ServerNotice } from "./ServerNotice";
 import { setSetting, setting } from "./settings";
@@ -196,24 +198,36 @@ function TopBar(props: { rightmost: boolean; card: Card }) {
 function Page(): JSX.Element {
   const at = () => route();
   const page = () => (at().name === "settings" ? (at() as { page: string }).page : at().name);
+  let area: ViewRef | null = null;
+  const inside = focusWithin();
+  registerRegion("page", () => area?.focus(), inside.focused);
   return (
-    <Each of={[page()]} key={(value) => value}>
-      {() => {
-        const current = route();
-        switch (current.name) {
-          case "workflows":
-            return <Slot name="Workflows"><WorkflowsPage /></Slot>;
-          case "usage":
-            return <Slot name="Usage"><UsagePage /></Slot>;
-          case "settings":
-            return <Slot name="Settings"><SettingsContent page={current.page} /></Slot>;
-          case "gallery":
-            return <GalleryPage />;
-          default:
-            return null;
-        }
-      }}
-    </Each>
+    <View
+      ref={(node: ViewRef) => (area = node)}
+      class="min-h-0 flex-1 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      focusable
+      role="region"
+      accessibilityLabel="Page"
+      {...inside.handlers}
+    >
+      <Each of={[page()]} key={(value) => value}>
+        {() => {
+          const current = route();
+          switch (current.name) {
+            case "workflows":
+              return <Slot name="Workflows"><WorkflowsPage /></Slot>;
+            case "usage":
+              return <Slot name="Usage"><UsagePage /></Slot>;
+            case "settings":
+              return <Slot name="Settings"><SettingsContent page={current.page} /></Slot>;
+            case "gallery":
+              return <GalleryPage />;
+            default:
+              return null;
+          }
+        }}
+      </Each>
+    </View>
   );
 }
 

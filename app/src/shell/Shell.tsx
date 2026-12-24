@@ -11,6 +11,8 @@ import { DialogHost } from "./dialogs";
 import { GitHost } from "./git";
 import { useShortcuts } from "./keys/engine";
 import { heldKeys, useHeldKeys } from "./keys/held";
+import { useKeybindingProblems } from "./keys/problems";
+import { useLaunchFolder } from "./launch-folder";
 import { parseLink } from "./links";
 import { MainColumn } from "./MainColumn";
 import { navigate } from "./navigation";
@@ -24,10 +26,11 @@ import { useSession } from "./session";
 import { loadSettings, setSetting, setting, settingsLoaded } from "./settings";
 import { useShellCommands } from "./shell-commands";
 import { SidebarFrame } from "./SidebarFrame";
+import { SIDEBAR_MIN, sidebarEdge, sidebarLeast, sidebarResized, sidebarWidth } from "./sidebar-width";
 import { Slot } from "./Slot";
 import { useAppearance } from "./appearance";
 import { useWindowTitle } from "./window-title";
-import { useZoom } from "./zoom";
+import { useZoom, zoomOnWheel } from "./zoom";
 
 // Below this width the right panel lies over the app instead of beside it.
 const NARROW = 980;
@@ -45,7 +48,6 @@ function useLinks() {
     navigate(to);
     focusMain();
   });
-  Application.on("secondInstance", () => focusMain());
   Application.on("reopen", () => focusMain());
 }
 
@@ -84,11 +86,13 @@ export function Shell() {
   void loadSettings();
   useShellCommands();
   useShortcuts();
+  useKeybindingProblems();
   useHeldKeys();
   useZoom();
   useAppearance();
   useNotifications();
   useLinks();
+  useLaunchFolder();
   useSession();
   useWindowTitle();
   useQuit();
@@ -96,19 +100,19 @@ export function Shell() {
   const narrow = () => windowSize().width < NARROW;
   const beside = () => panel().open && !narrow();
   const maximized = () => beside() && panel().maximized;
-  const sidebar = () => (setting("sidebarOpen") ? setting("sidebarWidth") : 0);
+  const sidebar = () => (setting("sidebarOpen") ? sidebarWidth() : 0);
   // The panel gives way first, so that it never reaches past the window.
   const panelWidth = () => Math.max(MIN_PANEL, Math.min(setting("rightPanelWidth"), windowSize().width - sidebar() - MAIN_BESIDE_PANEL - HANDLES));
   return (
-    <View class="flex-1 bg-background text-foreground" onKeyDown={heldKeys.onKeyDown} onKeyUp={heldKeys.onKeyUp}>
-      <Split>
+    <View class="flex-1 bg-background text-foreground" onKeyDown={heldKeys.onKeyDown} onKeyUp={heldKeys.onKeyUp} onWheel={zoomOnWheel}>
+      <Split onEdge={(index, state) => index === 0 && setting("sidebarOpen") && sidebarEdge(state)}>
         <SplitPanel
-          size={setting("sidebarWidth")}
-          minSize={208}
-          maxSize={Math.max(208, windowSize().width - MAIN_MIN)}
+          size={sidebarWidth()}
+          minSize={sidebarLeast()}
+          maxSize={Math.max(SIDEBAR_MIN, windowSize().width - MAIN_MIN)}
           fixed
           visible={setting("sidebarOpen")}
-          onResize={(event) => setSetting("sidebarWidth", event.size)}
+          onResize={(event) => sidebarResized(event.size)}
         >
           <SidebarFrame />
         </SplitPanel>
