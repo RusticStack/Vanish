@@ -282,7 +282,7 @@ struct Shared {
     status: RefCell<Option<Hearing>>,
     touched: RefCell<Option<Listening>>,
     work: Rc<Work>,
-    listeners: Rc<Listeners>,
+    listeners: Listeners,
 }
 
 /// The files of one comparison. Their lines are read as they are needed.
@@ -327,7 +327,7 @@ impl Comparison {
             status: RefCell::default(),
             touched: RefCell::default(),
             work: Rc::default(),
-            listeners: Rc::default(),
+            listeners: Listeners::default(),
             input,
         }))
     }
@@ -365,8 +365,8 @@ impl Comparison {
     }
 
     /// Hears that the state changed.
-    pub fn on_change(&self, listener: Callback<()>) -> Stop {
-        self.0.listeners.add(listener)
+    pub fn on_change(&self, listener: Callback<()>) {
+        self.0.listeners.add(listener);
     }
 
     /// Reads for as long as it is used. Call it once and do not wait for it.

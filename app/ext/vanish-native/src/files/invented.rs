@@ -231,15 +231,6 @@ pub fn turns(thread: Option<&str>) -> Vec<Turn> {
     PROJECT.with(|project| project.turns.iter().rev().map(turn).collect())
 }
 
-/// The bytes of a file.
-pub fn bytes(folder: &str, path: &str) -> Option<Vec<u8>> {
-    disk(folder, |files| match files.get(path)? {
-        Content::Text(text) => Some(text.clone().into_bytes()),
-        Content::Bytes(bytes) => Some(bytes.to_vec()),
-        Content::Base64(_) | Content::Binary => Some(vec![0; 48_213]),
-    })
-}
-
 fn field<'a>(input: &'a Value, name: &str) -> &'a str {
     input[name].as_str().unwrap_or_default()
 }
@@ -433,6 +424,7 @@ pub fn address(folder: &str, path: &str) -> Result<String, String> {
     disk(folder, |files| match files.get(path) {
         Some(Content::Base64(image)) => Ok(format!("data:image/png;base64,{image}")),
         Some(Content::Bytes(bytes)) => Ok(super::as_url("application/octet-stream", bytes)),
+        Some(Content::Text(text)) => Ok(super::as_url("text/plain", text.as_bytes())),
         _ => Err("The file could not be loaded.".to_owned()),
     })
 }

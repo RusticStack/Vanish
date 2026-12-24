@@ -1,20 +1,24 @@
 // The folder a chat works in.
-import { cleanup, computed, effect, signal, type Accessor } from "nsh";
+import { cleanup, computed, effect, untracked, type Accessor } from "nsh";
 import { ChatFolder, type ChatFolderState } from "vanish-native";
 import type { ChatRef } from "./client";
+import { follow } from "./instance";
 
 export type { ChatFolderState };
 
 /** Where a chat works: its folder, branch and turns. Follows the chat. */
-export function chatFolder(chat: Accessor<ChatRef | null>, project: Accessor<string | null>, server: Accessor<string>): Accessor<ChatFolderState | null> {
-  const state = signal<ChatFolderState | null>(null);
+export function chatFolder(chat: Accessor<ChatRef | null>, project: Accessor<string | null>, server: Accessor<string>): Accessor<ChatFolderState> {
   const target = computed(() => JSON.stringify([server(), chat()?.thread ?? null, project()]));
-  effect(() => {
+  const folder = computed(() => {
     const [on, thread, of] = JSON.parse(target()) as [string, string | null, string | null];
-    const folder = new ChatFolder(on, thread, of);
-    state.set(folder.now());
-    folder.onChange(() => state.set(folder.now()));
-    cleanup(() => folder.dispose());
+    return untracked(() => {
+      const rust = new ChatFolder(on, thread, of);
+      return follow(rust, () => rust.now());
+    });
   });
-  return state;
+  effect(() => {
+    const { end } = folder();
+    cleanup(end);
+  });
+  return () => folder().state();
 }

@@ -9,7 +9,7 @@ use vanish_client::files::order::natural;
 use vanish_client::files::{diagram, paths, search, wire};
 use vanish_client::{FeedEvent, SaveStep, ServerKey};
 
-use super::{resource, shared, small};
+use super::{Wanted, resource, shared, small};
 use crate::ask::ask;
 use crate::live;
 
@@ -252,7 +252,7 @@ impl Files {
         };
         let mut steps = client.save_asset(
             ServerKey::new(server),
-            resource(&folder, &path)?,
+            resource(&folder, &path, Wanted::Bytes)?,
             target.into(),
         );
         while let Some(step) = steps.next().await {
@@ -288,7 +288,7 @@ impl Files {
 
     /// Where a file can be loaded from, for a while.
     pub async fn url(server: String, folder: String, path: String) -> Result<String, String> {
-        super::address(&ServerKey::new(server), &folder, &path).await
+        super::address(&ServerKey::new(server), &folder, &path, Wanted::View).await
     }
 
     /// A Mermaid diagram as an image. The error says why there is none.
