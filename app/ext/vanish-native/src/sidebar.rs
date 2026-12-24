@@ -157,7 +157,7 @@ fn picture_places(project: &str) -> Option<Vec<Place>> {
     Some(shape::places(entry))
 }
 
-fn connected() -> Result<Rc<Client>, String> {
+fn connected() -> Result<std::sync::Arc<Client>, String> {
     live::client().ok_or_else(|| "Not connected to a server.".to_owned())
 }
 

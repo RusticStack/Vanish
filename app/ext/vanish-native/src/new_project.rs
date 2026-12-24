@@ -87,7 +87,7 @@ pub enum ProjectCloneState {
     Cancelled,
 }
 
-fn connected(server: &ServerKey) -> Result<(Rc<Client>, std::sync::Arc<ServerSnapshot>), String> {
+fn connected(server: &ServerKey) -> Result<(std::sync::Arc<Client>, std::sync::Arc<ServerSnapshot>), String> {
     let client = live::client().ok_or("Not connected to a server.")?;
     let snapshot = client.server(server).ok_or("Not connected to a server.")?;
     Ok((client, snapshot))
