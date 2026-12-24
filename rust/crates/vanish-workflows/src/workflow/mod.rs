@@ -42,14 +42,14 @@ use store::{Ending, Run, Step};
 const DETAIL_CHARS: usize = 2_000;
 const OFF: &str = "Workflows are off on this server. Turn them on in its Settings → Labs → \
     Workflows, or without a desktop, set \"workflowsEnabled\": true in userdata/settings.json in \
-    its T3 home (~/.t3 by default).";
+    its Vanish home (~/.vanish by default).";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("{OFF}")]
     Off,
     #[error(
-        "This server defines no workflows yet. Add a file to the workflows folder of its T3 home."
+        "This server defines no workflows yet. Add a file to the workflows folder of its Vanish home."
     )]
     NoneDefined,
     #[error("No workflow named {0} is registered.")]

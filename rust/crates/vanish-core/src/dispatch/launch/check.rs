@@ -100,7 +100,10 @@ impl Launches {
             .await
             .map_err(|error| LaunchError::early("provision-worktree", error.detail))?;
         // Each repository of a plain project folder starts from its own default branch.
-        if plan.as_ref().is_some_and(|plan| !plan.project_is_repository) {
+        if plan
+            .as_ref()
+            .is_some_and(|plan| !plan.project_is_repository)
+        {
             return Ok(());
         }
         let refused = |operation, detail| Err(LaunchError::early(operation, detail));
@@ -216,9 +219,7 @@ impl Launches {
             if git.has_ref_named(repository, base_ref, &never).await? {
                 return Ok(true);
             }
-            Ok::<_, vanish_git::DriverError>(
-                !git.has_commit(repository, "HEAD", &never).await?,
-            )
+            Ok::<_, vanish_git::DriverError>(!git.has_commit(repository, "HEAD", &never).await?)
         };
         asked.await.unwrap_or(true)
     }
@@ -233,7 +234,9 @@ impl Launches {
     ) -> Option<Base> {
         let git = self.host.git();
         if let Some(remote_name) = remote_name
-            && let Ok(Some(default)) = git.resolve_default_branch_name(cwd, &remote_name, stop).await
+            && let Ok(Some(default)) = git
+                .resolve_default_branch_name(cwd, &remote_name, stop)
+                .await
         {
             let remote = WorktreeBaseRemote {
                 remote_name: remote_name.clone(),
@@ -268,14 +271,10 @@ impl Launches {
                 start_ref: current.clone(),
                 base_ref_name: current,
             }),
-            None => git
-                .has_commit(cwd, "HEAD", stop)
-                .await
-                .ok()?
-                .then(|| Base {
-                    start_ref: "HEAD".to_owned(),
-                    base_ref_name: "HEAD".to_owned(),
-                }),
+            None => git.has_commit(cwd, "HEAD", stop).await.ok()?.then(|| Base {
+                start_ref: "HEAD".to_owned(),
+                base_ref_name: "HEAD".to_owned(),
+            }),
         }
     }
 
@@ -396,7 +395,9 @@ impl Launches {
             Some(path) => {
                 let folders = self.host.task_folders();
                 let path = path.to_owned();
-                blocking(move || folders.find(&path)).await.map_err(failed)?
+                blocking(move || folders.find(&path))
+                    .await
+                    .map_err(failed)?
             }
             None => None,
         };

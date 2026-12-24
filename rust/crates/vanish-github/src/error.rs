@@ -41,7 +41,7 @@ pub enum Error {
     #[error("github requests to {host} are paused due to a rate limit. {}", time::retry_hint(*.retry_at))]
     Paused { host: String, retry_at: i64 },
     #[error(
-        "GitHub could not find the requested resource, or the credential cannot see it.{} T3 Code used the active gh account for {host}. If another account can see it, switch to it with `gh auth switch --hostname {host}`. Until then T3 Code's own features stay broken for this repository, even if gh in a shell works, so the user needs to know.",
+        "GitHub could not find the requested resource, or the credential cannot see it.{} Vanish used the active gh account for {host}. If another account can see it, switch to it with `gh auth switch --hostname {host}`. Until then Vanish's own features stay broken for this repository, even if gh in a shell works, so the user needs to know.",
         said(.github_errors)
     )]
     NotFound {
