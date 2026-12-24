@@ -402,4 +402,16 @@ export class Composer {
   fork: () => Promise<ComposerChat> = idle;
 }
 
-export const NewChats = { id: (server: string, project: string | null) => `next-${server}-${project ?? ""}` };
+const nextIds = new Map<string, string>();
+const nextOf = (server: string, project: string | null) => `${server}-${project ?? ""}`;
+export const NewChats = {
+  id(server: string, project: string | null) {
+    const of = nextOf(server, project);
+    if (!nextIds.has(of)) nextIds.set(of, `next-${of}${nextIds.size > 0 ? `-${nextIds.size}` : ""}`);
+    return nextIds.get(of)!;
+  },
+  handOver(server: string, from: string | null, to: string | null) {
+    nextIds.set(nextOf(server, to), this.id(server, from));
+    nextIds.delete(nextOf(server, from));
+  },
+};

@@ -199,6 +199,11 @@ pub fn next_chat(server: &ServerKey, project: Option<&Id>) -> Id {
     })
 }
 
+/// What was to be the next chat of one project is that of another now.
+pub fn hand_over_next(server: &ServerKey, from: Option<&Id>, to: Option<&Id>) {
+    next_chats(|next| next.hand_over(server, from, to));
+}
+
 pub fn now() -> i64 {
     let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     since.map_or(0, |since| {

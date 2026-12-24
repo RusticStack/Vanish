@@ -9,6 +9,7 @@ import { draftGroup, setDraftGroup } from "./draft-group";
 import { discardedDrafts, draftCarries, moveDraft, readDraft, setDraft, unsentChats } from "./drafts";
 import { clearWorkspaceChoice, setWorkspaceChoice, workspaceChoice, type WorkspaceChoice } from "./git";
 import { navigate, replace } from "./navigation";
+import { moveNewChatId } from "./new-chat";
 import { focusRegion } from "./regions";
 
 /** A chat, or the new chat of a project. */
@@ -45,13 +46,15 @@ export function projectOfDraft(key: string): NewChat {
   return { server, projectId: projectId?.split("#", 1)[0] || null };
 }
 
-/** All of a message goes to another place, under what is there already. */
-async function moveMessage(from: Place, to: Place) {
+/** All of a message goes to another place, under what is there already. With a new chat go the terminals and panels
+ *  that are open beside it. */
+async function moveMessage(from: Place, to: Place, what: "message" | "chat") {
   const [a, b] = [draftKey(from), draftKey(to)];
   if (a === b) return;
   await Promise.all([a, b].flatMap((key): Promise<unknown>[] => [readDraft(key), readContexts(key)]));
   batch(() => {
     files.move(from, to);
+    if (what === "chat" && from.server === to.server) moveNewChatId(from.server, from.projectId, to.projectId);
     moveContexts(a, b);
     moveDraft(a, b);
     const offered = untracked(() => takeOfferedFiles(a));
@@ -73,7 +76,7 @@ async function setAside(at: NewChat) {
   if (!isUnsent(draftKey(newIn(at)))) return;
   const beside = besideOf(at);
   workspaces.set(draftKey(beside), untracked(() => workspaceChoice(at.server, at.projectId)));
-  await moveMessage(newIn(at), beside);
+  await moveMessage(newIn(at), beside, "chat");
   clearWorkspaceChoice(at.server, at.projectId);
 }
 
@@ -100,7 +103,7 @@ export const startNewChat = (at: NewChat, prepare?: () => void) =>
 export const moveNewChat = (from: NewChat, to: NewChat) =>
   inTurn(async () => {
     await setAside(to);
-    await moveMessage(newIn(from), newIn(to));
+    await moveMessage(newIn(from), newIn(to), "chat");
     replace({ name: "draft", server: to.server, projectId: to.projectId });
   });
 
@@ -113,7 +116,7 @@ export const openUnsent = (key: string) =>
       const workspace = workspaces.get(key);
       workspaces.delete(key);
       if (workspace) setWorkspaceChoice(project.server, project.projectId, workspace);
-      await moveMessage(placeOf(key), newIn(project));
+      await moveMessage(placeOf(key), newIn(project), "chat");
     }
     show(project);
   });
@@ -137,12 +140,12 @@ export async function discardMessage(key: string) {
   const away: Place = { chat: null, server: from.server, projectId: `#discarded-${contextId()}` };
   const awayKey = draftKey(away);
   discardedNow.add(awayKey);
-  await moveMessage(from, away);
+  await moveMessage(from, away, "message");
   return {
     async back() {
       const [text, contexts] = await Promise.all([readDraft(key), readContexts(key)]);
       if (text.trim() || contexts.length > 0) throw new Error("The draft has new content.");
-      await moveMessage(away, from);
+      await moveMessage(away, from, "message");
     },
     forget: () => void forget(awayKey),
   };

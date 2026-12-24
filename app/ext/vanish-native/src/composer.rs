@@ -61,6 +61,12 @@ impl NewChats {
         let project = project.map(|project| Id::from(project.as_str()));
         state::next_chat(&ServerKey::new(server), project.as_ref()).to_string()
     }
+
+    /// The unsent chat of one project goes to another, with all that belongs to its id.
+    pub fn hand_over(server: String, from: Option<String>, to: Option<String>) {
+        let id = |project: Option<String>| project.map(|project| Id::from(project.as_str()));
+        state::hand_over_next(&ServerKey::new(server), id(from).as_ref(), id(to).as_ref());
+    }
 }
 
 /// Everything the composer of one target needs. All instances of a target share what the user
