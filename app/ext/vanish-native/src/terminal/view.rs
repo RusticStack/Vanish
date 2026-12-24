@@ -218,6 +218,8 @@ struct Shown {
     shell: Rc<Shell>,
 }
 
+type Act = Box<dyn Fn(&Rc<View>)>;
+
 struct View {
     cx: Scope<TerminalViewEvent>,
     owner: Owner,
@@ -459,7 +461,7 @@ impl View {
     }
 
     fn bind_keys(self: &Rc<Self>) {
-        let bind = |keys: &str, run: Box<dyn Fn(&Rc<Self>)>| {
+        let bind = |keys: &str, run: Act| {
             let view = self.clone();
             let options = KeyOptions {
                 when: When::Always,
