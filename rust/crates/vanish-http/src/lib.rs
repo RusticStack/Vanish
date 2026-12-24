@@ -11,8 +11,6 @@ mod server;
 pub mod settings_secrets;
 mod socket;
 mod tailscale;
-#[cfg(feature = "ts-client")]
-mod ts_client;
 #[cfg(unix)]
 mod unix;
 mod watch;

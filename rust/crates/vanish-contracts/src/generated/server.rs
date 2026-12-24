@@ -133,8 +133,6 @@ TraceFileReadFailed = "trace-file-read-failed",
 #[serde(rename_all = "camelCase")]
 pub struct CompactServerConfig {
     pub environment: ExecutionEnvironmentDescriptor,
-    #[cfg(feature = "legacy-client")]
-    pub auth: ServerAuthDescriptor,
     #[serde(deserialize_with = "de_string")]
     pub cwd: String,
     #[serde(
@@ -1106,8 +1104,6 @@ pub struct ProviderRuntimeModeLimitsResult {
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfig {
     pub environment: ExecutionEnvironmentDescriptor,
-    #[cfg(feature = "legacy-client")]
-    pub auth: ServerAuthDescriptor,
     #[serde(deserialize_with = "de_string")]
     pub cwd: String,
     #[serde(

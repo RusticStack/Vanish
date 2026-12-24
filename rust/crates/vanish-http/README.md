@@ -34,9 +34,6 @@ gives the environment descriptor, the RPC service and every other route. `secret
 and `settings_secrets` hold provider keys and other secrets: one file each, `0600` in a `0700`
 folder on Linux, the user profile's access list on Windows, as before.
 
-The `ts-client` feature is for tests only: it tells today's TypeScript client that it is signed in
-and drops the `x-vanish-app` requirement.
-
 ## Replaces
 
 `http.ts` and the listening parts of `server.ts` (apps/server/src), `auth/ServerSecretStore.ts`,
@@ -54,6 +51,5 @@ successor.
 
 ## Proof
 
-`cargo test`; `cargo test --features ts-client` (needs Node and the repository's `node_modules`);
-`VANISH_TAILNET=1 cargo test -- --ignored installed` asks the installed Tailscale, read-only. The socket tests run on
+`cargo test`; `VANISH_TAILNET=1 cargo test -- --ignored installed` asks the installed Tailscale, read-only. The socket tests run on
 Linux; `--test socket -- --ignored` as root shows that another account cannot connect.

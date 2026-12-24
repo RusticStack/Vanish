@@ -1,6 +1,5 @@
 //! Moving over from Orca with the real program: an invented Orca folder, and fakes of the vendors'
 //! programs that write down which conversation they were asked to go on with.
-#![cfg(not(feature = "ts-client"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[allow(dead_code, reason = "shared with the other tests")]

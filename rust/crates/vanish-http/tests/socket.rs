@@ -70,7 +70,6 @@ async fn only_the_socket_listens_and_every_request_is_checked_as_on_this_pc() {
             format!("{app}Origin: http://evil.example\r\n"),
             "origin_refused",
         ),
-        #[cfg(not(feature = "ts-client"))]
         ("127.0.0.1:1", String::new(), "app_header_missing"),
     ] {
         let reply = get(&path, host, &headers).await;

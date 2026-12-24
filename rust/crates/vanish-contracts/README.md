@@ -26,11 +26,7 @@ would repeat another is an alias of it.
 ## No sign-in
 
 Methods carry no scope, and the types that only served pairing, sessions, scopes, access links
-and sign-in errors are gone. The cargo feature `legacy-client` adds the few today's TypeScript
-client needs to connect as a test client (the auth descriptor in the server config, session state,
-token exchange, WebSocket ticket). A server that serves that client must enable it, and any server
-writes `auth` when `LEGACY_CLIENT` is true: this crate's tests turn the feature on for a whole
-`--workspace` build.
+and sign-in errors are gone, as is `auth` in the server config.
 
 ## Differences from the original
 
