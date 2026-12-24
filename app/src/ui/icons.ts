@@ -43,6 +43,7 @@ import icon_circle_minus from "./icons/circle-minus.svg";
 import icon_circle_question_mark from "./icons/circle-question-mark.svg";
 import icon_circle_stop from "./icons/circle-stop.svg";
 import icon_circle_x from "./icons/circle-x.svg";
+import icon_clipboard from "./icons/clipboard.svg";
 import icon_clock from "./icons/clock.svg";
 import icon_cloud_download from "./icons/cloud-download.svg";
 import icon_cloud_upload from "./icons/cloud-upload.svg";
@@ -170,6 +171,8 @@ import icon_square_dot from "./icons/square-dot.svg";
 import icon_square_minus from "./icons/square-minus.svg";
 import icon_square_pen from "./icons/square-pen.svg";
 import icon_square_plus from "./icons/square-plus.svg";
+import icon_square_split_horizontal from "./icons/square-split-horizontal.svg";
+import icon_square_split_vertical from "./icons/square-split-vertical.svg";
 import icon_square_terminal from "./icons/square-terminal.svg";
 import icon_star from "./icons/star.svg";
 import icon_star_filled from "./icons/star-filled.svg";
@@ -239,6 +242,7 @@ export const icons = {
   "circle-question-mark": icon_circle_question_mark,
   "circle-stop": icon_circle_stop,
   "circle-x": icon_circle_x,
+  "clipboard": icon_clipboard,
   "clock": icon_clock,
   "cloud-download": icon_cloud_download,
   "cloud-upload": icon_cloud_upload,
@@ -366,6 +370,8 @@ export const icons = {
   "square-minus": icon_square_minus,
   "square-pen": icon_square_pen,
   "square-plus": icon_square_plus,
+  "square-split-horizontal": icon_square_split_horizontal,
+  "square-split-vertical": icon_square_split_vertical,
   "square-terminal": icon_square_terminal,
   "star": icon_star,
   "star-filled": icon_star_filled,
