@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use vanish_client::chat::Mentions;
+use vanish_client::pull_requests::PullRequestPlace;
 
 use super::links::{self, ChatFileLink, file_link, has_drive};
 use super::quotes::QUOTE;
@@ -244,6 +245,15 @@ fn in_line<'a>(
                         target: Cow::Borrowed(target),
                         file: None,
                     });
+                } else if !image && is_pull(target) && plain(label) {
+                    found.push(Found {
+                        from: at,
+                        to: end,
+                        kind: PULL,
+                        label: Some(label),
+                        target: Cow::Borrowed(target),
+                        file: None,
+                    });
                 } else if target.starts_with(QUOTE) {
                     found.push(Found {
                         from: at,
@@ -271,7 +281,12 @@ fn in_line<'a>(
             b'<' => {
                 let length = text[at + 1..to].find('>');
                 let target = length.map(|length| &text[at + 1..at + 1 + length]);
-                let Some(target) = target.filter(|target| links::thread(target).is_some()) else {
+                let named = target.and_then(|target| {
+                    let thread = links::thread(target).map(|_| ("chat", None));
+                    let kind = thread.or_else(|| is_pull(target).then_some((PULL, Some(target))));
+                    kind.map(|(kind, label)| (target, kind, label))
+                });
+                let Some((target, kind, label)) = named else {
                     at += 1;
                     continue;
                 };
@@ -279,8 +294,8 @@ fn in_line<'a>(
                 found.push(Found {
                     from: at,
                     to: end,
-                    kind: "chat",
-                    label: None,
+                    kind,
+                    label,
                     target: Cow::Borrowed(target),
                     file: None,
                 });
@@ -348,6 +363,20 @@ fn in_line<'a>(
                     });
                 }
                 at = end;
+            }
+            b'h' if !continues(&text[from..at]) && text[at..to].starts_with("https://") => {
+                let address = address_in_prose(&text[at..to]);
+                if is_pull(address) {
+                    found.push(Found {
+                        from: at,
+                        to: at + address.len(),
+                        kind: PULL,
+                        label: Some(address),
+                        target: Cow::Borrowed(address),
+                        file: None,
+                    });
+                }
+                at += address.len();
             }
             b'/' | b'_' | b'A'..=b'Z' | b'a'..=b'z' if !continues(&text[from..at]) => {
                 let named = named(&text[at..to], names);
@@ -537,6 +566,31 @@ const ROOTS: [&str; 14] = [
     "Volumes",
     "workspace",
 ];
+
+/// A link to a pull request.
+const PULL: &str = "pull";
+
+fn is_pull(address: &str) -> bool {
+    PullRequestPlace::at(address).is_some()
+}
+
+/// Whether a chip can say it: on one line, and without marks of its own.
+fn plain(label: &str) -> bool {
+    label.chars().count() <= 80 && !label.contains(['*', '_', '`', '~', '[', '!', '<'])
+}
+
+/// The address a stretch of prose begins with.
+fn address_in_prose(text: &str) -> &str {
+    let end =
+        text.find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '`' | '|' | '*'));
+    let address =
+        text[..end.unwrap_or(text.len())].trim_end_matches(['.', ',', ';', ':', '!', '?', '\'']);
+    if address.contains('(') {
+        address
+    } else {
+        address.trim_end_matches(')')
+    }
+}
 
 /// The absolute path a stretch of prose begins with, and how long it is.
 fn path_in_prose(text: &str) -> Option<(usize, ChatFileLink)> {
@@ -779,6 +833,18 @@ mod tests {
             ),
             (
                 "Run `cargo test`, call `a.b()`, ask `docs.rs/serde` or `$HOME/x.rs`.",
+                &[],
+            ),
+            (
+                "Merged [#12](https://github.com/acme/harbor/pull/12), <https://github.com/acme/harbor/pull/13/files> and https://github.com/acme/harbor/pull/14.",
+                &[
+                    "pull|#12|https://github.com/acme/harbor/pull/12",
+                    "pull|https://github.com/acme/harbor/pull/13/files|https://github.com/acme/harbor/pull/13/files",
+                    "pull|https://github.com/acme/harbor/pull/14|https://github.com/acme/harbor/pull/14",
+                ],
+            ),
+            (
+                "See https://github.com/acme/harbor/issues/14 and `https://github.com/acme/harbor/pull/14`.",
                 &[],
             ),
             ("![shot](src/a.png)", &[]),

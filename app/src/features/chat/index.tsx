@@ -10,6 +10,7 @@ import { Find } from "./find";
 import { GalleryDialog } from "./gallery";
 import { jumps } from "./jump";
 import { ErrorBanner, Minimap, ToEnd } from "./overlays";
+import { LinkPullRequest } from "./pulls";
 import { RewindDialog } from "./rewind";
 import { selection, SelectionBar } from "./select";
 import { sampleOf } from "./samples";
@@ -90,6 +91,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
   const position = signal<Position | null>(null);
   const turns = turnsOf(view, position);
   const finding = view.finding;
+  const linking = signal(false);
   const width = signal(0);
   const height = signal(0);
   let area: ViewRef | null = null;
@@ -107,6 +109,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
     { id: "chat.toEnd", title: "Scroll to end", icon: "chevron-down", enabled: () => position()?.away() ?? false, run: () => position()?.toEnd() },
     { id: "thread.previousTurn", title: "Previous turn", icon: "chevron-up", enabled: () => turns.previous() !== null, run: () => turns.go(turns.previous()!) },
     { id: "thread.nextTurn", title: "Next turn", icon: "chevron-down", enabled: () => turns.next() !== null, run: () => turns.go(turns.next()!) },
+    { id: "thread.linkPullRequest", title: "Link pull request to thread…", icon: "git-pull-request", run: () => linking.set(true) },
     selected.command,
   ];
   // A chat in the panel takes the shortcuts of the main one only while it has the focus.
@@ -175,6 +178,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
       <ErrorBanner view={view} />
       <GalleryDialog view={view} />
       <RewindDialog view={view} />
+      <If when={linking()}><LinkPullRequest view={view} onClose={() => linking.set(false)} /></If>
     </View>
   );
 }

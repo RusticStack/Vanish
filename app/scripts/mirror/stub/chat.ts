@@ -800,6 +800,30 @@ export class ChatAlone {
   dispose() {}
 }
 
+export interface PullRequestName { host: string; repository: string; number: number }
+export interface ChatPullLink { watched: boolean; now?: ChatWatched | null }
+export interface ChatPullsModule {
+  address(server: string, thread: string, text: string): string | null;
+  linked(server: string, thread: string, address: string): ChatPullLink | null;
+  name(address: string): PullRequestName | null;
+  commit(server: string, thread: string, address: string): Promise<string | null>;
+  link(server: string, thread: string, address: string): Promise<void>;
+  unlink(server: string, thread: string, pull: PullRequestName): Promise<void>;
+  watch(server: string, thread: string, pull: PullRequestName, watching: boolean): Promise<void>;
+}
+const pull = /^https:\/\/([^/]+)\/([^/]+\/[^/]+)\/pull\/(\d+)/;
+export const ChatPulls: ChatPullsModule = {
+  address: (_server, _thread, text) => pull.exec(text)?.[0] ?? null,
+  linked: () => null,
+  name(address) {
+    const found = pull.exec(address);
+    return found ? { host: found[1]!, repository: found[2]!, number: Number(found[3]) } : null;
+  },
+  commit: async () => null,
+  link: async () => {},
+  unlink: async () => {},
+  watch: async () => {},
+};
 export const ChatLinks: ChatLinksModule = {
   fileLink(url) {
     const found = /^([^:]+?)(?::(\d+))?$/.exec(url);
