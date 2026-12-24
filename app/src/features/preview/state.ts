@@ -16,10 +16,15 @@ export interface Home {
   project: string | null;
 }
 
+/**
+ * Whose pages they are: those of the chat on screen, those of a side chat, which only float because the panel has
+ * those of the other, or one that has a window of its own.
+ */
+export type Role = "chat" | "beside" | "window";
+
 export interface Session {
   home: Home;
-  /** Its chat is beside the one on screen: its pages only float, the panel has those of the other. */
-  beside: boolean;
+  role: Role;
   /** The project its pages are remembered for. */
   history: string;
   list: Accessor<BrowserTabList>;
@@ -87,8 +92,8 @@ export function showInPanel(home: Home, tab: string, title: string, replaces?: s
   endFloat(home);
 }
 
-/** Follows the tabs of a chat while it is on screen, or beside the one that is. */
-export function startSession(home: Home, beside = false): Session {
+/** Follows the tabs of a chat for as long as its owner is there. */
+export function startSession(home: Home, role: Role = "chat", onNews?: (news: BrowserNews) => void): Session {
   const tabs = new BrowserTabs(home.server, home.thread);
   const list = signal(tabs.now());
   const history = `${home.server}/${home.project ?? ""}`;
@@ -98,7 +103,7 @@ export function startSession(home: Home, beside = false): Session {
 
   const session: Session = {
     home,
-    beside,
+    role,
     history,
     list,
     find,
@@ -129,7 +134,7 @@ export function startSession(home: Home, beside = false): Session {
   const reveal = (news: BrowserNews) => {
     for (const { tab, force } of news.revealed) {
       if (!setting("browserAutoShowFloatingPreview") && !force) continue;
-      const known = !beside && surfaces().some((surface) => surface.resource === tab);
+      const known = role === "chat" && surfaces().some((surface) => surface.resource === tab);
       if (known && force) {
         activateSurface(surfaceId(tab));
         setPanelOpen(true);
@@ -157,7 +162,7 @@ export function startSession(home: Home, beside = false): Session {
     // First, so that a tab floats before it has a tab in the panel.
     reveal(news);
     const openers = new Map(news.closed.flatMap(({ tab, opener }) => (opener ? [[tab, opener] as const] : [])));
-    if (!beside) syncSurfaces(KIND, now.tabs.filter((tab) => !tab.quiet).map((tab) => ({ resource: tab.id, title: titleOf(tab) })), openers);
+    if (role === "chat") syncSurfaces(KIND, now.tabs.filter((tab) => !tab.quiet).map((tab) => ({ resource: tab.id, title: titleOf(tab) })), openers);
     const shown = floating(home);
     if (shown && !now.tabs.some((tab) => tab.id === shown.tab)) {
       const opener = openers.get(shown.tab);
@@ -170,12 +175,14 @@ export function startSession(home: Home, beside = false): Session {
 
   tabs.onChange((news) => {
     list.set(tabs.now());
-    untracked(() => sync(news));
+    if (role === "window") onNews?.(news);
+    else untracked(() => sync(news));
   });
   list.set(tabs.now());
+  if (role === "window") return session;
   untracked(() => sync({ revealed: [], closed: [] }));
 
-  if (beside) return session;
+  if (role === "beside") return session;
 
   // Closing a tab of the panel closes the page; a closed tab that comes back is opened anew.
   let placed: ReadonlySet<string> = new Set();

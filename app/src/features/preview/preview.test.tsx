@@ -208,6 +208,22 @@ test("a closed panel leaves its page floating, and closing its tab ends the page
   await app.waitFor("Recently used");
 });
 
+test("a page in its own window goes on there, and comes back over its chat", async () => {
+  const app = await browsing();
+  await go(app, "localhost:5173");
+  await app.waitFor("You have control");
+  await app.press("label:Float preview over chat");
+  await app.press("label:Open in its own window");
+  await app.waitUntil(() => app.windowIds().length === 2);
+  await gone(app, "label:Floating browser preview");
+  const id = app.windowIds()[1]!;
+  await app.wait(500);
+  await app.window(id).screenshot(`${SHOTS}/window.png`);
+  await app.press("label:Float over the chat again");
+  await app.waitUntil(() => app.windowIds().length === 1);
+  await app.waitFor("label:Floating browser preview");
+});
+
 test("the settings of the browser", async () => {
   const app = await start();
   await app.press("role:button[Settings]");

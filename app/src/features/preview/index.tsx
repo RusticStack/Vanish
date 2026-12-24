@@ -36,7 +36,7 @@ function toggle() {
 
 /** The browser of a side chat: what its agent opens floats over the chat it is beside. */
 function Beside(props: { of: string; chat: ChatRef; project: string | null }) {
-  const session = untracked(() => startSession({ key: props.of, chat: props.chat, server: props.chat.server, thread: props.chat.thread, project: props.project }, true));
+  const session = untracked(() => startSession({ key: props.of, chat: props.chat, server: props.chat.server, thread: props.chat.thread, project: props.project }, "beside"));
   return (
     <If when={floating(session.home)}>
       <Players session={session} float={floating(session.home)} />
