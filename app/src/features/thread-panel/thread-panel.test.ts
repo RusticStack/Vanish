@@ -38,6 +38,9 @@ test("the agents and side chats of a chat show beside it, and one can be stopped
   await app.press("role:button[Why a ring buffer?]");
   await app.waitFor("role:tab[Why a ring buffer?]");
   await app.waitFor("role:button[Delete side chat]");
+  await app.press("role:button[Add to chat]");
+  // In its tab, in its title line, and now in the message to the chat it belongs to.
+  await app.waitUntil(() => app.texts().filter((text) => text === "Why a ring buffer?").length === 3);
 });
 
 test("the tab Subagents lists the agents of agents and folds workflows", async () => {

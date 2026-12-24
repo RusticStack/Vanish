@@ -3,6 +3,7 @@
 import { cleanup, effect, signal, Text, untracked, View, type Accessor } from "nsh";
 import { Live, SideThreadFeed, type SideThread } from "vanish-native";
 import { attempt, client, confirm, navigate, setting, type ChatRef } from "../../shell/api";
+import { addChatToMessage } from "../../shell/composer";
 import { closeSurfaces, openSurface, panel } from "../../shell/panels";
 import { Button, cx, Icon, ProviderIcon } from "../../ui";
 import { fixtureSideThread } from "./fixture";
@@ -79,6 +80,16 @@ export function SideThreadHeader(props: { chat: ChatRef; surface: string; side: 
           <Mark row={side().row} class="border-background" />
           <Text class="ml-1 min-w-0 flex-1 truncate text-xs font-medium text-foreground" role="header">{side().row.title}</Text>
           <If when={side().row.kind !== "sideChat"}><AgentState side={side()} /></If>
+          <If when={side().row.kind === "sideChat"}>
+            <Button
+              size="xs"
+              variant="ghost"
+              label="Add to chat"
+              hint={side().used ? "Adds this side chat to the main thread's next message." : "Available after the first message."}
+              disabled={!side().used}
+              onPress={() => addChatToMessage({ server: props.chat.server, thread: side().parent }, props.chat, side().row.title)}
+            />
+          </If>
           <If when={side().row.stops != null}><StopButton row={side().row} stop={props.side.stop} /></If>
           <Button size="icon-xs" variant="ghost-muted" icon="arrow-up-right" hint="Open in main view" onPress={() => navigate({ name: "chat", chat: props.chat })} />
           <If when={side().row.kind === "sideChat"}><Button size="icon-xs" variant="ghost-muted" icon="trash-2" hint="Delete side chat" onPress={() => void remove()} /></If>
