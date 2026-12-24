@@ -34,7 +34,7 @@ pub(crate) struct Ended<'a> {
 }
 
 pub(super) fn event_id(ids: &dyn IdSource) -> Result<EventId, Error> {
-    EventId::new(&ids.allocate(IdRequest::Event)).map_err(|error| Error::StoredRecord {
+    EventId::new(ids.allocate(IdRequest::Event)).map_err(|error| Error::StoredRecord {
         table: "events",
         cause: error.to_string(),
     })

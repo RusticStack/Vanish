@@ -398,6 +398,13 @@ impl CodexAccount {
         self.layout.continuation_key()
     }
 
+    /// Without a shadow home, whose layout makes both folders.
+    pub(crate) fn own_folder(&self) -> Option<PathBuf> {
+        let settings = &self.settings;
+        let alone = !settings.home_path.trim().is_empty() && settings.shadow_home_path.trim().is_empty();
+        (alone && self.plan.is_none()).then(|| self.sign_in_folder())
+    }
+
     /// The folder whose sign-in the account uses.
     #[must_use]
     pub fn sign_in_folder(&self) -> PathBuf {

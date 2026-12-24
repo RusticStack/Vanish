@@ -6,14 +6,13 @@ mod common;
 #[path = "common/peer.rs"]
 mod peer;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use common::Folders;
 use peer::Peer;
 use serde_json::{Value, json};
-use vanish_client::chat::TurnItem;
 use vanish_client::contracts::methods as m;
-use vanish_client::{ChatKey, ChatSnapshot};
+use vanish_client::ChatKey;
 
 #[test]
 fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
@@ -49,6 +48,13 @@ fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
     peer.call::<m::ServerUpdateSettings>(json!({ "patch": { "environmentName": "Desk" } }))
         .unwrap();
     assert!(peer.call::<m::WorkflowsGetDefinition>(json!({})).is_ok());
+
+    // The tools of agents are there, for who has a chat's token.
+    let app = "x-vanish-app: agent\r\n";
+    assert_eq!(program.http("POST", "/mcp", "").0, 403);
+    assert_eq!(program.http("POST", "/mcp", app).0, 401);
+    let forged = format!("{app}Authorization: Bearer forged\r\n");
+    assert_eq!(program.http("POST", "/mcp", &forged).0, 401);
 
     // Only this PC may end the server, and only an app.
     assert_eq!(program.http("POST", "/api/shutdown", "").0, 403);
@@ -128,16 +134,7 @@ fn a_message_becomes_a_turn_with_an_answer() {
     let config = peer.call::<m::ServerGetConfig>(json!({})).unwrap();
     assert_only_replay(&config);
 
-    let created = peer
-        .call::<m::ProjectsMutate>(json!({
-            "type": "project.create",
-            "commandId": "command:project",
-            "projectId": "project-one",
-            "title": "One",
-            "workspaceRoot": project.to_str().unwrap(),
-        }))
-        .unwrap();
-    assert_eq!(created["title"], "One");
+    peer.create_project(&project);
     let selection = json!({ "instanceId": "devReplay", "model": "command" });
     peer.call::<m::DispatchCommand>(json!({
         "type": "thread.create",
@@ -168,24 +165,80 @@ fn a_message_becomes_a_turn_with_an_answer() {
         "dispatchMode": { "type": "start_immediately" },
     }))
     .unwrap();
-    let answered = |chat: &ChatSnapshot| {
-        chat.data.iter().flat_map(|data| data.turn_items.values()).any(|item| {
-            matches!(&**item, TurnItem::AssistantMessage(answer)
-                if !answer.streaming && answer.text.contains("Good morning"))
+    peer.wait_for_answer(&key);
+    program.end();
+}
+
+fn git(folder: &std::path::Path, arguments: &[&str]) -> String {
+    let who = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
+    let done = std::process::Command::new("git")
+        .current_dir(folder)
+        .args(who)
+        .args(arguments)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{done:?}");
+    String::from_utf8(done.stdout).unwrap().trim().to_owned()
+}
+
+#[test]
+fn a_chat_starts_in_a_worktree_of_its_own() {
+    let folders = Folders::new();
+    let project = folders.path("project");
+    git(&project, &["init", "-q", "-b", "main"]);
+    std::fs::write(project.join("read me.txt"), "hello").unwrap();
+    git(&project, &["add", "."]);
+    git(&project, &["commit", "-q", "-m", "first"]);
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&project);
+
+    let launch = |command: &str, strategy: Value| {
+        json!({
+            "commandId": command,
+            "threadId": "thread-one",
+            "projectId": "project-one",
+            "title": "A chat",
+            "modelSelection": { "instanceId": "devReplay", "model": "command" },
+            "runtimeMode": "full-access",
+            "interactionMode": "default",
+            "workspaceStrategy": strategy,
+            "initialMessage": { "text": "Good morning", "attachments": [] },
         })
     };
-    let began = Instant::now();
-    while !peer.client.chat(&key).is_some_and(|chat| answered(&chat)) {
-        assert!(
-            began.elapsed() < Duration::from_secs(90),
-            "no answer: {:?}",
-            peer.client.chat(&key)
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    println!("answered after {:?}", began.elapsed());
-    let threads = peer.client.server(&peer.key).unwrap();
-    println!("{:?}", threads.chats);
+    let worktree = |base: &str| json!({ "type": "worktree", "baseRef": base });
+    let why = peer
+        .call::<m::LaunchThread>(launch("command:bad", worktree("nowhere")))
+        .unwrap_err()
+        .to_string();
+    assert!(why.contains("nowhere"), "{why}");
+
+    let input = launch("command:launch", worktree("main"));
+    let launched = peer.call::<m::LaunchThread>(input.clone()).unwrap();
+    assert_eq!(launched["threadId"], "thread-one");
+    assert_eq!(launched["resumed"], false);
+    let key = ChatKey::new(peer.key.clone(), "thread-one");
+    peer.client.open_chat(key.clone());
+    peer.wait_for_answer(&key);
+
+    let folder = peer
+        .call::<m::GetThreadProjection>(json!({ "threadId": "thread-one" }))
+        .unwrap()["thread"]["worktreePath"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let folder = std::path::Path::new(&folder);
+    assert_eq!(std::fs::read_to_string(folder.join("read me.txt")).unwrap(), "hello");
+    assert_ne!(git(folder, &["branch", "--show-current"]), "main");
+    assert_eq!(git(&project, &["branch", "--show-current"]), "main");
+
+    // The same command again starts nothing.
+    let again = peer.call::<m::LaunchThread>(input).unwrap();
+    assert_eq!(again["resumed"], true);
+    assert_eq!(again["projection"]["runs"].as_array().unwrap().len(), 1);
+    // Another one cannot take the same chat.
+    let taken = peer.call::<m::LaunchThread>(launch("command:other", json!({ "type": "root" })));
+    assert!(taken.is_err());
     program.end();
 }
 

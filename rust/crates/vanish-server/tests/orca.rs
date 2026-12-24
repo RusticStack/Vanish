@@ -5,6 +5,7 @@
 
 #[allow(dead_code, reason = "shared with the other tests")]
 mod common;
+#[allow(dead_code, reason = "shared with the other tests")]
 #[path = "common/peer.rs"]
 mod peer;
 

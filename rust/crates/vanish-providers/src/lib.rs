@@ -9,6 +9,7 @@ pub mod codex;
 pub mod compat;
 mod confine;
 pub mod env;
+mod facts;
 pub mod install;
 pub mod instances;
 pub mod maintenance;

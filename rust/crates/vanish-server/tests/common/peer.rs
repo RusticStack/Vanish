@@ -2,9 +2,12 @@
 
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
-use vanish_client::contracts::Rpc;
-use vanish_client::{Client, CommandError, Options, Phase, ServerKey, ServerTarget};
+use serde_json::{Value, json};
+use vanish_client::chat::TurnItem;
+use vanish_client::contracts::{Rpc, methods as m};
+use vanish_client::{
+    ChatKey, ChatSnapshot, Client, CommandError, Options, Phase, ServerKey, ServerTarget,
+};
 
 use crate::common::Program;
 
@@ -39,5 +42,37 @@ impl Peer {
         let input: M::Input = serde_json::from_value(input).unwrap();
         let answer = self.client.call::<M>(self.key.clone(), &input).wait()?;
         Ok(serde_json::to_value(answer).unwrap())
+    }
+
+    pub fn create_project(&self, folder: &std::path::Path) {
+        let created = self
+            .call::<m::ProjectsMutate>(json!({
+                "type": "project.create",
+                "commandId": "command:project",
+                "projectId": "project-one",
+                "title": "One",
+                "workspaceRoot": folder.to_str().unwrap(),
+            }))
+            .unwrap();
+        assert_eq!(created["title"], "One");
+    }
+
+    pub fn wait_for_answer(&self, key: &ChatKey) {
+        let answered = |chat: &ChatSnapshot| {
+            chat.data.iter().flat_map(|data| data.turn_items.values()).any(|item| {
+                matches!(&**item, TurnItem::AssistantMessage(answer)
+                    if !answer.streaming && answer.text.contains("Good morning"))
+            })
+        };
+        let began = Instant::now();
+        while !self.client.chat(key).is_some_and(|chat| answered(&chat)) {
+            assert!(
+                began.elapsed() < Duration::from_secs(90),
+                "no answer: {:?}",
+                self.client.chat(key)
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        println!("answered after {:?}", began.elapsed());
     }
 }

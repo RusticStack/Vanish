@@ -11,6 +11,8 @@ pub struct ServerSnapshot {
     pub key: ServerKey,
     pub label: String,
     pub this_machine: bool,
+    /// Empty while nothing says where it is.
+    pub url: String,
     pub connection: ConnectionStatus,
     /// Server config and settings, once a connection or the cache delivered them.
     pub config: Option<Arc<ServerConfig>>,

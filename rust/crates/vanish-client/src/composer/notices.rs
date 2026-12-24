@@ -24,7 +24,10 @@ pub enum Detail {
     None,
     Text(String),
     /// A point in time after some words, in the user's own clock: `Resets 14:00`.
-    Time { before: &'static str, at: i64 },
+    Time {
+        before: &'static str,
+        at: i64,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,13 +44,25 @@ pub struct Notice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     /// Ends the processes of an agent that does not react to a stop.
-    ForceStop { run: Id },
+    ForceStop {
+        run: Id,
+    },
     Resume,
     /// Lets the server go on by itself when the limit resets.
-    AutoResume { run: Id, reset_at: String, on: bool },
+    AutoResume {
+        run: Id,
+        reset_at: String,
+        on: bool,
+    },
     /// Puts the chat out of sight until then.
-    Snooze { run: Id, reset_at: String, on: bool },
-    CancelHandoff { handoff: String },
+    Snooze {
+        run: Id,
+        reset_at: String,
+        on: bool,
+    },
+    CancelHandoff {
+        handoff: String,
+    },
 }
 
 impl Action {
@@ -124,7 +139,11 @@ fn usage_limit(data: &ChatData, now: i64) -> Option<(Notice, Option<i64>)> {
     let resumes = recovery.is_some_and(|recovery| recovery.auto_resume);
     let snoozed = !passed
         && recovery.is_some_and(|recovery| recovery.snooze == Some(true))
-        && thread.snoozed_until.flatten().map(|until| until.epoch_millis()) == Some(at);
+        && thread
+            .snoozed_until
+            .flatten()
+            .map(|until| until.epoch_millis())
+            == Some(at);
     notice.detail = Detail::Time {
         before: match (resumes, passed) {
             (true, false) => "Resumes",
@@ -148,7 +167,11 @@ fn usage_limit(data: &ChatData, now: i64) -> Option<(Notice, Option<i64>)> {
                     reset_at: reset_at.clone(),
                     on: !resumes,
                 },
-                if resumes { "Cancel auto-resume" } else { "Resume at reset" },
+                if resumes {
+                    "Cancel auto-resume"
+                } else {
+                    "Resume at reset"
+                },
             ));
             notice.actions.push((
                 Action::Snooze {
@@ -156,7 +179,11 @@ fn usage_limit(data: &ChatData, now: i64) -> Option<(Notice, Option<i64>)> {
                     reset_at,
                     on: !snoozed,
                 },
-                if snoozed { "Wake now" } else { "Snooze until reset" },
+                if snoozed {
+                    "Wake now"
+                } else {
+                    "Snooze until reset"
+                },
             ));
         }
     }

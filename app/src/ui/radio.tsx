@@ -46,9 +46,7 @@ export function RadioGroup(props: {
             </View>
             <View>
               <Text class="text-sm text-foreground">{option().label}</Text>
-              {option().description ? (
-                <Text class="text-xs text-muted-foreground">{option().description}</Text>
-              ) : null}
+              <If when={option().description}>{(description) => <Text class="text-xs text-muted-foreground">{description()}</Text>}</If>
             </View>
           </Base>
         )}

@@ -1,6 +1,7 @@
 //! The provider accounts: their state, signing in, installing and updating the programs, and the
 //! chats that run on them.
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -36,25 +37,6 @@ use crate::server::Server;
 const USER: &str = "user";
 /// How long Claude's worker stays after its last session.
 const WORKER_IDLE: Duration = Duration::from_secs(60);
-
-/// The worker that runs Anthropic's SDK: beside this program, or where the variable says.
-fn claude_worker() -> WorkerConfig {
-    let folder = std::env::var_os("VANISH_CLAUDE_WORKER").map(PathBuf::from).unwrap_or_else(|| {
-        let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("claude-worker")));
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vanish-claude/worker");
-        match beside {
-            Some(folder) if folder.join("worker.mjs").exists() || !cfg!(debug_assertions) => folder,
-            _ => source,
-        }
-    });
-    let own = folder.join(if cfg!(windows) { "node.exe" } else { "node" });
-    WorkerConfig {
-        runtime: if own.exists() { own.into() } else { "node".into() },
-        runtime_args: Vec::new(),
-        script: folder.join("worker.mjs"),
-        idle_timeout: WORKER_IDLE,
-    }
-}
 
 /// What a system needs to start any program at all.
 const SYSTEM: [&str; 11] = [
@@ -98,13 +80,23 @@ pub(crate) fn environment(accounts: &Accounts, inherited: Env) -> Env {
     env
 }
 
-/// The accounts of the settings, shown with what their last check said. Reads files.
-pub(crate) fn open(paths: &DataPaths, home: &Path, settings: &Settings, accounts: &Accounts) -> Providers {
+/// The accounts of the settings, shown with what their last check said. Reads files, so call it off
+/// the async threads.
+///
+/// # Errors
+///
+/// When the system does not say where this program and the worker beside it are.
+pub(crate) fn open(
+    paths: &DataPaths,
+    home: &Path,
+    settings: &Settings,
+    accounts: &Accounts,
+) -> io::Result<Providers> {
     let settings = settings.get().unwrap_or_else(|error| {
         tracing::warn!(%error, "the accounts start with the default settings");
         Arc::default()
     });
-    let mut worker = claude_worker();
+    let mut worker = WorkerConfig::installed(WORKER_IDLE)?;
     if let Some(folder) = accounts.fakes() {
         worker.script = folder.join("claude-worker/worker.mjs");
     }
@@ -119,11 +111,12 @@ pub(crate) fn open(paths: &DataPaths, home: &Path, settings: &Settings, accounts
         replay: (*accounts == Accounts::Replay).then(replay::scenes),
         only_in: accounts.fakes().map(Path::to_owned),
     };
-    Providers::new(options, &settings)
+    Ok(Providers::new(options, &settings))
 }
 
 /// What chats on the accounts need from the rest of the server.
 pub(crate) struct Chats {
+    /// The server's own tools.
     pub(crate) mcp: Arc<dyn McpSessions>,
     pub(crate) attachments_dir: PathBuf,
     pub(crate) settings: Arc<Settings>,

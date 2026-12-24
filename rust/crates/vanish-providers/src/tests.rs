@@ -94,7 +94,7 @@ fn codex() -> Value {
 }
 
 fn antigravity() -> Value {
-    json!({ "driver": "antigravity", "config": { "binaryPath": fake("agy") } })
+    json!({ "driver": "antigravity", "enabled": true, "config": { "binaryPath": fake("agy") } })
 }
 
 async fn until(providers: &Providers, name: &str, test: impl Fn(&ServerProvider) -> bool) -> ServerProvider {
@@ -165,6 +165,13 @@ async fn accounts_follow_the_settings_and_are_known_after_a_restart() {
     assert!(!checked.models.is_empty());
 
     // The next start shows what the last one knew, before anything is asked again.
+    let cache = setup.path("cache");
+    let kept = async {
+        while crate::snapshot::read_cache(&cache, &id("codex")).is_none_or(|kept| kept.models.is_empty()) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(LONG, kept).await.unwrap();
     let again = setup.start(&json!({ "codex": codex() }));
     let shown = again.snapshot(&id("codex")).unwrap();
     assert_eq!((shown.status, shown.version, shown.models), (checked.status, checked.version, checked.models));
@@ -174,6 +181,7 @@ async fn accounts_follow_the_settings_and_are_known_after_a_restart() {
     let mut renamed = codex();
     renamed["displayName"] = json!("Work");
     let mut other = codex();
+    std::fs::create_dir(setup.path("other")).unwrap();
     other["config"]["homePath"] = json!(setup.path("other").display().to_string());
     let changes = providers.apply_settings(&settings(&json!({ "codex": renamed, "codex_other": other })));
     assert!(changes.closed.is_empty(), "{changes:?}");
@@ -431,7 +439,8 @@ async fn an_installation_shows_its_progress_and_can_be_stopped() {
     };
     *lock(&providers.0.installs.script) = Some(if cfg!(windows) { "Start-Sleep 60" } else { "sleep 60" }.to_owned());
     let started = providers.start_install(&id("codex")).unwrap();
-    assert!(providers.start_install(&id("codex")).is_err());
+    let joined = providers.start_install(&id("codex")).unwrap();
+    assert_eq!(joined.operation_id, started.operation_id);
     providers.cancel_install(&id("codex"), started.operation_id.as_deref().unwrap()).unwrap();
     ended(ProviderInstallStatePhase::Cancelled).await;
 
@@ -458,22 +467,30 @@ async fn a_client_is_told_what_changed() {
         sent.iter().position(|provider| provider["instanceId"] == "codex").unwrap()
     };
     providers.check_new();
-    let event = tokio::time::timeout(LONG, statuses.next()).await.unwrap().unwrap();
-    assert_eq!(event["type"], "providerStatusDeltas");
-    let codex = &event["payload"]["providers"][position(&event)];
-    assert_eq!(codex["auth"]["status"], "unauthenticated");
-    until(&providers, "codex", |provider| provider.auth.status == Auth::Unauthenticated).await;
+    // What a client would show, but for the time of the check.
+    let read = |event: &Value| {
+        let mut codex = event["payload"]["providers"][position(event)].clone();
+        codex.as_object_mut().unwrap().remove("checkedAt");
+        codex.as_object_mut().unwrap().remove("usageLimits");
+        codex
+    };
+    let mut last = loop {
+        let event = tokio::time::timeout(LONG, statuses.next()).await.unwrap().unwrap();
+        assert_eq!(event["type"], "providerStatusDeltas");
+        let codex = read(&event);
+        if codex["auth"]["status"] == "unauthenticated" {
+            break codex;
+        }
+    };
 
     // The same answer again is no news.
     providers.refresh_account(&id("codex")).await;
-    let mut version = providers.snapshot(&id("codex")).unwrap().version_advisory;
     let quiet = tokio::time::timeout(Duration::from_secs(2), async {
         while let Some(event) = statuses.next().await {
-            let codex = &event["payload"]["providers"][position(&event)];
+            let codex = read(&event);
             assert!(codex.get("models").is_none(), "unchanged lists are left out");
-            let advisory = providers.snapshot(&id("codex")).unwrap().version_advisory;
-            assert_ne!(advisory, version.take(), "{codex}");
-            version = advisory;
+            assert_ne!(codex, last);
+            last = codex;
         }
     });
     assert!(quiet.await.is_err());
@@ -500,6 +517,32 @@ async fn a_chatgpt_connection_waits_for_its_own_sign_in() {
     let account = providers.account(&id("codex_plan")).unwrap();
     let error = account.codex().unwrap().ready(&setup.path("home")).await.unwrap_err();
     assert_eq!(error.to_string(), "Sign in with ChatGPT to use managed Codex.");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_account_whose_folder_is_gone_starts_no_program() {
+    let setup = Setup::new();
+    let account = |name: &str| {
+        let mut account = codex();
+        account["config"]["homePath"] = json!(setup.path(name).display().to_string());
+        account
+    };
+    let providers = setup.start(&json!({ "gone": account("gone"), "new": account(".codex-accounts/new") }));
+    providers.check_new();
+    let checked = async |name| until(&providers, name, |provider| provider.status == State::Error).await.message.unwrap();
+    let gone = setup.path("gone");
+    assert_eq!(
+        checked("gone").await,
+        format!("Its folder {} no longer exists. Sign in again to use this account.", gone.display())
+    );
+    assert_eq!(checked("new").await, "Sign in to Codex to use this account.");
+    providers.refresh().await;
+    providers.refresh_usage(None).await;
+    assert_eq!((setup.log().as_str(), gone.exists()), ("", false));
+
+    providers.start_sign_in(&start("gone", "chatgpt"), "me").unwrap();
+    state(&providers, "gone", "me", |state| state.phase == Phase::Succeeded).await;
+    assert!(gone.exists());
 }
 
 struct NoTools;
@@ -543,6 +586,7 @@ async fn chats_run_on_the_accounts_of_the_settings() {
     assert_eq!(keys[2], "antigravity:instance:antigravity");
 
     let mut other = codex();
+    std::fs::create_dir(setup.path("other")).unwrap();
     other["config"]["homePath"] = json!(setup.path("other").display().to_string());
     providers.apply_settings(&settings(&json!({ "codex": { "driver": "codex", "enabled": false }, "codex_other": other })));
     let added = async {

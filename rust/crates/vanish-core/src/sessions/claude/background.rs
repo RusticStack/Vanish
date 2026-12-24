@@ -47,7 +47,9 @@ pub(super) struct Background {
     /// Id and schedule of the session's cron jobs.
     crons: Vec<(String, String)>,
     monitor_calls: HashSet<String>,
-    reports: IndexMap<String, Report>,
+    /// What ended without a turn to tell it, with the prompt count it ended at.
+    reports: IndexMap<String, (u64, Report)>,
+    prompts: u64,
 }
 
 fn outcome(status: Status) -> MonitorNotificationSourcePullRequestSectionOutcome {
@@ -65,6 +67,22 @@ fn present(text: &str) -> Option<String> {
 }
 
 impl Background {
+    fn report(&mut self, task_id: String, report: Report) {
+        self.reports.insert(task_id, (self.prompts, report));
+    }
+
+    /// A prompt is sent: a report is kept for the turn it arrived in and the one after.
+    pub(super) fn prompted(&mut self) {
+        self.prompts += 1;
+        let oldest = self.prompts - 1;
+        self.reports.retain(|_, (at, _)| *at >= oldest);
+    }
+
+    /// The program answered for the work itself, inside a turn of ours.
+    pub(super) fn reports_seen(&mut self) {
+        self.reports.clear();
+    }
+
     /// Watches the calls that start background work.
     pub(super) fn tool(&mut self, call: &ToolCall) {
         match call.name.as_str() {
@@ -129,7 +147,7 @@ impl Background {
         let Some(known) = self.tasks.shift_remove(&task.task_id) else {
             return false;
         };
-        self.reports.insert(
+        self.report(
             task.task_id.clone(),
             Report {
                 work: match known.kind {
@@ -155,7 +173,7 @@ impl Background {
         let Some(child_thread_id) = child_thread_id else {
             return;
         };
-        self.reports.insert(
+        self.report(
             task_id.to_owned(),
             Report {
                 work: Work::Subagent {
@@ -251,22 +269,25 @@ impl Background {
             .collect()
     }
 
-    /// Ids of the running commands and monitors.
-    pub(super) fn ids(&self) -> Vec<String> {
-        self.tasks.keys().cloned().collect()
-    }
-
     pub(super) fn is_empty(&self) -> bool {
         self.tasks.is_empty() && !self.wakeup && self.crons.is_empty()
     }
 
-    pub(super) fn has_report(&self) -> bool {
-        !self.reports.is_empty()
-    }
-
     /// The notice for what ended since the last one.
     pub(super) fn take_notification(&mut self) -> Option<OrchestrationV2Notification> {
-        let reports: Vec<Report> = std::mem::take(&mut self.reports).into_values().collect();
+        let mut reports: Vec<Report> = std::mem::take(&mut self.reports)
+            .into_values()
+            .map(|(_, report)| report)
+            .collect();
+        // A running monitor's output wakes the program with nothing ended.
+        let watched = self.tasks.values().any(|t| matches!(t.kind, Kind::Monitor));
+        if reports.is_empty() && watched && !self.wakeup && self.crons.is_empty() {
+            reports.push(Report {
+                work: Work::Monitor,
+                label: None,
+                outcome: MonitorNotificationSourcePullRequestSectionOutcome::Updated,
+            });
+        }
         let monitor =
             !reports.is_empty() && reports.iter().all(|r| matches!(r.work, Work::Monitor));
         let mut notification = background_work(&reports)?;
@@ -317,5 +338,23 @@ fn pending(id: &str, task: &Task) -> OrchestrationV2PendingBackgroundTask {
             BackgroundTask,
             OrchestrationV2PendingBackgroundTaskBackgroundTask
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_report_is_owed_for_the_next_prompt_only() {
+        let mut background = Background::default();
+        let child = ThreadId::new("child").unwrap();
+        background.subagent_ended("a", "Look", Some(child.clone()), Status::Completed);
+        background.prompted();
+        assert!(background.take_notification().is_some());
+        background.subagent_ended("a", "Look", Some(child), Status::Completed);
+        background.prompted();
+        background.prompted();
+        assert!(background.take_notification().is_none());
     }
 }

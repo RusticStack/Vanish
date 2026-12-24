@@ -78,7 +78,11 @@ impl Writer {
         self.line += breaks;
         let last = text.rsplit('\n').next().unwrap_or_default();
         let units = last.encode_utf16().count();
-        self.column = if breaks > 0 { units } else { self.column + units };
+        self.column = if breaks > 0 {
+            units
+        } else {
+            self.column + units
+        };
     }
 
     fn mark(&mut self, label: String) {
@@ -263,7 +267,10 @@ pub fn visible_text(text: &str) -> VisibleText {
     if let Some(over) = named.len().checked_sub(TAIL_RUNS + 1) {
         tail.drain(..=named[over]);
     }
-    let shown_from = tail_start + tail.first().map_or(tail_text.len(), |part| part.range.start);
+    let shown_from = tail_start
+        + tail
+            .first()
+            .map_or(tail_text.len(), |part| part.range.start);
     let hidden = text[stop..shown_from].encode_utf16().count();
     if hidden > 0 {
         let what = if hidden == 1 {

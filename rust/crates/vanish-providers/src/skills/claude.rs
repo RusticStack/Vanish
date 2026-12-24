@@ -573,7 +573,7 @@ fn synced_roots(folder: &Path, env: &Env, rules: &Rules, claimed: &mut HashSet<S
 fn head(contents: &str) -> Result<Option<Fields>, ()> {
     let Some(head) = HEAD.captures(contents) else { return Ok(None) };
     let head = &head[1];
-    let read = |head: &str| frontmatter::fields(head);
+    let read = |head: &str| frontmatter::fields(head, true);
     let fields = read(head).or_else(|()| {
         let quoted = frontmatter::quote_colons(head);
         read(&quoted).or_else(|()| read(&frontmatter::quote_special(&quoted)))
