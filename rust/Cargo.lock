@@ -914,6 +914,7 @@ dependencies = [
  "http",
  "http-body",
  "pin-project-lite",
+ "tokio",
 ]
 
 [[package]]
@@ -3444,6 +3445,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "indexmap",
+ "netwatcher",
  "rustix",
  "serde_json",
  "tempfile",
@@ -3531,6 +3533,36 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "vanish-contracts",
+]
+
+[[package]]
+name = "vanish-peers"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "ignore",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
+ "vanish-assets",
+ "vanish-contracts",
+ "vanish-core",
+ "vanish-db",
+ "vanish-git",
+ "vanish-http",
+ "vanish-projects",
+ "vanish-tailnet",
+ "vanish-workspace",
 ]
 
 [[package]]
@@ -3673,6 +3705,7 @@ dependencies = [
  "vanish-machine",
  "vanish-mcp",
  "vanish-orca",
+ "vanish-peers",
  "vanish-preview",
  "vanish-preview-wire",
  "vanish-projects",
@@ -3747,6 +3780,11 @@ dependencies = [
 [[package]]
 name = "vanish-tailnet"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+]
 
 [[package]]
 name = "vanish-terminal"
