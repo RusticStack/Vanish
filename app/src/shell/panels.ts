@@ -156,6 +156,31 @@ export const moveSurface = (id: string, to: number) =>
     return { ...state, surfaces: [...rest.slice(0, to), { ...surface, preview: false }, ...rest.slice(to)] };
   });
 
+/**
+ * Gives a kind the tabs that are there: gone ones leave, new ones come last, and the panel stays closed. `instead`
+ * names what is shown after a gone tab, else its neighbor is.
+ */
+export const syncSurfaces = (kind: SurfaceKind, there: readonly { resource: string; title: string }[], instead?: ReadonlyMap<string, string>) =>
+  here((state) => {
+    const fresh = new Map(there.map((item) => [item.resource, item]));
+    const kept = state.surfaces.flatMap((surface) => {
+      if (surface.kind !== kind || surface.resource === undefined) return [surface];
+      const item = fresh.get(surface.resource);
+      fresh.delete(surface.resource);
+      if (!item) return [];
+      return [item.title === surface.title ? surface : { ...surface, title: item.title }];
+    });
+    if (fresh.size === 0 && kept.length === state.surfaces.length && kept.every((surface, at) => surface === state.surfaces[at])) return state;
+    const surfaces: readonly Surface[] = [...kept, ...[...fresh.values()].map((item) => ({ id: `${kind}:${item.resource}`, kind, ...item }))];
+    const has = (id: string | null | undefined) => surfaces.some((surface) => surface.id === id);
+    const at = state.surfaces.findIndex((surface) => surface.id === state.active);
+    const next = instead?.get(state.surfaces[at]?.resource ?? "");
+    let active = state.active;
+    if (active === null) active = state.open ? null : surfaces.at(-1)!.id;
+    else if (!has(active)) active = next && has(`${kind}:${next}`) ? `${kind}:${next}` : (surfaces[Math.min(at, surfaces.length - 1)]?.id ?? null);
+    return { ...state, surfaces, active, open: state.open && surfaces.length > 0 };
+  });
+
 /** Tabs whose files have text that is not written yet. */
 const unsaved = signal<ReadonlySet<string>>(new Set());
 export const isUnsaved = (id: string) => unsaved().has(id);
