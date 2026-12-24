@@ -1,7 +1,5 @@
-//! Sign-in and sign-out through `agy`'s own commands. The link and the code pass through; no
-//! token is seen, stored or read.
-//!
-//! Replaces `codeLogin` in `Drivers/AntigravityDriver.ts` and the logout of `AntigravityAuth.ts`.
+//! Sign-in and sign-out through `agy`'s own commands. The link and the code pass through; no token
+//! is seen, stored or read.
 
 use std::time::Duration;
 

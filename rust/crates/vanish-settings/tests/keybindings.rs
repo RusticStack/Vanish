@@ -1,4 +1,4 @@
-//! The keybindings file, and the rules compared with the TypeScript output.
+//! The keybindings file, and the rules compared with recorded ones.
 
 #![allow(
     clippy::unwrap_used,

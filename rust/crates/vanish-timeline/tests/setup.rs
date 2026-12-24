@@ -1,5 +1,4 @@
-//! Where the card of a new worktree stands, case by case as the web app's own test has it
-//! (`MessagesTimeline.logic.test.ts`, "keeps the working header in place across worktree setup handoff").
+//! Where the card of a new worktree stands, case by case.
 
 #![allow(clippy::unwrap_used, clippy::panic)]
 

@@ -1,4 +1,4 @@
-//! `applyServerSettingsPatch` (`packages/shared/src/serverSettings.ts`) on the settings JSON.
+//! Applies a client's patch to the settings JSON.
 
 use serde_json::{Map, Value, json};
 
