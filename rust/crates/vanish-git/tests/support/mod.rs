@@ -133,8 +133,8 @@ pub fn commit_all(root: &Path, message: &str) {
     run(root, &["commit", "-q", "--allow-empty", "-m", message]);
 }
 
-fn hex(bytes: &[u8], is_whole: bool) -> String {
-    if bytes.len() > 200 && !is_whole {
+fn hex(bytes: &[u8]) -> String {
+    if bytes.len() > 200 {
         let sum = bytes
             .iter()
             .fold(0_u64, |h, &b| h.wrapping_mul(1099511628211) ^ u64::from(b));
@@ -176,8 +176,11 @@ fn walk(root: &Path, directory: &Path, out: &mut String, repositories: &mut Vec<
             let contents = std::fs::read(&path);
             let contents = contents.map_or_else(
                 |error| format!("{:?}", error.kind()),
-                // It names a folder, so its length differs from PC to PC.
-                |bytes| hex(&bytes, entry.file_name() == ".git"),
+                |bytes| match std::str::from_utf8(&bytes) {
+                    // Paths in it are as long as this PC has them.
+                    Ok(text) => hex(normalize_root(root, text, "\\\\").as_bytes()),
+                    Err(_) => hex(&bytes),
+                },
             );
             writeln!(
                 out,
@@ -383,6 +386,32 @@ pub fn normalize_root(root: &Path, text: &str, separator: &str) -> String {
         out.push_str("$ROOT");
         out.push_str(&part[..end].replace(separator, "/"));
         out.push_str(&part[end..]);
+    }
+    number_hashes(&out)
+}
+
+/// The folder of a worktree ends in a hash of the repository's place: `-$HASH1` for the first one in
+/// `text`, `-$HASH2` for the next other one.
+fn number_hashes(text: &str) -> String {
+    let mut parts = text.split('-');
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    let mut known: Vec<&str> = Vec::new();
+    for part in parts {
+        out.push('-');
+        let end = part
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .unwrap_or(part.len());
+        let (word, rest) = part.split_at(end);
+        if word.len() != 16 || !word.bytes().all(|b| b.is_ascii_hexdigit()) {
+            out.push_str(part);
+            continue;
+        }
+        let at = known.iter().position(|&hash| hash == word);
+        let at = at.unwrap_or_else(|| {
+            known.push(word);
+            known.len() - 1
+        });
+        write!(out, "$HASH{}{rest}", at + 1).unwrap();
     }
     out
 }
