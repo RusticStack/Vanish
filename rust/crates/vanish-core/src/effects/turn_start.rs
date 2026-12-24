@@ -213,12 +213,11 @@ impl Effects {
         message: &str,
     ) -> Result<(), Failure> {
         let (thread, run) = (thread_id.clone(), run_id.clone());
-        let policy = Arc::clone(&self.inner.policy);
         let load = self
             .inner
             .env
             .store
-            .read(move |conn| start_context::load(conn, &thread, &run, policy.as_ref()))
+            .read(move |conn| start_context::load(conn, &thread, &run))
             .await?;
         match load {
             Load::Skip | Load::NoRun => Ok(()),
@@ -265,12 +264,11 @@ impl Effects {
         will_retry: bool,
     ) -> Result<(), Failure> {
         let (thread, run) = (thread_id.clone(), run_id.clone());
-        let policy = Arc::clone(&self.inner.policy);
         let load = self
             .inner
             .env
             .store
-            .read(move |conn| start_context::load(conn, &thread, &run, policy.as_ref()))
+            .read(move |conn| start_context::load(conn, &thread, &run))
             .await?;
         let mut loaded = match load {
             Load::Skip => return Ok(()),
@@ -282,7 +280,13 @@ impl Effects {
             }
             Load::Ready(loaded) => *loaded,
         };
-        let policy = std::mem::replace(&mut loaded.policy, Err(Error::DomainEventStream))?;
+        let policy = self
+            .runtime_policy(
+                loaded.thread.clone(),
+                loaded.run.model_selection.clone(),
+                loaded.project.take(),
+            )
+            .await?;
         let Some(session_id) = loaded.provider_thread.provider_session_id.clone() else {
             return Ok(());
         };

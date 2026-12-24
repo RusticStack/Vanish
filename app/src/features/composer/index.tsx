@@ -377,22 +377,21 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
               />
             )}
           </Each>
-          {length() ? (
+          <If when={length()}>
             <View class="flex-row items-center gap-1.5 px-4 pt-1" role="alert">
               <Icon name="circle-alert" size="sm" tone="destructive" />
               <Text class="min-w-0 flex-1 text-xs text-destructive-foreground">{length()}</Text>
             </View>
-          ) : null}
+          </If>
           <View class="min-h-11 flex-row items-center gap-1 px-2 pb-2 pt-1">
-            {question() ? (
-              question()!.index() > 0 ? <Button variant="ghost-muted" size="sm" icon="arrow-left" label="Previous" accessibilityLabel="Previous question" onPress={question()!.back} /> : null
-            ) : (
-              <>
-                <AttachButton ref={(view) => (afterField = view)} disabled={state.editing() !== null} onFiles={attach} onClosed={focusField} />
-                <PlanSwitch data={data} disabled={false} />
-                <StashButton data={data} onTake={(entry) => void unstash(entry)} onClosed={focusField} />
-              </>
-            )}
+            <If when={!question()}>
+              <AttachButton ref={(view) => (afterField = view)} disabled={state.editing() !== null} onFiles={attach} onClosed={focusField} />
+              <PlanSwitch data={data} disabled={false} />
+              <StashButton data={data} onTake={(entry) => void unstash(entry)} onClosed={focusField} />
+            </If>
+            <If when={(question()?.index() ?? 0) > 0}>
+              <Button variant="ghost-muted" size="sm" icon="arrow-left" label="Previous" accessibilityLabel="Previous question" onPress={() => question()?.back()} />
+            </If>
             <View class="min-w-0 flex-1" />
             <If when={!question()}>
               <UsageMeter data={data} />
@@ -401,45 +400,52 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
               </View>
               {target.chat ? <PermissionMenu data={data} size="sm" disabled={false} onClosed={focusField} /> : null}
             </If>
-            {offersCompaction() ? (
+            <If when={offersCompaction()}>
               <Button
                 variant="ghost-muted"
                 size="sm"
                 icon="minimize-2"
-                label={`${state.keepHistory() ? "Keep" : "Compact"} ${tokenText(data.compaction()!)}`}
+                label={`${state.keepHistory() ? "Keep" : "Compact"} ${tokenText(data.compaction() ?? 0)}`}
                 selected={!state.keepHistory()}
-                accessibilityLabel={`Compact ${tokenText(data.compaction()!)} tokens of history before sending`}
+                accessibilityLabel={`Compact ${tokenText(data.compaction() ?? 0)} tokens of history before sending`}
                 hint={state.keepHistory() ? "The next message sends the whole history. Press to summarize it first." : "The next message summarizes the history first, which uses less of your limit. Press to keep all of it."}
                 onPress={() => state.keepHistory.update((on) => !on)}
               />
-            ) : null}
-            {running() ? <StopButton stopping={stopping()} disabled={stopping() || !data.connected()} onPress={stop} /> : null}
-            {button() && question() ? (
-              <Button
-                variant="default"
-                size="sm"
-                label={state.answered().has(front()!.id) ? "Submitting…" : button()!.label}
-                hint={button()!.disabled ? undefined : button()!.hint}
-                disabled={button()!.disabled}
-                onPress={() => {
-                  send("send");
-                  focusField();
-                }}
-              />
-            ) : button() ? (
-              <RoundButton
-                icon={button()!.icon}
-                label={button()!.label}
-                hint={button()!.hint}
-                keys={running() ? shortcutFor("composer.sendAlternate") : undefined}
-                disabled={button()!.disabled || out.held() !== null}
-                busy={out.held() !== null || (state.sending() && !hasContent())}
-                onPress={(modified) => {
-                  send(modified ? (target.chat === null ? "background" : "alternate") : "send");
-                  focusField();
-                }}
-              />
-            ) : null}
+            </If>
+            <If when={running()}>
+              <StopButton stopping={stopping()} disabled={stopping() || !data.connected()} onPress={stop} />
+            </If>
+            <If when={question() ? button() : null}>
+              {(shown) => (
+                <Button
+                  variant="default"
+                  size="sm"
+                  label={state.answered().has(front()?.id ?? "") ? "Submitting…" : shown().label}
+                  hint={shown().disabled ? undefined : shown().hint}
+                  disabled={shown().disabled}
+                  onPress={() => {
+                    send("send");
+                    focusField();
+                  }}
+                />
+              )}
+            </If>
+            <If when={question() ? null : button()}>
+              {(shown) => (
+                <RoundButton
+                  icon={shown().icon}
+                  label={shown().label}
+                  hint={shown().hint}
+                  keys={running() ? shortcutFor("composer.sendAlternate") : undefined}
+                  disabled={shown().disabled || out.held() !== null}
+                  busy={out.held() !== null || (state.sending() && !hasContent())}
+                  onPress={(modified) => {
+                    send(modified ? (target.chat === null ? "background" : "alternate") : "send");
+                    focusField();
+                  }}
+                />
+              )}
+            </If>
           </View>
         </View>
         {target.chat === null ? <Strip target={target} data={data} onClosed={focusField} /> : null}

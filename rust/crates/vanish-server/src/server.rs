@@ -9,34 +9,66 @@ use std::time::{Duration, Instant};
 use http::{Request, Response};
 use hyper::body::Incoming;
 use serde_json::Value;
+use tokio::sync::Notify;
+use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+use vanish_assets::Assets;
+use vanish_core::dispatch::Dispatcher;
+use vanish_core::effects::Effects;
+use vanish_core::model::SettingsSource as _;
+use vanish_core::recovery;
 use vanish_core::store::Store;
 use vanish_db::{Database, LockError, OwnerLock};
+use vanish_git::checkpoint::Checkpoints;
 use vanish_github::clone::CloneTracker;
+use vanish_github::{GhProgram, GitHub};
 use vanish_http::secrets::{SecretError, SecretStore};
 use vanish_http::{Body, Limits, ListenError, ServerOptions};
+use vanish_machine::{Editors, HostResources, LocalServers, Processes};
+use vanish_projects::{Projects, Workspaces};
+use vanish_settings::cleanup::StorageCleanup;
 use vanish_settings::keybindings::Keybindings;
 use vanish_settings::ownership::{self, Published, RuntimeState};
-use vanish_settings::paths::{self, DataFolderError, DataPaths};
+use vanish_settings::paths::{self, DataFolderError, DataPaths, ForeignFolders};
 use vanish_settings::settings::Settings;
+use vanish_setup::{SetupScripts, WorktreeSetups};
 use vanish_terminal::TerminalManager;
 use vanish_usage::Usage;
+use vanish_workflows::tasks::ScheduledTasks;
+use vanish_workflows::time::SystemClock;
+use vanish_workflows::workflow::{self, Workflows};
+use vanish_workspace::identity::RepositoryIdentities;
 
 use crate::background::Background;
+use crate::core::Core;
+use crate::database::DatabaseCare;
+use crate::diffs::Diffs;
 use crate::disk::{Disk, Folders};
 use crate::environment::Environment;
+use crate::host::assets::AssetHost;
+use crate::host::cleanup::CleanupHost;
+use crate::host::core::{CoreHost, Policy, Preparing};
+use crate::host::projects::{Overrides, ProjectsHost};
 use crate::host::records::{CurrentSettings, Records};
+use crate::host::secret_requests::SecretRequests;
 use crate::host::source::Source;
 use crate::host::task_folders;
 use crate::host::terminals::TerminalHost;
 use crate::host::usage::UsageHost;
+use crate::host::workflows::WorkflowHost;
+use crate::intake::Intake;
 use crate::lifecycle::Lifecycle;
+use crate::methods::machine::Machine;
+use crate::replay::{self, Replay};
 use crate::rpc::{Connection, blocking};
+use crate::stopping::Stopping;
 use crate::{VERSION, logs};
 
 /// How long background work may take to end.
 const TASKS_END_WITHIN: Duration = Duration::from_secs(2);
+/// How long agents may take to end. Windows gives a program about five seconds in all.
+const SESSIONS_END_WITHIN: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
@@ -77,6 +109,12 @@ pub enum StartError {
     Secrets(#[from] SecretError),
     #[error("cannot read the id of this server: {0}")]
     Identity(std::io::Error),
+    #[error("cannot load the scheduled tasks: {0}")]
+    Tasks(#[from] vanish_workflows::tasks::TaskError),
+    #[error("cannot load the workflows: {0}")]
+    Workflows(#[from] vanish_workflows::workflow::Error),
+    #[error("cannot use the folder of attachments: {0}")]
+    Attachments(std::io::Error),
     #[error("cannot start the terminals: {0}")]
     Terminals(std::io::Error),
     #[error("cannot watch for Tailscale: {0}")]
@@ -100,6 +138,25 @@ pub(crate) struct Server {
     pub(crate) terminals: TerminalManager,
     pub(crate) clones: CloneTracker,
     pub(crate) usage: Usage,
+    pub(crate) core: Core,
+    pub(crate) assets: Assets,
+    pub(crate) machine: Machine,
+    pub(crate) effects: Effects,
+    pub(crate) setups: WorktreeSetups,
+    pub(crate) cleanup: StorageCleanup<CleanupHost>,
+    pub(crate) database: DatabaseCare,
+    pub(crate) diffs: Diffs,
+    pub(crate) stopping: Stopping,
+    pub(crate) intake: Intake,
+    pub(crate) projects: Projects,
+    pub(crate) workspaces: Workspaces,
+    pub(crate) identities: Arc<RepositoryIdentities>,
+    /// The made-up agent for tests is offered.
+    pub(crate) replay: bool,
+    pub(crate) secrets: Arc<SecretRequests>,
+    pub(crate) asked_to_end: Notify,
+    pub(crate) scheduled: ScheduledTasks,
+    pub(crate) workflows: Workflows,
     /// Work that belongs to no request. It ends when `stop` says so.
     pub(crate) tasks: TaskTracker,
     pub(crate) stop: CancellationToken,
@@ -117,6 +174,35 @@ impl Server {
             }
         });
     }
+}
+
+/// What start reads from the secret store.
+struct Stored {
+    store: SecretStore,
+    assets_key: Vec<u8>,
+    request_salt: Vec<u8>,
+}
+
+impl Stored {
+    fn open(store: &SecretStore) -> Result<Self, StartError> {
+        Ok(Self {
+            assets_key: random_secret(store, vanish_assets::SIGNING_KEY)?,
+            request_salt: random_secret(store, "secret-request-salt")?,
+            store: store.clone(),
+        })
+    }
+}
+
+/// A stored key, made on the first start.
+fn random_secret(store: &SecretStore, name: &str) -> Result<Vec<u8>, StartError> {
+    if let Some(value) = store.get(name)? {
+        return Ok(value);
+    }
+    let mut value = vec![0; 32];
+    getrandom::fill(&mut value)
+        .map_err(|error| StartError::Identity(std::io::Error::other(error)))?;
+    store.set(name, &value)?;
+    Ok(value)
 }
 
 struct Door(Arc<Server>);
@@ -196,11 +282,16 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     let store = Store::open(db.clone()).await?;
     db.migrate(task_folders::SCHEMA).await?;
 
-    let (settings, keybindings, environment) = blocking({
+    let replay = environment_variable(replay::ENV).is_some_and(|value| value == "1");
+    let (settings, keybindings, environment, stored) = blocking({
         let paths = paths.clone();
         move || {
             let secrets = SecretStore::open(&paths.secrets_dir)?;
+            let stored = Stored::open(&secrets)?;
             let settings = Arc::new(Settings::new(paths.settings_path, secrets));
+            if replay && let Err(error) = replay::offer(&settings) {
+                tracing::error!(error, "the replay agent is not offered");
+            }
             let keybindings = Arc::new(Keybindings::new(paths.keybindings_path));
             if let Err(error) = keybindings.sync_defaults() {
                 tracing::warn!(%error, "could not bring the shortcuts up to date");
@@ -208,7 +299,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             let environment =
                 Environment::open(&paths.environment_id_path, home, Arc::clone(&settings))
                     .map_err(StartError::Identity)?;
-            Ok::<_, StartError>((settings, keybindings, environment))
+            Ok::<_, StartError>((settings, keybindings, environment, stored))
         }
     })
     .await?;
@@ -229,13 +320,82 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &records,
     );
     let background = Arc::new(Background::default());
+    let github = GitHub::new(GhProgram::default());
     let source = Source::new(
+        github.clone(),
         &disk,
         &records,
         Arc::clone(&background),
         &paths.state_dir,
         &paths.secrets_dir,
     );
+    let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
+    let core = Core::new(&records, &disk, Arc::clone(&identities));
+    if replay {
+        match Replay::new(core.env.clone()) {
+            Ok(agent) => core.sessions.use_adapters(vec![Arc::new(agent)]),
+            Err(error) => tracing::error!(%error, "the replay agent is not offered"),
+        }
+    }
+    let secrets = Arc::new(SecretRequests::new(
+        stored.store,
+        paths.secrets_dir.clone(),
+        &stored.request_salt,
+        records.clone(),
+        Arc::clone(&core.dispatcher) as _,
+    ));
+    let host = Arc::new(WorkflowHost {
+        records: records.clone(),
+        source: Arc::clone(&source.host),
+        secrets: Arc::clone(&secrets),
+    });
+    let wake = Arc::new(Notify::new());
+    let scheduled = ScheduledTasks::open(
+        db.clone(),
+        Arc::clone(&host) as _,
+        Arc::new(SystemClock),
+        Arc::clone(&wake),
+    )
+    .await?;
+    let workflows = Workflows::open(
+        db.clone(),
+        host,
+        Arc::new(SystemClock),
+        Arc::clone(&wake),
+        workflow::Config {
+            directory: paths.workflows_dir.clone(),
+            github,
+        },
+    )
+    .await?;
+    let clones = CloneTracker::new(source.control.clone());
+    let assets = Assets::new(
+        vanish_assets::Config {
+            home: records.home_text(),
+            state_dir: disk.server_paths.state_dir.clone(),
+            secrets_dir: disk.server_paths.secrets_dir.clone(),
+            attachments_dir: vanish_workspace::paths::text(&paths.attachments_dir),
+        },
+        &stored.assets_key,
+        Arc::new(AssetHost {
+            records: records.clone(),
+            clones: clones.clone(),
+        }),
+    )
+    .map_err(StartError::Attachments)?;
+    let machine = Machine {
+        editors: Editors::new(),
+        resources: HostResources::new(
+            [paths.base_dir.clone(), paths.worktrees_dir.clone()],
+            || None,
+        ),
+        processes: Processes::new(),
+        local_servers: LocalServers::new({
+            let (background, settings) = (Arc::clone(&background), Arc::clone(&records.settings));
+            move || background.somebody_looks(&settings.settings())
+        }),
+    };
+    let preparing = Preparing::default();
     let mut terminals = vanish_terminal::Options::new(&paths.terminal_logs_dir);
     terminals.version = VERSION.to_owned();
     terminals.home = records.home_text();
@@ -243,9 +403,10 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         records: records.clone(),
         leases: disk.leases.clone(),
         restorer: Arc::clone(&disk.restorer),
+        preparing: preparing.clone(),
+        local_servers: machine.local_servers.clone(),
     });
     let terminals = TerminalManager::start(terminals).map_err(StartError::Terminals)?;
-    let clones = CloneTracker::new(source.control.clone());
     let usage = Usage::new(
         vanish_usage::Config::new(
             paths.state_dir.clone(),
@@ -258,7 +419,86 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             runtime: tokio::runtime::Handle::current(),
         }),
     );
+    let stop = CancellationToken::new();
+    let host = CoreHost {
+        records: records.clone(),
+        leases: disk.leases.clone(),
+        restorer: Arc::clone(&disk.restorer),
+        task_folders: Arc::clone(&disk.task_folders),
+        runner: Arc::clone(&disk.runner),
+        source: Arc::clone(&source.host),
+        assets: assets.clone(),
+        terminals: terminals.clone(),
+        scheduled: scheduled.clone(),
+        preparing,
+        setup_scripts: SetupScripts::new(terminals.clone(), stop.clone()),
+        stop: stop.clone(),
+    };
+    let policy = Arc::new(Policy {
+        folders: host.folders(),
+        runtime: tokio::runtime::Handle::current(),
+        // Until the accounts say otherwise: empty means every mode.
+        modes: Arc::new(|_| Vec::new()),
+    });
+    let effects = core.effects(&disk, Arc::new(host), policy);
+    let cleanup = StorageCleanup::new(
+        Arc::new(CleanupHost {
+            records: records.clone(),
+            sessions: Arc::clone(&core.sessions),
+            source: Arc::clone(&source.host),
+            terminals: terminals.clone(),
+            scheduled: scheduled.clone(),
+            leases: disk.leases.clone(),
+        }),
+        disk.git.clone(),
+        paths.clone(),
+        Arc::clone(&settings),
+        environment.home.clone(),
+        ForeignFolders::detect(&environment.home, &environment_variable),
+    );
+    let setups = WorktreeSetups::default();
+    let projects = Projects::new(vanish_projects::Deps {
+        store: records.store.clone(),
+        commands: Arc::clone(&core.dispatcher) as _,
+        settings: Arc::new(Overrides(Arc::clone(&settings))),
+        host: Arc::new(ProjectsHost {
+            identities: Arc::clone(&identities),
+            favicons: Arc::clone(assets.favicons()),
+            restorer: Arc::clone(&disk.restorer),
+            setups: setups.clone(),
+            scheduled: scheduled.clone(),
+            source: Arc::clone(&source.host),
+        }),
+        git: disk.git.clone(),
+        home: records.home_text(),
+    });
+    let workspaces = Workspaces::new(
+        projects.clone(),
+        Arc::clone(&disk.runner),
+        vanish_workspace::paths::text(&paths.base_dir),
+        tokio::runtime::Handle::current(),
+    );
     let server = Arc::new(Server {
+        cleanup,
+        database: DatabaseCare::new(records.clone()),
+        stopping: Stopping {
+            env: core.env.clone(),
+            sessions: Arc::clone(&core.sessions),
+            commands: Arc::clone(&core.dispatcher) as _,
+        },
+        replay,
+        projects,
+        workspaces,
+        identities,
+        intake: Intake {
+            records: records.clone(),
+            dispatcher: Dispatcher::clone(&core.dispatcher),
+            assets: assets.clone(),
+        },
+        diffs: Diffs {
+            store: records.store.clone(),
+            checkpoints: Checkpoints::new(disk.git.clone()),
+        },
         paths,
         environment,
         settings,
@@ -272,11 +512,44 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         terminals,
         clones,
         usage,
+        core,
+        assets,
+        machine,
+        secrets,
+        asked_to_end: Notify::new(),
+        scheduled,
+        workflows,
         tasks: TaskTracker::new(),
-        stop: CancellationToken::new(),
+        stop,
+        effects,
+        setups,
         connections: AtomicU64::new(1),
     });
     watch_files(&server);
+    // Before anybody can ask for a turn, or it would end what they just started.
+    let recovered = recovery::at_start(&server.core.env).await?;
+    if recovered.threads > 0 {
+        tracing::info!(?recovered, "took up what the last run left");
+    }
+    start_core(&server);
+    server.spawn(vanish_workflows::run_timer(
+        server.scheduled.clone(),
+        server.workflows.clone(),
+        Arc::new(SystemClock),
+        wake,
+    ));
+    server.spawn({
+        let secrets = Arc::clone(&server.secrets);
+        async move { secrets.sweep().await }
+    });
+    server.spawn({
+        let server = Arc::clone(&server);
+        async move { server.cleanup.run().await }
+    });
+    server.spawn({
+        let server = Arc::clone(&server);
+        async move { server.database.run(server.stop.clone()).await }
+    });
 
     let app = Arc::new(Door(Arc::clone(&server)));
     let (door, address, published) = match &options.socket {
@@ -322,6 +595,29 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     })
 }
 
+/// What follows from commands, once recovery has run.
+fn start_core(server: &Arc<Server>) {
+    let effects = server.effects.clone();
+    server.spawn(async move {
+        if let Err(error) = effects.run().await {
+            tracing::error!(%error, "work queued by commands does not run any more");
+        }
+    });
+    let reactors = Arc::clone(&server.core.reactors);
+    server.spawn(async move {
+        if let Err(error) = reactors.run().await {
+            tracing::error!(%error, "reactions to what agents do have stopped");
+        }
+    });
+    let reactors = Arc::clone(&server.core.reactors);
+    let mut changes = server.settings.subscribe();
+    server.spawn(async move {
+        while !matches!(changes.recv().await, Err(RecvError::Closed)) {
+            reactors.settings_changed();
+        }
+    });
+}
+
 /// Settings and shortcuts may be edited by hand while the server runs.
 fn watch_files(server: &Arc<Server>) {
     match server.settings.watch() {
@@ -335,6 +631,13 @@ fn watch_files(server: &Arc<Server>) {
             let _ = watching.await;
         }),
         Err(error) => tracing::warn!(%error, "changes to keybindings.json need a restart"),
+    }
+    match server.workflows.watch_files() {
+        Ok(watching) => server.spawn(async move {
+            let _watching = watching;
+            std::future::pending::<()>().await;
+        }),
+        Err(error) => tracing::warn!(%error, "changes to workflow files need a restart"),
     }
 }
 
@@ -351,6 +654,11 @@ impl Running {
         self.door.port()
     }
 
+    /// Resolves when the app on this PC asked the server to end.
+    pub async fn asked_to_end(&self) {
+        self.server.asked_to_end.notified().await;
+    }
+
     /// Ends the server: first nobody can ask for anything new, then what runs is ended and saved,
     /// then the database is closed.
     pub async fn shutdown(self) {
@@ -365,6 +673,9 @@ impl Running {
         // Clients must not find an address that is about to go away.
         drop(published);
         door.shutdown().await;
+        // Before chats end, so no step takes its chat's end for a failure.
+        server.workflows.close();
+        server.cleanup.stop();
         server.stop.cancel();
         server.tasks.close();
         if tokio::time::timeout(TASKS_END_WITHIN, server.tasks.wait())
@@ -372,6 +683,20 @@ impl Running {
             .is_err()
         {
             tracing::warn!(left = server.tasks.len(), "background work did not end in time");
+        }
+        // No effect runs any more, and the sessions still live.
+        if let Err(error) = recovery::prepare_for_shutdown(&server.core.env).await {
+            tracing::error!(%error, "running turns will not go on after the restart");
+        }
+        let sessions = &server.core.sessions;
+        if tokio::time::timeout(SESSIONS_END_WITHIN, sessions.shutdown())
+            .await
+            .is_err()
+        {
+            tracing::warn!("some agents did not end in time");
+        }
+        if let Err(error) = recovery::after_shutdown(&server.core.env).await {
+            tracing::error!(%error, "could not record the end of running turns");
         }
         server.source.shutdown();
         server.terminals.shutdown().await;

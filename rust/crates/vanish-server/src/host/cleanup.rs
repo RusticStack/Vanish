@@ -1,0 +1,353 @@
+//! What storage cleanup asks of the rest of the server.
+//!
+//! Where an answer is not known, the one that keeps the files is given.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde::de::DeserializeOwned;
+use vanish_contracts::{
+    OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom as ForkedFrom,
+    OrchestrationV2AppThreadLineageRelationshipToParent as Relation,
+    OrchestrationV2AppThreadSettledOverride as Settled, OrchestrationV2CheckpointScope,
+    OrchestrationV2ProviderFailureClass as FailureClass, OrchestrationV2ProviderSession,
+    OrchestrationV2ShellThreadStatus as ShellStatus, OrchestrationV2ThreadShell,
+    ServerSettings,
+};
+use vanish_core::effects::checkpoint_refs_of;
+use vanish_core::model::{Error, SettingsSource as _};
+use vanish_core::react::held_for_limit_reset;
+use vanish_core::sessions::Sessions;
+use vanish_core::store::reads;
+use vanish_db::rusqlite::{self, Connection};
+use vanish_git::status::ChangeRequestLookup;
+use vanish_github::model::State;
+use vanish_settings::cleanup::{
+    CheckpointScope, Hold, Host, HostError, HostResult, PendingDeletion, Project, PullRequest,
+    PullRequestQuery, Snapshot, Terminal, Thread,
+};
+use vanish_terminal::TerminalManager;
+use vanish_terminal::types::Status as TerminalStatus;
+use vanish_workflows::tasks::ScheduledTasks;
+use vanish_workspace::lease::{Lease, Leases};
+use vanish_workspace::paths;
+
+use super::records::{Records, now};
+use super::source::GitHost;
+use super::task_folders;
+use crate::rpc::blocking;
+
+pub(crate) struct CleanupHost {
+    pub(crate) records: Records,
+    pub(crate) sessions: Arc<Sessions>,
+    pub(crate) source: Arc<GitHost>,
+    pub(crate) terminals: TerminalManager,
+    pub(crate) scheduled: ScheduledTasks,
+    pub(crate) leases: Leases,
+}
+
+fn failed(error: impl std::fmt::Display) -> HostError {
+    HostError(error.to_string())
+}
+
+fn stored<T: DeserializeOwned>(body: &str) -> Result<T, Error> {
+    serde_json::from_str(body)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)).into())
+}
+
+fn text<'a>(row: &'a rusqlite::Row<'_>, at: usize) -> Result<&'a str, rusqlite::Error> {
+    Ok(row.get_ref(at)?.as_str()?)
+}
+
+fn at_rest(status: ShellStatus) -> bool {
+    matches!(
+        status,
+        ShellStatus::Idle
+            | ShellStatus::Completed
+            | ShellStatus::Interrupted
+            | ShellStatus::Failed
+            | ShellStatus::Cancelled
+            | ShellStatus::RolledBack
+    )
+}
+
+/// What the stored rows say of every thread.
+struct Rows {
+    projects: Vec<Project>,
+    threads: Vec<Thread>,
+    /// Sessions not ended, with their folders. Whether a process is alive is asked elsewhere.
+    sessions: Vec<OrchestrationV2ProviderSession>,
+}
+
+fn unfinished_effects(conn: &Connection) -> Result<HashMap<String, bool>, Error> {
+    let mut statement = conn.prepare_cached(
+        "SELECT thread_id, MAX(status <> 'failed') FROM outbox
+         WHERE status NOT IN ('succeeded', 'cancelled') GROUP BY thread_id",
+    )?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+fn scopes_of_deleted(conn: &Connection) -> Result<HashMap<String, Vec<CheckpointScope>>, Error> {
+    let mut statement = conn.prepare_cached(
+        "SELECT records.body FROM records JOIN threads ON threads.id = records.thread_id
+         WHERE records.kind = 'scope' AND threads.deleted_at IS NOT NULL",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut found: HashMap<String, Vec<CheckpointScope>> = HashMap::new();
+    while let Some(row) = rows.next()? {
+        let scope: OrchestrationV2CheckpointScope = stored(text(row, 0)?)?;
+        found
+            .entry(scope.thread_id.to_string())
+            .or_default()
+            .push(CheckpointScope {
+                ref_prefix: checkpoint_refs_of(&scope.id),
+                id: scope.id.to_string(),
+                cwd: Some(PathBuf::from(scope.cwd)),
+                repository_scoped: scope.repository_path.is_some(),
+            });
+    }
+    Ok(found)
+}
+
+fn thread(
+    thread: OrchestrationV2AppThread,
+    shell: Option<OrchestrationV2ThreadShell>,
+    unfinished: Option<bool>,
+    checkpoint_scopes: Vec<CheckpointScope>,
+) -> Thread {
+    let deleted = thread.deleted_at.is_some();
+    let shell = shell.as_ref();
+    let activity = [
+        shell.and_then(|shell| shell.latest_user_message_at),
+        shell.and_then(|shell| shell.latest_run_requested_at.flatten()),
+        shell.and_then(|shell| shell.latest_run_started_at.flatten()),
+        shell.and_then(|shell| shell.latest_run_completed_at.flatten()),
+    ];
+    let created_at = thread.created_at.epoch_millis();
+    Thread {
+        id: thread.id.to_string(),
+        project_id: thread.project_id.to_string(),
+        title: thread.title,
+        branch: thread.branch,
+        worktree_path: thread.worktree_path.map(PathBuf::from),
+        // A live thread without its row is not known to rest.
+        at_rest: shell.map_or(deleted, |shell| at_rest(shell.status)),
+        active_run: shell.is_some_and(|shell| shell.active_run_id.is_some()),
+        background_tasks: shell.is_some_and(|shell| !shell.pending_background_tasks.is_empty()),
+        pending_request: shell.is_some_and(|shell| shell.pending_runtime_request.is_some()),
+        queued_turn: !deleted && unfinished == Some(true),
+        held_for_limit_reset: false,
+        activity_at: activity
+            .into_iter()
+            .flatten()
+            .map(|at| at.epoch_millis())
+            .fold(created_at, i64::max),
+        updated_at: thread.updated_at.epoch_millis(),
+        settled_at: thread.settled_at.map(|at| at.epoch_millis()),
+        kept_active: thread.settled_override == Some(Settled::Active),
+        pinned: thread.pinned_at.flatten().is_some(),
+        archived: thread.archived_at.is_some(),
+        parent: thread.lineage.parent_thread_id.map(|id| id.to_string()),
+        root: thread.lineage.root_thread_id.to_string(),
+        subagent: thread.lineage.relationship_to_parent == Some(Relation::Subagent),
+        side_chat: thread.lineage.side_chat == Some(true),
+        forked_from: match thread.forked_from {
+            Some(ForkedFrom::Run(run)) => Some(run.thread_id.to_string()),
+            _ => None,
+        },
+        deleted,
+        pending_deletion: match unfinished {
+            _ if !deleted => PendingDeletion::None,
+            None => PendingDeletion::None,
+            Some(true) => PendingDeletion::Running,
+            Some(false) => PendingDeletion::Failed,
+        },
+        settle_script_queued: false,
+        scheduled_task: false,
+        provider_log: None,
+        checkpoint_scopes,
+    }
+}
+
+/// Whether the thread may wait for a usage limit: the full answer reads its runs.
+fn limited(thread: &OrchestrationV2AppThread, shell: Option<&OrchestrationV2ThreadShell>) -> bool {
+    shell.is_some_and(|shell| {
+        shell.status == ShellStatus::Failed
+            && shell.last_error_class == Some(Some(FailureClass::UsageLimit))
+    }) && thread.archived_at.is_none()
+        && thread.deleted_at.is_none()
+}
+
+fn rows(conn: &Connection, settings: &ServerSettings) -> Result<Rows, Error> {
+    let unfinished = unfinished_effects(conn)?;
+    let mut scopes = scopes_of_deleted(conn)?;
+    let mut statement = conn.prepare_cached(
+        "SELECT threads.id, threads.body, shell.body FROM threads
+         LEFT JOIN shell ON shell.thread_id = threads.id",
+    )?;
+    let mut found = statement.query([])?;
+    let mut threads = Vec::new();
+    let mut limited_ids = Vec::new();
+    while let Some(row) = found.next()? {
+        let id = text(row, 0)?;
+        let shell: Option<OrchestrationV2ThreadShell> =
+            match row.get_ref(2)?.as_str_or_null().map_err(rusqlite::Error::from)? {
+                Some(body) => Some(stored(body)?),
+                None => None,
+            };
+        let app_thread: OrchestrationV2AppThread = stored(text(row, 1)?)?;
+        if limited(&app_thread, shell.as_ref()) {
+            limited_ids.push(app_thread.id.clone());
+        }
+        threads.push(thread(
+            app_thread,
+            shell,
+            unfinished.get(id).copied(),
+            scopes.remove(id).unwrap_or_default(),
+        ));
+    }
+    for id in held_for_limit_reset(conn, &limited_ids, settings, now())? {
+        if let Some(thread) = threads.iter_mut().find(|thread| thread.id == id.as_str()) {
+            thread.held_for_limit_reset = true;
+        }
+    }
+    let mut statement =
+        conn.prepare_cached("SELECT body FROM provider_sessions WHERE status <> 'stopped'")?;
+    let bodies = statement.query_map([], |row| row.get::<_, String>(0))?;
+    let sessions = bodies
+        .map(|body| stored(&body?))
+        .collect::<Result<_, Error>>()?;
+    let projects = reads::projects(conn)?.into_iter().map(|project| Project {
+        id: project.project_id.to_string(),
+        workspace_root: PathBuf::from(project.workspace_root),
+        deleted: project.deleted_at.is_some(),
+    });
+    Ok(Rows {
+        projects: projects.collect(),
+        threads,
+        sessions,
+    })
+}
+
+impl CleanupHost {
+    async fn look(&self) -> HostResult<Snapshot> {
+        let Rows {
+            projects,
+            mut threads,
+            sessions,
+        } = self
+            .records
+            .store
+            .read({
+                let settings = self.records.settings.settings();
+                move |conn| rows(conn, &settings)
+            })
+            .await
+            .map_err(failed)?;
+        let tasks = self.scheduled.list().await.map_err(failed)?.tasks;
+        let scheduled: HashSet<String> = tasks
+            .iter()
+            .filter(|task| task.enabled)
+            .filter_map(|task| task.thread_id.as_ref().map(ToString::to_string))
+            .collect();
+        for thread in &mut threads {
+            thread.scheduled_task = scheduled.contains(&thread.id);
+        }
+        let task_folders = task_folders::all(&self.records).await.map_err(failed)?;
+        Ok(Snapshot {
+            projects,
+            threads,
+            live_session_dirs: sessions
+                .into_iter()
+                .filter(|session| self.sessions.is_live(&session.id))
+                .map(|session| PathBuf::from(session.cwd))
+                .collect(),
+            terminals: self
+                .terminals
+                .list_metadata()
+                .into_iter()
+                .filter(|terminal| {
+                    matches!(
+                        terminal.status,
+                        TerminalStatus::Starting | TerminalStatus::Running
+                    )
+                })
+                .map(|terminal| Terminal {
+                    cwd: PathBuf::from(terminal.cwd),
+                    worktree_path: terminal.worktree_path.map(PathBuf::from),
+                })
+                .collect(),
+            task_folders: task_folders
+                .into_iter()
+                .map(|folder| PathBuf::from(folder.root))
+                .collect(),
+        })
+    }
+}
+
+impl Host for CleanupHost {
+    type Guard = Option<Lease>;
+
+    async fn snapshot(&self) -> HostResult<Snapshot> {
+        self.look().await
+    }
+
+    /// Threads need no hold of their own: what a removal changes for them is their folder, and a
+    /// command that starts work there waits for its lease.
+    async fn hold(&self, hold: Hold<'_>) -> HostResult<Self::Guard> {
+        let Hold::Workspace(path) = hold else {
+            return Ok(None);
+        };
+        let (leases, path) = (self.leases.clone(), paths::text(path));
+        Ok(Some(blocking(move || leases.workspace(&path)).await))
+    }
+
+    async fn pull_request(&self, query: &PullRequestQuery) -> HostResult<Option<PullRequest>> {
+        // Asking by commit is not offered, so a checkout without a branch is kept.
+        let Some(branch) = &query.branch else {
+            return Ok(None);
+        };
+        let lookup = ChangeRequestLookup {
+            branch,
+            upstream_ref: None,
+            default_branch: None,
+            is_default_branch: false,
+            refresh_missing: query.manual,
+        };
+        let found = self.source.branch_pull_request(&query.cwd, &lookup).await;
+        Ok(found.map(|pull| PullRequest {
+            merged: pull.state == State::Merged,
+            head_ref: pull.head_branch,
+            base_ref: pull.base_branch,
+            head_sha: pull.head_sha,
+            checked_out: false,
+        }))
+    }
+
+    async fn worktree_changed(&self, path: &Path) {
+        self.source.changed(path).await;
+    }
+
+    async fn delete_checkpoint_scopes(&self, ids: &[String]) -> HostResult<()> {
+        let ids = ids.to_vec();
+        let removal = self.records.store.transact(move |tx| {
+            let mut checkpoints = tx.conn().prepare_cached(
+                "DELETE FROM records WHERE kind = 'checkpoint'
+                   AND json_extract(body, '$.scopeId') = ?1
+                   AND thread_id IN (SELECT id FROM threads WHERE deleted_at IS NOT NULL)",
+            )?;
+            let mut scopes = tx.conn().prepare_cached(
+                "DELETE FROM records WHERE kind = 'scope' AND id = ?1
+                   AND thread_id IN (SELECT id FROM threads WHERE deleted_at IS NOT NULL)",
+            )?;
+            for id in &ids {
+                checkpoints.execute([id])?;
+                scopes.execute([id])?;
+            }
+            Ok::<_, Error>(())
+        });
+        removal.await.map_err(failed)
+    }
+}

@@ -57,8 +57,8 @@ function Advanced(props: { server: string }) {
   const change = (value: Partial<ProviderPreferences>) => void attempt("Could not save the setting", () => data.changePreferences(props.server, value));
   return (
     <SettingsGroup title="Advanced">
-      <SettingsRow title="Update programs by themselves" description="Install new versions of Claude Code, Codex and Antigravity when no chat uses them.">
-        <Switch accessibilityLabel="Update programs by themselves" checked={preferences().autoUpdate} onChange={(autoUpdate) => change({ autoUpdate })} />
+      <SettingsRow title="Update programs automatically" description="Install new versions of Claude Code, Codex and Antigravity when no chat uses them.">
+        <Switch accessibilityLabel="Update programs automatically" checked={preferences().autoUpdate} onChange={(autoUpdate) => change({ autoUpdate })} />
       </SettingsRow>
       <SettingsRow title="Check accounts" description="How often Vanish asks the programs whether they are signed in and how much is used.">
         <Select accessibilityLabel="Check accounts" class="w-44" options={checkChoices} value={String(preferences().checkMinutes)} onChange={(value) => change({ checkMinutes: Number(value) })} />

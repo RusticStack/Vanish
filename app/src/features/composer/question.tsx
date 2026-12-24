@@ -96,6 +96,7 @@ export function QuestionCard(props: RequestCardProps) {
   };
   useNumberKeys(() => (props.disabled ? 0 : flow.question().options.length), choose);
 
+  const dismissible = computed(() => props.request.question?.dismissible ?? false);
   const dismiss = () =>
     void answerOnce(props.state, props.request, () => props.data.dismissQuestion(props.request)).then((sent) => {
       if (sent) keepTypedAnswers(props.state, props.request);
@@ -109,7 +110,7 @@ export function QuestionCard(props: RequestCardProps) {
       note={flow.count() > 1 ? `${flow.index() + 1}/${flow.count()}` : null}
       problem={props.request.problem ?? props.state.failures().get(props.request.id)}
       actions={
-        props.request.question!.dismissible ? (
+        dismissible() ? (
           <Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Dismiss question without answering" hint="Dismiss question without answering" disabled={props.disabled} onPress={dismiss} />
         ) : undefined
       }
@@ -153,7 +154,7 @@ export function QuestionCard(props: RequestCardProps) {
                           </View>
                           {at() < 9 ? <Kbd keys={props.keyFor(at())} /> : null}
                         </Press>
-                        {option().preview ? <TextView markdown={option().preview!} classes={prose} selectable class="px-2 pb-1 pl-8.5 text-xs" /> : null}
+                        <If when={option().preview}>{(preview) => <TextView markdown={preview()} classes={prose} selectable class="px-2 pb-1 pl-8.5 text-xs" />}</If>
                       </View>
                     );
                   }}

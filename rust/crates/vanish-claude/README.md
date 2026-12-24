@@ -17,6 +17,24 @@ worker with a fake SDK. 37 are compared item by item with what the TypeScript ad
 (`tests/fixtures/adapter`, recorded by `tests/record/adapter.mjs`); the restart one is checked for
 what the adapter's own restart test checks. No test starts `claude` or reads a real account.
 
+## Shipping it
+
+```sh
+node worker/ship.mjs win-x64 worker/dist/win-x64/claude     # or linux-x64, linux-arm64
+```
+
+makes the folder `claude` that belongs beside the server program: the official Node.js 24.24.0
+binary (checked against the SHA-256 in the script) with its licence, the worker, and Anthropic's
+package as npm unpacks it. `WorkerConfig::installed` finds it there. 97 MB on Windows and 133 MB on
+Linux x64, about 24 and 30 MB compressed with xz; 38 MB of private memory while a chat is open.
+Linux needs glibc 2.28 or newer. Packing on Windows loses the executable bit of `node`: set it when
+the Linux package is made. To run the tests with the shipped Node, set `VANISH_TEST_NODE` to it.
+
+This app is for its owner's own devices and accounts. Before it is shared with others it needs
+Anthropic's approval, or API keys only: "Unless previously approved, Anthropic does not allow third
+party developers to offer claude.ai login or rate limits for their products, including agents built
+on the Claude Agent SDK." (https://code.claude.com/docs/en/agent-sdk/overview, read 2026-12-23)
+
 ## What it covers
 
 - Worker: started on first use, shared by all sessions and accounts, stopped when idle, replaced

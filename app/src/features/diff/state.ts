@@ -1,6 +1,6 @@
 // What the diff panel remembers: per chat what it compares, per device how it looks.
-import { signal, Storage, untracked } from "nsh";
-import { chatKey, type ChatRef } from "../../shell/api";
+import { signal, untracked } from "nsh";
+import { chatKey, remembered, type ChatRef } from "../../shell/api";
 
 /** Which changes the diff panel shows. */
 export type DiffScope =
@@ -34,22 +34,9 @@ export const TREE = { min: 160, start: 256, max: 560 };
 const KEY = "vanish.diff";
 const LIMIT = 200;
 const initial: Stored = { scope: "changes", hideTests: false, tree: false, treeWidth: TREE.start, chats: {} };
-const stored = signal(initial);
-
-const read = Storage.getItem(KEY)
-  .then((text) => {
-    if (!text) return;
-    const value: unknown = JSON.parse(text);
-    if (typeof value === "object" && value !== null) stored.set({ ...initial, ...(value as Partial<Stored>), ...changedEarly });
-  })
-  .catch((error) => console.warn("what the diff panel showed could not be read", error));
-let changedEarly: Partial<Stored> = {};
-
-function store(change: Partial<Stored>) {
-  changedEarly = { ...changedEarly, ...change };
-  stored.update((now) => ({ ...now, ...change }));
-  void read.then(() => Storage.setItem(KEY, JSON.stringify(untracked(stored)))).catch((error) => console.warn("what the diff panel shows could not be saved", error));
-}
+const view = remembered(KEY, "the diff panel's view", initial);
+const stored = view.now;
+const store = view.change;
 
 export const hideTests = () => stored().hideTests;
 export const setHideTests = (hide: boolean) => store({ hideTests: hide });
