@@ -236,7 +236,7 @@ fn describe_commit(root: &Path, commit: &str, depth: usize) -> String {
     ));
     for (index, parent) in fields[1].split_whitespace().enumerate() {
         let author = immutable(root, &["log", "-1", "--format=%an", parent]);
-        if author.trim() == "T3 Code" && depth < 2 {
+        if author.trim() == "Vanish" && depth < 2 {
             let described = describe_commit(root, parent, depth + 1);
             writeln!(out, "parent {index}: {{\n{described}}}").unwrap();
         } else {
@@ -250,9 +250,9 @@ fn describe_commit(root: &Path, commit: &str, depth: usize) -> String {
 fn normalize_marks(message: &str) -> String {
     message
         .lines()
-        .map(|line| match line.strip_prefix("T3-Head-Moved-At: ") {
+        .map(|line| match line.strip_prefix("Vanish-Head-Moved-At: ") {
             Some(rest) => format!(
-                "T3-Head-Moved-At: * {}",
+                "Vanish-Head-Moved-At: * {}",
                 rest.split(' ').nth(1).unwrap_or("")
             ),
             None => line.to_owned(),
@@ -299,7 +299,7 @@ fn repository_state(root: &Path, out: &mut String) {
     );
     for line in refs.lines() {
         let name = line.split(' ').next().unwrap();
-        if name.starts_with("refs/t3/") {
+        if name.starts_with("refs/vanish/") {
             let commit = line.split(' ').nth(1).unwrap();
             writeln!(out, "ref {name}: {}", describe_commit(root, commit, 0)).unwrap();
         } else {

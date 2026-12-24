@@ -69,48 +69,7 @@ If available, call link_issue for each issue you take on or file, even via CLI; 
 /// without what [`GONE`] lists.
 #[must_use]
 pub fn renamed(recorded: &str) -> String {
-    const TOOLS: [&str; 16] = [
-        "thread",
-        "queue",
-        "pending",
-        "workflow",
-        "submit",
-        "worktree",
-        "preview",
-        "environment",
-        "theme",
-        "widget",
-        "mcp_server",
-        "project",
-        "background",
-        "attachment",
-        "context",
-        "code_",
-    ];
-    let mut text = recorded
-        .replace("T3 Code", "Vanish")
-        .replace("t3-direct-tools", "x-vanish-direct-tools")
-        .replace("t3-tool-exposure", "x-vanish-tool-exposure")
-        .replace("t3-code", "vanish");
-    for tool in TOOLS {
-        let now = if tool == "code_" { "" } else { tool };
-        text = text.replace(&format!("t3_{tool}"), &format!("vanish_{now}"));
-    }
-    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    let mut out = String::with_capacity(text.len());
-    let mut last = ' ';
-    let mut rest = text.as_str();
-    while let Some(at) = rest.find("T3") {
-        let (before, after) = (&rest[..at], &rest[at + 2..]);
-        out.push_str(before);
-        last = before.chars().next_back().unwrap_or(last);
-        // The `n` of a line break is not part of a word.
-        let alone = (!is_word(last) || before.ends_with("\\n")) && !after.starts_with(is_word);
-        out.push_str(if alone { "Vanish" } else { "T3" });
-        last = '3';
-        rest = after;
-    }
-    out.push_str(rest);
+    let mut out = vanish_recordings::renamed(recorded);
     for gone in GONE {
         let written = Value::from(gone).to_string();
         let written = &written[1..written.len() - 1];

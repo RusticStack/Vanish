@@ -1,13 +1,13 @@
 //! The file a project brings along, as far as the settings pages read it.
 
-use vanish_contracts::T3ProjectFile;
+use vanish_contracts::VanishProjectFile;
 
 /// Its name at the root of a project.
-pub const FILE_NAME: &str = "t3.json";
+pub const FILE_NAME: &str = "vanish.json";
 
 /// Reads the file's text; none when it is not one the server accepts.
 #[must_use]
-pub fn read(text: &str) -> Option<T3ProjectFile> {
+pub fn read(text: &str) -> Option<VanishProjectFile> {
     serde_json::from_str(&plain(text)).ok()
 }
 

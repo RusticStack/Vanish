@@ -575,6 +575,8 @@ impl Checks<'_> {
                         "rev-list",
                         "--max-count=1",
                         "HEAD",
+                        "--exclude=refs/vanish/*",
+                        // T3 Code may work in the same repositories.
                         "--exclude=refs/t3/*",
                         "--all",
                         "--reflog",

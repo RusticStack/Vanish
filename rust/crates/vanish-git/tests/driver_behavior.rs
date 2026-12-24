@@ -45,7 +45,7 @@ fn leftovers(git_dir: &Path) -> Vec<String> {
     std::fs::read_dir(git_dir)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.ends_with(".lock") || name.ends_with(".t3-refresh"))
+        .filter(|name| name.ends_with(".lock") || name.ends_with(".vanish-refresh"))
         .collect()
 }
 
@@ -95,7 +95,7 @@ async fn cancel_during_checkout(driver: &GitDriver, cwd: &Path, root: &Path) {
         }),
         ..CreateWorktreeOptions::default()
     };
-    let input = creation(cwd, &worktree, "t3/cancel");
+    let input = creation(cwd, &worktree, "vanish/cancel");
     let cancelled = tokio::time::timeout(
         Duration::from_secs(60),
         driver.create_worktree(&input, &options, &cancel),
@@ -109,7 +109,7 @@ async fn cancel_during_checkout(driver: &GitDriver, cwd: &Path, root: &Path) {
     assert_eq!(claims.load(std::sync::atomic::Ordering::SeqCst), 0);
     let listed = run(cwd, &["worktree", "list", "--porcelain"]);
     assert!(!listed.contains("cancelled"), "{listed}");
-    assert_eq!(run(cwd, &["branch", "--list", "t3/cancel"]), "");
+    assert_eq!(run(cwd, &["branch", "--list", "vanish/cancel"]), "");
     assert!(!worktree.exists());
     connection.join().unwrap();
 
@@ -125,7 +125,10 @@ async fn cancel_during_checkout(driver: &GitDriver, cwd: &Path, root: &Path) {
         .unwrap();
     let listed = run(cwd, &["worktree", "list", "--porcelain"]);
     assert!(!listed.contains("locked"), "{listed}");
-    assert_eq!(run(&worktree, &["branch", "--show-current"]), "t3/cancel\n");
+    assert_eq!(
+        run(&worktree, &["branch", "--show-current"]),
+        "vanish/cancel\n"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
