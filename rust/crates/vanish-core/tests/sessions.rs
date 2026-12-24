@@ -43,6 +43,8 @@ enum Script {
     Hang,
     /// Ends the turn as a recorded run ended.
     End(TerminalStatus),
+    /// Says that its program ended.
+    Exit,
 }
 
 struct Fake {
@@ -88,6 +90,8 @@ impl SessionLogin for Login {
 /// The computer the sessions run on.
 struct Computer {
     serves: AtomicBool,
+    /// No memory is left for an agent.
+    is_full: AtomicBool,
     address: Mutex<IpAddr>,
 }
 
@@ -98,6 +102,10 @@ impl Machine for Computer {
 
     fn internet_address(&self) -> Option<IpAddr> {
         self.address.lock().ok().map(|address| *address)
+    }
+
+    fn out_of_memory<'a>(&'a self, _: &'a ThreadId) -> BoxFuture<'a, bool> {
+        Box::pin(async { self.is_full.load(Ordering::SeqCst) })
     }
 
     /// Everything but a tunnel.
@@ -185,6 +193,7 @@ impl ProviderSession for FakeSession {
                 | Script::Crash
                 | Script::CrashWithCommand
                 | Script::Hang
+                | Script::Exit
                 | Script::End(_) => {
                     let running: Update =
                         serde_json::from_value(self.running.clone()).map_err(|error| {
@@ -302,6 +311,16 @@ async fn answer(
         let _ = updates
             .send(Ok(Update::TurnTerminal(Box::new(ended))))
             .await;
+        return;
+    }
+    if matches!(script, Script::Exit) {
+        let mut ended = terminal(&turn, turn_id, TerminalStatus::Failed);
+        ended.failure = serde_json::from_value(json!({
+            "class": "unknown", "message": "The program exited.", "code": null, "retryable": null,
+        }))
+        .ok();
+        let ended = Update::TurnTerminal(Box::new(ended));
+        let _ = updates.send(Ok(ended)).await;
         return;
     }
     if matches!(script, Script::CrashWithCommand) {
@@ -534,6 +553,7 @@ async fn drive(
     );
     let computer = Arc::new(Computer {
         serves: AtomicBool::new(false),
+        is_full: AtomicBool::new(false),
         address: Mutex::new(HOME),
     });
     sessions.use_machine(Arc::clone(&computer) as _);
@@ -831,6 +851,34 @@ async fn a_refused_turn_fails_the_run_with_what_the_provider_said() -> Outcome {
         }),
         "{items:?}"
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_agent_that_ran_out_of_memory_says_so() -> Outcome {
+    for (is_full, expected) in [
+        (true, json!(["Killed: out of memory.", "oom_kill"])),
+        (false, json!(["The program exited.", null])),
+    ] {
+        let setup = setup(Script::Exit, Duration::from_secs(600)).await?;
+        setup.computer.is_full.store(is_full, Ordering::SeqCst);
+        setup.open().await?;
+        setup.start().await?;
+        until(async || {
+            matches!(
+                setup.run_status().await,
+                Ok(OrchestrationV2RunStatus::Failed)
+            )
+        })
+        .await?;
+        let items = setup.items().await?;
+        let failure = items
+            .iter()
+            .map(|item| &item["failure"])
+            .find(|failure| failure.is_object())
+            .ok_or("no failure")?;
+        assert_eq!(json!([failure["message"], failure["code"]]), expected);
+    }
     Ok(())
 }
 

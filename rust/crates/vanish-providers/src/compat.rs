@@ -1,5 +1,5 @@
-//! Which versions of the providers' programs this Vanish works with. Replaces
-//! `providerCompatibility.ts`; the rules are shipped in `model-manifest.json`.
+//! Which versions of the providers' programs this Vanish works with. The rules are shipped in
+//! `model-manifest.json`.
 
 use regex_lite::Regex;
 use serde::{Deserialize, Deserializer, de::Error};

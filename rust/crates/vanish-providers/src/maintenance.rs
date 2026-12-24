@@ -1,5 +1,4 @@
-//! Whether a program has a newer version, and updating it when the user asks. Replaces
-//! `maintenanceResolver.ts`, `providerMaintenanceRunner.ts` and what drivers added to them.
+//! Whether a program has a newer version, and updating it when the user asks.
 //!
 //! A program is updated by its owner only: by itself when it is the vendor's own installation, by
 //! npm when npm installed it. Everything else is left to the user, with the reason shown.
@@ -1034,7 +1033,7 @@ mod tests {
         let folder = |path: &str| {
             let folder = root.path().join(path);
             std::fs::create_dir_all(&folder).unwrap();
-            std::fs::write(folder.join(name), "").unwrap();
+            crate::process::write_empty_program(&folder.join(name));
             folder
         };
         let env = |folder: &Path| {
@@ -1076,7 +1075,7 @@ mod tests {
         let package = root.path().join(global).join("@anthropic-ai/claude-code");
         std::fs::create_dir_all(&package).unwrap();
         std::fs::write(package.join("package.json"), "{}").unwrap();
-        std::fs::write(package.join(name), "").unwrap();
+        crate::process::write_empty_program(&package.join(name));
         let path = if cfg!(windows) {
             folder("npm")
         } else {

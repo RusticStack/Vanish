@@ -10,14 +10,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::task::{AbortHandle, spawn_blocking, spawn_local};
 use vanish_ssh::{
-    Askpass, Connection, DiscoveredHost, HostSource, PasswordPrompt, Platform, ServerInstall,
-    SshError, SshServers, SshTarget, TunnelState,
+    Askpass, ClaudeFiles, Connection, DiscoveredHost, HostSource, PasswordPrompt, Platform,
+    ServerInstall, SshError, SshServers, SshTarget, TunnelState,
 };
+use vanish_tailnet::computers::{self as tailnet, Peer, Tailnet};
 
 use crate::diagnosis::diagnose;
 use crate::environment::{self, Environment, PORT};
 use crate::saved::{self, Kind, LOCAL, Saved, SavedMachine};
-use crate::tailnet::{self, Peer, Tailnet};
 use crate::{
     Found, Machine, MachineError, MachineKind, Options, Prompt, Shared, Snapshot, TailscalePhase,
     Way,
@@ -38,6 +38,9 @@ struct Link {
     connection: Option<Connection>,
     managed: bool,
     version: Option<String>,
+    /// Asked for once in a connection: a host that refuses it is not asked with every change.
+    claude_wanted: bool,
+    sending_claude: bool,
 }
 
 impl Drop for Link {
@@ -64,6 +67,8 @@ struct State {
     links: HashMap<String, Link>,
     tailnet: Option<Tailnet>,
     seen: Vec<Seen>,
+    /// The WSL distributions of this computer.
+    distributions: Vec<String>,
     prompts: Vec<Asked>,
     asked: u64,
     probing: Option<AbortHandle>,
@@ -76,6 +81,7 @@ pub(crate) struct Hub {
     file: PathBuf,
     home: Option<PathBuf>,
     tailscale: Option<PathBuf>,
+    wsl: bool,
     app_version: String,
 }
 
@@ -117,6 +123,7 @@ impl Hub {
                 links: HashMap::new(),
                 tailnet: None,
                 seen: Vec::new(),
+                distributions: Vec::new(),
                 prompts: Vec::new(),
                 asked: 0,
                 probing: None,
@@ -126,6 +133,7 @@ impl Hub {
             file: options.file,
             home: options.home,
             tailscale: options.tailscale,
+            wsl: options.wsl,
             app_version,
         };
         // What the file says can be shown before the thread has run once.
@@ -167,7 +175,14 @@ impl Hub {
             .iter()
             .map(|saved| self.row(&state, saved))
             .collect();
-        // Computers Tailscale knows that nobody switched on yet.
+        // Those that nobody switched on yet: of this computer, then what Tailscale knows.
+        machines.extend(
+            state
+                .distributions
+                .iter()
+                .filter(|name| !is_saved(&state.saved, name))
+                .map(|name| self.row(&state, &untouched_distribution(name))),
+        );
         machines.extend(
             state
                 .seen
@@ -218,6 +233,7 @@ impl Hub {
             url: None,
             version: Some(self.app_version.clone()),
             managed: false,
+            sending_claude: false,
             has_vanish: Some(true),
         };
         match &saved.kind {
@@ -245,19 +261,29 @@ impl Hub {
                     ..row
                 }
             }
-            Kind::Ssh { target, .. } => {
+            Kind::Ssh { .. } | Kind::Wsl { .. } => {
                 let link = state.links.get(&saved.id);
+                let (kind, name, address) = match &saved.kind {
+                    Kind::Ssh { target, .. } => {
+                        (MachineKind::Ssh, &target.alias, target.to_string())
+                    }
+                    Kind::Wsl { distribution, .. } => {
+                        (MachineKind::Wsl, distribution, distribution.clone())
+                    }
+                    _ => return row,
+                };
                 Machine {
-                    kind: MachineKind::Ssh,
-                    label: named(&target.alias),
+                    kind,
+                    label: named(name),
                     os: "linux".to_owned(),
-                    address: target.to_string(),
+                    address,
                     way: link.map_or(Way::Off, |link| link.way.clone()),
                     url: link
                         .and_then(|link| link.connection.as_ref())
                         .map(Connection::ws_base_url),
                     version: link.and_then(|link| link.version.clone()),
                     managed: link.is_some_and(|link| link.managed),
+                    sending_claude: link.is_some_and(|link| link.sending_claude),
                     has_vanish: None,
                     ..row
                 }
@@ -269,6 +295,10 @@ impl Hub {
         let state = self.state.borrow();
         if let Some(saved) = state.saved.machines.iter().find(|machine| machine.id == id) {
             return Ok(saved.clone());
+        }
+        let mut distributions = state.distributions.iter();
+        if let Some(name) = distributions.find(|name| distribution_id(name) == id) {
+            return Ok(untouched_distribution(name));
         }
         let seen = state
             .seen
@@ -283,10 +313,8 @@ impl Hub {
     }
 
     fn target(&self, id: &str) -> Result<SshTarget, MachineError> {
-        match self.find(id)?.kind {
-            Kind::Ssh { target, .. } => Ok(target),
-            Kind::Local | Kind::Tailscale { .. } => Err(MachineError::NotSsh),
-        }
+        let (target, _) = self.find(id)?.kind.target().ok_or(MachineError::NotSsh)?;
+        Ok(target)
     }
 
     async fn save(&self) -> Result<(), MachineError> {
@@ -372,6 +400,25 @@ fn peer_id(name: &str) -> String {
     format!("tailscale-{name}")
 }
 
+fn distribution_id(name: &str) -> String {
+    format!("wsl-{name}")
+}
+
+fn untouched_distribution(name: &str) -> SavedMachine {
+    let kind = Kind::Wsl {
+        distribution: name.to_owned(),
+        port: None,
+    };
+    let mut machine = SavedMachine::new(distribution_id(name), kind);
+    machine.enabled = false;
+    machine
+}
+
+fn is_saved(saved: &Saved, name: &str) -> bool {
+    let id = distribution_id(name);
+    saved.machines.iter().any(|machine| machine.id == id)
+}
+
 fn kind_of(peer: &Peer) -> Kind {
     Kind::Tailscale {
         name: peer.name.clone(),
@@ -414,14 +461,18 @@ pub(crate) async fn run(
         .machines
         .iter()
         .filter(|machine| machine.enabled)
-        .filter_map(|machine| match &machine.kind {
-            Kind::Ssh { target, port } => Some((machine.id.clone(), target.clone(), *port)),
-            _ => None,
+        .filter_map(|machine| {
+            let (target, port) = machine.kind.target()?;
+            Some((machine.id.clone(), target, port))
         })
         .collect();
     for (id, target, port) in wanted {
         open(&hub, id, target, port);
     }
+    spawn_local({
+        let hub = hub.clone();
+        async move { look_for_distributions(&hub).await }
+    });
     loop {
         tokio::select! {
             job = work.recv() => match job {
@@ -495,6 +546,8 @@ fn open(hub: &Rc<Hub>, id: String, target: SshTarget, port: Option<u16>) {
                 connection: None,
                 managed: false,
                 version: None,
+                claude_wanted: false,
+                sending_claude: false,
             },
         )
     });
@@ -530,7 +583,10 @@ async fn follow(
                 failures = 0;
                 remember_port(&hub, &id, connection.local_port()).await;
                 let mut states = connection.state();
-                hub.link(&id, |link| link.connection = Some(connection));
+                hub.link(&id, |link| {
+                    link.connection = Some(connection);
+                    link.claude_wanted = false;
+                });
                 let ended = loop {
                     let state = states.borrow_and_update().clone();
                     match state {
@@ -601,7 +657,9 @@ async fn remember_port(hub: &Hub, id: &str, local: u16) {
             .iter_mut()
             .find(|machine| machine.id == id)?;
         match &mut machine.kind {
-            Kind::Ssh { port, .. } if *port != Some(local) => *port = Some(local),
+            Kind::Ssh { port, .. } | Kind::Wsl { port, .. } if *port != Some(local) => {
+                *port = Some(local);
+            }
             _ => return None,
         }
         Some(())
@@ -623,10 +681,20 @@ async fn cancellable<T: 'static>(
     task.await.unwrap_or(Err(MachineError::Cancelled))
 }
 
+/// Starts none of them.
+async fn look_for_distributions(hub: &Hub) {
+    if !hub.wsl {
+        return;
+    }
+    let found = vanish_ssh::distributions().await;
+    hub.with(|state| state.distributions = found);
+}
+
 pub(crate) async fn refresh(hub: Rc<Hub>) -> Result<(), MachineError> {
     if let Some(error) = &hub.state.borrow().error {
         return Err(MachineError::Read(error.clone()));
     }
+    look_for_distributions(&hub).await;
     let tailnet = tailnet::look(hub.tailscale.as_deref())
         .await
         .unwrap_or(Tailnet::Off);
@@ -692,6 +760,7 @@ pub(crate) async fn probe(hub: Rc<Hub>, target: SshTarget) -> Result<Found, Mach
                     port: target.port.or(resolved.port),
                     hostname: resolved.hostname,
                     alias: target.alias.clone(),
+                    wsl: false,
                 }
                 .to_string(),
                 platform: match found.platform {
@@ -816,7 +885,7 @@ pub(crate) async fn set_enabled(
         machine.enabled = enabled || machine.id == LOCAL;
     })
     .await?;
-    let Kind::Ssh { target, port } = hub.find(&id)?.kind else {
+    let Some((target, port)) = hub.find(&id)?.kind.target() else {
         return Ok(());
     };
     if enabled {
@@ -833,6 +902,25 @@ pub(crate) async fn set_enabled(
 pub(crate) async fn set_load_balancing(hub: Rc<Hub>, enabled: bool) -> Result<(), MachineError> {
     hub.with(|state| state.saved.load_balancing = enabled);
     hub.save().await
+}
+
+pub(crate) async fn ensure_claude(hub: Rc<Hub>, id: String) -> Result<bool, MachineError> {
+    let target = hub.target(&id)?;
+    let first = {
+        let mut state = hub.state.borrow_mut();
+        state.links.get_mut(&id).is_some_and(|link| {
+            link.managed
+                && link.way == Way::Open
+                && !std::mem::replace(&mut link.claude_wanted, true)
+        })
+    };
+    if !first {
+        return Ok(false);
+    }
+    let sending = || hub.link(&id, |link| link.sending_claude = true);
+    let files = hub.ssh.ensure_claude(&target, sending).await;
+    hub.link(&id, |link| link.sending_claude = false);
+    Ok(files? == ClaudeFiles::Sent)
 }
 
 pub(crate) async fn update(hub: Rc<Hub>, id: String) -> Result<(), MachineError> {
@@ -853,16 +941,15 @@ pub(crate) async fn stop(hub: Rc<Hub>, id: String) -> Result<(), MachineError> {
 
 pub(crate) async fn remove(hub: Rc<Hub>, id: String, uninstall: bool) -> Result<(), MachineError> {
     let machine = hub.find(&id)?;
-    match &machine.kind {
-        Kind::Local => return Err(MachineError::NotSsh),
-        Kind::Tailscale { .. } => {}
-        Kind::Ssh { target, .. } => {
-            if uninstall {
-                // Before anything is forgotten: when it fails the server stays in the list.
-                hub.ssh.remove(target).await?;
-            } else {
-                hub.ssh.disconnect(target).await;
-            }
+    if machine.id == LOCAL {
+        return Err(MachineError::NotSsh);
+    }
+    if let Some((target, _)) = machine.kind.target() {
+        if uninstall {
+            // Before anything is forgotten: when it fails the server stays in the list.
+            hub.ssh.remove(&target).await?;
+        } else {
+            hub.ssh.disconnect(&target).await;
         }
     }
     hub.with(|state| {

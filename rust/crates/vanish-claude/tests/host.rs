@@ -526,9 +526,9 @@ async fn the_installed_sdk_reads_an_accounts_history_and_settings() {
     if !common::crate_dir().join("worker/node_modules").is_dir() {
         panic!("run `npm install --omit=optional` in crates/vanish-claude/worker first");
     }
-    let worker = vanish_claude::WorkerConfig::installed(Duration::from_secs(1));
-    let claude = Claude::new(worker.expect("this program's folder"));
     let temp = tempfile::tempdir().expect("temp dir");
+    let worker = vanish_claude::WorkerConfig::installed(Duration::from_secs(1), temp.path());
+    let claude = Claude::new(worker.expect("this program's folder"));
     let mut account = common::account(&[]);
     account.config_dir = Some(temp.path().to_path_buf());
     let messages = claude

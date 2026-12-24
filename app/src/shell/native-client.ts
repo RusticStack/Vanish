@@ -31,5 +31,6 @@ export function nativeClient(): Client {
     sendMessage: ({ server, thread }, text) => Threads.send(server, thread, text),
     retryLocalServer: () => LocalServer.retry(),
     stopLocalServer: () => LocalServer.stop(),
+    quitEffects: () => LocalServer.quitEffects(),
   };
 }

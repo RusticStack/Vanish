@@ -1,5 +1,4 @@
-//! The machine a saved server points at. These are the shapes of `DesktopSshEnvironmentTarget` and
-//! `DesktopDiscoveredSshHost` (contracts `ipc.ts`), which vanish-contracts does not have.
+//! The machine a saved server points at.
 
 use std::fmt;
 
@@ -12,6 +11,9 @@ pub struct SshTarget {
     pub hostname: String,
     pub username: Option<String>,
     pub port: Option<u16>,
+    /// The WSL distribution `alias` of this computer, reached through `wsl.exe` instead.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wsl: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,7 +103,24 @@ impl SshTarget {
             hostname: hostname.to_owned(),
             username,
             port,
+            wsl: false,
         })
+    }
+
+    /// A WSL distribution of this computer, as its default user.
+    #[must_use]
+    pub fn distribution(name: &str) -> Self {
+        Self {
+            alias: name.to_owned(),
+            hostname: name.to_owned(),
+            username: None,
+            port: None,
+            wsl: true,
+        }
+    }
+
+    pub(crate) fn program(&self) -> &'static str {
+        if self.wsl { "wsl.exe" } else { "ssh" }
     }
 
     /// The name `ssh` is given: the alias, so its config applies.
@@ -126,7 +145,8 @@ impl SshTarget {
     #[must_use]
     pub fn key(&self) -> String {
         format!(
-            "{}\0{}\0{}",
+            "{}{}\0{}\0{}",
+            if self.wsl { "wsl\0" } else { "" },
             self.host(),
             self.username.as_deref().unwrap_or_default(),
             self.port.map(|port| port.to_string()).unwrap_or_default()

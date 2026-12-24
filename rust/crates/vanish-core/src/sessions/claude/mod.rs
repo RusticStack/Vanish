@@ -36,7 +36,7 @@ use vanish_contracts::{
     OrchestrationV2StreamingCapabilities, OrchestrationV2SubagentCapabilities,
     OrchestrationV2ThreadCapabilities, OrchestrationV2ToolCapabilities,
     OrchestrationV2TurnCapabilities, ProviderDriverKind, ProviderInstanceId, ProviderThreadId,
-    ProviderTurnId,
+    ProviderTurnId, ThreadId,
 };
 
 pub use message::Skill;
@@ -85,6 +85,16 @@ pub trait ClaudeApp: McpSessions {
     /// The model and options of a selection, from the model catalog.
     fn model(&self, selection: &ModelSelection) -> CompiledModel {
         CompiledModel::plain(selection)
+    }
+
+    /// Says how the program of a thread is started, such as in a control group of its own.
+    fn place<'a>(
+        &'a self,
+        thread_id: &'a ThreadId,
+        options: vanish_claude::SessionOptions,
+    ) -> BoxFuture<'a, vanish_claude::SessionOptions> {
+        let _ = thread_id;
+        Box::pin(std::future::ready(options))
     }
 
     /// The program reported a subscription window, during a turn or between turns.

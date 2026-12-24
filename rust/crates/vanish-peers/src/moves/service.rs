@@ -1,0 +1,1027 @@
+//! What a person and an agent can do about moving a chat, and the state it is in.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use http::{Request, Response, StatusCode};
+use hyper::body::Incoming;
+use tokio::sync::watch;
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+use uuid::Uuid;
+use vanish_contracts::{
+    CommandId, DateTimeUtc, EnvironmentId, MessageId,
+    MonitorNotificationSourcePullRequestSectionOutcome as Outcome, OrchestrationV2AppThread,
+    OrchestrationV2Command, OrchestrationV2CommandMessageDispatch,
+    OrchestrationV2CommandMessageDispatchDispatchMode as DispatchMode,
+    OrchestrationV2CommandMessageDispatchDispatchModeQueueAfterActive as QueueAfterActive,
+    OrchestrationV2HandoffRequestStatus as RequestStatus, OrchestrationV2Notification,
+    OrchestrationV2NotificationSource, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2ThreadHandoff as Handoff, OrchestrationV2ThreadHandoffDeparted as Departed,
+    OrchestrationV2ThreadHandoffDeparting as Departing,
+    OrchestrationV2ThreadHandoffFailed as Failed, OrchestrationV2ThreadHandoffPending as Pending,
+    OrchestrationV2ThreadHandoffStep as Step, OrchestrationV2TurnItemHandoffRequest as Card,
+    ProjectId, ProviderInstanceId, ThreadHandoffCancelInput, ThreadHandoffError,
+    ThreadHandoffErrorReason as Reason, ThreadHandoffOptionsOutput,
+    ThreadHandoffOptionsOutputOptionsItem as Place,
+    ThreadHandoffOptionsOutputOptionsItemProjectChoicesItem as PlaceProject,
+    ThreadHandoffStartInput, ThreadId, TurnItemId, lit,
+};
+use vanish_core::model::{DomainEvent, Error, Publication, ServerCommand};
+use vanish_core::store::moved::{Readiness, move_requests, moving_threads, readiness};
+use vanish_core::store::reads;
+use vanish_core::threads::{Threads, is_terminal_run};
+use vanish_git::moves::MoveGit;
+use vanish_http::Body;
+
+use super::arrive::Arrivals;
+use super::depart::{Departures, Halt, Log, ask, silent};
+use super::{Choice, Question};
+use crate::http::CallError;
+use crate::{Computer, Directory, Parts, invalid};
+
+const NOT_GIT: &str =
+    "This thread's folder is not a Git repository with a commit, so it cannot move.";
+const CHOOSE: &str = "Choose the destination project for this thread.";
+const SUBAGENTS_WORK: &str = "Background subagents are still working in this thread. Move it once they finish, or stop them and move it: it brings their reports and, where it can, the files they changed so far.";
+const ANSWERED: &str = "This request to move the thread was already answered.";
+const ARCHIVED: &str = "Unarchive the thread to move it.";
+const RUNNING: &str = "The thread is running a turn. Stop it, then move it.";
+const WRITTEN: &str = "A message sent in the meantime keeps this thread here.";
+const NO_MOVE: &str = "This thread has no move to cancel.";
+
+/// What an agent suggests to its user.
+#[derive(Debug, Clone, Default)]
+pub struct Proposal {
+    pub environment_id: Option<EnvironmentId>,
+    pub project_id: Option<ProjectId>,
+    pub continuation_prompt: Option<String>,
+}
+
+/// A chat on its way.
+#[derive(Clone)]
+struct Job {
+    cancel: CancellationToken,
+    done: watch::Receiver<bool>,
+}
+
+struct Inner {
+    threads: Threads,
+    departures: Departures,
+    arrivals: Arrivals,
+    jobs: Mutex<HashMap<ThreadId, Job>>,
+    /// Chats that arrive now look the same as ones that a stop cut off.
+    recovered: AtomicBool,
+    tasks: TaskTracker,
+    stop: CancellationToken,
+}
+
+/// Moves chats. Clones share everything.
+#[derive(Clone)]
+pub struct Moves(Arc<Inner>);
+
+fn problem(reason: Reason, message: impl Into<String>) -> ThreadHandoffError {
+    ThreadHandoffError {
+        tag: lit::ThreadHandoffError,
+        reason,
+        message: message.into(),
+        cause: None,
+    }
+}
+
+fn refused(message: impl Into<String>) -> ThreadHandoffError {
+    problem(Reason::Refused, message)
+}
+
+fn broken(error: Error) -> ThreadHandoffError {
+    tracing::warn!(%error, "a move of a chat met a problem");
+    problem(Reason::Failed, error.to_string())
+}
+
+/// A command that was turned down says why; that is for the user.
+fn turned_down(error: Error) -> ThreadHandoffError {
+    refused(error.to_string())
+}
+
+fn state_name(handoff: &Handoff) -> &'static str {
+    match handoff {
+        Handoff::Pending(_) => "pending",
+        Handoff::Departing(_) => "departing",
+        Handoff::Departed(_) => "departed",
+        Handoff::Failed(_) => "failed",
+    }
+}
+
+/// How the state of a chat's move changes.
+struct Change<'a> {
+    thread_id: &'a ThreadId,
+    expected: Option<&'static str>,
+    next: Option<Handoff>,
+    /// The move it is about, so that the same step of a later one is its own command.
+    move_id: &'a str,
+    step: &'a str,
+    accept: Option<TurnItemId>,
+}
+
+async fn change(threads: &Threads, change: Change<'_>) -> Result<(), Error> {
+    let Change {
+        thread_id,
+        expected,
+        next,
+        move_id,
+        step,
+        accept,
+    } = change;
+    let command_id = CommandId::new(format!("command:handoff:{thread_id}:{move_id}:{step}"));
+    let command = ServerCommand::ThreadHandoffUpdate {
+        command_id: command_id.map_err(invalid)?,
+        thread_id: thread_id.clone(),
+        expected: expected.map(str::to_owned),
+        handoff: next.map(Box::new),
+        accept_request_id: accept,
+    };
+    threads.dispatch(command).await.map(drop)
+}
+
+/// Keeps the state of a chat on its way in the chat itself, where every client sees it.
+struct Recorder {
+    threads: Threads,
+    thread_id: ThreadId,
+    now: tokio::sync::Mutex<Departing>,
+}
+
+impl Recorder {
+    async fn write(&self, next: Departing, step: &str) -> Result<(), Error> {
+        let mut now = self.now.lock().await;
+        change(
+            &self.threads,
+            Change {
+                thread_id: &self.thread_id,
+                expected: Some("departing"),
+                next: Some(Handoff::Departing(Box::new(next.clone()))),
+                move_id: &next.handoff_id,
+                step,
+                accept: None,
+            },
+        )
+        .await?;
+        *now = next;
+        Ok(())
+    }
+}
+
+impl Log for Recorder {
+    async fn step(&self, step: Step) {
+        let mut next = self.now.lock().await.clone();
+        if next.step == Some(step) {
+            return;
+        }
+        next.step = Some(step);
+        let name = format!("{step}:{}", Uuid::new_v4().simple());
+        if let Err(error) = self.write(next, &name).await {
+            tracing::warn!(%error, "the step of a move could not be shown");
+        }
+    }
+
+    async fn confirming(&self) -> Result<(), Error> {
+        let mut next = self.now.lock().await.clone();
+        next.confirming_import = Some(lit::True);
+        next.step = Some(Step::Arriving);
+        self.write(next, "confirming-import").await
+    }
+}
+
+impl Moves {
+    pub(crate) fn new(
+        parts: &Parts,
+        directory: Directory,
+        tasks: TaskTracker,
+        stop: CancellationToken,
+    ) -> Self {
+        let (threads, host, assets) = (&parts.threads, &parts.host, &parts.assets);
+        let departures = Departures {
+            here: parts.here.clone(),
+            host: Arc::clone(host),
+            threads: threads.clone(),
+            assets: assets.clone(),
+            directory,
+            git: MoveGit::new(host.git()),
+            stop: stop.clone(),
+        };
+        let arrivals = Arrivals::new(
+            Arc::clone(host),
+            threads.clone(),
+            assets.clone(),
+            tasks.clone(),
+            stop.clone(),
+        );
+        Self(Arc::new(Inner {
+            threads: threads.clone(),
+            departures,
+            arrivals,
+            jobs: Mutex::default(),
+            recovered: AtomicBool::new(false),
+            tasks,
+            stop,
+        }))
+    }
+
+    pub(crate) async fn answer(&self, request: Request<Incoming>) -> Response<Body> {
+        self.0.arrivals.answer(request).await
+    }
+
+    async fn thread(&self, id: &ThreadId) -> Result<OrchestrationV2AppThread, ThreadHandoffError> {
+        let id = id.clone();
+        let store = &self.0.threads.env().store;
+        let thread = store
+            .read(move |conn| reads::thread(conn, &id))
+            .await
+            .map_err(broken)?;
+        thread
+            .filter(|thread| thread.deleted_at.is_none())
+            .ok_or_else(|| problem(Reason::NotFound, "The thread was not found."))
+    }
+
+    async fn readiness(&self, id: &ThreadId) -> Result<Readiness, Error> {
+        let id = id.clone();
+        self.0
+            .threads
+            .env()
+            .store
+            .read(move |conn| readiness(conn, &id))
+            .await
+    }
+
+    async fn folder(&self, thread: &OrchestrationV2AppThread) -> Result<Option<String>, Error> {
+        if thread.worktree_path.is_some() {
+            return Ok(thread.worktree_path.clone());
+        }
+        let id = thread.project_id.clone();
+        let store = &self.0.threads.env().store;
+        let project = store.read(move |conn| reads::project(conn, &id)).await?;
+        Ok(project.map(|project| project.workspace_root))
+    }
+
+    /// Whether git can carry its files, and otherwise whether it is a chat without a project.
+    async fn kind(&self, thread: &OrchestrationV2AppThread) -> Result<Kind, Error> {
+        if let Some(folder) = self.folder(thread).await? {
+            let git = &self.0.departures.git;
+            if git.can_pack(folder.as_ref(), &self.0.stop).await {
+                return Ok(Kind::Repository);
+            }
+        }
+        let host = &self.0.departures.host;
+        Ok(
+            if thread.worktree_path.is_some() && host.is_scratch_project(&thread.project_id).await {
+                Kind::Scratch
+            } else {
+                Kind::Neither
+            },
+        )
+    }
+
+    async fn repository(&self, thread: &OrchestrationV2AppThread) -> Result<Option<String>, Error> {
+        let id = thread.project_id.clone();
+        let store = &self.0.threads.env().store;
+        let project = store.read(move |conn| reads::project(conn, &id)).await?;
+        Ok(match project {
+            Some(project) => {
+                self.0
+                    .departures
+                    .host
+                    .repository(project.workspace_root)
+                    .await
+            }
+            None => None,
+        })
+    }
+
+    fn question(&self, thread: &OrchestrationV2AppThread) -> Result<Question, ThreadHandoffError> {
+        let account = thread.model_selection.instance_id.clone();
+        let driver = self.0.departures.host.driver_of(&account);
+        let driver = driver.ok_or_else(|| refused("The account of this thread is gone."))?;
+        Ok(Question {
+            driver,
+            account,
+            repository: None,
+            project_id: None,
+        })
+    }
+
+    /// Where the chat can go, and why it cannot go elsewhere.
+    ///
+    /// # Errors
+    /// When there is no such chat, or this server's records cannot be read.
+    pub async fn options(
+        &self,
+        thread_id: &ThreadId,
+    ) -> Result<ThreadHandoffOptionsOutput, ThreadHandoffError> {
+        let thread = self.thread(thread_id).await?;
+        let computers = self.0.departures.directory.all().await.map_err(broken)?;
+        let kind = self.kind(&thread).await.map_err(broken)?;
+        let mut question = self.question(&thread)?;
+        if kind == Kind::Repository {
+            question.repository = self.repository(&thread).await.map_err(broken)?;
+        }
+        let question = Arc::new(question);
+        let mut asked = JoinSet::new();
+        for (index, computer) in computers.into_iter().enumerate() {
+            let question = Arc::clone(&question);
+            asked.spawn(async move { (index, place(computer, kind, &question).await) });
+        }
+        let mut places = asked.join_all().await;
+        places.sort_by_key(|(index, _)| *index);
+        Ok(ThreadHandoffOptionsOutput {
+            options: places.into_iter().map(|(_, place)| place).collect(),
+            scratch: Some(kind == Kind::Scratch),
+        })
+    }
+
+    /// The project a chat goes to; `None` for a chat without one.
+    async fn destination(
+        &self,
+        thread: &OrchestrationV2AppThread,
+        computer: Computer,
+        asked: Option<ProjectId>,
+    ) -> Result<Option<ProjectId>, ThreadHandoffError> {
+        let kind = self.kind(thread).await.map_err(broken)?;
+        match kind {
+            Kind::Scratch => return Ok(None),
+            Kind::Neither => return Err(refused(NOT_GIT)),
+            Kind::Repository if asked.is_some() => return Ok(asked),
+            Kind::Repository => {}
+        }
+        let mut question = self.question(thread)?;
+        question.repository = self.repository(thread).await.map_err(broken)?;
+        let found = place(computer, kind, &question).await;
+        match (found.project_id, found.reason) {
+            (Some(project), _) => Ok(Some(project)),
+            (None, reason) => {
+                let reason = reason.unwrap_or_else(|| CHOOSE.to_owned());
+                let kind = if found.project_selection_required == Some(true) {
+                    Reason::ProjectRequired
+                } else {
+                    Reason::Refused
+                };
+                Err(problem(kind, reason))
+            }
+        }
+    }
+
+    async fn cards(&self, thread_id: &ThreadId) -> Result<Vec<Card>, ThreadHandoffError> {
+        let id = thread_id.clone();
+        let store = &self.0.threads.env().store;
+        store
+            .read(move |conn| move_requests(conn, &id))
+            .await
+            .map_err(broken)
+    }
+
+    async fn record(&self, card: Card, status: RequestStatus) -> Result<(), ThreadHandoffError> {
+        let (Some(run_id), Some(node_id)) = (card.run_id, card.node_id) else {
+            return Err(refused(ANSWERED));
+        };
+        let command_id = CommandId::new(format!("handoff-request:{}:{status}", card.id));
+        let command = ServerCommand::HandoffRequestRecord {
+            command_id: command_id.map_err(invalid).map_err(broken)?,
+            thread_id: card.thread_id,
+            run_id,
+            node_id,
+            turn_item_id: card.id,
+            environment_id: card.environment_id,
+            label: card.label,
+            project_id: card.project_id,
+            continuation_prompt: card.continuation_prompt,
+            handoff_status: status,
+            accepted_environment_id: None,
+            accepted_label: None,
+        };
+        self.0
+            .threads
+            .dispatch(command)
+            .await
+            .map(drop)
+            .map_err(turned_down)
+    }
+
+    /// Ends the requests still open, which a newer one or a move by other means replaces.
+    async fn close_cards(&self, thread_id: &ThreadId) -> Result<(), ThreadHandoffError> {
+        for card in self.cards(thread_id).await? {
+            if card.handoff_status == RequestStatus::Pending {
+                self.record(card, RequestStatus::Cancelled).await?;
+            }
+        }
+        Ok(())
+    }
+
+    fn may_start(
+        thread: &OrchestrationV2AppThread,
+    ) -> Result<Option<&'static str>, ThreadHandoffError> {
+        if thread.archived_at.is_some() {
+            return Err(refused(ARCHIVED));
+        }
+        match &thread.handoff {
+            Some(
+                handoff @ (Handoff::Pending(_) | Handoff::Departing(_) | Handoff::Departed(_)),
+            ) => {
+                let state = state_name(handoff);
+                Err(refused(format!("This thread's move is already {state}.")))
+            }
+            handoff => Ok(handoff.as_ref().map(state_name)),
+        }
+    }
+
+    /// Shows a card that asks the user to move the chat. Nothing moves before a client answers it
+    /// with [`Self::start`]. Returns the name of the computer it suggests.
+    ///
+    /// # Errors
+    /// When the chat moves already, or `account` has no turn under way in it.
+    pub async fn propose(
+        &self,
+        thread_id: &ThreadId,
+        account: &ProviderInstanceId,
+        proposal: Proposal,
+    ) -> Result<Option<String>, ThreadHandoffError> {
+        let thread = self.thread(thread_id).await?;
+        Self::may_start(&thread)?;
+        let id = thread_id.clone();
+        let store = &self.0.threads.env().store;
+        let runs = store
+            .read(move |conn| reads::runs(conn, &id))
+            .await
+            .map_err(broken)?;
+        // The card belongs to the turn that asks.
+        let run = runs
+            .into_iter()
+            .filter(|run| {
+                matches!(
+                    run.status,
+                    RunStatus::Preparing
+                        | RunStatus::Starting
+                        | RunStatus::Running
+                        | RunStatus::Waiting
+                )
+            })
+            .max_by_key(|run| run.ordinal)
+            .filter(|run| run.provider_instance_id == *account);
+        let place = run.and_then(|run| Some((run.id, run.root_node_id?)));
+        let Some((run_id, node_id)) = place else {
+            return Err(refused(
+                "Asking to move a thread requires an active run of that thread's own agent.",
+            ));
+        };
+        let label = match &proposal.environment_id {
+            Some(id) => self
+                .0
+                .departures
+                .directory
+                .label(id)
+                .await
+                .map_err(broken)?,
+            None => None,
+        };
+        self.close_cards(thread_id).await?;
+        let item = Uuid::new_v4().simple();
+        let item = TurnItemId::new(format!("turn-item:handoff-request:{item}"));
+        let turn_item_id = item.map_err(invalid).map_err(broken)?;
+        let pending = RequestStatus::Pending;
+        let command_id = CommandId::new(format!("handoff-request:{turn_item_id}:{pending}"));
+        let command = ServerCommand::HandoffRequestRecord {
+            command_id: command_id.map_err(invalid).map_err(broken)?,
+            thread_id: thread_id.clone(),
+            run_id,
+            node_id,
+            turn_item_id,
+            // A project means something only on the computer it is on.
+            project_id: proposal
+                .project_id
+                .filter(|_| proposal.environment_id.is_some()),
+            environment_id: proposal.environment_id,
+            label: label.clone(),
+            continuation_prompt: proposal.continuation_prompt,
+            handoff_status: pending,
+            accepted_environment_id: None,
+            accepted_label: None,
+        };
+        self.0
+            .threads
+            .dispatch(command)
+            .await
+            .map_err(turned_down)?;
+        Ok(label)
+    }
+
+    /// Begins to move a chat, for its user. With `turn_item_id` it accepts that request of its
+    /// agent, and while the turn that asked still runs, the chat moves when it ends. Returns at
+    /// once with the state the move is in; the chat shows how it goes on.
+    ///
+    /// # Errors
+    /// When the chat cannot move there now; the text says why.
+    pub async fn start(
+        &self,
+        input: ThreadHandoffStartInput,
+    ) -> Result<Handoff, ThreadHandoffError> {
+        let thread_id = &input.thread_id;
+        let thread = self.thread(thread_id).await?;
+        let current = Self::may_start(&thread)?;
+        let request = match &input.turn_item_id {
+            None => None,
+            Some(id) => {
+                let mut cards = self.cards(thread_id).await?.into_iter();
+                let card = cards
+                    .find(|card| card.id == *id && card.handoff_status == RequestStatus::Pending);
+                Some(card.ok_or_else(|| refused(ANSWERED))?)
+            }
+        };
+        let directory = &self.0.departures.directory;
+        let computer = directory
+            .find(&input.environment_id)
+            .await
+            .map_err(broken)?;
+        let computer = computer.ok_or_else(|| refused("That computer is not known here."))?;
+        // The project an agent named holds only for the computer it suggested.
+        let suggested = request
+            .as_ref()
+            .filter(|request| request.environment_id.as_ref() == Some(&input.environment_id))
+            .and_then(|request| request.project_id.clone());
+        let label = computer.label.clone();
+        let asked = input.project_id.clone().or(suggested);
+        let project_id = self.destination(&thread, computer, asked).await?;
+
+        let handoff_id = Uuid::new_v4().simple().to_string();
+        let ready = self.readiness(thread_id).await.map_err(broken)?;
+        let continuation_prompt = request
+            .as_ref()
+            .and_then(|request| request.continuation_prompt.clone());
+        let accept = request.as_ref().map(|request| request.id.clone());
+        let first = |next: Handoff| {
+            let step = state_name(&next);
+            Change {
+                thread_id,
+                expected: current,
+                next: Some(next),
+                move_id: &handoff_id,
+                step,
+                accept: accept.clone(),
+            }
+        };
+        let threads = &self.0.threads;
+        if ready.running || ready.queued {
+            // The agent that asked is still in its turn. Anything else the user stops first.
+            if request.is_none() {
+                return Err(refused(RUNNING));
+            }
+            let pending = Handoff::Pending(Pending {
+                state: lit::Pending,
+                handoff_id: handoff_id.clone(),
+                environment_id: input.environment_id.clone(),
+                label,
+                project_id,
+                continuation_prompt,
+                accepted_at: Some(crate::now().to_string()),
+            });
+            change(threads, first(pending)).await.map_err(turned_down)?;
+            // The turn may have ended while the other computer was asked.
+            self.settle(thread_id).await.map_err(broken)?;
+        } else {
+            if ready.subagents_work {
+                return Err(refused(SUBAGENTS_WORK));
+            }
+            let departing = Handoff::Departing(Box::new(Departing {
+                state: lit::Departing,
+                handoff_id: handoff_id.clone(),
+                environment_id: input.environment_id.clone(),
+                label,
+                project_id,
+                continuation_prompt,
+                confirming_import: None,
+                sent_bundle: None,
+                sent_scratch: None,
+                step: Some(Step::Packing),
+            }));
+            change(threads, first(departing))
+                .await
+                .map_err(turned_down)?;
+            if request.is_none()
+                && let Err(error) = self.close_cards(thread_id).await
+            {
+                tracing::warn!(
+                    error = error.message,
+                    "an open request to move a chat stays open"
+                );
+            }
+            self.job(thread_id);
+        }
+        self.thread(thread_id)
+            .await?
+            .handoff
+            .ok_or_else(|| refused(WRITTEN))
+    }
+
+    /// Declines a request, stops a move at whatever step it is, or puts a failed one away.
+    ///
+    /// # Errors
+    /// When there is nothing to cancel, or the chat has arrived there already.
+    pub async fn cancel(&self, input: ThreadHandoffCancelInput) -> Result<(), ThreadHandoffError> {
+        let thread_id = &input.thread_id;
+        if let Some(id) = &input.turn_item_id {
+            let mut cards = self.cards(thread_id).await?.into_iter();
+            let card = cards
+                .find(|card| card.id == *id && card.handoff_status == RequestStatus::Pending)
+                .ok_or_else(|| refused(ANSWERED))?;
+            return self.record(card, RequestStatus::Declined).await;
+        }
+        let handoff = self.thread(thread_id).await?.handoff;
+        let is_asked = |id: &str| input.handoff_id.as_deref().is_none_or(|asked| asked == id);
+        let (move_id, expected, step) = match &handoff {
+            Some(Handoff::Pending(pending)) => (&pending.handoff_id, "pending", "cancel"),
+            Some(Handoff::Failed(failed)) => (&failed.handoff_id, "failed", "dismiss"),
+            Some(Handoff::Departing(departing)) if is_asked(&departing.handoff_id) => {
+                return self.stop_job(thread_id).await;
+            }
+            _ => return Err(refused(NO_MOVE)),
+        };
+        if !is_asked(move_id) {
+            return Err(refused(NO_MOVE));
+        }
+        let clear = Change {
+            thread_id,
+            expected: Some(expected),
+            next: None,
+            move_id,
+            step,
+            accept: None,
+        };
+        change(&self.0.threads, clear).await.map_err(turned_down)
+    }
+
+    async fn stop_job(&self, thread_id: &ThreadId) -> Result<(), ThreadHandoffError> {
+        let mut job = self.job(thread_id);
+        job.cancel.cancel();
+        let _ = job.done.wait_for(|done| *done).await;
+        match self.thread(thread_id).await?.handoff {
+            Some(Handoff::Departed(departed)) => Err(refused(format!(
+                "The thread has already arrived on {}.",
+                departed.label
+            ))),
+            _ => Ok(()),
+        }
+    }
+
+    /// The work that brings a chat over, begun if it does not run.
+    fn job(&self, thread_id: &ThreadId) -> Job {
+        let mut jobs = self.0.jobs.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(job) = jobs.get(thread_id) {
+            return job.clone();
+        }
+        let (told, done) = watch::channel(false);
+        let job = Job {
+            cancel: self.0.stop.child_token(),
+            done,
+        };
+        jobs.insert(thread_id.clone(), job.clone());
+        let (this, id, cancel) = (self.clone(), thread_id.clone(), job.cancel.clone());
+        self.0.tasks.spawn(async move {
+            if let Err(error) = this.depart(&id, &cancel).await {
+                tracing::error!(%error, "the state of a move could not be written down");
+            }
+            this.0
+                .jobs
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .remove(&id);
+            let _ = told.send(true);
+        });
+        job
+    }
+
+    async fn depart(&self, id: &ThreadId, cancel: &CancellationToken) -> Result<(), Error> {
+        let read = id.clone();
+        let store = &self.0.threads.env().store;
+        let Some(thread) = store.read(move |conn| reads::thread(conn, &read)).await? else {
+            return Ok(());
+        };
+        let Some(Handoff::Departing(handoff)) = thread.handoff.clone() else {
+            return Ok(());
+        };
+        let recorder = Recorder {
+            threads: self.0.threads.clone(),
+            thread_id: id.clone(),
+            now: tokio::sync::Mutex::new((*handoff).clone()),
+        };
+        let outcome = self
+            .0
+            .departures
+            .run(&thread, &handoff, cancel, &recorder)
+            .await;
+        let Departing {
+            handoff_id,
+            environment_id,
+            label,
+            ..
+        } = *handoff;
+        let (next, step) = match outcome {
+            Err(Halt::Stopped) => return Ok(()),
+            Err(Halt::Failed(last_error)) => {
+                let failed = Failed {
+                    state: Default::default(),
+                    handoff_id,
+                    environment_id,
+                    label,
+                    last_error,
+                };
+                return self.fail(id, "departing", failed).await;
+            }
+            Err(Halt::Cancelled) => (None, "cancel-by-user"),
+            Ok(thread_id) => {
+                let departed = Departed {
+                    state: lit::Departed,
+                    handoff_id: handoff_id.clone(),
+                    environment_id,
+                    label,
+                    thread_id,
+                };
+                (Some(Handoff::Departed(departed)), "departed")
+            }
+        };
+        let end = Change {
+            thread_id: id,
+            expected: Some("departing"),
+            next,
+            move_id: &handoff_id,
+            step,
+            accept: None,
+        };
+        change(&self.0.threads, end).await
+    }
+
+    /// Ends a move as failed. An agent whose request the user accepted waits for the move since
+    /// its turn ended, so it is woken with the reason.
+    async fn fail(
+        &self,
+        id: &ThreadId,
+        expected: &'static str,
+        failed: Failed,
+    ) -> Result<(), Error> {
+        let Failed {
+            handoff_id,
+            label,
+            last_error,
+            ..
+        } = failed.clone();
+        let end = Change {
+            thread_id: id,
+            expected: Some(expected),
+            next: Some(Handoff::Failed(failed)),
+            move_id: &handoff_id,
+            step: "failed",
+            accept: None,
+        };
+        change(&self.0.threads, end).await?;
+        let read = id.clone();
+        let store = &self.0.threads.env().store;
+        let (thread, cards) = store
+            .read(move |conn| Ok((reads::thread(conn, &read)?, move_requests(conn, &read)?)))
+            .await?;
+        let is_open = thread
+            .is_some_and(|thread| thread.archived_at.is_none() && thread.deleted_at.is_none());
+        let asked = cards
+            .iter()
+            .any(|card| card.accepted_handoff_id.as_ref() == Some(&handoff_id));
+        if !is_open || !asked {
+            return Ok(());
+        }
+        let command_id = CommandId::new(format!("command:handoff:{id}:{handoff_id}:tell-agent"));
+        let message_id = MessageId::new(format!("message:handoff-failed:{handoff_id}"));
+        let text = format!(
+            "The user accepted moving this thread to {label}, but the move failed: {last_error} The thread stays here."
+        );
+        let command_id = command_id.map_err(invalid)?;
+        let message_id = message_id.map_err(invalid)?;
+        let message = OrchestrationV2CommandMessageDispatch {
+            notification: Some(OrchestrationV2Notification {
+                source: OrchestrationV2NotificationSource::BackgroundTask,
+                source_run_id: None,
+                outcome: Outcome::Failed,
+                summary: format!("Could not move to {label}"),
+                detail: None,
+                threads: None,
+            }),
+            dispatch_mode: DispatchMode::QueueAfterActive(QueueAfterActive {
+                r#type: lit::QueueAfterActive,
+            }),
+            ..crate::plain_message(id.clone(), command_id, message_id, text)
+        };
+        let message = OrchestrationV2Command::MessageDispatch(Box::new(message));
+        self.0.threads.dispatch(message).await.map(drop)
+    }
+
+    /// Lets a chat go whose turn has ended, and goes on with one a stop cut off.
+    async fn settle(&self, id: &ThreadId) -> Result<(), Error> {
+        let read = id.clone();
+        let store = &self.0.threads.env().store;
+        let thread = store.read(move |conn| reads::thread(conn, &read)).await?;
+        let thread =
+            thread.filter(|thread| thread.archived_at.is_none() && thread.deleted_at.is_none());
+        let pending = match thread.and_then(|thread| thread.handoff) {
+            Some(Handoff::Departing(_)) => {
+                self.job(id);
+                return Ok(());
+            }
+            Some(Handoff::Pending(pending)) => pending,
+            _ => return Ok(()),
+        };
+        let ready = self.readiness(id).await?;
+        if ready.running {
+            return Ok(());
+        }
+        // Whoever wrote after the user accepted gave new instructions, and those win.
+        let accepted = pending.accepted_at.as_deref().and_then(DateTimeUtc::parse);
+        let written = accepted
+            .or(ready.asked_at)
+            .zip(ready.written_at)
+            .is_some_and(|(asked, written)| written > asked);
+        let Pending {
+            handoff_id,
+            environment_id,
+            label,
+            project_id,
+            continuation_prompt,
+            ..
+        } = pending;
+        if ready.subagents_work && !written && !ready.queued {
+            let failed = Failed {
+                state: Default::default(),
+                handoff_id,
+                environment_id,
+                label,
+                last_error: SUBAGENTS_WORK.to_owned(),
+            };
+            return self.fail(id, "pending", failed).await;
+        }
+        let goes = !written && !ready.queued;
+        let next = goes.then(|| {
+            Handoff::Departing(Box::new(Departing {
+                state: lit::Departing,
+                handoff_id: handoff_id.clone(),
+                environment_id,
+                label,
+                project_id,
+                continuation_prompt,
+                confirming_import: None,
+                sent_bundle: None,
+                sent_scratch: None,
+                step: Some(Step::Packing),
+            }))
+        });
+        let next = Change {
+            thread_id: id,
+            expected: Some("pending"),
+            next,
+            move_id: &handoff_id,
+            step: if goes { "departing" } else { "cancel-by-user" },
+            accept: None,
+        };
+        change(&self.0.threads, next).await?;
+        if goes {
+            self.job(id);
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn settle_all(&self) {
+        let moving = self.0.threads.env().store.read(moving_threads).await;
+        match moving {
+            Ok(moving) => {
+                for id in moving {
+                    self.settle_logged(&id).await;
+                }
+            }
+            Err(error) => tracing::error!(%error, "could not look for chats that move"),
+        }
+    }
+
+    async fn settle_logged(&self, id: &ThreadId) {
+        // A cancel or a second look may have been faster; the state then says so.
+        if let Err(error) = self.settle(id).await {
+            tracing::warn!(%error, thread = id.as_str(), "a move could not go on");
+        }
+    }
+
+    /// Goes on with the moves a stop cut off.
+    pub(crate) async fn recover(&self) {
+        if !self.0.recovered.swap(true, Ordering::Relaxed)
+            && let Err(error) = self.0.arrivals.recover().await
+        {
+            tracing::error!(%error, "could not go on with chats that were arriving");
+        }
+        self.settle_all().await;
+    }
+
+    pub(crate) async fn notice(&self, publication: &Publication) {
+        for id in released(publication) {
+            self.settle_logged(&id).await;
+        }
+    }
+}
+
+/// The chats whose turn ended, or that were taken back out of the archive.
+fn released(publication: &Publication) -> Vec<ThreadId> {
+    publication
+        .events
+        .iter()
+        .filter_map(|stored| match &stored.event {
+            DomainEvent::RunUpdated(event) if is_terminal_run(event.payload.status) => {
+                Some(event.payload.thread_id.clone())
+            }
+            DomainEvent::ThreadArchived(event) if event.r#type.as_str() == "thread.unarchived" => {
+                Some(event.thread_id.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Repository,
+    /// A folder of its own, without a project.
+    Scratch,
+    Neither,
+}
+
+/// Whether a chat can go to a computer.
+async fn place(computer: Computer, kind: Kind, question: &Question) -> Place {
+    let Computer {
+        environment_id,
+        label,
+        address,
+    } = computer;
+    let found = |project_id, reason: Option<String>| Place {
+        environment_id: environment_id.clone(),
+        label: label.clone(),
+        project_id,
+        reason,
+        project_selection_required: None,
+        project_choices: None,
+    };
+    let Some(address) = address else {
+        return found(None, Some("Not answering right now.".to_owned()));
+    };
+    if kind == Kind::Neither {
+        return found(None, Some(NOT_GIT.to_owned()));
+    }
+    let prospect = match ask(&address, question).await {
+        Ok(prospect) => prospect,
+        Err(CallError::Refused {
+            status: StatusCode::NOT_FOUND,
+            ..
+        }) => {
+            return found(None, Some(format!("Update Vanish on {label} first.")));
+        }
+        Err(CallError::Refused { message, .. }) => return found(None, Some(message)),
+        Err(_) => return found(None, Some(silent(&label))),
+    };
+    if prospect.refusal.is_some() || kind == Kind::Scratch {
+        return found(None, prospect.refusal);
+    }
+    let mut projects = prospect.projects;
+    if projects.len() == 1
+        && let Some(project) = projects.pop()
+    {
+        return found(Some(project.id), None);
+    }
+    let reason = match &question.repository {
+        None => CHOOSE.to_owned(),
+        Some(key) if projects.is_empty() => {
+            format!("No project there has this repository ({key}). Add it there first.")
+        }
+        Some(_) => {
+            let titles: Vec<&str> = projects
+                .iter()
+                .map(|project| project.title.as_str())
+                .collect();
+            let titles = titles.join(", ");
+            format!("Several projects there have this repository; pick one: {titles}.")
+        }
+    };
+    let choices = projects.into_iter().map(
+        |Choice {
+             id,
+             title,
+             workspace_root,
+         }| PlaceProject {
+            id,
+            title,
+            workspace_root,
+        },
+    );
+    let choices: Vec<PlaceProject> = choices.collect();
+    Place {
+        project_selection_required: Some(true),
+        project_choices: (!choices.is_empty()).then_some(choices),
+        ..found(None, Some(reason))
+    }
+}

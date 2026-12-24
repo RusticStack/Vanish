@@ -14,7 +14,7 @@ jiff = "1.1"
 serde = { version = "1.0.230", features = ["derive", "rc"] }
 sha2 = "0.11"
 thiserror = "2.0.24"
-tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
+tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
 tracing = "0.1.45"
 
 [target.'cfg(windows)'.dependencies]
@@ -29,9 +29,8 @@ windows-sys = { version = "0.101", features = [
 ] }
 
 [target.'cfg(unix)'.dependencies]
-serde_json = { version = "1.0.157", features = ["preserve_order"] }
 pty-process = { version = "0.5.4", features = ["async"] }
-rustix = { version = "1.1.7", features = ["process", "termios"] }
+rustix = { version = "1.1.7", features = ["fs", "process", "termios"] }
 
 [dev-dependencies]
 serde_json = { version = "1.0.157", features = ["preserve_order"] }

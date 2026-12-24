@@ -661,6 +661,7 @@ impl Actor {
                 .map(|(name, value)| (name.to_owned(), value.to_owned())),
             );
         }
+        let options = shared.app.place(&self.thread_id, options).await;
         let mut session = config
             .claude
             .open(options)
