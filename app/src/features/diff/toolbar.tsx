@@ -1,5 +1,5 @@
 // The row above a comparison: what is compared, its totals and how it is shown.
-import { computed, signal, Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Diffs, type ChatFolderState, type CommitList, type ComparisonState } from "vanish-native";
 import { Button, Icon, Menu, Tabs, tooltip, type MenuEntry } from "../../ui";
 import { clockTime, DiffStat, setSetting, setting, timeAgo, type ChatRef } from "../../shell/api";
@@ -89,7 +89,7 @@ export function Toolbar(props: ToolbarProps) {
   const files = () => props.state?.files ?? 0;
   const tests = () => props.state?.tests ?? 0;
   const anyOpen = () => props.state?.anyOpen ?? false;
-  const narrow = computed(() => width() > 0 && width() < 480);
+  const narrow = () => width() > 0 && width() < 480;
 
   return (
     <View
@@ -106,18 +106,14 @@ export function Toolbar(props: ToolbarProps) {
             <Button variant="secondary" size="xs" class="max-w-52 shrink" trailingIcon="chevron-down" label={props.title} accessibilityLabel={`Diff scope: ${props.title}`} />
           }
         />
-        {props.scope.kind === "commit" ? <Text class="font-mono text-xs text-muted-foreground">{sha7(props.scope.sha)}</Text> : null}
+        <If when={props.scope.kind === "commit" ? props.scope.sha : null}>{(sha) => <Text class="font-mono text-xs text-muted-foreground">{sha7(sha())}</Text>}</If>
         <If when={props.scope.kind === "changes" && props.folder.repository}>
           <View class="min-w-0 shrink flex-row items-center gap-1.5" accessibilityLabel={`Comparing ${refs().head} against ${refs().base || "the default branch"}`}>
             <View class="min-w-0 shrink flex-row items-center gap-1.5" tooltip={tooltip(`${refs().head} → ${refs().base || "automatic"}`)}>
-              {narrow() ? (
-                <Text class="text-xs text-muted-foreground">vs</Text>
-              ) : (
-                <>
-                  <Text class="max-w-48 min-w-0 shrink truncate text-xs text-muted-foreground">{refs().head}</Text>
-                  <Icon name="arrow-right" size="xs" />
-                </>
-              )}
+              <If when={!narrow()} else={<Text class="text-xs text-muted-foreground">vs</Text>}>
+                <Text class="max-w-48 min-w-0 shrink truncate text-xs text-muted-foreground">{refs().head}</Text>
+                <Icon name="arrow-right" size="xs" />
+              </If>
             </View>
             <BasePicker
               server={props.chat.server}
