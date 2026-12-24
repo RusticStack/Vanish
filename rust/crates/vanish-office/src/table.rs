@@ -45,7 +45,6 @@ impl Table {
     /// The first row is the header, as Markdown knows no table without one.
     pub(crate) fn markdown(&self) -> String {
         let width = self.rows.iter().map(Vec::len).max().unwrap_or(0);
-        let width = width.min(MAX_COLUMNS + 1);
         let mut text = String::new();
         for (index, row) in self.rows.iter().enumerate() {
             // One wide row makes every other one as wide.
