@@ -1,11 +1,13 @@
 // The way every part of the app opens a file, shows it in the file manager or hands it to an editor.
-import { Clipboard, signal, untracked, type Signal } from "nsh";
+import { Clipboard, openUrl, signal, untracked, type Signal } from "nsh";
 import { FileDialog } from "nsh/desktop";
 import { ChatFolder, Editors, Files, type ChatFolderState, type EditorChoice } from "vanish-native";
 import { attempt, findThread, openSurface, route, setting, type ChatRef } from "../../shell/api";
 import { toast, type MenuEntry } from "../../ui";
 import { fileName, insideOf, isAbsolute, wholePath } from "./paths";
 import { chooseEditor, chosenEditor } from "./state";
+
+export { chooseEditor };
 
 /** A place in a file. Lines and columns count from 1. */
 export interface FilePlace {
@@ -40,6 +42,12 @@ function folderNow(at: Workspace): ChatFolderState {
   const now = folder.now();
   folder.dispose();
   return now;
+}
+
+/** The folder that a search looks through, null without a project. */
+export function projectFolder(at: Workspace) {
+  const now = folderNow(at);
+  return now.path && !now.access ? { server: at.server, projectId: at.projectId, folder: now.path } : null;
 }
 
 /** The file in the dialog over the app. */
@@ -126,11 +134,19 @@ export const revealLabel = (windows: boolean) => (windows ? "Reveal in File Expl
 
 export const reveal = (server: string, path: string) => attempt("Unable to show the file", Editors.reveal(server, path));
 
-/** Opens a whole path in an editor of its machine. */
+/** Opens a whole path, a file or a folder, in an editor of its machine. */
 export function openInEditor(server: string, path: string, editor: EditorChoice, place: FilePlace = {}) {
-  if (editor.id === FILE_MANAGER) return reveal(server, path);
-  return attempt(`Could not open in ${editor.name}`, Editors.open(server, path, editor.id, place.line ?? null, place.column ?? null));
+  const open = async () => {
+    // Another computer is reached through an address of the editor on this one.
+    const address = await Editors.open(server, path, editor.id, place.line ?? null, place.column ?? null);
+    if (address && !(await openUrl(address)).opened) throw new Error(`${editor.name} could not be started.`);
+  };
+  return attempt(`Could not open in ${editor.name}`, open());
 }
+
+/** The same for a file: the file manager shows it in its folder. */
+export const openFileIn = (server: string, path: string, editor: EditorChoice, place: FilePlace = {}) =>
+  editor.id === FILE_MANAGER ? reveal(server, path) : openInEditor(server, path, editor, place);
 
 /** Opens a chat's file, or its folder, in the preferred editor. */
 export async function openFavorite(chat: ChatRef | null, path = "", place: FilePlace = {}) {
@@ -139,7 +155,8 @@ export async function openFavorite(chat: ChatRef | null, path = "", place: FileP
   const editor = preferredEditor(at.server);
   if (!folder) return;
   if (!editor) return void toast({ type: "error", title: "No editor found", description: "Install one that Vanish knows, such as VS Code or Zed." });
-  await openInEditor(at.server, path ? wholePath(folder, path) : folder, editor, place);
+  if (path) await openFileIn(at.server, wholePath(folder, path), editor, place);
+  else await openInEditor(at.server, folder, editor);
 }
 
 /** "Open with": every editor, and which one is preferred. */
@@ -161,7 +178,7 @@ export function fileMenu(chat: ChatRef | null, path: string, place: FilePlace = 
   const folder = folderNow(at);
   const whole = wholePath(folder.path ?? "", path);
   const relative = folder.path ? insideOf(folder.path, path) : path;
-  const editors = folder.local ? editorEntries(at.server, whole, place) : [];
+  const editors = editorEntries(at.server, whole, place);
   return [
     { label: "Open", icon: "file-text", onSelect: () => void openFile(chat, path, place) },
     { label: "Open in side panel", icon: "panel-right-open", onSelect: () => void openFile(chat, path, { ...place, in: "panel" }) },

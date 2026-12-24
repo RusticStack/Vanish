@@ -37,7 +37,7 @@ function VariableRow(props: { variable: McpVariable; header: boolean; problem: M
         <Checkbox label="Secret" checked={props.variable.secret} disabled={kept()} onChange={(secret) => props.onChange({ secret })} />
         <Button size="icon-sm" variant="ghost-destructive" icon="x" accessibilityLabel={`Remove ${props.variable.name || `the new ${noun()}`}`} hint="Remove" onPress={props.onRemove} />
       </View>
-      {props.problem ? <Text class="text-xs text-destructive-foreground" accessibilityLiveRegion="polite">{props.problem.text}</Text> : null}
+      <If when={props.problem}><Text class="text-xs text-destructive-foreground" accessibilityLiveRegion="polite">{props.problem?.text}</Text></If>
     </View>
   );
 }
@@ -177,8 +177,8 @@ export function McpForm(props: McpFormProps) {
             </If>
           </View>
         </If>
-        {props.draft.dropped.length > 0 ? <Text class="text-xs text-muted-foreground">{`Vanish does not take over these settings: ${props.draft.dropped.join(", ")}.`}</Text> : null}
-        {failure() ? <Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="polite">{failure()}</Text> : null}
+        <If when={props.draft.dropped.length > 0}><Text class="text-xs text-muted-foreground">{`Vanish does not take over these settings: ${props.draft.dropped.join(", ")}.`}</Text></If>
+        <If when={failure()}><Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="polite">{failure()}</Text></If>
       </ScrollArea>
     </Dialog>
   );
