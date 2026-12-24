@@ -6,9 +6,9 @@ use vanish_contracts::{
     DiscoveredLocalServerList, Empty, HostResourcesSnapshot, LaunchEditorInput, Never,
     PreviewStopLocalServerError, PreviewStopLocalServerInput, ResourceTelemetryHistory,
     ResourceTelemetryHistoryInput, ResourceTelemetryRetryResult, ServerProcessDiagnosticsResult,
-    ServerProcessResourceHistoryInput, ServerProcessResourceHistoryResult, ServerSignalProcessInput,
-    ServerSignalProcessResult, ShellOpenInEditorError, SubscribeDiscoveredLocalServersInput,
-    methods as m,
+    ServerProcessResourceHistoryInput, ServerProcessResourceHistoryResult,
+    ServerSignalProcessInput, ServerSignalProcessResult, ShellOpenInEditorError,
+    SubscribeDiscoveredLocalServersInput, methods as m,
 };
 use vanish_machine::{Editors, HostResources, LocalServers, Processes};
 

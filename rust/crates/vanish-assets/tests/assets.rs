@@ -10,7 +10,7 @@ use bytes::Bytes;
 use http::{Request, Response, StatusCode};
 use http_body_util::{BodyExt as _, Full};
 use serde_json::{Value, json};
-use vanish_assets::{Assets, BoxFuture, Config, Host, HostError, ProjectIcon};
+use vanish_assets::{Assets, BoxFuture, Config, Host, HostError, ProjectIcon, extracted_text_path};
 use vanish_contracts::{ChatAttachment, ThreadId, TurnItemId};
 
 #[derive(Default)]
@@ -359,6 +359,29 @@ async fn an_upload_is_stored_only_when_complete_and_is_taken_into_a_thread() {
         .await
         .expect("removed");
     assert!(world.stored().is_empty());
+}
+
+#[tokio::test]
+async fn a_claimed_document_has_its_text_beside_it() {
+    let world = world();
+    let document = include_bytes!("../../vanish-office/tests/hello.docx");
+    let (id, url) = world
+        .upload_url("plan.docx", "application/octet-stream", document.len())
+        .await;
+    world.upload(&url, document, document.len()).await;
+    let sent = json!({"type": "file", "id": id, "name": "plan.docx", "mimeType": "application/octet-stream", "sizeBytes": document.len()});
+    let claimed = world
+        .assets
+        .claim(
+            &ThreadId::new("thread-1").expect("an id"),
+            vec![serde_json::from_value(sent).expect("an attachment")],
+        )
+        .await
+        .expect("claimed");
+    let text = extracted_text_path(&claimed.paths[0]).expect("a document");
+    assert_eq!(fs::read_to_string(text).expect("its text"), "Hello");
+    world.assets.release(claimed.paths).await;
+    assert_eq!(world.stored().len(), 1, "only the upload stays");
 }
 
 #[tokio::test(flavor = "multi_thread")]
