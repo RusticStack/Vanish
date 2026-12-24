@@ -533,13 +533,16 @@ async fn follow(hub: Rc<Hub>, id: String, target: SshTarget, port: Option<u16>, 
                             link.managed = server.managed();
                             link.version = server.version;
                         }),
-                        TunnelState::Reconnecting { attempt, error } => hub.link(&id, |link| {
-                            link.way = Way::Reconnecting {
-                                attempt,
-                                retry_at: None,
-                                diagnosis: explain(&error),
-                            };
-                        }),
+                        TunnelState::Reconnecting { attempt, error } => {
+                            let diagnosis = explain(&error);
+                            hub.link(&id, |link| {
+                                link.way = Way::Reconnecting {
+                                    attempt,
+                                    retry_at: None,
+                                    diagnosis,
+                                };
+                            });
+                        }
                         TunnelState::Failed(error) => break Some(error),
                         TunnelState::Closed => break None,
                     }
@@ -555,8 +558,10 @@ async fn follow(hub: Rc<Hub>, id: String, target: SshTarget, port: Option<u16>, 
             Err(error) => error,
         };
         hub.link(&id, |link| link.connection = None);
+        // Reads the state, which `link` holds while it changes it.
+        let diagnosis = explain(&error);
         if error.is_permanent() {
-            hub.link(&id, |link| link.way = Way::Failed(explain(&error)));
+            hub.link(&id, |link| link.way = Way::Failed(diagnosis));
             retry.notified().await;
             failures = 0;
         } else {
@@ -569,7 +574,7 @@ async fn follow(hub: Rc<Hub>, id: String, target: SshTarget, port: Option<u16>, 
                 link.way = Way::Reconnecting {
                     attempt: failures,
                     retry_at: Some(now() + millis),
-                    diagnosis: explain(&error),
+                    diagnosis,
                 };
             });
             tokio::select! {

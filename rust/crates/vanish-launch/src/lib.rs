@@ -290,10 +290,17 @@ mod tests {
         }
     }
 
-    /// With the real server: `VANISH_SERVER_BIN=…/vanish cargo test -p vanish-launch -- --ignored`.
+    /// With the real server:
+    /// `VANISH_REPLAY=1 VANISH_SERVER_BIN=…/vanish cargo test -p vanish-launch -- --ignored`.
     #[test]
     #[ignore = "needs a built server"]
     fn two_at_once_find_the_same_server() {
+        let replay = std::env::var("VANISH_REPLAY");
+        assert_eq!(
+            replay.as_deref(),
+            Ok("1"),
+            "without it the server uses the accounts of whoever runs this"
+        );
         let program = std::env::var("VANISH_SERVER_BIN").unwrap();
         let (_folder, launch) = launch(&program);
         let started = Instant::now();

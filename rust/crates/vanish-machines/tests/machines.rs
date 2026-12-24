@@ -138,7 +138,11 @@ fn a_server_from_elsewhere_is_kept_once_and_stays_off() {
     assert!(added);
     let row = machines.snapshot().machines[1].clone();
     assert_eq!((row.label.as_str(), &row.way), ("Attic", &Way::Off));
-    assert_eq!(row.address, "ada@build");
+    assert_eq!(row.address, "ada@build.example");
+    // ssh is given the name from its config, so that what stands there applies.
+    let kept = std::fs::read_to_string(folder.path().join("machines.json")).unwrap();
+    let kept: serde_json::Value = serde_json::from_str(&kept).unwrap();
+    assert_eq!(kept["machines"][1]["target"]["alias"], "build");
 
     assert_eq!(
         save("build", "build.example", "", ""),

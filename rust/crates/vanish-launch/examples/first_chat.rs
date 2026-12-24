@@ -1,5 +1,5 @@
 //! A data folder with one answered chat, made by the real server and its replay agent:
-//! `VANISH_SERVER_BIN=…/vanish first_chat <data folder> <project folder>`, and
+//! `VANISH_REPLAY=1 VANISH_SERVER_BIN=…/vanish first_chat <data folder> <project folder>`, and
 //! `first_chat stop <data folder>` to end a server that is still there.
 #![allow(clippy::expect_used)]
 
@@ -35,6 +35,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("first_chat <data folder> <project folder> | stop <data folder>".into());
     };
     let stop = first == "stop";
+    if !stop && std::env::var("VANISH_REPLAY").as_deref() != Ok("1") {
+        return Err("set VANISH_REPLAY=1: without it the server uses your own accounts".into());
+    }
     let launch = Launch {
         program: std::env::var("VANISH_SERVER_BIN")?.into(),
         base_dir: if stop { second } else { first }.into(),

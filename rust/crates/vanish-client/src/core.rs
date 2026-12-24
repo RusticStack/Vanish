@@ -237,6 +237,7 @@ impl Server {
             key: self.target.key.clone(),
             label: self.target.label.clone(),
             this_machine: self.target.this_machine,
+            url: self.target.url.clone(),
             connection: self.connection.clone(),
             config: self.config.clone(),
             chats: ChatList::clone(&self.shell.view),

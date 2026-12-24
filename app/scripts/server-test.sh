@@ -31,7 +31,7 @@ END
   chmod +x "$serve"
 fi
 VANISH_SERVER_BIN=$(windows "$serve")
-export VANISH_SERVER_BIN
+export VANISH_SERVER_BIN VANISH_REPLAY=1
 data=$(windows "$folder/data")
 first_chat="$target/debug/examples/first_chat"
 trap '"$first_chat" stop "$data"; rm -rf "$folder"' EXIT
