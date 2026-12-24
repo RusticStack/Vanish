@@ -55,7 +55,7 @@ export function Facts(props: { facts: readonly Fact[] }) {
         <View class="min-w-32 flex-1 gap-0.5 px-4 py-3" role="group" accessibilityLabel={fact.label}>
           <Text class="text-xs text-muted-foreground">{fact.label}</Text>
           <Text class={cx("text-lg font-semibold tabular-nums", fact.tone?.() === "danger" ? "text-destructive-foreground" : fact.tone?.() === "warning" ? "text-warning-foreground" : "text-foreground")}>{fact.value()}</Text>
-          {fact.hint ? <Text class="text-xs text-muted-foreground">{fact.hint}</Text> : null}
+          <If when={fact.hint}><Text class="text-xs text-muted-foreground">{fact.hint}</Text></If>
         </View>
       ))}
     </View>

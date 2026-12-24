@@ -7,10 +7,11 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use flate2::read::GzDecoder;
+use regex::Regex;
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf};
 use tokio::sync::mpsc;
@@ -27,6 +28,7 @@ use vanish_core::model::{
 };
 use vanish_core::sessions::acp::{AcpAdapter, AcpConfig, AcpHost};
 use vanish_core::sessions::mcp::{McpSession, McpSessions};
+use vanish_core::sessions::replay;
 use vanish_core::store::Store;
 use vanish_core::testing::FixedSettings;
 use vanish_db::Database;
@@ -35,6 +37,19 @@ use vanish_db::Database;
 const STEP: Duration = Duration::from_secs(3_600);
 
 // Recording
+
+/// The recording with the names of our MCP server and its tools as they are now.
+fn renamed(line: &str) -> String {
+    static TOOL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?-u:\b)t3_(?P<tool>thread|queue|pending|workflow|submit|worktree|preview|environment|theme|widget|mcp_server|project|background|attachment)")
+            .expect("constant pattern")
+    });
+    let line = line
+        .replace("t3-code", "vanish")
+        .replace("t3_code_", "vanish_")
+        .replace("t3-tool-exposure", "x-vanish-tool-exposure");
+    TOOL.replace_all(&line, "vanish_${tool}").into_owned()
+}
 
 fn recording() -> Vec<(String, Vec<Value>)> {
     let path = concat!(
@@ -45,7 +60,8 @@ fn recording() -> Vec<(String, Vec<Value>)> {
     let mut tests: Vec<(String, Vec<Value>)> = Vec::new();
     let mut index = HashMap::new();
     for line in BufReader::new(GzDecoder::new(file)).lines() {
-        let row: Value = serde_json::from_str(&line.expect("a line")).expect("a JSON line");
+        let line = renamed(&line.expect("a line"));
+        let row: Value = serde_json::from_str(&line).expect("a JSON line");
         let name = row["t"].as_str().unwrap_or_default().to_owned();
         let at = *index.entry(name.clone()).or_insert_with(|| {
             tests.push((name, Vec::new()));
@@ -606,12 +622,7 @@ impl Replay<'_> {
             });
             let config = AcpConfig {
                 instance_id: read(instance, "instance").expect("an instance"),
-                launch: vanish_acp::launch(
-                    "agy".into(),
-                    &vanish_acp::Home::Shared,
-                    PathBuf::from("/workspace"),
-                    Vec::new(),
-                ),
+                launch: vanish_acp::Launch::default(),
                 default_model: None,
                 continuation_key: None,
                 enabled: true,
@@ -1113,10 +1124,10 @@ fn method_of(rows: &[Value], id: u64) -> &str {
         .unwrap_or_default()
 }
 
-async fn replay(rows: &[Value]) -> Result<(), String> {
+/// The core's surroundings with a clock that starts at `epoch`.
+async fn env(epoch: i64) -> Result<(tempfile::TempDir, Env, Instant), String> {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let database = Database::open(dir.path().join("store.sqlite")).map_err(|e| e.to_string())?;
-    let epoch = rows[0]["at"].as_i64().unwrap_or_default();
     let store = Store::open(database).await.map_err(|e| e.to_string())?;
     let began = Instant::now();
     let clock = Arc::new(VirtualClock(epoch, began));
@@ -1127,7 +1138,21 @@ async fn replay(rows: &[Value]) -> Result<(), String> {
         clock,
         settings: Arc::new(FixedSettings(Arc::new(settings))),
     };
-    let mut replay = Replay {
+    Ok((dir, env, began))
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .expect("a runtime")
+}
+
+async fn repeat(rows: &[Value]) -> Result<(), String> {
+    let epoch = rows[0]["at"].as_i64().unwrap_or_default();
+    let (_dir, env, began) = env(epoch).await?;
+    let mut played = Replay {
         rows,
         env,
         began,
@@ -1139,18 +1164,108 @@ async fn replay(rows: &[Value]) -> Result<(), String> {
         calls: HashMap::new(),
     };
     for (at, row) in rows.iter().enumerate() {
-        replay.step(row, &rows[at + 1..]).await.map_err(|error| {
+        played.step(row, &rows[at + 1..]).await.map_err(|error| {
             let kind = row["k"].as_str().unwrap_or_default();
             let what = row["m"].as_str().unwrap_or_default();
             format!("line {at} ({kind} {what}): {error}")
         })?;
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let extra = replay.unrecorded();
+    let extra = played.unrecorded();
     if extra.is_empty() {
         Ok(())
     } else {
         Err(format!("updates the recording has not: {extra:?}"))
+    }
+}
+
+/// What a scene of the replay provider becomes.
+async fn play(rows: &[Value], scene: &str) -> Result<Vec<Value>, String> {
+    let args = |method: &str| {
+        let row = rows.iter().find(|row| row["m"] == method);
+        row.map_or(Value::Null, |row| row["args"][0].clone())
+    };
+    let (dir, env, _) = env(0).await?;
+    let config = replay::ReplayConfig {
+        instance_id: read(&json!(replay::DRIVER), "instance")?,
+        attachments_dir: dir.path().to_owned(),
+        longest_pause: Some(Duration::ZERO),
+    };
+    let adapter = replay::adapter(env, config);
+    let mut selection = args("openSession")["modelSelection"].clone();
+    selection["instanceId"] = replay::DRIVER.into();
+    selection["model"] = scene.into();
+    let opened = adapter.open(OpenSession {
+        thread_id: read(&args("ensureThread")["threadId"], "threadId")?,
+        provider_session_id: read(&args("openSession")["providerSessionId"], "session")?,
+        model_selection: read(&selection, "modelSelection")?,
+        runtime_policy: read(&args("openSession")["runtimePolicy"], "runtimePolicy")?,
+        title: None,
+        provider_thread: None,
+        resume_from_session: None,
+        initial_native_thread_id: None,
+        imported_native_session: false,
+        fork_native_session: false,
+        restart_continuation_run_id: None,
+    });
+    let mut opened = opened.await.map_err(|error| error.message)?;
+    let mut turn = args("startTurn");
+    turn["providerThread"] = json!(opened.provider_thread);
+    turn["modelSelection"] = selection;
+    let started = opened.session.start_turn(turn_input(&turn)?).await;
+    started.map_err(|error| error.message)?;
+    let mut updates = Vec::new();
+    loop {
+        let update = tokio::time::timeout(STEP, opened.updates.recv()).await;
+        let update = update
+            .map_err(|_| format!("the turn did not end: {updates:?}"))?
+            .ok_or("the session closed")?
+            .map_err(|error| error.message)?;
+        let update = json!(update);
+        let request = &update["runtimeRequest"];
+        if request["status"] == "pending" {
+            let form = request["kind"] == "user_input";
+            let answer = RequestAnswer {
+                request_id: read(&request["id"], "id")?,
+                decision: read(&json!("accept"), "decision")?,
+                feedback: None,
+                answers: read(
+                    &form.then(|| json!({"schema_vs_ui_flexibility": "UI flexibility"})).into(),
+                    "answers",
+                )?,
+            };
+            let answered = opened.session.respond(answer).await;
+            answered.map_err(|error| error.message)?;
+        }
+        let ended = update["type"] == "turn.terminal";
+        updates.push(update);
+        if ended {
+            return Ok(updates);
+        }
+    }
+}
+
+#[test]
+fn the_replay_provider_plays_every_scene() {
+    let (_, rows) = recording()
+        .into_iter()
+        .find(|(name, _)| name.contains("approvals: once"))
+        .expect("a recorded test");
+    for scene in replay::SCENES {
+        let updates = runtime().block_on(play(&rows, scene.id));
+        let updates = updates.unwrap_or_else(|error| panic!("{}: {error}", scene.id));
+        let status = if scene.id == "failure" { "failed" } else { "completed" };
+        let last = updates.last().expect("an end");
+        assert_eq!(last["status"], status, "{}: {last}", scene.id);
+        let rows: std::collections::BTreeMap<_, _> = updates
+            .iter()
+            .filter(|update| update["type"] == "turn_item.updated")
+            .map(|update| (text_of(&update["turnItem"]["id"]), &update["turnItem"]))
+            .collect();
+        assert!(!rows.is_empty(), "{}", scene.id);
+        for row in rows.values() {
+            assert_ne!(row["status"], "running", "{}: {row}", scene.id);
+        }
     }
 }
 
@@ -1170,12 +1285,7 @@ fn replays_the_antigravity_adapter_tests() {
             skipped += 1;
             continue;
         }
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .start_paused(true)
-            .build()
-            .expect("a runtime");
-        match runtime.block_on(replay(&rows)) {
+        match runtime().block_on(repeat(&rows)) {
             Ok(()) => passed += 1,
             Err(error) => failures.push(format!("## {name}\n{error}")),
         }

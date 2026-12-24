@@ -35,13 +35,13 @@ export function ReadFailure(props: { message: string; path: string; hint?: strin
           <Text class="text-center font-mono text-xs text-foreground">{props.path}</Text>
         </View>
       </View>
-      {props.hint ? <Text class="text-center text-xs text-muted-foreground">{props.hint}</Text> : null}
+      <If when={props.hint}>{(hint) => <Text class="text-center text-xs text-muted-foreground">{hint()}</Text>}</If>
       <Button variant="outline" size="xs" label="Try again" onPress={() => props.onRetry()} />
     </View>
   );
 }
 
-/** A file this app has no view for, or one too large to open without being asked. */
+/** A file this app has no view for. */
 export function NoPreview(props: { title: string; text: string; children?: JSX.Element }) {
   return (
     <View class="flex-1 items-center justify-center gap-3 px-6">

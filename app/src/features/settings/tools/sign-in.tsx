@@ -87,7 +87,7 @@ export function McpSignIn(props: { target: SignInTarget; onClose: () => void }) 
           </View>
         )}
       </If>
-      {failure() ? <Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="polite">{failure()}</Text> : null}
+      <If when={failure()}><Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="polite">{failure()}</Text></If>
     </Dialog>
   );
 }

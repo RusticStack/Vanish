@@ -55,7 +55,7 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
     const place = folder();
     if (!place || missingTurn()) return null;
     const git = at.kind === "changes" || at.kind === "uncommitted" || at.kind === "commit";
-    if (git && (!place.path || place.repository !== true || place.access)) return null;
+    if (git && (!place.path || place.repository !== true)) return null;
     return {
       server: props.chat.server,
       folder: place.path ?? "",
@@ -110,9 +110,8 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
     const place = folder();
     if (!place) return null;
     const at = scope();
-    if (place.repository === false && place.repositories.length === 0 && at.kind !== "tool-call") return "Turn diffs are unavailable because this project is not a git repository.";
+    if (place.repository === false && at.kind !== "tool-call") return "Turn diffs are unavailable because this project is not a git repository.";
     if (missingTurn()) return "No completed turns yet.";
-    if (at.kind !== "turn" && at.kind !== "tool-call" && place.access) return place.access;
     return null;
   };
 
@@ -174,7 +173,7 @@ function Comparison(
   const state = props.shown.state;
   const phase = computed(() => state().phase);
   const none = computed(() => state().files === 0);
-  const tests = computed(() => state().tests);
+  const tests = () => state().tests;
   const withTree = computed(() => treeOpen() && phase() === "ready" && !none());
   const body = () => {
     if (phase() === "loading") return <Loading label={props.label} />;
@@ -190,13 +189,13 @@ function Comparison(
     }
     if (phase() === "raw") return <Raw reason={state().message ?? ""} text={props.shown.rust.text()} />;
     if (none()) {
-      return tests() > 0 ? (
-        <View class="flex-1 items-center justify-center gap-2 px-5">
-          <Text class="text-center text-xs text-muted-foreground">{`${tests()} test ${tests() === 1 ? "file" : "files"} hidden`}</Text>
-          <Button variant="link" size="xs" label="Show test files" onPress={() => setHideTests(false)} />
-        </View>
-      ) : (
-        <Message text="No net changes in this selection." />
+      return (
+        <If when={tests() > 0} else={<Message text="No net changes in this selection." />}>
+          <View class="flex-1 items-center justify-center gap-2 px-5">
+            <Text class="text-center text-xs text-muted-foreground">{`${tests()} test ${tests() === 1 ? "file" : "files"} hidden`}</Text>
+            <Button variant="link" size="xs" label="Show test files" onPress={() => setHideTests(false)} />
+          </View>
+        </If>
       );
     }
     return <Code chat={props.chat} shown={props.shown} wrap={props.wrap} section={props.section} windows={props.windows} control={props.control} />;
@@ -213,7 +212,9 @@ function Comparison(
       <Split onResize={(sizes) => batch(() => sizes[1] && setTreeWidth(sizes[1]))}>
         <SplitPanel minSize={256}>{body()}</SplitPanel>
         <SplitPanel size={untracked(treeWidth)} minSize={TREE.min} maxSize={TREE.max} visible={withTree()}>
-          {withTree() ? <FileTree shown={props.shown} onOpen={props.onOpen} /> : null}
+          <If when={withTree()}>
+            <FileTree shown={props.shown} onOpen={props.onOpen} />
+          </If>
         </SplitPanel>
       </Split>
     </View>

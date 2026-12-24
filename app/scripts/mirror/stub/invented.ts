@@ -2,7 +2,7 @@ export interface InventedFile { path: string; previousPath: string | null; chang
 export interface Invented { title: string; cwd: string; branch: string; files: Record<string, { text?: string; base64?: string }>; ignored: string[]; scopes: { branch: InventedFile[]; workingTree: InventedFile[] }; commits: { sha: string; subject: string; committedAt: string; files: InventedFile[] }[]; turns: { number: number; at: string; diff: string }[]; refs: { name: string; remote: boolean }[] }
 export const invented: Invented = {
  "title": "harbor-api",
- "cwd": "C:/work/harbor-api",
+ "cwd": "C:/work/worktrees/harbor-api/refactor-queue",
  "branch": "refactor/queue",
  "files": {
   ".env": {
@@ -366,7 +366,7 @@ export const invented: Invented = {
    "remote": false
   },
   {
-   "name": "feat/tide-alerts",
+   "name": "release/2.4",
    "remote": false
   },
   {
@@ -374,15 +374,19 @@ export const invented: Invented = {
    "remote": false
   },
   {
+   "name": "feature/health-check",
+   "remote": false
+  },
+  {
    "name": "origin/main",
    "remote": true
   },
   {
-   "name": "origin/feat/tide-alerts",
+   "name": "origin/feature/new-billing",
    "remote": true
   },
   {
-   "name": "origin/chore/node-24",
+   "name": "origin/release/2.3",
    "remote": true
   }
  ]

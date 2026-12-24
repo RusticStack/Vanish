@@ -10,6 +10,8 @@ mod source;
 
 use nsh_core::prelude::*;
 
+pub use detail::change_patch;
+
 pub fn register(registry: &mut Registry) {
     registry
         .module::<links::ChatLinks>()

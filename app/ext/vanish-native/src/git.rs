@@ -31,6 +31,16 @@ use world::At;
 
 use crate::live::{ListChange, Rows};
 
+pub fn register(registry: &mut Registry) {
+    registry
+        .module::<Git>()
+        .class::<Checkout>()
+        .class::<CommitFiles>()
+        .class::<Branches>()
+        .class::<Workspace>()
+        .class::<ChatRepositories>();
+}
+
 /// Where Git works: the folder of a chat, or of the new chat of a project.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct GitPlace {
