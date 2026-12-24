@@ -10,6 +10,7 @@ use vanish_rpc::{Acks, CallError};
 
 use crate::core::{Core, Session};
 use crate::errors::refusal;
+use crate::later;
 use crate::mode::{Mode, while_wanted};
 use crate::shell::Applied;
 use crate::{ServerKey, SyncStatus};
@@ -182,13 +183,17 @@ async fn follow(core: &Rc<Core>, key: &ServerKey, session: &Session) -> Outcome 
                     server.shell.cached_identity = None;
                 }
                 let applied = server.shell.apply(item, changes);
+                server.shell.current_at = crate::time::now().epoch_millis();
                 server.list_unsaved.notify_one();
                 Some(applied)
             });
             match applied {
                 None => return Outcome::SessionEnded,
                 Some(Applied::NeedSnapshot) => return Outcome::Resubscribe,
-                Some(Applied::Ok) if marker => deadline = None,
+                Some(Applied::Ok) if marker => {
+                    deadline = None;
+                    tokio::task::spawn_local(later::send(core.clone(), key.clone()));
+                }
                 Some(Applied::Ok) => {}
             }
         }

@@ -15,6 +15,7 @@ use vanish_rpc::PingGroup;
 use crate::activity::Looking;
 use crate::changes::{Changes, ChatChanges, ServerChanges};
 use crate::chat_sync::ChatEntry;
+use crate::later::Later;
 use crate::mode::Mode;
 use crate::ports::{self, Forward};
 use crate::shell::{ChatList, ShellStore};
@@ -63,6 +64,8 @@ pub(crate) struct Server {
     pub pending: HashMap<Id, Arc<Vec<PendingMessage>>>,
     /// Threads a launch is still creating.
     pub launching: HashSet<Id>,
+    /// Settled or snoozed while the server was away.
+    pub later: Vec<Later>,
     /// Commands of one thread go to the server one after another.
     pub lanes: HashMap<Id, Rc<tokio::sync::Mutex<()>>>,
     /// The app came to the front: subscriptions start over to be sure nothing was lost.
