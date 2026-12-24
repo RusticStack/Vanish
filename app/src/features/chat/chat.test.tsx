@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { expect, open, test, type App } from "nsh/test";
 
 const settled = { "vanish.settings": JSON.stringify({ introSeen: true, threadPanelOpen: false }), "vanish.sidebar": JSON.stringify({ settledOpen: true }) };
 
@@ -9,6 +9,11 @@ async function chat(title: string) {
   await app.press(`role:button[${title}]`);
   await app.waitFor(`role:header[${title}]`);
   return app;
+}
+/** Goes down from the start of the conversation until it is there. */
+async function find(app: App, selector: string) {
+  await app.wheel("label:Conversation", { y: -6000 });
+  for (let tries = 0; tries < 10 && !app.shows(selector); tries++) await app.wheel("label:Conversation", { y: 300 });
 }
 const finished = "Refactor the event queue";
 const long = "Write the setup guide";
@@ -93,8 +98,8 @@ test("an answer is copied as it was written", async () => {
 test("a failed turn says what happened", async () => {
   const app = await chat("Add rate limits to the public routes");
   await app.waitFor("Usage limit reached.");
-  await app.wheel("label:Conversation", { y: -6000 });
   // A subagent that failed stands under the closed turn, as its own row.
+  await find(app, "The page does not exist.");
   await app.waitFor("Update the docs");
   await app.waitFor("The page does not exist.");
   expect(app.shows("Review the public API")).toBe(false);
@@ -140,8 +145,9 @@ test("a chat opens at the last message when the settings say so", async () => {
 
 test("files and what was attached are chips in the text", async () => {
   const app = await chat("Add rate limits to the public routes");
-  await app.wheel("label:Conversation", { y: -6000 });
-  await app.press("role:button[Terminal excerpt, Terminal 1 lines 3 to 5. Show details]");
+  const excerpt = "role:button[Terminal excerpt, Terminal 1 lines 3 to 5. Show details]";
+  await find(app, excerpt);
+  await app.press(excerpt);
   await app.waitFor("Lines 3–5");
   await app.keyboard.press("escape");
   await app.waitFor("Lines 3–5", { state: "gone" });

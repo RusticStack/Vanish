@@ -1,5 +1,5 @@
 // What floats over the rows: errors at the top, the way back to the end, and the strip of turns.
-import { computed, effect, signal, Text, View, type Accessor } from "nsh";
+import { computed, effect, linkedSignal, signal, Text, View, type Accessor } from "nsh";
 import type { ChatMark } from "vanish-native";
 import { Button, cx, focusRing, Icon, onPhone, phone, press } from "../../ui";
 import { TextButton } from "./parts";
@@ -17,12 +17,9 @@ function waits(view: ChatView): string {
 }
 
 export function ToEnd(props: { view: ChatView; position: Position }) {
-  const shown = signal(props.position.away());
+  const shown = linkedSignal(() => (props.position.away(), false));
   effect(() => {
-    if (!props.position.away()) {
-      shown.set(false);
-      return;
-    }
+    if (!props.position.away()) return;
     const timer = setTimeout(() => shown.set(true), DELAY);
     return () => clearTimeout(timer);
   });

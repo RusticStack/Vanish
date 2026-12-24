@@ -859,6 +859,7 @@ const agent = (id: string, title: string, rest: Partial<ChatAgent>): ChatAgent =
 function events(): ChatRow[] {
   const long = Array.from({ length: 30 }, (_, line) => `Line ${line + 1} of a long message that somebody pasted from a log file.`).join("\n");
   const bodies: ChatRowBody[] = [
+    { kind: "page", data: { attachment: "page", title: "Load of the last night", pictures: [{ attachment: "page-wide", width: 736, height: 220 }, { attachment: "page-narrow", width: 360, height: 300 }] } },
     prompt("p-long", long),
     prompt("p-files", "Look at these.", { files: [{ id: "f1", name: "screenshot.png", mime: "image/png", kind: "image", size: "PNG · 1.2 MB" }, { id: "f2", name: "error-report-of-last-night.pdf", mime: "application/pdf", kind: "file", size: "PDF · 340 KB" }], modelSwitch: "Switched to Claude Opus 5.5" }),
     prompt("p-contexts", "Why does [Terminal 1 lines 3 to 5](vanish-context://v1/terminal/c1) fail since [queue.rs](vanish-context://v1/mention/c2)? See [Seed the database](vanish-context://v1/thread/c4) and [an old excerpt](vanish-context://v1/terminal/gone).", {
