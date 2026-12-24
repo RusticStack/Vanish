@@ -20,7 +20,7 @@ function words(state: GitHubState): { title: string; text: string; ok: boolean; 
   if (state.signedIn === "unknown") {
     return { ok: false, title: "Could not check the GitHub sign-in", text: state.detail ?? "The GitHub CLI did not say whether it is signed in." };
   }
-  return { ok: true, title: state.account ? `Signed in as ${state.account}` : "Signed in to GitHub", text: "Pull requests are read and created with the GitHub CLI. Vanish never sees the sign-in." };
+  return { ok: true, title: state.account ? `Signed in as ${state.account}` : "Signed in to GitHub", text: "Vanish reads pull requests with the GitHub CLI and never sees the sign-in." };
 }
 
 function GitHubRow(props: { server: string }) {

@@ -67,9 +67,9 @@ export interface SettingsFileModule {
 export type McpGroup = "signedIn" | "needsSignIn" | "other";
 export type McpTone = "ready" | "muted" | "warning" | "error";
 export interface McpNote { label: string; detail: string; tone: McpTone }
-export interface McpServerRow { name: string; address: string; command: boolean; group: McpGroup; note?: McpNote | null; canSignIn: boolean; unreachable: boolean; off: boolean; eager?: boolean | null }
+export interface McpServerRow { name: string; address: string; command: boolean; group: McpGroup; note?: McpNote | null; canSignIn: boolean; unreachable: boolean; off: boolean }
 export type FoundState = "new" | "added" | "off" | "unsupported";
-export interface FoundServer { name: string; address?: string | null; command: boolean; from: string; files: string; agents: string[]; state: FoundState; eager?: boolean | null }
+export interface FoundServer { name: string; address?: string | null; command: boolean; from: string; files: string; agents: string[]; state: FoundState }
 export interface McpFailure { key: string; name: string; agent: string; project?: string | null; chat?: string | null; needsSignIn: boolean; origin: "server" | "project" | "agent"; removable: boolean }
 export interface ToolApproval { key: string; tool: string; project: string; agent: string }
 export interface McpState {
@@ -100,7 +100,6 @@ export interface McpModule {
   problem(server: string, draft: McpDraft): McpProblem | null;
   save(server: string, draft: McpDraft): Promise<void>;
   turnOn(server: string, name: string, found: boolean): Promise<void>;
-  setEager(server: string, name: string, eager: boolean): Promise<void>;
   remove(server: string, project: string | null, name: string, origin: "server" | "project" | "agent"): Promise<void>;
   signIn(server: string, project: string | null, name: string, chat: string | null): Promise<string | null>;
   finishSignIn(server: string, project: string | null, name: string, chat: string | null, address: string): Promise<void>;

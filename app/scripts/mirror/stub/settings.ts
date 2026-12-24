@@ -10,7 +10,7 @@ const own = new Map<string, unknown>(), over = new Map<string, unknown>(), waiti
 type Watcher = { scope: SettingsScope; path: string; held: string; listener: (setting: Setting | null) => void };
 const watchers = new Set<Watcher>();
 const at = (value: any, path: string) => { const dot = path.indexOf("."); if (dot < 0) return value?.[path]; return value?.[path.slice(0, dot)]?.[path.slice(dot + 1)]; };
-const named = ["disabledSkills", "eagerMcpServers", "disabledAgentMcpServers"];
+const named = ["disabledSkills", "disabledAgentMcpServers"];
 const base = (path: string) => { const dot = path.indexOf("."); if (dot > 0 && named.includes(path.slice(0, dot))) return defaults[path.slice(0, dot)].includes(path.slice(dot + 1)); return at(defaults, path) ?? null; };
 const serverValue = (server: SampleServer, path: string) => { const key = server.server + "/" + path; if (own.has(key)) return own.get(key); const given = at(server.settings, path); return given === undefined ? base(path) : given; };
 const projectAt = (key: string) => { const [server, project] = key.split("/"); return { server: server!, project: project! }; };

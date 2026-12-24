@@ -201,20 +201,20 @@ export const sourceControl = page("source-control", [
     ],
   },
   {
-    title: "Commits & pull requests",
+    title: "Commits",
     entries: [
       {
         id: "source-control-writing-style",
-        title: "Commit and pull request writing",
-        description: "Choose how generated commit messages and pull request texts are written.",
-        terms: "repository conventions conventional commits custom instructions titles descriptions style",
+        title: "Commit messages",
+        description: "Choose how generated commit messages are written.",
+        terms: "repository conventions conventional commits custom instructions writing style",
         kind: "custom",
         server: "sourceControlWritingStyle.mode",
       },
       {
         id: "source-control-writer-model",
         title: "Writer model",
-        description: "Choose the model for commit messages, pull request texts and branch names.",
+        description: "Choose the model for commit messages and branch names.",
         terms: "generation provider commit",
         kind: "custom",
         server: "sourceControlWriterModelSelection",
@@ -505,8 +505,8 @@ export const labs = page("labs", [
       {
         id: "background-compaction-beta",
         title: "Background compaction",
-        description: "Summarize a long thread while the agent goes on, instead of a pause when its context is full.",
-        terms: "compact context window summarize codex claude",
+        description: "Summarize a long Codex thread while the agent goes on, instead of a pause when its context is full.",
+        terms: "compact context window summarize codex",
         kind: "switch",
         server: "backgroundCompactionEnabled",
       },

@@ -60,7 +60,6 @@ function ServerTools(props: { server: string; label: string }) {
     act(`Could not remove ${name}`, mcp.remove(props.server, at, name, origin));
   };
   const open = (origin: "saved" | "agent", source: string) => form.set(mcp.draft(props.server, origin, source));
-  const setEager = (name: string, eager: boolean) => act(`Could not change ${name}`, mcp.setEager(props.server, name, eager));
 
   const Actions = (row: { server: McpServerRow; own: boolean }) => {
     const leaving = signal(false);
@@ -116,7 +115,7 @@ function ServerTools(props: { server: string; label: string }) {
               <If when={titled()}><GroupLine title={entry().title} /></If>
               <Each of={entry().rows} key={(row) => row.name}>
                 {(row) => (
-                  <ServerLine row={row()} locked={!table.own && locked()} onEager={(eager) => setEager(row().name, eager)}>
+                  <ServerLine row={row()}>
                     <Actions server={row()} own={table.own} />
                   </ServerLine>
                 )}
@@ -211,7 +210,6 @@ function ServerTools(props: { server: string; label: string }) {
                       <FoundLine
                         row={row()}
                         locked={locked()}
-                        onEager={(eager) => setEager(row().name, eager)}
                         onAdd={() => open("agent", row().name)}
                         onTurnOn={() => act(`Could not turn on ${row().name}`, mcp.turnOn(props.server, row().name, true))}
                       />

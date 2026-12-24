@@ -1,7 +1,7 @@
 // The tables of MCP servers: the ones Vanish gives every agent, and the ones agents bring along.
 import { computed, Text, View, type JSX } from "nsh";
 import type { FoundServer, McpServerRow, McpTone } from "vanish-native";
-import { Button, cx, Icon, ProviderIcon, Switch, tooltip, type ProviderName } from "../../../ui";
+import { Button, cx, Icon, ProviderIcon, tooltip, type ProviderName } from "../../../ui";
 
 const dots: Record<McpTone, string> = {
   ready: "bg-muted-foreground/45",
@@ -37,27 +37,17 @@ function Name(props: { name: string; command: boolean; dimmed: boolean }) {
   );
 }
 
-function Address(props: { text: string; eager?: boolean | null; disabled: boolean; name: string; onEager: (eager: boolean) => void }) {
-  return (
-    <View class="min-w-0 flex-1 gap-1">
-      <Text class="font-mono text-xs text-muted-foreground truncate" tooltip={tooltip(props.text)}>{props.text}</Text>
-      <If when={typeof props.eager === "boolean"}>
-        <View class="flex-row items-center gap-2">
-          <Switch checked={props.eager === true} disabled={props.disabled} accessibilityLabel={`Start ${props.name} with every Claude session`} onChange={props.onEager} />
-          <Text class="min-w-0 flex-1 text-xs text-muted-foreground">Start with every Claude session</Text>
-        </View>
-      </If>
-    </View>
-  );
-}
+const Address = (props: { text: string }) => (
+  <Text class="min-w-0 flex-1 font-mono text-xs text-muted-foreground truncate" tooltip={tooltip(props.text)}>{props.text}</Text>
+);
 
 const line = "min-h-11 flex-row items-center gap-4 border-t border-border px-4 py-1.5 first:border-t-0";
 
-export function ServerLine(props: { row: McpServerRow; locked: boolean; onEager: (eager: boolean) => void; children: JSX.Element }) {
+export function ServerLine(props: { row: McpServerRow; children: JSX.Element }) {
   return (
     <View class={line} role="group" accessibilityLabel={props.row.name}>
       <Name name={props.row.name} command={props.row.command} dimmed={props.row.off} />
-      <Address text={props.row.address} eager={props.row.eager} disabled={props.locked} name={props.row.name} onEager={props.onEager} />
+      <Address text={props.row.address} />
       <If when={props.row.note}>
         {(note) => (
           <View class="flex-row items-center gap-1.5" tooltip={tooltip(note().detail)} accessibilityLabel={`${note().label}. ${note().detail}`}>
@@ -73,14 +63,14 @@ export function ServerLine(props: { row: McpServerRow; locked: boolean; onEager:
 
 const providers: Record<string, ProviderName> = { claudeAgent: "claude", codex: "codex", antigravity: "antigravity" };
 
-export function FoundLine(props: { row: FoundServer; locked: boolean; onEager: (eager: boolean) => void; onAdd: () => void; onTurnOn: () => void }) {
+export function FoundLine(props: { row: FoundServer; locked: boolean; onAdd: () => void; onTurnOn: () => void }) {
   // The row is replaced with every check; its buttons stay as long as its state does.
   const state = computed(() => props.row.state);
   const quiet = () => state() !== "new";
   return (
     <View class={line} role="group" accessibilityLabel={props.row.name}>
       <Name name={props.row.name} command={props.row.command} dimmed={quiet()} />
-      <Address text={props.row.address ?? "SSE transport"} eager={props.row.state === "added" ? null : props.row.eager} disabled={props.locked} name={props.row.name} onEager={props.onEager} />
+      <Address text={props.row.address ?? "SSE transport"} />
       <View class={cx("w-36 flex-row items-center gap-1.5", quiet() && "opacity-64")} tooltip={tooltip(props.row.files)}>
           <Each of={props.row.agents.filter((agent) => agent in providers)} key={(agent) => agent}>
             {(agent) => <ProviderIcon provider={providers[agent()]!} size="sm" />}
