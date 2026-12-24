@@ -4,6 +4,7 @@ import { computed, Scroll, signal, Text, View } from "nsh";
 import { draftKey, moveContexts, moveDraft, replace, runCommand } from "../../shell/api";
 import { Button, cx, EmptyState, focusRing, Icon, Input, Popover, ProjectIcon } from "../../ui";
 import { addProject } from "./add-project";
+import { Choice } from "./choice";
 import { sidebarData, type ProjectEntry } from "./data";
 
 interface Target {
@@ -69,15 +70,14 @@ function ProjectPicker(props: Target) {
       class="w-72 p-1"
       trigger={
         <View
-          class={cx("flex-row items-center gap-1.5 rounded-lg px-1.5 hover:bg-accent", focusRing)}
+          class={cx("min-w-0 shrink flex-row items-center rounded-lg hover:bg-accent", focusRing)}
           role="button"
           focusable
           accessible
           accessibilityLabel={`Project: ${title()}`}
           accessibilityState={{ hasPopup: true, expanded: open() }}
         >
-          <Text class="max-w-80 truncate text-2xl font-semibold text-foreground">{title()}</Text>
-          <Icon name="chevron-down" size="md" />
+          <Text class="max-w-96 truncate text-3xl font-medium tracking-tight text-foreground">{title()}</Text>
         </View>
       }
     >
@@ -90,8 +90,8 @@ function ProjectPicker(props: Target) {
       </Scroll>
       {found().length === 0 ? <Text class="px-2 py-2 text-xs text-muted-foreground">No projects found</Text> : null}
       <View class="my-1 h-px bg-border" />
-      <Button variant="ghost" size="sm" class="justify-start" icon="plus" label="Add project" onPress={() => { open.set(false); addProject(); }} />
-      <Button variant="ghost" size="sm" class="justify-start" icon="message-square" label="No project" trailingIcon={props.projectId === null ? "check" : undefined} onPress={() => choose(null)} />
+      <Choice icon="plus" label="Add project" onPress={() => { open.set(false); addProject(); }} />
+      <Choice icon="message-square" label="No project" chosen={props.projectId === null} onPress={() => choose(null)} />
     </Popover>
   );
 }
@@ -102,13 +102,13 @@ export function NewThreadHero(props: Target) {
     <View class="items-center px-6 pb-6">
       {props.projectId === null ? (
         <View class="flex-row flex-wrap items-center justify-center">
-          <Text class="text-2xl font-semibold text-foreground" role="header">What should we build?</Text>
+          <Text class="text-3xl tracking-tight text-foreground" role="header">What should we build?</Text>
         </View>
       ) : (
         <View class="flex-row flex-wrap items-center justify-center" accessibilityLabel={`What should we build in ${entryOf(props)?.title ?? "it"}?`} role="header">
-          <Text class="text-2xl font-semibold text-muted-foreground">What should we build in </Text>
+          <Text class="mr-2 text-3xl tracking-tight text-foreground">What should we build in</Text>
           <ProjectPicker server={props.server} projectId={props.projectId} />
-          <Text class="text-2xl font-semibold text-muted-foreground">?</Text>
+          <Text class="text-3xl tracking-tight text-foreground">?</Text>
         </View>
       )}
     </View>

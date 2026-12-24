@@ -41,7 +41,7 @@ const project = (projectId, workspaceRoot, more = {}) => ({
 });
 const script = (id) => ({ id, name: "Run", command: "bun dev", icon: "play", runOnWorktreeCreate: false });
 const model = { instanceId: "codex", model: "gpt-5.5" };
-const folder = [{ path: "/work/docs", label: "Docs" }];
+const folder = [{ path: "/work/docs", name: "Docs" }];
 const a = project("a", "/work/a");
 const b = project("b", "/work/b");
 const win = project("win", "C:\\Work\\App");

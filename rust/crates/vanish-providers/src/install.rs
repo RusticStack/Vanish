@@ -51,7 +51,7 @@ fn shell(script: &str, env: &Env, folder: &Path) -> Command {
 
 fn idle(driver: Driver) -> ProviderInstallState {
     ProviderInstallState {
-        driver: ProviderDriverKind::new(driver.kind()).unwrap_or_default(),
+        driver: driver.id(),
         operation_id: None,
         phase: Phase::Idle,
         downloaded_bytes: 0,

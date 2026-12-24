@@ -1,0 +1,101 @@
+// A list with every state at once, for pictures and tests. The app never loads it.
+import { signal } from "nsh";
+import type { ChatRef } from "../../shell/api";
+import type { Details, MenuState, Options, ProjectEntry, Row, SidebarData, ThreadRow } from "./data";
+import { fixtureSidebar } from "./fixture";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const ago = (time: number) => Date.now() - time;
+
+const projects: ProjectEntry[] = [
+  { key: "harbor", title: "harbor-api", pinned: true, icon: null, picture: null, members: [{ server: "local", id: "harbor", path: "C:/work/harbor-api" }, { server: "studio", id: "harbor", path: "/home/dev/harbor-api" }] },
+  { key: "lantern", title: "paper-lantern", pinned: false, icon: null, picture: null, members: [{ server: "local", id: "lantern", path: "C:/work/paper-lantern" }] },
+  { key: "orchard", title: "orchard", pinned: false, icon: null, picture: null, members: [{ server: "studio", id: "orchard", path: "/home/dev/orchard" }] },
+];
+
+const pull = (number: number, state: "draft" | "open" | "merged" | "closed", checks: "passing" | "failing" | "pending" | null = null) => ({
+  number, state, checks, url: `https://github.com/example/harbor-api/pull/${number}`,
+});
+
+function thread(id: string, title: string, rest: Partial<ThreadRow> = {}): Row {
+  const project = projects.find((item) => item.key === (rest.project === undefined ? "harbor" : rest.project));
+  const studio = rest.server === "studio";
+  return {
+    kind: "thread",
+    thread: {
+      server: "local", thread: id, look: "card", section: "active", title, retitling: false,
+      project: project?.key ?? null, projectTitle: project?.title ?? null,
+      serverLabel: studio ? "Studio" : "This computer", thisMachine: !studio,
+      branch: "main", inWorktree: false, providers: ["claude"], status: "none", statusSince: null, recedes: true, unread: false,
+      time: ago(3 * HOUR), wakesAt: null, pinned: false, pullRequest: null, pullRequests: 0, subagents: 0, open: false, canSnooze: true,
+      group: null, lastInGroup: false, ...rest,
+    },
+  };
+}
+
+const members: ChatRef[] = [{ server: "local", thread: "g1" }, { server: "local", thread: "g2" }];
+
+const cards: [string, Row][] = [
+  ["draft:1", { kind: "draft", draft: { draft: "new/local/harbor", server: "local", projectId: "harbor", project: "harbor", projectTitle: "harbor-api", preview: "Look at why the nightly backup is twice as large since Tuesday", open: false } }],
+  ["divider", { kind: "divider" }],
+  ["local/pin", thread("pin", "Refactor the event queue", { section: "pinned", pinned: true, inWorktree: true, pullRequest: pull(42, "open", "passing"), pullRequests: 3 })],
+  ["local/run", thread("run", "Fix the flaky upload test", { status: "working", statusSince: ago(4 * MINUTE), providers: ["codex", "claude"], subagents: 2, pullRequest: pull(41, "draft", "failing"), pullRequests: 1 })],
+  ["local/ask", thread("ask", "Add rate limits to the public routes", { status: "approval", recedes: false })],
+  ["studio/why", thread("why", "Why does the sidebar flicker on resize?", { server: "studio", project: "orchard", status: "input", recedes: false })],
+  ["local/done", thread("done", "Write the setup guide", { project: "lantern", status: "done", recedes: false, unread: true, providers: ["antigravity"], pullRequest: pull(38, "merged"), pullRequests: 1 })],
+  ["group:g", { kind: "group", group: { group: "g", collapseKey: "active:g", section: "active", name: "Release 2.0", icon: { kind: "emoji", value: "\u{1F680}", color: null }, members, partial: false, collapsed: false, active: false, status: "none", pullRequests: 0, wakesAt: null } }],
+  ["local/g1", thread("g1", "Collect the breaking changes", { look: "member", group: "g", status: "failed", recedes: false })],
+  ["local/g2", thread("g2", "Draft the announcement", { look: "member", group: "g", lastInGroup: true, retitling: true })],
+  ["studio/limit", thread("limit", "Seed the database with sample orchards", { server: "studio", project: "orchard", status: "limited", recedes: false })],
+  ["studio/off", thread("off", "Measure the cold start on the small machine", { server: "studio", project: "orchard", status: "reconnecting" })],
+  ["local/woke", thread("woke", "Check the certificate before it expires", { project: null, status: "woke", recedes: false })],
+  ["shelf:snoozed", { kind: "shelf", shelf: { section: "snoozed", count: 1, open: true, first: true } }],
+  ["local/sleep", thread("sleep", "Ask the vendor about the new tariff", { look: "slim", section: "snoozed", project: "lantern", wakesAt: Date.now() + 20 * HOUR })],
+  ["shelf:settled", { kind: "shelf", shelf: { section: "settled", count: 34, open: true, first: false } }],
+  ["local/old", thread("old", "Ideas for the release notes", { look: "slim", section: "settled", project: null, time: ago(50 * HOUR) })],
+  ["more", { kind: "more", more: { project: null, count: 25, less: false } }],
+];
+
+const folders: [string, Row][] = [
+  ["folder:harbor", { kind: "folder", folder: { project: "harbor", title: "harbor-api", pinned: true, collapsed: false, hidden: 0, dot: null } }],
+  ...cards.filter(([, row]) => row.thread?.project === "harbor" && row.thread.look === "card").map(([key, row]): [string, Row] => [key, { ...row, thread: { ...row.thread!, look: "folder" } }]),
+  ["more:harbor", { kind: "more", more: { project: "harbor", count: 6, less: false } }],
+  ["folder:lantern", { kind: "folder", folder: { project: "lantern", title: "paper-lantern", pinned: false, collapsed: true, hidden: 4, dot: "attention" } }],
+  ["folder:orchard", { kind: "folder", folder: { project: "orchard", title: "orchard", pinned: false, collapsed: false, hidden: 0, dot: null } }],
+  ...cards.filter(([, row]) => row.thread?.project === "orchard").map(([key, row]): [string, Row] => [key, { ...row, thread: { ...row.thread!, look: "folderTwoLines" } }]),
+];
+
+const numbered = (rows: [string, Row][]) => {
+  let jump = 0;
+  return new Map(rows.map(([key, row]) => [key, row.kind === "thread" && jump < 9 ? { ...row, jump: ++jump } : row]));
+};
+
+export function sampleSidebar(): SidebarData {
+  const options = signal<Options | null>(null);
+  const lists = { cards: numbered(cards), folders: numbered(folders) };
+  const rows = () => (options()?.byProject ? lists.folders : lists.cards);
+  const state: MenuState = {
+    count: 1, pinned: 0, settled: 0, snoozed: 0, running: 0, canSnooze: true, canMarkUnread: 1, retitling: 0, grouped: 0,
+    groups: [{ id: "g", name: "Release 2.0" }], title: "Refactor the event queue", branch: "refactor/queue", path: "C:/work/harbor-api", canMove: true, canBecomeProject: false,
+  };
+  const details: Details = {
+    title: "Refactor the event queue", project: "harbor", projectTitle: "harbor-api", server: "This computer", thisMachine: true,
+    branch: "refactor/queue", worktree: "event-queue", provider: "claude", model: "Opus 5.6", account: "Work", earlier: ["Codex"], problem: "limit",
+    pullRequests: [pull(42, "open", "passing"), pull(40, "merged")],
+  };
+  return {
+    ...fixtureSidebar(),
+    keys: () => [...rows().keys()],
+    row: (key) => {
+      const row = rows().get(key) ?? { kind: "divider" };
+      const open = options()?.open;
+      return row.thread && open?.server === row.thread.server && open.thread === row.thread.thread ? { ...row, thread: { ...row.thread, open: true } } : row;
+    },
+    summary: () => ({ empty: null, older: "none" }),
+    projects: () => projects,
+    setOptions: options.set,
+    menu: (chats) => ({ ...state, count: chats.length, pinned: chats.filter((chat) => chat.thread === "pin").length }),
+    details: () => details,
+  };
+}
