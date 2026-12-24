@@ -91,28 +91,29 @@ pub(super) async fn discover(
             install_hint: GIT_HINT.to_owned(),
             detail: EffectOption(None),
         }],
-        source_control_providers: github.map(|kind| SourceControlProviderDiscoveryItem {
-            kind,
-            label: "GitHub".to_owned(),
-            executable: Some("gh".to_owned()),
-            status: status(&gh),
-            version: version(&gh),
-            install_hint: GH_HINT.to_owned(),
-            detail: EffectOption(None),
-            auth: SourceControlProviderAuth {
-                status: match (&account, &auth) {
-                    (Some(_), _) => SourceControlProviderAuthStatus::Authenticated,
-                    (None, Some(_)) => SourceControlProviderAuthStatus::Unauthenticated,
-                    (None, None) => SourceControlProviderAuthStatus::Unknown,
-                },
-                account: EffectOption(account.clone()),
-                host: EffectOption(host.clone()),
+        source_control_providers: github
+            .map(|kind| SourceControlProviderDiscoveryItem {
+                kind,
+                label: "GitHub".to_owned(),
+                executable: Some("gh".to_owned()),
+                status: status(&gh),
+                version: version(&gh),
+                install_hint: GH_HINT.to_owned(),
                 detail: EffectOption(None),
-                accounts: None,
-            },
-            app_sign_in: None,
-        })
-        .collect(),
+                auth: SourceControlProviderAuth {
+                    status: match (&account, &auth) {
+                        (Some(_), _) => SourceControlProviderAuthStatus::Authenticated,
+                        (None, Some(_)) => SourceControlProviderAuthStatus::Unauthenticated,
+                        (None, None) => SourceControlProviderAuthStatus::Unknown,
+                    },
+                    account: EffectOption(account.clone()),
+                    host: EffectOption(host.clone()),
+                    detail: EffectOption(None),
+                    accounts: None,
+                },
+                app_sign_in: None,
+            })
+            .collect(),
     })
 }
 

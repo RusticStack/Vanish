@@ -20,7 +20,10 @@ fn threads(conn: &Database, sql: &str) -> Result<Vec<ThreadId>, Error> {
     let mut statement = conn.prepare_cached(sql)?;
     let ids = statement.query_map([], |row| row.get::<_, String>(0))?;
     let ids = ids.collect::<Result<Vec<_>, _>>()?;
-    Ok(ids.into_iter().filter_map(|id| ThreadId::new(id).ok()).collect())
+    Ok(ids
+        .into_iter()
+        .filter_map(|id| ThreadId::new(id).ok())
+        .collect())
 }
 
 fn stored(conn: &Database, settings: &ServerSettings) -> Result<QuitEffects, Error> {
@@ -46,7 +49,10 @@ fn stored(conn: &Database, settings: &ServerSettings) -> Result<QuitEffects, Err
     )?;
     waiting.extend(held_for_limit_reset(conn, &limited, settings, now())?);
     let workflows = if settings.workflows_enabled {
-        count(conn, "SELECT count(*) FROM workflow_runs WHERE ended_at IS NULL")?
+        count(
+            conn,
+            "SELECT count(*) FROM workflow_runs WHERE ended_at IS NULL",
+        )?
     } else {
         0
     };
@@ -68,9 +74,21 @@ pub(super) async fn effects(
     };
     let server = &connection.server;
     let settings = server.records.settings.settings();
-    let stored = server.records.store.read(move |conn| stored(conn, &settings)).await;
-    let tasks = server.scheduled.list().await.map_err(|error| failed(error.message))?.tasks;
-    let next = tasks.iter().filter(|task| task.enabled && task.next_run_at.is_some()).count();
+    let stored = server
+        .records
+        .store
+        .read(move |conn| stored(conn, &settings))
+        .await;
+    let tasks = server
+        .scheduled
+        .list()
+        .await
+        .map_err(|error| failed(error.message))?
+        .tasks;
+    let next = tasks
+        .iter()
+        .filter(|task| task.enabled && task.next_run_at.is_some())
+        .count();
     Ok(QuitEffects {
         service: server.is_service,
         schedules: u32::try_from(next).unwrap_or(u32::MAX),

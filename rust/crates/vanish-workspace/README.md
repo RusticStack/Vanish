@@ -4,16 +4,16 @@ Projects on disk for the Vanish server. Calls block; run them off the async runt
 
 ## What it covers
 
-| Module | Replaces (apps/server/src unless noted) |
+| Module | What it does |
 | --- | --- |
-| `paths`, `root`, `known` | `workspace/WorkspacePaths.ts`, `KnownWorkspaces.ts`, `hostDrivePath.ts` |
-| `files`, `media` | `workspace/WorkspaceFileSystem.ts`, `fileHeaderMimeType.ts` |
-| `entries`, `index`, `rank`, `content`, `gitfacts`, `grams` | `workspace/WorkspaceEntries.ts`, `WorkspaceSearchIndex.ts`, `IgnorePatterns.ts` |
-| `folders`, `project`, `favicon` | `WorkspaceFolders.ts`, the loader of the project file, `ProjectFaviconResolver.ts` |
-| `attachments`, `assets`, `serve`, `signer`, `dimensions` | `attachmentStore.ts`, `assets/`, `MediaFile.ts`, `PayloadSigner.ts` |
-| `identity` | `project/RepositoryIdentityResolver.ts` |
-| `lease` | `workspaceLease.ts` |
-| `taskfolders`, `restore`, `managed` | `TaskFolders.ts`, `restoreMissingWorktree.ts`, `ManagedProjectFolders.ts` |
+| `paths`, `root`, `known` | paths that come from clients, and which folders belong to something the server knows |
+| `files`, `media` | reads, describes and writes single files; tells their types |
+| `entries`, `index`, `rank`, `content`, `gitfacts`, `grams` | lists and browses a workspace, finds files by name and by content |
+| `folders`, `project`, `favicon` | the repositories inside a project folder, its `vanish.json`, its icon |
+| `attachments`, `assets`, `serve`, `signer`, `dimensions` | stored attachments, signed URLs for files and the answers to them |
+| `identity` | which repository a folder belongs to, told by its remotes |
+| `lease` | who may work in a folder at the same time |
+| `taskfolders`, `restore`, `managed` | task folders, worktrees checked out again, folders the server makes itself |
 
 Wire shapes are those of `vanish-contracts`.
 
@@ -35,12 +35,10 @@ hung share does not stall other folders. A write that timed out may still land l
 Content search returns pages (250 ms each, 5 s while first reading a tree), reads with at
 most 8 threads and stops on `types::Cancel`.
 
-## Differences from the original
+## Good to know
 
-- Equal search scores order by modification time and path; the original leaves them in an
-  arbitrary order, so the first hit can differ between such ties.
-- The listing holds every visible file; the original could drop the oldest ones when more
-  than 25,002 files were indexed before ignored ones were filtered out.
+- Equal search scores order by modification time and path. The original left them in an
+  arbitrary order, so tests compare such ties as sets.
 - The index is rebuilt after a change instead of patched; it is capped at 500,000 files.
 - `truncated` also marks an answer that may be incomplete: a changed tree still being
   read, a failed read that may work later, or Git not answering.
@@ -48,17 +46,17 @@ most 8 threads and stops on `types::Cancel`.
   too). Repository identities are cached for a fixed time, without a config file check.
 - Windows: reserved names, streams and names ending in dots or spaces are refused;
   `\??\` paths count as network paths; media revisions use the write time. Links in a
-  plain project's task folder need the symlink right, as before.
+  plain project's task folder need the symlink right.
 
-## Missing
+## Not here
 
-Cloning (`vanish-github`), project records, agent session import, setup script terminals,
-MCP app and HTML-render script injection, document text extraction, source control media,
-tool output images, native app icons, theme backgrounds, image proof by content.
+Cloning (`vanish-github`), project records (`vanish-projects`), setup scripts (`vanish-setup`),
+scripts put into HTML pages and images in a tool's output (`vanish-assets`). Nothing extracts the
+text of documents, and a file with the extension of an image is taken for one.
 
 ## Tests
 
-`cargo test -p vanish-workspace` needs `git`. `tests/fixtures/record.mjs` re-records the
-original's answers for a tree of odd names. `examples/measure.rs` times listing and search.
+`cargo test -p vanish-workspace` needs `git`. `tests/fixtures` holds recorded
+answers for a tree of odd names. `examples/measure.rs` times listing and search.
 File-link cases print `SKIPPED` on a Windows user that cannot create symbolic links. Not
 run on Linux.
