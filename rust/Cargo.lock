@@ -2295,6 +2295,7 @@ dependencies = [
  "vanish-git",
  "vanish-github",
  "vanish-rpc",
+ "vanish-workspace",
 ]
 
 [[package]]
@@ -2421,12 +2422,14 @@ dependencies = [
  "saphyr-parser",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
  "tokio",
  "tracing",
  "url",
  "vanish-acp",
+ "vanish-ansi",
  "vanish-claude",
  "vanish-codex",
  "vanish-contracts",

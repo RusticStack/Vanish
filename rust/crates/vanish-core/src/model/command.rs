@@ -521,3 +521,32 @@ pub enum ProjectCommand {
         project_id: ProjectId,
     },
 }
+
+impl ProjectCommand {
+    #[must_use]
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Self::Create { .. } => "project.create",
+            Self::MetaUpdate { .. } => "project.meta.update",
+            Self::Delete { .. } => "project.delete",
+        }
+    }
+
+    #[must_use]
+    pub fn command_id(&self) -> &CommandId {
+        match self {
+            Self::Create { command_id, .. }
+            | Self::MetaUpdate { command_id, .. }
+            | Self::Delete { command_id, .. } => command_id,
+        }
+    }
+
+    #[must_use]
+    pub fn project_id(&self) -> &ProjectId {
+        match self {
+            Self::Create { project_id, .. }
+            | Self::MetaUpdate { project_id, .. }
+            | Self::Delete { project_id, .. } => project_id,
+        }
+    }
+}

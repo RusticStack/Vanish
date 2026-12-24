@@ -92,6 +92,7 @@ export function ApprovalCard(props: RequestCardProps) {
         />
       ) : null}
       {approval().patch ? <RequestPatch patch={approval().patch!} expanded={props.state.expanded()} /> : null}
+      {long() ? <Text class="text-xs text-muted-foreground">There is more than fits here. Scroll to read all of it.</Text> : null}
       {approval().reason ? <Text class="text-xs text-muted-foreground">{approval().reason}</Text> : null}
     </RequestFrame>
   );

@@ -14,7 +14,7 @@ export function ScopeBar(props: { projects?: boolean }) {
   const label = (server: string) => servers().find((entry) => entry.server === server)?.label;
   return (
     <View class="flex-row flex-wrap items-center gap-2 px-1" role="group" accessibilityLabel="Whose settings these are">
-      <Text class="text-sm text-muted-foreground">Settings for</Text>
+      <Text class="text-sm text-muted-foreground">Applying settings for</Text>
       {props.projects === false ? (
         <Text class="text-sm text-foreground">all projects</Text>
       ) : (
@@ -39,7 +39,7 @@ export function ScopeBar(props: { projects?: boolean }) {
       )}
       {several() ? (
         <View class="flex-row items-center gap-2">
-          <Text class="text-sm text-muted-foreground">on</Text>
+          <Text class="text-sm text-muted-foreground">{scope().server ? "on" : "across"}</Text>
           <Select
             size="compact"
             class="max-w-64"

@@ -70,7 +70,7 @@ function LastRun(props: { server: string; run: CleanupRun }) {
           <Text class="border-t border-border px-4 py-3 text-xs text-muted-foreground">Nothing needed cleanup.</Text>
         ) : (
           <View>
-            <List each={props.run.entries} keyExtractor={(entry) => entry.key} class="max-h-96" accessibilityLabel="What the last run did">
+            <List each={props.run.entries} viewport="parent" keyExtractor={(entry) => entry.key} accessibilityLabel="What the last run did">
               {(entry) => <EntryRow entry={entry()} />}
             </List>
             {props.run.omitted > 0 ? <Text class="border-t border-border px-4 py-2 text-xs text-muted-foreground">{`And ${props.run.omitted} more.`}</Text> : null}
