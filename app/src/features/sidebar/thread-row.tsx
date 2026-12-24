@@ -51,7 +51,7 @@ function Title(props: { id: string; row: ThreadRow }) {
     <If
       when={renaming() === props.id}
       else={
-        <Text class={cx("min-w-0 flex-1 truncate", onPhone() ? "text-base" : "text-sm", titleInk(props.row), props.class)}>
+        <Text class={cx("min-w-0 flex-1 truncate", onPhone() ? "text-base" : "text-sm", titleInk(props.row))}>
           {props.row.title}
         </Text>
       }
