@@ -80,7 +80,7 @@ export interface Branch { name: string; badge?: "current" | "worktree" | "remote
 /** What a new chat works on after a branch was picked. */
 export interface PickedBranch { branch: string; worktreePath?: string | null }
 export interface PreviousWorktree { branch?: string | null; path: string }
-export interface TrackedRepository { name: string; path: string }
+export interface TrackedRepository { name: string; path: string; /** Where it lies in the project, when the name does not say that. */ place?: string | null }
 export interface WorkspaceState {
   ready: boolean;
   /** A new chat may choose where it works. */
@@ -206,6 +206,10 @@ export class CommitFiles {
 const PAGE = 100;
 const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const cleanName = (text: string) => text.trim().replace(/\s+/g, "-");
+function placed(item: TrackedRepository, project: string): TrackedRepository {
+  const place = item.path.startsWith(project + "/") ? item.path.slice(project.length + 1) : null;
+  return { ...item, place: place === item.name ? null : place };
+}
 const samePath = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").replaceAll("\\", "/").toLowerCase() === (b ?? "").replaceAll("\\", "/").toLowerCase();
 export class Branches {
   dispose() {}
@@ -252,7 +256,7 @@ export class Workspace {
     return {
       ready: !unread && at !== undefined, offered: !chat && project !== undefined && (repository || project.repositories.length > 0), repository, branch: repositories.get(keyOf(this.place))?.branch ?? null, fixedName: chat && folderOf(this.place) ? (chat.worktree ? nameOf(chat.worktree) : "Local checkout") : null, fixedPath: chat ? folderOf(this.place) : null,
       previous: last ? { branch: last.branch, path: last.worktree! } : null, worktreeByDefault: project?.worktreeByDefault ?? false, fromOriginByDefault: project?.fromOriginByDefault ?? true,
-      base: at?.repository ? (at.branches.some((b) => b.name === at.defaultBranch) ? at.defaultBranch : at.branch) : null, repositories: project?.repositories ?? [], reading: unread,
+      base: at?.repository ? (at.branches.some((b) => b.name === at.defaultBranch) ? at.defaultBranch : at.branch) : null, repositories: (project?.repositories ?? []).map((item) => placed(item, project!.folder)), reading: unread,
     };
   }
   onChange(listener: (state: WorkspaceState) => void): () => void { return watch(() => this.now(), listener); }
@@ -270,7 +274,7 @@ export class ChatRepositories {
     return {
       offered: open || shown.length > 0, open, explains: shown.length === 0 && open && statusOf(this.place)?.repository === false, reading: unread, ownFolder: false, adding: adding.get(this.key) ?? null,
       shown: shown.map(({ tracked, at }) => ({ ...tracked, detail: !at?.repository ? "Not a Git repository" : (at.branch ?? "Detached HEAD"), failed: false, insertions: at?.files.reduce((n, f) => n + f.insertions, 0) ?? 0, deletions: at?.files.reduce((n, f) => n + f.deletions, 0) ?? 0, pinned: pinned.has(tracked.path) })),
-      others: (inPlace ? rows : []).filter((item) => !shown.includes(item)).map(({ tracked }) => tracked),
+      others: (inPlace ? rows : []).filter((item) => !shown.includes(item)).map(({ tracked }) => placed(tracked, project!.folder)),
     };
   }
   onChange(listener: (state: RepositoriesState) => void): () => void { return watch(() => this.now(), listener); }

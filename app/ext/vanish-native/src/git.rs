@@ -266,6 +266,18 @@ pub struct PreviousWorktree {
 pub struct TrackedRepository {
     pub name: String,
     pub path: String,
+    /// Where it lies in the project, when the name does not say that.
+    pub place: Option<String>,
+}
+
+impl TrackedRepository {
+    fn of(item: &Tracked, project: Option<&world::Project>) -> Self {
+        Self {
+            name: item.name.clone(),
+            path: item.path.clone(),
+            place: project.and_then(|project| item.place(&project.folder)),
+        }
+    }
 }
 
 /// Where a chat works, or a new one may.
@@ -740,10 +752,7 @@ fn workspace(place: &GitPlace) -> WorkspaceState {
     };
     let choices: Vec<_> = repositories::choices(&tracked)
         .into_iter()
-        .map(|item| TrackedRepository {
-            name: item.name.clone(),
-            path: item.path.clone(),
-        })
+        .map(|item| TrackedRepository::of(item, at.project.as_ref()))
         .collect();
     let base = main
         .as_ref()
@@ -882,10 +891,8 @@ fn surroundings(place: &GitPlace) -> Surroundings {
         own: own.as_ref(),
         in_place,
     };
-    let others = reach.others().into_iter().map(|item| TrackedRepository {
-        name: item.name.clone(),
-        path: item.path.clone(),
-    });
+    let others = reach.others().into_iter();
+    let others = others.map(|item| TrackedRepository::of(item, at.project.as_ref()));
     Surroundings {
         shown: reach.shown(),
         others: others.collect(),
