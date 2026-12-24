@@ -9,6 +9,7 @@ export * from "./preview";
 export * from "./settings";
 export * from "./accounts";
 export * from "./sidebar";
+export * from "./snapshots";
 export * from "./terminal";
 export * from "./types";
 export * from "./usage";

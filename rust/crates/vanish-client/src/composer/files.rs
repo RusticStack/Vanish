@@ -25,14 +25,28 @@ const MAX_REMOTE_FILE: u64 = 2 * 1024 * 1024 * 1024;
 #[derive(Clone)]
 pub enum NewFile {
     Path(PathBuf),
-    Bytes { name: String, bytes: Vec<u8> },
+    Bytes {
+        name: String,
+        bytes: Vec<u8>,
+        window: Option<CapturedWindow>,
+    },
+}
+
+/// The window of another program that a picture shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapturedWindow {
+    pub app: String,
+    pub title: String,
+    /// ISO time.
+    pub taken_at: String,
 }
 
 impl std::fmt::Debug for NewFile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Path(path) => f.debug_tuple("Path").field(path).finish(),
-            Self::Bytes { name, bytes } => f
+            Self::Bytes { name, bytes, .. } => f
                 .debug_struct("Bytes")
                 .field("name", name)
                 .field("bytes", &bytes.len())
@@ -70,6 +84,8 @@ pub struct Prepared {
     pub size: u64,
     /// Of the source, to notice the same file twice.
     pub digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<CapturedWindow>,
 }
 
 impl Prepared {
@@ -183,6 +199,7 @@ fn attach_picture(
         owned: true,
         size: bytes.len() as u64,
         digest,
+        window: None,
     })
 }
 
@@ -198,14 +215,18 @@ fn intake(
     place: ServerPlace,
     resize: bool,
 ) -> Result<Intake, CommandError> {
-    let (name, bytes, path) = match file {
-        NewFile::Bytes { name, bytes } => (name, Some(bytes), None),
+    let (name, bytes, window, path) = match file {
+        NewFile::Bytes {
+            name,
+            bytes,
+            window,
+        } => (name, Some(bytes), window, None),
         NewFile::Path(path) => {
             let name = path
                 .file_name()
                 .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy())
                 .into_owned();
-            (name, None, Some(path))
+            (name, None, None, Some(path))
         }
     };
     let unreadable = || told(format!("'{name}' is empty or could not be read."));
@@ -250,6 +271,7 @@ fn intake(
                 owned: false,
                 size,
                 digest: None,
+                window: None,
             }));
         }
         (None, path) => {
@@ -264,7 +286,8 @@ fn intake(
     if bytes.len() as u64 <= MAX_SOURCE
         && let Some(format) = picture::kind(&bytes)
     {
-        return attach_picture(folder, &name, &bytes, format, resize).map(Intake::Attached);
+        let picture = attach_picture(folder, &name, &bytes, format, resize)?;
+        return Ok(Intake::Attached(Prepared { window, ..picture }));
     }
     if bytes.len() as u64 > MAX_FILE {
         return Err(told(format!(
@@ -289,6 +312,7 @@ fn intake(
         owned,
         size: bytes.len() as u64,
         digest: Some(digest(&bytes)),
+        window: None,
     }))
 }
 
@@ -338,6 +362,7 @@ mod tests {
         NewFile::Bytes {
             name: name.to_owned(),
             bytes: bytes.to_vec(),
+            window: None,
         }
     }
 

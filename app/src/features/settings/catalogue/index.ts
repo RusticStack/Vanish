@@ -3,6 +3,7 @@ import { appearance } from "./appearance";
 import { browser } from "./browser";
 import { chat, diffs, general } from "./device";
 import { labs, maintenance, sourceControl, threads, worktrees } from "./server";
+import { snapshots } from "./snapshots";
 import { onPhone } from "../../../ui";
 import type { Entry, PageCatalogue } from "./types";
 
@@ -11,6 +12,7 @@ const deskOnly = new Set([
   "thread-notifications", "notifications-only-when-needed", "in-app-notifications", "agents-on-quit",
   "navigation-entries", "send-shortcut", "side-thread-open-target", "file-link-open-target", "screen-reader-window-title", "diff-layout", "proactive-panels",
   "shared-panel-width", "chat-width", "interface-font", "prompt-font", "code-font", "terminal-font", "separate-fonts", "thread-popout-windows",
+  "snap-shot-enabled", "snap-shot-shortcut",
 ]);
 
 /** What only a finger does. */
@@ -22,7 +24,7 @@ const without = (ids: ReadonlySet<string>, pages: readonly PageCatalogue[]): rea
     sections: page.sections.map((section) => ({ ...section, entries: section.entries.filter((entry) => !ids.has(entry.id)) })).filter((section) => section.entries.length > 0),
   }));
 
-const all: readonly PageCatalogue[] = [general, appearance, chat, diffs, threads, browser, sourceControl, worktrees, maintenance, labs];
+const all: readonly PageCatalogue[] = [general, appearance, chat, diffs, snapshots, threads, browser, sourceControl, worktrees, maintenance, labs];
 export const catalogue = without(onPhone() ? deskOnly : phoneOnly, all);
 
 /** The entry with this id. A wrong id is a mistake in the code. */

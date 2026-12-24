@@ -40,8 +40,8 @@ pub use actions::{
 pub use answers::AnswerBook;
 pub use context::{CompactionOffer, ContextUse, compaction_offer, context_use};
 pub use files::{
-    FileKind, Intake, MAX_ATTACHMENTS, MAX_PICTURES, NewFile, Prepared, ServerPlace, discard,
-    prepare,
+    CapturedWindow, FileKind, Intake, MAX_ATTACHMENTS, MAX_PICTURES, NewFile, Prepared,
+    ServerPlace, discard, prepare,
 };
 pub use goal::{Goal, goal, token_text};
 pub use history::written_before;

@@ -29,6 +29,7 @@ import { loadSettings, setSetting, setting, settingsLoaded } from "./settings";
 import { useShellCommands } from "./shell-commands";
 import { SidebarFrame } from "./SidebarFrame";
 import { SIDEBAR_MIN, sidebarEdge, sidebarLeast, sidebarResized, sidebarWidth } from "./sidebar-width";
+import { useSnapShots } from "./snapshots";
 import { useAppearance } from "./appearance";
 import { useWindowTitle } from "./window-title";
 import { useZoom, zoomOnWheel } from "./zoom";
@@ -126,6 +127,7 @@ export function Shell() {
   useSession();
   useWindowTitle();
   usePopouts();
+  useSnapShots();
   useQuit();
 
   return (

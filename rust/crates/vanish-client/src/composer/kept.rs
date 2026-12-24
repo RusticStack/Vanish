@@ -128,6 +128,7 @@ mod tests {
                 owned: true,
                 size: 7,
                 digest: None,
+                window: None,
             }
         };
         assert_eq!(load(folder.path()).unwrap(), Kept::new());

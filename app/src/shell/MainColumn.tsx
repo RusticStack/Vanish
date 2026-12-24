@@ -6,8 +6,8 @@ import { chatEntries, ChatTitle, Crumb, titleTyped } from "../features/sidebar";
 import { UsageBar, UsagePage } from "../features/usage";
 import { WorkflowsBar, WorkflowsPage } from "../features/workflows";
 import { ContextMenu, type MenuEntry } from "../ui";
-import { CardToggle, ChatPane, PanelButtons, useCard, WithDrawer, type Card, type Target } from "./chat-pane";
-import { chatKey, client, findProject, findThread, sameChat, type Project } from "./client";
+import { CardToggle, ChatPane, PanelButtons, useCard, WithDrawer, type Card } from "./chat-pane";
+import { chatKey, findProject, findThread, type Project } from "./client";
 import { GalleryPage } from "./GalleryPage";
 import { focusWithin } from "./keys/context";
 import { PullRequestBadge } from "./PullRequestBadge";
@@ -15,28 +15,15 @@ import { currentChat, route } from "./navigation";
 import { panelKey } from "./panels";
 import { isPoppedOut, PoppedOut } from "./popout";
 import { openProjectSettings } from "./project-settings";
-import { hasNoProjects, NoProjects, ProjectMark } from "./projects";
+import { NoProjects, ProjectMark } from "./projects";
 import { registerRegion } from "./regions";
 import { ServerNotice } from "./ServerNotice";
 import { setting } from "./settings";
 import { settingsLabel } from "./settings-nav";
+import { bare, chatTarget } from "./shown";
 import { BrandCorner } from "./SidebarFrame";
 import { Slot } from "./Slot";
 import { startNewChat } from "./unsent";
-
-/** What a chat or draft route shows: the draft of `home` is in the first project. It changes
- *  only with what it names, not with every change of the thread. */
-const chatTarget = computed<Target | null>(() => {
-  const at = route();
-  if (at.name === "chat") return { chat: at.chat, server: at.chat.server, projectId: findThread(at.chat)?.projectId ?? null };
-  if (at.name === "draft") return { chat: null, server: at.server, projectId: at.projectId };
-  if (at.name !== "home") return null;
-  const project = client().projects()[0];
-  return { chat: null, server: project?.server ?? client().connections()[0]?.server ?? "local", projectId: project?.id ?? null };
-}, { equals: (a, b) => a === b || (a !== null && b !== null && sameChat(a.chat, b.chat) && a.server === b.server && a.projectId === b.projectId) });
-
-/** Nothing to write to yet; a chat without a project has a route of its own. */
-const bare = computed(() => route().name === "home" && hasNoProjects());
 
 const pageTitles = { workflows: "Workflows", usage: "Usage", gallery: "Control gallery" } as const;
 

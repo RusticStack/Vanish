@@ -42,6 +42,7 @@ mod pull_request;
 mod server;
 mod settings;
 mod sidebar;
+mod snapshots;
 mod terminal;
 mod thread_origin;
 mod thread_panel;
@@ -83,6 +84,7 @@ fn native(registry: &mut Registry) {
         .module::<pull_request::PullRequestChats>()
         .class::<new_project::ProjectClones>()
         .module::<sidebar::Sidebar>()
+        .module::<snapshots::SnapShots>()
         .class::<thread_origin::ThreadOrigins>()
         .class::<thread_panel::ThreadPanelFeed>()
         .module::<agent_news::AgentProgramNews>()
