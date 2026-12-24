@@ -737,9 +737,16 @@ async fn gives_agents_what_they_ask_for() {
         "{text}"
     );
     android.calls();
-    let (answer, text) = call("device_type", json!({"text": "hello", "submit": true})).await;
+    let (answer, text) = call(
+        "device_type",
+        json!({"text": "hello world", "submit": true}),
+    )
+    .await;
     assert!(!answer.is_error, "{text}");
-    assert_eq!(android.calls(), ["key hello0 2", "key 28 2"]);
+    assert_eq!(
+        android.calls(),
+        ["key hello 0 2", "key world0 2", "key 28 2"]
+    );
 
     let app = android.dir.path().join("app.apk");
     std::fs::write(&app, "good").unwrap();

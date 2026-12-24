@@ -30,6 +30,11 @@ const SLOP: f64 = 0.012;
 const STEP: Duration = Duration::from_millis(24);
 /// It rests before it leaves, so that the list does not go on by itself.
 const REST: Duration = Duration::from_millis(120);
+/// Android keeps this many letters its keyboard sent at once and forgets the others.
+const BURST: usize = 6;
+const BETWEEN_BURSTS: Duration = Duration::from_millis(10);
+/// Longer text is pasted, which takes no longer for more.
+const TYPED: usize = 120;
 /// Near the edge a finger means the system's gestures.
 const EDGE: f64 = 0.06;
 
@@ -340,14 +345,22 @@ impl Input {
 
     pub(crate) async fn write(&self, control: &Control, text: String) -> Result<(), ControlError> {
         // Its keyboard has only these letters; anything else is pasted.
-        if text.bytes().all(|byte| matches!(byte, b' '..=b'~')) {
-            let event = KeyboardEvent {
-                event_type: PRESS,
-                text,
-                ..KeyboardEvent::default()
-            };
-            control.call::<Empty>("sendKey", &event).await?;
-            return Ok(());
+        if text.len() <= TYPED && text.bytes().all(|byte| matches!(byte, b' '..=b'~')) {
+            let mut rest = text.as_str();
+            loop {
+                let (burst, after) = rest.split_at(rest.len().min(BURST));
+                let event = KeyboardEvent {
+                    event_type: PRESS,
+                    text: burst.to_owned(),
+                    ..KeyboardEvent::default()
+                };
+                control.call::<Empty>("sendKey", &event).await?;
+                if after.is_empty() {
+                    return Ok(());
+                }
+                rest = after;
+                tokio::time::sleep(BETWEEN_BURSTS).await;
+            }
         }
         control
             .call::<Empty>("setClipboard", &ClipData { text })

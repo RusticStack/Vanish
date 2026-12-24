@@ -158,9 +158,12 @@ impl Live {
             })
             .await;
         let (mut count, mut size) = (0, 0);
-        while let Ok(bytes) = tokio::time::timeout(Duration::from_secs(1), viewer.bytes()).await {
+        // An emulator that has just started takes its time.
+        let mut patience = Duration::from_secs(10);
+        while let Ok(bytes) = tokio::time::timeout(patience, viewer.bytes()).await {
             if count == 0 {
                 println!("the wheel moved something after {:?}", started.elapsed());
+                patience = Duration::from_secs(1);
             }
             (count, size) = (count + 1, size + bytes.len());
             viewer.send(&FromViewer::Ack).await;
