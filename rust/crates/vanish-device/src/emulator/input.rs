@@ -25,6 +25,9 @@ const SCROLLER: i32 = 10;
 const LINE: f64 = 0.02;
 /// It has to move this far before an app takes it for scrolling and not for a tap.
 const SLOP: f64 = 0.012;
+/// A list only starts to scroll with the first movement it sees and moves with the next. It sees what
+/// comes within one of its frames as one.
+const SEEN: Duration = Duration::from_millis(40);
 /// It rests before it leaves, so that the list does not go on by itself.
 const REST: Duration = Duration::from_millis(120);
 /// Near the edge a finger means the system's gestures.
@@ -177,7 +180,7 @@ impl Input {
         (x, y): (f64, f64),
         (right, down): (f64, f64),
     ) -> Result<(), ControlError> {
-        let (width, height) = if self.turns % 2 == 0 {
+        let (width, height) = if self.turns.is_multiple_of(2) {
             self.size
         } else {
             (self.size.1, self.size.0)
@@ -212,11 +215,14 @@ impl Input {
                         SLOP.copysign(delta)
                     }
                 };
-                Scrolling {
+                let at = Scrolling {
                     x: at.x - slop(right),
                     y: at.y - slop(down),
                     ..at
-                }
+                };
+                self.touch(control, SCROLLER, at.x, at.y, 1).await?;
+                tokio::time::sleep(SEEN).await;
+                at
             }
         };
         at.x = inside(at.x - right);

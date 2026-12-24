@@ -140,7 +140,7 @@ fn small(bytes: &[u8]) -> Option<Frame> {
             let mut sum = [0_u32; 3];
             for y in rows.clone() {
                 let line = &pixels[y * row + columns.start * 4..y * row + columns.end * 4];
-                for pixel in line.chunks_exact(4) {
+                for pixel in line.as_chunks::<4>().0 {
                     for (sum, value) in sum.iter_mut().zip(pixel) {
                         *sum += u32::from(*value);
                     }

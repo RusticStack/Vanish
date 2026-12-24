@@ -73,7 +73,7 @@ pub(super) struct ClipData {
 }
 
 /// What the screen shows, three bytes for each pixel.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Frame {
     pub(crate) width: u32,
     pub(crate) height: u32,

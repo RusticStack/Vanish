@@ -144,6 +144,10 @@ impl Live {
         println!("quiet after {quiet} more pictures");
 
         let before = self.devices.elements(&self.id).await.unwrap();
+        // Reading the elements may have changed something.
+        while !viewer.is_quiet(Duration::from_secs(1)).await {
+            viewer.send(&FromViewer::Ack).await;
+        }
         let started = Instant::now();
         viewer
             .send(&FromViewer::Scroll {
@@ -308,18 +312,10 @@ impl Live {
         let before = self.devices.detail(&self.id).await.unwrap();
         println!("{before:?}");
         let dark = DeviceAppearance::Dark;
-        let detail = self
-            .act(DeviceAction::SetAppearance {
-                value: dark.clone(),
-            })
-            .await;
+        let detail = self.act(DeviceAction::SetAppearance { value: dark }).await;
         assert_eq!(detail.appearance, Some(dark));
         let large = DeviceTextSize::Large;
-        let detail = self
-            .act(DeviceAction::SetTextSize {
-                value: large.clone(),
-            })
-            .await;
+        let detail = self.act(DeviceAction::SetTextSize { value: large }).await;
         assert_eq!(detail.text_size, Some(large));
         let detail = self
             .act(DeviceAction::SetReduceMotion { value: true })

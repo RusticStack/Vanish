@@ -202,14 +202,20 @@ async fn decode(
 
 /// Makes a picture whenever there is a new one and a viewer can take it.
 async fn encode(screen: Weak<Screen>, mut pictures: watch::Receiver<Option<Raw>>) {
+    let mut shown = None;
     while pictures.changed().await.is_ok() {
         let Some(screen) = screen.upgrade() else {
             return;
         };
         screen.hungry.notified().await;
-        let Some(raw) = pictures.borrow_and_update().clone() else {
+        let raw = pictures.borrow_and_update().clone();
+        // Some apps draw the same again and again.
+        if raw == shown {
+            screen.hungry.notify_one();
             continue;
-        };
+        }
+        shown.clone_from(&raw);
+        let Some(raw) = raw else { continue };
         match tokio::task::spawn_blocking(move || raw.jpeg()).await {
             Ok(Ok(jpeg)) => {
                 screen.say(None);

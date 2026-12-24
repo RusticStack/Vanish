@@ -380,6 +380,11 @@ async fn shows_and_touches_an_emulator() {
         "a still screen sends nothing"
     );
     assert_eq!(android.looks(), 1);
+    android.show(android.screen());
+    assert!(
+        viewer.is_quiet(Duration::from_millis(300)).await,
+        "the same again is no picture"
+    );
 
     let touch = |phase, x, y| FromViewer::Touch {
         phase,
@@ -420,6 +425,23 @@ async fn shows_and_touches_an_emulator() {
             .iter()
             .map(|line| (*line).to_owned())
             .collect::<Vec<_>>()
+    );
+    // One step of the wheel: the list needs a second movement before it scrolls.
+    let wheel = FromViewer::Scroll {
+        x: 0.5,
+        y: 0.5,
+        delta_x: 0.0,
+        delta_y: 3.0,
+    };
+    viewer.send(&wheel).await;
+    assert_eq!(
+        told(&android, 4).await,
+        [
+            "touch 10 539,1199 1",
+            "touch 10 539,1170 1",
+            "touch 10 539,1026 1",
+            "touch 10 539,1026 0",
+        ]
     );
     // Turned to the left the glass stays as it was.
     let turned = Screen {

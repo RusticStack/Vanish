@@ -139,7 +139,6 @@ impl ChatSessions {
             device_tools: settings.as_ref().is_some_and(|settings| {
                 devices_for(&*mcp.host, settings, &thread.project_id).is_some()
             }),
-            ..McpSession::default()
         };
         if let Some(settings) = &settings {
             mcp.gateway.lead(settings, &mut session);

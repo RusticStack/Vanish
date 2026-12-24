@@ -11,7 +11,7 @@ use crate::emulator::Frame;
 const QUALITY: u8 = 80;
 
 /// What a screen shows, as its source has it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Raw {
     Rgb(Frame),
     Yuv(Arc<YuvFrame>),
