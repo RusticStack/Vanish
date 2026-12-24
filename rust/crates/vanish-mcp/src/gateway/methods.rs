@@ -202,8 +202,9 @@ impl Mcp {
         let settings = self.settings.get()?;
         let enabled = settings.mcp_gateway_enabled;
         let servers = self.configured(&settings, input.project_id.as_ref());
-        let servers = stream::iter(&servers)
-            .map(|server| self.shown(server, enabled))
+        // A borrowed item would keep the server from sending this future to another thread.
+        let servers = stream::iter(servers)
+            .map(|server| async move { self.shown(&server, enabled).await })
             .buffered(AT_ONCE)
             .collect()
             .await;
@@ -221,8 +222,11 @@ impl Mcp {
     pub async fn server_icons(&self) -> Result<McpServerIcons, Box<ServerSettingsError>> {
         let settings = self.settings.get()?;
         let servers = self.configured(&settings, None);
-        let icons: Vec<_> = stream::iter(&servers)
-            .map(async |server| Some((server.name.clone(), self.icon_of(server).await?)))
+        let icons: Vec<_> = stream::iter(servers)
+            .map(|server| async move {
+                let icon = self.icon_of(&server).await?;
+                Some((server.name, icon))
+            })
             .buffered(AT_ONCE)
             .collect()
             .await;
