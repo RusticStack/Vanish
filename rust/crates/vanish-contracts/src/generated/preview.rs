@@ -57,14 +57,14 @@ Preset(PreviewViewportSettingPreset) = Some("preset"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewViewportSettingFill {
     #[serde(rename = "_tag")]
     pub tag: lit::Fill,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewViewportSettingFreeform {
@@ -80,7 +80,7 @@ checked!(
     check_preview_viewport_setting_freeform
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewViewportSettingPreset {
@@ -127,7 +127,7 @@ GalaxyS24 = "galaxy-s24",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveredLocalServer {
     #[serde(deserialize_with = "de_string")]
@@ -150,7 +150,7 @@ pub struct DiscoveredLocalServer {
     pub agent: Option<Option<DiscoveredLocalServerAgent>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveredLocalServerTerminal {
     pub thread_id: ThreadId,
@@ -158,13 +158,9 @@ pub struct DiscoveredLocalServerTerminal {
     pub terminal_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DiscoveredLocalServerAgent {
-    pub thread_id: ThreadId,
-}
+pub type DiscoveredLocalServerAgent = OrchestrationV2GetNativeChildWorkInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveredLocalServerList {
     pub servers: Vec<DiscoveredLocalServer>,
@@ -173,7 +169,7 @@ pub struct DiscoveredLocalServerList {
     pub configured_url_probing: Option<lit::True>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct HtmlPreviewTheme {
     pub appearance: OrchestrationV2SearchThreadInputTheme,
@@ -181,7 +177,7 @@ pub struct HtmlPreviewTheme {
     pub colors: IndexMap<String, String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAdjustInput {
     pub thread_id: ThreadId,
@@ -209,7 +205,7 @@ Cache = "cache",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewClearProfileError {
     #[serde(rename = "_tag")]
@@ -218,14 +214,14 @@ pub struct PreviewClearProfileError {
     pub cause: Value,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewClearProfileInput {
     #[serde(deserialize_with = "de_string_4")]
     pub profile_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewCloseInput {
     pub thread_id: ThreadId,
@@ -237,7 +233,7 @@ pub struct PreviewCloseInput {
     pub tab_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewControlRequiredError {
     #[serde(rename = "_tag")]
@@ -253,7 +249,7 @@ PreviewControlRequiredError(PreviewControlRequiredError) = Some("PreviewControlR
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewSessionLookupError {
     #[serde(rename = "_tag")]
@@ -262,7 +258,7 @@ pub struct PreviewSessionLookupError {
     pub tab_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewInvalidUrlError {
     #[serde(rename = "_tag")]
@@ -294,7 +290,7 @@ Closed(PreviewEventClosed) = Some("closed"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewEventOpened {
     #[serde(deserialize_with = "de_string")]
@@ -310,7 +306,7 @@ pub struct PreviewEventOpened {
     pub snapshot: PreviewSessionSnapshot,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewSessionSnapshot {
     #[serde(deserialize_with = "de_string")]
@@ -365,14 +361,14 @@ LoadFailed(PreviewNavStatusLoadFailed) = Some("LoadFailed"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewNavStatusIdle {
     #[serde(rename = "_tag")]
     pub tag: lit::Idle,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewNavStatusLoading {
     #[serde(rename = "_tag")]
@@ -383,7 +379,7 @@ pub struct PreviewNavStatusLoading {
     pub title: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewNavStatusSuccess {
     #[serde(rename = "_tag")]
@@ -394,7 +390,7 @@ pub struct PreviewNavStatusSuccess {
     pub title: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewNavStatusLoadFailed {
     #[serde(rename = "_tag")]
@@ -410,21 +406,21 @@ pub struct PreviewNavStatusLoadFailed {
     pub download: Option<PreviewNavStatusLoadFailedDownload>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewNavStatusLoadFailedDownload {
     pub id: String,
     pub file_name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewSessionSnapshotRevealRequest {
     pub id: String,
     pub force: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewEventNavigated {
     #[serde(deserialize_with = "de_string")]
@@ -440,7 +436,7 @@ pub struct PreviewEventNavigated {
     pub snapshot: PreviewSessionSnapshot,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewEventResized {
     #[serde(deserialize_with = "de_string")]
@@ -458,7 +454,7 @@ pub struct PreviewEventResized {
     pub request: Option<PreviewEventResizedRequest>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewEventResizedRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -467,7 +463,7 @@ pub struct PreviewEventResizedRequest {
     pub clear: Option<PreviewAdjustInputClear>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewEventFailed {
     #[serde(deserialize_with = "de_string")]
@@ -495,7 +491,7 @@ pub struct PreviewEventFailed {
     pub can_go_forward: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewEventClosed {
     #[serde(deserialize_with = "de_string")]
@@ -510,13 +506,9 @@ pub struct PreviewEventClosed {
     pub r#type: lit::Closed,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PreviewListInput {
-    pub thread_id: ThreadId,
-}
+pub type PreviewListInput = OrchestrationV2GetNativeChildWorkInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewListResult {
     pub sessions: Vec<PreviewSessionSnapshot>,
@@ -526,7 +518,7 @@ pub struct PreviewListResult {
     pub revision: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewOpenInput {
     pub thread_id: ThreadId,
@@ -559,7 +551,7 @@ pub struct PreviewOpenInput {
     pub reveal: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewRenderedViewportSize {
     #[serde(deserialize_with = "de_u64_5")]
@@ -568,7 +560,7 @@ pub struct PreviewRenderedViewportSize {
     pub height: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewReportProfilesInput {
     #[serde(deserialize_with = "de_vec_browser_profile")]
@@ -583,7 +575,7 @@ pub struct PreviewReportProfilesInput {
     pub recording_frame_rate: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewReportStatusInput {
     pub thread_id: ThreadId,
@@ -594,7 +586,7 @@ pub struct PreviewReportStatusInput {
     pub can_go_forward: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewResizeInput {
     pub thread_id: ThreadId,
@@ -603,7 +595,7 @@ pub struct PreviewResizeInput {
     pub viewport: PreviewViewportSetting,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewStopLocalServerError {
     #[serde(rename = "_tag")]
@@ -626,7 +618,7 @@ SignalFailed = "signal-failed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewStopLocalServerInput {
     #[serde(deserialize_with = "de_u64_3")]
@@ -635,7 +627,7 @@ pub struct PreviewStopLocalServerInput {
     pub port: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewStreamHostSetup {
     pub need: PreviewStreamHostSetupNeed,
@@ -649,7 +641,7 @@ Libraries = "libraries",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewViewportSize {

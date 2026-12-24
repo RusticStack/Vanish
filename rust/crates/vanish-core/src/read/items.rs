@@ -54,6 +54,21 @@ pub(crate) fn began_at(item: &TurnItem) -> DateTimeUtc {
     any_item!(item, i => i.started_at.unwrap_or(i.updated_at))
 }
 
+/// The item itself, from a thread projection's list.
+pub(crate) fn from_projection(item: ProjectionItem) -> TurnItem {
+    macro_rules! same {
+        ($($kind:ident)+) => {
+            match item {
+                $(ProjectionItem::$kind(inner) => TurnItem::$kind(inner),)+
+            }
+        };
+    }
+    same!(Notification UserMessage AssistantMessage Reasoning ProposedPlan TodoList
+        UserInputRequest FileChange CommandExecution FileSearch WebSearch ApprovalRequest Checkpoint
+        RunInterruptRequest RunInterruptResult SystemNotice Error Compaction Handoff Fork
+        ThreadCreated SecretRequest LinkRequest HandoffRequest Subagent DynamicTool)
+}
+
 /// The same item as a thread projection lists it.
 pub(crate) fn into_projection(item: TurnItem) -> ProjectionItem {
     macro_rules! same {

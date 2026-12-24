@@ -24,7 +24,10 @@ pub(super) const SCOPE: &str = "scope";
 pub(super) const CHECKPOINT: &str = "checkpoint";
 pub(super) const HANDOFF: &str = "handoff";
 
-pub(super) fn encode<T: Serialize + ?Sized>(table: &'static str, value: &T) -> Result<String, Error> {
+pub(super) fn encode<T: Serialize + ?Sized>(
+    table: &'static str,
+    value: &T,
+) -> Result<String, Error> {
     serde_json::to_string(value).map_err(|error| Error::StoredRecord {
         table,
         cause: error.to_string(),
@@ -48,8 +51,13 @@ pub(crate) fn one<T: DeserializeOwned>(
     let mut statement = conn.prepare_cached(sql)?;
     let mut rows = statement.query(params)?;
     match rows.next()? {
-        Some(row) => decode(table, row.get_ref(0)?.as_str().map_err(vanish_db::rusqlite::Error::from)?)
-            .map(Some),
+        Some(row) => decode(
+            table,
+            row.get_ref(0)?
+                .as_str()
+                .map_err(vanish_db::rusqlite::Error::from)?,
+        )
+        .map(Some),
         None => Ok(None),
     }
 }
@@ -65,7 +73,10 @@ pub(crate) fn many<T: DeserializeOwned>(
     let mut rows = statement.query(params)?;
     let mut values = Vec::new();
     while let Some(row) = rows.next()? {
-        let body = row.get_ref(0)?.as_str().map_err(vanish_db::rusqlite::Error::from)?;
+        let body = row
+            .get_ref(0)?
+            .as_str()
+            .map_err(vanish_db::rusqlite::Error::from)?;
         values.push(decode(table, body)?);
     }
     Ok(values)
@@ -120,7 +131,11 @@ pub(super) fn thread(conn: &Connection, thread: &OrchestrationV2AppThread) -> Re
         params![
             thread.id.as_str(),
             thread.project_id.as_str(),
-            thread.lineage.parent_thread_id.as_ref().map(|id| id.as_str()),
+            thread
+                .lineage
+                .parent_thread_id
+                .as_ref()
+                .map(|id| id.as_str()),
             thread.lineage.root_thread_id.as_str(),
             millis(thread.archived_at),
             millis(thread.deleted_at),
@@ -241,6 +256,12 @@ pub(super) fn item_columns(item: &OrchestrationV2TurnItem) -> ItemColumns<'_> {
     })
 }
 
+/// Takes the messages of thread `?1` out of the search index, before their rows go.
+pub(super) const UNINDEX: [&str; 2] = [
+    "DELETE FROM search WHERE rowid IN (SELECT row FROM messages WHERE thread_id = ?1)",
+    "DELETE FROM search_cjk WHERE rowid IN (SELECT row FROM messages WHERE thread_id = ?1)",
+];
+
 pub(super) fn set_item_ordinal(item: &mut OrchestrationV2TurnItem, ordinal: u64) {
     any_item!(item, i => i.ordinal = ordinal);
 }
@@ -249,9 +270,14 @@ pub(super) fn set_item_ordinal(item: &mut OrchestrationV2TurnItem, ordinal: u64)
 /// tasks, messages to the user, widgets), so the work group around it never loads later.
 fn is_inline_output(body: &str) -> bool {
     let body = body.to_ascii_lowercase();
-    if ["htmlrender", "t3mcpapp", "\"viewedimagepath\"", "sentmessage"]
-        .iter()
-        .any(|marker| body.contains(marker))
+    if [
+        "htmlrender",
+        "t3mcpapp",
+        "\"viewedimagepath\"",
+        "sentmessage",
+    ]
+    .iter()
+    .any(|marker| body.contains(marker))
     {
         return true;
     }
@@ -260,9 +286,13 @@ fn is_inline_output(body: &str) -> bool {
     };
     // The names count with any one character between their words.
     let rest = body[start + "\"toolname\":\"".len()..].as_bytes();
-    [["delegate", "task\""].as_slice(), &["send", "to", "user\""], &["t3", "widget", "set\""]]
-        .iter()
-        .any(|words| (0..rest.len()).any(|at| matches_words(&rest[at..], words)))
+    [
+        ["delegate", "task\""].as_slice(),
+        &["send", "to", "user\""],
+        &["t3", "widget", "set\""],
+    ]
+    .iter()
+    .any(|words| (0..rest.len()).any(|at| matches_words(&rest[at..], words)))
 }
 
 fn matches_words(mut text: &[u8], words: &[&str]) -> bool {
@@ -411,7 +441,10 @@ pub(super) fn provider_thread(
     provider_thread: &OrchestrationV2ProviderThread,
 ) -> Result<(), Error> {
     let columns = Record {
-        thread_id: provider_thread.app_thread_id.as_ref().map_or("", |id| id.as_str()),
+        thread_id: provider_thread
+            .app_thread_id
+            .as_ref()
+            .map_or("", |id| id.as_str()),
         id: provider_thread.id.as_str(),
         status: Some(provider_thread.status.as_str()),
         owner_id: provider_thread.owner_node_id.as_ref().map(|id| id.as_str()),
@@ -599,23 +632,31 @@ pub(super) fn context_transfer(
 
 pub(super) fn provider_session(
     conn: &Connection,
+    thread_id: Option<&str>,
     session: &OrchestrationV2ProviderSession,
 ) -> Result<(), Error> {
     execute(
         conn,
-        "INSERT INTO provider_sessions (id, status, updated_at, body) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (id) DO UPDATE SET status = ?2, updated_at = ?3, body = ?4",
+        "INSERT INTO provider_sessions (id, status, updated_at, body, thread_id)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (id) DO UPDATE SET status = ?2, updated_at = ?3, body = ?4,
+           thread_id = COALESCE(?5, thread_id)",
         params![
             session.id.as_str(),
             session.status.as_str(),
             session.updated_at.epoch_millis(),
             encode("provider session", session)?,
+            thread_id,
         ],
     )?;
     Ok(())
 }
 
-pub(super) fn bind_session(conn: &Connection, session_id: &str, thread_id: &str) -> Result<(), Error> {
+pub(super) fn bind_session(
+    conn: &Connection,
+    session_id: &str,
+    thread_id: &str,
+) -> Result<(), Error> {
     execute(
         conn,
         "INSERT OR IGNORE INTO session_threads (session_id, thread_id) VALUES (?1, ?2)",

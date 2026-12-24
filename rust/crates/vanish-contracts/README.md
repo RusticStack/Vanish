@@ -16,6 +16,13 @@ applies the same trimming, defaults, limits, "absent / null" and unknown-variant
 
 Read JSON with `vanish_contracts::json::from_str` when it may hold lone UTF-16 surrogates.
 
+## Build cost
+
+Structs derive `Read` (`../vanish-contracts-derive`) instead of serde's `Deserialize`, which was
+most of the 4 GB this crate took to compile. It reads an object, never an array, and knows the
+`#[serde]` attributes used here; a struct that needs another derives `Deserialize`. A type that
+would repeat another is an alias of it.
+
 ## No sign-in
 
 Methods carry no scope, and the types that only served pairing, sessions, scopes, access links
@@ -39,7 +46,7 @@ token exchange, WebSocket ticket). A server that serves that client must enable 
 - Legacy inputs are not read: boolean `confirmQuit`, string writing style, lucide + monogram icon.
 - Non-finite numbers (`"NaN"`, `"Infinity"`) are written as today but not read.
 - Dates are read from ISO 8601 forms only. Integers written as `5.0` are rejected.
-- A lone surrogate becomes U+FFFD. A struct may also be given as a JSON array (serde).
+- A lone surrogate becomes U+FFFD.
 - A record key that does not match its pattern is dropped only if its value has the right type.
 - A `null` inside a forward compatible optional value reads as absent; the original drops the value.
 - Some rejection messages are worded differently.

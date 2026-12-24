@@ -1,0 +1,132 @@
+# vanish-native
+
+What the TSX of the app gets from Rust. `vanish-client` holds the state of every server and runs on a thread of its own; this crate reads it on NSH's thread and hands TSX small pieces. Types for TSX are generated from the Rust ones: never write them twice.
+
+## How a change reaches the screen
+
+1. The client applies what a server sent and, at most once per 16 ms, wakes NSH's thread.
+2. `live::run` takes the set of changes (which chats, which connections, not their content) and asks every part it concerns to read its snapshot again. A part nobody listens to is only marked, not read.
+3. A part compares with what TSX has and posts the difference: a value, the splices of a list, the new end of a text.
+4. `src/shell/live.ts` turns that into signals. Only what reads a changed signal is drawn.
+
+While nothing changes, nothing runs. TSX never sees JSON and keeps no copy.
+
+## Adding an area
+
+One file `src/<area>.rs` with a `#[module]`, two lines in `lib.rs` (`mod <area>;` and `.module::<area::Area>()` in `native`), and one file in the area's folder that turns the module into signals. Pure logic (grouping, sorting, words) goes in a crate under `rust/`, where it is tested without a screen. `threads.rs` is a complete example.
+
+### A value
+
+For anything small. `touches` says which changes can alter it; `read` builds it. TSX hears about it only when it differs.
+
+```rust
+thread_local! {
+    static LABELS: LiveValue<Vec<String>> = LiveValue::new(
+        |changes| changes.server_list,
+        |client| client.servers().iter().map(|server| server.label.clone()).collect(),
+    );
+}
+
+#[module]
+impl Area {
+    /// The names of the servers.
+    pub fn now() -> Vec<String> {
+        LABELS.with(LiveValue::now)
+    }
+    /// Hears every later state.
+    pub fn on_change(#[args(labels)] listener: Callback<Vec<String>>) -> Stop {
+        LABELS.with(|labels| labels.on_change(listener))
+    }
+}
+```
+
+```ts
+const labels = liveValue(Area);           // Accessor<string[]>
+```
+
+### A list
+
+For anything that can be long. `read` returns the rows in order by key; they stay in Rust. Give each row what is cheap to clone and compare: `Same(arc)` compares by pointer. `row` builds the small struct TSX sees, only for the rows it draws. When something besides the client's state decides about the rows (a filter, a folded section), keep it in a `thread_local` too and call `refresh()` after changing it.
+
+```rust
+thread_local! {
+    static ALL: LiveList<Same<ThreadShell>> = LiveList::new(|changes| …, |client| …);
+}
+pub fn keys() -> Vec<SharedString> { ALL.with(LiveList::keys) }
+pub fn row(key: String) -> Option<Thread> { ALL.with(|all| all.row(&key)).map(|row| Thread::from(&*row.0)) }
+pub fn on_change(#[args(change)] listener: Callback<ListChange>) -> Stop { ALL.with(|all| all.on_change(listener)) }
+```
+
+```tsx
+const threads = liveList(Area);
+<List each={threads.keys()} estimatedItemHeight={36}>
+  {(key) => <ListRow title={threads.row(key()).title} />}
+</List>
+```
+
+Pass `keys()` itself to `each`: `List` then keeps the cells, their height and the scroll place of everything that stayed. Read `threads.row(key())` where it is used, not once at the top. `threads.find(key)` is for a key that may not be in the list.
+
+### A command
+
+`live::command` sends and waits. The error is the text for the user.
+
+```rust
+/// Snoozes a thread until a time in epoch milliseconds.
+pub async fn snooze(server: String, thread: String, until: f64) -> Result<(), String> {
+    live::command(|client| client.thread_command(chat, ThreadCommand::Snooze { … })).await?;
+    Ok(())
+}
+```
+
+```ts
+await attempt("Could not snooze the thread", Area.snooze(server, thread, until)); // false: it failed, and a notice said why
+```
+
+Thread commands show their effect at once and take it back when they fail. Any other method of the protocol is `client.call::<Method>(server, &input)`.
+
+### A subscription
+
+A stream of the protocol that belongs to one screen. It is folded into a small state and ends when the screen's class instance is dropped.
+
+TSX makes one with `new Terminals(server)`; registered with `.class::<area::Terminals>()`.
+
+```rust
+/// The terminals of one chat.
+#[class]
+pub struct Terminals(LiveFeed<Vec<Terminal>>);
+
+#[class]
+impl Terminals {
+    /// Subscribes on a server.
+    pub fn new(server: String) -> Self {
+        Self(LiveFeed::new::<SubscribeTerminalMetadata>(ServerKey::new(server), &input, |state, event| match event {
+            FeedEvent::Value(value) => …,
+            FeedEvent::Restarted => state.clear(), // connected again: the values start over
+            FeedEvent::Failed(error) => …,
+        }))
+    }
+    // now() and on_change() as above
+}
+```
+
+### A text that streams
+
+`LiveText` posts only what was added, `liveText(source)` puts it together. The reply of a chat has its own way, `chat.rs`.
+
+### Anything else
+
+`live::client()` is the client, `live::listen` calls a function with every set of changes, `live::open_chat` opens one chat and calls a function with its changes until the returned value is dropped. All on NSH's thread: do nothing slow there. A thread of your own may hold a `Feed`.
+
+## The local log
+
+`Diagnostics` writes starts, normal ends and Rust panics to a local file, and tells whether the last run broke off. The panic hook is installed when the module loads and writes the message (quoted data removed, 300 characters), the place and a backtrace (16 KiB). A lock on `session.lock` tells a second instance from a run that did not end. Nothing is sent anywhere, and no chat text belongs in it. Headless tests write no log unless `VANISH_LOG_DIR` is set. A crash outside Rust leaves no entry; the next start says that the run broke off.
+
+## Invented data
+
+`VANISH_FIXTURES=1`, and every headless test, shows `src/fixtures` and starts no client. An area whose module is not behind `client()` checks `Live.fixtures()` in one place and uses `fixtureList(rows, keyOf)` or a signal instead.
+
+`VANISH_SERVER=ws://127.0.0.1:<port>` connects to that server instead of the one of this computer. `cargo run --example fake_server -- 2000 3` (in `rust/`, package `vanish-client`) is a server with 2,000 invented threads of which 3 stream; `scripts/live-test.sh` runs `Live.test.tsx` against it.
+
+## Checks
+
+`cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` here, `nsh check` and `nsh test` in `app/`.

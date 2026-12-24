@@ -1,20 +1,21 @@
 //! Queued runs (`QueuedRunOrder.ts`), and the helpers other planners use on them. Package C.
 
+mod commands;
+pub(crate) mod start;
+
 use std::collections::HashMap;
 
 use vanish_contracts::{
     MessageId, OrchestrationV2AppThread, OrchestrationV2ConversationMessage,
-    OrchestrationV2ExecutionNodeStatus, OrchestrationV2Run, OrchestrationV2RunAttemptStatus,
+    OrchestrationV2ExecutionNode, OrchestrationV2ExecutionNodeStatus, OrchestrationV2Run,
+    OrchestrationV2RunAttempt, OrchestrationV2RunAttemptStatus,
     OrchestrationV2RunStatus, RunId, ThreadId,
 };
 
 use super::{PlanBuilder, pull_requests};
-use crate::model::{Command, Error, EventBody};
+use crate::model::{Error, EventBody};
 
-/// Plans the commands [`super::decide`] sends here.
-pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
-    todo!("package C")
-}
+pub(super) use commands::{cancel, decide, disabled_for_project};
 
 /// The ordinal of the thread's next run.
 #[must_use]
@@ -143,18 +144,17 @@ pub fn cancel_queued_run(
 ) -> Result<(), Error> {
     let view = plan.decision().view;
     let now = plan.decision().now;
-    let Some(mut run) = plan.runs(thread_id)?.into_iter().find(|run| run.id == *run_id) else {
+    let Some(mut run) = plan.live_runs(thread_id)?.into_iter().find(|run| run.id == *run_id) else {
         return Ok(());
     };
-    let root = plan
-        .nodes(thread_id)?
-        .into_iter()
-        .find(|node| Some(&node.id) == run.root_node_id.as_ref());
-    let attempt = view
-        .run_attempts(thread_id)?
-        .iter()
-        .find(|attempt| Some(&attempt.id) == run.active_attempt_id.as_ref())
-        .cloned();
+    let root: Option<OrchestrationV2ExecutionNode> = match &run.root_node_id {
+        Some(id) => view.record("node", id.as_str())?,
+        None => None,
+    };
+    let attempt: Option<OrchestrationV2RunAttempt> = match &run.active_attempt_id {
+        Some(id) => view.record("attempt", id.as_str())?,
+        None => None,
+    };
     run.status = OrchestrationV2RunStatus::Cancelled;
     run.queue_position = Some(None);
     run.completed_at = Some(now);
@@ -175,5 +175,22 @@ pub fn cancel_queued_run(
     root.completed_at = Some(now);
     let meta = plan.meta(thread_id)?.run(&id).node(&root.id).instance(&instance);
     plan.push(meta, EventBody::NodeUpdated(Box::new(root)));
+    Ok(())
+}
+
+/// Moves a queued run to `position`.
+pub(super) fn set_position(
+    plan: &mut PlanBuilder<'_>,
+    run: &OrchestrationV2Run,
+    position: u64,
+) -> Result<(), Error> {
+    let mut meta = plan
+        .meta(&run.thread_id)?
+        .run(&run.id)
+        .instance(&run.provider_instance_id);
+    meta.node_id = run.root_node_id.clone();
+    let mut run = run.clone();
+    run.queue_position = Some(Some(position));
+    plan.push(meta, EventBody::RunUpdated(Box::new(run)));
     Ok(())
 }

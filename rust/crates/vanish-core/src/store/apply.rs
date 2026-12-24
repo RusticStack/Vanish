@@ -112,8 +112,12 @@ pub(super) fn normalize(
     let run_ordinals: HashMap<RunId, u64> = events
         .iter()
         .filter_map(|event| match event {
-            DomainEvent::RunCreated(event) => Some((event.payload.id.clone(), event.payload.ordinal)),
-            DomainEvent::RunUpdated(event) => Some((event.payload.id.clone(), event.payload.ordinal)),
+            DomainEvent::RunCreated(event) => {
+                Some((event.payload.id.clone(), event.payload.ordinal))
+            }
+            DomainEvent::RunUpdated(event) => {
+                Some((event.payload.id.clone(), event.payload.ordinal))
+            }
             _ => None,
         })
         .collect();
@@ -178,9 +182,9 @@ fn keep_recorded_answer(conn: &Connection, event: &mut DomainEvent) -> Result<()
             if let Some(OrchestrationV2TurnItem::UserInputRequest(stored)) =
                 reads::turn_item(conn, &item.id)?
             {
-                item.question_answer = stored.question_answer.filter(|answer| {
-                    answer.request_id == item.request_id.as_str()
-                });
+                item.question_answer = stored
+                    .question_answer
+                    .filter(|answer| answer.request_id == item.request_id.as_str());
             }
         }
         _ => {}
@@ -230,7 +234,11 @@ impl Threads {
         conn: &Connection,
         thread_id: &ThreadId,
     ) -> Result<Option<&mut OrchestrationV2AppThread>, Error> {
-        if let Some(index) = self.changed.iter().position(|thread| thread.id == *thread_id) {
+        if let Some(index) = self
+            .changed
+            .iter()
+            .position(|thread| thread.id == *thread_id)
+        {
             return Ok(self.changed.get_mut(index));
         }
         let Some(thread) = reads::thread(conn, thread_id)? else {
@@ -285,7 +293,8 @@ fn apply_one(
         DomainEvent::ThreadCreated(event) => {
             touches = false;
             threads.set(&event.payload);
-            if let Some(OrchestrationV2AppThreadForkedFrom::Run(from)) = &event.payload.forked_from {
+            if let Some(OrchestrationV2AppThreadForkedFrom::Run(from)) = &event.payload.forked_from
+            {
                 forks.push((
                     event.payload.id.clone(),
                     from.thread_id.clone(),
@@ -348,7 +357,9 @@ fn apply_one(
             let task = &event.payload;
             let kept = match task.completion_delivery {
                 Some(_) => None,
-                None => reads::subagent(conn, &task.id)?.and_then(|stored| stored.completion_delivery),
+                None => {
+                    reads::subagent(conn, &task.id)?.and_then(|stored| stored.completion_delivery)
+                }
             };
             match kept {
                 Some(delivery) => {
@@ -361,7 +372,7 @@ fn apply_one(
         }
         DomainEvent::ProviderSessionAttached(event) => {
             touches = false;
-            rows::provider_session(conn, &event.payload)?;
+            rows::provider_session(conn, Some(thread_id.as_str()), &event.payload)?;
             if event.r#type
                 == OrchestrationV2DomainEventProviderSessionAttachedType::ProviderSessionAttached
             {
@@ -388,12 +399,8 @@ fn apply_one(
             )?;
             rows::provider_thread(conn, provider_thread.as_ref().unwrap_or(&event.payload))?;
             let next = &event.payload;
-            // A placeholder of a queued message does not take over from the running one.
-            let placeholder = next.status == OrchestrationV2ProviderThreadStatus::NotLoaded
-                && next.first_run_ordinal.is_none()
-                && next.native_thread_ref.is_none()
-                && next.provider_session_id.is_none();
-            if let Some(app_thread_id) = next.app_thread_id.as_ref().filter(|_| !placeholder)
+            if let Some(app_thread_id) =
+                next.app_thread_id.as_ref().filter(|_| !is_placeholder(next))
                 && let Some(thread) = threads.get(conn, app_thread_id)?
             {
                 thread.active_provider_thread_id = Some(next.id.clone());
@@ -455,6 +462,34 @@ fn apply_one(
         thread.updated_at = event.occurred_at();
     }
     Ok(())
+}
+
+/// The thread as an event of it leaves it, for the later steps of the decision that planned it.
+/// Events that hold the whole thread are not for this.
+pub(crate) fn touch_thread(thread: &mut OrchestrationV2AppThread, event: &DomainEvent) {
+    match event {
+        DomainEvent::ThreadPullRequestLinkUpdated(event) => {
+            update_pull_request(thread, &event.payload);
+        }
+        DomainEvent::ProviderThreadUpdated(event)
+            if event.payload.app_thread_id.as_ref() == Some(&thread.id)
+                && !is_placeholder(&event.payload) =>
+        {
+            thread.active_provider_thread_id = Some(event.payload.id.clone());
+        }
+        _ => {}
+    }
+    if !cleanup(event) {
+        thread.updated_at = event.occurred_at();
+    }
+}
+
+/// A placeholder of a queued message does not take over from the running provider thread.
+fn is_placeholder(thread: &OrchestrationV2ProviderThread) -> bool {
+    thread.status == OrchestrationV2ProviderThreadStatus::NotLoaded
+        && thread.first_run_ordinal.is_none()
+        && thread.native_thread_ref.is_none()
+        && thread.provider_session_id.is_none()
 }
 
 /// Recovery and purges write without moving the thread in the lists.
@@ -579,10 +614,9 @@ fn link_key(host: &str, repository: &str, number: u64) -> (String, String, u64) 
 
 /// Whether the one link older events stored names the same pull request.
 fn linked_matches(linked: &ThreadLinkedPullRequest, updated: &ThreadPullRequestLink) -> bool {
-    let host = linked
-        .url
-        .split_once("://")
-        .map_or("unknown", |(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or("unknown"));
+    let host = linked.url.split_once("://").map_or("unknown", |(_, rest)| {
+        rest.split(['/', '?', '#']).next().unwrap_or("unknown")
+    });
     link_key(host, &linked.repository, linked.number)
         == link_key(&updated.host, &updated.repository, updated.number)
 }

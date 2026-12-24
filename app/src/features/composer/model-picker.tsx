@@ -1,0 +1,324 @@
+// Which account, model and effort the next message goes to.
+import { batch, cleanup, computed, effect, keymap, signal, Text, untracked, View, type InputRef, type ListRef, List } from "nsh";
+import { Button as Press } from "nsh/base";
+import { Badge, Button, cx, focusRing, Icon, Popover, ProviderIcon, ScrollArea, SearchInput, Select, Switch, tooltip } from "../../ui";
+import { attempt, provideKeyContext, registerCommands, shortcutFor } from "../../shell/api";
+import type { Composing, Model, ModelOption, ProviderInstance } from "./data";
+import { onModel, optionValue, reasoningOption, withOption } from "./logic";
+import { instanceOf, modelOf, optionsText } from "./modes";
+
+const FAVORITES = "favorites";
+const ROW = 32;
+
+interface Row {
+  id: string;
+  instance: ProviderInstance;
+  model: Model;
+}
+
+const idOf = (instance: ProviderInstance, model: Model) => `${instance.instanceId}/${model.slug}`;
+
+/** Lower is better; null does not match. */
+function score(words: readonly string[], row: Row): number | null {
+  const fields = [row.model.name, row.model.subProvider ?? "", row.instance.label, row.model.slug].map((field) => field.toLowerCase());
+  let sum = 0;
+  for (const word of words) {
+    const slot = fields.findIndex((field) => field.includes(word));
+    if (slot < 0) return null;
+    const at = fields[slot]!.indexOf(word);
+    sum += slot * 10 + (at === 0 ? 0 : /[^a-z0-9]/.test(fields[slot]![at - 1]!) ? 4 : 6);
+  }
+  return sum;
+}
+
+function OptionRow(props: { option: ModelOption; value: string | null; onChange: (value: string) => void }) {
+  return (
+    <View class="min-h-8 flex-row items-center gap-2 px-2">
+      <Text class="min-w-0 flex-1 text-sm text-popover-foreground">{props.option.label}</Text>
+      {props.option.type === "boolean" ? (
+        <Switch accessibilityLabel={props.option.label} checked={props.value === "true"} onChange={(on) => props.onChange(String(on))} />
+      ) : (
+        <Select
+          accessibilityLabel={props.option.label}
+          size="xs"
+          variant="ghost"
+          class="min-w-0"
+          value={props.value}
+          options={props.option.choices.map((choice) => ({ value: choice.id, label: choice.label, description: choice.description ?? undefined }))}
+          onChange={props.onChange}
+        />
+      )}
+    </View>
+  );
+}
+
+export function ModelPicker(props: { data: Composing; disabled: boolean; onClosed: () => void }) {
+  const open = signal(false);
+  const tab = signal(FAVORITES);
+  const query = signal("");
+  const at = signal(0);
+  const legacy = signal(false);
+  let search: InputRef | undefined;
+  let list: ListRef | undefined;
+
+  const providers = () => props.data.providers();
+  const selection = () => props.data.selection();
+  const instance = computed(() => instanceOf(providers(), selection()));
+  const model = computed(() => modelOf(providers(), selection()));
+  const locked = () => props.data.started();
+  /** Why an account cannot be chosen now. */
+  const blocked = (candidate: ProviderInstance) =>
+    candidate.problem ?? (locked() && !props.data.canSwitchTo(candidate.instanceId) ? "Start a new chat to use this account." : null);
+
+  const all = computed(() => providers().flatMap((candidate) => candidate.models.map((item): Row => ({ id: idOf(candidate, item), instance: candidate, model: item }))));
+  const isFavorite = (row: Row) => props.data.favorites().includes(row.id);
+  const current = () => (selection() ? `${selection()!.instanceId}/${selection()!.model}` : null);
+  const listed = computed(() => {
+    const words = query().toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length > 0) {
+      return all()
+        .flatMap((row) => {
+          const found = score(words, row);
+          return found === null ? [] : [{ row, rank: found - (isFavorite(row) ? 24 : 0) }];
+        })
+        .sort((a, b) => a.rank - b.rank)
+        .map(({ row }) => row);
+    }
+    if (tab() === FAVORITES) return all().filter(isFavorite);
+    const own = all().filter((row) => row.instance.instanceId === tab());
+    return [...own.filter(isFavorite), ...own.filter((row) => !isFavorite(row))];
+  });
+  const old = (row: Row) => row.model.isLegacy && !isFavorite(row) && row.id !== current();
+  const folded = () => query() === "" && tab() !== FAVORITES && listed().some(old);
+  const rows = computed(() => (folded() && !legacy() ? listed().filter((row) => !old(row)) : listed()));
+
+  const show = () => {
+    batch(() => {
+      const favorites = all().some((row) => isFavorite(row) && !blocked(row.instance));
+      tab.set(!locked() && favorites ? FAVORITES : (instance()?.instanceId ?? FAVORITES));
+      query.set("");
+      legacy.set(false);
+      at.set(Math.max(0, untracked(rows).findIndex((row) => row.id === current())));
+      open.set(true);
+    });
+  };
+  const close = () => {
+    if (!untracked(open)) return;
+    open.set(false);
+    props.onClosed();
+  };
+  const pick = (row: Row | undefined) => {
+    if (!row || blocked(row.instance)) return;
+    if (row.id !== untracked(current)) void attempt("Could not change the model", props.data.setSelection(onModel(untracked(selection), row.instance.instanceId, row.model)));
+  };
+  const setOption = (option: ModelOption, value: string) => {
+    const now = untracked(selection);
+    if (now) void attempt("Could not change the model", props.data.setSelection(withOption(now, option.id, value)));
+  };
+  const stepEffort = (step: 1 | -1) => {
+    const option = reasoningOption(untracked(model));
+    const now = untracked(selection);
+    if (!option || !now || option.choices.length < 2) return;
+    const index = option.choices.findIndex((choice) => choice.id === optionValue(option, now));
+    setOption(option, option.choices[(index + step + option.choices.length) % option.choices.length]!.id);
+  };
+  const move = (step: 1 | -1) => {
+    const count = untracked(rows).length;
+    if (count === 0) return;
+    at.update((index) => (index + step + count) % count);
+    list?.scrollToIndex({ index: untracked(at), animated: false, viewPosition: 0.5 });
+  };
+  const tabs = () => [FAVORITES, ...providers().filter((candidate) => !blocked(candidate)).map((candidate) => candidate.instanceId)];
+  const stepTab = (step: 1 | -1) => {
+    const ids = untracked(tabs);
+    batch(() => {
+      tab.set(ids[(ids.indexOf(untracked(tab)) + step + ids.length) % ids.length]!);
+      query.set("");
+      at.set(0);
+    });
+  };
+
+  provideKeyContext("modelPickerOpen", open);
+  registerCommands([
+    { id: "modelPicker.toggle", title: "Choose a model", icon: "sparkles", enabled: () => !props.disabled, run: () => (untracked(open) ? close() : show()) },
+    { id: "composer.effort", title: "Choose the reasoning effort", icon: "gauge", enabled: () => !props.disabled && !!reasoningOption(model()), run: show },
+    { id: "composer.increaseEffort", enabled: () => !props.disabled && !!reasoningOption(model()), run: () => stepEffort(1) },
+    { id: "composer.decreaseEffort", enabled: () => !props.disabled && !!reasoningOption(model()), run: () => stepEffort(-1) },
+    { id: "modelPicker.previousProvider", enabled: open, run: () => stepTab(-1) },
+    { id: "modelPicker.nextProvider", enabled: open, run: () => stepTab(1) },
+    ...Array.from({ length: 9 }, (_, index) => ({ id: `modelPicker.jump.${index + 1}`, enabled: open, run: () => pick(untracked(rows)[index]) })),
+  ]);
+  effect(() => {
+    if (!open()) return;
+    cleanup(keymap.bind({ up: () => move(-1), down: () => move(1) }, { when: "always", overFocused: true, repeat: true }));
+  });
+
+  const name = () => model()?.name ?? selection()?.model ?? "Choose model";
+  const reasoning = () => reasoningOption(model());
+  const others = () => model()?.options.filter((option) => option !== reasoning()) ?? [];
+
+  return (
+    <Popover
+      open={open()}
+      onOpenChange={(on) => (on ? show() : close())}
+      placement="top"
+      align="end"
+      padding="none"
+      trigger={
+        <Button
+          variant="ghost-muted"
+          size="sm"
+          disabled={props.disabled}
+          expanded={open()}
+          accessibilityLabel={[name(), optionsText(providers(), selection())].filter(Boolean).join(", ")}
+          hint="Choose a model"
+          keys={shortcutFor("modelPicker.toggle")}
+          testID="model"
+        >
+          {instance() ? <ProviderIcon provider={instance()!.driver} size="md" /> : null}
+          <Text class="min-w-0 truncate text-sm font-medium text-foreground/80">{name()}</Text>
+          {optionsText(providers(), selection()) ? <Text class="shrink-0 text-sm text-muted-foreground">{optionsText(providers(), selection())}</Text> : null}
+        </Button>
+      }
+    >
+      <View class="h-86 flex-row" accessibilityLabel="Choose model" role="group">
+        <View class="w-11 items-center gap-1 border-r border-border py-2">
+          <Button
+            variant="ghost-muted"
+            size="icon"
+            icon="star"
+            accessibilityLabel="Favorites"
+            hint="Favorites"
+            selected={tab() === FAVORITES && query() === ""}
+            onPress={() => batch(() => (tab.set(FAVORITES), query.set(""), at.set(0)))}
+          />
+          <View class="h-px w-6 bg-border" />
+          <Each of={providers()} key={(candidate) => candidate.instanceId}>
+            {(candidate) => (
+              <View tooltip={tooltip(blocked(candidate()) ? `${candidate().label}: ${blocked(candidate())}` : candidate().label, undefined, "left")}>
+                <Button
+                  variant="ghost-muted"
+                  size="icon"
+                  accessibilityLabel={candidate().label}
+                  selected={tab() === candidate().instanceId && query() === ""}
+                  disabled={blocked(candidate()) !== null}
+                  onPress={() => batch(() => (tab.set(candidate().instanceId), query.set(""), at.set(0)))}
+                >
+                  <ProviderIcon provider={candidate().driver} size="lg" />
+                </Button>
+              </View>
+            )}
+          </Each>
+        </View>
+        <View class="w-72">
+          <View class="border-b border-border p-1.5">
+            <SearchInput
+              bare
+              autoFocus
+              size="sm"
+              ref={(made) => (search = made)}
+              accessibilityLabel="Search models"
+              placeholder="Search models…"
+              value={query()}
+              onChange={(value) => batch(() => (query.set(value), at.set(0)))}
+              onSubmit={() => {
+                pick(untracked(rows)[untracked(at)]);
+                close();
+              }}
+            />
+          </View>
+          {rows().length === 0 ? (
+            <View class="flex-1 items-center justify-center p-4">
+              <Text class="text-center text-sm text-muted-foreground">{query() ? "No models found" : tab() === FAVORITES ? "No favorites yet" : "No models here"}</Text>
+            </View>
+          ) : (
+            <List
+              ref={(made: ListRef) => (list = made)}
+              each={rows()}
+              keyExtractor={(row) => row.id}
+              estimatedItemSize={ROW}
+              class="min-h-0 flex-1"
+              contentClass="p-1"
+              accessibilityLabel="Models"
+            >
+              {(row, index) => (
+                <Press
+                  class={cx("h-8 flex-row items-center gap-2 rounded-md px-2 disabled:opacity-50", index() === at() && "bg-accent", focusRing)}
+                  focusable={false}
+                  selected={row().id === current()}
+                  disabled={blocked(row().instance) !== null}
+                  tooltip={blocked(row().instance) ? tooltip(blocked(row().instance)!) : undefined}
+                  accessibilityLabel={row().model.name}
+                  onMouseMove={() => at.set(index())}
+                  onPress={() => {
+                    pick(row());
+                    search?.focus();
+                  }}
+                >
+                  <ProviderIcon provider={row().instance.driver} size="md" />
+                  <Text class="min-w-0 shrink truncate text-sm text-popover-foreground">{row().model.name}</Text>
+                  {row().id === current() ? <Icon name="check" size="sm" tone="foreground" /> : null}
+                  {row().model.subProvider ? <Text class="shrink truncate text-xs text-muted-foreground">{row().model.subProvider}</Text> : null}
+                  {row().model.isNew ? <Badge label="New" variant="info" size="sm" class="self-center" /> : null}
+                  <View class="flex-1" />
+                  {isFavorite(row()) || index() === at() ? (
+                    <Button
+                      variant="ghost-muted"
+                      size="icon-micro"
+                      accessibilityLabel={isFavorite(row()) ? "Remove from favorites" : "Add to favorites"}
+                      hint={isFavorite(row()) ? "Remove from favorites" : "Add to favorites"}
+                      onPress={() => void attempt("Could not change the favorites", props.data.setFavorite(row().id, !untracked(() => isFavorite(row()))))}
+                    >
+                      <Icon name="star" size="sm" tone={isFavorite(row()) ? "warning" : "muted"} />
+                    </Button>
+                  ) : null}
+                </Press>
+              )}
+            </List>
+          )}
+          {folded() ? (
+            <View class="border-t border-border p-1">
+              <Button variant="ghost-muted" size="xs" icon={legacy() ? "chevron-up" : "chevron-down"} label={legacy() ? "Show less" : "Show older models"} onPress={() => legacy.update((on) => !on)} />
+            </View>
+          ) : null}
+        </View>
+        <View class="w-56 border-l border-border bg-muted">
+          <ScrollArea contentClass="p-1">
+            {reasoning() ? (
+              <View role="radiogroup" accessibilityLabel={reasoning()!.label}>
+                <Text class="px-2 py-1.5 text-xs font-medium text-muted-foreground">{reasoning()!.label}</Text>
+                <Each of={reasoning()!.choices} key={(choice) => choice.id}>
+                  {(choice) => {
+                    const on = () => !!selection() && optionValue(reasoning()!, selection()!) === choice().id;
+                    return (
+                      <Press
+                        class={cx("h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
+                        role="radio"
+                        selected={on()}
+                        accessibilityState={{ checked: on() }}
+                        accessibilityLabel={choice().label}
+                        tooltip={choice().description ? tooltip(choice().description!, undefined, "right") : undefined}
+                        onPress={() => setOption(reasoning()!, choice().id)}
+                      >
+                        <Text class="text-sm text-popover-foreground">{choice().label}</Text>
+                        {choice().id === reasoning()!.defaultValue ? <Text class="text-xs text-muted-foreground">Default</Text> : null}
+                        <View class="flex-1" />
+                        {on() ? <Icon name="check" size="sm" tone="foreground" /> : null}
+                      </Press>
+                    );
+                  }}
+                </Each>
+              </View>
+            ) : (
+              <Text class="px-2 py-1.5 text-xs text-muted-foreground">{others().length > 0 ? "Options" : "This model has no options."}</Text>
+            )}
+            {reasoning() && others().length > 0 ? <View class="mx-2 my-1 h-px bg-border" /> : null}
+            <Each of={others()} key={(option) => option.id}>
+              {(option) => <OptionRow option={option()} value={selection() ? optionValue(option(), selection()!) : null} onChange={(value) => setOption(option(), value)} />}
+            </Each>
+          </ScrollArea>
+        </View>
+      </View>
+    </Popover>
+  );
+}

@@ -15,8 +15,8 @@ const DELETED_TITLE: &str = "Deleted thread";
 /// Where the content of a deleted thread is. Each deletes a batch of `?2` rows of thread `?1`.
 const CONTENT: [&str; 7] = [
     "DELETE FROM items WHERE row IN (SELECT row FROM items WHERE thread_id = ?1 LIMIT ?2)",
-    "DELETE FROM positions WHERE (thread_id, item_id) IN
-       (SELECT thread_id, item_id FROM positions WHERE thread_id = ?1 LIMIT ?2)",
+    "DELETE FROM positions WHERE thread_id = ?1 AND item_id IN
+       (SELECT item_id FROM positions WHERE thread_id = ?1 LIMIT ?2)",
     "DELETE FROM messages WHERE row IN (SELECT row FROM messages WHERE thread_id = ?1 LIMIT ?2)",
     "DELETE FROM runs WHERE rowid IN (SELECT rowid FROM runs WHERE thread_id = ?1 LIMIT ?2)",
     "DELETE FROM subagents WHERE rowid IN
@@ -113,6 +113,9 @@ impl Tx<'_> {
         if !purgeable {
             return Ok((0, true));
         }
+        for sql in rows::UNINDEX {
+            rows::execute(self.conn, sql, [id])?;
+        }
         let (mut total, mut left) = (0, BATCH);
         for sql in CONTENT {
             let removed = rows::execute(self.conn, sql, params![id, left])?;
@@ -154,7 +157,11 @@ impl Tx<'_> {
              WHERE thread_id = ?1 AND status = 'failed'",
             params![id, DELETED_TITLE],
         )?;
-        rows::execute(self.conn, "DELETE FROM attention WHERE thread_id = ?1", [id])?;
+        rows::execute(
+            self.conn,
+            "DELETE FROM attention WHERE thread_id = ?1",
+            [id],
+        )?;
         rows::execute(
             self.conn,
             "UPDATE threads SET body = json_set(body, '$.title', ?2), origin_import = NULL

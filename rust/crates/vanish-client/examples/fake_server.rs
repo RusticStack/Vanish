@@ -1,0 +1,259 @@
+//! A Vanish server with invented threads, to try and measure a client without agents or a
+//! database. Prints its address, and answers until it is killed.
+//!
+//! `cargo run --release --example fake_server -- [threads] [streaming chats] [port]`
+//!
+//! It keeps names, pins, settled marks and deletions, refuses the name "refuse me", and lets
+//! the last answer of the first chats grow by 30 pieces a second.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use tokio::sync::broadcast;
+use vanish_rpc::{Exit, Json, Request, ServeOptions, Service, Sink, ws};
+
+const TITLES: [&str; 8] = [
+    "Fix the login redirect",
+    "Add rate limits to the API",
+    "Upgrade the build tools",
+    "Investigate slow start",
+    "Write the migration guide",
+    "Remove the old settings page",
+    "Tests fail on Windows",
+    "Make search ignore accents",
+];
+const NOW: i64 = 1_798_000_000_000;
+
+fn fixture(text: &str) -> Value {
+    serde_json::from_str(text).unwrap()
+}
+
+fn time(millis: i64) -> Value {
+    json!(vanish_contracts::DateTimeUtc::from_epoch_millis(millis).unwrap())
+}
+
+struct State {
+    sequence: u64,
+    threads: Vec<Value>,
+    /// What was written into the answer of each streaming chat.
+    answers: Vec<String>,
+}
+
+struct Fake {
+    config: Value,
+    project: Value,
+    projection: Value,
+    state: Mutex<State>,
+    shell: broadcast::Sender<Value>,
+    chats: broadcast::Sender<(String, Value)>,
+}
+
+fn thread_id(index: usize) -> String {
+    format!("thread-{index}")
+}
+
+impl Fake {
+    fn new(threads: usize, streaming: usize) -> Self {
+        let project = fixture(include_str!("../tests/fixtures/project-shell.json"));
+        let row = fixture(include_str!("../tests/fixtures/thread-shell.json"));
+        let threads = (0..threads)
+            .map(|index| {
+                let mut row = row.clone();
+                let updated = NOW - i64::try_from(index).unwrap() * 60_000;
+                row["id"] = thread_id(index).into();
+                row["title"] = format!("{} {index}", TITLES[index % TITLES.len()]).into();
+                row["projectId"] = project["id"].clone();
+                row["updatedAt"] = time(updated);
+                row["status"] = if index < streaming {
+                    "running"
+                } else {
+                    "completed"
+                }
+                .into();
+                row
+            })
+            .collect();
+        Self {
+            config: fixture(include_str!("../tests/fixtures/server-config.json")),
+            project,
+            projection: fixture(include_str!("../tests/fixtures/thread-projection.json")),
+            state: Mutex::new(State {
+                sequence: 100,
+                threads,
+                answers: vec![String::new(); streaming],
+            }),
+            shell: broadcast::Sender::new(1024),
+            chats: broadcast::Sender::new(1024),
+        }
+    }
+
+    fn snapshot(&self) -> Value {
+        let state = self.state.lock().unwrap();
+        json!({ "kind": "snapshot", "snapshot": {
+            "schemaVersion": 2, "snapshotSequence": state.sequence,
+            "projects": [self.project], "threads": state.threads, "archivedThreads": [],
+        }})
+    }
+
+    /// The recorded chat under this id, its last answer still being written if it streams.
+    fn chat(&self, id: &str) -> Value {
+        let state = self.state.lock().unwrap();
+        let index = state.threads.iter().position(|thread| thread["id"] == id);
+        let mut chat = self.projection.clone();
+        chat["thread"]["id"] = id.into();
+        if let Some(index) = index {
+            chat["thread"]["title"] = state.threads[index]["title"].clone();
+            if let Some(answer) = state.answers.get(index) {
+                let message = last_answer(&mut chat);
+                message["text"] = answer.clone().into();
+                message["streaming"] = true.into();
+            }
+        }
+        json!({ "kind": "snapshot", "snapshotSequence": state.sequence, "projection": chat })
+    }
+
+    fn dispatch(&self, command: &Value) -> Exit {
+        let mut state = self.state.lock().unwrap();
+        let id = &command["threadId"];
+        let Some(index) = state.threads.iter().position(|thread| thread["id"] == *id) else {
+            return Exit::die("No such thread");
+        };
+        let thread = &mut state.threads[index];
+        match command["type"].as_str().unwrap_or_default() {
+            "thread.metadata.update" if command["title"] == "refuse me" => {
+                return Exit::die("The server refuses this name");
+            }
+            "thread.metadata.update" => thread["title"] = command["title"].clone(),
+            "thread.pin" => thread["pinnedAt"] = time(NOW),
+            "thread.unpin" => thread["pinnedAt"] = Value::Null,
+            "thread.settle" => thread["settledOverride"] = "settled".into(),
+            "thread.unsettle" => thread["settledOverride"] = "active".into(),
+            "thread.visit" => thread["lastVisitedAt"] = command["visitedAt"].clone(),
+            "thread.delete" => {}
+            _ => return Exit::die("Not something the invented server does"),
+        }
+        let thread = thread.clone();
+        state.sequence += 1;
+        let sequence = state.sequence;
+        let item = if command["type"] == "thread.delete" {
+            state.threads.remove(index);
+            json!({ "kind": "thread.removed", "sequence": sequence, "threadId": id,
+                    "location": "active" })
+        } else {
+            json!({ "kind": "thread.updated", "sequence": sequence, "location": "active",
+                    "thread": thread })
+        };
+        let _ = self.shell.send(item);
+        Exit::success(&json!({ "sequence": sequence }))
+    }
+
+    /// Adds a piece to the answer of every streaming chat.
+    fn write(&self, piece: &str) {
+        let mut chat = self.projection.clone();
+        let message = last_answer(&mut chat)["id"].clone();
+        let mut state = self.state.lock().unwrap();
+        for index in 0..state.answers.len() {
+            state.sequence += 1;
+            let offset = state.answers[index].encode_utf16().count();
+            state.answers[index].push_str(piece);
+            let item = json!({
+                "kind": "text-delta", "sequence": state.sequence, "target": "message",
+                "id": message, "offset": offset, "chunk": piece, "occurredAt": time(NOW),
+            });
+            let _ = self.chats.send((thread_id(index), item));
+        }
+    }
+}
+
+fn last_answer(chat: &mut Value) -> &mut Value {
+    let messages = chat["messages"].as_array_mut().unwrap();
+    let is_answer = |message: &&mut Value| message["role"] == "assistant";
+    messages.iter_mut().rev().find(is_answer).unwrap()
+}
+
+fn raw(value: &Value) -> Json {
+    serde_json::value::to_raw_value(value).unwrap()
+}
+
+impl Service for Fake {
+    async fn call(self: Arc<Self>, request: Request, mut sink: Sink) -> Exit {
+        let payload: Value = serde_json::from_str(request.payload.get()).unwrap();
+        // Subscribed before the snapshot is read, so that nothing falls between them.
+        let mut shell = self.shell.subscribe();
+        let mut chats = self.chats.subscribe();
+        let synchronized = json!({ "kind": "synchronized" });
+        let first = match request.tag.as_str() {
+            "server.probe" => return Exit::success(&json!({})),
+            "orchestration.dispatchCommand" => return self.dispatch(&payload),
+            "subscribeServerConfig" => {
+                vec![json!({ "version": 1, "type": "snapshot", "config": self.config })]
+            }
+            "orchestration.subscribeShell" => vec![self.snapshot(), synchronized],
+            "orchestration.subscribeThread" => {
+                vec![
+                    self.chat(payload["threadId"].as_str().unwrap()),
+                    synchronized,
+                ]
+            }
+            "orchestration.subscribeAttention" => {
+                vec![json!({ "kind": "synchronized", "sequence": 100 })]
+            }
+            _ => return Exit::die("Not something the invented server does"),
+        };
+        for item in first {
+            if sink.send(&[raw(&item)]).await.is_err() {
+                return Exit::void();
+            }
+        }
+        loop {
+            let item = match request.tag.as_str() {
+                "orchestration.subscribeShell" => shell.recv().await.ok(),
+                "orchestration.subscribeThread" => match chats.recv().await {
+                    Ok((id, _)) if payload["threadId"] != id => continue,
+                    received => received.ok().map(|(_, item)| item),
+                },
+                _ => std::future::pending().await,
+            };
+            let Some(item) = item else {
+                return Exit::void();
+            };
+            if sink.send(&[raw(&item)]).await.is_err() {
+                return Exit::void();
+            }
+        }
+    }
+}
+
+#[tokio::main]
+async fn main() {
+    let mut numbers = std::env::args().skip(1).map(|text| text.parse().unwrap());
+    let threads = numbers.next().unwrap_or(200);
+    let streaming = numbers.next().unwrap_or(0).min(threads);
+    let port = u16::try_from(numbers.next().unwrap_or(0)).unwrap();
+    let fake = Arc::new(Fake::new(threads, streaming));
+    let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();
+    println!("ws://{}", listener.local_addr().unwrap());
+    if streaming > 0 {
+        let fake = fake.clone();
+        tokio::spawn(async move {
+            let mut beat = tokio::time::interval(Duration::from_millis(33));
+            loop {
+                beat.tick().await;
+                fake.write("some words ");
+            }
+        });
+    }
+    loop {
+        let (stream, _) = listener.accept().await.unwrap();
+        let fake = fake.clone();
+        tokio::spawn(async move {
+            if let Ok((request, socket)) = ws::accept(stream, ws::Compression::Deflate).await {
+                let options = ServeOptions::from_query(request.query());
+                vanish_rpc::serve(socket, fake, options, std::future::pending()).await;
+            }
+        });
+    }
+}

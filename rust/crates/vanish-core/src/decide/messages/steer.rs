@@ -33,7 +33,7 @@ pub(crate) struct Steer {
 }
 
 /// Input that a running turn can take: not too long, and no command that needs its own turn.
-pub(super) fn ensure_steering_message(
+pub(crate) fn ensure_steering_message(
     command_id: &CommandId,
     command_type: &str,
     text: &str,

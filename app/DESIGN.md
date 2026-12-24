@@ -1,0 +1,89 @@
+# Vanish design
+
+The reference is the web app (`apps/web`): same places, names, shortcuts, order and empty states. Dark only, English only. Controls live in `src/ui` and nowhere else; screens lay them out and do not restyle them.
+
+## Color
+
+Tokens are in `theme.json`, taken from the dark theme of `apps/web/src/index.css`. Use the token, never a hex value.
+
+| Use | Tokens |
+| --- | --- |
+| App background and text | `background`, `foreground`, `muted-foreground` |
+| Raised and floating surfaces | `card`, `popover` (+ `-foreground`), `message-surface`, `code` |
+| Quiet fills and hover | `muted`, `secondary`, `accent` |
+| Lines and fields | `border`, `input`, `ring` |
+| The one action color | `primary`, `primary-foreground` |
+| State | `destructive`, `warning`, `success`, `info` (each with `-foreground` for text on the dark background) |
+| Sidebar | `sidebar`, `sidebar-foreground`, `sidebar-muted-foreground`, `sidebar-hover`, `sidebar-active`, `sidebar-selected`, `sidebar-border`, `sidebar-label` |
+| Overlays | `backdrop`, `scrollbar-thumb` (+ `-hover`) |
+| Terminal and charts | `terminal-cursor`, `terminal-selection`, `chart-1`..`chart-5` |
+
+State is never color alone: an icon, a label or a shape goes with it.
+
+## Type
+
+Inter (400, 500, 600, 700; bundled in `assets/fonts`), Consolas with platform fallbacks for code.
+
+| Class | Points | Use |
+| --- | --- | --- |
+| `text-3xs` / `text-2xs` | 10 / 11 | counts and tags only |
+| `text-xs` | 12 | metadata, help, section headings (medium) |
+| `text-sm` | 14 | the body of the app: rows, buttons (medium), fields |
+| `text-base` | 16 | chat prose where the reader asks for it, small titles |
+| `text-lg` | 18 | dialog titles (semibold) |
+
+One line in a list truncates (`numberOfLines={1}`); prose wraps. Chat prose is at most 46rem (`max-w-184`) wide.
+
+## Space and density
+
+A 4 point grid. Inside a control 4 to 8; between rows 0 to 2; between groups 12 to 16; page padding 16 to 24.
+
+| Thing | Size |
+| --- | --- |
+| Title bar | 40 |
+| Sidebar | 256, 208 to what leaves the main area 640 |
+| Right panel | 540, 360 to 70% of the row; an overlay sheet below 980 window width |
+| Terminal drawer | 280, at least 180 |
+| Controls | 24 (xs), 28 (sm, compact), 32 (default), 36 (lg), 40 (xl) |
+| Rows | 28 compact, 32 default, 40 table header |
+| Icons | 12, 14, 16 (default), 20, 24 |
+| Scrollbar | 6 |
+| Window | 1100 x 780, at least 640 x 480 |
+
+Controls use minimum heights, so larger text grows them.
+
+## Shape and depth
+
+Radius: 4 (checkbox, kbd), 6 (rows, small buttons), 8 (buttons, fields, menus), 16 (cards, dialogs, settings groups). Borders are 1 point. Only floating surfaces cast a shadow (`shadow-popup`, `shadow-dialog`).
+
+## Motion
+
+| What | Time |
+| --- | --- |
+| Press (scale .97), tooltip | 100 to 120 ms |
+| Popups, menus, switches | 150 ms (fade and a 4 point rise) |
+| Dialogs, toasts | 200 ms |
+| Sheets and panels | NSH's own slide, about 240 ms |
+
+The composer adds one: a request of an agent fades in over 150 ms, without travel, because the text under it must not move twice. The field, chips, waiting messages, notices and the suggestion list change at once.
+
+Nothing repaints all the time: skeletons are still, and the only loop is the spinner, mounted only while work runs. Under reduced motion (`motion-reduce:`) there is no scale, travel or spin; fades stay.
+
+## States
+
+Every control has: rest, hover (`accent` or a 10% darker fill), pressed (scale .97), keyboard focus (2 point `ring`), selected or checked, disabled (64% opacity), and where it applies loading (spinner, no press) and invalid (destructive border and a line saying why).
+
+Every area has four states: loading (skeletons in the shape of the content), empty (`EmptyState`: what is missing and the next step), error (what failed, in words, and a retry), and content.
+
+## Keyboard and names
+
+Every action works by keyboard. Icon-only buttons carry `accessibilityLabel` and a `hint` with their shortcut. Dialogs return focus to what opened them. Escape closes the top layer only.
+
+## Logo
+
+The mark, the word and the start animation live in `src/shell/brand` (shape and colors in `mark.ts`). Rust `#e0613a`, hot `#ffe2ad`, paper `#f3f1ee` on `#161616`, only inside the logo and the app icon: they are not theme colors. The first start plays RusticStack and then Vanish (5.6 s, any key or click skips); later starts a 0.35 s version that takes no input; with reduced motion the first start shows the finished picture and later starts nothing.
+
+## Differences from the web app
+
+- Zoom changes text size only (NSH has no window zoom), so spacing keeps its points.
+- Scroll bars are drawn by NSH at 6 points and show while scrolling.

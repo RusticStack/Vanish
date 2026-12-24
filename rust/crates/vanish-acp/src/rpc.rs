@@ -10,11 +10,14 @@ use crate::error::Error;
 
 /// Longest protocol line the client will buffer.
 pub const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
-const QUEUE: usize = 64;
+const INCOMING: usize = 64;
+/// Lines waiting for an agent that does not read. More means it is stuck.
+const OUTGOING: usize = 1024;
 
 /// One thing read from the agent.
 #[derive(Debug)]
-pub(crate) enum Incoming {
+pub enum Incoming {
+    /// The answer to the request with this id.
     Response {
         id: i64,
         result: Result<Value, RpcError>,
@@ -34,10 +37,10 @@ pub(crate) enum Incoming {
 
 /// A JSON-RPC error object.
 #[derive(Debug, Clone)]
-pub(crate) struct RpcError {
-    pub(crate) code: i64,
-    pub(crate) message: String,
-    pub(crate) data: Option<Value>,
+pub struct RpcError {
+    pub code: i64,
+    pub message: String,
+    pub data: Option<Value>,
 }
 
 impl From<RpcError> for Error {
@@ -58,46 +61,36 @@ pub(crate) struct Writer {
 }
 
 impl Writer {
-    async fn send(&self, message: &Value) -> Result<(), Error> {
+    fn send(&self, message: &Value) -> Result<(), Error> {
         let mut line = message.to_string().into_bytes();
         line.push(b'\n');
         self.lines
-            .send(line)
-            .await
+            .try_send(line)
             .map_err(|_| Error::Transport("the agent no longer accepts input".into()))
     }
 
     /// Sends a request and returns the id its response will carry.
-    pub(crate) async fn request(&mut self, method: &str, params: Value) -> Result<i64, Error> {
+    pub(crate) fn request(&mut self, method: &str, params: Value) -> Result<i64, Error> {
         self.next_id += 1;
         let id = self.next_id;
-        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
-            .await?;
+        self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
         Ok(id)
     }
 
-    pub(crate) async fn notify(&self, method: &str, params: Value) -> Result<(), Error> {
+    pub(crate) fn notify(&self, method: &str, params: Value) -> Result<(), Error> {
         self.send(&json!({"jsonrpc": "2.0", "method": method, "params": params}))
-            .await
     }
 
-    pub(crate) async fn respond(&self, id: &Value, result: Value) -> Result<(), Error> {
+    pub(crate) fn respond(&self, id: &Value, result: Value) -> Result<(), Error> {
         self.send(&json!({"jsonrpc": "2.0", "id": id, "result": result}))
-            .await
     }
 
-    pub(crate) async fn respond_error(
-        &self,
-        id: &Value,
-        code: i64,
-        message: &str,
-    ) -> Result<(), Error> {
+    pub(crate) fn respond_error(&self, id: &Value, code: i64, message: &str) -> Result<(), Error> {
         self.send(&json!({
             "jsonrpc": "2.0",
             "id": id,
             "error": {"code": code, "message": message},
         }))
-        .await
     }
 }
 
@@ -106,8 +99,8 @@ pub(crate) fn connect(
     output: impl AsyncRead + Unpin + Send + 'static,
     input: impl AsyncWrite + Unpin + Send + 'static,
 ) -> (Writer, mpsc::Receiver<Incoming>) {
-    let (incoming_tx, incoming_rx) = mpsc::channel(QUEUE);
-    let (lines_tx, mut lines_rx) = mpsc::channel::<Vec<u8>>(QUEUE);
+    let (incoming_tx, incoming_rx) = mpsc::channel(INCOMING);
+    let (lines_tx, mut lines_rx) = mpsc::channel::<Vec<u8>>(OUTGOING);
     tokio::spawn(async move {
         let mut input = input;
         while let Some(line) = lines_rx.recv().await {

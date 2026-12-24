@@ -59,6 +59,10 @@ struct Timeline {
     background: Vec<String>,
     /// The prompts and steers the program said it started on, or dropped.
     prompts: Vec<(String, bool)>,
+    /// Turns the program began itself while a sent prompt was still unanswered.
+    other_turns: usize,
+    /// Processes that said they had started.
+    starts: usize,
 }
 
 impl Timeline {
@@ -77,6 +81,8 @@ impl Timeline {
     fn apply(&mut self, event: Event) {
         match event {
             Event::PromptState { uuid, read, .. } => self.prompts.push((uuid, read)),
+            Event::OtherTurn => self.other_turns += 1,
+            Event::Started => self.starts += 1,
             Event::BackgroundTask(task) => self.background.push(format!(
                 "{} {} {}",
                 task.task_type,
@@ -682,9 +688,37 @@ async fn a_prompt_is_reported_read_once() {
         .lines()
         .filter_map(|line| serde_json::from_str::<Value>(line).ok())
         .filter(|entry| entry["frame"]["type"] == "prompt.offer")
-        .filter_map(|entry| entry["frame"]["message"]["uuid"].as_str().map(str::to_owned))
+        .filter_map(|entry| {
+            entry["frame"]["message"]["uuid"]
+                .as_str()
+                .map(str::to_owned)
+        })
         .collect();
     assert!(!sent.is_empty());
     let read: Vec<(String, bool)> = sent.into_iter().map(|uuid| (uuid, true)).collect();
     assert_eq!(timeline.prompts, read);
+}
+
+/// A turn another session or a background task began ends while the user's prompt waits: the
+/// program names what it answers, so that turn's result is told apart from the prompt's.
+#[tokio::test]
+async fn the_end_of_another_turn_is_announced() {
+    let claude = common::fake_worker(Duration::from_secs(60));
+    for (name, others) in [
+        ("claude_compact_after_peer_turn", 1),
+        ("claude_background_wake_before_queued_prompt", 1),
+        ("claude_compact_after_peer_turn_no_echo", 0),
+        ("multi_turn", 0),
+    ] {
+        let transcript = common::crate_dir()
+            .join("../../../apps/server/testkit/fixtures")
+            .join(name)
+            .join("claude_transcript.ndjson");
+        let mut timeline = Timeline::default();
+        let problems = play(&claude, &transcript, &mut timeline).await;
+        assert_eq!(problems, Vec::<String>::new(), "{name}");
+        assert_eq!(timeline.other_turns, others, "{name}");
+        // Once for the process, though every turn opens with an init message.
+        assert_eq!(timeline.starts, 1, "{name}");
+    }
 }

@@ -1,0 +1,193 @@
+//! The real program, driven by the client the apps use.
+#![cfg(not(feature = "ts-client"))]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod common;
+
+use std::time::{Duration, Instant};
+
+use common::{Folders, Program};
+use serde_json::{Value, json};
+use vanish_client::contracts::{Rpc, methods as m};
+use vanish_client::chat::TurnItem;
+use vanish_client::{
+    ChatKey, ChatSnapshot, Client, CommandError, Options, Phase, ServerKey, ServerTarget,
+};
+
+struct Peer {
+    client: Client,
+    key: ServerKey,
+}
+
+impl Peer {
+    fn connect(program: &Program) -> Self {
+        let client = Client::start(Options::default()).unwrap();
+        let key = ServerKey::new("server");
+        let url = format!("ws://127.0.0.1:{}", program.port);
+        client.add_server(ServerTarget::new(key.clone(), "Test", url));
+        let began = Instant::now();
+        while client.connection(&key).map(|status| status.phase) != Some(Phase::Connected) {
+            assert!(
+                began.elapsed() < Duration::from_secs(20),
+                "not connected: {:?}",
+                client.connection(&key)
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Self { client, key }
+    }
+
+    fn call<M: Rpc>(&self, input: Value) -> Result<Value, CommandError>
+    where
+        M::Input: serde::de::DeserializeOwned + serde::Serialize,
+        M::Output: serde::de::DeserializeOwned + serde::Serialize + Send + 'static,
+    {
+        let input: M::Input = serde_json::from_value(input).unwrap();
+        let answer = self.client.call::<M>(self.key.clone(), &input).wait()?;
+        Ok(serde_json::to_value(answer).unwrap())
+    }
+}
+
+#[test]
+fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
+    let folders = Folders::new();
+    let project = folders.path("project");
+    std::fs::write(project.join("read me.txt"), "hello").unwrap();
+    std::fs::write(project.join("page.html"), "<h1>hello</h1>").unwrap();
+    let cwd = project.to_str().unwrap();
+
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let config = peer.call::<m::ServerGetConfig>(json!({})).unwrap();
+    let id = config["environment"]["environmentId"].clone();
+    assert!(id.is_string());
+
+    let listed = peer.call::<m::ProjectsListEntries>(json!({ "cwd": cwd })).unwrap();
+    assert_eq!(listed["entries"].as_array().unwrap().len(), 2);
+    let read = peer
+        .call::<m::ProjectsReadFile>(json!({ "cwd": cwd, "relativePath": "read me.txt" }))
+        .unwrap();
+    assert_eq!(read["contents"], "hello");
+
+    // The address is signed, so a page without the app's header may load it.
+    let resource = json!({ "_tag": "draft-workspace-file", "cwd": cwd, "path": "page.html" });
+    let issued = peer
+        .call::<m::AssetsCreateUrl>(json!({ "resource": resource }))
+        .unwrap();
+    let (status, page) = program.http("GET", issued["relativeUrl"].as_str().unwrap(), "");
+    assert_eq!(status, 200);
+    assert!(page.contains("<h1>hello</h1>"));
+    assert_eq!(program.http("GET", "/api/assets/forged/page.html", "").0, 404);
+
+    peer.call::<m::ServerUpdateSettings>(json!({ "patch": { "environmentName": "Desk" } }))
+        .unwrap();
+    assert!(peer.call::<m::WorkflowsGetDefinition>(json!({})).is_ok());
+
+    // Only this PC may end the server, and only an app.
+    assert_eq!(program.http("POST", "/api/shutdown", "").0, 403);
+    let ended = program.end();
+    assert!(ended < Duration::from_secs(5), "took {ended:?} to end");
+
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let config = peer.call::<m::ServerGetConfig>(json!({})).unwrap();
+    assert_eq!(config["environment"]["environmentId"], id);
+    assert_eq!(config["environment"]["label"], "Desk");
+    program.end();
+}
+
+#[test]
+fn a_message_becomes_a_turn_with_an_answer() {
+    let folders = Folders::new();
+    let project = folders.path("project");
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let config = peer.call::<m::ServerGetConfig>(json!({})).unwrap();
+    assert_eq!(config["providers"][0]["displayName"], "Replay (dev)");
+
+    let created = peer
+        .call::<m::ProjectsMutate>(json!({
+            "type": "project.create",
+            "commandId": "command:project",
+            "projectId": "project-one",
+            "title": "One",
+            "workspaceRoot": project.to_str().unwrap(),
+        }))
+        .unwrap();
+    assert_eq!(created["title"], "One");
+    let selection = json!({ "instanceId": "devReplay", "model": "command" });
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "thread.create",
+        "commandId": "command:thread",
+        "createdBy": "user",
+        "creationSource": "web",
+        "threadId": "thread-one",
+        "projectId": "project-one",
+        "title": "A chat",
+        "modelSelection": selection,
+        "runtimeMode": "full-access",
+        "interactionMode": "default",
+        "branch": null,
+        "worktreePath": null,
+    }))
+    .unwrap();
+    let key = ChatKey::new(peer.key.clone(), "thread-one");
+    peer.client.open_chat(key.clone());
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "message.dispatch",
+        "commandId": "command:message",
+        "createdBy": "user",
+        "creationSource": "web",
+        "threadId": "thread-one",
+        "messageId": "message-one",
+        "text": "Good morning",
+        "attachments": [],
+        "dispatchMode": { "type": "start_immediately" },
+    }))
+    .unwrap();
+    let answered = |chat: &ChatSnapshot| {
+        chat.data.iter().flat_map(|data| data.turn_items.values()).any(|item| {
+            matches!(&**item, TurnItem::AssistantMessage(answer)
+                if !answer.streaming && answer.text.contains("Good morning"))
+        })
+    };
+    let began = Instant::now();
+    while !peer.client.chat(&key).is_some_and(|chat| answered(&chat)) {
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "no answer: {:?}",
+            peer.client.chat(&key)
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    println!("answered after {:?}", began.elapsed());
+    let threads = peer.client.server(&peer.key).unwrap();
+    println!("{:?}", threads.chats);
+    program.end();
+}
+
+#[test]
+fn a_data_folder_has_one_server() {
+    let folders = Folders::new();
+    let program = folders.start();
+    let data = folders.path("data");
+    let second = folders
+        .command(&["serve", "--port", "0", "--base-dir", data.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!second.status.success());
+    program.end();
+}
+
+/// `cargo test --release -- --ignored measure --nocapture`
+#[test]
+#[ignore = "measures"]
+fn measure() {
+    let folders = Folders::new();
+    drop(folders.start().end());
+    let program = folders.start();
+    println!("ready after {:?}", program.started_in);
+    println!("process {}", program.child.id());
+    std::thread::sleep(Duration::from_secs(60));
+    println!("ended after {:?}", program.end());
+}

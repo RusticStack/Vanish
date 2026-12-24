@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use flate2::read::GzDecoder;
@@ -13,11 +14,12 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use vanish_contracts::{DateTimeUtc, ServerSettings};
 
+use crate::Env;
 use crate::decide::{self, Decision, View};
 use crate::model::{
     Clock, Command, DispatchOptions, DomainEvent, Effect, EffectCancellation, Error, Facts,
     IdRequest, IdSource, PendingEffect, Plan, PolicyInput, ProjectRecord, ProviderFacts, Records,
-    ResolveRuntimePolicy, RuntimePolicy, SessionFacts, SettingsSource,
+    ResolveRuntimePolicy, RuntimePolicy, SessionFacts, SettingsSource, Write,
 };
 use crate::store::Store;
 
@@ -53,11 +55,15 @@ pub struct DecisionCase {
     pub state: Records,
     pub facts: Facts,
     pub ids: RecordedIds,
+    /// [`DecideContext::restore_shares_workspace`], which the dispatcher reads from disk.
+    pub restore_shares_workspace: bool,
+    /// What the caller handed the dispatcher along with the command.
+    pub options: DispatchOptions,
 }
 
 impl Fixture {
-    /// `name` is `decisions`, `writes`, `ingest`, `execute`, `outbox`, `projections` or
-    /// `streams`.
+    /// `name` is `decisions`, `writes`, `ingest`, `execute`, `outbox`, `projections`, `streams`
+    /// or `recovery`.
     pub fn load(name: &str) -> Result<Self, LoadError> {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures")
@@ -205,10 +211,10 @@ impl Fixture {
                             provider_session.id.clone(),
                             SessionFacts {
                                 provider_session,
-                                background_tasks_end_with_process: result
-                                    ["backgroundTasksEndWithProcess"]
-                                    .as_bool()
-                                    .unwrap_or(false),
+                                background_tasks_end_with_process:
+                                    result["backgroundTasksEndWithProcess"]
+                                        .as_bool()
+                                        .unwrap_or(false),
                                 idle_timeout: None,
                                 running_detached_command: None,
                                 has_background_work: false,
@@ -245,6 +251,24 @@ impl Fixture {
                 other => return Err(LoadError(format!("unknown question {other:?}"))),
             }
         }
+        // The fixture leaves out the column that says whose request it is; the store asks its node.
+        let owner = &case["command"]["threadId"];
+        for request in &state.runtime_requests {
+            let open = request.status == vanish_contracts::OrchestrationV2RuntimeRequestStatus::Pending;
+            if open && owner.is_string() && state.nodes.iter().all(|node| node.id != request.node_id) {
+                state.nodes.push(decode(
+                    &json!({
+                        "id": request.node_id, "threadId": owner, "runId": null,
+                        "parentNodeId": null, "rootNodeId": request.node_id,
+                        "kind": "approval_request", "status": "waiting", "countsForRun": false,
+                        "providerThreadId": null, "providerTurnId": null, "nativeItemRef": null,
+                        "runtimeRequestId": request.id, "checkpointScopeId": null,
+                        "startedAt": null, "completedAt": null,
+                    }),
+                    "a request's node",
+                )?);
+            }
+        }
         let facts = Facts {
             settings: self.settings(case)?,
             providers,
@@ -253,13 +277,48 @@ impl Fixture {
             held_for_limit_reset: BTreeSet::new(),
             runtime_policy: Arc::new(policy),
         };
+        let cancelled_task = cancelled_task(case)?;
+        let mut ids = case["ids"].as_array().cloned().unwrap_or_default();
+        // The marker's event is made outside the recorded id allocator.
+        if cancelled_task.is_some()
+            && let Some(event) = case["out"]["events"].as_array().and_then(|events| events.last())
+        {
+            ids.push(json!({"kind": "event", "id": event["id"]}));
+        }
+        // The recorder kept no file system answers; this refusal is the only place one shows.
+        let restore_shares_workspace = case["out"]["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("requires an isolated worktree"));
         Ok(DecisionCase {
+            restore_shares_workspace,
+            options: DispatchOptions {
+                cancelled_task,
+                ..DispatchOptions::default()
+            },
             command,
             now: time(&case["now"])?,
             state,
             facts,
-            ids: RecordedIds::new(&case["ids"]),
+            ids: RecordedIds::new(&Value::Array(ids)),
         })
+    }
+}
+
+/// The task `cancel_task` marked: the recorder kept the event it became, not the argument.
+fn cancelled_task(
+    case: &Value,
+) -> Result<Option<Box<vanish_contracts::OrchestrationV2Subagent>>, LoadError> {
+    let last = case["out"]["events"].as_array().and_then(|events| events.last());
+    match last {
+        Some(event)
+            if case["command"]["type"] == "thread.stop"
+                && event["type"] == "subagent.updated"
+                && event["threadId"] != case["command"]["threadId"]
+                && event["payload"]["cancelledRunId"].is_string() =>
+        {
+            decode(&event["payload"], "the cancelled task").map(Some)
+        }
+        _ => Ok(None),
     }
 }
 
@@ -462,6 +521,27 @@ impl Clock for FixedClock {
     }
 }
 
+/// A clock that a test moves.
+#[derive(Debug)]
+pub struct StepClock(AtomicI64);
+
+impl StepClock {
+    #[must_use]
+    pub fn new(now: DateTimeUtc) -> Self {
+        Self(AtomicI64::new(now.epoch_millis()))
+    }
+
+    pub fn advance(&self, millis: i64) {
+        self.0.fetch_add(millis, Ordering::Relaxed);
+    }
+}
+
+impl Clock for StepClock {
+    fn now(&self) -> DateTimeUtc {
+        DateTimeUtc::from_epoch_millis(self.0.load(Ordering::Relaxed)).unwrap_or_default()
+    }
+}
+
 /// The settings of one case.
 pub struct FixedSettings(pub Arc<ServerSettings>);
 
@@ -593,6 +673,53 @@ pub async fn empty_store(dir: &Path, name: &str) -> Result<Store, Error> {
     Store::open(vanish_db::Database::open(path)?).await
 }
 
+/// A database in `dir` as the lost process of a `recovery` case left it.
+///
+/// # Errors
+/// When the state cannot be read or stored.
+pub async fn lost_process(dir: &Path, case: &Value) -> Result<(Env, Arc<StepClock>), Error> {
+    let fail = |error: LoadError| Error::StoredRecord {
+        table: "recovery case",
+        cause: error.0,
+    };
+    let store = empty_store(dir, "store").await?;
+    let now = time(&case["start"]).map_err(fail)?;
+    let events: Vec<DomainEvent> = decode(&case["events"], "events").map_err(fail)?;
+    let mut records = Records::default();
+    for effect in case["effects"].as_array().into_iter().flatten() {
+        let mut effect = effect.clone();
+        effect["availableAt"] = effect["createdAt"].clone();
+        effect["updatedAt"] = effect["createdAt"].clone();
+        effect["completedAt"] = Value::Null;
+        effect["lastError"] = Value::Null;
+        records
+            .effects
+            .push(decode(&effect, "effect").map_err(fail)?);
+    }
+    store
+        .transact(move |tx| {
+            tx.write(Write {
+                events,
+                now: Some(now),
+                ..Write::default()
+            })?;
+            tx.load(&records)
+        })
+        .await?;
+    let clock = Arc::new(StepClock::new(now));
+    let env = Env {
+        store,
+        clock: clock.clone(),
+        ids: Arc::new(RecordedIds::default()),
+        settings: Arc::new(FixedSettings(
+            decode(&case["settings"], "settings")
+                .map(Arc::new)
+                .map_err(fail)?,
+        )),
+    };
+    Ok((env, clock))
+}
+
 /// Decides one recorded case: its state goes into `store`, which must be empty, and the
 /// decision reads it there. The outer error is the harness's, the inner one the decision's.
 ///
@@ -606,9 +733,12 @@ pub async fn decide_case(store: &Store, case: DecisionCase) -> Result<Result<Pla
             let context = match crate::dispatch::decide_context(
                 &view,
                 &case.command,
-                &DispatchOptions::default(),
+                &case.options,
             ) {
-                Ok(context) => context,
+                Ok(context) => crate::model::DecideContext {
+                    restore_shares_workspace: case.restore_shares_workspace,
+                    ..context
+                },
                 Err(error) => return Ok(Err(error)),
             };
             let decision = Decision {
@@ -650,7 +780,13 @@ pub fn check_decision(case: &Value, result: &Result<Plan, Error>) -> Option<Stri
         Ok(_) if recorded_error => Some(format!("expected the error {}", short(&out["error"]))),
         Ok(plan) => {
             let empty = Value::Array(Vec::new());
-            let list = |name: &str| if out[name].is_null() { &empty } else { &out[name] };
+            let list = |name: &str| {
+                if out[name].is_null() {
+                    &empty
+                } else {
+                    &out[name]
+                }
+            };
             let parts = [
                 compare::<Vec<DomainEvent>>(list("events"), &plan.events, &[])
                     .map(|diff| format!("events:\n{diff}")),

@@ -26,7 +26,7 @@ Commit = "commit",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewBranchCommitsInput {
     #[serde(deserialize_with = "de_string")]
@@ -39,14 +39,14 @@ pub struct ReviewBranchCommitsInput {
     pub base_ref: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewBranchCommitsResult {
     pub commits: Vec<ReviewBranchCommitsResultCommitsItem>,
     pub truncated: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewBranchCommitsResultCommitsItem {
     pub sha: String,
@@ -54,7 +54,7 @@ pub struct ReviewBranchCommitsResultCommitsItem {
     pub committed_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewDiffFileContentsInput {
     #[serde(deserialize_with = "de_string")]
@@ -71,14 +71,14 @@ pub struct ReviewDiffFileContentsInput {
     pub new_path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewDiffFileContentsResult {
     pub old_contents: String,
     pub new_contents: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewDiffFileStat {
     pub path: String,
@@ -109,7 +109,7 @@ GitCommandError(GitCommandError) = Some("GitCommandError"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewDiffPreviewInput {
     #[serde(deserialize_with = "de_string")]
@@ -195,7 +195,7 @@ BranchRange = "branch-range",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewDiffPreviewInputFile {
     #[serde(deserialize_with = "de_string_2")]
@@ -211,7 +211,7 @@ pub struct ReviewDiffPreviewInputFile {
     pub change_type: Option<ReviewDiffChangeType>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewDiffPreviewResult {
     #[serde(deserialize_with = "de_string")]
@@ -238,7 +238,7 @@ pub struct ReviewDiffPreviewResult {
     pub completion_mode: Option<ReviewDiffPreviewResultCompletionMode>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewDiffPreviewSource {
     #[serde(deserialize_with = "de_string_3")]

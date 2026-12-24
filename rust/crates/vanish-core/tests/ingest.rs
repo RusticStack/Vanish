@@ -27,6 +27,10 @@ async fn recorded_updates_are_stored_as_today() -> Outcome {
         if only.as_deref().is_some_and(|only| only != kind) {
             continue;
         }
+        // The recorded call was cut off by the test's own teardown: there is no output of it.
+        if case["out"]["error"]["tag"] == "Interrupted" {
+            continue;
+        }
         checked += 1;
         let input: IngestInput = decode(&case["input"], "input")?;
         let records = fixture.state(&case["state"])?;

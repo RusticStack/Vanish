@@ -1,0 +1,276 @@
+//! The server's config, settings and shortcuts, and the streams that keep a client up to date.
+
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use tokio::sync::broadcast;
+use vanish_contracts::{
+    Empty, KeybindingsConfigError, Never, ServerGetConfigError, ServerRemoveKeybindingInput,
+    ServerRemoveKeybindingResult, ServerSettings, ServerSettingsError,
+    ServerSettingsOperation, ServerSettingsPatch, ServerUpdateSettingsInput, ServerUpsertKeybindingInput, SubscribeServerConfigInput, lit,
+    methods as m,
+};
+use vanish_machine::InstalledEditors;
+use vanish_settings::keybindings::{ConfigState, rules};
+use vanish_settings::ownership::iso_now;
+
+use crate::lifecycle;
+use crate::rpc::{End, Out, blocking};
+use crate::server::Server;
+
+pub(super) async fn probe(_: Arc<Server>, _: Empty) -> Result<Value, Never> {
+    Ok(json!({ "serverTime": iso_now() }))
+}
+
+fn load(
+    server: &Server,
+    omit_keybindings: bool,
+    installed: &InstalledEditors,
+) -> Result<Value, ServerGetConfigError> {
+    let keybindings = if omit_keybindings {
+        Arc::new(ConfigState {
+            keybindings: Vec::new(),
+            issues: Vec::new(),
+        })
+    } else {
+        server
+            .keybindings
+            .snapshot()
+            .map_err(|error| ServerGetConfigError::KeybindingsConfigParseError(*error))?
+    };
+    let settings = server
+        .settings
+        .get()
+        .and_then(|settings| server.settings.for_client(&settings))
+        .map_err(ServerGetConfigError::ServerSettingsError)?;
+    let home = server.environment.home.to_string_lossy();
+    let mut config = json!({
+        "environment": server.environment.descriptor(),
+        "cwd": home,
+        "hostname": server.environment.hostname,
+        "homeDirectory": home,
+        "keybindingsConfigPath": server.paths.keybindings_path.to_string_lossy(),
+        "keybindings": keybindings.keybindings,
+        "issues": keybindings.issues,
+        "providers": [],
+        "availableEditors": installed.editors,
+        "observability": {
+            "logsDirectoryPath": server.paths.logs_dir.to_string_lossy(),
+            "localTracingEnabled": true,
+            "otlpTracesEnabled": false,
+            "otlpMetricsEnabled": false,
+        },
+        "settings": settings,
+        "shellResumeCompletionMarker": true,
+        "shellThreadFamilies": true,
+        "threadLinkMetadata": true,
+        "shellOlderSettled": true,
+        "threadResumeCompletionMarker": true,
+        "threadSnapshotPagination": true,
+        "threadFind": true,
+        "threadFindProgressive": true,
+        "secretProviderSettings": true,
+        "secretReferences": true,
+        "secretRequestReferences": true,
+        "pastedSecretFiles": true,
+        "pastedSecretReferences": true,
+        "serverTime": iso_now(),
+    });
+    if server.replay {
+        config["providers"] = json!([crate::replay::status(&iso_now())]);
+    }
+    if let Some(kind) = installed.reveal_kind {
+        config["shellRevealInFileManager"] = true.into();
+        config["shellRevealInFileManagerKind"] = json!(kind);
+    }
+    if cfg!(feature = "ts-client") {
+        config["auth"] = json!({
+            "policy": "loopback-browser",
+            "bootstrapMethods": ["one-time-token"],
+            "sessionMethods": ["browser-session-cookie", "bearer-access-token"],
+            "sessionCookieName": "t3_session",
+        });
+    }
+    Ok(config)
+}
+
+pub(super) async fn get(server: Arc<Server>, _: Empty) -> Result<Value, ServerGetConfigError> {
+    let installed = server.machine.editors.installed().await;
+    blocking(move || load(&server, false, &installed)).await
+}
+
+/// The newest value of a channel; missing some does not matter, because each holds the whole state.
+async fn newest<T: Clone>(changes: &mut broadcast::Receiver<T>) -> Option<T> {
+    loop {
+        match changes.recv().await {
+            Ok(value) => return Some(value),
+            Err(broadcast::error::RecvError::Lagged(_)) => {}
+            Err(broadcast::error::RecvError::Closed) => return None,
+        }
+    }
+}
+
+pub(super) async fn subscribe(
+    server: Arc<Server>,
+    input: SubscribeServerConfigInput,
+    mut out: Out<m::SubscribeServerConfig>,
+) -> Result<(), End<ServerGetConfigError>> {
+    let omit_keybindings = input.omit_keybindings == Some(true);
+    // Before the snapshot, so that no change falls between the two.
+    let mut settings_changes = server.settings.subscribe();
+    let mut keybindings_changes = server.keybindings.subscribe();
+
+    let mut pressure = (input.host_pressure == Some(true))
+        .then(|| server.machine.resources.watch_pressure());
+    let installed = server.machine.editors.installed().await;
+    let known = input.known_config_digest;
+    let first = blocking({
+        let server = Arc::clone(&server);
+        move || {
+            let config = load(&server, omit_keybindings, &installed)?;
+            let unchanged = known.and_then(|known| {
+                let typed: vanish_contracts::ServerConfig =
+                    serde_json::from_value(config.clone()).ok()?;
+                (typed.snapshot_digest().ok()? == known).then(|| typed.snapshot_unchanged())
+            });
+            Ok::<_, ServerGetConfigError>(match unchanged {
+                Some(event) => json!(event),
+                None => json!({ "version": 1, "type": "snapshot", "config": config }),
+            })
+        }
+    })
+    .await
+    .map_err(End::Failed)?;
+    out.send(&first).await?;
+
+    loop {
+        let event = tokio::select! {
+            Some(settings) = newest(&mut settings_changes) => {
+                let for_client = server.settings.for_client(&settings).map_err(|error| {
+                    End::Failed(ServerGetConfigError::ServerSettingsError(error))
+                })?;
+                json!({
+                    "version": 1,
+                    "type": "settingsUpdated",
+                    "payload": { "settings": for_client },
+                })
+            }
+            Some(state) = newest(&mut keybindings_changes), if !omit_keybindings => json!({
+                "version": 1,
+                "type": "keybindingsUpdated",
+                "payload": { "keybindings": state.keybindings, "issues": state.issues },
+            }),
+            Some(payload) = async { pressure.as_mut()?.next().await } => json!({
+                "version": 1,
+                "type": "hostPressureUpdated",
+                "payload": *payload,
+            }),
+            else => return Ok(()),
+        };
+        out.send(&event).await?;
+    }
+}
+
+pub(super) async fn lifecycle(
+    server: Arc<Server>,
+    _: Empty,
+    mut out: Out<m::SubscribeServerLifecycle>,
+) -> Result<(), End<Never>> {
+    let mut events = server.lifecycle.subscribe();
+    let mut sent = 0;
+    loop {
+        let new = lifecycle::after(&events.borrow_and_update(), sent);
+        for event in &new {
+            sent = event["sequence"].as_u64().unwrap_or(sent);
+            out.send(event).await?;
+        }
+        if events.changed().await.is_err() {
+            return Ok(());
+        }
+    }
+}
+
+pub(super) async fn settings(
+    server: Arc<Server>,
+    _: Empty,
+) -> Result<ServerSettings, ServerSettingsError> {
+    blocking(move || {
+        let settings = server.settings.get()?;
+        server.settings.for_client(&settings)
+    })
+    .await
+    .map_err(|error| *error)
+}
+
+pub(super) async fn update_settings(
+    server: Arc<Server>,
+    input: ServerUpdateSettingsInput,
+) -> Result<ServerSettings, ServerSettingsError> {
+    blocking(move || {
+        // The client's patch is the server's with less in it.
+        let patch = serde_json::to_value(input.patch)
+            .and_then(serde_json::from_value::<ServerSettingsPatch>)
+            .map_err(|error| {
+                Box::new(ServerSettingsError {
+                    tag: Default::default(),
+                    settings_path: server.settings.path().display().to_string(),
+                    operation: ServerSettingsOperation::Normalize,
+                    provider_instance_id: None,
+                    environment_variable: None,
+                    managed_setting: None,
+                    managed_by: None,
+                    provider_label: None,
+                    cause: Some(error.to_string().into()),
+                })
+            })?;
+        let settings = match &input.provider_instance_mutation {
+            Some(mutation) => server.settings.update_provider_instance(mutation, &patch)?,
+            None => server.settings.update(&patch)?,
+        };
+        server.settings.for_client(&settings)
+    })
+    .await
+    .map_err(|error| *error)
+}
+
+/// Only the user's own shortcuts, for a client that has the same defaults.
+fn keybindings_result(
+    state: &ConfigState,
+    overrides_only: Option<bool>,
+    digest: Option<&str>,
+) -> ServerRemoveKeybindingResult {
+    let compact = overrides_only == Some(true) && digest == Some(rules::defaults_digest());
+    ServerRemoveKeybindingResult {
+        keybindings: if compact {
+            rules::extract_overrides(&state.keybindings)
+        } else {
+            state.keybindings.clone()
+        },
+        issues: state.issues.clone(),
+        overrides_only: compact.then_some(lit::True),
+    }
+}
+
+pub(super) async fn upsert_keybinding(
+    server: Arc<Server>,
+    input: ServerUpsertKeybindingInput,
+) -> Result<ServerRemoveKeybindingResult, KeybindingsConfigError> {
+    blocking(move || {
+        let state = server.keybindings.upsert(&input).map_err(|error| *error)?;
+        let digest = input.keybindings_defaults_digest.as_deref();
+        Ok(keybindings_result(&state, input.overrides_only, digest))
+    })
+    .await
+}
+
+pub(super) async fn remove_keybinding(
+    server: Arc<Server>,
+    input: ServerRemoveKeybindingInput,
+) -> Result<ServerRemoveKeybindingResult, KeybindingsConfigError> {
+    blocking(move || {
+        let state = server.keybindings.remove(&input).map_err(|error| *error)?;
+        let digest = input.keybindings_defaults_digest.as_deref();
+        Ok(keybindings_result(&state, input.overrides_only, digest))
+    })
+    .await
+}

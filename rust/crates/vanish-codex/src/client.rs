@@ -35,6 +35,8 @@ const CLOSING_DEADLINE: Duration = Duration::from_secs(10);
 const RESET_CREDIT_DEADLINE: Duration = Duration::from_secs(20);
 /// Pages of one list before giving up.
 const MAX_PAGES: usize = 1_000;
+/// Only the defaults of the model list depend on the config.
+const CONFIG_LIMIT: Duration = Duration::from_secs(3);
 /// Codex answers this for requests it rejects, including a thread it does not have.
 const INVALID_REQUEST: i64 = -32600;
 
@@ -66,7 +68,17 @@ struct LoadedThread {
 /// The answer to `turn/start`.
 #[derive(Deserialize)]
 struct Started {
-    turn: Id,
+    turn: StartedTurn,
+}
+
+/// The turn Codex accepted.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartedTurn {
+    pub id: String,
+    /// Unix seconds; `None` while the turn waits behind another.
+    #[serde(default)]
+    pub started_at: Option<i64>,
 }
 
 struct State {
@@ -786,6 +798,15 @@ impl Codex {
     ///
     /// Fails like every request: the server rejects it, stays silent or is gone.
     pub async fn start_turn(&self, turn: TurnOptions) -> Result<String, Error> {
+        Ok(self.start_turn_reported(turn).await?.id)
+    }
+
+    /// [`Codex::start_turn`], with what Codex said about the turn.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Codex::start_turn`].
+    pub async fn start_turn_reported(&self, turn: TurnOptions) -> Result<StartedTurn, Error> {
         let mut params = Map::new();
         params.insert("threadId".to_owned(), turn.thread_id.clone().into());
         let input: Vec<Value> = turn.input.into_iter().map(Input::into_wire).collect();
@@ -829,7 +850,7 @@ impl Codex {
             .state
             .session()
             .open_turn(&turn.thread_id, &answer.turn.id);
-        Ok(answer.turn.id)
+        Ok(answer.turn)
     }
 
     /// Adds a message to a running turn.
@@ -1086,6 +1107,22 @@ impl Codex {
         Ok(usage)
     }
 
+    /// The sandbox modes an organization's requirements allow; `None` when it sets none.
+    ///
+    /// # Errors
+    ///
+    /// Fails when Codex refuses or does not answer in 10 seconds.
+    pub async fn allowed_sandbox_modes(&self) -> Result<Option<Vec<String>>, Error> {
+        let answer: Value = self
+            .bounded("configRequirements/read", None, SHORT_DEADLINE)
+            .await?;
+        let modes = answer["requirements"]["allowedSandboxModes"].as_array();
+        Ok(modes.map(|modes| {
+            let modes = modes.iter().filter_map(Value::as_str);
+            modes.map(str::to_owned).collect()
+        }))
+    }
+
     /// Spends one rate limit reset credit and returns Codex's outcome.
     ///
     /// # Errors
@@ -1125,9 +1162,13 @@ impl Codex {
             params = json!({ "cursor": cursor });
         }
         // An unreadable config only loses the user's defaults.
-        let config = self.read_config(None).await.ok();
+        let (config, account) = tokio::join!(
+            tokio::time::timeout(CONFIG_LIMIT, self.read_config(None)),
+            self.account()
+        );
+        let config = config.ok().and_then(Result::ok);
         let api_key = matches!(
-            self.account().await.map(|answer| answer.account),
+            account.map(|answer| answer.account),
             Ok(Some(p::Account::ApiKey))
         );
         let configured = models::Configured {
@@ -1147,9 +1188,20 @@ impl Codex {
     ///
     /// Fails like every request.
     pub async fn skills(&self, cwd: &str) -> Result<Vec<p::SkillMetadata>, Error> {
-        let mut answer: p::SkillsListResponse = self
-            .call("skills/list", Some(json!({ "cwds": [cwd] })))
-            .await?;
+        self.list_skills(cwd, json!({ "cwds": [cwd] })).await
+    }
+
+    /// Like [`Self::skills`], but reads them from disk again.
+    ///
+    /// # Errors
+    ///
+    /// Fails like every request.
+    pub async fn reload_skills(&self, cwd: &str) -> Result<Vec<p::SkillMetadata>, Error> {
+        self.list_skills(cwd, json!({ "cwds": [cwd], "forceReload": true })).await
+    }
+
+    async fn list_skills(&self, cwd: &str, params: Value) -> Result<Vec<p::SkillMetadata>, Error> {
+        let mut answer: p::SkillsListResponse = self.call("skills/list", Some(params)).await?;
         if let Some(index) = answer.data.iter().position(|entry| entry.cwd == cwd) {
             return Ok(answer.data.swap_remove(index).skills);
         }
@@ -1323,7 +1375,9 @@ impl Events {
         self.queue
             .extend(out.events.into_iter().map(Received::Event));
         self.replies.extend(out.replies);
+        // A caller that reads the server's messages follows its commands itself.
         if let Some((thread_id, turn_id)) = out.settle
+            && !self.tap
             && let Some(client) = self.client.upgrade()
         {
             let client = Codex(client);
