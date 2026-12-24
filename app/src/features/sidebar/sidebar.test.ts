@@ -87,6 +87,18 @@ test("a folder found by going through the folders becomes the project of a new t
   await app.waitFor("role:header[What should we build in orchard?]");
 });
 
+test("a new thread leaves its project and takes another one, with its text", async () => {
+  const app = await start();
+  await app.type("label:Message", "Draw the map");
+  await app.press("role:button[or start without a project]");
+  await app.waitFor("role:header[What should we work on?]");
+  expect(app.value("label:Message")).toBe("Draw the map");
+  await app.press("role:button[Project: No project]");
+  await app.press("role:menuitem[orchard]");
+  await app.waitFor("role:header[What should we build in orchard?]");
+  expect(app.value("label:Message")).toBe("Draw the map");
+});
+
 test("a thread starts on the branch of a pull request, in a worktree of its own", async () => {
   const app = await start();
   await app.waitFor("role:button[Refactor the event queue]");
