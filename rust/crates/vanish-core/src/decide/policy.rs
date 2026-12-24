@@ -36,7 +36,10 @@ pub trait PolicyHost: Send + Sync {
 }
 
 pub struct LiveRuntimePolicy {
-    #[expect(dead_code, reason = "the managed mode limit is gone; callers still pass them")]
+    #[expect(
+        dead_code,
+        reason = "the managed mode limit is gone; callers still pass them"
+    )]
     settings: Arc<dyn SettingsSource>,
     host: Option<Arc<dyn PolicyHost>>,
 }

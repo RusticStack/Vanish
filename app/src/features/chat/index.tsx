@@ -10,13 +10,14 @@ import { Find } from "./find";
 import { GalleryDialog } from "./gallery";
 import { jumps } from "./jump";
 import { ErrorBanner, Minimap, ToEnd } from "./overlays";
+import { LinkPullRequest } from "./pulls";
 import { RewindDialog } from "./rewind";
 import { selection, SelectionBar } from "./select";
 import { sampleOf } from "./samples";
 import { Timeline, type Position } from "./Timeline";
 import { turnsOf } from "./turns";
 import { once, openView, type ChatView } from "./view";
-import { widths } from "./widths";
+import { chatColumn, widths } from "./widths";
 
 const clocks: Record<string, ChatClock> = { locale: "system", "12-hour": "12-hour", "24-hour": "24-hour" };
 
@@ -90,8 +91,8 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
   const position = signal<Position | null>(null);
   const turns = turnsOf(view, position);
   const finding = view.finding;
+  const linking = signal(false);
   const width = signal(0);
-  const column = () => ({ comfortable: 736, wide: 1152, full: Infinity })[setting("chatWidth")];
   const height = signal(0);
   let area: ViewRef | null = null;
   const selected = selection(view, () => area);
@@ -108,6 +109,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
     { id: "chat.toEnd", title: "Scroll to end", icon: "chevron-down", enabled: () => position()?.away() ?? false, run: () => position()?.toEnd() },
     { id: "thread.previousTurn", title: "Previous turn", icon: "chevron-up", enabled: () => turns.previous() !== null, run: () => turns.go(turns.previous()!) },
     { id: "thread.nextTurn", title: "Next turn", icon: "chevron-down", enabled: () => turns.next() !== null, run: () => turns.go(turns.next()!) },
+    { id: "thread.linkPullRequest", title: "Link pull request to thread…", icon: "git-pull-request", run: () => linking.set(true) },
     selected.command,
   ];
   // A chat in the panel takes the shortcuts of the main one only while it has the focus.
@@ -135,7 +137,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
       class="min-h-0 flex-1"
       onLayout={(event) => {
         width.set(event.bounds.size.width);
-        view.wide.set(Math.min(event.bounds.size.width - 2 * EDGE, column()) >= 592);
+        view.wide.set(Math.min(event.bounds.size.width - 2 * EDGE, chatColumn()) >= 592);
         height.set(event.bounds.size.height);
       }}
     >
@@ -166,7 +168,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
       <If when={position()}>
         {(at) => (
           <>
-            <Minimap view={view} turns={turns} room={Math.max(0, (width() - column()) / 2)} />
+            <Minimap view={view} turns={turns} room={Math.max(0, (width() - chatColumn()) / 2)} />
             {finding() ? null : <ToEnd view={view} position={at()} />}
           </>
         )}
@@ -176,6 +178,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
       <ErrorBanner view={view} />
       <GalleryDialog view={view} />
       <RewindDialog view={view} />
+      <If when={linking()}><LinkPullRequest view={view} onClose={() => linking.set(false)} /></If>
     </View>
   );
 }

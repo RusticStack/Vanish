@@ -172,7 +172,6 @@ fn task_id(task: &OrchestrationV2PendingBackgroundTask) -> &str {
         OrchestrationV2PendingBackgroundTask::Command(task) => &task.task_id,
         OrchestrationV2PendingBackgroundTask::Monitor(task) => &task.task_id,
         OrchestrationV2PendingBackgroundTask::BackgroundTask(task) => &task.task_id,
-        _ => "",
     }
 }
 

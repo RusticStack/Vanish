@@ -160,7 +160,10 @@ pub(super) async fn report_activity(
 ) -> Result<(), Never> {
     let server = &connection.server;
     server.background.report(&connection.id, input);
-    if server.background.somebody_looks(&server.records.settings.settings()) {
+    if server
+        .background
+        .somebody_looks(&server.records.settings.settings())
+    {
         server.core.pulls.somebody_looks();
     }
     Ok(())
@@ -228,9 +231,8 @@ pub(super) async fn refresh_status(
             None => json!({"omitted": true}),
         });
     }
-    serde_json::to_value(refreshed).map_err(|error| {
-        manager_error("GitManager.refreshStatus", input.cwd, error.to_string())
-    })
+    serde_json::to_value(refreshed)
+        .map_err(|error| manager_error("GitManager.refreshStatus", input.cwd, error.to_string()))
 }
 
 pub(super) async fn pull(
@@ -350,7 +352,11 @@ pub(super) async fn create_worktree(
             path: None,
         };
         let created = driver
-            .create_worktree(&request, &server.records.worktree_options(&input.cwd).await, &cancel)
+            .create_worktree(
+                &request,
+                &server.records.worktree_options(&input.cwd).await,
+                &cancel,
+            )
             .await
             .map_err(|error| failed(&error))?
             .worktree;

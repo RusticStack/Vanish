@@ -42,7 +42,7 @@ use vanish_workspace::paths::{self, ServerPaths};
 use vanish_workspace::signer::Signer;
 
 pub use body::FileBody;
-pub use store::{ClaimError, Claimed};
+pub use store::{ClaimError, Claimed, extracted_text_path};
 
 use revisions::{Page, Revisions};
 use token::{Claims, Tokens};

@@ -1,6 +1,5 @@
-//! Who may work in a workspace folder at the same time, after `workspaceLease.ts`.
-//! A lease is held until the value is dropped. Taking one blocks, so async callers take
-//! it on a blocking thread.
+//! Who may work in a workspace folder at the same time. A lease is held until the value is dropped.
+//! Taking one blocks, so async callers take it on a blocking thread.
 
 use std::collections::HashSet;
 use std::path::Path;
