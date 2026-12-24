@@ -345,6 +345,56 @@ async fn written_statements_use_indexes() {
     );
 }
 
+/// What clients read, from the source: opening or paging a chat, a subscription and a search
+/// must cost what they show, not what the database holds.
+const CLIENT_READS: [&str; 22] = [
+    include_str!("../src/read/bounded.rs"),
+    include_str!("../src/read/cursor.rs"),
+    include_str!("../src/read/find.rs"),
+    include_str!("../src/read/items.rs"),
+    include_str!("../src/read/lists.rs"),
+    include_str!("../src/read/message_search.rs"),
+    include_str!("../src/read/mod.rs"),
+    include_str!("../src/read/projection.rs"),
+    include_str!("../src/read/rows.rs"),
+    include_str!("../src/read/search.rs"),
+    include_str!("../src/read/shell.rs"),
+    include_str!("../src/read/snapshot.rs"),
+    include_str!("../src/read/text.rs"),
+    include_str!("../src/read/timeline.rs"),
+    include_str!("../src/read/tool.rs"),
+    include_str!("../src/read/window.rs"),
+    include_str!("../src/read/wire.rs"),
+    include_str!("../src/streams/attention.rs"),
+    include_str!("../src/streams/output.rs"),
+    include_str!("../src/streams/shell.rs"),
+    include_str!("../src/streams/thread.rs"),
+    include_str!("../src/streams/unary.rs"),
+];
+
+#[tokio::test]
+async fn client_reads_use_indexes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store.sqlite");
+    drop(Store::open(Database::open(&path).unwrap()).await.unwrap());
+    let conn = Connection::open(&path).unwrap();
+    let statements: BTreeSet<String> = CLIENT_READS
+        .iter()
+        .flat_map(|source| statements_in(source))
+        .collect();
+    let (walks, unprepared) = walks(&conn, &statements);
+    println!(
+        "{} statements, not prepared: {unprepared:#?}",
+        statements.len()
+    );
+    assert!(statements.len() > 20);
+    assert!(
+        walks.is_empty(),
+        "statements that walk a table:\n{}",
+        walks.join("\n")
+    );
+}
+
 #[tokio::test]
 async fn reads_use_indexes() {
     let dir = tempfile::tempdir().unwrap();
