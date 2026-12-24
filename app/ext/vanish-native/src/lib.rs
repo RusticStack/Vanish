@@ -25,13 +25,14 @@ mod preview;
 mod projects;
 mod pull_request;
 mod server;
+mod settings;
 mod sidebar;
 mod terminal;
 mod thread_panel;
 mod threads;
 mod usage;
-mod workflows;
 mod work;
+mod workflows;
 
 #[cfg(not(target_os = "android"))]
 use std::cell::Cell;
@@ -73,6 +74,7 @@ fn native(registry: &mut Registry) {
     files::register(registry);
     git::register(registry);
     preview::register(registry);
+    settings::register(registry);
     terminal::register(registry);
     usage::register(registry);
     workflows::register(registry);

@@ -834,6 +834,7 @@ pub struct SignIn(LiveFeed<SignInState>);
 
 #[class]
 impl SignIn {
+    /// Follows the sign-in of this account.
     pub fn new(server: String, id: String) -> Result<SignIn, String> {
         let input = ProviderSetupInput {
             instance_id: instance(id)?,
@@ -913,6 +914,7 @@ pub struct ProgramInstall(LiveFeed<InstallState>);
 
 #[class]
 impl ProgramInstall {
+    /// Follows the installation of this account's program.
     pub fn new(server: String, id: String) -> Result<ProgramInstall, String> {
         let input = ProviderSetupInput {
             instance_id: instance(id)?,

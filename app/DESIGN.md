@@ -73,6 +73,8 @@ The browser adds three, all of opacity and at most 4 points of travel: the agent
 
 Git in the thread panel adds none either: its rows and counts change at once, in rows of a fixed height. While an action runs, the row's icon is the spinner and its text says the step and the time; the time is the one thing that changes by itself, once a second.
 
+The settings add one: the row that a search led to is tinted and fades back over 300 ms, or at once under reduced motion. Rows, lists and what a server measures change in place, without travel.
+
 Nothing repaints all the time: skeletons are still, and the only loop is the spinner, mounted only while work runs. Under reduced motion (`motion-reduce:`) there is no scale, travel or spin; fades stay.
 
 ## States
