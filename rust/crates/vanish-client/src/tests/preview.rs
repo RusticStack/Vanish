@@ -16,7 +16,7 @@ use crate::{CommandError, FeedEvent, SaveStep};
 pub(super) enum ToViewer {
     Text(Value),
     Picture(Vec<u8>),
-    Close(u16),
+    Close(u16, &'static str),
 }
 
 pub(super) const PATH: &str = "/api/preview-stream/ws?";
@@ -50,8 +50,8 @@ where
                         writer.push_text(&value.to_string(), Compression::Off).unwrap();
                     }
                     ToViewer::Picture(jpeg) => writer.push_binary(&jpeg).unwrap(),
-                    ToViewer::Close(code) => {
-                        writer.push_close(Some(code)).unwrap();
+                    ToViewer::Close(code, reason) => {
+                        writer.push_close_reason(code, reason).unwrap();
                         writer.flush().await.unwrap();
                         return;
                     }
@@ -83,7 +83,7 @@ pub(super) async fn serve_files(mut stream: TcpStream, head: &str) {
     stream.write_all(&answer).await.unwrap();
 }
 
-fn jpeg(width: u32, height: u32, color: [u8; 3]) -> Vec<u8> {
+pub(super) fn jpeg(width: u32, height: u32, color: [u8; 3]) -> Vec<u8> {
     let pixels = color.repeat((width * height) as usize);
     let mut out = Vec::new();
     JpegEncoder::new_with_quality(&mut out, 90)
@@ -92,11 +92,11 @@ fn jpeg(width: u32, height: u32, color: [u8; 3]) -> Vec<u8> {
     out
 }
 
-fn tell(fake: &Fake, message: &FromServer) {
+pub(super) fn tell(fake: &Fake, message: &impl serde::Serialize) {
     push(fake, ToViewer::Text(serde_json::to_value(message).unwrap()));
 }
 
-fn push(fake: &Fake, message: ToViewer) {
+pub(super) fn push(fake: &Fake, message: ToViewer) {
     fake.push.send(Push::Viewer(message)).unwrap();
 }
 
@@ -113,7 +113,7 @@ fn control(fake: &Fake, controller: Controller) {
 }
 
 /// What the viewer sent, but for the acknowledgements.
-fn said(fake: &Fake) -> Vec<Value> {
+pub(super) fn said(fake: &Fake) -> Vec<Value> {
     let requests = fake.requests();
     let of_viewer = requests.into_iter().filter(|(what, _)| what == "viewer");
     of_viewer
@@ -122,12 +122,12 @@ fn said(fake: &Fake) -> Vec<Value> {
         .collect()
 }
 
-fn count(fake: &Fake, what: &str) -> usize {
+pub(super) fn count(fake: &Fake, what: &str) -> usize {
     let requests = fake.requests();
     requests.iter().filter(|(name, _)| name == what).count()
 }
 
-fn acks(fake: &Fake) -> usize {
+pub(super) fn acks(fake: &Fake) -> usize {
     let requests = fake.requests();
     let acks = requests.iter().filter(|(_, message)| message["type"] == "ack");
     acks.count()
@@ -260,10 +260,10 @@ fn a_page_that_was_replaced_comes_back_and_one_that_is_gone_does_not() {
     tell(&fake, &found(""));
     until("the end of the search", || tab.state().found.is_none());
 
-    push(&fake, ToViewer::Close(1012));
+    push(&fake, ToViewer::Close(1012, ""));
     until("the next connection", || count(&fake, "open") == 2);
     assert_eq!(tab.state().controller, None);
-    push(&fake, ToViewer::Close(4404));
+    push(&fake, ToViewer::Close(4404, ""));
     until("the end", || tab.state().link == Link::Gone);
     settle();
     assert_eq!(count(&fake, "open"), 2);
@@ -272,7 +272,7 @@ fn a_page_that_was_replaced_comes_back_and_one_that_is_gone_does_not() {
     tab.show(true, || {});
     until("another try", || count(&fake, "open") == 3);
     tell(&fake, &FromServer::Unavailable { message: "No browser.".to_owned() });
-    push(&fake, ToViewer::Close(4500));
+    push(&fake, ToViewer::Close(4500, ""));
     until("the reason", || {
         tab.state().link == Link::Unavailable("No browser.".to_owned())
     });

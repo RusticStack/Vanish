@@ -1,45 +1,45 @@
 // What the agent says.
 import { Text, View } from "nsh";
 import type { ChatAnswer, ChatAnswerMeta, ChatSent } from "vanish-native";
-import { attempt, currentChat, draft, draftKey, navigate, runCommand, sameChat, setDraft, type ChatRef } from "../../shell/api";
+import { attempt, currentChat, draft, draftKey, navigate, putContext, runCommand, sameChat, setDraft, type ChatRef } from "../../shell/api";
 import { Button, cx, toast } from "../../ui";
 import { takesMessages } from "./alone";
 import { Markdown } from "./markdown";
 import { CopyButton, onHover, Time } from "./parts";
 import { once, type ChatView } from "./view";
 
-/** Puts a quoted text under what is typed already. */
-export function quote(chat: ChatRef | null, text: string) {
-  if (!chat || !text.trim()) return;
-  const key = draftKey({ chat, server: chat.server, projectId: null });
-  const quoted = text.trim().split("\n").map((line) => `> ${line}`).join("\n");
-  setDraft(key, [once(() => draft(key)).trimEnd(), quoted, ""].filter((part, at) => at > 0 || part).join("\n\n"));
+const draftOf = (chat: ChatRef) => draftKey({ chat, server: chat.server, projectId: null });
+
+/** Puts a sentence, or the link of a quote, behind what is typed already. */
+export function append(chat: ChatRef, words: string) {
+  const key = draftOf(chat);
+  const typed = once(() => draft(key));
+  setDraft(key, typed && !/\s$/.test(typed) ? `${typed} ${words}` : typed + words);
 }
 
 /** Whether the open chat can be written to. If not, it says so. */
-function ready(view: ChatView, doing: string) {
+export function ready(view: ChatView, doing: "citing the selection" | "replying" | "using the template") {
   if (view.chat && takesMessages(view.chat)) return true;
   toast({ type: "warning", title: "The composer is not ready", description: `Try ${doing} after the connection or pending input is resolved.` });
   return false;
 }
 
-/** The same in the open chat, which may be one that nobody can write to. */
-export function quoteHere(view: ChatView, text: string, doing: "citing the selection" | "replying") {
-  if (!ready(view, doing)) return false;
-  quote(view.chat, text);
-  return true;
-}
-
 /** Puts a sentence to go on with behind what is typed already. */
 export function appendHere(view: ChatView, sentence: string) {
   if (!ready(view, "using the template") || !view.chat) return;
-  const key = draftKey({ chat: view.chat, server: view.chat.server, projectId: null });
-  const typed = once(() => draft(key));
-  if (!typed.trimEnd().endsWith(sentence)) setDraft(key, typed && !/\s$/.test(typed) ? `${typed} ${sentence}` : typed + sentence);
+  const key = draftOf(view.chat);
+  if (!once(() => draft(key)).trimEnd().endsWith(sentence)) append(view.chat, sentence);
   runCommand("composer.focus");
 }
 
-const START = 300;
+/** The next message replies to this answer. */
+function replyTo(view: ChatView, message: string) {
+  if (!ready(view, "replying") || !view.chat) return;
+  const reply = view.feed.reply(message);
+  if (!reply) return void toast({ type: "error", title: "Could not reply to this response" });
+  putContext(draftOf(view.chat), { kind: "response", ...reply });
+  runCommand("composer.focus");
+}
 
 export function Meta(props: { view: ChatView; meta: ChatAnswerMeta; always?: boolean }) {
   const text = () => props.view.feed.text(props.meta.id) ?? "";
@@ -73,10 +73,7 @@ export function Meta(props: { view: ChatView; meta: ChatAnswerMeta; always?: boo
             icon="reply"
             accessibilityLabel="Reply to this response"
             hint="Reply to this response"
-            onPress={() => {
-              const said = text();
-              quoteHere(props.view, said.length > START ? `${said.slice(0, START).trimEnd()}…` : said, "replying");
-            }}
+            onPress={() => replyTo(props.view, props.meta.id)}
           />
         </If>
       </View>

@@ -1,5 +1,4 @@
-//! The secrets kept beside `settings.json` instead of in it. Mirrors `settingsSecrets.ts`,
-//! `mcpServerSecrets.ts` and the secret handling of `serverSettings.ts`, on the settings JSON.
+//! The secrets kept beside `settings.json` instead of in it. Works on the settings JSON.
 
 use std::collections::{HashMap, HashSet};
 

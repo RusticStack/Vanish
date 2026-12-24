@@ -101,6 +101,10 @@ export function ModelPicker(props: {
   message?: Pick<Composing, "selection" | "setSelection"> | null;
   /** The models that all get the first message, when it can go to several. */
   several?: { models: () => readonly ModelSelection[]; set: (models: readonly ModelSelection[]) => void } | null;
+  /** With its options, not only its name. */
+  words: boolean;
+  /** How wide its button can be. */
+  room: number;
   disabled: boolean;
   onClosed: () => void;
 }) {
@@ -224,6 +228,8 @@ export function ModelPicker(props: {
 
   const name = () => (several().length > 0 ? `${several().length} models` : (model()?.name ?? selection()?.model ?? "Choose model"));
   const options = (all = true) => (several().length > 0 ? "" : optionsText(providers(), selection(), all));
+  // A popover's trigger does not shrink by itself: beside the mark and the edges, about 7 px for a letter of the options.
+  const nameRoom = () => props.room - 42 - (props.words ? 6 + (bars() ? 24 : 0) + options(!bars()).length * 7 : 0);
   const reasoning = () => reasoningOption(model());
   const bars = computed(() => (setting("effortDisplay") === "bars" ? effortBars(providers(), selection()) : null));
   const others = () => model()?.options.filter((option) => option !== reasoning()) ?? [];
@@ -249,9 +255,9 @@ export function ModelPicker(props: {
           testID="model"
         >
           <If when={several().length === 0 ? instance() : null}>{(account) => <ProviderMark instance={account()} size="md" />}</If>
-          <Text class="min-w-0 truncate text-sm font-medium text-foreground/80">{name()}</Text>
-          <If when={several().length === 0 ? bars() : null}>{(effort) => <EffortBars count={effort().count} filled={effort().filled} />}</If>
-          <If when={options(!bars())}>{(text) => <Text class="shrink-0 text-sm text-muted-foreground">{text()}</Text>}</If>
+          <If when={nameRoom() >= 32}><Text class="min-w-0 truncate text-sm font-medium text-foreground/80" style={{ maxWidth: Math.min(nameRoom(), 400) }}>{name()}</Text></If>
+          <If when={several().length === 0 && props.words ? bars() : null}>{(effort) => <EffortBars count={effort().count} filled={effort().filled} />}</If>
+          <If when={props.words ? options(!bars()) : ""}>{(text) => <Text class="shrink-0 text-sm text-muted-foreground">{text()}</Text>}</If>
         </Button>
       }
     >

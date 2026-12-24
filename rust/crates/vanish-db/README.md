@@ -2,7 +2,7 @@
 
 The store every other part of the server keeps its data in.
 
-- `Database::open(path)` opens one SQLite file with the settings of the TypeScript server: WAL,
+- `Database::open(path)` opens one SQLite file with these settings: WAL,
   `synchronous=NORMAL`, foreign keys, 5 s busy timeout, 128 MiB journal limit, incremental
   auto-vacuum on new files, temporary tables in memory. A damaged file fails with the message that
   says how to recover.
@@ -29,8 +29,5 @@ your data folders. From then on, only append steps, and pin the hash of the ship
 `vanish_db::rusqlite` is re-exported so that every crate uses the same SQLite.
 
 No thread or connection is kept busy while idle: work runs on tokio's blocking pool.
-
-Replaces `persistence/Sqlite.ts` (settings only) and `serverOwnership.ts`. Migrations are not
-ported: there is no existing data. The checks for an older background-service owner are not ported.
 
 Tested on Windows only.

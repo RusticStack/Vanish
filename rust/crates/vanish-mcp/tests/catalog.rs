@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use regex::Regex;
 use serde_json::Value;
 use vanish_core::sessions::instructions::{
-    PULL_REQUEST_LINKING_INSTRUCTIONS, orchestration_instructions, orchestration_sections,
+    DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, PULL_REQUEST_LINKING_INSTRUCTIONS,
+    orchestration_instructions, orchestration_sections,
 };
 use vanish_core::sessions::presentation::VANISH_TOOLS;
 use vanish_mcp::catalog::{Audience, Catalog, When};
@@ -60,6 +61,7 @@ const EVERYONE: Audience = Audience {
     thread_groups: true,
     workflows: true,
     browser: true,
+    devices: true,
 };
 
 fn names(catalog: &Catalog) -> BTreeSet<&str> {
@@ -74,7 +76,9 @@ fn names(catalog: &Catalog) -> BTreeSet<&str> {
 fn the_wording_is_kept() {
     let catalog = Catalog::load().unwrap();
     let old: Vec<Value> = serde_json::from_str(include_str!("fixtures/catalog.json")).unwrap();
-    assert_eq!(old.len() + 6, catalog.all().len());
+    let devices = |tool: &&vanish_mcp::catalog::Tool| tool.when == Some(When::Devices);
+    let new = 6 + catalog.all().iter().filter(devices).count();
+    assert_eq!(old.len() + new, catalog.all().len());
     for old in old {
         let name = old["name"].as_str().unwrap();
         let tool = catalog
@@ -141,6 +145,7 @@ fn every_tool_a_text_names_exists() {
     };
     check(&orchestration_instructions(), false);
     check(&orchestration_sections(false).concat(), false);
+    check(DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, false);
     for tool in catalog.all() {
         check(tool.wire.get(), true);
     }
@@ -205,7 +210,7 @@ fn every_tool_does_something() {
     for tool in Catalog::load().unwrap().all() {
         let own = [TOOL_SEARCH, TOOL_CALL].contains(&tool.name.as_str());
         assert!(
-            own || tool.when == Some(When::Browser)
+            own || matches!(tool.when, Some(When::Browser | When::Devices))
                 || tool.name == "html_preview"
                 || arms.contains(&format!("\"{}\" =>", tool.name)),
             "{}",
@@ -230,8 +235,8 @@ fn the_lists_stay_small() {
         bytes(Exposure::Proxy),
     );
     println!("all {all}, direct {direct}, proxy {proxy}");
-    // 2 KB of it are `environmentId`, which 38 tools have.
-    assert!(all < 62_200, "{all}");
+    // 2 KB of it are `environmentId`, which 38 tools have, and 5.4 KB the devices.
+    assert!(all < 67_600, "{all}");
     assert!(direct < 2_800, "{direct}");
-    assert!(proxy < 4_000, "{proxy}");
+    assert!(proxy < 4_050, "{proxy}");
 }

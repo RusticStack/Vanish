@@ -1,5 +1,4 @@
 //! Turns that nobody typed, that wait for something, or that the server's end cuts off.
-#![cfg(not(feature = "ts-client"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[allow(dead_code, reason = "shared with the other tests")]

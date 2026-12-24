@@ -219,7 +219,7 @@ export function revealIn(chat: ChatRef | null, path: string) {
   void reveal(at.server, wholePath(folderNow(at).path ?? "", path));
 }
 
-/** The entries of the menu on a file's name or link, in the original's order. */
+/** The entries of the menu on a file's name or link. */
 export function fileMenu(chat: ChatRef | null, path: string, place: FilePlace = {}): MenuEntry[] {
   const at = workspaceOf(chat);
   const folder = folderNow(at);

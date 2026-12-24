@@ -34,8 +34,10 @@ export interface ChatView {
   kept<T>(name: string, first: T): Signal<T>;
   /** The user's messages, for the strip at the edge and the step from turn to turn. */
   marks: Accessor<readonly ChatMark[]>;
-  /** The column has room for the actions of a message beside it. */
-  wide: Signal<boolean>;
+  /** How wide the column of messages is. */
+  column: Signal<number>;
+  /** It has room for the actions of a message beside it. */
+  wide: Accessor<boolean>;
   /** Find is open: the list neither follows its end nor loads more by itself. */
   finding: Signal<boolean>;
   /** What find looks for, and the match it is on. */
@@ -61,6 +63,7 @@ export function openView(chat: ChatRef | null, feed: ChatFeed, embedded: boolean
   const states = held;
   const rows = liveList(feed);
   const { state, end } = instanceState({ onChange: (hear) => feed.onState(hear), dispose: () => feed.dispose() }, () => feed.state());
+  const column = signal(736);
   const view: ChatView = {
     chat,
     feed,
@@ -81,7 +84,8 @@ export function openView(chat: ChatRef | null, feed: ChatFeed, embedded: boolean
     },
     // Which messages there are only changes with the rows.
     marks: computed(() => (rows.keys(), feed.marks())),
-    wide: signal(true),
+    column,
+    wide: computed(() => column() >= 592),
     finding: signal(false),
     found: signal<{ query: string; item: string; occurrence: number } | null>(null),
     wanted: signal<{ item: string; quote?: string } | null>(null),

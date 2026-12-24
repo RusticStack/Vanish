@@ -1,5 +1,4 @@
-//! The short names of models (`modelShortName.ts`, `providerIconUtils.ts`): the agent's icon beside
-//! them already says which family they are of.
+//! The short names of models: the agent's icon beside them already says which family they are of.
 
 use crate::contracts::ServerProviderModel;
 

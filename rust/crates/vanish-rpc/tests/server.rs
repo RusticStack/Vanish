@@ -1,6 +1,4 @@
-//! The server's behavior on one connection, with paused time. The window cases are those of
-//! `apps/server/src/terminal/OutputProtocol.test.ts`, the heartbeat cases those of
-//! `apps/server/src/socketHeartbeat.test.ts`.
+//! The server's behavior on one connection, with paused time.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

@@ -19,8 +19,8 @@ SshTarget::distribution(name)        // one of them; everything below works with
 A distribution is reached through `wsl.exe -d <name> --exec` as its default user, without ssh, password or
 host key. The same scripts install and start the server there. Instead of `ssh -L`, one `wsl.exe` runs
 `vanish relay` and carries all connections over its two pipes, so no port is open in the network that all
-distributions share. That process also keeps the distribution running: WSL ends it, with the server in it,
-soon after the app has closed its connection.
+distributions share. WSL keeps a distribution, and its memory, for as long as the server in it runs,
+also without a connection. So the app stops that server when it quits and nothing works there.
 
 vanish-orca: build an `SshTarget` per imported host (`parse` for typed values). Orca's key file
 paths and passwords are not carried: ssh takes them from the user's config and agent.

@@ -1,4 +1,4 @@
-//! Queries that name a pull request, a thread's id or a link (`paletteSearch.ts`).
+//! Queries that name a pull request, a thread's id or a link.
 
 use super::PullRequest;
 

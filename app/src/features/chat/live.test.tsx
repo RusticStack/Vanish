@@ -1,6 +1,6 @@
 // The chat on a real server that answers with the replay agent. It needs VANISH_SERVER and
 // the chats "chat-command-output", "chat-bench-stream" and "chat-failure", each
-// named after the scene it plays; a plain `nsh test` skips it.
+// named after the scene it plays and at rest; a plain `nsh test` skips it.
 import { open, test } from "nsh/test";
 import { Live } from "vanish-native";
 
@@ -56,6 +56,17 @@ live("a turn that failed says why", async () => {
   await app.waitFor("label:Conversation >> text:/^Working/", { timeout: 15_000 });
   await app.waitFor("label:Conversation >> text:/^Working/", { state: "gone", timeout: 20_000 });
   await app.waitFor("label:Conversation >> Provider turn failed.");
+}, 90_000);
+
+live("a reply says which answer it is to", async () => {
+  const app = await chat("chat-command-output");
+  await app.press(`role:button[Reply to this response] >> nth=${app.count("role:button[Reply to this response]") - 1}`);
+  const text = `Why ${Date.now() % 100_000}`;
+  await send(app, text);
+  await app.waitFor(`label:Conversation >> text:${text}`, { timeout: 15_000 });
+  await app.waitFor("label:Conversation >> text:/^Working/", { timeout: 15_000 });
+  await app.waitFor("label:Conversation >> text:/^Working/", { state: "gone", timeout: 20_000 });
+  await app.waitFor("label:Conversation >> label:/^Reply to/");
 }, 90_000);
 
 live("a chat goes back to before a message, which is a draft again", async () => {

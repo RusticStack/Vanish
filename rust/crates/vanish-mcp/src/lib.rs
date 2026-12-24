@@ -55,7 +55,7 @@ use error::{Failure, ToolError};
 use exposure::{TOOL_CALL, TOOL_SEARCH};
 use gateway::Gateway;
 pub use gateway::relay::PREFIX as RELAY;
-use host::{BrowserAnswer, Host};
+use host::{Host, HostAnswer};
 use protocol::{Active, Cancel};
 use token::{Asker, Tokens};
 
@@ -71,7 +71,7 @@ pub struct Caller {
 pub enum Answer {
     /// Shown to the model as JSON.
     Value(Value),
-    Browser(BrowserAnswer),
+    Host(HostAnswer),
 }
 
 /// The services behind the tools, which the server shares with its clients' methods.
@@ -194,8 +194,11 @@ impl Mcp {
             subagent: shell.as_ref().is_some_and(|shell| {
                 shell.lineage.relationship_to_parent == Some(Relationship::Subagent)
             }),
-            browser: shell.is_some_and(|shell| {
+            browser: shell.as_ref().is_some_and(|shell| {
                 tools::browser_for(&*self.host, &settings, &shell.project_id).is_some()
+            }),
+            devices: shell.is_some_and(|shell| {
+                tools::devices_for(&*self.host, &settings, &shell.project_id).is_some()
             }),
             ..everyone
         }
@@ -269,12 +272,14 @@ impl Mcp {
         if let Some(there) = tools::target(&here, tool, &mut arguments)? {
             return call.run_there(&there, arguments).await.map(Answer::Value);
         }
-        if tool.when == Some(When::Browser) {
-            return call.browse(arguments).await.map(Answer::Browser);
+        match tool.when {
+            Some(When::Browser) => return call.browse(arguments).await.map(Answer::Host),
+            Some(When::Devices) => return call.use_device(arguments).await.map(Answer::Host),
+            _ => {}
         }
         if tool.name == "html_preview" {
             let input = call.input(arguments)?;
-            return call.preview_page(input).await.map(Answer::Browser);
+            return call.preview_page(input).await.map(Answer::Host);
         }
         let kept = caller.asker.chat().filter(|origin| {
             kept::Kept::is_for(&tool.name)

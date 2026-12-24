@@ -7,7 +7,10 @@ function tellPlace(addressLimit) {
   const address = (url) =>
     typeof url === "string" && url.length <= addressLimit && /^(https?|mailto|tel):/i.test(url) ? url : null;
   let link = null;
-  for (let node = element; node && !link; node = node.parentNode || node.host) {
+  // An element named "parentNode" hides that property of its form.
+  const { get: parentNode } = Object.getOwnPropertyDescriptor(Node.prototype, "parentNode");
+  const above = (node) => parentNode.call(node) ?? (node.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? node.host : null);
+  for (let node = element; node && !link; node = above(node)) {
     if (node.localName === "a" || node.localName === "area") link = address(node.href);
   }
   const image = element.localName === "img" ? address(element.currentSrc || element.src) : null;

@@ -380,7 +380,9 @@ mod tests {
     }
 
     /// Class, code, whether another try can help, the time of the reset and the aftermath.
-    fn told(text: &str) -> Option<(String, Option<String>, Option<bool>, Value, Aftermath)> {
+    type Told = (String, Option<String>, Option<bool>, Value, Aftermath);
+
+    fn told(text: &str) -> Option<Told> {
         let cut = of_message(text, false, now())?;
         let failure = serde_json::to_value(&cut.failure).unwrap();
         Some((

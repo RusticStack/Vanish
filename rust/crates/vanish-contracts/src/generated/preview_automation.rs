@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/previewAutomation.ts`.
-
 use crate::check::{self, Rule};
 use crate::custom;
 use crate::de;
@@ -1484,7 +1482,16 @@ pub struct PreviewAutomationSnapshot {
     pub full_screenshot: Option<PreviewAutomationSnapshotFullScreenshot>,
 }
 
-pub type PreviewAutomationSnapshotScreenshot = DeviceToolScreenshotResultScreenshot;
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct PreviewAutomationSnapshotScreenshot {
+    pub mime_type: lit::ImagePng,
+    pub data: String,
+    #[serde(deserialize_with = "de_i64")]
+    pub width: i64,
+    #[serde(deserialize_with = "de_i64")]
+    pub height: i64,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]

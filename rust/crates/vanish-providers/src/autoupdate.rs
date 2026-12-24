@@ -1,5 +1,5 @@
-//! Keeps the programs of the accounts up to date, for who switched that on. Replaces
-//! `ProviderAutoUpdate.ts`. The programs are updated as the button does it, see `maintenance`.
+//! Keeps the programs of the accounts up to date, for who switched that on. They are updated as the
+//! button does it, see `maintenance`.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
