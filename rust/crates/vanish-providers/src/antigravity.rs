@@ -352,6 +352,38 @@ impl AntigravityAccount {
         process::find(&self.binary, &self.env)
     }
 
+    pub(crate) fn program_name(&self) -> &str {
+        &self.binary
+    }
+
+    pub(crate) fn environment(&self) -> &Env {
+        &self.env
+    }
+
+    pub(crate) fn can_authenticate(&self) -> bool {
+        self.setup.can_authenticate
+    }
+
+    /// The folder with the `config` of this account. `None` when the account cannot be started.
+    #[must_use]
+    pub fn gemini_folder(&self) -> Option<PathBuf> {
+        match &self.place {
+            Place::Own(profile) => Some(profile.directory().to_owned()),
+            Place::Shared { gemini_dir, .. } => Some(gemini_dir.clone()),
+            Place::Unusable(_) => None,
+        }
+    }
+
+    /// The folder with the chats of this account. `None` when the account cannot be started.
+    #[must_use]
+    pub fn data_folder(&self) -> Option<PathBuf> {
+        match &self.place {
+            Place::Own(profile) => Some(profile.directory().join("antigravity-acp")),
+            Place::Shared { gemini_dir, app_data_dir } => Some(gemini_dir.join(app_data_dir)),
+            Place::Unusable(_) => None,
+        }
+    }
+
     /// How to start `agy acp` for this account.
     ///
     /// # Errors

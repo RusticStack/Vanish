@@ -1,5 +1,5 @@
 // The lines between threads: drafts, group and project headings, shelves, "show more".
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { clearContexts, navigate, setDraft } from "../../shell/api";
 import { Button, ContextMenu, cx, focusRing, Icon, ProjectIcon } from "../../ui";
 import { sidebarData, type DraftRow, type FolderRow, type GroupRow, type MoreRow, type ShelfRow } from "./data";
@@ -48,7 +48,7 @@ function Folder(props: { row: FolderRow }) {
       items={folderEntries(props.row)}
       trigger={
         <View
-          class={cx("group min-h-8 flex-row items-center gap-1.5 px-2.5", press, focusRing)}
+          class={cx("group min-h-8 flex-row items-center gap-2.5 px-2.5", press, focusRing)}
           role="button"
           focusable
           accessible
@@ -58,11 +58,10 @@ function Folder(props: { row: FolderRow }) {
           onPress={() => toggleProjectFolder(props.row.project)}
         >
           <ProjectIcon name={props.row.title} src={project()?.picture ?? undefined} size="xs" />
-          <Text class="min-w-0 shrink truncate text-sm font-medium text-sidebar-foreground">{props.row.title}</Text>
+          <Text class="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">{props.row.title}</Text>
           {props.row.pinned ? <Icon name="pin" size="xs" tone="sidebar-muted" /> : null}
           {props.row.dot ? <View class={cx("size-1.5 rounded-full", dots[props.row.dot])} /> : null}
-          <View class="flex-1" />
-          {props.row.collapsed && props.row.hidden > 0 ? <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{`${props.row.hidden}`}</Text> : null}
+          {props.row.collapsed && props.row.hidden > 0 ? <Text class="text-xs tabular-nums text-sidebar-muted-foreground group-hover:hidden">{`${props.row.hidden}`}</Text> : null}
           <View class="hidden group-hover:flex">
             <Button size="icon-micro" variant="ghost-muted" icon="plus" hint={`New thread in ${props.row.title}`} onPress={() => project() && draftIn(project()!)} />
           </View>
@@ -75,22 +74,26 @@ function Folder(props: { row: FolderRow }) {
 
 const shelfNames = { working: "Working", snoozed: "Snoozed", settled: "Settled" };
 
+/** Free height of a short list: the first shelf takes it, so the shelves sit at the bottom. */
+export const shelfPush = signal(0);
+
 function Shelf(props: { row: ShelfRow }) {
   return (
-    <View
-      class={cx("min-h-8 flex-row items-center gap-2 px-2.5", press, focusRing, !props.row.first && "mt-2")}
-      role="button"
-      focusable
-      accessible
-      accessibilityLabel={shelfNames[props.row.section]}
-      accessibilityValue={{ text: `${props.row.count} threads` }}
-      accessibilityState={{ expanded: props.row.open }}
-      onPress={() => toggleShelf(props.row.section)}
-    >
-      <Text class="text-xs font-medium text-sidebar-label">{shelfNames[props.row.section]}</Text>
-      <Text class="text-xs tabular-nums text-sidebar-label">{`${props.row.count}`}</Text>
-      <View class="h-px flex-1 bg-sidebar-border" />
-      <Icon name={props.row.open ? "chevron-down" : "chevron-right"} size="xs" tone="sidebar-muted" />
+    <View style={{ paddingTop: props.row.first ? shelfPush() : 0 }}>
+      <View
+        class={cx("min-h-8 flex-row items-center gap-2 px-2.5", press, focusRing)}
+        role="button"
+        focusable
+        accessible
+        accessibilityLabel={shelfNames[props.row.section]}
+        accessibilityValue={{ text: `${props.row.count} threads` }}
+        accessibilityState={{ expanded: props.row.open }}
+        onPress={() => toggleShelf(props.row.section)}
+      >
+        <Text class="min-w-0 flex-1 truncate text-xs font-medium text-sidebar-muted-foreground">{shelfNames[props.row.section]}</Text>
+        <Text class="text-xs tabular-nums text-sidebar-muted-foreground">{`${props.row.count}`}</Text>
+        <Icon name={props.row.open ? "chevron-down" : "chevron-right"} size="xs" tone="sidebar-muted" />
+      </View>
     </View>
   );
 }

@@ -8,6 +8,7 @@ mod control;
 mod delivery;
 mod host;
 pub(crate) mod isolation;
+pub mod launches;
 mod prompt;
 pub(crate) use prompt::delegated_completion_text;
 mod start_context;
@@ -26,6 +27,7 @@ pub use host::{
     Hold, Host, PromptCommandResult, RepositoryFolder, TitleForkSource, TitleRequest,
     WorkspaceFailure,
 };
+pub use launches::Launches;
 pub use worker::{Failure, LaunchSlot};
 
 use crate::Env;

@@ -271,7 +271,7 @@ export interface Suggestion {
   /** What takes the place of the typed word. */
   insert: string;
   /** What the app does instead of inserting. */
-  action: "model" | "side" | "fork" | "clear" | null;
+  action: "model" | "side" | "fork" | "clear" | "secret" | null;
   /** Why it cannot be chosen now. */
   disabled: string | null;
 }
@@ -287,6 +287,8 @@ export interface Outgoing {
   delivery: Delivery;
   /** The agent starts without the earlier messages. */
   freshContext: boolean;
+  /** The conversation is summarized before this message is read. */
+  compactFirst: boolean;
   /** Comments, terminal excerpts and files that go with it. */
   contexts: readonly DraftContext[];
   /** Where a new chat works; null for a chat that has begun. */
@@ -327,6 +329,9 @@ export interface Composing {
   goal(): Goal | null;
   notices(): readonly Notice[];
   context(): ContextUse | null;
+  /** How many tokens the next message would send again although the provider forgot them: worth
+   *  summarizing first. Null when it is not. */
+  compaction(): number | null;
   providers(): readonly ProviderInstance[];
   /** Models marked with a star, as `instance/slug`. */
   favorites(): readonly string[];
@@ -346,7 +351,9 @@ export interface Composing {
   history(before: number): Promise<string | null>;
 
   attachments(): readonly Attachment[];
-  attach(files: readonly NewFile[]): Promise<void>;
+  /** Resolves to text for the message: links to folders, and to files too large to send, on a
+   *  machine that has them. Empty when everything was attached. */
+  attach(files: readonly NewFile[]): Promise<string>;
   detach(id: string): void;
   retryAttachment(id: string): void;
 
@@ -355,6 +362,8 @@ export interface Composing {
   /** Keeps the keys of a text in private files that the agent's commands can read for 24 hours.
    *  Resolves to the text with the files' names in their place. */
   secure(text: string): Promise<string>;
+  /** The same for one value under a name; resolves to the text for the message. */
+  storeSecret(name: string, value: string): Promise<string>;
 
   /** `marker` is the character that opened the list, `query` what follows it. */
   suggest(marker: Marker, query: string, atStart: boolean): Promise<readonly Suggestion[]>;

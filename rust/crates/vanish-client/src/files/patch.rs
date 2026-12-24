@@ -619,6 +619,12 @@ impl FileDiff {
         self.changes.is_some()
     }
 
+    /// Every line of the file is shown.
+    #[must_use]
+    pub fn is_whole(&self) -> bool {
+        self.whole.is_some() && self.gaps(true).iter().all(|gap| gap.lines == Some(0))
+    }
+
     /// Quotes the lines of `span`.
     #[must_use]
     pub fn excerpt(&self, span: Span) -> Option<Excerpt> {

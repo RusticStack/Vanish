@@ -300,6 +300,24 @@ pub(crate) fn candidate(
     }))
 }
 
+/// The threads a recovery can concern: the last run failed at a usage limit, or one is armed.
+/// [`candidate`] decides about each.
+pub(crate) const CANDIDATES: &str = "SELECT item.thread_id FROM items AS item
+     JOIN runs AS run ON run.id = item.run_id
+     WHERE item.type = 'error' AND item.status = 'failed'
+       AND json_extract(item.body, '$.failure.class') = 'usage_limit'
+       AND run.status = 'failed'
+       AND NOT EXISTS (SELECT 1 FROM runs AS later WHERE later.thread_id = run.thread_id
+         AND later.ordinal > run.ordinal AND later.status <> 'queued')
+   UNION SELECT id FROM threads
+     WHERE deleted_at IS NULL AND json_extract(body, '$.limitRecovery') IS NOT NULL";
+
+const ARMED: &str =
+    "SELECT json_extract(body, '$.limitRecovery.resetAt'), json_extract(body, '$.snoozedUntil')
+     FROM threads
+     WHERE deleted_at IS NULL AND json_extract(body, '$.limitRecovery') IS NOT NULL
+       AND json_extract(body, '$.limitRecovery.autoResume') = 1";
+
 /// A limit without a reset counts this long after the run it stopped.
 const UNDATED_LIMIT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
@@ -345,23 +363,6 @@ pub(crate) fn limited_threads(conn: &Connection) -> Result<Vec<ThreadId>, Error>
         .collect::<Result<Vec<_>, _>>()?;
     Ok(ids.into_iter().filter_map(|id| ThreadId::new(id).ok()).collect())
 }
-/// The threads a recovery can concern: the last run failed at a usage limit, or one is armed.
-/// [`candidate`] decides about each.
-pub(crate) const CANDIDATES: &str = "SELECT item.thread_id FROM items AS item
-     JOIN runs AS run ON run.id = item.run_id
-     WHERE item.type = 'error' AND item.status = 'failed'
-       AND json_extract(item.body, '$.failure.class') = 'usage_limit'
-       AND run.status = 'failed'
-       AND NOT EXISTS (SELECT 1 FROM runs AS later WHERE later.thread_id = run.thread_id
-         AND later.ordinal > run.ordinal AND later.status <> 'queued')
-   UNION SELECT id FROM threads
-     WHERE deleted_at IS NULL AND json_extract(body, '$.limitRecovery') IS NOT NULL";
-
-const ARMED: &str =
-    "SELECT json_extract(body, '$.limitRecovery.resetAt'), json_extract(body, '$.snoozedUntil')
-     FROM threads
-     WHERE deleted_at IS NULL AND json_extract(body, '$.limitRecovery') IS NOT NULL
-       AND json_extract(body, '$.limitRecovery.autoResume') = 1";
 
 /// The command a candidate calls for now (`limitRecoveryCommand`).
 pub(crate) fn step(
