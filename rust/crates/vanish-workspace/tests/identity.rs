@@ -1,4 +1,4 @@
-//! The cases of `RepositoryIdentityResolver.test.ts`, with real repositories.
+//! Which repository a folder belongs to, with real repositories.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -45,7 +45,7 @@ fn spellings_of_a_github_remote_give_one_identity() {
     assert_eq!(found["displayName"], "AcmeTools/harbor");
     assert_eq!(found["provider"], "github");
     assert_eq!(found["owner"], "AcmeTools");
-    assert_eq!(found["name"], "vanish");
+    assert_eq!(found["name"], "harbor");
     assert_eq!(found["locator"]["remoteName"], "origin");
     // A subfolder names the top of the checkout; the Git folder is no project.
     let inner = mkdir(&project.path, "inner");

@@ -1,5 +1,4 @@
-//! Checking a thread's worktree out again after it was removed, after
-//! `restoreMissingWorktree.ts`. Everything here blocks.
+//! Checking a thread's worktree out again after it was removed. Everything here blocks.
 
 use std::collections::HashSet;
 use std::fs;
