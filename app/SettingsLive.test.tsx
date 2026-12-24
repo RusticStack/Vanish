@@ -100,6 +100,23 @@ live("a project gets a name and actions, also from its file", async () => {
   await app.waitFor("role:button[Edit Migrate]", LONG);
 });
 
+live("two checkouts of a repository are one project, can be kept apart, and one goes", async () => {
+  const app = await page("projects");
+  await project(app, "atlas");
+  await app.waitFor("Remove this project everywhere", LONG);
+  await app.clear("label:Name");
+  await app.type("label:Name", "Atlas");
+  await app.submit("label:Name");
+  await app.press("role:combobox[/^Grouping rule for .+\\Watlas on /]");
+  await app.press("role:option[Keep separate]");
+  await app.waitFor("role:button[Remove the project]");
+  await app.press("role:combobox[/^Grouping rule for /]");
+  await app.press("role:option[Default (Group by repository)]");
+  await app.press("role:button[/^Remove the checkout .+atlas-copy on /]");
+  await app.press("role:alertdialog >> role:button[Remove checkout]");
+  await app.waitFor("role:button[Remove the project]", LONG);
+});
+
 live("an action of the project's file is taken over", async () => {
   const app = await page("projects");
   await project(app, "harbor");
