@@ -14,6 +14,31 @@ state. `DESIGN.md` is the design; this page says what exists.
 - `testing` (feature `testing`): reads the recordings in `tests/fixtures` into the crate's types
   and compares a result with its recording (`compare`, `diff`).
 
+## Sessions (`sessions`)
+
+Open provider sessions and what comes out of them. One `ProviderSession` is one native thread;
+a live session is keyed by (session id, thread id), because Codex gives several threads one id.
+One task per live session reads its updates; an open, idle session waits on its channels and its
+one idle deadline.
+
+The server builds `Sessions::new(env, live, adapters)` and then calls:
+
+- `use_git`, `use_viewers`, `use_launches` (the same `Arc<Launches>` the effects hold),
+  `use_runtime_modes`;
+- `viewed(thread)` when a client opens a thread;
+- `use_adapters` when accounts change, with `are_working` and `close_instances` around it;
+- `continuation_requests` once, and `shutdown`.
+
+A command or effect that writes a thread's records first awaits `barrier(thread)`: provider
+snapshots that are still queued come before it.
+
+A bridge answers `has_pending_background_work` and `has_running_detached_command` without
+waiting for its update channel to be read.
+
+Proved by `tests/ingest.rs` (the recorded provider updates) and `tests/sessions.rs` (a scripted
+provider: turns, failures, close, detach, shutdown, lost work, an idle session's cost, and the
+recorded run endings and session releases).
+
 ## What is missing
 
 Everything that does work: storage, reading and streaming, decisions, reactions, recovery,
@@ -100,6 +125,43 @@ The server implements `Accounts` over its provider list and marks it changed aft
 sign-in, models or usage limits. Instances that use the same sign-in folder must name the same
 `sign_in`. `tests/fixtures/launches.jsonl.gz` holds 400 random sequences the TypeScript
 `DelegateLaunches` went through.
+
+## Reads and subscriptions (`read`, `streams`)
+
+`read` turns rows into what clients see and never writes, apart from the two functions the store
+calls in a commit: `apply_derived` keeps one finished shell row per thread and the message search
+index, so the thread list is read, not computed.
+
+`streams::CoreStreams` is a `vanish_rpc::Service`: forward the tags in `CoreStreams::METHODS` to it
+and use its `pacing`. It answers the subscriptions (shell, thread, command output, prompt
+suggestion, attention) and the reads that answer once (projection, one item, search, older settled,
+archived, family, titles). `Live` is the same `Arc` the provider sessions write into. The HTTP
+history page is `read::history_page`, errors keep today's tags.
+
+Nothing runs for a thread nobody looks at: no task, no timer, no memory. A subscription reads the
+table it needs and then follows the publications of the store; one that falls more than 1,000
+events or 8 MiB behind fails and the client subscribes again with its sequence.
+
+**Attention** (DESIGN.md, "Background notifications"): the commit that changes a run or a request
+also writes the row, so nothing is lost between commit and send. A subscription with no cursor gets
+the requests still open; with one, every later row. `cleared` is only sent for items the
+subscriber has. The table keeps 1,000 rows and 30 days; an older cursor gets a `gap`.
+
+Differences from the TypeScript:
+
+- Not ported: deferred work and turn folding, the detached prompt of a history gap, history anchors,
+  `omitOlderSettled` and `omitIdleSubagents`, repository identities pushed after the fact.
+- `repositoryIdentity` is absent, not `null`, for a folder without one.
+- A shell snapshot's sequence may be higher than TypeScript's for the same rows.
+- Find matches what a chat shows, except labels of file links, skill names and themed images
+  beyond bare paths.
+- `searchThreads` does not return rows of older settled threads: no client leaves them out.
+- Pruning events must write `meta.events_pruned_through`, or a resume over pruned events replays
+  too little.
+
+Proof: `tests/reads.rs` and `tests/streams.rs` against `projections.jsonl.gz` and
+`streams.jsonl.gz`; attention has no recording, its rules are `tests/attention.rs`.
+`tests/measure_reads.rs` (ignored, release) measures open times.
 
 ## Recordings
 

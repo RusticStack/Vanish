@@ -6,9 +6,9 @@ use std::collections::{HashMap, HashSet};
 use indexmap::{IndexMap, IndexSet};
 use vanish_contracts::{
     DateTimeUtc, NodeId, OrchestrationV2ExecutionNode, OrchestrationV2ExecutionNodeKind,
-    OrchestrationV2ExecutionNodeStatus, OrchestrationV2ProviderTurnStatus,
-    OrchestrationV2Subagent, OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemStatus, ProviderTurnId, ThreadId, TurnItemId,
+    OrchestrationV2ExecutionNodeStatus, OrchestrationV2ProviderTurnStatus, OrchestrationV2Subagent,
+    OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus,
+    ProviderTurnId, ThreadId, TurnItemId,
 };
 
 use super::route::{Routing, can_run_in_background, every_item, item_status};
@@ -132,7 +132,9 @@ impl Tracked {
                     return;
                 }
                 if is_open_node(node.status) {
-                    self.open.nodes.insert(node.id.clone(), node.as_ref().clone());
+                    self.open
+                        .nodes
+                        .insert(node.id.clone(), node.as_ref().clone());
                 } else {
                     self.open.nodes.shift_remove(&node.id);
                 }
@@ -211,9 +213,7 @@ impl Tracked {
             })
             .map(|item| bridge::item_id(item).clone())
             .collect();
-        self.open
-            .subagents
-            .retain(|id, _| !subagents.contains(id));
+        self.open.subagents.retain(|id, _| !subagents.contains(id));
         self.open.turn_items.shift_remove(&moved.id);
         self.open
             .child_turn_items

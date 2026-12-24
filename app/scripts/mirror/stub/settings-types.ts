@@ -240,3 +240,18 @@ export interface ProjectActionsModule {
   /** The project uses the default list again. */
   reset(server: string, project: string): Promise<void>;
 }
+
+// Archived threads, in the order the page shows them.
+export interface ArchivedRow { key: string; server: string; /** Null: the heading of a project. */ thread?: string | null; title: string; /** The server, when there are several. */ place?: string | null; mark?: ChosenMark | null; picture?: string | null; archivedAt: number; createdAt: number; /** The last one of its project. */ last: boolean }
+export interface ArchiveView { rows: ArchivedRow[]; /** How many there are without the search. */ total: number; loading: boolean; /** Servers whose list did not come, and why. */ problems: string[] }
+export interface ArchiveModule {
+  onChange(scope: SettingsScope, query: string, listener: (view: ArchiveView) => void): () => void;
+  retry(): void;
+  unarchive(server: string, thread: string): Promise<void>;
+  remove(server: string, thread: string): Promise<void>;
+}
+
+// The notices of what Vanish is built from. They are part of the app.
+export interface LicenseRow { key: string; name: string; version: string; license: string; url: string; /** "App", "Server" or both. */ parts: string }
+export interface LicenseList { rows: LicenseRow[]; total: number }
+export interface LicensesModule { find(query: string): LicenseList; text(key: string): string }

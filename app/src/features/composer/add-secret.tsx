@@ -63,11 +63,11 @@ export function AddSecretDialog(props: { open: boolean; onAdd: (name: string, va
             trailing={<Button variant="ghost-muted" size="icon-xs" icon={shown() ? "eye-off" : "eye"} accessibilityLabel={shown() ? "Hide the value" : "Show the value"} onPress={() => shown.update((on) => !on)} />}
           />
         </View>
-        {problem() ? (
+        <If when={problem()}>
           <Text class="text-xs text-destructive-foreground" role="alert">
             {problem()}
           </Text>
-        ) : null}
+        </If>
       </View>
     </Dialog>
   );

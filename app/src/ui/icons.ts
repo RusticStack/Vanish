@@ -6,6 +6,7 @@ import icon_alarm_clock_filled from "./icons/alarm-clock-filled.svg";
 import icon_alarm_clock_off from "./icons/alarm-clock-off.svg";
 import icon_app_window from "./icons/app-window.svg";
 import icon_archive from "./icons/archive.svg";
+import icon_archive_x from "./icons/archive-x.svg";
 import icon_arrow_down from "./icons/arrow-down.svg";
 import icon_arrow_left from "./icons/arrow-left.svg";
 import icon_arrow_right from "./icons/arrow-right.svg";
@@ -246,6 +247,7 @@ export const icons = {
   "alarm-clock-off": icon_alarm_clock_off,
   "app-window": icon_app_window,
   "archive": icon_archive,
+  "archive-x": icon_archive_x,
   "arrow-down": icon_arrow_down,
   "arrow-left": icon_arrow_left,
   "arrow-right": icon_arrow_right,

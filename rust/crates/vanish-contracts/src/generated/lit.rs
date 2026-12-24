@@ -399,6 +399,7 @@ literal!(
     OrchestrationWorkflowFileError,
     "OrchestrationWorkflowFileError"
 );
+literal!(OrcaError, "OrcaError");
 literal!(OrchestratorMcpFailure, "OrchestratorMcpFailure");
 literal!(Output, "output");
 literal!(PastedText, "pasted-text");

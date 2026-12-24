@@ -83,7 +83,15 @@ export function SuggestionList(props: { suggestions: Suggestions; anchor: ViewRe
   return (
     <If when={list.open() && props.anchor !== null}>
       <Overlay anchor={props.anchor} placement="top" offset={6} margin={8} onPressOutside={list.close} class={cx(popupSurface, "p-1")} style={{ width: props.width }}>
-        {list.found().length > 0 ? (
+        <If
+          when={list.found().length > 0}
+          else={
+            <View class="h-8 flex-row items-center gap-2 px-2">
+              <If when={list.slow()}><Spinner size="sm" tone="muted" /></If>
+              <Text class="text-sm text-muted-foreground">{list.slow() ? "Searching…" : nothing[list.trigger()?.marker ?? "@"]}</Text>
+            </View>
+          }
+        >
           <List
             ref={list.list}
             each={list.found()}
@@ -105,21 +113,16 @@ export function SuggestionList(props: { suggestions: Suggestions; anchor: ViewRe
                   if (!item().disabled) props.onChoose(item());
                 }}
               >
-                {icons[item().kind] ? <Icon name={icons[item().kind]!} size="sm" /> : null}
+                <If when={icons[item().kind]}>{(icon) => <Icon name={icon()} size="sm" />}</If>
                 <Text class="shrink-0 truncate text-sm text-popover-foreground" style={{ maxWidth: "45%" }}>
                   {item().label}
                 </Text>
                 <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item().disabled ?? item().detail ?? ""}</Text>
-                {item().badge ? <Text class="shrink-0 text-xs text-muted-foreground">{item().badge}</Text> : null}
+                <If when={item().badge}><Text class="shrink-0 text-xs text-muted-foreground">{item().badge}</Text></If>
               </View>
             )}
           </List>
-        ) : (
-          <View class="h-8 flex-row items-center gap-2 px-2">
-            {list.slow() ? <Spinner size="sm" tone="muted" /> : null}
-            <Text class="text-sm text-muted-foreground">{list.slow() ? "Searching…" : nothing[list.trigger()?.marker ?? "@"]}</Text>
-          </View>
-        )}
+        </If>
       </Overlay>
     </If>
   );
