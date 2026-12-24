@@ -536,22 +536,18 @@ fn is_uuid_v4(token: &str) -> bool {
 
 fn is_temporary_branch(name: &str) -> bool {
     let name = name.trim().to_lowercase();
-    if let Some(token) = name.strip_prefix("t3code") {
-        return token.is_empty()
-            || token.strip_prefix(['-', '/']).is_some_and(is_hex_token)
-            || token.strip_prefix('/').is_some_and(is_uuid_v4);
-    }
-    name.strip_prefix("t3")
-        .and_then(|rest| rest.strip_prefix(['-', '/']))
-        .is_some_and(is_hex_token)
+    name.strip_prefix("vanish").is_some_and(|rest| {
+        rest.strip_prefix(['-', '/']).is_some_and(is_hex_token)
+            || rest.strip_prefix('/').is_some_and(is_uuid_v4)
+    })
 }
 
-/// An existing `t3` branch blocks nested refs.
+/// An existing `vanish` branch blocks nested refs.
 fn flatten_temporary_branch(name: &str) -> String {
     let normalized = name.trim().to_lowercase();
     let start = normalized.find(['-', '/']).map_or(0, |at| at + 1);
     let token: String = normalized[start..].chars().take(8).collect();
-    format!("t3-{token}")
+    format!("vanish-{token}")
 }
 
 /// Git stores branches as files, so a name also collides with one it nests under or holds.
@@ -989,7 +985,7 @@ impl TaskFolders {
         }
     }
 
-    /// The project's layout commands as `t3.json` holds them now, and which are approved.
+    /// The project's layout commands as `vanish.json` holds them now, and which are approved.
     pub fn layout_commands(
         &self,
         project_id: &ProjectId,
@@ -1045,12 +1041,12 @@ impl TaskFolders {
             return Err(error(operation, refused(&why)));
         }
         let env = [
-            ("T3_PROJECT_ROOT", folder.project_root.clone()),
-            ("T3_WORKTREE_ROOT", folder.root.clone()),
-            ("T3_WORKTREE_PROJECT_PATH", folder.project_path.clone()),
-            ("T3_WORKTREE_BRANCH", branch.to_owned()),
-            ("T3_WORKTREE_BASE", base.unwrap_or_default().to_owned()),
-            ("T3_WORKTREE_REPOSITORIES", repositories.join("\n")),
+            ("VANISH_PROJECT_ROOT", folder.project_root.clone()),
+            ("VANISH_WORKTREE_ROOT", folder.root.clone()),
+            ("VANISH_WORKTREE_PROJECT_PATH", folder.project_path.clone()),
+            ("VANISH_WORKTREE_BRANCH", branch.to_owned()),
+            ("VANISH_WORKTREE_BASE", base.unwrap_or_default().to_owned()),
+            ("VANISH_WORKTREE_REPOSITORIES", repositories.join("\n")),
         ];
         self.host
             .run_layout_command(&folder.project_root, text, &env, cancel)
@@ -2506,8 +2502,11 @@ mod tests {
             free_branch_name("Feat/add-search", &names(&[&["feat"]])),
             "Feat-add-search"
         );
-        assert!(is_temporary_branch("t3/0a1b2c3d"));
-        assert!(!is_temporary_branch("t3/feature"));
-        assert_eq!(flatten_temporary_branch("t3/0a1b2c3d"), "t3-0a1b2c3d");
+        assert!(is_temporary_branch("vanish/0a1b2c3d"));
+        assert!(!is_temporary_branch("vanish/feature"));
+        assert_eq!(
+            flatten_temporary_branch("vanish/0a1b2c3d"),
+            "vanish-0a1b2c3d"
+        );
     }
 }

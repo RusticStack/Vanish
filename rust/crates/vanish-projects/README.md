@@ -44,4 +44,4 @@ two methods, and `WorkspaceError` converts with `into()`.
   store's publications have what they are made from.
 - Telemetry, and importing threads of the old database before a deletion.
 - The texts of `ManagedError` and of a new project's README, in `vanish-workspace`, still say
-  "T3 Code".
+  "Vanish".

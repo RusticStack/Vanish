@@ -20,7 +20,7 @@ const END: char = '\u{E002}';
 const HIDDEN: u32 = 0xE100;
 
 /// Context the user attached to a message.
-const CONTEXT: &str = "t3-context://v1/";
+const CONTEXT: &str = "vanish-context://v1/";
 
 /// Files a name alone stands for, though it has no ending.
 const NAMES: [&str; 6] = [
@@ -675,8 +675,8 @@ mod tests {
                 &["file|a.rs · one|one/a.rs", "file|a.rs · two|two/a.rs"],
             ),
             (
-                "Look at [Terminal 1](t3-context://v1/terminal/7) now",
-                &["terminal|Terminal 1|t3-context://v1/terminal/7"],
+                "Look at [Terminal 1](vanish-context://v1/terminal/7) now",
+                &["terminal|Terminal 1|vanish-context://v1/terminal/7"],
             ),
             (
                 "Use $nsh, **$nsh** and `$nsh`, not $HOME, $nsh$ or $20.",

@@ -389,7 +389,7 @@ impl Checkpoints {
         // working tree and never fetch missing objects on behalf of an unsent prompt.
         // TMPDIR can be inside the project and be staged by a concurrent capture.
         let Ok(directory) = tempfile::Builder::new()
-            .prefix("t3-checkpoint-prep-")
+            .prefix("vanish-checkpoint-prep-")
             .tempdir_in(&repository.common_dir)
         else {
             return Ok(());
@@ -517,7 +517,10 @@ impl Checkpoints {
         let (config, workspace_ignored, moves) = (config?, workspace_ignored?, moves?);
 
         let common_dir = PathBuf::from(&repository.common_dir);
-        let temp_index = paths::join(&common_dir, format!("t3-checkpoint-index-{}", unique_id()));
+        let temp_index = paths::join(
+            &common_dir,
+            format!("vanish-checkpoint-index-{}", unique_id()),
+        );
         // VcsProcess clears inherited object selectors, so every other command uses this store.
         let shared_objects = paths::join(&common_dir, "objects");
         // Isolate bulk-checkin packs so cleanup cannot remove another Git writer's objects.
@@ -525,7 +528,7 @@ impl Checkpoints {
             let shared = shared_objects.clone();
             blocking(move || {
                 tempfile::Builder::new()
-                    .prefix("tmp_objdir-t3-checkpoint-")
+                    .prefix("tmp_objdir-vanish-checkpoint-")
                     .tempdir_in(shared)
             })
             .await
@@ -1542,7 +1545,7 @@ impl Checkpoints {
                 "-m",
             ])
             .arg(format!(
-                "t3 checkpoint turn start ref={}",
+                "vanish checkpoint turn start ref={}",
                 input.checkpoint_ref
             ))
             // Authored paths read commits newer than the start as the turn's own.

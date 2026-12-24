@@ -19,7 +19,7 @@ const MAX_ENVELOPE_NODES: usize = 128;
 const SENT_MESSAGE_LIMIT: usize = 4_000;
 const HTML_TITLE_LIMIT: usize = 200;
 const TERMINAL_OUTPUT_MARKER: &str = "\nCommand output:\n";
-pub(crate) const MCP_APP_OUTPUT_KEY: &str = "t3McpApp";
+pub(crate) const MCP_APP_OUTPUT_KEY: &str = "vanishMcpApp";
 
 pub(crate) fn utf16_len(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()

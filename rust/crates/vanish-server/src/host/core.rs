@@ -37,7 +37,7 @@ use super::thread_folders::{self, ThreadFolders};
 use crate::rpc::blocking;
 
 /// The code clients offer a repair for.
-const WORKSPACE_MISSING: &str = "t3_workspace_missing";
+const WORKSPACE_MISSING: &str = "vanish_workspace_missing";
 
 /// Checkouts being prepared by a turn that holds their lease already: a setup terminal opened
 /// there must not wait for it.

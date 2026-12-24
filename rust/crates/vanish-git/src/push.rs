@@ -270,12 +270,12 @@ impl CommitDriver {
             {
                 self.write_config(
                     cwd,
-                    &format!("branch.{branch}.t3-merge-base"),
+                    &format!("branch.{branch}.vanish-merge-base"),
                     &upstream.branch_name,
                     cancel,
                 )
                 .await?;
-                let ref_key = format!("branch.{branch}.t3-merge-base-ref");
+                let ref_key = format!("branch.{branch}.vanish-merge-base-ref");
                 if self.config_value(cwd, &ref_key, cancel).await?.is_none() {
                     let base = if upstream.remote_name == "." {
                         format!("refs/heads/{}", upstream.branch_name)
@@ -542,7 +542,7 @@ impl CommitDriver {
         cancel: &CancellationToken,
     ) -> Result<Option<String>, DriverError> {
         let base = self
-            .config_value(cwd, &format!("branch.{branch}.t3-merge-base"), cancel)
+            .config_value(cwd, &format!("branch.{branch}.vanish-merge-base"), cancel)
             .await?;
         if base.is_some() {
             return Ok(base);

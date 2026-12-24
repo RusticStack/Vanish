@@ -698,7 +698,7 @@ tagged_union! {
 pub enum ServerInstallation: "kind" {
 Npx(ServerInstallationNpx) = Some("npx") | Some("pnpm-dlx") | Some("bunx"),
 NpmGlobal(ServerInstallationNpmGlobal) = Some("npm-global"),
-T3Launcher(ServerInstallationT3Launcher) = Some("t3-launcher"),
+VanishLauncher(ServerInstallationVanishLauncher) = Some("vanish-launcher"),
 }
 }
 
@@ -726,8 +726,8 @@ pub struct ServerInstallationNpmGlobal {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct ServerInstallationT3Launcher {
-    pub kind: lit::T3Launcher,
+pub struct ServerInstallationVanishLauncher {
+    pub kind: lit::VanishLauncher,
     #[serde(deserialize_with = "de_string_2")]
     pub launcher: String,
     #[serde(deserialize_with = "de_string_2")]

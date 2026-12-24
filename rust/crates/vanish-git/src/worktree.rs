@@ -21,7 +21,7 @@ use crate::error::{GitCommandError, OutputStream};
 use crate::git::{GitOutput, chomp, split_nul};
 use crate::paths;
 use crate::refs::repository_cwd;
-use crate::t3_project::{PROJECT_FILE_NAME, parse_project_file};
+use crate::vanish_project::{PROJECT_FILE_NAME, parse_project_file};
 
 /// Git's own removal and the checks that mirror it share one bound.
 const REMOVE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
@@ -49,7 +49,7 @@ pub enum SubmoduleMode {
 /// What turned submodules off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum SubmodulesDisabledBy {
-    #[serde(rename = "t3.json")]
+    #[serde(rename = "vanish.json")]
     ProjectFile,
     #[serde(rename = "settings")]
     Settings,
@@ -94,7 +94,7 @@ pub struct CreateWorktreeInput {
 pub struct CreateWorktreeOptions {
     /// The server setting for where worktrees go; empty means the default.
     pub worktrees_directory: String,
-    /// The environment's submodule setting, which wins over `t3.json`.
+    /// The environment's submodule setting, which wins over `vanish.json`.
     pub submodules: Option<SubmoduleMode>,
     /// Waits for the index to be rewritten instead of finishing that in the background.
     pub refresh_index_before_returning: bool,
@@ -158,7 +158,7 @@ pattern!(
 );
 pattern!(
     CREATION_LOCK_REASON,
-    r"^t3-create-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    r"^vanish-create-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 );
 
 /// The folder new worktrees go in. `None` for a filesystem root or a setting that is not
@@ -622,7 +622,7 @@ impl GitDriver {
         Ok(path)
     }
 
-    /// The sparse-checkout patterns `t3.json` asks for, read from the ref being checked out: a
+    /// The sparse-checkout patterns `vanish.json` asks for, read from the ref being checked out: a
     /// new worktree has no files yet.
     async fn sparse_patterns(
         &self,
@@ -643,7 +643,7 @@ impl GitDriver {
             return Ok(None);
         }
         let Some(file) = parse_project_file(&shown.stdout) else {
-            tracing::warn!("t3.json is invalid; checking out the full worktree");
+            tracing::warn!("vanish.json is invalid; checking out the full worktree");
             return Ok(None);
         };
         let Some(named) = file.sparse_patterns_path else {
@@ -667,7 +667,7 @@ impl GitDriver {
             }
         }
         let detail = format!(
-            "t3.json names the sparse-checkout pattern file \"{named}\", which is not a file in {ref_name}."
+            "vanish.json names the sparse-checkout pattern file \"{named}\", which is not a file in {ref_name}."
         );
         Err(add_error(cwd, detail).into())
     }
@@ -765,7 +765,7 @@ impl GitDriver {
                 .allow_failure();
                 let help = self.exec(help, cancel).await?;
                 (help.stdout.contains("--reason") || help.stderr.contains("--reason"))
-                    .then(|| format!("t3-create-{}", uuid::Uuid::new_v4()))
+                    .then(|| format!("vanish-create-{}", uuid::Uuid::new_v4()))
             }
             None => None,
         };
@@ -912,13 +912,13 @@ impl GitDriver {
             Ok(()) => {}
         }
         if let (Some(new), Some(base)) = (&input.new_ref_name, &base) {
-            let key = format!("branch.{new}.t3-merge-base");
+            let key = format!("branch.{new}.vanish-merge-base");
             let mut written = self
                 .write_config_value(cwd, &key, &base.branch_name, cancel)
                 .await;
             // The base key names a branch on the host; this one keeps the remote it came from.
             if written.is_ok() && base.base_ref.starts_with("refs/remotes/") {
-                let key = format!("branch.{new}.t3-merge-base-ref");
+                let key = format!("branch.{new}.vanish-merge-base-ref");
                 written = self
                     .write_config_value(cwd, &key, &base.base_ref, cancel)
                     .await;
@@ -1181,7 +1181,7 @@ impl GitDriver {
             Ok(shown) if shown.exit_code == 0 => match parse_project_file(&shown.stdout) {
                 Some(file) => Ok(file.worktree_submodules),
                 None => {
-                    tracing::warn!("t3.json is invalid; initializing submodules recursively");
+                    tracing::warn!("vanish.json is invalid; initializing submodules recursively");
                     Ok(None)
                 }
             },
@@ -1444,7 +1444,7 @@ impl GitDriver {
             name.push(suffix);
             PathBuf::from(name)
         };
-        let copy = sibling(".t3-refresh");
+        let copy = sibling(".vanish-refresh");
         let lock = sibling(".lock");
         let swap_error = || GitCommandError {
             command: "swap refreshed index".to_owned(),
@@ -1801,7 +1801,7 @@ fn refusal(cwd: &Path, message: &str) -> GitCommandError {
 fn locked_message(reason: &str) -> String {
     if is_match(&CREATION_LOCK_REASON as &Pattern, reason) {
         format!(
-            "cannot remove a locked working tree ({reason}). If T3 worktree creation was interrupted, confirm this is still your lock and that Git and all hooks have stopped. Save any local work, run 'git worktree unlock -- .' from the worktree root, then retry cleanup."
+            "cannot remove a locked working tree ({reason}). If Vanish worktree creation was interrupted, confirm this is still your lock and that Git and all hooks have stopped. Save any local work, run 'git worktree unlock -- .' from the worktree root, then retry cleanup."
         )
     } else if reason.is_empty() {
         "cannot remove a locked working tree;\nuse 'remove -f -f' to override or unlock first"

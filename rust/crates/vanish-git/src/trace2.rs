@@ -57,7 +57,7 @@ pub(crate) struct Trace2 {
 impl Trace2 {
     pub(crate) fn new() -> std::io::Result<Self> {
         let directory = tempfile::Builder::new()
-            .prefix(&format!("t3code-git-trace2-{}-", std::process::id()))
+            .prefix(&format!("vanish-git-trace2-{}-", std::process::id()))
             .tempdir()?;
         let file = directory.path().join("events.json");
         std::fs::File::create(&file)?;

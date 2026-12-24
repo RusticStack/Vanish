@@ -350,19 +350,17 @@ impl Report {
     }
 }
 
-/// The recordings call the app and its own tools by the web app's name.
-fn renamed(value: &Value) -> Value {
+/// The original names the app with every thread.
+fn plain_threads(value: &Value) -> Value {
     match value {
-        Value::String(text) if text == "t3code" || text == "t3-code" => json!("vanish"),
-        Value::String(text) if text.contains("T3 t") => json!(
-            text.replace("a T3 thread", "a thread")
-                .replace("T3 thread", "thread")
-                .replace("T3 tools", "Vanish tools")
+        Value::String(text) if text.contains("Vanish thread") => json!(
+            text.replace("a Vanish thread", "a thread")
+                .replace("Vanish thread", "thread")
         ),
-        Value::Array(items) => items.iter().map(renamed).collect(),
+        Value::Array(items) => items.iter().map(plain_threads).collect(),
         Value::Object(fields) => fields
             .iter()
-            .map(|(key, value)| (key.clone(), renamed(value)))
+            .map(|(key, value)| (key.clone(), plain_threads(value)))
             .collect(),
         other => other.clone(),
     }
@@ -450,7 +448,7 @@ fn rows_match_the_web_app() {
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(renamed)
+                .map(plain_threads)
                 .collect();
             let want = &want;
             compared += want.len();
