@@ -98,7 +98,7 @@ pub(super) async fn clone(
         .await
         .map_err(failed)?;
     Ok(SourceControlCloneRepositoryResult {
-        cwd: vanish_workspace::paths::text(Path::new(&prepared.destination)),
+        cwd: vanish_workspace::paths::text(&prepared.destination),
         remote_url: prepared.remote_url.clone(),
         repository: prepared.repository.and_then(info),
     })
