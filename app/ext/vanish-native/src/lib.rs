@@ -17,6 +17,7 @@ pub mod live;
 mod log;
 mod machines;
 mod new_project;
+mod orca;
 pub mod pictures;
 mod preview;
 mod projects;
@@ -61,6 +62,7 @@ fn native(registry: &mut Registry) {
         .module::<server::LocalServer>()
         .module::<threads::Threads>();
     accounts::register(registry);
+    orca::register(registry);
     chat::register(registry);
     composer::register(registry);
     files::register(registry);
