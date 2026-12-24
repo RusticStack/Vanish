@@ -83,27 +83,43 @@ pub fn for_instance(base: &Env, variables: &[ProviderInstanceEnvironmentVariable
     env
 }
 
-/// The folders the vendors' install scripts put their programs in.
+/// The folders the vendors' install scripts and the package managers put programs in.
 #[must_use]
 pub fn vendor_folders(env: &Env) -> Vec<PathBuf> {
     let home = home(env);
     if !cfg!(windows) {
         return vec![home.join(".local/bin")];
     }
-    let local = get(env, "LOCALAPPDATA")
-        .map(str::trim)
-        .filter(|folder| !folder.is_empty())
-        .map_or_else(|| home.join(r"AppData\Local"), PathBuf::from);
+    let data = |name, usual| {
+        get(env, name)
+            .map(str::trim)
+            .filter(|folder| !folder.is_empty())
+            .map_or_else(|| home.join(usual), PathBuf::from)
+    };
+    let local = data("LOCALAPPDATA", r"AppData\Local");
+    let roaming = data("APPDATA", r"AppData\Roaming");
     vec![
         home.join(r".local\bin"),
         local.join(r"Programs\OpenAI\Codex\bin"),
         local.join(r"agy\bin"),
+        roaming.join("npm"),
+        local.join(r"Programs\nodejs"),
+        local.join(r"Volta\bin"),
+        local.join("pnpm"),
+        home.join(r".bun\bin"),
+        home.join(r"scoop\shims"),
     ]
 }
 
 /// Adds the vendors' folders after the user's own `PATH`, so that a program installed a moment
 /// ago is found without a restart and never hides the user's copy.
 pub fn add_vendor_folders(env: &mut Env) {
+    let folders = vendor_folders(env);
+    add_folders(env, folders);
+}
+
+/// Adds folders at the end of `PATH`, those it does not have yet.
+pub fn add_folders(env: &mut Env, folders: impl IntoIterator<Item = PathBuf>) {
     let Some(path) = get(env, "PATH").map(str::to_owned) else {
         return;
     };
@@ -116,15 +132,17 @@ pub fn add_vendor_folders(env: &mut Env) {
             text.to_owned()
         }
     };
-    let present: Vec<String> = std::env::split_paths(&path)
+    let mut present: Vec<String> = std::env::split_paths(&path)
         .map(|folder| normal(&folder))
         .collect();
     let separator = if cfg!(windows) { ";" } else { ":" };
     let mut extended = path;
-    for folder in vendor_folders(env) {
-        if !present.contains(&normal(&folder)) {
+    for folder in folders {
+        let name = normal(&folder);
+        if !name.is_empty() && !present.contains(&name) {
             extended.push_str(separator);
             extended.push_str(&folder.to_string_lossy());
+            present.push(name);
         }
     }
     set(env, "PATH", Some(extended));
@@ -169,6 +187,16 @@ mod tests {
             Path::new("/home/user").join("work")
         );
         assert_eq!(get(&env, "PATH"), Some("/own"));
+    }
+
+    #[test]
+    fn checks_get_more_time_but_never_less() {
+        use std::time::Duration;
+        let limit = |value: &str| {
+            let env = Env::from([("VANISH_CODEX_PROBE_TIMEOUT_MS".to_owned(), value.to_owned())]);
+            crate::process::limit("CODEX", Duration::from_secs(20), &env).as_secs()
+        };
+        assert_eq!(["60000", "5000", "-1", "soon"].map(limit), [60, 20, 20, 20]);
     }
 
     #[test]

@@ -37,6 +37,13 @@ pub(crate) fn take_environment() {
     eprintln!("Vanish could not take the login shell's environment: {error}");
 }
 
+/// The `PATH` the login shell has now. Waits for the shell.
+pub(crate) fn path() -> Option<OsString> {
+    let shell = std::env::var_os("SHELL").filter(|shell| !shell.is_empty());
+    let variables = read(&shell.unwrap_or_else(|| "/bin/bash".into()))?;
+    variables.into_iter().find(|(name, _)| name == "PATH").map(|(_, path)| path)
+}
+
 fn read(shell: &OsStr) -> Option<Vec<(OsString, OsString)>> {
     let mut child = Command::new(shell)
         .args(["-ilc", "printf '\\0vanish\\0'; exec env -0"])

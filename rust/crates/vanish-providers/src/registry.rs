@@ -44,8 +44,11 @@ const ADVISORY_LIMIT: Duration = Duration::from_secs(25);
 #[derive(Debug, Clone)]
 pub struct Options {
     pub claude: vanish_claude::Claude,
-    /// The environment programs are started with. See [`Providers::use_environment`].
+    /// The environment programs are started with.
     pub env: Env,
+    /// Reads that environment again, with folders added to the `PATH` since the server started.
+    /// May take seconds. See [`Providers::look_again`].
+    pub read_again: Option<fn() -> Env>,
     /// Where checks run.
     pub folder: PathBuf,
     /// Where the last check of each account is kept.
@@ -241,6 +244,10 @@ impl Account {
             Kind::Claude(account) => account.executable(),
             _ => crate::process::find(&self.program_name(), self.environment()),
         }
+    }
+
+    fn has_program(&self) -> bool {
+        crate::process::locate(&self.program_name(), self.environment()).is_some()
     }
 
     /// Whether the vendor's installer would provide the program this account starts.
@@ -910,34 +917,96 @@ impl Providers {
         false
     }
 
-    /// Uses another environment for programs started from now on, such as a `PATH` read again.
-    /// Accounts whose program is missing are looked for in it; the others keep what they have.
-    pub fn use_environment(&self, env: Env) {
+    /// Whether the last check of an account did not find its program.
+    fn is_missing(&self, account: &Account) -> bool {
+        account.enabled()
+            && account.is_checked()
+            && !account.sign_in.is_changing()
+            && self
+                .snapshot(account.id())
+                .is_some_and(|provider| !provider.installed)
+    }
+
+    /// Looks again for the programs that were missing, which may have been installed meanwhile.
+    /// Nothing does so by the clock: call it when the app comes to the front, and with `asked` when
+    /// the user waits for the program.
+    pub async fn look_again(&self, asked: bool) {
+        let Some(read) = self.0.options.read_again else {
+            return;
+        };
+        if !self
+            .accounts()
+            .iter()
+            .any(|account| self.is_missing(account))
+        {
+            return;
+        }
+        let providers = self.clone();
+        let work = tokio::task::spawn_blocking(move || {
+            // Elsewhere it takes a login shell, too much for every look at the app.
+            let env = if cfg!(windows) || asked {
+                read()
+            } else {
+                lock(&providers.0.env).clone()
+            };
+            providers.use_environment(env);
+        });
+        if let Err(error) = work.await {
+            tracing::error!(%error, "looking for installed programs failed");
+        }
+    }
+
+    /// Before a chat starts on an account.
+    pub(crate) async fn before_start(&self, id: &ProviderInstanceId) {
+        if self
+            .account(id)
+            .is_some_and(|account| self.is_missing(&account))
+        {
+            self.look_again(true).await;
+        }
+    }
+
+    /// A chat did not start: its program may be gone, or somewhere else by now.
+    pub(crate) fn start_failed(&self, account: &Arc<Account>) {
+        if self.0.options.read_again.is_none() || account.has_program() {
+            return;
+        }
+        let (providers, account) = (self.clone(), account.clone());
+        tokio::spawn(async move {
+            providers.check(&account, true).await;
+            providers.look_again(true).await;
+        });
+    }
+
+    /// Uses another environment for programs started from now on. Accounts whose missing program
+    /// is found in it are checked; the others keep what they have.
+    fn use_environment(&self, env: Env) {
         *lock(&self.0.env) = env.clone();
-        let options = &self.0.options;
+        let found: Vec<(Arc<Account>, Arc<Account>)> = self
+            .accounts()
+            .into_iter()
+            .filter(|account| self.is_missing(account))
+            .filter_map(|old| {
+                let new = Account::new(old.instance.clone(), &self.0.options, &env).ok()?;
+                new.has_program().then(|| (old, Arc::new(new)))
+            })
+            .collect();
         let mut replaced = Vec::new();
         self.change(|shown| {
-            let missing: Vec<Arc<Account>> = shown
-                .accounts
-                .values()
-                .filter(|account| {
-                    shown
-                        .provider(account.id())
-                        .is_some_and(|provider| provider.enabled && !provider.installed)
-                })
-                .cloned()
-                .collect();
-            for account in missing {
-                if let Ok(new) = Account::new(account.instance.clone(), options, &env) {
-                    let new = Arc::new(new);
-                    replaced.push(new.clone());
-                    shown.accounts.insert(account.id().clone(), new);
+            for (old, new) in found {
+                // The settings may have changed meanwhile.
+                if let Some(account) = shown.accounts.get_mut(old.id())
+                    && Arc::ptr_eq(account, &old)
+                {
+                    *account = new.clone();
+                    replaced.push(new);
                 }
             }
             Vec::new()
         });
         if !replaced.is_empty() {
             self.0.changed.send_modify(|count| *count += 1);
+            self.check_later(replaced);
         }
     }
 

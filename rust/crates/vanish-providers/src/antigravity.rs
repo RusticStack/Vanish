@@ -554,7 +554,8 @@ impl AntigravityAccount {
         let env = env::for_probe(&self.env);
         let program = process::find(&self.binary, &env);
         let command = process::command(&program, &["--version"], &env, &self.folder);
-        let output = match process::run(command, VERSION_LIMIT).await {
+        let limit = process::limit("ANTIGRAVITY", VERSION_LIMIT, &self.env);
+        let output = match process::run(command, limit).await {
             Ok(output) => output,
             Err(error) => {
                 tracing::warn!(%error, "agy --version failed");
@@ -566,7 +567,7 @@ impl AntigravityAccount {
                     }
                     RunError::Timeout => format!(
                         "Antigravity did not respond to its local health check within {} seconds.",
-                        VERSION_LIMIT.as_secs()
+                        limit.as_secs()
                     ),
                     _ => "Antigravity could not complete its local health check.".to_owned(),
                 };
@@ -747,7 +748,8 @@ impl AntigravityAccount {
                     Some(error.into()),
                 )
             })?;
-        match tokio::time::timeout(MODELS_LIMIT, self.read_models(launch, folder.path())).await {
+        let limit = process::limit("ANTIGRAVITY", MODELS_LIMIT, &self.env);
+        match tokio::time::timeout(limit, self.read_models(launch, folder.path())).await {
             Ok(Ok(())) => Ok(()),
             Ok(Err(error @ Error::AuthRequired(_))) => {
                 self.signed_out();

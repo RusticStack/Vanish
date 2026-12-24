@@ -312,6 +312,9 @@ impl Providers {
             self.refresh_usage(id).await;
             return nothing;
         }
+        if id.is_none() || input.cwd.is_none() {
+            self.look_again(true).await;
+        }
         match (id, &input.cwd) {
             (Some(id), Some(cwd)) => {
                 let fresh = input.fresh == Some(true) || input.refresh_models == Some(true);

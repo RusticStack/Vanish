@@ -216,7 +216,4 @@ pub(crate) fn without_unshared(provider: &mut ServerProvider) {
             });
         }
     }
-    provider
-        .slash_commands
-        .retain(|command| command.name != "feedback");
 }

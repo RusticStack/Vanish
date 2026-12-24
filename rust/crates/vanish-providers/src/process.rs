@@ -31,6 +31,14 @@ pub(crate) enum RunError {
     TooMuch,
 }
 
+/// How long a check of a provider may take. `VANISH_<PROVIDER>_PROBE_TIMEOUT_MS` gives a slow computer
+/// more time than usual, never less.
+pub(crate) fn limit(provider: &str, usual: Duration, env: &Env) -> Duration {
+    crate::env::get(env, &format!("VANISH_{provider}_PROBE_TIMEOUT_MS"))
+        .and_then(|value| value.trim().parse::<u32>().ok())
+        .map_or(usual, |own| usual.max(Duration::from_millis(own.into())))
+}
+
 /// Finds a program by its name on the `PATH` of `env`. Windows itself would find neither `.cmd`
 /// launchers nor a `PATH` that is not this process's.
 #[cfg(windows)]

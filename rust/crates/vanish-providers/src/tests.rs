@@ -78,6 +78,7 @@ impl Setup {
             profiles: path("profiles"),
             plans: path("plans"),
             replay: None,
+            read_again: None,
             only_in: None,
         };
         Self { folder, options }
@@ -790,12 +791,6 @@ async fn a_chatgpt_connection_waits_for_its_own_sign_in() {
         (signed_out.status, signed_out.version.as_deref()),
         (State::Warning, Some("0.179.0"))
     );
-    assert!(
-        signed_out
-            .slash_commands
-            .iter()
-            .all(|command| command.name != "feedback")
-    );
     assert_eq!(
         setup.log(),
         "start --version\n",
@@ -871,6 +866,46 @@ async fn an_account_whose_folder_is_gone_starts_no_program() {
     })
     .await;
     assert!(gone.exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_installed_later_is_found_without_a_clock() {
+    static ENV: std::sync::OnceLock<crate::env::Env> = std::sync::OnceLock::new();
+    // No such name is on the PATH of whoever runs the tests.
+    const NAME: &str = "codex-installed-later";
+    let mut setup = Setup::new();
+    let bin = setup.path("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let mut env = setup.options.env.clone();
+    crate::env::add_folders(&mut env, [bin.clone()]);
+    ENV.set(env).unwrap();
+    setup.options.read_again = Some(|| ENV.get().unwrap().clone());
+    let mut account = codex();
+    account["config"]["binaryPath"] = json!(NAME);
+    let providers = setup.start(&json!({ "later": account, "there": codex() }));
+    let there = providers.account(&id("there")).unwrap();
+    providers.check_new();
+    let checked = |provider: &ServerProvider| provider.status == State::Error;
+    assert!(!until(&providers, "later", checked).await.installed);
+    until(&providers, "there", |provider| provider.installed).await;
+
+    let before = providers.account(&id("later")).unwrap();
+    providers.look_again(true).await;
+    let still = providers.account(&id("later")).unwrap();
+    assert!(Arc::ptr_eq(&before, &still), "there is nothing to check");
+
+    let program = fake("codex");
+    if cfg!(windows) {
+        let script = format!("@\"{program}\" %*\r\n");
+        std::fs::write(bin.join(format!("{NAME}.cmd")), script).unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&program, bin.join(NAME)).unwrap();
+    providers.look_again(true).await;
+    let found = until(&providers, "later", |provider| provider.installed).await;
+    assert_eq!(found.version.as_deref(), Some("0.179.0"));
+    let same = providers.account(&id("there")).unwrap();
+    assert!(Arc::ptr_eq(&there, &same), "the others keep what they have");
 }
 
 /// Run alone: `cargo test -p vanish-providers -- --ignored --nocapture idle`.
