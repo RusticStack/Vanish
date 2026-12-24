@@ -754,3 +754,19 @@ async fn an_idle_service_has_nothing_to_wake_for() {
     let (_db, workflows) = home.open().await;
     assert_eq!(workflows.run_due().await, None);
 }
+
+/// A client that shows the runs costs nothing while workflows are off, and sees them once they
+/// are on.
+#[tokio::test(start_paused = true)]
+async fn a_list_of_runs_waits_while_workflows_are_off() {
+    let home = Home::new(&[]);
+    let (_db, workflows) = home.open().await;
+    home.host.seen.lock().unwrap().off = true;
+    let mut watcher = workflows.watch(false);
+    assert!(watcher.next().await.unwrap().is_err());
+    let again = tokio::time::timeout(Duration::from_secs(60), watcher.next()).await;
+    assert!(again.is_err(), "asked again without a change");
+    home.host.seen.lock().unwrap().off = false;
+    workflows.settings_changed();
+    assert!(watcher.next().await.unwrap().is_ok());
+}

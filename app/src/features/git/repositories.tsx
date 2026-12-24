@@ -2,10 +2,10 @@
 // changed, each with its own Git actions.
 import { signal, Text, untracked, View } from "nsh";
 import { Button as Press } from "nsh/base";
-import { Checkout, ChatRepositories, type ChatRepository, type WorkspaceState } from "vanish-native";
-import { DiffStat, type ChatRef } from "../../shell/api";
+import { Checkout, ChatRepositories, type ChatRepository, type GitPlace, type WorkspaceState } from "vanish-native";
+import { DiffStat } from "../../shell/api";
 import { Button, Checkbox, cx, focusRing, Icon, Menu, PanelRow, Popover, ScrollArea, SearchInput, Spinner, toast, type MenuEntry } from "../../ui";
-import { errorText, follow, placeOf } from "./data";
+import { errorText, follow } from "./data";
 import { GitActions } from "./section";
 import { chosenRepositories, chooseRepositories } from "./workspace";
 
@@ -85,7 +85,7 @@ export function RepositoryChoice(props: { server: string; projectId: string | nu
   );
 }
 
-function RepositoryRow(props: { chat: ChatRef; repository: ChatRepository; open: boolean; onToggle: () => void; onRemove: () => void }) {
+function RepositoryRow(props: { place: GitPlace; repository: ChatRepository; open: boolean; onToggle: () => void; onRemove: () => void }) {
   return (
     <View>
       <Press
@@ -102,14 +102,14 @@ function RepositoryRow(props: { chat: ChatRef; repository: ChatRepository; open:
         </If>
       </Press>
       <If when={props.open}>
-        <OpenRepository chat={props.chat} repository={props.repository} onRemove={props.onRemove} />
+        <OpenRepository place={props.place} repository={props.repository} onRemove={props.onRemove} />
       </If>
     </View>
   );
 }
 
-function OpenRepository(props: { chat: ChatRef; repository: ChatRepository; onRemove: () => void }) {
-  const place = () => placeOf(props.chat, props.repository.path);
+function OpenRepository(props: { place: GitPlace; repository: ChatRepository; onRemove: () => void }) {
+  const place = () => ({ ...props.place, folder: props.repository.path });
   const state = follow(place, (at) => new Checkout(at));
   return (
     <View class="gap-0.5 pl-4">
@@ -123,12 +123,12 @@ function OpenRepository(props: { chat: ChatRef; repository: ChatRepository; onRe
   );
 }
 
-/** The project's other repositories, as far as this chat has to do with them. */
-export function Repositories(props: { chat: ChatRef }) {
+/** The project's other repositories, as far as the chat has to do with them. */
+export function Repositories(props: { place: GitPlace }) {
   let source: ChatRepositories;
   const state = follow(
-    () => ({ server: props.chat.server, thread: props.chat.thread }),
-    (at) => (source = new ChatRepositories(at.server, at.thread)),
+    () => props.place,
+    (at) => (source = new ChatRepositories(at)),
   );
   const open = signal<string | null>(null);
   const every = signal(false);
@@ -149,7 +149,7 @@ export function Repositories(props: { chat: ChatRef }) {
     <If when={state().offered}>
       <View class="gap-0.5" role="group" accessible={false} accessibilityLabel="Repositories" testID="chat-repositories">
         <View class="-mx-2 my-1 h-px bg-border" />
-        <If when={state().shown.length === 0}>
+        <If when={state().explains}>
           <Text class="px-2 py-1.5 text-xs text-muted-foreground">
             {state().ownFolder ? "This thread has no repository worktrees yet." : "Repositories appear here once this thread changes them."}
           </Text>
@@ -157,7 +157,7 @@ export function Repositories(props: { chat: ChatRef }) {
         <Each of={shown()} key={(item) => item.path}>
           {(item) => (
             <RepositoryRow
-              chat={props.chat}
+              place={props.place}
               repository={item()}
               open={open() === item().path}
               onToggle={() => open.update((now) => (now === item().path ? null : item().path))}
@@ -168,7 +168,14 @@ export function Repositories(props: { chat: ChatRef }) {
         <If when={state().shown.length > FIRST}>
           <PanelRow muted label={every() ? "Show fewer" : `Show ${state().shown.length - FIRST} more`} onPress={() => every.update((on) => !on)} />
         </If>
-        <If when={state().adding} else={<Menu align="start" class="w-66" items={others()} trigger={<PanelRow muted icon="plus" label="Other repositories..." />} />}>
+        <If
+          when={state().adding}
+          else={
+            <If when={state().open}>
+              <Menu align="start" class="w-66" items={others()} trigger={<PanelRow muted icon="plus" label="Other repositories..." />} />
+            </If>
+          }
+        >
           <View class="min-h-8 flex-row items-center gap-2 px-2" role="status" accessible accessibilityLabel={`Adding a worktree of ${state().adding}`}>
             <Spinner size="sm" />
             <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{`Adding a worktree of ${state().adding}...`}</Text>

@@ -69,6 +69,16 @@ test("the card offers the next step of each state and says why there is none", a
   expect(await action("Commit")).toBe("Not connected.");
 });
 
+test("a status that is not read yet, or cannot be read, does not hide the card's rows", async () => {
+  const app = await chat(docs);
+  await sample(app, { unread: true });
+  await app.waitFor("label:Loading totals");
+  await sample(app, { unread: false, statusError: "fatal: bad object HEAD" });
+  await app.waitFor("label:Loading totals", { state: "gone" });
+  await app.press("role:button[Git action options]");
+  await app.waitFor("fatal: bad object HEAD");
+});
+
 test("a repository without a remote commits and cannot push", async () => {
   const app = await chat(seed);
   await app.press("role:button[Git action options]");
@@ -269,7 +279,7 @@ test("a project with several repositories chooses which get a worktree", async (
 });
 
 test("the other repositories of a project come with their own actions", async () => {
-  const app = await chat(queue);
+  const app = await chat(flaky);
   const made = (name: string, files: SampleRepository["files"]): SampleRepository => ({ ...lantern({}).repositories![0]!, folder: `${HARBOR}/${name}`, files });
   await sample(app, {
     repositories: [made("web", [{ path: "a.ts", insertions: 5, deletions: 2 }]), made("docs", [])],
@@ -282,10 +292,33 @@ test("the other repositories of a project come with their own actions", async ()
   await app.waitFor("role:button[Remove from this thread]");
   await app.press("role:button[Remove from this thread]");
   await app.waitFor("role:button[docs, main]", { state: "gone" });
+  // A chat in a worktree of one repository reaches the others only where it changed them.
+  await app.press(`role:button[${queue}]`);
+  await app.waitFor("role:button[Branch: refactor/queue]");
+  await app.waitFor("role:button[web, main]");
+  await app.waitFor("role:button[Other repositories...]", { state: "gone" });
 });
 
 const scene = () => open("../../../GitScene.tsx", { platform: "windows", width: 900, height: 860, storage: settled, host: {} });
 const moved = { chats: [{ server: "local", thread: "flaky", project: "harbor", branch: "release/2.4", running: false, ran: true, updatedAt: 1 }] };
+
+test("a new chat shows the checkout that is chosen for it", async () => {
+  const app = await scene();
+  const harbor = { server: "local", folder: HARBOR, repository: true, branch: "main", defaultBranch: "main", origin: true, upstream: true, ahead: 0, behind: 0, files: [], insertions: 0, deletions: 0, branches: [{ name: "main", remote: false }] };
+  await sample(app, { repositories: [harbor] });
+  await app.waitFor("role:button[Branch: main]");
+  await app.waitFor("id:changes", { state: "gone" });
+  // Nothing was ever pushed: the changes are counted from the start, and there is nothing to press.
+  await sample(app, { repositories: [{ ...harbor, origin: false, upstream: false }] });
+  await app.waitFor("label:Changes, Uncommitted, 0 additions, 0 deletions");
+  expect(app.count("id:git-action")).toBe(0);
+  await sample(app, { repositories: [{ ...harbor, files: [{ path: "a.ts", insertions: 3, deletions: 1 }] }] });
+  await app.waitFor("label:Changes, Uncommitted, 3 additions, 1 deletions");
+  await app.waitFor("role:button[Commit & push]");
+  await app.press("role:button[Workspace: Current checkout]");
+  await app.press("label:Previous worktree, refactor/queue");
+  await app.waitFor("role:button[Branch: refactor/queue]");
+});
 
 test("a chat whose folder changed its branch can go back", async () => {
   const app = await scene();

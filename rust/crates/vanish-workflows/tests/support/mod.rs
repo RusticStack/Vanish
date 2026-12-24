@@ -54,6 +54,8 @@ pub struct Seen {
     pub hang: Option<Hang>,
     /// The pull requests that are followed.
     pub pulls: Vec<(PullRef, UnboundedSender<Reading>)>,
+    /// The setting that switches workflows off.
+    pub off: bool,
     threads: HashMap<String, ThreadId>,
 }
 
@@ -95,7 +97,7 @@ fn ready<'a, T: Send + 'a>(value: T) -> HostFuture<'a, T> {
 impl Host for StandIn {
     fn settings(&self) -> Settings {
         Settings {
-            workflows_enabled: true,
+            workflows_enabled: !self.seen.lock().unwrap().off,
             skipped_runs_kept: 2,
         }
     }

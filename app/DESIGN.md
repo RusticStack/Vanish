@@ -69,6 +69,8 @@ The composer adds one: a request of an agent fades in over 150 ms, without trave
 
 The files and diff panels add none: tabs, folds, the tree, the find bar and a changed diff appear at once, because their lines must not move under the pointer. Their dialogs, menus and tooltips move like all others.
 
+Git in the thread panel adds none either: its rows and counts change at once, in rows of a fixed height. While an action runs, the row's icon is the spinner and its text says the step and the time; the time is the one thing that changes by itself, once a second.
+
 Nothing repaints all the time: skeletons are still, and the only loop is the spinner, mounted only while work runs. Under reduced motion (`motion-reduce:`) there is no scale, travel or spin; fades stay.
 
 ## States

@@ -182,6 +182,11 @@ impl Workflows {
         self.inner.changes.subscribe()
     }
 
+    /// Workflows were switched on or off.
+    pub fn settings_changed(&self) {
+        self.changed();
+    }
+
     fn changed(&self) {
         self.inner.changes.send_modify(|revision| *revision += 1);
         self.inner.wake.notify_one();

@@ -397,7 +397,7 @@ pub fn limits(
         Standing::None
     } else if shown.is_empty() {
         Standing::Unpicked
-    } else if !limits.accounts.is_empty() || !shown.iter().any(|server| unknown(server)) {
+    } else if !limits.accounts.is_empty() || !shown.iter().any(&unknown) {
         Standing::Shown
     } else if shown
         .iter()

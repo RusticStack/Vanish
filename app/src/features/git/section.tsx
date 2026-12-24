@@ -7,7 +7,7 @@ import { openDiff } from "../../shell/files";
 import { Button, cx, HoverCard, Icon, Menu, PanelChevron, PanelRow, Skeleton, Spinner, tooltip, type IconName, type MenuEntry } from "../../ui";
 import { gitDialog, initialize, run } from "./actions";
 import { BranchPicker } from "./branch-picker";
-import { follow, placeOf } from "./data";
+import { follow, placeFor } from "./data";
 import { Repositories } from "./repositories";
 
 const icons: Record<GitActionKind, IconName> = { commit: "git-commit-horizontal", commitPush: "cloud-upload", push: "cloud-upload", pull: "cloud-download", sync: "info" };
@@ -141,7 +141,7 @@ function Breakdown(props: { place: GitPlace; changes: GitChanges }) {
 }
 
 /** How much changed; it opens the diff. */
-export function ChangesRow(props: { chat: ChatRef; state: CheckoutState }) {
+export function ChangesRow(props: { chat: ChatRef | null; place: GitPlace; state: CheckoutState }) {
   const changes = () => props.state.changes;
   return (
     <HoverCard
@@ -174,29 +174,40 @@ export function ChangesRow(props: { chat: ChatRef; state: CheckoutState }) {
         />
       }
     >
-      <If when={changes()}>{(sum) => <Breakdown place={placeOf(props.chat)} changes={sum()} />}</If>
+      <If when={changes()}>{(sum) => <Breakdown place={props.place} changes={sum()} />}</If>
     </HoverCard>
   );
 }
 
-export function GitSection(props: { chat: ChatRef }) {
-  const place = () => placeOf(props.chat);
+export interface GitSectionProps {
+  /** Null: the chat is new, and its folder is the one chosen for it. */
+  chat: ChatRef | null;
+  /** Needed for a new chat. */
+  server?: string;
+  projectId?: string | null;
+}
+
+export function GitSection(props: GitSectionProps) {
+  const server = () => props.chat?.server ?? props.server ?? "";
+  const project = () => (props.chat ? findThread(props.chat)?.projectId : props.projectId) ?? null;
+  const place = () => placeFor({ chat: props.chat, server: server(), projectId: project() });
   const state = follow(place, (at) => new Checkout(at));
-  const shown = () => state().repository && !state().quiet;
   return (
     <If when={state().folder}>
       <View class="gap-0.5" role="group" accessible={false} accessibilityLabel="Version Control" testID="git">
         <If when={state().repository}>
-          <BranchPicker chat={props.chat} server={props.chat.server} projectId={findThread(props.chat)?.projectId ?? null} layout="panel" />
+          <BranchPicker chat={props.chat} server={server()} projectId={project()} layout="panel" />
         </If>
         <If when={!state().repository && !state().holdsRepositories}>
           <InitRow place={place()} state={state()} />
         </If>
-        <If when={shown()}>
+        <If when={state().repository && !state().quiet}>
           <GitActions place={place()} state={state()} />
-          <ChangesRow chat={props.chat} state={state()} />
         </If>
-        <Repositories chat={props.chat} />
+        <If when={state().repository && state().counts}>
+          <ChangesRow chat={props.chat} place={place()} state={state()} />
+        </If>
+        <Repositories place={place()} />
       </View>
     </If>
   );

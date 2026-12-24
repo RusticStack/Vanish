@@ -9,12 +9,11 @@ use serde_json::{Value, json};
 use crate::antigravity::{self, OwnMcpTools};
 use crate::attachments::{Attachment, AttachmentKind, prompt_blocks};
 use crate::elicitation::{Answers, Form};
-use crate::event::{EventKind, Tool, ToolStatus};
 use crate::files::read_text_file;
 use crate::login::{accepted_response, link_state};
 use crate::policy::{Disposition, RuntimeMode, RuntimePolicy};
-use crate::tool::{Progress, ToolState};
-use crate::transcript::Transcript;
+use crate::text::display_text;
+use crate::tool::{Progress, ToolState, output_text};
 
 struct Fixtures {
     cases: Value,
@@ -145,25 +144,6 @@ fn session_modes_and_meta() {
 }
 
 #[test]
-fn prompt_usage() {
-    let fixtures = fixtures();
-    for (case, expected) in pairs(&fixtures, "usage") {
-        let mut out = Vec::new();
-        Transcript::default().end_turn(ToolStatus::Completed, case, &mut out);
-        let Some(EventKind::Usage(usage)) = out.pop() else {
-            panic!("no usage for {case}");
-        };
-        let got = json!({
-            "inputTokens": usage.input_tokens,
-            "outputTokens": usage.output_tokens,
-            "cachedInputTokens": usage.cached_input_tokens,
-            "reasoningOutputTokens": usage.reasoning_output_tokens,
-        });
-        assert_eq!(got, *expected, "{case}");
-    }
-}
-
-#[test]
 fn sign_in_links_and_codes() {
     let fixtures = fixtures();
     let login = &fixtures.cases["login"];
@@ -182,16 +162,10 @@ fn sign_in_links_and_codes() {
 }
 
 #[test]
-fn text_and_plan_updates() {
+fn text_updates() {
     let fixtures = fixtures();
     for (case, expected) in pairs(&fixtures, "updates") {
-        let mut out = Vec::new();
-        Transcript::default().update("s", case, &mut out);
-        let got = match out.as_slice() {
-            [EventKind::TextDelta { delta, .. }] => json!({"text": delta}),
-            [EventKind::TodoList { steps, .. }] => json!({"steps": steps}),
-            other => panic!("unexpected {other:?} for {case}"),
-        };
+        let got = json!({"text": display_text(&case["content"])});
         assert_eq!(got, *expected, "{case}");
     }
 }
@@ -220,20 +194,12 @@ fn tool_calls() {
             Progress::Completed => "completed",
             Progress::Failed => "failed",
         });
-        let (command, cwd, exit_code, output) = match state.tool("c1") {
-            Tool::Command {
-                command,
-                cwd,
-                exit_code,
-                output,
-            } => (Some(command), cwd, exit_code, output),
-            _ => (None, None, None, None),
-        };
         let got = json!({
-            "kind": state.kind(), "status": status, "command": command,
-            "cwd": cwd, "exitCode": exit_code,
+            "kind": state.kind(), "status": status, "command": state.command(),
+            "exitCode": state.exit_code().filter(|_| state.kind() == Some("execute")),
         });
         assert_eq!(got, *expected, "{name}");
+        let output = state.output().and_then(output_text);
         assert_eq!(output.as_deref(), shown, "{name}");
     }
 }

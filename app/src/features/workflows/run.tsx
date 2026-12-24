@@ -130,7 +130,7 @@ export function Run(props: {
         )}
       </If>
       <Each of={card() && card()!.kind !== "pause" ? [card()!] : []} key={(shown) => shown.key}>
-        {(shown) => <StepCard server={server} card={shown()} now={now()} onOpenRun={props.onOpenRun} />}
+        {(shown) => <StepCard server={server} card={shown()} told={pause()?.reason} now={now()} onOpenRun={props.onOpenRun} />}
       </Each>
       <If when={!pause() && !card() && head()?.questions.length === 0}>
         <Text class="text-xs text-muted-foreground">Nothing yet.</Text>

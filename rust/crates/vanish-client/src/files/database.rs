@@ -10,7 +10,7 @@ pub const MOST_FILE: u64 = 50 * 1024 * 1024;
 /// Rows of one page.
 pub const PAGE: u32 = 50;
 const MOST_TABLES: usize = 100;
-const MOST_COLUMNS: usize = 50;
+const MOST_COLUMNS: u32 = 50;
 const MOST_LETTERS: usize = 1024;
 
 const DAMAGED: &str = "This is not a readable SQLite database.";
@@ -105,9 +105,9 @@ impl Database {
 
     fn read(&self, table: &str, page: u32) -> rusqlite::Result<Page> {
         // Hidden columns of a table say 1.
-        let mut named = self
-            .connection
-            .prepare("SELECT name FROM pragma_table_xinfo(?1) WHERE hidden != 1 ORDER BY cid LIMIT ?2")?;
+        let mut named = self.connection.prepare(
+            "SELECT name FROM pragma_table_xinfo(?1) WHERE hidden != 1 ORDER BY cid LIMIT ?2",
+        )?;
         let columns = named
             .query_map((table, MOST_COLUMNS), |row| row.get(0))?
             .collect::<Result<Vec<String>, _>>()?;
@@ -175,7 +175,11 @@ mod tests {
              CREATE TABLE empty (a);",
         ))
         .unwrap();
-        let tables: Vec<_> = database.tables().iter().map(|table| (table.name.as_str(), table.rows)).collect();
+        let tables: Vec<_> = database
+            .tables()
+            .iter()
+            .map(|table| (table.name.as_str(), table.rows))
+            .collect();
         assert_eq!(tables, [("empty", 0), ("od\"d", 61)]);
         let first = database.page("od\"d", 0).unwrap();
         assert_eq!(first.columns, ["id", "note", "data", "price"]);
