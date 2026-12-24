@@ -216,9 +216,9 @@ async fn recorded_decisions() {
     }
     for tally in tallies.values() {
         for shown in &tally.shown {
-            report.push_str("\n");
+            report.push('\n');
             report.push_str(shown);
-            report.push_str("\n");
+            report.push('\n');
         }
     }
     println!("{report}");
