@@ -387,6 +387,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &records,
         &disk,
         Arc::clone(&repositories),
+        github,
+        source.control.clone(),
         Arc::new(providers.clone()),
     );
     let threads = Threads::new(
@@ -407,6 +409,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     let host = Arc::new(WorkflowHost {
         records: records.clone(),
         source: Arc::clone(&source.host),
+        pulls: core.pulls.clone(),
         secrets: Arc::clone(&secrets),
         threads: threads.clone(),
         environment_id: environment.id.clone(),
@@ -427,7 +430,6 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         Arc::clone(&wake),
         workflow::Config {
             directory: paths.workflows_dir.clone(),
-            github: github.clone(),
         },
     )
     .await?;
@@ -716,7 +718,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         })
     });
     let mcp = match bridge.transpose() {
-        Ok(bridge) => agents_tools(&server, github, &descriptor, &address, bridge),
+        Ok(bridge) => agents_tools(&server, &descriptor, &address, bridge),
         Err(error) => Err(error.to_string()),
     };
     let mcp = mcp
@@ -744,7 +746,6 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
 /// Vanish's own tools, for the agents of its chats.
 fn agents_tools(
     server: &Arc<Server>,
-    github: GitHub,
     descriptor: &Value,
     address: &str,
     bridge: Option<Bridge>,
@@ -767,7 +768,7 @@ fn agents_tools(
             providers: server.providers.clone(),
             launch: Arc::clone(&server.launch_host),
             source: Arc::clone(&server.source),
-            github,
+            pulls: server.core.pulls.clone(),
             machine: Arc::clone(&server.machine),
             secrets: Arc::clone(&server.secrets),
             descriptor,
@@ -780,9 +781,9 @@ fn agents_tools(
 }
 
 /// What follows from commands, once recovery has run.
-fn start_core(server: &Arc<Server>, replay: bool) -> [JoinHandle<()>; 2] {
+fn start_core(server: &Arc<Server>, is_replay: bool) -> [JoinHandle<()>; 2] {
     let attachments_dir = server.paths.attachments_dir.clone();
-    let replay = replay
+    let replay = is_replay
         .then(|| replay::agent(server.core.env.clone(), attachments_dir.clone()))
         .flatten();
     // Before the effects, or a turn that waits finds no account.
@@ -810,6 +811,15 @@ fn start_core(server: &Arc<Server>, replay: bool) -> [JoinHandle<()>; 2] {
             tracing::error!(%error, "reactions to what agents do have stopped");
         }
     });
+    // A development server leaves the GitHub account of its user alone.
+    if !is_replay {
+        let pulls = server.core.pulls.clone();
+        server.spawn(async move {
+            if let Err(error) = pulls.run().await {
+                tracing::error!(%error, "the pull requests of chats are not followed any more");
+            }
+        });
+    }
     let reactors = Arc::clone(&server.core.reactors);
     let mut changes = server.settings.subscribe();
     let (settings, workflows) = (Arc::clone(&server.records.settings), server.workflows.clone());

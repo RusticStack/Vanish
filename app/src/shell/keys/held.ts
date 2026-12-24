@@ -1,18 +1,23 @@
 // Whether the shortcut key (Ctrl) is held by itself, when lists show their number shortcuts, and
 // whether Shift is.
-import { effect, lifecycle, signal, type KeyEvent } from "nsh";
+import { effect, lifecycle, linkedSignal, type KeyEvent } from "nsh";
 
 // A shortcut is over before this; only a key that rests shows the hints.
 const REST = 200;
 
-const held = signal(false);
-const shift = signal(false);
-const control = signal(false);
+// A window that loses the focus hears no release, so all start anew with it.
+const held = linkedSignal(() => (lifecycle(), false));
+const shift = linkedSignal(() => (lifecycle(), false));
+const control = linkedSignal(() => (lifecycle(), false));
 let timer: number | null = null;
 
-function release() {
+function forget() {
   if (timer !== null) clearTimeout(timer);
   timer = null;
+}
+
+function release() {
+  forget();
   held.set(false);
 }
 
@@ -21,13 +26,10 @@ export const modHeld = () => held();
 export const shiftHeld = () => shift();
 export const controlHeld = () => control();
 
-/** A window that loses the focus hears no release. */
+/** Drops a rest that has begun when the window loses the focus. */
 export function useHeldKeys() {
   effect(() => {
-    if (lifecycle() === "active") return;
-    release();
-    shift.set(false);
-    control.set(false);
+    if (lifecycle() !== "active") forget();
   });
 }
 
