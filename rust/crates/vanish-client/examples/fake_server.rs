@@ -212,7 +212,10 @@ impl Service for Fake {
             "orchestration.subscribeAttention" => {
                 vec![json!({ "kind": "synchronized", "sequence": 100 })]
             }
-            _ => return Exit::die("Not something the invented server does"),
+            other => {
+                eprintln!("asked for {other}, which the invented server does not do");
+                return Exit::die("Not something the invented server does");
+            }
         };
         for item in first {
             if sink.send(&[raw(&item)]).await.is_err() {
