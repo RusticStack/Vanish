@@ -23,6 +23,7 @@ mod run;
 mod shared;
 mod sign_in;
 mod stall;
+mod suggestion;
 mod trim;
 
 use std::collections::BTreeMap;
