@@ -1,5 +1,5 @@
 // A web page the agent made, as the server took a picture of it.
-import { Image, View, type JSX } from "nsh";
+import { Image, signal, View, type JSX } from "nsh";
 import type { ChatPage } from "vanish-native";
 import { attempt } from "../../shell/api";
 import { openServerFile } from "../../shell/browser";
@@ -29,25 +29,29 @@ export function Page(props: { view: ChatView; page: ChatPage }) {
 }
 
 function Shown(props: { view: ChatView; page: ChatPage; items: readonly MenuEntry[]; else: JSX.Element; onPress: () => void }) {
-  const at = () => nearest(props.page, props.view.column());
+  const room = signal(props.view.column());
+  const at = () => nearest(props.page, room());
   const picture = loading(props.view, () => ({ kind: "attachment", at: at().attachment, name: props.page.title }));
   return (
     <If when={!picture.failed()} else={props.else}>
-      <ContextMenu
-        class="w-full"
-        items={props.items}
-        trigger={
-          <View
-            role="button"
-            accessibilityLabel={`Open ${props.page.title}`}
-            class="w-full rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
-            style={{ maxWidth: at().width, aspectRatio: at().width / at().height }}
-            onPress={props.onPress}
-          >
-            <If when={picture.src()}>{(src) => <Image src={src()} class="h-full w-full object-contain" onError={picture.onError} />}</If>
-          </View>
-        }
-      />
+      <View class="w-full" onLayout={(event) => room.set(event.bounds.size.width)}>
+        <ContextMenu
+          class="w-full"
+          items={props.items}
+          trigger={
+            <View
+              role="button"
+              accessibilityLabel={`Open ${props.page.title}`}
+              class="rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
+              // With `maxWidth` the row would be as high as for the whole column.
+              style={{ width: Math.min(room(), at().width), aspectRatio: at().width / at().height }}
+              onPress={props.onPress}
+            >
+              <If when={picture.src()}>{(src) => <Image src={src()} class="h-full w-full object-contain" onError={picture.onError} />}</If>
+            </View>
+          }
+        />
+      </View>
     </If>
   );
 }
