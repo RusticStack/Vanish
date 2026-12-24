@@ -282,6 +282,7 @@ pub struct WorkToggleRow {
     pub run_id: Option<Text>,
     pub hidden_count: usize,
     pub expanded: bool,
+    pub created_at: i64,
     /// `Ran 3 commands and read 2 files`.
     pub summary: Text,
     pub summary_kind: SummaryKind,
@@ -328,6 +329,7 @@ pub struct ViewedImage {
 pub struct TurnFoldRow {
     /// The key to pass back in [`crate::View::expanded_run_ids`].
     pub fold_id: Text,
+    pub created_at: i64,
     pub label: Text,
     pub expanded: bool,
     /// Subagents of the turn still running.

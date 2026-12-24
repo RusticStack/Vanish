@@ -202,6 +202,21 @@ impl Timeline {
         Some(&self.slots[*self.slot_of.get(item_id)?].source)
     }
 
+    /// The item find or a row calls `id`: a message by its own id, anything else by the item's.
+    #[must_use]
+    pub fn entry(&self, id: &str) -> Option<&Source> {
+        self.item(id).or_else(|| {
+            let slot = self.slots.iter().rev().find(|slot| *slot.id == *id)?;
+            Some(&slot.source)
+        })
+    }
+
+    /// Runs, sessions and the rest of what the rows are derived from.
+    #[must_use]
+    pub fn context(&self) -> &ChatContext {
+        &self.context
+    }
+
     /// The scope and the checkpoint a rewind to a message's `revert_turn_count` restores.
     #[must_use]
     pub fn rewind_target(&self, turn: u64) -> Option<(String, String)> {

@@ -27,7 +27,7 @@ const ALL_MODES: [RuntimeMode; 4] = [
     RuntimeMode::FullAccess,
 ];
 /// How providers call their choice of effort when they do not mark it.
-const REASONING_IDS: [&str; 6] = [
+pub(crate) const REASONING_IDS: [&str; 6] = [
     "reasoningEffort",
     "effort",
     "reasoning",

@@ -1051,6 +1051,7 @@ pub(crate) fn build(input: &[Entry], chat: &Chat<'_>) -> Built {
                 history,
                 RowKind::TurnFold(Box::new(TurnFoldRow {
                     fold_id: fold.id.as_str().into(),
+                    created_at: fold.created_at,
                     label: fold.label.as_str().into(),
                     expanded,
                     running_agents: agent_state.running_by_run.get(&fold.id).copied(),
@@ -1545,6 +1546,7 @@ fn toggle_row(
             run_id: run.map(Into::into),
             hidden_count: works.len(),
             expanded,
+            created_at: works.first().map_or(0, |work| work.entry.created_at),
             summary,
             summary_kind: summary::kind(works),
             icon: icon.cloned(),

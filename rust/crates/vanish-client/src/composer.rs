@@ -40,6 +40,7 @@ pub use goal::{Goal, goal, token_text};
 pub use history::written_before;
 pub use links::file_link;
 pub use machines::{Machine, machines};
+pub(crate) use models::{REASONING_IDS, provider_label};
 pub use models::{
     Driver, Model, ModelOption, OptionChoice, OptionKind, OptionRole, OptionValue,
     ProviderInstance, Selection, UsageWindow, allowed_interaction_mode, allowed_runtime_mode,
