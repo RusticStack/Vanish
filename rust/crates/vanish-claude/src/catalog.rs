@@ -1,6 +1,5 @@
-//! What a session offers: slash commands, skills, plugins, models and agents, as the SDK
-//! reports them. The `claude` program is started without a prompt, so no model is asked.
-//! Replaces the listing part of `ClaudeSkills.ts`.
+//! What a session offers: slash commands, skills, plugins, models and agents, as the SDK reports
+//! them. The `claude` program is started without a prompt, so no model is asked.
 
 use serde::Deserialize;
 use serde_json::Value;

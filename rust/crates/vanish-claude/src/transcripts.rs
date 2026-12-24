@@ -11,8 +11,6 @@
 //!
 //! `<config>/projects/*/<session>/subagents/agent-<task>.jsonl`, for a subagent's effort:
 //! `type`, `isMeta`, `isApiErrorMessage`, `effort`.
-//!
-//! Replaces `claudeUsage.ts` and the adapter's following of subagent transcripts.
 
 use std::collections::HashMap;
 use std::fs::File;
