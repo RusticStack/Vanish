@@ -88,7 +88,7 @@ export function ThreadPanel(props: Beside) {
                 <If when={props.chat}>
                   {(chat) => (
                     <>
-                      <If when={shows("servers")}><Servers chat={chat()} outside={panel().thisMachine} /></If>
+                      <If when={shows("servers")}><Servers chat={chat()} thisMachine={panel().thisMachine} /></If>
                       <If when={shows("automations")}><Automations chat={chat()} /></If>
                       <FamilySections chat={chat()} lineage={shows("lineage")} sideChats={shows("sideChats")} />
                     </>
