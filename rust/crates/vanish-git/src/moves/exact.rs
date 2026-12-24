@@ -1,9 +1,11 @@
-//! The changed files of a working tree byte for byte, as a commit of their own beside the snapshot.
+//! Changed files of a working tree byte for byte, as a commit of their own beside the snapshot.
 //!
-//! The snapshot has them as git keeps them: the settings and attributes of either computer turn
-//! line ends and encodings on the way in and out. What was not committed yet must not change by
-//! moving, so these files are written over the snapshot's.
+//! The snapshot has every file as git keeps it, and the settings of the other computer decide about
+//! line ends there. That is right for a file whose line ends git had turned into CRLF: as LF or
+//! CRLF, it shows the same changes. Any other file could not be made again from what git keeps, so
+//! it is written over the snapshot's.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use super::error::MoveError;
@@ -38,16 +40,16 @@ struct Changed {
 }
 
 impl Scratch<'_> {
-    /// Commits the files that differ between `tip_tree` and `tree`, the snapshot's. One with a
-    /// filter is left out: what the filter makes of it is what may leave this computer. The
-    /// private index holds only these files afterwards.
+    /// Commits the files that differ between `tip_tree` and `tree`, the snapshot's, and that git
+    /// could not make again there. One with a filter is left out as well: what the filter makes of
+    /// it is what may leave this computer. The private index holds only these files afterwards.
     pub(super) async fn commit_exact(
         &self,
         tip_tree: &str,
         tree: &str,
         tip: &str,
     ) -> Result<Option<String>, MoveError> {
-        let changed = self.changed_files(tip_tree, tree).await?;
+        let mut changed = self.changed_files(tip_tree, tree).await?;
         if changed.is_empty() {
             return Ok(None);
         }
@@ -59,6 +61,14 @@ impl Scratch<'_> {
         self.text(&["read-tree", "--empty"]).await?;
         let fill = self.hookless(&["update-index", "-z", "--index-info"]);
         self.run.run(fill.stdin(entries)).await?;
+        let converted = self.converted().await?;
+        changed.retain(|file| !converted.contains(&file.path));
+        if changed.is_empty() {
+            return Ok(None);
+        }
+        let remove = self.hookless(&["update-index", "-z", "--force-remove", "--stdin"]);
+        let paths: String = converted.iter().map(|path| format!("{path}\0")).collect();
+        self.run.run(remove.stdin(paths)).await?;
         let paths: String = changed
             .iter()
             .map(|file| format!("{}\0", file.path))
@@ -69,6 +79,25 @@ impl Scratch<'_> {
         let files = self.text(&["write-tree"]).await?;
         let commit = self.commit(&files, tip, "Vanish handoff files").await?;
         Ok(Some(commit))
+    }
+
+    /// The files of the private index with CRLF at every line end, where git keeps LF.
+    async fn converted(&self) -> Result<HashSet<String>, MoveError> {
+        let mut converted = HashSet::new();
+        let listing = self.hookless(&["ls-files", "--eol", "-z", "--full-name"]);
+        self.run
+            .records(listing, 0, |record| {
+                // `i/<kept> w/<in the working tree> attr/<attributes>\t<path>`, padded.
+                let Some((ends, path)) = record.split_once('\t') else {
+                    return;
+                };
+                let mut ends = ends.split_whitespace();
+                if ends.next() == Some("i/lf") && ends.next() == Some("w/crlf") {
+                    converted.insert(path.to_owned());
+                }
+            })
+            .await?;
+        Ok(converted)
     }
 
     async fn changed_files(&self, tip_tree: &str, tree: &str) -> Result<Vec<Changed>, MoveError> {

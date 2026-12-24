@@ -1,6 +1,6 @@
 //! Moves a chat's git work to another computer as one git bundle: the commits no remote has, a
-//! commit of the working tree, one of the staged version, one of the changed files byte for byte,
-//! and the branches of its subagents.
+//! commit of the working tree, one of the staged version, one of changed files byte for byte, and
+//! the branches of its subagents.
 //!
 //! Packing leaves the checkout as it is. Applying touches only the checkout it creates, moves an
 //! existing branch only forward, runs no hook, and undoes what it did when a step fails.

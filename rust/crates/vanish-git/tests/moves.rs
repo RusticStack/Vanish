@@ -289,20 +289,28 @@ async fn carries_commits_edits_staging_and_new_files_exactly() {
     assert_eq!(repository(&world.desk), desk_before);
 }
 
-/// What was not committed arrives byte for byte, whatever the settings and attributes on either
-/// computer do with line ends. What was committed is written as the settings there want it.
+/// After a move git shows the same changes, whatever the settings on either computer do with line
+/// ends. A file that has CRLF only because git made it so follows the settings there; any other
+/// arrives byte for byte.
 #[tokio::test(flavor = "multi_thread")]
-async fn line_ends_of_changes_arrive_as_they_were() {
-    let changed = [
+async fn line_ends_arrive_so_that_git_shows_the_same_changes() {
+    let exact = [
         ("lf.txt", "one\ntwo\n"),
-        ("crlf.txt", "one\r\ntwo\r\n"),
         ("mixed.txt", "one\r\ntwo\n"),
-        ("new lf.txt", "new\n"),
-        ("new crlf.txt", "new\r\n"),
+        ("kept crlf.txt", "one\r\ntwo\r\n"),
         ("run.bat", "echo\n"),
-        ("run.sh", "echo\r\n"),
-        ("dir/staged.txt", "staged\r\n"),
+        ("raw.dat", "one\r\ntwo\r\n"),
+        ("binary", "one\r\n\0\r\n"),
+        ("new lf.txt", "new\n"),
+        ("new mixed.txt", "new\r\nmixed\n"),
     ];
+    let all_crlf = [
+        ("crlf.txt", "one\r\ntwo\r\n"),
+        ("dir/staged.txt", "staged\r\n"),
+        ("new crlf.txt", "new\r\n"),
+    ];
+    // Its attributes, the same on both computers, want LF.
+    let script = ("run.sh", "echo\r\n");
     for (here, there) in [
         ("true", "true"),
         ("true", "false"),
@@ -312,10 +320,15 @@ async fn line_ends_of_changes_arrive_as_they_were() {
     ] {
         let settings = format!("from autocrlf={here} to autocrlf={there}");
         let world = World::with(&[
-            (".gitattributes", "*.bat text eol=crlf\n*.sh text eol=lf\n"),
+            (
+                ".gitattributes",
+                "*.bat text eol=crlf\n*.sh text eol=lf\n*.dat -text\n",
+            ),
             ("lf.txt", "one\n"),
-            ("crlf.txt", "one\n"),
             ("mixed.txt", "one\n"),
+            ("kept crlf.txt", "one\r\n"),
+            ("crlf.txt", "one\n"),
+            ("raw.dat", "one\n"),
             ("run.bat", "\n"),
             ("run.sh", "\n"),
             ("untouched.txt", "one\n"),
@@ -323,25 +336,41 @@ async fn line_ends_of_changes_arrive_as_they_were() {
         let laptop = &world.laptop;
         run(laptop, &["config", "core.autocrlf", here]);
         run(&world.desk, &["config", "core.autocrlf", there]);
-        for (path, text) in changed {
+        for (path, text) in exact.into_iter().chain(all_crlf).chain([script]) {
             write(laptop, path, text);
         }
         run(laptop, &["add", "dir/staged.txt"]);
         run(laptop, &["update-index", "--chmod=+x", "run.sh"]);
         let sent = state(laptop);
+        let shown = ["diff", "HEAD", "--", "crlf.txt", "dir/staged.txt", "run.sh"];
+        let changes = run(laptop, &shown);
 
         let package = world.pack("ends").await;
         assert_eq!(state(laptop), sent, "{settings}");
         world.apply(world.apply_input("ends", &package)).await;
         let worktree = world.worktree("ends");
-        for (path, text) in changed {
+        for (path, text) in exact {
             assert_eq!(read(&worktree, path), text, "{path} {settings}");
         }
-        let untouched = if there == "true" { "one\r\n" } else { "one\n" };
-        assert_eq!(read(&worktree, "untouched.txt"), untouched, "{settings}");
+        assert_eq!(status(&worktree), sent.0, "{settings}");
         if here == there {
             assert_eq!(state(&worktree), sent, "{settings}");
         }
+        let is_converted = here != "false";
+        if is_converted {
+            assert_eq!(run(&worktree, &shown), changes, "{settings}");
+        }
+        for (path, text) in all_crlf {
+            let text = if is_converted && there == "false" {
+                text.replace('\r', "")
+            } else {
+                text.to_owned()
+            };
+            assert_eq!(read(&worktree, path), text, "{path} {settings}");
+        }
+        assert_eq!(read(&worktree, script.0), "echo\n", "{settings}");
+        let untouched = if there == "true" { "one\r\n" } else { "one\n" };
+        assert_eq!(read(&worktree, "untouched.txt"), untouched, "{settings}");
         let git_dir = PathBuf::from(sh(&worktree, &["rev-parse", "--absolute-git-dir"]));
         assert!(!git_dir.join("vanish-move-files").exists());
     }

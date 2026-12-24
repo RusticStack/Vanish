@@ -400,7 +400,13 @@ fn a_computer_whose_project_is_still_to_be_chosen_can_be_chosen_itself() {
     let places = handoff_places(&serde_json::from_value(options).unwrap());
     let shown: Vec<_> = places
         .iter()
-        .map(|place| (&*place.label, place.problem.as_deref(), place.projects.len()))
+        .map(|place| {
+            (
+                &*place.label,
+                place.problem.as_deref(),
+                place.projects.len(),
+            )
+        })
         .collect();
     assert_eq!(shown, [("Tower", None, 1), ("Laptop", Some("Offline"), 0)]);
 }

@@ -382,12 +382,13 @@ fn a_dev_server_there_is_opened_here() {
         let answer = get(path).unwrap();
         assert!(answer.ends_with(&format!("from there {path}")), "{answer}");
     }
-    assert_eq!(client.server(key).unwrap().ports, vec![opened.clone()]);
+    let lists = |ports: &[ForwardedPort]| (client.server(key)?.ports == ports).then_some(());
+    wait("the port is not listed", || lists(&[opened.clone()]));
     client.close_port(key.clone(), port);
+    wait("the port stays listed", || lists(&[]));
     wait("the port stays open", || {
         get("/three").is_err().then_some(())
     });
-    assert!(client.server(key).unwrap().ports.is_empty());
     assert!(client.open_port(key.clone(), hidden).wait().is_err());
 }
 

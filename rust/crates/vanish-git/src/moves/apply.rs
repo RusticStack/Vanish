@@ -57,7 +57,7 @@ pub(super) struct Target {
 struct Beside {
     /// The staged version, when it is not the tip's.
     staged: Option<String>,
-    /// The changed files byte for byte. A sender from before there were any has none.
+    /// Changed files that must be written byte for byte.
     exact: Option<String>,
 }
 

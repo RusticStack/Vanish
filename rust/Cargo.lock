@@ -4230,7 +4230,6 @@ dependencies = [
  "vanish-db",
  "vanish-git",
  "vanish-http",
- "vanish-projects",
  "vanish-tailnet",
  "vanish-workspace",
 ]

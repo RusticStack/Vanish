@@ -41,7 +41,8 @@ pub(super) struct Snapshot {
     pub(super) commit: String,
     /// The index on top of the tip, when it is not the tip's own tree.
     pub(super) staged: Option<String>,
-    /// The changed files byte for byte. Only a checkout has them.
+    /// Changed files that git could not make again from the snapshot, byte for byte. Only a
+    /// checkout has them.
     pub(super) exact: Option<String>,
     pub(super) uncommitted: bool,
     pub(super) tip_tree: String,
