@@ -226,7 +226,7 @@ impl SampleRepository {
             insertions: self.sum(|file| file.insertions),
             deletions: self.sum(|file| file.deletions),
             against: self.compared_with.clone().map(|base| Against {
-                base,
+                base: Some(base),
                 insertions: self.insertions.into(),
                 deletions: self.deletions.into(),
             }),

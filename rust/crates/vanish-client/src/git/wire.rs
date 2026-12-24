@@ -39,7 +39,7 @@ fn local(sent: contracts::VcsStatusLocalResult) -> Local {
         files: tree.files.into_iter().map(changed_file).collect(),
         insertions: tree.insertions,
         deletions: tree.deletions,
-        against: sent.branch_changes.and_then(against),
+        against: sent.branch_changes.map(against),
     }
 }
 
@@ -51,13 +51,12 @@ fn changed_file(file: contracts::VcsRefreshStatusResultWorkingTreeFilesItem) -> 
     }
 }
 
-/// None when there is no branch to compare with.
-fn against(changes: contracts::VcsRefreshStatusResultBranchChanges) -> Option<Against> {
-    Some(Against {
-        base: changes.base_ref?,
+fn against(changes: contracts::VcsRefreshStatusResultBranchChanges) -> Against {
+    Against {
+        base: changes.base_ref,
         insertions: changes.insertions,
         deletions: changes.deletions,
-    })
+    }
 }
 
 fn remote(sent: contracts::VcsStatusRemoteResult) -> Remote {
@@ -66,6 +65,21 @@ fn remote(sent: contracts::VcsStatusRemoteResult) -> Remote {
         ahead: sent.ahead_count,
         behind: sent.behind_count,
         refs_revision: sent.refs_revision,
+    }
+}
+
+/// Whether the server deletes a worktree of the project by itself once its last chat is deleted.
+#[must_use]
+pub fn cleans_up(settings: &contracts::ServerSettingsFullWire, project: &str) -> bool {
+    use contracts::ServerSettingsFullWireWorktreeCleanup as Cleanup;
+    let mut own = settings.project_settings_overrides.iter();
+    let own = own
+        .find(|(id, _)| id.as_str() == project)
+        .and_then(|(_, own)| own.worktree_cleanup.as_ref());
+    match own.unwrap_or(&settings.worktree_cleanup) {
+        Some(Cleanup::Custom(custom)) => custom.rules.worktree_on_delete,
+        Some(Cleanup::Off(_)) => false,
+        None => settings.storage_cleanup.worktree_on_delete,
     }
 }
 
@@ -237,7 +251,10 @@ mod tests {
         assert_eq!(state.local.branch.as_deref(), Some("fix"));
         assert_eq!(state.local.root.as_deref(), Some("C:/work/api"));
         assert_eq!(state.local.files[0].insertions, 4);
-        assert_eq!(state.local.against.as_ref().unwrap().base, "main");
+        assert_eq!(
+            state.local.against.as_ref().unwrap().base.as_deref(),
+            Some("main")
+        );
         let far = json!({
             "_tag": "remoteUpdated",
             "remote": { "hasUpstream": true, "aheadCount": 2, "behindCount": 0, "pr": null, "refsRevision": 7 }
@@ -291,5 +308,24 @@ mod tests {
             label: "Pushing...".into(),
         });
         assert_eq!(step(serde_json::from_value(phase).unwrap()), expected);
+    }
+
+    #[test]
+    fn a_project_can_decide_for_itself_whether_its_worktrees_are_deleted() {
+        let settings = |value: serde_json::Value| serde_json::from_value(value).unwrap();
+        let rules = json!({
+            "worktreeAfterDays": null, "worktreeOnMerge": false, "worktreeOnDelete": true, "worktreeUnchanged": false
+        });
+        assert!(!cleans_up(&settings(json!({})), "api"));
+        let all = settings(json!({
+            "storageCleanup": { "worktreeOnDelete": true },
+            "projectSettingsOverrides": { "web": { "worktreeCleanup": { "mode": "off" } } }
+        }));
+        assert!(cleans_up(&all, "api") && !cleans_up(&all, "web"));
+        let one = settings(json!({
+            "worktreeCleanup": { "mode": "off" },
+            "projectSettingsOverrides": { "web": { "worktreeCleanup": { "mode": "custom", "rules": rules } } }
+        }));
+        assert!(!cleans_up(&one, "api") && cleans_up(&one, "web"));
     }
 }

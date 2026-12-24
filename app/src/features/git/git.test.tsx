@@ -101,7 +101,7 @@ test("the file with the focus keeps it while files are chosen by keyboard", asyn
   await app.press("role:menuitem[Commit]");
   await app.press("role:button[Edit]");
   // The message has the focus; the last file is the control before it.
-  await app.press("label:Commit message");
+  await app.type("label:Commit message", "Retry");
   await app.keyboard.press("shift+tab");
   const checked = () => app.accessibility("label:Include src/routes/vessels.ts")?.checked;
   await app.keyboard.press("space");
@@ -201,6 +201,8 @@ test("a branch is found, checked out and made by keyboard", async () => {
   await app.waitFor("label:origin/feature/new-billing, remote");
   await app.keyboard.press("enter");
   await app.waitFor("role:button[Branch: feature/new-billing]");
+  // The first popup is still fading out.
+  await app.waitFor("label:Search refs", { state: "gone" });
   await app.press("role:button[Branch: feature/new-billing]");
   await app.type("label:Search refs", "try again");
   await app.waitFor('Create new ref "try-again"');

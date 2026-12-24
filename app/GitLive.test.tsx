@@ -59,7 +59,7 @@ live("branches are listed, searched, made and checked out", async () => {
 });
 
 live("a long list of branches arrives in pages", async () => {
-  const app = await chat("Work in harbor");
+  const app = await chat("Work with many branches");
   await app.waitFor("role:button[Branch: main]", LONG);
   await app.press("role:button[Branch: main]");
   await app.waitFor("text:/^Showing 100 of 12\\d refs/", LONG);
