@@ -35,6 +35,7 @@ use super::quotes::{self, ChatQuote};
 use super::restart;
 use super::rewind::{self, ChatTakenBack, Rewind};
 use super::rows::{self, ChatRow, ChatTurn, shared, wire};
+use super::sign_in::{self, ChatWithoutSignIn};
 use super::source::{self, Seen};
 use super::standing::{self, ChatNeeds, ChatRest, ChatRestKind, ChatStop, ChatWaiting};
 use crate::live::{self, ListChange, Listening, Splice};
@@ -1079,6 +1080,42 @@ impl ChatFeed {
             about::server_of(&live::client()?, own, environment)
         };
         quotes::from_address(&address, &server_of)
+    }
+
+    /// Starts the sign-in to an MCP server that a conversation waits for. Gives the page to approve
+    /// it on, or null when it is done already.
+    pub async fn sign_in(
+        this: Instance<Self>,
+        name: String,
+        place: String,
+    ) -> Result<Option<String>, String> {
+        let chat = this.with(ChatFeed::command)?.0;
+        sign_in::start(chat, &name, &place).await
+    }
+
+    /// Ends it with the address the browser went to after the approval.
+    pub async fn finish_sign_in(
+        this: Instance<Self>,
+        name: String,
+        place: String,
+        address: String,
+    ) -> Result<(), String> {
+        let chat = this.with(ChatFeed::command)?.0;
+        sign_in::finish(chat, &name, &place, address).await
+    }
+
+    /// What can be done instead.
+    pub fn without_sign_in(&self, name: String) -> ChatWithoutSignIn {
+        let chat = self.shared.open.borrow().chat.clone();
+        chat.map_or(ChatWithoutSignIn::Nothing, |chat| {
+            sign_in::without(&chat, &name)
+        })
+    }
+
+    /// Does that.
+    pub async fn skip_sign_in(this: Instance<Self>, name: String) -> Result<(), String> {
+        let chat = this.with(ChatFeed::command)?.0;
+        sign_in::skip(chat, &name).await
     }
 
     /// The number of the newest turn that changed a file.

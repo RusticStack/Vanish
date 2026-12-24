@@ -7,6 +7,7 @@ import { Detail } from "./details";
 import { openChat, opens, openWeb, places, serverLabel } from "./links";
 import { Counting, Follow, LineIcon, looks, prose, TextButton, Time, took, ToolIcon } from "./parts";
 import { Setup } from "./setup";
+import { SignInActions, SignInCard } from "./sign-in";
 import { once, type ChatView } from "./view";
 
 const row = "min-h-6 w-full flex-row items-start gap-1.5 rounded-md px-0.5 py-0.5";
@@ -54,6 +55,7 @@ function Step(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail
             />
           )}
         </Each>
+        <If when={props.line.signIn}>{(signIn) => <SignInActions view={props.view} line={props.line.id} signIn={signIn()} />}</If>
         <If when={props.line.link}>{(link) => <Button variant="ghost-muted" size="icon-xs" icon="external-link" accessibilityLabel="Open in browser" hint={link()} onPress={() => void openWeb(link())} />}</If>
         <View class="flex-1" />
         <HoverTime line={props.line} />
@@ -72,7 +74,14 @@ function Step(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail
 
 function Line(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail?: (height: number) => void }) {
   return (
-    <If when={props.line.agent} else={<Step view={props.view} line={props.line} inset={props.inset} onDetail={props.onDetail} />}>
+    <If
+      when={props.line.agent}
+      else={
+        <If when={props.line.signIn?.requested ? props.line.signIn : null} else={<Step view={props.view} line={props.line} inset={props.inset} onDetail={props.onDetail} />}>
+          {(signIn) => <SignInCard view={props.view} line={props.line.id} signIn={signIn()} />}
+        </If>
+      }
+    >
       {(agent) => <AgentLine view={props.view} agent={agent()} />}
     </If>
   );

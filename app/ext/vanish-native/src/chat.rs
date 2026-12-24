@@ -17,6 +17,7 @@ mod quotes;
 mod restart;
 mod rewind;
 mod rows;
+mod sign_in;
 mod source;
 mod standing;
 

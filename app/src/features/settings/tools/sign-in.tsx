@@ -14,8 +14,24 @@ export interface SignInTarget {
   chat: string | null;
 }
 
+/** How a sign-in is started and ended. */
+export interface SignInSteps {
+  /** Gives the page to approve it on, null when it is done already. */
+  start(): Promise<string | null>;
+  finish(address: string): Promise<void>;
+}
+
 export function McpSignIn(props: { target: SignInTarget; onClose: () => void }) {
   const { server, project, name, chat } = props.target;
+  const steps: SignInSteps = {
+    start: () => settingsData().Mcp.signIn(server, project, name, chat),
+    finish: (address) => settingsData().Mcp.finishSignIn(server, project, name, chat, address),
+  };
+  return <SignInDialog name={name} steps={steps} onClose={props.onClose} />;
+}
+
+export function SignInDialog(props: { name: string; steps: SignInSteps; onDone?: () => void; onClose: () => void }) {
+  const { name, steps } = props;
   const url = signal<string | null>(null);
   const address = signal("");
   const busy = signal(true);
@@ -27,6 +43,7 @@ export function McpSignIn(props: { target: SignInTarget; onClose: () => void }) 
   });
   const done = () => {
     toast({ type: "success", title: `Signed in to ${name}` });
+    props.onDone?.();
     props.onClose();
   };
   const step = async (work: () => Promise<void>) => {
@@ -41,7 +58,7 @@ export function McpSignIn(props: { target: SignInTarget; onClose: () => void }) 
   };
   const begin = () =>
     step(async () => {
-      const page = await settingsData().Mcp.signIn(server, project, name, chat);
+      const page = await steps.start();
       if (!here) return;
       if (page === null) done();
       else url.set(page);
@@ -49,7 +66,7 @@ export function McpSignIn(props: { target: SignInTarget; onClose: () => void }) 
   const finish = () => {
     if (busy() || !address().trim()) return;
     void step(async () => {
-      await settingsData().Mcp.finishSignIn(server, project, name, chat, address().trim());
+      await steps.finish(address().trim());
       if (here) done();
     });
   };

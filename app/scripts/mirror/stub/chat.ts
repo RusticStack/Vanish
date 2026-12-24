@@ -97,7 +97,10 @@ export interface ChatLine {
   chats: (ChatLink)[];
   beforeChats?: string | null;
   agent?: ChatAgent | null;
+  signIn?: ChatSignIn | null;
 }
+export interface ChatSignIn { server: string; place: string; requested: boolean }
+export type ChatWithoutSignIn = "turnOff" | "isOff" | "doNotAsk" | "nothing";
 export interface ChatFailure {
   label: string;
   message?: string | null;
@@ -708,6 +711,10 @@ export class ChatFeed {
     return marked === text ? null : marked;
   }
   quote(_address: string): ChatQuote | null { return null; }
+  async signIn(_name: string, _place: string): Promise<string | null> { return "https://example.com/approve"; }
+  async finishSignIn(_name: string, _place: string, _address: string) {}
+  withoutSignIn(_name: string): ChatWithoutSignIn { return "turnOff"; }
+  async skipSignIn(_name: string) {}
   turnOf(_path: string): number | null { return null; }
   skill(_name: string): ChatNamed | null { return null; }
   model(_mention: string): ChatNamed | null { return null; }

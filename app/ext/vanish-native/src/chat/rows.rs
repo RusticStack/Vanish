@@ -12,6 +12,7 @@ use vanish_timeline::{self as timeline, RowKind as Kind, SubagentRequest, Timeli
 use super::begin::ChatHandoff;
 use super::contexts::{ChatPromptContext, contexts};
 use super::detail::ChatDetail;
+use super::sign_in::{self, ChatSignIn};
 use crate::sidebar::driver;
 use crate::threads::Provider;
 
@@ -304,6 +305,7 @@ pub struct ChatLine {
     pub before_chats: Option<SharedString>,
     /// The subagent whose end the line tells, drawn in place of the line.
     pub agent: Option<ChatAgent>,
+    pub sign_in: Option<ChatSignIn>,
 }
 
 /// Why a turn ended early.
@@ -982,6 +984,7 @@ impl Context<'_> {
             chats,
             before_chats: answered.then(|| "answered by".into()),
             agent: self.finished(&entry.source.item, entry.created_at),
+            sign_in: sign_in::of(&entry.source.item),
         }
     }
 
