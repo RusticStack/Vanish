@@ -104,7 +104,6 @@ capability is announced only when its methods work (`environment`).
 | `mcpApps.*`, `subscribeHtmlPreviewTheme` | left out: widgets |
 | `peerLinks.*`, `threadHandoff.adopt`, `agentSessions.*` | left out: linking computers, imports other than Orca's |
 | `server.updateServer*`, `server.commitDesktopUpdate`, `server.getNpmRelease` | left out: the app updates the server |
-| `server.getDatabaseStorage`, `server.reclaimDatabaseSpace` | left out: the database gives its space back by itself |
 | `server.getTraceDiagnostics`, `server.checkOtlpEndpoint`, `server.prepareTriage`, `provider.uploadFeedback` | left out: telemetry and triage |
 | `sourceControl.star`, `sourceControl.starred`, `workflows.about` | left out: there is no sign-in to GitHub and no issue or pull request page |
 

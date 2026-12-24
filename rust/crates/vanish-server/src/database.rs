@@ -3,8 +3,9 @@
 
 use std::time::Duration;
 
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
-use vanish_contracts::DateTimeUtc;
+use vanish_contracts::{DatabaseStorageStatus, DateTimeUtc};
 use vanish_core::model::{Error, SettingsSource as _};
 use vanish_core::store::{STEPS_AT_ONCE, threads_with_old_steps};
 use vanish_db::rusqlite::Connection;
@@ -24,6 +25,7 @@ const STEPS_FROM_BYTES: f64 = 1024.0 * 1024.0 * 1024.0;
 
 pub(crate) struct DatabaseCare {
     records: Records,
+    status: watch::Sender<Option<DatabaseStorageStatus>>,
 }
 
 /// The bytes of the database, and those of them that are free.
@@ -50,7 +52,35 @@ pub(crate) fn shrink(conn: &Connection) -> Result<bool, Error> {
 
 impl DatabaseCare {
     pub(crate) fn new(records: Records) -> Self {
-        Self { records }
+        Self {
+            records,
+            status: watch::Sender::new(None),
+        }
+    }
+
+    pub(crate) fn subscribe(&self) -> watch::Receiver<Option<DatabaseStorageStatus>> {
+        self.status.subscribe()
+    }
+
+    pub(crate) async fn measure(&self) {
+        match self.records.store.read(sizes).await {
+            Ok((database_bytes, reclaimable_bytes)) => {
+                let next = Some(DatabaseStorageStatus {
+                    database_bytes,
+                    reclaimable_bytes,
+                    incremental_vacuum_enabled: true,
+                    compact_command: String::new(),
+                    can_reclaim: Some(reclaimable_bytes > 0.0),
+                    reclaim_failure: None,
+                });
+                self.status.send_if_modified(|status| {
+                    let changed = *status != next;
+                    *status = next;
+                    changed
+                });
+            }
+            Err(error) => tracing::warn!(%error, "could not measure the database"),
+        }
     }
 
     /// Gives the free pages back to the disk.
@@ -58,6 +88,7 @@ impl DatabaseCare {
         while !stop.is_cancelled() && self.records.store.transact(|tx| shrink(tx.conn())).await? {
             tokio::time::sleep(BETWEEN_WRITES).await;
         }
+        self.measure().await;
         Ok(())
     }
 

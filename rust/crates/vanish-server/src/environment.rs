@@ -31,6 +31,7 @@ const CAPABILITIES: &[&str] = &[
     "storageCleanup",
     "storageCleanupRun",
     "deleteOldToolCalls",
+    "databaseStorage",
     "textGeneratorUpdates",
     "agentMcpServerUpdates",
     "secretSourceCheck",

@@ -1,9 +1,10 @@
-//! Cleanup of what is no longer used.
+//! Storage: cleanup of what is no longer used, and the size of the database.
 
 use std::sync::Arc;
 
 use vanish_contracts::{
-    Empty, Never, ServerSettingsError, ServerSettingsOperation, StorageCleanupReport, methods as m,
+    DatabaseReclaimError, Empty, Never, ServerSettingsError, ServerSettingsOperation,
+    StorageCleanupReport, methods as m,
 };
 
 use crate::rpc::{End, Out};
@@ -45,4 +46,31 @@ pub(super) async fn reports(
             return Ok(());
         }
     }
+}
+
+pub(super) async fn database(
+    server: Arc<Server>,
+    _: Empty,
+    mut out: Out<m::ServerGetDatabaseStorage>,
+) -> Result<(), End<Never>> {
+    server.database.measure().await;
+    let mut sizes = server.database.subscribe();
+    loop {
+        let status = sizes.borrow_and_update().clone();
+        out.send(&status).await?;
+        if sizes.changed().await.is_err() {
+            return Ok(());
+        }
+    }
+}
+
+pub(super) async fn reclaim(server: Arc<Server>, _: Empty) -> Result<(), DatabaseReclaimError> {
+    server
+        .database
+        .reclaim(&server.stop)
+        .await
+        .map_err(|error| DatabaseReclaimError {
+            tag: Default::default(),
+            reason: format!("Could not give the space back: {error}"),
+        })
 }
