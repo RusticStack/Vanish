@@ -25,6 +25,8 @@ const start = (agentsOnQuit: "ask" | "stop") =>
 const lastStep = (app: App) => Math.max(0, ...app.texts().map((text) => Number(/^Step (\d+):/.exec(text)?.[1] ?? 0)));
 
 async function openChat(app: App) {
+  await app.waitUntil(() => app.shows("role:button[Good morning]") || app.shows("role:button[Working]"));
+  if (!app.shows("role:button[Good morning]")) await app.press("role:button[Working]");
   await app.waitFor("role:button[Good morning]");
   await app.press("role:button[Good morning]");
   await app.waitFor("role:header[Good morning]");
