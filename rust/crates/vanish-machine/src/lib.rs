@@ -1,0 +1,30 @@
+//! What the Vanish server does with the computer it runs on: opening editors and the file manager,
+//! the use of processes, processors, memory and disks, the local web servers of agents and
+//! terminals, and keeping the computer awake.
+
+// The errors are those of the contract, and none is on a hot path.
+#![allow(clippy::result_large_err)]
+
+mod awake;
+mod cached;
+mod disk;
+mod editors;
+mod env;
+mod host;
+mod launch;
+mod live;
+mod ports;
+mod processes;
+#[cfg(windows)]
+mod sys;
+mod time;
+
+pub use awake::{Awake, KeepAwake};
+#[cfg(target_os = "linux")]
+pub use disk::disable_copy_on_write;
+pub use disk::{DiskSpace, disk_space, reclaimable_bytes};
+pub use editors::{Editors, InstalledEditors};
+pub use host::{AgentGroup, AgentGroups, HostResources};
+pub use live::Watch;
+pub use ports::{AgentRun, LocalServers, LocalServersWatch};
+pub use processes::Processes;

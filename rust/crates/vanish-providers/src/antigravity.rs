@@ -35,8 +35,6 @@ const VERSION_LIMIT: Duration = Duration::from_secs(20);
 const MODELS_LIMIT: Duration = Duration::from_secs(90);
 const MAX_FOLDERS: usize = 32;
 const MAX_CHOICES: usize = 64;
-/// The first release that keeps one sign-in per account's folder.
-const MINIMUM_VERSION: [u32; 3] = [1, 5, 30];
 /// The model a chat asks for when the user left the choice to the account.
 const DEFAULT_MODEL: &str = "antigravity-default";
 const WITHOUT_AUTO: [RuntimeMode; 3] =
@@ -352,6 +350,38 @@ impl AntigravityAccount {
         process::find(&self.binary, &self.env)
     }
 
+    pub(crate) fn program_name(&self) -> &str {
+        &self.binary
+    }
+
+    pub(crate) fn environment(&self) -> &Env {
+        &self.env
+    }
+
+    pub(crate) fn can_authenticate(&self) -> bool {
+        self.setup.can_authenticate
+    }
+
+    /// The folder with the `config` of this account. `None` when the account cannot be started.
+    #[must_use]
+    pub fn gemini_folder(&self) -> Option<PathBuf> {
+        match &self.place {
+            Place::Own(profile) => Some(profile.directory().to_owned()),
+            Place::Shared { gemini_dir, .. } => Some(gemini_dir.clone()),
+            Place::Unusable(_) => None,
+        }
+    }
+
+    /// The folder with the chats of this account. `None` when the account cannot be started.
+    #[must_use]
+    pub fn data_folder(&self) -> Option<PathBuf> {
+        match &self.place {
+            Place::Own(profile) => Some(profile.directory().join("antigravity-acp")),
+            Place::Shared { gemini_dir, app_data_dir } => Some(gemini_dir.join(app_data_dir)),
+            Place::Unusable(_) => None,
+        }
+    }
+
     /// How to start `agy acp` for this account.
     ///
     /// # Errors
@@ -460,9 +490,9 @@ impl AntigravityAccount {
         let Some(version) = version.filter(|_| output.code == Some(0)) else {
             return (true, None, Some("Antigravity could not complete its local health check.".to_owned()));
         };
-        let old = vanish_acp::parse_version(&version).is_some_and(|version| version < MINIMUM_VERSION);
+        let old = vanish_acp::parse_version(&version).is_some_and(|version| version < vanish_acp::MINIMUM_VERSION);
         let error = old.then(|| {
-            let [major, minor, patch] = MINIMUM_VERSION;
+            let [major, minor, patch] = vanish_acp::MINIMUM_VERSION;
             format!(
                 "Antigravity {version} is too old for Vanish. Update the Antigravity executable at {} to {major}.{minor}.{patch} or newer, then retry.",
                 program.display()

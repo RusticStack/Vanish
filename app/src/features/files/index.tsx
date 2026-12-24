@@ -1,8 +1,24 @@
-// A placeholder for the files task, which keeps the exports.
-import { Placeholder, type PanelProps } from "../../shell/api";
+// The files panel: the tree of the chat's folder, and a tab for each open file.
+import { computed } from "nsh";
+import { keepSurface, registerCommands, type PanelProps } from "../../shell/api";
+import { openFile, workspaceOf } from "./open";
+import { FileSurface, type FileSurfaceControl } from "./surface";
 
-export { fileMenu, openDiff, openFile, type DiffScope, type FilePlace, type OpenDiffOptions, type OpenFileOptions } from "./open";
+export { FilesOverlays } from "./overlays";
 
-export function FilesPanel(_props: PanelProps) {
-  return <Placeholder name="Files" icon="files" />;
+export function FilesPanel(props: PanelProps) {
+  let surface: FileSurfaceControl | undefined;
+  registerCommands([{ id: "preview.find", run: () => surface?.find() }]);
+  const at = computed(() => workspaceOf(props.chat));
+  return (
+    <FileSurface
+      at={at()}
+      path={props.surface.kind === "file" ? (props.surface.resource ?? null) : null}
+      place={props.surface.place}
+      onOpen={(path, { focus: _, ...how }) => void openFile(props.chat, path, { ...how, in: "panel", exact: how.line === undefined })}
+      onFolder={(path) => void openFile(props.chat, path || ".", { in: "panel" })}
+      onEdit={() => keepSurface(props.surface.id)}
+      control={(control) => (surface = control)}
+    />
+  );
 }

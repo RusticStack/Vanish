@@ -1,3 +1,5 @@
-// How the chat, the terminal and others open files and diffs. Not part of `api`: the files
-// feature itself uses `api`, and the two would import each other.
-export { fileMenu, openDiff, openFile, type DiffScope, type FilePlace, type OpenDiffOptions, type OpenFileOptions } from "../features/files";
+// How the chat, the terminal and others open files and diffs. Not part of `api`: the two
+// features themselves use `api`, and they would import each other.
+export { openDiff, type DiffScope, type OpenDiffOptions } from "../features/diff/open";
+export { chooseEditor, editorsOf, openInEditor, preferredEditor } from "../features/files/open";
+export { fileMenu, fullPath, openFile, type FilePlace, type OpenFileOptions } from "../features/files/open";

@@ -124,6 +124,16 @@ async fn history(store: &Store) -> (usize, usize) {
         .unwrap()
 }
 
+/// Rows of the message search index.
+async fn indexed(store: &Store) -> i64 {
+    store
+        .read(|conn| {
+            Ok(conn.query_row("SELECT COUNT(*) FROM search", [], |row| row.get(0))?)
+        })
+        .await
+        .unwrap()
+}
+
 async fn write_events(store: &Store, events: Vec<Value>) {
     let events: Vec<DomainEvent> = events
         .iter()
@@ -180,6 +190,8 @@ async fn a_chat_is_imported_once_and_then_brought_up_to_date() {
     assert_eq!((id, created), (thread_id(), false));
     assert_eq!(thread(&store).await.title, "Second");
     assert_eq!(history(&store).await, (3, 2));
+    // The replaced messages left the search index with their rows.
+    assert!(indexed(&store).await <= 3);
     // The project is not made twice.
     publications.try_recv().unwrap();
     assert!(publications.try_recv().is_err());
@@ -259,13 +271,21 @@ async fn a_copy_is_taken_once() {
     let mut imported = chat("Open elsewhere", "2026-01-01T00:00:00.000Z");
     imported.fork = true;
     import(&store, imported, 1).await;
-    let pending = || store.read(|conn| reads::import_fork_pending(conn, &thread_id()));
-    assert!(pending().await.unwrap());
+    let pending = |session: &'static str| {
+        let origin = ImportOrigin {
+            native_session_id: session.to_owned(),
+            ..origin()
+        };
+        store.read(move |conn| reads::import_fork_pending(conn, &thread_id(), &origin))
+    };
+    assert!(pending("active").await.unwrap());
+    // Moved to another program before its first message, the chat has nothing to copy.
+    assert!(!pending("other").await.unwrap());
     store
         .transact(|tx| tx.import_forked(&thread_id()))
         .await
         .unwrap();
-    assert!(!pending().await.unwrap());
+    assert!(!pending("active").await.unwrap());
 }
 
 async fn event_types(store: &Store) -> Vec<String> {
@@ -289,6 +309,8 @@ async fn a_deleted_thread_keeps_only_that_it_was_deleted() {
     write_events(&store, vec![event("e3", "message.updated", message)]).await;
     // Nothing happens to a thread that is not deleted.
     assert_eq!(store.purge_deleted_thread(&thread_id()).await.unwrap(), 0);
+    let was_deleted = || store.read(|conn| reads::session_was_deleted(conn, &origin()));
+    assert!(!was_deleted().await.unwrap());
     assert_eq!(history(&store).await, (2, 2));
 
     let mut deleted = json!(thread(&store).await);
@@ -298,6 +320,7 @@ async fn a_deleted_thread_keeps_only_that_it_was_deleted() {
     assert_eq!(waiting().await.unwrap(), [thread_id()]);
     assert!(store.purge_deleted_thread(&thread_id()).await.unwrap() > 0);
     assert_eq!(history(&store).await, (0, 0));
+    assert_eq!(indexed(&store).await, 0);
     assert_eq!(thread(&store).await.title, "Deleted thread");
     assert_eq!(waiting().await.unwrap(), []);
     assert_eq!(
@@ -319,6 +342,10 @@ async fn a_deleted_thread_keeps_only_that_it_was_deleted() {
     assert!(!text.contains("Secret plans"), "{text}");
     // Safe to run again.
     assert_eq!(store.purge_deleted_thread(&thread_id()).await.unwrap(), 0);
+    // An import can still tell that the user did not want it.
+    assert!(was_deleted().await.unwrap());
+    let known = store.read(|conn| reads::imported_chat(conn, &origin()));
+    assert_eq!(known.await.unwrap(), None);
 }
 
 #[tokio::test]

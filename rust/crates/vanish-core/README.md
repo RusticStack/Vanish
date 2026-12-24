@@ -14,6 +14,31 @@ state. `DESIGN.md` is the design; this page says what exists.
 - `testing` (feature `testing`): reads the recordings in `tests/fixtures` into the crate's types
   and compares a result with its recording (`compare`, `diff`).
 
+## Sessions (`sessions`)
+
+Open provider sessions and what comes out of them. One `ProviderSession` is one native thread;
+a live session is keyed by (session id, thread id), because Codex gives several threads one id.
+One task per live session reads its updates; an open, idle session waits on its channels and its
+one idle deadline.
+
+The server builds `Sessions::new(env, live, adapters)` and then calls:
+
+- `use_git`, `use_viewers`, `use_launches` (the same `Arc<Launches>` the effects hold),
+  `use_runtime_modes`;
+- `viewed(thread)` when a client opens a thread;
+- `use_adapters` when accounts change, with `are_working` and `close_instances` around it;
+- `continuation_requests` once, and `shutdown`.
+
+A command or effect that writes a thread's records first awaits `barrier(thread)`: provider
+snapshots that are still queued come before it.
+
+A bridge answers `has_pending_background_work` and `has_running_detached_command` without
+waiting for its update channel to be read.
+
+Proved by `tests/ingest.rs` (the recorded provider updates) and `tests/sessions.rs` (a scripted
+provider: turns, failures, close, detach, shutdown, lost work, an idle session's cost, and the
+recorded run endings and session releases).
+
 ## What is missing
 
 Everything that does work: storage, reading and streaming, decisions, reactions, recovery,
@@ -35,6 +60,108 @@ another package's files or `lib.rs`. Where your work needs a new shared type, ad
   and `streams::attention::record`.
 - C and D share `decide`. `decide::decide` routes each command to a module; D reuses C's
   commands by calling that module's `decide`, and uses `PlanBuilder` and the `queue` helpers.
+
+## Restarts (`recovery`)
+
+No agent program outlives the server. After a crash, a power cut or a restart the database still
+says that turns run; `recovery::at_start` brings that right before anything else starts. It reads
+only threads with unfinished work, one transaction each, and a second run changes nothing.
+
+| What the crash left | What brings it right |
+|---|---|
+| Run preparing or starting, prompt never sent | An agent's or a scheduled prompt is sent (again). A prompt the user wrote goes back to the queue, which is held until the user looks at it; only a first prompt that a planned restart held up for less than 5 minutes is sent by itself. Three resends that a restart cut are the limit |
+| The same, but the app itself wrote it (a child's result, a notification, "continue"), or an agent wrote it and the thread is archived or snoozed, or a stop was asked for, or the provider may have seen the prompt | Cancelled. A child's result and a "continue" are made again |
+| Worktree that was being made | The run ends as interrupted and can be tried again |
+| Run running, but the provider never took the prompt | As if it had not started: see above |
+| Run running | Cancelled, with its attempt, provider turn, nodes and open items. What the agent had written stays. It may go on, see below |
+| Run asked to stop | Cancelled, and does not go on |
+| Queued prompts of the user | Held. News the lost process would have delivered is dropped from the queue |
+| Open approval or question | An approval expires. A question whose card is there stays open: the answer is sent as a message |
+| Background command, native subagent | Cancelled; the agent is told in its next turn, or at once when it waited for the work |
+| Delegated task | Stays open: the child thread recovers by itself and reports to its parent |
+| Provider session, provider thread | Stopped; idle. They are opened again when needed |
+| Outbox: sending, steering, stopping, answering | Cancelled: the process it was meant for is gone |
+| Outbox: checkpoint, cleanup, title, deletion and the like | Back to pending, and done again |
+| Checkpoint that was being taken | Its effect runs again; the run waits for it |
+| Thread with a damaged record | Left as it is and logged; the others recover |
+| A crash during the recovery itself | The next start goes on with the threads that are left |
+
+**When the app goes on by itself after a restart.** This starts a real turn on the account, so
+it happens only if the setting "Continue threads after restarts" is on (it is by default; a
+project can differ) and
+
+- the agent was in the middle of a turn, or had ended its turn to wait for a background command
+  or a subagent that the restart killed,
+- the provider can open exactly that conversation again, and
+- nothing came after it in the thread.
+
+It then gets one message: "Continue where you left off…", or a note about the killed work. It does
+**not** go on when the user (or the parent agent) had asked it to stop, when it waits for an
+approval or an answer, when the thread is archived, deleted, settled or snoozed, when the thread
+moved to another provider, when the turn was a maintenance command such as `/compact`, or when it
+would be the fourth attempt in a row without a finished turn. One restart sends at most one
+message per thread: message, command and run are named after the cut turn, so sending twice has no
+effect.
+
+What the server does, in this order. At start: settings, `recovery::at_start`,
+`react`'s recovery of delegated tasks, `recovery::active_usage_limits` into
+`Launches::observe_persisted`, then the effect worker. At stop: no new commands, stop the effect
+worker, `recovery::prepare_for_shutdown`, stop the sessions, `recovery::after_shutdown`; each
+step also when the one before failed.
+
+Proof: `tests/recovery.rs` builds 86 states and recovers each in five ways (430 cases); the
+TypeScript recovery did the same for `tests/fixtures/recovery.jsonl.gz`
+(`tests/recovery_record/README.md`). Differences from the original: a damaged thread does not
+stop the recovery, and the last step (outbox and resends) is one transaction.
+
+## Starts of delegated turns (`effects::launches`)
+
+Agents start children in batches. `Launches` lets them go one account at a time so that they do
+not run it into its limit: a limit holds them until its reset, a refused request (429, overloaded)
+slows them down, parents take turns. Nothing starts on an account whose first check has not
+ended. A turn the user starts never waits.
+
+The server implements `Accounts` over its provider list and marks it changed after every change of
+sign-in, models or usage limits. Instances that use the same sign-in folder must name the same
+`sign_in`. `tests/fixtures/launches.jsonl.gz` holds 400 random sequences the TypeScript
+`DelegateLaunches` went through.
+
+## Reads and subscriptions (`read`, `streams`)
+
+`read` turns rows into what clients see and never writes, apart from the two functions the store
+calls in a commit: `apply_derived` keeps one finished shell row per thread and the message search
+index, so the thread list is read, not computed.
+
+`streams::CoreStreams` is a `vanish_rpc::Service`: forward the tags in `CoreStreams::METHODS` to it
+and use its `pacing`. It answers the subscriptions (shell, thread, command output, prompt
+suggestion, attention) and the reads that answer once (projection, one item, search, older settled,
+archived, family, titles). `Live` is the same `Arc` the provider sessions write into. The HTTP
+history page is `read::history_page`, errors keep today's tags.
+
+Nothing runs for a thread nobody looks at: no task, no timer, no memory. A subscription reads the
+table it needs and then follows the publications of the store; one that falls more than 1,000
+events or 8 MiB behind fails and the client subscribes again with its sequence.
+
+**Attention** (DESIGN.md, "Background notifications"): the commit that changes a run or a request
+also writes the row, so nothing is lost between commit and send. A subscription with no cursor gets
+the requests still open; with one, every later row. `cleared` is only sent for items the
+subscriber has. The table keeps 1,000 rows and 30 days; an older cursor gets a `gap`.
+
+Differences from the TypeScript:
+
+- Not ported: deferred work and turn folding, the detached prompt of a history gap, history anchors,
+  `omitOlderSettled` and `omitIdleSubagents`, repository identities pushed after the fact.
+- `repositoryIdentity` is absent, not `null`, for a folder without one.
+- A shell snapshot's sequence may be higher than TypeScript's for the same rows.
+- Find matches what a chat shows, except labels of file links, skill names and themed images
+  beyond bare paths.
+- `searchThreads` does not return rows of older settled threads: no client leaves them out.
+- Pruning events must write `meta.events_pruned_through`, or a resume over pruned events replays
+  too little.
+
+Proof: `tests/reads.rs` and `tests/streams.rs` against `projections.jsonl.gz` and
+`streams.jsonl.gz`; attention has no recording, its rules are `tests/attention.rs`.
+`tests/measure_reads.rs` (ignored, release) measures open times.
 
 ## Recordings
 

@@ -34,7 +34,7 @@ function rowsOf(scan: OrcaScan, query: string, opened: ReadonlySet<string>, outc
   const rows: Row[] = [];
   const accounts = scan.accounts.filter((account) => shown(account.key) && matches(account.label, account.organization));
   if (accounts.length > 0) {
-    rows.push({ key: "heading:accounts", kind: "heading", title: "Accounts", text: "Used where they are, so nobody signs in again. The login files are never opened." });
+    rows.push({ key: "heading:accounts", kind: "heading", title: "Accounts", text: "Used where they are, so you stay signed in. The login files are never opened." });
     for (const account of accounts) rows.push({ key: account.key, kind: "account", account });
   }
   const servers = scan.servers.filter((server) => shown(server.key) && matches(server.label, server.host));
@@ -147,10 +147,16 @@ function Items(props: { scan: OrcaScan }) {
   };
   const chatNote = (row: Extract<Row, { kind: "chat" }>) => {
     const became = outcome(row.key);
+    if (became?.type === "skipped" && row.blocked) return row.blocked;
     if (became) return became.type === "added" && row.chat.open ? "Added as a copy. The chat in Orca stays as it is." : outcomeText(became);
     if (row.blocked) return row.blocked;
     if (row.reason) return `${row.reason} It can be taken for reading only.`;
     return row.chat.open ? "Open in Orca now. Vanish continues a copy: both go on, and neither sees what the other writes." : null;
+  };
+  const accountNote = (account: OrcaAccount) => {
+    const became = outcome(account.key);
+    if (!became) return account.needsSignIn ? "Needs one sign-in in Vanish: Orca keeps this one to itself." : null;
+    return became.type === "added" && account.needsSignIn ? "Added. Sign in to it once, under Providers." : outcomeText(became);
   };
   const share = () => {
     const progress = data.progress();
@@ -181,9 +187,13 @@ function Items(props: { scan: OrcaScan }) {
           <Icon name="info" tone="info" class="mt-0.5" />
           <View class="min-w-0 flex-1 gap-0.5">
             <Text class="text-sm font-medium text-foreground">{openChats().length === 1 ? "1 chat is open in Orca" : `${openChats().length} chats are open in Orca`}</Text>
-            <Text class="text-xs text-muted-foreground">Two programs must not write one chat. Close them in Orca and look again, or continue copies here: from then on each goes its own way.</Text>
+            <Text class="text-xs text-muted-foreground">
+              {openChats().length === 1
+                ? "Two programs must not write one chat. Close it in Orca and look again, or go on with a copy here. The copy and the chat in Orca then no longer follow each other."
+                : "Two programs must not write one chat. Close them in Orca and look again, or go on with copies here. The copies and the chats in Orca then no longer follow each other."}
+            </Text>
           </View>
-          <Checkbox label="Take copies" checked={copying() === openChats().length} indeterminate={copying() > 0 && copying() < openChats().length} onChange={turnOpen} />
+          <Checkbox label={openChats().length === 1 ? "Take a copy" : "Take copies"} checked={copying() === openChats().length} indeterminate={copying() > 0 && copying() < openChats().length} onChange={turnOpen} />
         </View>
       </If>
       <Each of={props.scan.warnings} key={(warning) => warning}>
@@ -218,7 +228,7 @@ function Items(props: { scan: OrcaScan }) {
                           </Each>
                           <Text class="min-w-0 shrink text-xs text-muted-foreground truncate">{at<"account">().account.organization ?? ""}</Text>
                         </View>
-                        <Note bad={outcome(row().key)?.type === "failed"} text={outcome(row().key) ? outcomeText(outcome(row().key)!) : at<"account">().account.needsSignIn ? "Needs one sign-in in Vanish: Orca keeps this one to itself." : null} />
+                        <Note bad={outcome(row().key)?.type === "failed"} text={accountNote(at<"account">().account)} />
                       </View>
                     </View>
                   ) : kind() === "server" ? (
@@ -370,9 +380,9 @@ export function OrcaPage() {
         {data.phase() === "found" ? (
           <If when={data.scan()}>{(scan) => <Items scan={scan()} />}</If>
         ) : data.phase() === "absent" ? (
-          <EmptyState class="min-h-80" icon="folder-input" title="Orca is not on this computer" description="When it is, its projects, chats and accounts show here." actions={<Button variant="outline" icon="refresh-cw" label="Look again" onPress={look} />} />
+          <View><EmptyState class="min-h-80" icon="folder-input" title="Orca is not on this computer" description="When it is, its projects, chats and accounts show here." actions={<Button variant="outline" icon="refresh-cw" label="Look again" onPress={look} />} /></View>
         ) : data.phase() === "failed" ? (
-          <EmptyState class="min-h-80" icon="circle-alert" title="Orca could not be read" description={data.message() ?? undefined} actions={<Button variant="outline" icon="refresh-cw" label="Try again" onPress={look} />} />
+          <View><EmptyState class="min-h-80" icon="circle-alert" title="Orca could not be read" description={data.message() ?? undefined} actions={<Button variant="outline" icon="refresh-cw" label="Try again" onPress={look} />} /></View>
         ) : (
           <Looking />
         )}

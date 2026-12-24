@@ -1,6 +1,7 @@
 // The project's scripts: one to run at a press, the others and a new one behind the chevron.
 import { signal, Text, untracked, View } from "nsh";
 import { confirm, type ChatRef } from "../../shell/api";
+import { runInTerminal } from "../../shell/terminals";
 import { Button, Checkbox, cx, Dialog, Field, focusRing, Icon, Input, toast } from "../../ui";
 import { panelData, type Script } from "./data";
 import { SplitRow } from "./split-row";
@@ -67,17 +68,15 @@ export function Scripts(props: { chat: ChatRef; scripts: readonly Script[] }) {
   // Undefined: closed. Null: a new script.
   const editing = signal<Script | null | undefined>(undefined);
   const run = (script: Script) =>
-    void panelData()
-      .runScript(props.chat, script.id)
-      .catch((error) => toast({ type: "error", title: `Could not run ${script.name}`, description: reason(error) }));
+    void runInTerminal(props.chat, script.command).catch((error) => toast({ type: "error", title: `Could not run ${script.name}`, description: reason(error) }));
   return (
     <>
       <If
         when={props.scripts[0]}
         else={
-          <View class={cx("min-h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)} role="button" focusable accessible accessibilityLabel="Add project script" onPress={() => editing.set(null)}>
+          <View class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)} role="button" focusable accessible accessibilityLabel="Add project script" onPress={() => editing.set(null)}>
             <Icon name="plus" size="sm" />
-            <Text class="text-sm text-foreground">Add project script</Text>
+            <Text class="text-sm font-medium text-foreground">Add project script</Text>
           </View>
         }
       >

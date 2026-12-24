@@ -1,5 +1,5 @@
 // The right panel: one tab per open surface, and the list of what can be opened.
-import { keymap, Text, View, type JSX, type ViewRef } from "nsh";
+import { Clipboard, computed, keymap, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
 import { Composer } from "../features/composer";
@@ -10,13 +10,15 @@ import { PreviewPanel } from "../features/preview";
 import { SubagentsPanel } from "../features/subagents";
 import { TerminalPanel } from "../features/terminal";
 import { WorkflowRunPanel } from "../features/workflows";
-import { Button, DocumentTabs, Kbd, ListRow, Menu, type MenuEntry } from "../ui";
+import { Button, DocumentTabs, fileIcon, Kbd, ListRow, Menu, toast, type MenuEntry } from "../ui";
 import type { PanelProps } from "./api";
 import { findThread } from "./client";
-import { command, runCommand } from "./commands";
+import { command, registerCommands, runCommand } from "./commands";
+import { focusWithin, provideKeyContext } from "./keys/context";
 import { shortcutFor } from "./keys/engine";
+import { fullPath } from "./files";
 import { currentChat, route } from "./navigation";
-import { activateSurface, closeSurface, openSurface, panel, surfaceKinds, type Surface, type SurfaceKind } from "./panels";
+import { activateSurface, closeSurfaces, isUnsaved, keepSurface, moveSurface, openSurface, panel, surfaceKinds, type Surface, type SurfaceKind } from "./panels";
 import { registerRegion } from "./regions";
 import { Slot } from "./Slot";
 
@@ -83,14 +85,45 @@ function SurfaceList() {
   );
 }
 
+function tabMenu(id: string): MenuEntry[] {
+  const all = panel().surfaces;
+  const at = all.findIndex((surface) => surface.id === id);
+  const surface = all[at];
+  if (!surface) return [];
+  const copyPath = async () => {
+    const path = await fullPath(currentChat(), surface.resource!);
+    if ((await Clipboard.writeText(path)) === "failed") toast({ type: "error", title: "Failed to copy path" });
+  };
+  return [
+    surface.preview && { label: "Keep open", onSelect: () => keepSurface(id) },
+    surface.kind === "file" && { label: "Copy path", onSelect: () => void copyPath() },
+    { label: "Close", onSelect: () => closeSurfaces([id]) },
+    { label: "Close others", disabled: all.length < 2, onSelect: () => closeSurfaces(all.filter((item) => item.id !== id).map((item) => item.id)) },
+    { label: "Close to the right", disabled: at === all.length - 1, onSelect: () => closeSurfaces(all.slice(at + 1).map((item) => item.id)) },
+    { label: "Close all", onSelect: () => closeSurfaces(all.map((item) => item.id)) },
+  ];
+}
+
 export function RightPanel(props: { sheet?: boolean }) {
-  const active = () => panel().surfaces.find((surface) => surface.id === panel().active) ?? null;
+  const active = computed(() => panel().surfaces.find((surface) => surface.id === panel().active) ?? null);
   const addItems = (): MenuEntry[] =>
     offered.map(([kind, info]) => ({ label: info.title, icon: info.icon, disabled: kind === "thread" && !sideChats(), onSelect: () => openKind(kind) }));
-  registerRegion("panel", () => {
-    const surface = active();
-    if (surface) activateSurface(surface.id);
-  });
+  // Shortcuts go to the panel once it was pressed, as in the original: find, zoom of a page.
+  const area = focusWithin();
+  let body: ViewRef | undefined;
+  provideKeyContext("previewFocus", () => area.focused() && active() !== null && active()!.kind !== "thread");
+  const notBrowser = () => active()?.kind !== "preview";
+  registerCommands([
+    { id: "preview.zoomIn", enabled: notBrowser, run: () => runCommand("zoom.in") },
+    { id: "preview.zoomOut", enabled: notBrowser, run: () => runCommand("zoom.out") },
+    { id: "preview.resetZoom", enabled: notBrowser, run: () => runCommand("zoom.reset") },
+  ]);
+  registerRegion("panel", () => body?.focus());
+  const pressed = () => {
+    requestAnimationFrame(() => {
+      if (!untracked(area.focused)) body?.focus();
+    });
+  };
   return (
     <View class="h-full min-w-0 flex-1 bg-background" role="region" accessibilityLabel="Right panel">
       <View
@@ -100,10 +133,19 @@ export function RightPanel(props: { sheet?: boolean }) {
       >
         <DocumentTabs
           accessibilityLabel="Open surfaces"
-          tabs={panel().surfaces.map((surface) => ({ id: surface.id, label: surface.title, icon: surfaceKinds[surface.kind].icon }))}
+          tabs={panel().surfaces.map((surface) => ({
+            id: surface.id,
+            label: surface.title,
+            icon: surface.kind === "file" ? fileIcon(surface.resource ?? surface.title) : surfaceKinds[surface.kind].icon,
+            preview: surface.preview,
+            unsaved: isUnsaved(surface.id),
+          }))}
           active={panel().active}
           onActivate={activateSurface}
-          onClose={closeSurface}
+          onClose={(id) => closeSurfaces([id])}
+          onKeep={keepSurface}
+          onMove={moveSurface}
+          menu={tabMenu}
         />
         <Menu trigger={<Button variant="ghost" size="icon-xs" icon="plus" accessibilityLabel="Add surface" />} items={addItems()} />
         <View class="flex-1" />
@@ -120,16 +162,26 @@ export function RightPanel(props: { sheet?: boolean }) {
         <Button variant="ghost" size="icon-sm" icon="panel-bottom" accessibilityLabel="Toggle terminal" hint="Toggle terminal" keys={shortcutFor("terminal.toggle")} selected={panel().terminal} onPress={() => runCommand("terminal.toggle")} />
         <Button variant="ghost" size="icon-sm" icon="panel-right" accessibilityLabel="Close right panel" hint="Toggle right panel" keys={shortcutFor("rightPanel.toggle")} selected onPress={() => runCommand("rightPanel.toggle")} />
       </View>
-      <Show surface={active()} />
+      <View
+        ref={(view) => (body = view)}
+        class="min-h-0 flex-1 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        role="region"
+        accessibilityLabel={active()?.title ?? "Surfaces"}
+        focusable
+        onTouchStart={pressed}
+        {...area.handlers}
+      >
+        <Show surface={active()} />
+      </View>
     </View>
   );
 }
 
-/** The body of the active surface, made anew for each surface. */
+/** The body of the active surface, made anew for each surface; all files share one. */
 function Show(props: { surface: Surface | null }) {
   return (
     <If when={props.surface} else={<SurfaceList />}>
-      <Each of={props.surface ? [props.surface] : []} key={(surface) => surface.id}>
+      <Each of={props.surface ? [props.surface] : []} key={(surface) => (surface.kind === "file" ? "files" : surface.id)}>
         {(surface) => {
           const Body = bodies[surface().kind];
           return (

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2AppThread, ProjectId, ServerSettings,
+    DateTimeUtc, OrchestrationV2AppThread, ProjectId, ProviderInstanceId, ServerSettings,
     ServerSettingsFullWireProjectSettingsOverridesValue as ProjectSettings, ThreadId,
 };
 use vanish_core::model::{Error, ProjectRecord, SettingsSource};
@@ -57,6 +57,34 @@ pub(crate) fn project_settings<'a>(
     project: &ProjectId,
 ) -> Option<&'a ProjectSettings> {
     settings.project_settings_overrides.get(project)
+}
+
+/// Whether an account may work in a project, whose own switch comes first.
+pub(crate) fn instance_enabled(
+    settings: &ServerSettings,
+    project: &ProjectId,
+    instance: &ProviderInstanceId,
+) -> bool {
+    let of_project = project_settings(settings, project)
+        .and_then(|own| own.provider_instances.as_ref()?.get(instance)?.enabled);
+    if let Some(enabled) = of_project {
+        return enabled;
+    }
+    let Some(config) = settings.provider_instances.get(instance) else {
+        return matches!(instance.as_str(), "codex" | "claudeAgent");
+    };
+    let flag = config
+        .config
+        .as_ref()
+        .and_then(|config| config.get("enabled"))
+        .and_then(serde_json::Value::as_bool);
+    if config.enabled == Some(false) || flag == Some(false) {
+        return false;
+    }
+    config
+        .enabled
+        .or(flag)
+        .unwrap_or_else(|| config.driver.as_str() != "antigravity")
 }
 
 impl Records {

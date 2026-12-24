@@ -1,6 +1,6 @@
 // vanish:// links. Anyone can make one, so nothing but these shapes opens anything,
 // and opening only ever navigates.
-import { settingsPages, type Route, type SettingsPage } from "./navigation";
+import { hasSettingsPage, settingsPages, type Route, type SettingsPage } from "./navigation";
 
 const id = /^[A-Za-z0-9_.-]{1,128}$/;
 
@@ -19,7 +19,7 @@ export function parseLink(url: string): Route | null {
       return parts.length === 2 ? { name: "chat", chat: { server: parts[0]!, thread: parts[1]! } } : null;
     case "settings": {
       const page = (parts[0] ?? "general") as SettingsPage;
-      return parts.length <= 1 && settingsPages.includes(page) ? { name: "settings", page } : null;
+      return parts.length <= 1 && settingsPages.includes(page) && hasSettingsPage(page) ? { name: "settings", page } : null;
     }
     default:
       return null;

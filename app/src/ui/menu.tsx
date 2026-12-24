@@ -12,6 +12,8 @@ export type MenuEntry =
       /** A keystroke shown at the end (`"mod+k"`), or the label as it is. */
       keys?: string;
       shortcut?: string;
+      /** Muted text at the end: a time, a folder. */
+      detail?: string;
       checked?: boolean;
       destructive?: boolean;
       disabled?: boolean;
@@ -37,6 +39,7 @@ function Line(props: { entry: Exclude<MenuEntry, "separator" | false | null | un
       >
         {props.entry.label}
       </Text>
+      {props.entry.detail ? <Text class="shrink-0 text-xs text-muted-foreground">{props.entry.detail}</Text> : null}
       {props.entry.keys ? <Kbd keys={props.entry.keys} /> : null}
       {props.entry.shortcut ? <Kbd label={props.entry.shortcut} /> : null}
       {props.submenu ? <Icon name="chevron-right" size="sm" /> : null}
@@ -111,9 +114,10 @@ export function Menu(props: MenuProps) {
 }
 
 /** The same actions on a right click (or the menu key) of what it wraps. */
-export function ContextMenu(props: { trigger: JSX.Element; items: readonly MenuEntry[]; disabled?: boolean }) {
+export function ContextMenu(props: { trigger: JSX.Element; items: readonly MenuEntry[]; disabled?: boolean; class?: string }) {
   return (
     <BaseContext
+      class={props.class}
       trigger={props.trigger}
       disabled={props.disabled}
       popupClass={popup}

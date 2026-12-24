@@ -22,6 +22,7 @@ mod tool;
 mod work;
 
 pub use input::*;
+pub use retained::{is_interim, is_substantive};
 pub use row::*;
 pub use state::{BackgroundKind, BackgroundTask, RepositoryChanges, TaskList, TurnDiff, Working};
 pub use time::format_duration;

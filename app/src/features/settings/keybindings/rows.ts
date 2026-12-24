@@ -113,9 +113,9 @@ const order = (command: string) => {
   return usage >= 0 ? `usage.${usage}` : command.replace(/\d+$/, (digits) => digits.padStart(3, "0"));
 };
 
-/** `rules` is the list in force, later rules first in line; null while no server told its own. */
+/** `rules` is the server's list, later rules first in line; null while no server told its own. */
 export function keyRows(rules: readonly KeyRule[] | null): KeyRow[] {
-  const all = (rules ?? defaults).map((rule) => ({ ...rule, when: sameWhen(rule.when) })).filter((rule) => known.has(rule.command) || rule.command.startsWith("script."));
+  const all = (rules ? [...defaults.filter((rule) => isApp(rule.command)), ...rules] : defaults).map((rule) => ({ ...rule, when: sameWhen(rule.when) })).filter((rule) => known.has(rule.command) || rule.command.startsWith("script."));
   const rows = new Map<string, KeyRow>();
   for (const rule of all) {
     const original = originalOf(rule, all);

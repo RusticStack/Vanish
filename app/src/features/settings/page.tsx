@@ -1,7 +1,7 @@
 // A settings page drawn from the catalogue: its sections in order, each with its rows.
 import { effect, signal, Text, View, type JSX } from "nsh";
 import type { SettingsPage } from "../../shell/api";
-import { ScrollArea, SettingsGroup, Button } from "../../ui";
+import { Button, cx, ScrollArea, SettingsGroup } from "../../ui";
 import { catalogue } from "./catalogue";
 import type { Entry, Section } from "./catalogue/types";
 import { revealed } from "./reveal";
@@ -9,10 +9,10 @@ import { SettingRow } from "./row";
 import { ScopeBar } from "./ScopeBar";
 
 /** The column every settings page is. */
-export function PageColumn(props: { children: JSX.Element }) {
+export function PageColumn(props: { children: JSX.Element; wide?: boolean }) {
   return (
     <ScrollArea contentClass="items-center px-5 pb-10 pt-4">
-      <View class="w-full max-w-3xl gap-7">{props.children}</View>
+      <View class={cx("w-full gap-7", props.wide ? "max-w-240" : "max-w-212")}>{props.children}</View>
     </ScrollArea>
   );
 }
@@ -76,7 +76,7 @@ export function CataloguePage(props: CataloguePageProps) {
   const sections = catalogue.find((entry) => entry.page === props.page)?.sections ?? [];
   return (
     <PageColumn>
-      {props.scoped ? <ScopeBar projects={props.scoped === "projects"} /> : null}
+      <If when={props.scoped}><ScopeBar projects={props.scoped === "projects"} /></If>
       {props.before}
       {sections.map((section) => (
         <CatalogueSection section={section} custom={props.custom} hidden={props.hidden} />
