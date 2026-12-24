@@ -189,6 +189,12 @@ pub fn turns(thread: Option<&str>) -> Vec<Turn> {
             .at
             .parse::<jiff::Timestamp>()
             .map_or(0, |at| at.as_millisecond()),
+        files: turn.diff.matches("diff --git ").count() as u64,
+        lines: turn
+            .diff
+            .lines()
+            .filter(|line| line.starts_with(['+', '-']))
+            .count() as u64,
     };
     PROJECT.with(|project| project.turns.iter().rev().map(turn).collect())
 }

@@ -140,6 +140,9 @@ pub struct Turn {
     pub number: u32,
     /// Its end, in epoch milliseconds.
     pub at: i64,
+    /// Changed files, and lines in them.
+    pub files: u64,
+    pub lines: u64,
 }
 
 /// The turns of a chat with a checkpoint, the newest first. Those a revert discarded are left out.
@@ -150,9 +153,19 @@ pub fn turns(chat: &ChatData) -> Vec<Turn> {
         .values()
         .filter(|point| point.run_id.is_some() && point.status != CheckpointStatus::Stale)
         .filter_map(|point| {
+            let listed = || {
+                point
+                    .files
+                    .iter()
+                    .map(|file| file.additions + file.deletions)
+                    .sum()
+            };
+            let total = point.files_total.as_ref();
             Some(Turn {
                 number: u32::try_from(point.app_run_ordinal?).ok()?,
                 at: point.captured_at.epoch_millis(),
+                files: total.map_or(point.files.len() as u64, |total| total.count),
+                lines: total.map_or_else(listed, |total| total.additions + total.deletions),
             })
         })
         .collect();

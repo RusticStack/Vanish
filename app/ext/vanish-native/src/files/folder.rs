@@ -20,6 +20,9 @@ pub struct TurnRow {
     pub number: u32,
     /// Its end in epoch milliseconds.
     pub at: f64,
+    /// Changed files, and lines in them.
+    pub files: u32,
+    pub lines: u32,
 }
 
 impl From<Turn> for TurnRow {
@@ -31,6 +34,8 @@ impl From<Turn> for TurnRow {
                 reason = "exact for the next 285,000 years"
             )]
             at: turn.at as f64,
+            files: u32::try_from(turn.files).unwrap_or(u32::MAX),
+            lines: u32::try_from(turn.lines).unwrap_or(u32::MAX),
         }
     }
 }

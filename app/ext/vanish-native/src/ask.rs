@@ -18,7 +18,7 @@ pub const SILENCE: &str = "silence";
 type Invented = fn(method: &str, input: &Value) -> Option<Result<Value, String>>;
 
 /// Every area with an invented side.
-const INVENTED: &[Invented] = &[crate::files::invented::answer];
+const INVENTED: &[Invented] = &[crate::files::invented::answer, crate::git::invented::answer];
 
 /// Sends `M` to a server and waits. The error is the text for the user.
 pub async fn ask<M>(server: &ServerKey, input: &M::Input) -> Result<M::Output, String>
