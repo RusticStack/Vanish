@@ -1,4 +1,4 @@
-//! What the read side knows about tool calls and command output (\`toolOutput.ts\`): the compact
+//! What the read side knows about tool calls and command output (`toolOutput.ts`): the compact
 //! form of a T3 tool result, and whether a command failed.
 
 use std::sync::LazyLock;
@@ -25,7 +25,7 @@ pub(crate) fn utf16_len(text: &str) -> usize {
     text.chars().map(char::len_utf16).sum()
 }
 
-/// The longest prefix of at most \`limit\` UTF-16 units that splits no grapheme.
+/// The longest prefix of at most `limit` UTF-16 units that splits no grapheme.
 pub(crate) fn grapheme_prefix(text: &str, limit: usize) -> &str {
     let (mut units, mut end) = (0, 0);
     for (at, cluster) in text.grapheme_indices(true) {
@@ -309,7 +309,7 @@ fn mcp_app(value: Option<&Value>) -> Option<Value> {
     Some(app.into())
 }
 
-/// The part of a T3 tool result clients show; \`None\` when there is nothing of it.
+/// The part of a T3 tool result clients show; `None` when there is nothing of it.
 pub(crate) fn compact_output(value: &Value, tool_name: Option<&str>) -> Option<Map<String, Value>> {
     let tool = t3_tool(tool_name);
     let reads_thread = tool == Some("t3_thread_read");
@@ -571,7 +571,7 @@ pub(crate) fn command_failed(exit_code: Option<i64>, flagged: bool, output: Opti
         || (head.len() < output.len() && output_indicates_failure(tail()))
 }
 
-/// The longest prefix of at most \`limit\` bytes.
+/// The longest prefix of at most `limit` bytes.
 pub(crate) fn head_bytes(text: &str, limit: usize) -> &str {
     let mut end = limit.min(text.len());
     while !text.is_char_boundary(end) {

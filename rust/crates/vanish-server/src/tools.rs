@@ -244,7 +244,6 @@ fn expand(mut transport: McpServerTransport, lookup: &Lookup<'_>) -> Result<McpS
                 }
             }
         }
-        _ => {}
     }
     Ok(transport)
 }

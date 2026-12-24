@@ -1,5 +1,7 @@
 //! The stored shell rows.
 
+use std::collections::{HashMap, HashSet};
+
 use indexmap::IndexSet;
 use serde_json::{Map, Value};
 use vanish_contracts::{OrchestrationV2AppThread, OrchestrationV2ThreadShell, ThreadId};
@@ -29,15 +31,66 @@ fn forks_of(conn: &Connection, source: &str) -> Result<Vec<ThreadId>, Error> {
     Ok(ids.into_iter().filter_map(|id| ThreadId::new(id).ok()).collect())
 }
 
-pub(super) fn refresh(conn: &Connection, mut threads: IndexSet<ThreadId>) -> Result<(), Error> {
+/// What the events of a write did to the item counts of threads. A thread without an entry has
+/// as many as before.
+#[derive(Debug, Default)]
+pub struct ItemCounts(HashMap<ThreadId, Change>);
+
+#[derive(Debug)]
+enum Change {
+    Added(u64),
+    Unknown,
+}
+
+impl ItemCounts {
+    pub(crate) fn add_one(&mut self, thread_id: &ThreadId) {
+        if let Change::Added(added) = self
+            .0
+            .entry(thread_id.clone())
+            .or_insert(Change::Added(0))
+        {
+            *added += 1;
+        }
+    }
+
+    pub(crate) fn count_again(&mut self, thread_id: &ThreadId) {
+        self.0.insert(thread_id.clone(), Change::Unknown);
+    }
+
+    fn after(&self, thread_id: &ThreadId, before: shell::Items) -> Option<shell::Items> {
+        let added = match self.0.get(thread_id) {
+            None => 0,
+            Some(Change::Added(added)) => *added,
+            Some(Change::Unknown) => return None,
+        };
+        Some(shell::Items {
+            own: before.own + added,
+            visible: before.visible + added,
+        })
+    }
+}
+
+/// Without `counts` every thread's items are counted.
+pub(super) fn refresh(
+    conn: &Connection,
+    mut threads: IndexSet<ThreadId>,
+    counts: Option<&ItemCounts>,
+) -> Result<(), Error> {
+    let mut forks = HashSet::new();
     let mut at = 0;
     while let Some(thread_id) = threads.get_index(at).cloned() {
         at += 1;
-        let previous: Option<(u64, bool)> = conn
-            .prepare_cached("SELECT items, searched FROM shell WHERE thread_id = ?1")?
+        let previous: Option<(shell::Items, bool)> = conn
+            .prepare_cached(
+                "SELECT items, json_extract(body, '$.visibleItemCount'), searched
+                 FROM shell WHERE thread_id = ?1",
+            )?
             .query_row([thread_id.as_str()], |row| {
-                let items: i64 = row.get(0)?;
-                Ok((u64::try_from(items).unwrap_or(0), row.get(1)?))
+                let items = shell::Items {
+                    own: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
+                    visible: u64::try_from(row.get::<_, i64>(1)?).unwrap_or(0),
+                };
+                Ok((items, row.get(2)?))
             })
             .optional()?;
         let Some(thread) = reads::thread(conn, &thread_id)? else {
@@ -45,15 +98,23 @@ pub(super) fn refresh(conn: &Connection, mut threads: IndexSet<ThreadId>) -> Res
                 .execute([thread_id.as_str()])?;
             continue;
         };
-        let row = shell::derive(conn, &thread)?;
+        let known = match (counts, previous) {
+            (Some(counts), Some((items, _))) if !forks.contains(&thread_id) => {
+                counts.after(&thread_id, items)
+            }
+            _ => None,
+        };
+        let row = shell::derive(conn, &thread, known)?;
         let searched = search::searchable(&thread);
         if previous.map_or(searched, |(_, was)| was != searched) {
             search::index_thread(conn, &thread_id, searched)?;
         }
         write(conn, &thread, &row, searched)?;
         // A fork that shows these items counts them.
-        if previous.is_some_and(|(items, _)| items != row.item_count) {
-            threads.extend(forks_of(conn, thread_id.as_str())?);
+        if previous.is_some_and(|(items, _)| items.own != row.item_count) {
+            let found = forks_of(conn, thread_id.as_str())?;
+            forks.extend(found.iter().cloned());
+            threads.extend(found);
         }
     }
     Ok(())

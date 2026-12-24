@@ -57,6 +57,42 @@ impl Peer {
         assert_eq!(created["title"], "One");
     }
 
+    /// In the project of [`Self::create_project`], with the replay agent.
+    pub fn create_chat(&self, model: &str) -> ChatKey {
+        self.call::<m::DispatchCommand>(json!({
+            "type": "thread.create",
+            "commandId": "command:thread",
+            "createdBy": "user",
+            "creationSource": "web",
+            "threadId": "thread-one",
+            "projectId": "project-one",
+            "title": "A chat",
+            "modelSelection": { "instanceId": "devReplay", "model": model },
+            "runtimeMode": "full-access",
+            "interactionMode": "default",
+            "branch": null,
+            "worktreePath": null,
+        }))
+        .unwrap();
+        ChatKey::new(self.key.clone(), "thread-one")
+    }
+
+    /// The first message of that chat.
+    pub fn say(&self, text: &str) {
+        self.call::<m::DispatchCommand>(json!({
+            "type": "message.dispatch",
+            "commandId": "command:message",
+            "createdBy": "user",
+            "creationSource": "web",
+            "threadId": "thread-one",
+            "messageId": "message-one",
+            "text": text,
+            "attachments": [],
+            "dispatchMode": { "type": "start_immediately" },
+        }))
+        .unwrap();
+    }
+
     pub fn wait_for_answer(&self, key: &ChatKey) {
         let answered = |chat: &ChatSnapshot| {
             chat.data.iter().flat_map(|data| data.turn_items.values()).any(|item| {

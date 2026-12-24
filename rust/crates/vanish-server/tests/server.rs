@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use common::Folders;
 use peer::Peer;
 use serde_json::{Value, json};
-use vanish_client::contracts::methods as m;
-use vanish_client::ChatKey;
+use vanish_client::contracts::{VcsStatusStreamEvent, methods as m};
+use vanish_client::{ChatKey, FeedEvent};
 
 #[test]
 fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
@@ -135,37 +135,54 @@ fn a_message_becomes_a_turn_with_an_answer() {
     assert_only_replay(&config);
 
     peer.create_project(&project);
-    let selection = json!({ "instanceId": "devReplay", "model": "command" });
-    peer.call::<m::DispatchCommand>(json!({
-        "type": "thread.create",
-        "commandId": "command:thread",
-        "createdBy": "user",
-        "creationSource": "web",
-        "threadId": "thread-one",
-        "projectId": "project-one",
-        "title": "A chat",
-        "modelSelection": selection,
-        "runtimeMode": "full-access",
-        "interactionMode": "default",
-        "branch": null,
-        "worktreePath": null,
-    }))
-    .unwrap();
-    let key = ChatKey::new(peer.key.clone(), "thread-one");
+    let key = peer.create_chat("command");
     peer.client.open_chat(key.clone());
-    peer.call::<m::DispatchCommand>(json!({
-        "type": "message.dispatch",
-        "commandId": "command:message",
-        "createdBy": "user",
-        "creationSource": "web",
-        "threadId": "thread-one",
-        "messageId": "message-one",
-        "text": "Good morning",
-        "attachments": [],
-        "dispatchMode": { "type": "start_immediately" },
-    }))
-    .unwrap();
+    peer.say("Good morning");
     peer.wait_for_answer(&key);
+    program.end();
+}
+
+/// An agent's edits change files nobody asked about: whoever watches the folder hears of them
+/// when the turn is over.
+#[test]
+fn the_end_of_a_turn_tells_who_watches_the_status() {
+    let folders = Folders::new();
+    let project = folders.path("project");
+    git(&project, &["init", "-q", "-b", "main"]);
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&project);
+    let key = peer.create_chat("command");
+    peer.client.open_chat(key.clone());
+
+    let watcher = Peer::connect(&program);
+    let mut status = watcher.client.watch::<m::SubscribeVcsStatus>(
+        watcher.key.clone(),
+        &serde_json::from_value(json!({ "cwd": project.to_str().unwrap() })).unwrap(),
+    );
+    let mut changed = move |wanted: bool| {
+        let began = Instant::now();
+        loop {
+            assert!(began.elapsed() < Duration::from_secs(60), "never {wanted}");
+            let local = match status.try_next() {
+                Some(FeedEvent::Value(VcsStatusStreamEvent::Snapshot(event))) => event.local,
+                Some(FeedEvent::Value(VcsStatusStreamEvent::LocalUpdated(event))) => event.local,
+                Some(_) => continue,
+                None => {
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+            };
+            if local.has_working_tree_changes == wanted {
+                return;
+            }
+        }
+    };
+    changed(false);
+    std::fs::write(project.join("new.txt"), "one\n").unwrap();
+    peer.say("Good morning");
+    peer.wait_for_answer(&key);
+    changed(true);
     program.end();
 }
 

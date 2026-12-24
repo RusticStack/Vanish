@@ -9,7 +9,7 @@ use vanish_contracts::{
     TurnItemId,
 };
 use vanish_core::dispatch::launch::LaunchHost;
-use vanish_core::model::{BoxFuture, ProviderAdapter as _};
+use vanish_core::model::BoxFuture;
 use vanish_core::sessions::Sessions;
 use vanish_github::GitHub;
 use vanish_github::pull::{PullRef, PullRequest};

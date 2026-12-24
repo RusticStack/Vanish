@@ -475,6 +475,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         task_folders: Arc::clone(&disk.task_folders),
         runner: Arc::clone(&disk.runner),
         source: Arc::clone(&source.host),
+        broadcaster: source.broadcaster.clone(),
         assets: assets.clone(),
         terminals: terminals.clone(),
         scheduled: scheduled.clone(),
