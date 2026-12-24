@@ -69,7 +69,7 @@ use crate::intake::Intake;
 use crate::lifecycle::Lifecycle;
 use crate::methods::machine::Machine;
 use crate::methods::providers;
-use crate::replay::{self, Accounts, Replay};
+use crate::replay::{self, Accounts};
 use crate::repositories::Repositories;
 use crate::rpc::{Connection, blocking};
 use crate::stopping::Stopping;
@@ -165,7 +165,6 @@ pub(crate) struct Server {
     pub(crate) projects: Projects,
     pub(crate) repositories: Arc<Repositories>,
     pub(crate) workspaces: Workspaces,
-    pub(crate) identities: Arc<RepositoryIdentities>,
     pub(crate) providers: Providers,
     pub(crate) threads: Threads,
     pub(crate) tools: Arc<Tools>,
@@ -514,7 +513,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         commands: Arc::clone(&core.dispatcher) as _,
         settings: Arc::new(Overrides(Arc::clone(&settings))),
         host: Arc::new(ProjectsHost {
-            identities: Arc::clone(&identities),
+            identities,
             favicons: Arc::clone(assets.favicons()),
             restorer: Arc::clone(&disk.restorer),
             setups: setups.clone(),
@@ -561,7 +560,6 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         tools: Arc::new(Tools::new(records.clone())),
         projects,
         workspaces,
-        identities,
         intake: Intake {
             records: records.clone(),
             dispatcher: Dispatcher::clone(&core.dispatcher),
@@ -731,13 +729,10 @@ fn agents_tools(
 
 /// What follows from commands, once recovery has run.
 fn start_core(server: &Arc<Server>, replay: bool) -> [JoinHandle<()>; 2] {
+    let attachments_dir = server.paths.attachments_dir.clone();
     let replay = replay
-        .then(|| Replay::new(server.core.env.clone()))
-        .and_then(|agent| {
-            agent
-                .inspect_err(|error| tracing::error!(%error, "the replay agent is not offered"))
-                .ok()
-        });
+        .then(|| replay::agent(server.core.env.clone(), attachments_dir.clone()))
+        .flatten();
     // Before the effects, or a turn that waits finds no account.
     let accounts = providers::start(
         &server.providers,
@@ -746,7 +741,7 @@ fn start_core(server: &Arc<Server>, replay: bool) -> [JoinHandle<()>; 2] {
         server.core.env.clone(),
         providers::Chats {
             mcp: Arc::clone(&server.tools) as _,
-            attachments_dir: server.paths.attachments_dir.clone(),
+            attachments_dir,
             settings: Arc::clone(&server.settings),
             replay: replay.map(|agent| Arc::new(agent) as _),
         },

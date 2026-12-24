@@ -135,7 +135,7 @@ fn a_message_becomes_a_turn_with_an_answer() {
     assert_only_replay(&config);
 
     peer.create_project(&project);
-    let key = peer.create_chat("command");
+    let key = peer.create_chat("command-output");
     peer.client.open_chat(key.clone());
     peer.say("Good morning");
     peer.wait_for_answer(&key);
@@ -152,7 +152,7 @@ fn the_end_of_a_turn_tells_who_watches_the_status() {
     let program = folders.start();
     let peer = Peer::connect(&program);
     peer.create_project(&project);
-    let key = peer.create_chat("command");
+    let key = peer.create_chat("command-output");
     peer.client.open_chat(key.clone());
 
     let watcher = Peer::connect(&program);
@@ -216,7 +216,7 @@ fn a_chat_starts_in_a_worktree_of_its_own() {
             "threadId": "thread-one",
             "projectId": "project-one",
             "title": "A chat",
-            "modelSelection": { "instanceId": "devReplay", "model": "command" },
+            "modelSelection": { "instanceId": "devReplay", "model": "command-output" },
             "runtimeMode": "full-access",
             "interactionMode": "default",
             "workspaceStrategy": strategy,

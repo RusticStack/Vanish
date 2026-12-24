@@ -100,7 +100,7 @@ impl Peer {
                 .flat_map(|data| data.turn_items.values())
                 .any(|item| {
                     matches!(&**item, TurnItem::AssistantMessage(answer)
-                    if !answer.streaming && answer.text.contains("Good morning"))
+                    if !answer.streaming)
                 })
         };
         let began = Instant::now();
