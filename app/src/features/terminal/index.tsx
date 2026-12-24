@@ -1,5 +1,5 @@
 // The terminals of a chat: in the drawer under it, and in the right panel.
-import { registerRegion, type PanelProps, closeSurface, setTerminalOpen } from "../../shell/api";
+import { type PanelProps, closeSurface, setTerminalOpen } from "../../shell/api";
 import { TerminalArea } from "./area";
 import { homeKey, homeOf, panelKeyOf } from "./state";
 

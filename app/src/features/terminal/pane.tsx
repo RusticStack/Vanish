@@ -1,5 +1,5 @@
 // One terminal: its screen, what it says when its shell ended, the search over it, its menu.
-import { effect, keymap, openUrl, signal, Text, untracked, View, type InputRef } from "nsh";
+import { computed, effect, keymap, openUrl, signal, Text, untracked, View, type InputRef } from "nsh";
 import { TerminalView, type TerminalFind, type TerminalLink, type TerminalState, type TerminalViewRef } from "vanish-native";
 import { contextId, contextLimits, draftKey, focusWithin, putContext, terminalFont } from "../../shell/api";
 import { openFile } from "../../shell/files";
@@ -104,8 +104,10 @@ export function Pane(props: {
     return () => clearTimeout(timer);
   });
 
+  // Held apart: a new layout alone must not take the keyboard back from another area.
+  const wanted = computed(() => props.wanted);
   effect(() => {
-    if (props.wanted > 0) view()?.focus();
+    if (wanted() > 0) view()?.focus();
   });
 
   const openFind = () => {
