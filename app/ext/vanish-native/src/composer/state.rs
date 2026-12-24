@@ -213,8 +213,11 @@ impl Stale {
     };
 }
 
+/// The target of a composer and its slot, see [`Shared::slot`].
+type Place = (Target, Option<String>);
+
 thread_local! {
-    static KEPT: RefCell<HashMap<(Target, Option<String>), Rc<Shared>>> = RefCell::default();
+    static KEPT: RefCell<HashMap<Place, Rc<Shared>>> = RefCell::default();
     /// The ids of new chats, read at the first question.
     static NEXT: RefCell<Option<logic::NextChats>> = const { RefCell::new(None) };
 }

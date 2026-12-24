@@ -20,7 +20,7 @@ const top = (app: App, selector: string) => app.layout(selector)!.y;
 
 /** A new chat with one of the replay agent's models. */
 async function newChat(app: App, model: string) {
-  await app.waitFor(message);
+  await app.waitFor("role:button[Good morning]");
   await app.keyboard.press("mod+n");
   // Its composer takes the place of the one on screen, later while the app still starts.
   await app.wait(1_000);
