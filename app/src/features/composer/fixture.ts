@@ -311,8 +311,8 @@ export const asks = {
     from: null,
     handoff: {
       places: [
-        { environmentId: "tower", label: "Tower", problem: null, projects: [] },
-        { environmentId: "laptop", label: "Laptop", problem: "Offline", projects: [] },
+        { environmentId: "tower", label: "Tower", problem: null, projects: [], addTo: null },
+        { environmentId: "laptop", label: "Laptop", problem: "Offline", projects: [], addTo: null },
       ],
     },
   }),

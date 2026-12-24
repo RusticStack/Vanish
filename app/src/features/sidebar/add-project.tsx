@@ -3,6 +3,7 @@ import { List, signal, Text, untracked, View } from "nsh";
 import { client, navigate, registerCommands } from "../../shell/api";
 import { Button, cx, Dialog, Field, focusRing, Icon, Input, phone, Select, Spinner, Tabs, toast } from "../../ui";
 import { adding, type NewProjectListing } from "./add-data";
+import { whenCloned } from "./clones";
 import { ElsewhereDialog, startElsewhere } from "./elsewhere";
 
 export interface AddedProject {
@@ -20,8 +21,8 @@ export interface AddProjectProps {
   repository?: string;
   /** A project of another server that `server` gets: the address of its repository and the files Git ignores are filled in. */
   project?: AddedProject;
-  /** It is there now, or was already: a folder that is a project is not added twice. */
-  onAdded: (project: AddedProject) => void;
+  /** It is there now, or was already: a folder that is a project is not added twice. While `cloning`, its repository is still on its way. */
+  onAdded: (project: AddedProject, cloning: boolean) => void;
   /** Asked to close, also after `onAdded`: set `open` to false. */
   onClose: () => void;
 }
@@ -146,7 +147,7 @@ function Form(props: AddProjectProps) {
         kind === "folder" ? await adding().addFolder(at, into)
         : kind === "clone" ? await adding().cloneRepository(at, untracked(repository).trim(), into)
         : await create(at, untracked(name).trim());
-      props.onAdded({ server: at, projectId });
+      props.onAdded({ server: at, projectId }, kind === "clone");
       props.onClose();
     } catch (error) {
       // What was typed stays, so it can be tried again.
@@ -222,7 +223,7 @@ export function AddProjectDialog(props: AddProjectProps) {
 }
 
 const goThere = (project: AddedProject) => navigate({ name: "draft", ...project });
-const asked = signal<Pick<AddProjectProps, "start" | "repository" | "onAdded"> | null>(null);
+const asked = signal<Omit<AddProjectProps, "open" | "onClose"> | null>(null);
 
 /** Opens the dialog of the window and begins a chat in what was added. */
 export const addProject = (start: NonNullable<AddProjectProps["start"]> = "folder") => asked.set({ start, onAdded: goThere });
@@ -230,7 +231,11 @@ export const addProject = (start: NonNullable<AddProjectProps["start"]> = "folde
 /** The same with the address of a repository; `onAdded` runs in place of beginning a chat. */
 export const askToClone = (repository: string, onAdded: AddProjectProps["onAdded"]) => asked.set({ start: "clone", repository, onAdded });
 
-/** The same from a popover, which gives the focus back to its button at the end of its exit: the
+/** Adds a project of one server to another, and goes on there with `then` once its repository and files have arrived. */
+export const addElsewhere = (project: AddedProject, server: string, then: (projectId: string) => void) =>
+  asked.set({ project, server, onAdded: (added, cloning) => (cloning ? whenCloned(added.server, added.projectId, () => then(added.projectId)) : then(added.projectId)) });
+
+/** `addProject` from a popover, which gives the focus back to its button at the end of its exit: the
  *  dialog comes after that. */
 export function addProjectAfter() {
   let isAsked = false;
@@ -254,7 +259,9 @@ export function AddProjectHost() {
       open={asked() !== null}
       start={asked()?.start}
       repository={asked()?.repository}
-      onAdded={(project) => untracked(asked)?.onAdded(project)}
+      server={asked()?.server}
+      project={asked()?.project}
+      onAdded={(project, cloning) => untracked(asked)?.onAdded(project, cloning)}
       onClose={() => asked.set(null)}
     />
   );
