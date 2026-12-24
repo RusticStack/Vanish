@@ -1,4 +1,4 @@
-//! Replays what the ACP adapter did as Antigravity in its own tests (`acp_record/`) against the
+//! Replays what the ACP adapter did as Antigravity in its own tests against the
 //! Rust bridge: the same calls, the same messages of an agent in this process, and every prompt,
 //! answer and update compared in the order they happened. Time is virtual on both sides.
 //!

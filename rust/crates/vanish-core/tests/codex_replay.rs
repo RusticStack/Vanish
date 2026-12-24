@@ -1,4 +1,4 @@
-//! Replays what `CodexAdapter.ts` did in its own tests (`codex_record/`) against the Rust bridge:
+//! Replays what `CodexAdapter.ts` did in its own tests against the Rust bridge:
 //! the same calls, the same messages from a fake app-server, and every request, answer and update
 //! compared in the order they happened.
 //!
