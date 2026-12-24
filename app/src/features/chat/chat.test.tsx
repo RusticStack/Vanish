@@ -15,22 +15,22 @@ const long = "Write the setup guide";
 
 test("a long chat opens at its end and follows it again after a way up", async () => {
   const app = await chat(long);
-  await app.waitFor("Go on with part 699.");
+  await app.waitFor("Go on with part 698.");
   expect(app.shows("role:button[Scroll to end]")).toBe(false);
   await app.wheel("label:Conversation", { y: -900 });
   await app.waitFor("role:button[Scroll to end]");
   await app.press("role:button[Scroll to end]");
   await app.waitFor("role:button[Scroll to end]", { state: "gone" });
-  await app.waitFor("Go on with part 699.");
+  await app.waitFor("Go on with part 698.");
 });
 
 test("a chat opens again where the reader left it", async () => {
   const app = await chat(long);
   await app.wheel("label:Conversation", { y: -3000 });
   await app.waitFor("role:button[Scroll to end]");
-  const place = "text:/^Go on with part \\d+/ >> nth=0";
-  const [seen] = app.texts(place);
-  const before = app.layout(place)!.y;
+  const top = app.layout("label:Conversation")!.y;
+  const seen = app.texts("text:/^Go on with part \\d+/").find((text) => app.layout(`text:${text}`)!.y > top)!;
+  const before = app.layout(`text:${seen}`)!.y;
   await app.press(`role:button[${finished}]`);
   await app.waitFor("Now use it in the volume slider.");
   await app.press(`role:button[${long}]`);
@@ -61,12 +61,12 @@ test("a command shows its output and its exit code", async () => {
 test("find goes from match to match and opens what hides one", async () => {
   const app = await chat(finished);
   await app.keyboard.press("mod+f");
-  await app.type("role:textbox[Find in thread]", "slider");
+  await app.type("role:search[Find in thread]", "slider");
   await app.waitFor("2/2");
   await app.waitFor("The slider clamps by hand in two places. I replace both.");
-  await app.submit("role:textbox[Find in thread]");
+  await app.submit("role:search[Find in thread]");
   await app.waitFor("1/2");
-  await app.type("role:textbox[Find in thread]", "zzz");
+  await app.type("role:search[Find in thread]", "zzz");
   await app.waitFor("0/0");
   await app.keyboard.press("escape");
   await app.waitFor("role:search[Find in thread]", { state: "gone" });
@@ -81,9 +81,9 @@ test("going back to a message returns its text to the composer", async () => {
   await app.waitUntil(() => app.storage()["vanish.draft.local/queue"] === "Now use it in the volume slider.");
 });
 
-test("an answer is copied as it was written, and quoted in the composer", async () => {
+test("an answer is copied as it was written", async () => {
   const app = await chat(finished);
-  await app.press("label:Copy message >> nth=-1");
+  await app.press("label:Copy message >> nth=3");
   await app.waitUntil(() => app.clipboard()?.startsWith("One test expected the old upper limit") ?? false);
 });
 

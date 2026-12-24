@@ -2,6 +2,7 @@
 import { cleanup, computed, effect, List, reduceMotion, signal, View, type ListRef } from "nsh";
 import { chatKey, setting } from "../../shell/api";
 import { keyContext } from "../../shell/keys/context";
+import { cx } from "../../ui";
 import { Foot, Head } from "./edges";
 import { Row } from "./Row";
 import { once, type ChatView } from "./view";
@@ -14,6 +15,9 @@ const ABOVE = 24;
 
 /** Where the reader was in each chat, while the app runs; none means at the end. */
 const places = new Map<string, { row: string; offset: number }>();
+
+// By then the rows around a place are measured.
+const SETTLED = 1000;
 
 export interface Position {
   /** The reader is away from the end. */
@@ -36,15 +40,48 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
   let shown = 0;
   let content = 0;
   let measuring = false;
+  // It scrolled on while it was measured.
+  let stale = false;
+
+  const start = id === null ? undefined : places.get(id);
+  const startAt = start ? once(view.rows.keys).indexOf(start.row) : -1;
+  // The way back to where the reader was. A row that is not measured yet counts as its estimate, so
+  // the list lands wrong when the place is further into it: asked again until all is measured.
+  let back = start && startAt >= 0 ? { ...start, seen: 0 } : null;
+  const hidden = signal(back !== null);
+  let asked = false;
+  const goBack = (node: ListRef) => {
+    if (!back) return;
+    asked = true;
+    node.scrollToIndex({ index: startAt, viewOffset: -back.offset, animated: false });
+  };
+  const arrived = () => {
+    back = null;
+    hidden.set(false);
+  };
+  if (back) {
+    const timer = setTimeout(arrived, SETTLED);
+    cleanup(() => clearTimeout(timer));
+  }
 
   const place = async () => {
+    stale = true;
     if (measuring || !list) return;
     measuring = true;
-    const at = await list.measureScrollPosition();
+    let at: Awaited<ReturnType<ListRef["measureScrollPosition"]>> = null;
+    while (stale) {
+      stale = false;
+      at = await list.measureScrollPosition();
+    }
     measuring = false;
-    const row = at && view.rows.keys()[at.index];
-    if (!row) return;
+    const row = at ? view.rows.keys()[at.index] : undefined;
+    if (!at || !row) return;
     first.set(row);
+    if (back) {
+      if (row !== back.row || Math.abs(at.offset - back.offset) > 1) goBack(list);
+      else if (++back.seen > 1) hidden.set(false);
+      return;
+    }
     if (id === null) return;
     if (once(away)) places.set(id, { row, offset: at.offset });
     else places.delete(id);
@@ -74,8 +111,6 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
     view.goTo = () => {};
   });
 
-  const start = id === null ? undefined : places.get(id);
-  const startAt = start ? once(view.rows.keys).indexOf(start.row) : -1;
   props.onReady({ away, first, toEnd });
   // A message sent from here is followed wherever the reader was.
   const newest = computed(() => view.state().lastPrompt ?? null);
@@ -91,11 +126,11 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
     <List
       ref={(node: ListRef) => {
         list = node;
-        if (start && startAt >= 0) node.scrollToIndex({ index: startAt, viewOffset: -start.offset, animated: false });
+        goBack(node);
       }}
       each={view.rows.keys()}
       keyExtractor={(key) => key}
-      class="flex-1"
+      class={cx("flex-1", hidden() && "opacity-0")}
       contentClass={view.embedded ? "px-3" : "px-3 sm:px-12"}
       estimatedItemSize={90}
       fadingEdgeLength={{ start: 24, end: 0 }}
@@ -110,6 +145,9 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
         if (now.hasEarlier && !now.loadingEarlier && now.earlierError == null) view.feed.loadEarlier();
       }}
       onScroll={(event) => {
+        // Neither the way back nor a row that was measured: the reader scrolled.
+        if (back && !asked && event.contentSize.height === content && event.offset.y !== offset) arrived();
+        asked = false;
         offset = event.offset.y;
         shown = event.size.height;
         content = event.contentSize.height;
