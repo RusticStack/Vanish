@@ -102,7 +102,7 @@ export function Models(props: { server: string; account: Account }) {
       description={models().length > 0 ? count() : undefined}
       actions={
         <View class="flex-row flex-wrap items-center gap-2">
-          {filterable() ? <SearchInput class="w-48" size="sm" accessibilityLabel="Filter models" placeholder="Filter models" value={query()} onChange={query.set} onKeyDown={(key) => key === "escape" && query.set("")} /> : null}
+          <If when={filterable()}><SearchInput class="w-48" size="sm" accessibilityLabel="Filter models" placeholder="Filter models" value={query()} onChange={query.set} onKeyDown={(key) => key === "escape" && query.set("")} /></If>
           {hasOwn() ? (
             <Button
               size="sm"
@@ -114,7 +114,7 @@ export function Models(props: { server: string; account: Account }) {
               }}
             />
           ) : null}
-          {addable() ? <Button size="sm" variant="ghost-muted" icon="plus" label="Add model" onPress={() => adding.set(true)} /> : null}
+          <If when={addable()}><Button size="sm" variant="ghost-muted" icon="plus" label="Add model" onPress={() => adding.set(true)} /></If>
         </View>
       }
     >
@@ -126,10 +126,10 @@ export function Models(props: { server: string; account: Account }) {
               <Button size="sm" label="Add" onPress={() => void add()} />
               <Button size="sm" variant="outline" label="Cancel" onPress={closeAdd} />
             </View>
-            {problem() ? <Text class="text-xs text-destructive-foreground" accessibilityLiveRegion="polite">{problem()}</Text> : null}
+            <If when={problem()}><Text class="text-xs text-destructive-foreground" accessibilityLiveRegion="polite">{problem()}</Text></If>
           </View>
         ) : null}
-        {empty() ? <Text class="px-2 py-2 text-sm text-muted-foreground">{empty()}</Text> : null}
+        <If when={empty()}><Text class="px-2 py-2 text-sm text-muted-foreground">{empty()}</Text></If>
         <Each of={lines()} key={(line) => line.key}>
           {(line) => (
             <If when={"model" in line() ? (line() as Extract<Line, { model: AccountModel }>) : null} else={<Text class="px-2 pt-3 pb-1 text-xs font-medium text-muted-foreground" role="header">{(line() as { heading: string }).heading}</Text>}>
@@ -147,9 +147,7 @@ export function Models(props: { server: string; account: Account }) {
                     />
                     <Text class="min-w-0 shrink text-sm text-foreground truncate">{row().model.name}</Text>
                     <Text class="min-w-0 flex-1 font-mono text-2xs text-muted-foreground truncate">{row().model.name === row().model.slug ? "" : row().model.slug}</Text>
-                    {[...(row().model.isCustom ? ["Added by you"] : []), ...row().model.notes].length > 0 ? (
-                      <Text class="text-xs text-muted-foreground">{[...(row().model.isCustom ? ["Added by you"] : []), ...row().model.notes].join(" · ")}</Text>
-                    ) : null}
+                    <If when={[...(row().model.isCustom ? ["Added by you"] : []), ...row().model.notes].join(" · ")}>{(notes) => <Text class="text-xs text-muted-foreground">{notes()}</Text>}</If>
                     <If when={!row().model.hidden && !query()}>
                       <View class="flex-row">
                         <Button size="icon-micro" variant="ghost-muted" icon="arrow-up" disabled={row().first} accessibilityLabel={`Move ${row().model.name} up`} hint="Move up" onPress={() => void change({ type: "move", slug: row().model.slug, by: -1 })} />
