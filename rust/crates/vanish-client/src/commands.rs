@@ -69,6 +69,12 @@ pub enum ThreadCommand {
     Rename {
         title: String,
     },
+    /// Moves the thread to another branch, and with a path to another worktree. `None` is the
+    /// project's own folder.
+    SetWorkspace {
+        branch: Option<String>,
+        worktree_path: Option<String>,
+    },
     /// Asks the server to write a new title.
     RegenerateTitle,
     SetModelSelection(ModelSelection),
@@ -140,6 +146,13 @@ impl ThreadCommand {
             Self::ReorderActive { order_key } => ShellEdit::ReorderActive(order_key.clone()),
             Self::MarkUnread => ShellEdit::MarkUnread,
             Self::Rename { title } => ShellEdit::Rename(title.clone()),
+            Self::SetWorkspace {
+                branch,
+                worktree_path,
+            } => ShellEdit::Workspace {
+                branch: branch.clone(),
+                worktree_path: worktree_path.clone(),
+            },
             Self::SetModelSelection(selection) => ShellEdit::ModelSelection(selection.clone()),
             Self::SetGroup(group) => ShellEdit::Group(group.clone()),
             _ => return None,
@@ -199,6 +212,13 @@ impl ThreadCommand {
             }
             Self::MarkUnread => ("thread.mark-unread", json!({})),
             Self::Rename { title } => ("thread.metadata.update", json!({ "title": title })),
+            Self::SetWorkspace {
+                branch,
+                worktree_path,
+            } => (
+                "thread.metadata.update",
+                json!({ "branch": branch, "worktreePath": worktree_path }),
+            ),
             Self::RegenerateTitle => (
                 "thread.metadata.update",
                 json!({ "regenerateTitle": true }),

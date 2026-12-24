@@ -1,6 +1,7 @@
 // The window: sidebar, main area, right panel, and what floats over them.
 import { effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } from "nsh";
 import { Application, focusedWindow, titleBar } from "nsh/desktop";
+import { TurnOpening } from "../features/diff";
 import { FilesOverlays } from "../features/files";
 import { SshPrompts } from "../features/settings/connections/ssh-prompts";
 import { FirstRun } from "../features/settings/first-run/first-run";
@@ -8,6 +9,7 @@ import { Sheet, Split, SplitPanel, Toaster } from "../ui";
 import { Intro, QuickIntro } from "./brand/Intro";
 import { client } from "./client";
 import { DialogHost } from "./dialogs";
+import { GitHost } from "./git";
 import { useShortcuts } from "./keys/engine";
 import { heldKeys, useHeldKeys } from "./keys/held";
 import { parseLink } from "./links";
@@ -142,10 +144,12 @@ export function Shell() {
         </View>
       </Sheet>
       <Palette />
+      <GitHost />
       <ThreadsHost />
       <DialogHost />
       <QuitDialog />
       <FilesOverlays />
+      <TurnOpening />
       <Toaster />
       <StartAnimation />
       <SshPrompts />

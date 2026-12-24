@@ -136,7 +136,7 @@ export function WorkflowRunPanel(props: PanelProps) {
   const on = () => props.chat?.server ?? client().connections()[0]?.server ?? "local";
   return (
     <Each of={props.surface.resource ? [{ server: on(), run: props.surface.resource }] : []} key={(at) => `${at.server}\n${at.run}`}>
-      {(at) => <Run server={at().server} run={at().run} onOpenRun={(run) => openSurface("workflow-run", { resource: run })} />}
+      {(at) => <Run server={at().server} run={at().run} onOpenRun={(run, title) => openSurface("workflow-run", { resource: run, title })} />}
     </Each>
   );
 }

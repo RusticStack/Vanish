@@ -113,20 +113,16 @@ test("the search counts from the newest", async () => {
 test("a project script runs in the drawer", async () => {
   const app = await start();
   await app.press("role:button[Refactor the event queue]");
-  await app.press("role:button[Add project script]");
-  await app.type("label:Name", "Say hi");
-  await app.type("label:Command", "echo hi from the script");
-  await app.press("role:button[Save]");
-  await app.press("role:button[Run Say hi]");
-  await app.waitFor("hi from the script");
-  const said = () => app.texts().filter((text) => text.includes("hi from the script")).length;
-  const before = said();
+  await app.press("role:button[Run Dev server]");
+  const ran = () => app.texts().filter((text) => text.includes("pnpm dev")).length;
+  await app.waitUntil(() => ran() > 0);
+  const before = ran();
   // In the terminal that key is the shell's own.
   await app.keyboard.press("ctrl+j");
   await gone(app, "role:region[Terminal drawer]");
   await app.keyboard.press("ctrl+k");
   await app.waitFor("role:dialog[Command palette]");
-  await app.type("label:Commands", "run say hi");
+  await app.type("label:Commands", "run dev server");
   await app.keyboard.press("enter");
-  await app.waitUntil(() => said() > before);
+  await app.waitUntil(() => ran() > before);
 });

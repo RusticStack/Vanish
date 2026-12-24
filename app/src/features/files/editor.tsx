@@ -35,7 +35,7 @@ export function TextEditor(props: {
   const { rust, state, path } = props.document;
   let editor: EditorRef | undefined;
   const editable = trackEditable();
-  const readOnly = () => !state().editable || !state().canWrite;
+  const readOnly = () => !state().editable;
 
   // The text the editor holds is its own; a new one comes only from the disk.
   let generation = untracked(state).generation;

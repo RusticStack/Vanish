@@ -1,6 +1,7 @@
 // Where the user writes to the agents, and where the agents' requests are answered.
 import { computed, cleanup, effect, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
 import { currentWindow } from "nsh/desktop";
+import { Live } from "vanish-native";
 import { Button, cx, editableFocus, Icon, toast } from "../../ui";
 import {
   attempt,
@@ -26,6 +27,7 @@ import { fixtureComposing } from "./fixture";
 import { AttachButton, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
 import { deliveryFor, LARGE_PASTE, tokenText, tooLong } from "./logic";
 import { ModelPicker } from "./model-picker";
+import { nativeComposing } from "./native";
 import { editKey, outbox, sideChatStarted, type Intent } from "./outbox";
 import { questionFlow } from "./question";
 import { GoalLine, Notices, Queue } from "./queue";
@@ -35,7 +37,7 @@ import { appendDraft, composerState, frontRequest, hasKeys, takeKeys, typingGate
 import { Strip } from "./strip";
 import { SuggestionList, suggestions } from "./suggestions";
 
-provideComposing(fixtureComposing);
+provideComposing(Live.fixtures() ? fixtureComposing : nativeComposing);
 
 /** A lost connection is mentioned after this long: most come back sooner. */
 const OFFLINE_AFTER = 2_000;

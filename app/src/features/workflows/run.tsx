@@ -22,7 +22,7 @@ export function Run(props: {
   decided?: boolean;
   /** Told how to get the first thing the run touched. */
   linked?: (first: () => WorkflowReference | null) => void;
-  onOpenRun: (run: string) => void;
+  onOpenRun: (run: string, title?: string) => void;
 }) {
   const server = untracked(() => props.server);
   const id = untracked(() => props.run);
@@ -78,7 +78,7 @@ export function Run(props: {
     <View class="shrink-0 gap-1">
       {props.context}
       <If when={top.head.parent}>
-        {(parent) => <TextButton label={`Part of ${top.head.parentTitle ?? "another run"}`} onPress={() => props.onOpenRun(parent())} />}
+        {(parent) => <TextButton label={`Part of ${top.head.parentTitle ?? "another run"}`} onPress={() => props.onOpenRun(parent(), top.head.parentTitle ?? undefined)} />}
       </If>
       <View class="flex-row items-center gap-2">
         <Text class="min-w-0 flex-1 text-base font-semibold text-foreground" role="header">

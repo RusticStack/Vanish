@@ -20,7 +20,7 @@ const FULL: &str = "100 prompts are put aside already. Take one back or delete o
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Stashed {
-    pub id: Id,
+    pub id: String,
     pub text: String,
     /// Epoch milliseconds.
     pub at: i64,
@@ -119,7 +119,7 @@ fn put(folder: &Path, text: String, files: Vec<Prepared>) -> Result<Vec<Stashed>
         entries.insert(
             0,
             Stashed {
-                id: id.clone(),
+                id: id.to_string(),
                 text,
                 at: crate::time::now().epoch_millis(),
                 files: kept,
