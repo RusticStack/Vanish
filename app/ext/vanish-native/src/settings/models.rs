@@ -78,6 +78,8 @@ fn read(client: &Client, at: &At, _: &()) -> Vec<ModelChoice> {
             Driver::Claude => "claude",
             Driver::Codex => "codex",
             Driver::Antigravity => "antigravity",
+            // It writes no titles.
+            Driver::Replay => continue,
         };
         for model in account.models {
             all.push(ModelChoice {
