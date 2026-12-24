@@ -1,0 +1,374 @@
+// The lines of a comparison: files under their names, what is between the changes, comments.
+import { computed, effect, signal, Text, untracked, View } from "nsh";
+import { DiffView, type DiffDecoration, type DiffFile, type DiffLineRange, type DiffSeparator, type DiffViewRef } from "nsh/base";
+import type { ComparisonState, DiffHeader, Quote } from "vanish-native";
+import { Button, CommentCard, CommentForm, cx, emptyQuery, FindBar, focusRing, Icon, tooltip, type FindQuery, type IconName, type IconTone } from "../../ui";
+import { attempt, contextId, diffColors, DiffStat, draftContexts, draftKey, putContext, removeContext, setting, type ChatRef, type ReviewComment } from "../../shell/api";
+import { openFile } from "../../shell/files";
+import type { Shown } from "./comparison";
+import { CopyPath } from "./copy-path";
+
+/** A row of code and of a file's name. */
+const lineHeight = () => Math.round(setting("fontSizeCode") * 1.55);
+
+const statusIcons: Record<DiffHeader["status"], { icon: IconName; tone: IconTone; label: string }> = {
+  added: { icon: "square-plus", tone: "success", label: "Added" },
+  deleted: { icon: "square-minus", tone: "destructive", label: "Deleted" },
+  modified: { icon: "square-dot", tone: "muted", label: "Modified" },
+  renamed: { icon: "square-arrow-right", tone: "muted", label: "Renamed" },
+};
+
+export interface CodeControl {
+  /** Unfolds a file and puts its name at the top. */
+  reveal: (path: string) => void;
+  find: () => void;
+}
+
+export function Code(props: {
+  chat: ChatRef;
+  shown: Shown;
+  wrap: boolean;
+  /** What the comments say they are about. */
+  section: { id: string; title: string };
+  windows: boolean;
+  control: (control: CodeControl) => void;
+}) {
+  const rust = props.shown.rust;
+  const state = props.shown.state;
+  const drawing = computed(() => state().drawing);
+  const text = computed(() => (drawing(), rust.text()));
+  const lines = signal<DiffLineRange | null>(null);
+  const writing = signal<Quote | null>(null);
+  const top = signal<string | null>(null);
+  let view: DiffViewRef | undefined;
+
+  // Files
+
+  const fold = (index: number, open: boolean) => {
+    const header = rust.header(index);
+    rust.setOpen(index, open);
+    // The lines above the pointer are gone: stay at the file.
+    if (!open && header && untracked(top) === header.path) view?.scrollToFile(header.path);
+  };
+  const reveal = (path: string) => {
+    if (rust.reveal(path) !== null) requestAnimationFrame(() => view?.scrollToFile(path));
+  };
+
+  // Comments
+
+  const key = draftKey({ chat: props.chat, server: props.chat.server, projectId: null });
+  const comments = computed(() =>
+    draftContexts(key).filter((context): context is ReviewComment => context.kind === "review-comment" && context.sectionId === props.section.id && context.text !== ""),
+  );
+  const placed = computed(() => {
+    drawing();
+    return comments().flatMap((comment) => {
+      const quote = rust.relocate(comment.filePath, comment.diff, comment.startIndex, comment.endIndex);
+      return quote && quote.line >= 0 ? [{ comment, quote }] : [];
+    });
+  });
+  // A comment follows its lines, also in what is sent.
+  effect(() => {
+    for (const { comment, quote } of placed()) {
+      if (quote.first === comment.startIndex && quote.last === comment.endIndex && quote.label === comment.rangeLabel) continue;
+      untracked(() => putContext(key, { ...comment, label: quote.chip, startIndex: quote.first, endIndex: quote.last, rangeLabel: quote.label, diff: quote.diff }));
+    }
+  });
+  const draft = computed(() => {
+    drawing();
+    const now = writing();
+    if (!now) return null;
+    const quote = rust.relocate(now.path, now.diff, now.first, now.last);
+    return quote && quote.line >= 0 ? quote : null;
+  });
+  const annotations = computed(() => [
+    ...placed().map(({ comment, quote }) => ({ id: comment.id, side: quote.side, line: quote.line })),
+    ...(draft() ? [{ id: "draft", side: draft()!.side, line: draft()!.line }] : []),
+  ]);
+  const write = (range: DiffLineRange) => {
+    const quote = rust.quote(range.side, range.start, range.end);
+    if (!quote) return;
+    writing.set(quote);
+    view?.setSelectedLines(null);
+    lines.set(null);
+  };
+  const add = (comment: string) => {
+    const quote = untracked(draft);
+    if (!quote) return;
+    putContext(key, {
+      id: contextId(),
+      kind: "review-comment",
+      label: quote.chip,
+      sectionId: props.section.id,
+      sectionTitle: props.section.title,
+      filePath: quote.path,
+      startIndex: quote.first,
+      endIndex: quote.last,
+      rangeLabel: quote.label,
+      text: comment,
+      diff: quote.diff,
+      fenceLanguage: "diff",
+    });
+    writing.set(null);
+  };
+
+  // Find
+
+  const query = signal<FindQuery | null>(null);
+  const hits = signal({ count: 0, more: false, failure: null as string | null, serial: 0 });
+  const current = signal(-1);
+  const visible = signal<{ old: Lines[]; new: Lines[] }>({ old: [], new: [] });
+  let field: { focus(): void } | undefined;
+
+  const goTo = (index: number) => {
+    const count = untracked(hits).count;
+    if (count === 0) return;
+    const at = (index + count) % count;
+    const hit = rust.hit(at);
+    if (!hit) return;
+    current.set(at);
+    if (rust.header(hit.file)?.open === false) rust.setOpen(hit.file, true);
+    requestAnimationFrame(() => view?.revealLine(hit.side, hit.line - 1, { path: hit.path, vertical: "center", animated: false }));
+  };
+  effect(() => {
+    const now = query();
+    drawing();
+    if (!now) return;
+    let alive = true;
+    void rust.find(now.text, now.matchCase, now.word, now.regex).then((found) => {
+      if (!alive) return;
+      hits.update((last) => ({ count: found.hits, more: found.more, failure: found.failure ?? null, serial: last.serial + 1 }));
+      if (untracked(current) >= found.hits) current.set(-1);
+    });
+    return () => (alive = false);
+  });
+  const search = (next: FindQuery) => {
+    current.set(-1);
+    query.set(next);
+  };
+  const result = () => {
+    const { count, more, failure } = hits();
+    if (failure) return failure;
+    if (!query()?.text) return "";
+    if (count === 0) return "No results";
+    const total = more ? `${count}+` : String(count);
+    return current() < 0 ? `${total} ${count === 1 ? "result" : "results"}` : `${current() + 1} of ${total}`;
+  };
+  const marks = computed<DiffDecoration[]>(() => {
+    if (!query()?.text || hits().count === 0) return [];
+    const now = current() < 0 ? null : rust.hit(current());
+    const { old, new: fresh } = visible();
+    const found: DiffDecoration[] = [];
+    for (const [side, runs] of [["old", old], ["new", fresh]] as const) {
+      for (const run of runs) {
+        if (!run.path) continue;
+        for (const hit of rust.hitsIn(run.path, side, run.start, run.end)) {
+          const on = now !== null && now.path === hit.path && now.side === hit.side && now.line === hit.line && now.start === hit.start;
+          found.push({
+            side,
+            path: hit.path,
+            range: { start: { line: hit.line - 1, column: hit.start }, end: { line: hit.line - 1, column: hit.end } },
+            class: on ? "bg-warning/70 text-black" : "bg-warning/30",
+          });
+        }
+      }
+    }
+    return found;
+  });
+  const find = () => {
+    if (untracked(query)) field?.focus();
+    else query.set(emptyQuery);
+  };
+
+  props.control({ reveal, find });
+
+  // Drawing
+
+  const Header = (header: { index: number; sticky?: boolean }) => {
+    const file = computed(() => (drawing(), rust.header(header.index)));
+    const row = (now: DiffHeader) => {
+      const status = statusIcons[now.status];
+      const toggle = () => fold(header.index, !now.open);
+      return (
+        <View
+          class={cx("group h-full w-full flex-row items-center gap-1 bg-card pl-1 pr-3 hover:bg-message-surface", header.sticky && "border-b border-border")}
+          onPress={toggle}
+          accessibilityElementsHidden={header.sticky}
+        >
+          <Button
+            variant="ghost-muted"
+            size="icon-micro"
+            icon={now.open ? "chevron-down" : "chevron-right"}
+            expanded={now.open}
+            accessibilityLabel={`${now.open ? "Collapse" : "Expand"} ${now.path}`}
+            hint={now.open ? "Collapse diff" : "Expand diff"}
+            onPress={toggle}
+          />
+          <View accessible accessibilityLabel={status.label} tooltip={tooltip(status.label)}>
+            <Icon name={status.icon} size="sm" tone={status.tone} />
+          </View>
+          <View
+            class={cx("min-w-0 shrink flex-row items-center rounded-sm px-1", focusRing)}
+            role="link"
+            focusable
+            accessible
+            accessibilityLabel={`Open ${now.path}`}
+            onPress={() => openFile(props.chat, now.path, { in: "panel", preview: true })}
+          >
+            {now.previous ? <Text class="min-w-0 shrink truncate text-xs text-muted-foreground">{`${now.previous} → `}</Text> : null}
+            <Text class="min-w-0 shrink truncate text-xs text-foreground hover:underline">{now.path}</Text>
+          </View>
+          <CopyPath path={now.path} windows={props.windows} />
+          {now.failure ? (
+            <Button variant="ghost-destructive" size="icon-micro" icon="rotate-cw" accessibilityLabel="Retry loading diff" hint="Retry loading diff" onPress={() => rust.retry(header.index)} />
+          ) : null}
+          {now.cut ? (
+            <View accessible accessibilityLabel="Partial diff preview" tooltip={tooltip("This file is too large to show in full. Counts include all changes.")}>
+              <Icon name="info" size="xs" />
+            </View>
+          ) : null}
+          <View class="flex-1" />
+          {now.open && now.expandable ? (
+            <Button
+              variant="ghost-muted"
+              size="micro"
+              icon={now.whole ? "minimize-2" : "maximize-2"}
+              label={now.whole ? "Changes only" : "Whole file"}
+              class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              onPress={() => void attempt("Could not show the whole file", rust.showWhole(header.index, !now.whole))}
+            />
+          ) : null}
+          <DiffStat added={now.added} deleted={now.deleted} />
+        </View>
+      );
+    };
+    return (
+      <View class="h-full w-full">
+        <Each of={file() ? [file()!] : []} key={(now) => JSON.stringify(now)}>
+          {(now) => row(now())}
+        </Each>
+      </View>
+    );
+  };
+
+  const Between = (separator: { index: number }) => {
+    const row = computed(() => (drawing(), rust.row(separator.index)));
+    const open = (how: "all" | "up" | "down") => void attempt("Could not show more lines", rust.openGap(separator.index, how));
+    const label = () => {
+      const now = row();
+      if (!now) return "";
+      if (now.note) return now.note;
+      if (now.lines == null) return "More unchanged context may be available";
+      return now.lines === 0 ? "" : `${now.lines} unmodified ${now.lines === 1 ? "line" : "lines"}`;
+    };
+    return (
+      <View class={cx("h-full w-full flex-row items-center gap-1 px-2", row()?.note ? "" : "bg-card/70")}>
+        {row()?.opens ? (
+          row()!.steps ? (
+            <>
+              {row()!.opens !== "up" ? (
+                <Button variant="ghost-muted" size="icon-micro" icon="chevron-down" accessibilityLabel="Show 100 lines below" hint="Show 100 more lines" onPress={() => open("down")} />
+              ) : null}
+              {row()!.opens !== "down" ? (
+                <Button variant="ghost-muted" size="icon-micro" icon="chevron-up" accessibilityLabel="Show 100 lines above" hint="Show 100 more lines" onPress={() => open("up")} />
+              ) : null}
+              <Button variant="ghost-muted" size="micro" label="Expand all" onPress={() => open("all")} />
+            </>
+          ) : (
+            <Button variant="ghost-muted" size="icon-micro" icon="chevrons-up-down" accessibilityLabel={`Show ${label()}`} hint="Show these lines" onPress={() => open("all")} />
+          )
+        ) : null}
+        <Text class="min-w-0 flex-1 truncate text-2xs text-muted-foreground">{label()}</Text>
+      </View>
+    );
+  };
+
+  const classes = () => {
+    const blue = setting("diffColorScheme") === "blue-orange";
+    return {
+      side: "bg-background",
+      line: "",
+      lineAdded: blue ? "bg-blue-400/12" : "bg-success/12",
+      lineDeleted: blue ? "bg-orange-400/12" : "bg-destructive/12",
+      indicatorAdded: blue ? "bg-blue-400" : "bg-success",
+      indicatorDeleted: blue ? "bg-orange-400" : "bg-destructive",
+      lineNumber: "text-muted-foreground/70",
+      lineNumberAdded: diffColors().added,
+      lineNumberDeleted: diffColors().deleted,
+      filler: "bg-muted",
+      lineSelected: "bg-primary/25",
+      separator: "bg-background",
+      fileHeader: "bg-background",
+    };
+  };
+
+  return (
+    <View class="min-h-0 min-w-0 flex-1">
+      <DiffView
+        ref={(ref: DiffViewRef) => {
+          view = ref;
+          if (props.shown.offset > 0) ref.setScrollOffset({ x: 0, y: props.shown.offset });
+        }}
+        class="min-h-0 flex-1"
+        testID="diff"
+        accessibilityLabel="Changed lines"
+        patch={text()}
+        layout={setting("diffLayout") === "split" ? "split" : "unified"}
+        softWrap={props.wrap}
+        indicators="bars"
+        inline="none"
+        lineHeight={lineHeight()}
+        fontSize={setting("fontSizeCode")}
+        fontFamily={setting("fontFamilyCode") || null}
+        classes={classes()}
+        contentInset={{ bottom: 24 }}
+        annotations={annotations()}
+        decorations={marks()}
+        renderFileHeader={(file: DiffFile) => <Header index={file.index} />}
+        renderSeparator={(separator: DiffSeparator) => <Between index={separator.gap} />}
+        renderAddAnnotation={(range: DiffLineRange) => (
+          <Button size="icon-micro" icon="plus" accessibilityLabel="Comment on these lines" onPress={() => write(range)} />
+        )}
+        renderAnnotation={(annotation) =>
+          annotation.id === "draft" ? (
+            <CommentForm range={untracked(draft)?.label ?? ""} onCancel={() => writing.set(null)} onQuote={() => add("")} onSubmit={add} />
+          ) : (
+            <Comment id={annotation.id} comments={comments()} onDelete={() => removeContext(key, annotation.id)} />
+          )
+        }
+        onLineSelectionChange={(event) => lines.set(event.range)}
+        onScroll={(event) => {
+          props.shown.offset = event.offset.y;
+        }}
+        onVisibleRangeChange={(event) => {
+          visible.set(event.visibleRange as never);
+        }}
+      />
+      {query() ? (
+        <FindBar
+          ref={(input) => (field = input)}
+          query={query()!}
+          result={result()}
+          invalid={hits().failure !== null || (query()!.text !== "" && hits().count === 0)}
+          onChange={search}
+          onNext={() => goTo(untracked(current) + 1)}
+          onPrevious={() => goTo(untracked(current) < 0 ? -1 : untracked(current) - 1)}
+          onClose={() => query.set(null)}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+interface Lines {
+  path?: string | null;
+  start: number;
+  end: number;
+}
+
+function Comment(props: { id: string; comments: readonly ReviewComment[]; onDelete: () => void }) {
+  const comment = () => props.comments.find((item) => item.id === props.id);
+  return <CommentCard text={comment()?.text ?? ""} range={comment()?.rangeLabel ?? ""} onDelete={() => props.onDelete()} />;
+}
+
+export type { ComparisonState };

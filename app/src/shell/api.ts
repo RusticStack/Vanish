@@ -2,6 +2,7 @@
 export * from "./client";
 export { command, listedCommands, registerCommands, runCommand, type Command } from "./commands";
 export { confirm, prompt } from "./dialogs";
+export { diffColors, DiffStat, shortCount } from "./DiffStat";
 export * from "./contexts";
 export { draft, moveDraft, setDraft, unsentChats, type UnsentChat } from "./drafts";
 export { PullRequestBadge } from "./PullRequestBadge";
@@ -16,6 +17,7 @@ export { attempt, liveList, liveText, liveValue, type LiveList } from "./live";
 export { registerRegion, type Region } from "./regions";
 export { codeFont, promptFont, terminalFont, type TextFont } from "./appearance";
 export { settingsDetails, settingsLabel, settingsNav } from "./settings-nav";
+export { clockTime, timeAgo } from "./time";
 export { deviceDefaults, setSetting, setting, ZOOM, type DeviceSettings } from "./settings";
 
 import type { ChatRef } from "./client";
