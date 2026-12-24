@@ -57,9 +57,8 @@ the login and URL checks of
 
 ## Tests
 
-- `src/parity.rs`: `tests/fixtures/expected.json` is the TypeScript code's answer for each
-  case in `cases.json`; `generate.ts` says how to write it again.
-- `tests/replay.rs`: the test binary plays the agent. `acp_*.ndjson` are recorded transcripts
-  from `apps/server/testkit/fixtures`. No recording of `agy` exists, so `antigravity_*.ndjson`
-  are derived from the TypeScript tests' frames.
+- `src/parity.rs`: `tests/fixtures/expected.json` is the recorded answer for each case in
+  `cases.json`.
+- `tests/replay.rs`: the test binary plays the agent. `acp_*.ndjson` are recorded transcripts.
+  No recording of `agy` exists, so `antigravity_*.ndjson` are written by hand.
 - Turns are tested in `vanish-core` (`tests/acp_replay.rs`).

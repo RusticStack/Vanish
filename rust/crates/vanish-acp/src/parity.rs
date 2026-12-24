@@ -1,5 +1,5 @@
-//! Compares this crate with what the TypeScript code answers for the same input.
-//! `tests/fixtures/generate.ts` wrote `expected.json` from `cases.json`.
+//! Compares this crate with the recorded answers (`expected.json`) for the same input
+//! (`cases.json`).
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use std::path::Path;

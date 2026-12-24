@@ -1,4 +1,4 @@
-//! Replays what the TypeScript functions answered (`tests/fixtures/generate.ts`).
+//! Compares pure functions with their recorded answers (`tests/fixtures/pure.jsonl`).
 
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};

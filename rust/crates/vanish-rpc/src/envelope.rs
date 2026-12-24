@@ -11,7 +11,7 @@ pub type Json = Box<RawValue>;
 
 /// The id of one request, kept as the JSON text it arrived as so it is echoed unchanged.
 ///
-/// The TypeScript client sends numbers; strings are accepted too.
+/// Our client sends numbers; strings are accepted too.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RequestId(Arc<str>);
 
@@ -129,7 +129,7 @@ impl Exit {
         }
     }
 
-    /// The answer the TypeScript server gives for a method it does not have.
+    /// The answer for a method the server does not have.
     #[must_use]
     pub fn unknown_tag(tag: &str) -> Self {
         Self::die(format!("Unknown request tag: {tag}"))
@@ -393,7 +393,7 @@ pub(crate) enum Outgoing<'a> {
 
 impl Outgoing<'_> {
     /// Every field is a string or already encoded JSON, so encoding cannot fail. Were that to
-    /// change, the peer gets a `Defect` frame, as it does from the TypeScript server.
+    /// change, the peer gets a `Defect` frame.
     pub(crate) fn encode(&self) -> String {
         serde_json::to_string(self).unwrap_or_else(|error| {
             format!(

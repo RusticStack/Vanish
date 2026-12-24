@@ -51,6 +51,6 @@ that runs a command. TypeScript workflow files are reported as not loaded.
 
 ## Tests
 
-`tests/original.rs` compares with what the TypeScript code did, recorded by
-`tests/fixtures/record.mjs`. `tests/workflows.rs` and `tests/tasks.rs` use a real database, real
+`tests/original.rs` compares schedules, templates, filters and signatures with recorded results.
+`tests/workflows.rs` and `tests/tasks.rs` use a real database, real
 commands, a stand-in core and a settable clock.

@@ -30,7 +30,7 @@ parts that differ; what arrives together goes between `begin` and `finish` and w
 
 ## Proof
 
-- `tests/rows.rs`: row by row against the TypeScript functions, on the recorded chats of
+- `tests/rows.rs`: row by row against recorded rows (`tests/fixtures/rows.jsonl.gz`), on the chats of
   `vanish-core/tests/fixtures/projections.jsonl.gz` and on hand-written chats for the kinds and tools the
   recordings do not reach, with cuts where the last run is still working, every tool call setting and every fold
   open. Also turn diffs, background work, task list, working state and clock formats.
@@ -40,12 +40,7 @@ parts that differ; what arrives together goes between `begin` and `finish` and w
 - `tests/setup.rs`: where the card of a new worktree stands, by the cases of the web app's own test.
 - `examples/bench.rs`: speed and memory on 2,000 messages (`cargo run --release --example bench`).
 
-Regenerate the fixtures from the repository root (the recorded clock times are in the zone of the machine that
-recorded them, Europe/London; `TZ` did not override it on Windows):
-
-```
-node_modules/.bin/vp test run -c rust/crates/vanish-timeline/tests/fixtures/record/rows.config.ts --disableConsoleIntercept
-```
+The recorded clock times are in the zone Europe/London.
 
 ## Not covered
 

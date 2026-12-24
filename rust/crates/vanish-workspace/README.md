@@ -58,7 +58,7 @@ tool output images, native app icons, theme backgrounds, image proof by content.
 
 ## Tests
 
-`cargo test -p vanish-workspace` needs `git`. `tests/fixtures/record.mjs` re-records the
-original's answers for a tree of odd names. `examples/measure.rs` times listing and search.
+`cargo test -p vanish-workspace` needs `git`. `tests/fixtures` holds recorded
+answers for a tree of odd names. `examples/measure.rs` times listing and search.
 File-link cases print `SKIPPED` on a Windows user that cannot create symbolic links. Not
 run on Linux.

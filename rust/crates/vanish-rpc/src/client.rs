@@ -1,6 +1,4 @@
-//! The client side of one connection, matching Effect's `RpcClient` over a socket as
-//! `packages/client-runtime/src/rpc/session.ts` sets it up: batched acks and pings only on an
-//! idle socket. A `Client` is one socket; reconnecting is connecting again.
+//! The client side of one connection: batched acks, and pings only on an idle socket. A `Client` is one socket; reconnecting is connecting again.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -31,7 +29,7 @@ const MAX_PING_REPLY_GRACE: Duration = Duration::from_secs(5);
 /// A connection that heard from the server this recently does not join another's ping.
 const MIN_COALESCED_PING_IDLE: Duration = Duration::from_secs(1);
 
-/// How to connect. The defaults are what the TypeScript client uses.
+/// How to connect.
 #[derive(Debug, Clone)]
 pub struct ClientOptions {
     /// Headers of the upgrade request, such as `authorization`.

@@ -1,5 +1,5 @@
-//! Checks the accounts of the fake programs in `tests/fake` and compares with what the TypeScript
-//! showed for them (`tests/fixtures/checks.ts`).
+//! Checks the accounts of the fake programs in `tests/fake` and compares with what was recorded for
+//! them (`tests/fixtures/*-checks.jsonl`).
 
 use std::path::{Path, PathBuf};
 

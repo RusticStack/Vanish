@@ -1,7 +1,6 @@
 //! Runs the client against a fake `agy`: this test binary, started again with a script to follow.
 //!
-//! `acp_*.ndjson` are the recorded transcripts of `apps/server/testkit/fixtures`, unchanged.
-//! `antigravity_*.ndjson` are derived from the frames of the TypeScript Antigravity tests; no
+//! `acp_*.ndjson` are recorded transcripts. `antigravity_*.ndjson` are written by hand; no
 //! recording of `agy` itself exists.
 #![allow(
     clippy::unwrap_used,

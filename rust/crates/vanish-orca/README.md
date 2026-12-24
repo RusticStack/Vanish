@@ -55,8 +55,7 @@ agents; titles Orca itself gave a chat; reasoning and tool calls in history; Ant
 transcripts split into chunks; Orca notes without an end mark. Linux is not tested
 (Orca's program there is `orca-ide`; its data folder is assumed to be `~/.config/orca`).
 
-## TypeScript
+## Tests
 
-Replaces none. The Claude and Codex record and title rules follow
-`apps/server/src/project/AgentSessionScanner.ts` (`tests/fixtures/generate.mjs` produces the
-expected results from it). `examples/counts.rs` prints numbers for this PC.
+`tests/fixtures/transcripts.json` holds invented Claude and Codex transcripts with what must be read
+from them. `examples/counts.rs` prints numbers for this PC.

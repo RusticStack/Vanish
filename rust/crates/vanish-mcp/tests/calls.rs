@@ -1,5 +1,5 @@
-//! Every recorded call of the TypeScript server's tools, made again over HTTP: the same answers and
-//! the same commands (`tests/record` made the recordings).
+//! Every recorded call of the tools (`fixtures/calls`), made again over HTTP: the same answers and
+//! the same commands.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

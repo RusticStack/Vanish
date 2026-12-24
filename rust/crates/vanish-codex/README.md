@@ -35,8 +35,8 @@ The client for the official `codex app-server`, and OpenAI's Sign in with ChatGP
 
 ## Proof
 
-`cargo test -p vanish-codex`: the 25 recorded transcripts replayed against what
-`CodexAdapter.ts` projects (`tests/fixtures/ts`), pure functions against the TypeScript ones
+`cargo test -p vanish-codex`: 26 recorded transcripts replayed against the items and turns they
+must give (`tests/fixtures/projected`), pure functions against recorded answers
 (`tests/fixtures/functions`), and connection, revert, home layout and sign-in cases.
 
 ## TypeScript it replaces

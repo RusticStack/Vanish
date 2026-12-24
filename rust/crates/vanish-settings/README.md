@@ -38,5 +38,5 @@ lies inside a T3 Code or Orca install.
 
 ## Fixtures
 
-`tests/fixtures/*.json` come from the TypeScript; regenerate with
-`VANISH_REPO=<repo> node tests/fixtures/generate.mjs`. Never edit them by hand.
+`tests/fixtures/*.json` are recorded: patches with the settings they gave, and key bindings with
+what they did.

@@ -13,9 +13,8 @@ cargo test -p vanish-claude
 ```
 
 Tests need `node` on `PATH`. `tests/replay.rs` plays 38 recorded Claude transcripts through the
-worker with a fake SDK. 37 are compared item by item with what the TypeScript adapter made of them
-(`tests/fixtures/adapter`, recorded by `tests/record/adapter.mjs`); the restart one is checked for
-what the adapter's own restart test checks. No test starts `claude` or reads a real account.
+worker with a fake SDK. 37 are compared item by item with what must become of them
+(`tests/fixtures/adapter`); the restart one is checked for what a restart must keep. No test starts `claude` or reads a real account.
 
 ## Shipping it
 

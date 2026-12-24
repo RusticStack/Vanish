@@ -1,4 +1,4 @@
-//! Against what the TypeScript server does, recorded by `fixtures/record.mjs`.
+//! Against the recorded results in `fixtures`.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use indexmap::IndexMap;

@@ -1,5 +1,4 @@
-//! The server side of one connection, matching `RpcServer` with `disableFatalDefects` as
-//! `apps/server/src/ws.ts` sets it up, plus its output window, heartbeat and frame parts.
+//! The server side of one connection: requests, output windows, heartbeat and frame parts.
 
 use std::any::Any;
 use std::collections::HashMap;
@@ -62,8 +61,7 @@ pub struct ServeOptions {
     /// after this long, or after [`HEARTBEAT_INTERVAL`] if that is shorter. Set by the
     /// `heartbeatSeconds` query parameter, up to 30 minutes, for a phone that must not be woken.
     pub heartbeat: Duration,
-    /// Requests that may run at once. The TypeScript server has no limit; this only stops a
-    /// broken client from using up memory.
+    /// Requests that may run at once. This only stops a broken client from using up memory.
     pub max_requests: usize,
 }
 

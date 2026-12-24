@@ -1,5 +1,4 @@
-//! The ported functions against what the TypeScript ones return for the same inputs
-//! (`tests/fixtures/functions`, made by `tests/fixtures/dump_ts_functions.ts`).
+//! Pure functions against recorded answers for the same inputs (`tests/fixtures/functions`).
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
