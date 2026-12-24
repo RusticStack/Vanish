@@ -1,4 +1,4 @@
-//! One server per data folder (`serverOwnership.ts`, `serverRuntimeState.ts`).
+//! One server per data folder.
 //!
 //! The claim itself is `vanish_db::OwnerLock`, which the system releases when the process ends.
 //! Beside it the owner publishes where it listens.

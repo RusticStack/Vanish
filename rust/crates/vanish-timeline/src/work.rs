@@ -1,6 +1,5 @@
-//! A turn item as a line of the work log: what it says, its icon, whether it
-//! failed and which kind of action it was (`session-logic`'s projected entry
-//! and `work-log/presentation`).
+//! A turn item as a line of the work log: what it says, its icon, whether it failed and which kind
+//! of action it was.
 
 use std::borrow::Cow;
 use std::sync::Arc;

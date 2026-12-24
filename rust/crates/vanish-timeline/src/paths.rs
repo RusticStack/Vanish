@@ -1,5 +1,4 @@
-//! Workspace-relative display paths and previewable images
-//! (`filePathDisplay`, `shared/path`, `shared/mediaPreview`).
+//! Workspace-relative display paths and previewable images.
 
 use crate::re::Matches as _;
 

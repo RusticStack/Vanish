@@ -29,6 +29,7 @@ const say = (frame) => process.stdout.write(`${JSON.stringify(frame)}\n`);
 
 /** The server's own tools, as the thread was given them. */
 let tools;
+let turns = 0;
 
 async function use(name, args) {
   const response = await fetch(tools.url, {
@@ -71,8 +72,10 @@ function codex({ id, method, params }) {
   if (method === "turn/start") {
     const { threadId } = params;
     const text = `codex heard ${params.input.map((part) => part.text).join("")}`;
-    const turn = { id: "turn-1", items: [], status: "inProgress", error: null };
-    const item = { type: "agentMessage", id: "item-1", text, phase: "final_answer" };
+    // As Codex's, unique across restarts of the program.
+    const number = `${process.pid}-${++turns}`;
+    const turn = { id: `turn-${number}`, items: [], status: "inProgress", error: null };
+    const item = { type: "agentMessage", id: `item-${number}`, text, phase: "final_answer" };
     answer({ turn });
     const tell = (name, own) => say({ method: name, params: { threadId, ...own } });
     tell("turn/started", { turn: { ...turn, startedAt: now() } });
