@@ -125,6 +125,28 @@ live("a text is found, and a picture and a video of the page are taken along", a
   await app.waitFor("Downloaded recording.webm", LONG);
 });
 
+live("a right click on a link opens it in a tab of its own", async () => {
+  const app = await start();
+  await go(app, `${SITE}/quay`, "Quay");
+  await app.rightClick(PAGE);
+  await app.waitFor("Open link in new tab", LONG);
+  await picture(app, "live-menu");
+  await app.press("Open link in new tab");
+  await called(app, "Orders");
+  expect(app.shows("role:tab[Quay]")).toBe(true);
+});
+
+live("what was opened in a chat while another was on screen floats on return", async () => {
+  const app = await start();
+  await go(app, `${SITE}/later`, "Later");
+  await app.press("role:button[Look at the crews]");
+  await app.waitFor("role:header[Look at the crews]", LONG);
+  await app.wait(5000);
+  await app.press("role:button[Look at the harbor]");
+  await app.waitFor("role:region[Floating browser preview]", LONG);
+  await picture(app, "live-returned");
+});
+
 live("a page of the project is shown as a file of the server", async () => {
   const app = await start();
   await app.keyboard.press("ctrl+p");

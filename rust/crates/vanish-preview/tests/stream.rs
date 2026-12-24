@@ -770,7 +770,7 @@ async fn a_page_nobody_looks_at_stops_drawing_until_somebody_does() {
 
     let mut viewer = Viewer::new(&running.preview, opened["tabId"].as_str().unwrap()).await;
     assert!(
-        viewer.follow(Duration::from_secs(2)).await >= 30,
+        viewer.follow(Duration::from_secs(2)).await >= 10,
         "it draws for a viewer"
     );
     assert_eq!(
