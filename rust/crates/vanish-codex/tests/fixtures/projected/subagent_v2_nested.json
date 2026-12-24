@@ -120,7 +120,7 @@
      "status": "completed",
      "title": null,
      "input": "/bin/bash -lc pwd",
-     "output": "/home/replay-user/t3code/packages/effect-codex-app-server\n",
+     "output": "/home/replay-user/vanish/packages/effect-codex-app-server\n",
      "exitCode": 0
     },
     {
