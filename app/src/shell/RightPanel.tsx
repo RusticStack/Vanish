@@ -1,5 +1,5 @@
 // The right panel: one tab per open surface, and the list of what can be opened.
-import { keymap, Text, View, type JSX } from "nsh";
+import { keymap, Text, View, type JSX, type ViewRef } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
 import { Composer } from "../features/composer";
@@ -54,8 +54,11 @@ const offered = (Object.entries(surfaceKinds) as [SurfaceKind, (typeof surfaceKi
 function SurfaceList() {
   // Each letter opens its surface while the list is on screen.
   for (const [kind, info] of offered) keymap.bind(info.key!, () => openSurface(kind), { when: "notEditing" });
+  // It takes the keyboard from the message field, where a letter would be text.
+  let list: ViewRef | undefined;
+  queueMicrotask(() => list?.focus());
   return (
-    <View class="flex-1 items-center justify-center p-4">
+    <View class="flex-1 items-center justify-center p-4" focusable ref={(view: ViewRef) => void (list = view)}>
       <View class="w-80 gap-1">
         <Text class="pb-2 text-center text-sm font-medium text-foreground" role="header">
           Open a surface
