@@ -2,5 +2,6 @@
 //! that open its folder.
 
 pub mod editors;
+pub mod family;
 pub mod limits;
 pub mod scripts;

@@ -33,6 +33,7 @@ pub use details::{Agent, Details, LinkedPullRequest, Problem, details};
 pub use list::build;
 pub use menu::{GroupChoice, Menu, Single, menu};
 pub use model::*;
+pub(crate) use model_name::{model_name, model_name_from_slug};
 pub use parking::{after_parking, after_sending};
 pub use pins::pin;
 pub use projects::{Favicon, NO_PROJECT, ProjectEntry, ProjectMember, projects};
