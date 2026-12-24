@@ -14,7 +14,7 @@ use super::text::fold_words;
 use super::token::WHOLE_WORD;
 
 /// Names of new branches start like this until the thread has a title.
-const BRANCH_PREFIXES: [&str; 2] = ["t3", "t3code"];
+const BRANCH_PREFIX: &str = "vanish";
 
 /// A pull request as the search knows it.
 #[derive(Debug)]
@@ -89,17 +89,15 @@ fn pull_requests_of<'a>(thread: &Thread<'a>) -> Vec<PullRequest<'a>> {
 
 /// A branch without the prefix that all new branches share.
 fn short_branch(branch: &str) -> &str {
-    BRANCH_PREFIXES
-        .iter()
-        .find_map(|prefix| {
-            let rest = branch.strip_prefix(prefix)?;
-            let is_flat = *prefix == BRANCH_PREFIXES[0];
+    branch
+        .strip_prefix(BRANCH_PREFIX)
+        .and_then(|rest| {
             let path = rest
                 .strip_prefix('/')
                 .filter(|rest| !rest.is_empty() && !rest.starts_with(super::text::is_space));
             path.or_else(|| {
                 rest.strip_prefix('-')
-                    .filter(|rest| is_flat && rest.len() == 8 && is_hex(rest))
+                    .filter(|rest| rest.len() == 8 && is_hex(rest))
             })
         })
         .unwrap_or(branch)
@@ -318,7 +316,7 @@ impl ThreadQuery {
         let field_words: Vec<&str> = short_branch(stripped)
             .split(' ')
             .map(|word| {
-                word.strip_prefix(BRANCH_PREFIXES[0])
+                word.strip_prefix(BRANCH_PREFIX)
                     .and_then(|rest| rest.strip_prefix('-'))
                     .filter(|rest| rest.len() <= 8 && is_hex(rest))
                     .unwrap_or(word)
@@ -438,11 +436,10 @@ mod tests {
     #[test]
     fn a_new_branch_goes_by_what_follows_its_prefix() {
         for (branch, short) in [
-            ("t3/fix-login", "fix-login"),
-            ("t3code/pr-12/x", "pr-12/x"),
-            ("t3-0a1b2c3d", "0a1b2c3d"),
-            ("t3-feature", "t3-feature"),
-            ("t3code-0a1b2c3d", "t3code-0a1b2c3d"),
+            ("vanish/fix-login", "fix-login"),
+            ("vanish/pr-12/x", "pr-12/x"),
+            ("vanish-0a1b2c3d", "0a1b2c3d"),
+            ("vanish-feature", "vanish-feature"),
             ("main", "main"),
         ] {
             assert_eq!(short_branch(branch), short);

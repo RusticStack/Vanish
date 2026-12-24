@@ -38,7 +38,7 @@ async fn get(host: &str, port: u16) -> Option<Environment> {
     let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
         .ok()?;
-    let request = Request::get("/.well-known/t3/environment")
+    let request = Request::get("/.well-known/vanish/environment")
         .header("host", authority)
         .header("x-vanish-app", "vanish-client")
         .body(Empty::<Bytes>::new())

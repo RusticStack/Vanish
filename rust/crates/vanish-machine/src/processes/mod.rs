@@ -583,7 +583,7 @@ fn snapshot(
             backend: all.clone(),
             electron: none.clone(),
             monitor: none,
-            all_t3: all,
+            all_vanish: all,
         },
         power: HostPowerSnapshot {
             source: HostPowerSource::Unknown,

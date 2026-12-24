@@ -11,8 +11,8 @@ use crate::*;
 
 pub(crate) fn mcp_server_name(name: &str) -> Checked {
     require(
-        !matches!(name, "t3-code" | "t3-code-direct"),
-        format!("\"{name}\" is reserved for T3 Code."),
+        !matches!(name, "vanish" | "vanish-direct"),
+        format!("\"{name}\" is reserved for Vanish."),
     )
 }
 

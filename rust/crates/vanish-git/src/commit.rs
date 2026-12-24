@@ -333,7 +333,7 @@ impl Drop for IndexLock {
 
 fn scratch_directory(beside: Option<&Path>) -> std::io::Result<tempfile::TempDir> {
     let mut builder = tempfile::Builder::new();
-    builder.prefix("t3code-commit-index-");
+    builder.prefix("vanish-commit-index-");
     match beside {
         Some(parent) => builder.tempdir_in(parent),
         None => builder.tempdir(),

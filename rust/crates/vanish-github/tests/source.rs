@@ -271,7 +271,7 @@ async fn a_fork_gets_its_own_remote_and_branch() -> Test {
         .checkout("https://github.com/o/r/pull/2", CheckoutMode::Worktree)
         .await?;
     let path = prepared.worktree_path.ok_or("no worktree")?;
-    assert_eq!(prepared.branch, "t3code/pr-2/main");
+    assert_eq!(prepared.branch, "vanish/pr-2/main");
     assert!(prepared.is_on_pull_request_head);
     assert_eq!(world.git(&path, &["rev-parse", "HEAD"])?, world.feature);
     assert_eq!(

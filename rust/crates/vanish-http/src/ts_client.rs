@@ -40,7 +40,7 @@ pub(crate) fn answer(method: &Method, path: &str) -> Option<Response<Body>> {
                 "policy": "loopback-browser",
                 "bootstrapMethods": ["one-time-token"],
                 "sessionMethods": ["browser-session-cookie", "bearer-access-token"],
-                "sessionCookieName": "t3_session",
+                "sessionCookieName": "vanish_session",
             },
             "scopes": OLD,
             "permissions": ALL,
