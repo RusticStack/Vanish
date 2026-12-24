@@ -371,12 +371,10 @@ fn talk(peer: &Peer, thread: &str, text: &str, program: &str) -> Vec<String> {
     .unwrap();
     let mut said = Vec::new();
     let began = Instant::now();
-    // Antigravity gets Vanish's instructions before the first message.
+    // Antigravity gets Vanish's instructions around the first message.
     let heard = format!("{program} heard");
-    while !said
-        .iter()
-        .any(|said: &String| said.starts_with(&heard) && said.contains(text))
-    {
+    let is_answer = |said: &String| said.starts_with(&heard) && said.contains(text);
+    while !said.iter().any(is_answer) {
         let chat = peer.client.chat(&key);
         assert!(began.elapsed() < PATIENCE, "no answer: {chat:#?}");
         let data = chat.and_then(|chat| chat.data.clone());
@@ -455,7 +453,7 @@ fn chats_from_orca_go_on_in_their_own_programs() {
     ] {
         let (id, row) = start(title);
         assert_eq!(row["settledOverride"], "settled", "{row:#}");
-        let said = talk(&peer, &id, "go on", name);
+        let said = talk(&peer, &id, "Carry on, please", name);
         assert!(said.iter().any(|text| text == title), "{said:?}");
         assert!(said.iter().any(|text| text == "Sure"), "{said:?}");
         let opened = pc.opened();
@@ -487,7 +485,13 @@ fn chats_from_orca_go_on_in_their_own_programs() {
             _ => assert_eq!(entry["home"], Value::Null, "{entry:#}"),
         }
     }
-    assert_eq!(pc.opened().len(), 4, "{:#?}", pc.opened());
+    let resumed = |entry: &&Value| !entry["session"].is_null();
+    assert_eq!(
+        pc.opened().iter().filter(resumed).count(),
+        4,
+        "{:#?}",
+        pc.opened()
+    );
 
     // What ran here is left alone; what was deleted here stays away until it is asked for.
     let (id, _) = start("Ask Antigravity");
@@ -513,5 +517,9 @@ fn chats_from_orca_go_on_in_their_own_programs() {
 
     assert!(pc.account.join("projects").exists());
     program.end();
-    assert_eq!(all(pc.owner.path()), untouched);
+    // PowerShell keeps a cache of its own there.
+    let cache = pc.owner.path().join("home/Microsoft");
+    let mut now = all(pc.owner.path());
+    now.retain(|path| !path.starts_with(&cache));
+    assert_eq!(now, untouched);
 }

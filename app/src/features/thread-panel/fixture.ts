@@ -8,13 +8,13 @@ const limit = (id: string, label: string, left: number, rest: Partial<PanelLimit
   id, label, left, tone: left <= 10 ? "error" : left <= 20 ? "warning" : null, ...rest,
 });
 
-export const fixturePanel: FollowPanel = (chat) => {
+export const fixturePanel: FollowPanel = (beside) => {
   const from = Date.now();
   return computed(() => {
-    const thread = findThread(chat());
-    if (!thread) return null;
-    const project = findProject(chat().server, thread.projectId);
-    const provider = thread.provider ?? null;
+    const thread = beside.chat ? findThread(beside.chat) : undefined;
+    if (beside.chat && !thread) return null;
+    const project = findProject(beside.server, thread ? thread.projectId : beside.projectId);
+    const provider = thread?.provider ?? null;
     return {
       thisMachine: true,
       reachable: true,
@@ -27,7 +27,7 @@ export const fixturePanel: FollowPanel = (chat) => {
           ]
         : [],
       primary: project ? "dev" : null,
-      limits: {
+      limits: thread && {
         provider,
         label: provider === "codex" ? "Codex" : provider === "antigravity" ? "Antigravity" : "Claude",
         limits: [
@@ -39,7 +39,7 @@ export const fixturePanel: FollowPanel = (chat) => {
         weekly: true,
         notice: null,
       },
-      context: { used: 84_200, max: 200_000, percent: 42, compactAt: 167_000, input: 82_900, cached: 79_400, output: 1_300 },
+      context: thread && { used: 84_200, max: 200_000, percent: 42, compactAt: 167_000, input: 82_900, cached: 79_400, output: 1_300 },
     };
   });
 };

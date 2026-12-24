@@ -245,3 +245,54 @@ fn in_words(slug: &str) -> String {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::super::sample::{chat, home, with_config, with_projects};
+    use super::*;
+
+    #[test]
+    fn the_card_names_the_place_and_the_agent() {
+        let run = json!({
+            "projectId": "app",
+            "branch": "t3/fix",
+            "worktreePath": r"C:\trees\app-fix\",
+            "providerInstanceId": "claudeAgent",
+            "modelSelection": { "instanceId": "claudeAgent", "model": "claude-opus-5-6" },
+            "providerInstanceHistory": ["codex", "claudeAgent"],
+            "lastError": "You've hit your limit",
+            "lastErrorClass": "usage_limit",
+        });
+        let server = home(&[("thread", run), ("plain", json!({ "projectId": "gone" }))]);
+        let server = with_projects(server, &[("app", json!({}))]);
+        let details = |change: fn(&mut serde_json::Value), thread: &str| {
+            let servers = [with_config(server.clone(), change)];
+            details(&servers, &chat(thread), &ProjectGrouping::default())
+        };
+        let card = details(|_| (), "thread").unwrap();
+        assert_eq!(card.project_title.as_deref(), Some("app"));
+        assert_eq!(card.branch.as_deref(), Some("t3/fix"));
+        assert_eq!(card.worktree.as_deref(), Some("app-fix"));
+        assert_eq!(card.earlier, ["Codex"]);
+        assert_eq!(card.problem, Some(Problem::UsageLimit));
+        let agent = card.agent.unwrap();
+        assert_eq!(agent.driver, "claudeAgent");
+        assert_eq!(agent.model, "Opus 5.6");
+        assert_eq!(agent.name, None);
+
+        // A color tells accounts apart, so the name shows with it.
+        let colored = |config: &mut serde_json::Value| {
+            config["providers"][1]["accentColor"] = "#12abEF".into();
+            config["providers"][1]["displayName"] = "Work".into();
+        };
+        let agent = details(colored, "thread").unwrap().agent.unwrap();
+        assert_eq!(agent.name.as_deref(), Some("Work"));
+        assert_eq!(agent.color.as_deref(), Some("#12abEF"));
+
+        let card = details(|_| (), "plain").unwrap();
+        assert_eq!((card.project, card.problem), (None, None));
+        assert_eq!(details(|_| (), "missing"), None);
+    }
+}

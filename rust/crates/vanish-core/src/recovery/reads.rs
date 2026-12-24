@@ -80,7 +80,8 @@ pub(super) const UNFINISHED: &str = concat!(
     live_run!(),
     " AND (status <> 'queued' OR json_extract(body, '$.queueHeld') IS NOT 1)
        UNION ALL
-       SELECT thread_id FROM records WHERE kind = 'request' AND status = 'pending'
+       SELECT thread_id FROM records INDEXED BY records_asking
+        WHERE kind = 'request' AND status = 'pending'
        UNION ALL
        -- One bound thread stops the session; its idle siblings are left alone.
        SELECT (SELECT b.thread_id FROM session_threads AS b JOIN threads AS t ON t.id = b.thread_id
@@ -98,7 +99,7 @@ pub(super) const UNFINISHED: &str = concat!(
          AND json_extract(body, '$.origin') = 'provider_native'
        UNION ALL
        -- A native child thread has no run that would end its turn.
-       SELECT thread_id FROM records WHERE kind = 'node' AND ",
+       SELECT thread_id FROM records INDEXED BY records_open WHERE kind = 'node' AND ",
     open_record!(),
     " AND run_id IS NULL AND json_extract(body, '$.kind') = 'root_turn'
          AND EXISTS (SELECT 1 FROM subagents AS task WHERE task.child_thread_id = records.thread_id)

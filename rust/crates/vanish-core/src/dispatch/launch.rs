@@ -250,7 +250,9 @@ impl Launches {
         self.dispatcher
             .env
             .store
-            .read(move |conn| Ok(View::new(conn).run(&thread_id, &run_id)?))
+            .read(move |conn| {
+                View::new(conn).run(&thread_id, &run_id)
+            })
             .await
     }
 
@@ -523,7 +525,7 @@ impl Launches {
                 // modes; the user's own clients launch into their own drafts, whatever they hold.
                 let options = DispatchOptions {
                     mode_limit: (input.created_by == OrchestrationV2Actor::Agent)
-                        .then(|| (input.runtime_mode.clone(), input.interaction_mode.clone())),
+                        .then_some((input.runtime_mode, input.interaction_mode)),
                     ..DispatchOptions::default()
                 };
                 let send =

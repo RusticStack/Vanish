@@ -135,6 +135,57 @@ fn a_development_build_starts_no_vendor_program_without_being_told() {
     assert!(!started.exists(), "{}", std::fs::read_to_string(&started).unwrap());
 }
 
+/// What a client is told about an account over the server's own connection. The sign-ins and
+/// installations themselves are tested in vanish-providers, with fakes of the programs.
+#[test]
+fn the_methods_of_accounts_answer() {
+    let folders = Folders::new();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let refreshed = peer
+        .call::<m::ServerRefreshProviders>(json!({ "instanceId": "devReplay" }))
+        .unwrap();
+    let replay = |answer: &Value| {
+        let mut providers = answer["providers"].as_array().unwrap().iter();
+        providers.find(|provider| provider["instanceId"] == "devReplay").cloned().unwrap()
+    };
+    assert_eq!(replay(&refreshed)["status"], "ready");
+    let cwd = folders.path("project");
+    let modes = json!({ "instanceId": "devReplay", "cwd": cwd.to_str().unwrap() });
+    peer.call::<m::ServerGetProviderRuntimeModeLimits>(modes).unwrap();
+
+    // Nobody signs in to the replay agent, and the others are not there.
+    for instance in ["devReplay", "codex"] {
+        let account = json!({ "instanceId": instance });
+        let start = json!({ "instanceId": instance, "methodId": "chatgpt" });
+        let refused = [
+            peer.call::<m::ProviderAuthStart>(start).unwrap_err(),
+            peer.call::<m::ProviderAuthLogout>(account.clone()).unwrap_err(),
+            peer.call::<m::ProviderInstallStart>(account.clone()).unwrap_err(),
+            peer.call::<m::ProviderInstallRemove>(account.clone()).unwrap_err(),
+            peer.call::<m::ProviderConsumeResetCredit>(account).unwrap_err(),
+        ];
+        println!("{instance}: {refused:#?}");
+        assert!(refused.iter().all(|error| !format!("{error:?}").contains("not available")));
+    }
+
+    // Clients hear of a change of the settings by themselves.
+    let instances = json!({ "devReplay": { "driver": "devReplay", "displayName": "Rehearsal" } });
+    peer.call::<m::ServerUpdateSettings>(json!({ "patch": { "providerInstances": instances } }))
+        .unwrap();
+    let began = Instant::now();
+    let shown = || {
+        let server = peer.client.server(&peer.key)?;
+        let config = serde_json::to_value(server.config.as_deref()?).unwrap();
+        Some(replay(&config)["displayName"] == "Rehearsal")
+    };
+    while shown() != Some(true) {
+        assert!(began.elapsed() < Duration::from_secs(60), "the new name does not arrive");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    program.end();
+}
+
 #[test]
 fn a_message_becomes_a_turn_with_an_answer() {
     let folders = Folders::new();

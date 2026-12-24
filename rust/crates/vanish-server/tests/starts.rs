@@ -64,6 +64,7 @@ fn the_agent_waits_for_the_setup_script_of_its_worktree() {
             "command": "sleep 2; echo ready > prepared.txt",
             "icon": "configure",
             "runOnWorktreeCreate": true,
+            "async": false,
         }],
     }))
     .unwrap();
@@ -131,8 +132,12 @@ fn a_server_that_ends_in_a_turn_leaves_no_turn_that_runs() {
     peer.create_project(&folders.path("project"));
     peer.create_chat("bench-stream");
     peer.say("Take your time");
-    wait("the turn does not start", || {
-        (runs(&peer, "thread-one")[0]["status"] == "running").then_some(())
+    // A turn that said nothing yet would wait in the queue again.
+    wait("the agent says nothing", || {
+        let input = json!({ "threadId": "thread-one" });
+        let chat = peer.call::<m::GetThreadProjection>(input).unwrap();
+        let mut items = chat["turnItems"].as_array().unwrap().iter();
+        items.any(|item| item["type"] == "assistant_message").then_some(())
     });
     let ended = program.end();
     assert!(ended < Duration::from_secs(8), "took {ended:?} to end");
@@ -143,7 +148,7 @@ fn a_server_that_ends_in_a_turn_leaves_no_turn_that_runs() {
         let first = runs(&peer, "thread-one")[0].clone();
         (first["status"] != "running").then_some(first)
     });
-    assert_eq!(first["status"], "interrupted", "{first}");
+    assert_eq!(first["status"], "cancelled", "{first}");
     assert!(first["completedAt"].is_string(), "{first}");
     program.end();
 }

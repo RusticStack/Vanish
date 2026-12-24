@@ -26,7 +26,9 @@ const FOLDERS: [&str; 11] = [
 
 fn is_inside(path: &Path, folder: &Path) -> bool {
     // The nearest part that exists shows where links lead.
-    let real = path.ancestors().find_map(|part| std::fs::canonicalize(part).ok());
+    let real = path
+        .ancestors()
+        .find_map(|part| std::fs::canonicalize(part).ok());
     !path.components().any(|part| part == Component::ParentDir)
         && real.is_some_and(|real| real.starts_with(folder))
 }
@@ -136,10 +138,22 @@ mod tests {
                 assert!(refusal(own, &inside).is_some(), "{name}");
             }
             let program = |path: &Path| json!({ "driver": driver, "enabled": true, "config": { "binaryPath": text(path) } });
-            assert_eq!(refusal(program(&folder.join(format!("claude{suffix}"))), &inside), None);
+            assert_eq!(
+                refusal(program(&folder.join(format!("claude{suffix}"))), &inside),
+                None
+            );
             assert!(refusal(program(&owner.join(format!("claude{suffix}"))), &inside).is_some());
-            assert!(refusal(program(&folder.join(format!("../owner/claude{suffix}"))), &inside).is_some());
-            assert!(refusal(program(Path::new("node")), &inside).is_some(), "found nowhere there");
+            assert!(
+                refusal(
+                    program(&folder.join(format!("../owner/claude{suffix}"))),
+                    &inside
+                )
+                .is_some()
+            );
+            assert!(
+                refusal(program(Path::new("node")), &inside).is_some(),
+                "found nowhere there"
+            );
         }
         for (driver, key) in [
             ("codex", "homePath"),
@@ -147,10 +161,14 @@ mod tests {
             ("claudeAgent", "homePath"),
             ("antigravity", "geminiDir"),
         ] {
-            let kept = |path: &str| json!({ "driver": driver, "enabled": true, "config": { key: path } });
+            let kept =
+                |path: &str| json!({ "driver": driver, "enabled": true, "config": { key: path } });
             assert_eq!(refusal(kept("~/.other"), &inside), None);
             assert!(refusal(kept(&text(&owner)), &inside).is_some(), "{key}");
-            assert!(refusal(kept(&text(&folder.join("new/../../owner"))), &inside).is_some(), "{key}");
+            assert!(
+                refusal(kept(&text(&folder.join("new/../../owner"))), &inside).is_some(),
+                "{key}"
+            );
         }
         let managed = json!({ "driver": "codex", "config": { "setupMode": "managed" } });
         assert!(refusal(managed, &inside).is_some());
