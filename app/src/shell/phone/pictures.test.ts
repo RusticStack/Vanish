@@ -45,6 +45,9 @@ test("a chat", async () => {
   await app.press("role:button[Refactor the event queue]");
   await app.waitFor("role:header[Refactor the event queue]");
   await shot(app, "chat");
+  await app.press("role:button[Worked for 1m 4s]");
+  await app.wait(400);
+  await shot(app, "chat-work");
   await app.press("label:Branch, changes and scripts");
   await app.waitFor("role:dialog[This chat]");
   await shot(app, "chat-about");
@@ -166,9 +169,9 @@ test("the tabs", async () => {
   await app.press("role:tab[Usage]");
   await shot(app, "usage");
   await app.press("role:tab[Settings]");
-  await app.waitFor("Environments");
+  await app.waitFor("Computers");
   await shot(app, "settings");
-  await app.press("Environments");
+  await app.press("Computers");
   await app.waitFor("Studio PC");
   await shot(app, "computers");
 }, SLOW);
@@ -183,7 +186,7 @@ test("a new chat", async () => {
 test("every settings page", async () => {
   const app = await start("./chat-app.tsx");
   await app.press("role:tab[Settings]");
-  for (const page of ["General", "Appearance", "Notifications", "Chat", "Diffs", "Providers", "Tools", "Threads", "Scheduled tasks", "Projects", "Source control", "Worktrees", "Environments", "Maintenance", "Diagnostics", "Archive", "About"]) {
+  for (const page of ["General", "Appearance", "Notifications", "Chat", "Diffs", "Providers", "Tools", "Threads", "Scheduled tasks", "Projects", "Source control", "Worktrees", "Computers", "Maintenance", "Diagnostics", "Archive", "About"]) {
     if (!app.shows(page)) continue;
     await app.press(page);
     await app.waitFor(`role:header[${page}]`);

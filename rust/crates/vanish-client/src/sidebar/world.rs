@@ -31,6 +31,14 @@ pub(crate) struct World<'a> {
     starts: Vec<Index>,
 }
 
+/// Whether a thread is out of sight by its tags, or its copy elsewhere shows instead.
+pub fn is_hidden(server: &ServerSnapshot, thread: &str) -> bool {
+    let world = World::new(std::slice::from_ref(server));
+    world
+        .on(0, thread)
+        .is_some_and(|index| !world.threads[index].visible)
+}
+
 impl<'a> World<'a> {
     pub fn new(servers: &'a [ServerSnapshot]) -> Self {
         let mut threads = Vec::with_capacity(

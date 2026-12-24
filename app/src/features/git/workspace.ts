@@ -36,10 +36,10 @@ export interface WorkspaceDefaults {
 const ALL_UP_TO = 8;
 const KEPT = "vanish.worktree-repositories";
 const BRANCHES = "vanish.worktree-repositories-branch";
-const CHOICES = "vanish.workspace-choices";
+const UNSENT = "vanish.workspace-choices";
 
-/** What was chosen for the next chat, by project. It stays on this device until the chat is made. */
-const choices = signal<Readonly<Record<string, Partial<WorkspaceChoice> | undefined>>>({});
+/** Of the new chats that are not sent. They are there again after a restart. */
+const choices = signal<ReadonlyMap<string, Partial<WorkspaceChoice>>>(new Map());
 /** What the pickers on screen know, each about the project it shows. */
 const providers = signal<readonly Accessor<WorkspaceDefaults | null>[]>([]);
 /** What was known last: a message can still be on its way when its picker is gone. */
@@ -55,9 +55,17 @@ function load<T>(name: string, into: Signal<Readonly<Record<string, T>>>) {
     .then((stored) => stored && into.update((now) => ({ ...(JSON.parse(stored) as Record<string, T>), ...now })))
     .catch((error) => console.warn(`${name} could not be read`, error));
 }
+void Storage.getItem(UNSENT)
+  // What was chosen before the read finished wins.
+  .then((stored) => stored && choices.update((now) => new Map([...(JSON.parse(stored) as [string, Partial<WorkspaceChoice>][]), ...now])))
+  .catch((error) => console.warn("the choices of unsent chats could not be read", error));
+
+function put(next: ReadonlyMap<string, Partial<WorkspaceChoice>>) {
+  choices.set(next);
+  void Storage.setItem(UNSENT, JSON.stringify([...next])).catch((error) => console.warn("the choices of unsent chats could not be saved", error));
+}
 load(KEPT, kept);
 load(BRANCHES, branches);
-load(CHOICES, choices);
 
 function keep<T>(name: string, all: Signal<Readonly<Record<string, T>>>, key: string, value: T) {
   all.update((now) => ({ ...now, [key]: value }));
@@ -83,7 +91,7 @@ function known(key: string): WorkspaceDefaults | undefined {
 }
 
 /** The existing worktree a new chat was told to work in. It does not depend on what the server says. Reactive. */
-export const chosenWorktree = (server: string, projectId: string | null) => choices()[keyOf(server, projectId)]?.worktreePath ?? null;
+export const chosenWorktree = (server: string, projectId: string | null) => choices().get(keyOf(server, projectId))?.worktreePath ?? null;
 
 /** The repositories a new worktree chat gets: null while the user has to choose. Reactive. */
 export function chosenRepositories(server: string, projectId: string | null): readonly string[] | null {
@@ -95,13 +103,13 @@ export function chosenRepositories(server: string, projectId: string | null): re
 /** What the user chose, now or for the last chat of the project, as far as it is still there. */
 function picked(key: string): readonly string[] | null {
   const all = known(key)?.repositories ?? [];
-  return choices()[key]?.repositories ?? kept()[key]?.filter((path) => all.includes(path)) ?? null;
+  return choices().get(key)?.repositories ?? kept()[key]?.filter((path) => all.includes(path)) ?? null;
 }
 
 /** What the first message of a new chat is sent with. Reactive. */
 export function workspaceChoice(server: string, projectId: string | null): WorkspaceChoice {
   const key = keyOf(server, projectId);
-  const own = choices()[key];
+  const own = choices().get(key);
   const from = known(key);
   const mode = own?.mode ?? from?.mode ?? "local";
   return {
@@ -118,7 +126,9 @@ export function workspaceChoice(server: string, projectId: string | null): Works
 
 export function setWorkspaceChoice(server: string, projectId: string | null, change: Partial<WorkspaceChoice>) {
   const key = keyOf(server, projectId);
-  keep(CHOICES, choices, key, { ...untracked(choices)[key], ...change });
+  const next = new Map(untracked(choices));
+  next.set(key, { ...next.get(key), ...change });
+  put(next);
 }
 
 export function chooseRepositories(server: string, projectId: string | null, repositories: readonly string[]) {
@@ -132,6 +142,6 @@ export const setRepositoriesBranch = (server: string, projectId: string | null, 
 
 /** Back to the start, once the chat is made. */
 export function clearWorkspaceChoice(server: string, projectId: string | null) {
-  const key = keyOf(server, projectId);
-  if (untracked(choices)[key]) keep(CHOICES, choices, key, undefined);
+  const next = new Map(untracked(choices));
+  if (next.delete(keyOf(server, projectId))) put(next);
 }

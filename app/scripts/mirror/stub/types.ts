@@ -21,6 +21,8 @@ export interface Connection {
   connected: boolean;
   /** The line that says how it stands. */
   text: string;
+  /** The version the server runs, when it is not the app's. */
+  otherVersion?: string | null;
 }
 
 /** How a list differs from what TSX has. */

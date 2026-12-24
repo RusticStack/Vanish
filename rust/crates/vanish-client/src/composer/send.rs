@@ -642,6 +642,7 @@ mod tests {
                 cache_dir: None,
                 frame: std::time::Duration::ZERO,
                 creation_source: "web",
+                saves_power: || None,
             },
         )
     }

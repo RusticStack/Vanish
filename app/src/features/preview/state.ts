@@ -2,7 +2,7 @@
 // panel's tabs keep in step with them.
 import { cleanup, effect, signal, untracked, type Accessor } from "nsh";
 import { BrowserTabs, type BrowserAdjustment, type BrowserNews, type BrowserSize, type BrowserStart, type BrowserTab, type BrowserTabList } from "vanish-native";
-import { activateSurface, attempt, firstBrowserProfile, INCOGNITO_PROFILE, openSurface, panel, panelKey, setPanelOpen, setting, syncSurfaces, type ChatRef } from "../../shell/api";
+import { activateSurface, attempt, firstBrowserProfile, INCOGNITO_PROFILE, onPanelsOf, openSurface, panel, panelKey, setPanelOpen, setting, syncSurfaces, type ChatRef } from "../../shell/api";
 import { visited } from "./history";
 
 /** Whose browser: a chat's, or that of the new chat of a project. */
@@ -158,7 +158,7 @@ export function startSession(home: Home): Session {
 
   tabs.onChange((news) => {
     list.set(tabs.now());
-    untracked(() => sync(news));
+    onPanelsOf(home.key, () => untracked(() => sync(news)));
   });
   list.set(tabs.now());
   untracked(() => sync({ revealed: [], closed: [] }));

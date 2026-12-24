@@ -37,7 +37,9 @@ function rules(): Compiled[] {
   return compiled.rules;
 }
 
-const applies = (rule: Compiled) => rule.when?.(keyContext) ?? false;
+// A focused terminal owns the Control chords, such as the prefix of tmux, whatever the user's file says.
+const inTheWay = (rule: Compiled) => rule.command === "sidebar.toggle" && keyContext("terminalFocus");
+const applies = (rule: Compiled) => (rule.when?.(keyContext) ?? false) && !inTheWay(rule);
 
 /** Which command each keystroke runs right now. */
 export function activeBindings(): Map<string, string> {
