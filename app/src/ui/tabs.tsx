@@ -108,3 +108,29 @@ export function DocumentTabs(props: {
     </Base>
   );
 }
+
+/** The same tab as a line of a list; put them in a `tablist`. */
+export function DocumentTabRow(props: {
+  label: string;
+  icon?: IconName;
+  selected: boolean;
+  onPress: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <View class={cx("min-h-7 min-w-0 flex-row items-center rounded-md", props.selected ? "bg-accent" : "hover:bg-accent")}>
+      <Tab
+        selected={props.selected}
+        accessibilityLabel={props.label}
+        class={cx("min-h-7 min-w-0 flex-1 flex-row items-center gap-1.5 rounded-md pl-2 pr-1", focusRing)}
+        onPress={() => props.onPress()}
+      >
+        {props.icon ? <Icon name={props.icon} size="sm" tone={props.selected ? "foreground" : "muted"} /> : null}
+        <Text class={cx("min-w-0 flex-1 truncate text-xs font-medium", props.selected ? "text-foreground" : "text-muted-foreground")}>{props.label}</Text>
+      </Tab>
+      <Press accessibilityLabel={`Close ${props.label}`} class={cx("mr-0.5 size-5 items-center justify-center rounded-sm hover:bg-accent", focusRing)} onPress={() => props.onClose()}>
+        <Icon name="x" size="xs" />
+      </Press>
+    </View>
+  );
+}

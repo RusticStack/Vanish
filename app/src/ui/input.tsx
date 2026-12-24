@@ -27,6 +27,8 @@ export interface InputProps {
   masked?: boolean;
   multiline?: boolean;
   autoFocus?: boolean;
+  /** Enter submits and leaves the focus here, for a field that is used again at once. */
+  keepsFocus?: boolean;
   /** No border or fill, for a field that is part of a larger surface. */
   bare?: boolean;
   testID?: string;
@@ -69,6 +71,7 @@ export function Input(props: InputProps) {
         masked={props.masked}
         multiline={props.multiline}
         autoFocus={props.autoFocus}
+        submitBehavior={props.keepsFocus ? "submit" : undefined}
         autoCorrect={false}
         autoCapitalize="none"
         testID={props.testID}
