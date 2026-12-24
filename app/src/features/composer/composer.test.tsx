@@ -364,3 +364,12 @@ test("the shell's shortcuts work from the field, and Control and B makes a selec
   await app.type(message, "still selected");
   expect(text(app)).toBe("still selected");
 });
+
+test("a reply quotes the answer, and the next key goes on below it", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.press("label:Reply to this response >> nth=1");
+  await app.waitUntil(() => text(app)!.startsWith("> One test expected"));
+  await app.keyboard.press("x");
+  expect(text(app)!.endsWith("\n\nx")).toBe(true);
+});
