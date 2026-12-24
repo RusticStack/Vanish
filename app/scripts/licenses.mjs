@@ -1,12 +1,18 @@
 // Writes ext/vanish-native/src/settings/licenses.json: the notices of everything Vanish ships.
 // Run it after a dependency changed: node app/scripts/licenses.mjs <folder of nsh>
+// scripts/package.mjs does so for every package.
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
-const targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"];
+const targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl", "aarch64-linux-android"];
+const nsh = process.argv[2];
+if (!nsh || !existsSync(join(nsh, "LICENSE-APACHE"))) {
+  console.error("node app/scripts/licenses.mjs <folder of nsh, with its LICENSE-APACHE>");
+  process.exit(2);
+}
 
 /** What the package `root` needs at run time on the systems Vanish runs on, without its own crates. */
 function crates(manifest, root) {
@@ -50,8 +56,15 @@ add("app", { name: "@pierre/trees", version: "1.0.0", license: "Apache-2.0", url
 const embedded = (folder) => notice(join(app, "../rust/crates/vanish-preview/src", folder));
 add("server", { name: "Playwright", version: "1.64.1", license: "Apache-2.0", url: "https://github.com/microsoft/playwright", text: embedded("playwright") });
 add("server", { name: "react-grab", version: "0.1.44", license: "MIT", url: "https://github.com/aidenybai/react-grab", text: embedded("react-grab") });
-const nsh = process.argv[2];
-if (nsh && existsSync(nsh)) add("app", { name: "Native Shell", version: "", license: "See the notice", url: "", text: notice(nsh) });
+add("app", { name: "Native Shell", version: "", license: "See the notice", url: "", text: notice(nsh) });
+// Their own notices are longer than all others together and ship beside them.
+const worker = join(app, "../rust/crates/vanish-claude/worker");
+const beside = (path) => `The notice is beside the program, in server/claude/${path}.`;
+const node = /VERSION = "v([\d.]+)"/.exec(readFileSync(join(worker, "ship.mjs"), "utf8"))[1];
+add("server", { name: "Node.js", version: node, license: "MIT", url: "https://nodejs.org", text: beside("NODE-LICENSE") });
+for (const [name, version] of Object.entries(JSON.parse(readFileSync(join(worker, "package.json"), "utf8")).dependencies)) {
+  add("server", { name, version, license: "See the notice", url: `https://www.npmjs.com/package/${name}`, text: beside(`node_modules/${name}`) });
+}
 
 // Most crates share a handful of texts.
 const texts = [];

@@ -12,7 +12,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { installer } from "./installer.mjs";
@@ -56,7 +56,7 @@ const says = (program, args) => {
 function tools() {
   const missing = [];
   const need = (found, what) => found || missing.push(what);
-  const nsh = process.env.NSH ?? "nsh";
+  const nsh = process.env.NSH ?? (process.env.PATH ?? "").split(delimiter).map((folder) => join(folder, process.platform === "win32" ? "nsh.exe" : "nsh")).find(existsSync) ?? "nsh";
   const found = says(nsh, ["--version"]);
   need(found?.startsWith(`nsh ${NSH_VERSION} `), `nsh ${NSH_VERSION}: ${found ? `${nsh} is ${found}` : `${nsh} does not run`}. NSH names the right one.`);
   need(says("cargo", ["--version"]), "cargo (https://rustup.rs)");
@@ -103,7 +103,7 @@ function withConfig(change, work) {
 function licenses() {
   const file = join(app, "ext/vanish-native/src/settings/licenses.json");
   const before = readFileSync(file, "utf8");
-  run(process.execPath, [join(app, "scripts/licenses.mjs")]);
+  run(process.execPath, [join(app, "scripts/licenses.mjs"), join(dirname(nsh), "..")]);
   if (readFileSync(file, "utf8") !== before) {
     console.error(`${file} was old and has been written anew. Look at it, commit it and start again.`);
     process.exit(1);
