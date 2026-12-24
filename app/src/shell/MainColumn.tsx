@@ -36,6 +36,9 @@ const chatTarget = computed<{ chat: ChatRef | null; server: string; projectId: s
   return { chat: null, server: project?.server ?? client().connections()[0]?.server ?? "local", projectId: project?.id ?? null };
 }, { equals: (a, b) => a === b || (a !== null && b !== null && sameChat(a.chat, b.chat) && a.server === b.server && a.projectId === b.projectId) });
 
+/** Nothing to write to yet; a chat without a project has a route of its own. */
+const bare = computed(() => route().name === "home" && hasNoProjects());
+
 const pageTitles = { workflows: "Workflows", usage: "Usage", gallery: "Control gallery" } as const;
 
 /** Pages whose bar has more than a title. */
@@ -126,7 +129,7 @@ function TopBar(props: { rightmost: boolean }) {
         <View class="flex-1" />
       </If>
       <If when={settingsPage()}>{(page) => <SettingsActions page={page()} />}</If>
-      <If when={currentChat() !== null && !panel().open}>
+      <If when={chatTarget() !== null && !bare() && !panel().open}>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -177,8 +180,6 @@ const THREAD_PANEL = 280;
 
 function Body() {
   const card = () => chatTarget() !== null && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100;
-  // Nothing to write to yet; a chat without a project has a route of its own.
-  const bare = computed(() => route().name === "home" && hasNoProjects());
   const side = followSide(() => chatTarget()?.chat ?? null);
   return (
     <If when={bare() ? null : chatTarget()} else={<If when={bare()} else={<Page />}><NoProjects /></If>}>

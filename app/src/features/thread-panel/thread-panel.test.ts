@@ -62,4 +62,6 @@ test("beside a new chat the panel offers its folder, scripts and branch", async 
   await app.waitFor("role:button[Open in VS Code]");
   await app.press("role:button[Run Dev server]");
   await app.waitFor("role:button[Script actions]");
+  await app.press("role:button[Toggle thread panel]");
+  await app.waitFor("role:button[Script actions]", { state: "gone" });
 });
