@@ -306,7 +306,7 @@ async fn main() {
                     println!("sent {}", UNIX_EPOCH.elapsed().unwrap().as_micros());
                 }
                 fake.write("some words ");
-                if pieces > 1 && count % pieces == 0 {
+                if pieces > 1 && count.is_multiple_of(pieces) {
                     fake.touch(i64::try_from(count / pieces).unwrap());
                 }
             }
