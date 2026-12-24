@@ -10,25 +10,28 @@ import { SettingRow } from "./row";
 import { scope } from "./scope";
 import { settingsData } from "./source";
 
-interface Selection {
+export interface Selection {
   instanceId: string;
   model: string;
   options?: { id: string; value: string | boolean }[];
 }
 
-/** The models of the server in view; of several servers the first connected one. */
-function useModels() {
+/** The models a server offers. */
+function useModels(server: () => string | undefined) {
   const models = signal<readonly ModelChoice[]>([]);
   effect(() => {
-    const server = scope().server ?? client().connections().find((connection) => connection.connected)?.server;
-    if (server === undefined) models.set([]);
+    const at = server();
+    if (at === undefined) models.set([]);
     else {
-      models.set(settingsData().ModelChoices.now(server));
-      settingsData().ModelChoices.onChange(server, models.set);
+      models.set(settingsData().ModelChoices.now(at));
+      settingsData().ModelChoices.onChange(at, models.set);
     }
   });
   return models;
 }
+
+/** The server in view; of several the first connected one. */
+const serverInView = () => scope().server ?? client().connections().find((connection) => connection.connected)?.server;
 
 const NONE = "none";
 const keyOf = (model: { instanceId: string; model: string }) => `${model.instanceId}/${model.model}`;
@@ -84,15 +87,21 @@ function Traits(props: { model: ModelChoice; selection: Selection; label: string
   );
 }
 
-/** `none` names the choice of no model, where there is one. */
-export function ModelRow(props: { entry: Entry; none?: string; bound?: Bound }) {
-  const { entry } = props;
-  const bound = props.bound ?? bind(entry);
-  const models = useModels();
-  const mixed = () => bound.server()?.mixed === true;
-  const selection = () => (mixed() ? null : (bound.value() as Selection | null));
+/** Chooses a model and its options. `none` names the choice of no model, where there is one. */
+export function ModelPicker(props: {
+  server: string | undefined;
+  selection: Selection | null;
+  label: string;
+  none?: string;
+  /** Shown while nothing is chosen. */
+  placeholder?: string;
+  disabled?: boolean;
+  class?: string;
+  onChange: (selection: Selection | null) => void;
+}) {
+  const models = useModels(() => props.server);
   const chosen = () => {
-    const at = selection();
+    const at = props.selection;
     return at ? models().find((model) => keyOf(model) === keyOf(at)) : undefined;
   };
   const options = (): Option[] => {
@@ -103,12 +112,41 @@ export function ModelRow(props: { entry: Entry; none?: string; bound?: Bound }) 
       group: model.account,
       disabled: model.problem !== null && model.problem !== undefined,
     }));
-    const at = selection();
+    const at = props.selection;
     // Signed out, removed or not known yet: it stays the choice until another is made.
     if (at && !chosen()) list.unshift({ value: keyOf(at), label: at.model, description: "Not offered by any account now" });
     if (props.none) list.unshift({ value: NONE, label: props.none });
     return list;
   };
+  return (
+    <View class="flex-row flex-wrap items-center gap-2">
+      <Combobox
+        class={props.class ?? "w-56"}
+        accessibilityLabel={props.label}
+        placeholder={props.placeholder}
+        disabled={props.disabled}
+        empty="No model has this name"
+        options={options()}
+        value={props.selection ? keyOf(props.selection) : props.placeholder ? null : NONE}
+        onChange={(value) => {
+          if (value === null) return;
+          if (value === NONE) return props.onChange(null);
+          const model = models().find((item) => keyOf(item) === value);
+          if (model) props.onChange({ instanceId: model.instanceId, model: model.model });
+        }}
+      />
+      {props.selection && chosen() && chosen()!.options.length > 0 ? (
+        <Traits model={chosen()!} selection={props.selection} label={props.label} disabled={props.disabled ?? false} onChange={props.onChange} />
+      ) : null}
+    </View>
+  );
+}
+
+export function ModelRow(props: { entry: Entry; none?: string; bound?: Bound }) {
+  const { entry } = props;
+  const bound = props.bound ?? bind(entry);
+  const models = useModels(serverInView);
+  const mixed = () => bound.server()?.mixed === true;
   return (
     <SettingRow
       entry={entry}
@@ -117,26 +155,15 @@ export function ModelRow(props: { entry: Entry; none?: string; bound?: Bound }) 
         !bound.locked() && models().length === 0 ? <Text class="text-xs text-muted-foreground">Sign in to an account under Providers to choose a model.</Text> : null
       }
     >
-      <View class="flex-row flex-wrap items-center gap-2">
-        <Combobox
-          class="w-56"
-          accessibilityLabel={entry.title}
-          placeholder={mixed() ? "Mixed" : undefined}
-          disabled={bound.locked()}
-          empty="No model has this name"
-          options={options()}
-          value={mixed() ? null : selection() ? keyOf(selection()!) : NONE}
-          onChange={(value) => {
-            if (value === null) return;
-            if (value === NONE) return bound.set(null);
-            const model = models().find((item) => keyOf(item) === value);
-            if (model) bound.set({ instanceId: model.instanceId, model: model.model });
-          }}
-        />
-        {selection() && chosen() && chosen()!.options.length > 0 ? (
-          <Traits model={chosen()!} selection={selection()!} label={entry.title} disabled={bound.locked()} onChange={bound.set} />
-        ) : null}
-      </View>
+      <ModelPicker
+        server={serverInView()}
+        selection={mixed() ? null : (bound.value() as Selection | null)}
+        label={entry.title}
+        none={props.none}
+        placeholder={mixed() ? "Mixed" : undefined}
+        disabled={bound.locked()}
+        onChange={bound.set}
+      />
     </SettingRow>
   );
 }

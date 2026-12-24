@@ -185,7 +185,7 @@ function ShortcutRow(props: { row: KeyRow; editor: Editor; locked: boolean }) {
             <Button variant="outline" size="sm" label="Cancel" onPress={props.editor.cancel} />
           </>
         ) : menu().some(Boolean) && !props.locked ? (
-          <Menu trigger={<Button variant="ghost-muted" size="icon-sm" icon="ellipsis" accessibilityLabel={`More for ${row().label} ${keyText(row().keys)}`} />} items={menu()} />
+          <Menu trigger={<Button variant="ghost-muted" size="icon-sm" icon="ellipsis" accessibilityLabel={`More for ${row().label}${none() ? "" : ` ${keyText(row().keys)}`}`} />} items={menu()} />
         ) : null}
         {row().source === "app" ? (
           <Kbd keys={row().keys} />
