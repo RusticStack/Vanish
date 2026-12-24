@@ -153,7 +153,8 @@ fn skipped(case: &Value) -> bool {
 
 #[tokio::test]
 async fn recorded_decisions() {
-    let fixtures = ["decisions", "commands"].map(|name| Fixture::load(name).expect("the recording"));
+    let fixtures =
+        ["decisions", "commands"].map(|name| Fixture::load(name).expect("the recording"));
     let types = selected();
     let show: usize = std::env::var("DECISIONS_SHOW")
         .ok()
@@ -161,7 +162,9 @@ async fn recorded_decisions() {
         .unwrap_or(2);
     let folder = tempfile::tempdir().expect("a folder");
     let mut tallies: BTreeMap<String, Tally> = BTreeMap::new();
-    let cases = fixtures.iter().flat_map(|fixture| fixture.cases.iter().map(move |case| (fixture, case)));
+    let cases = fixtures
+        .iter()
+        .flat_map(|fixture| fixture.cases.iter().map(move |case| (fixture, case)));
     for (index, (fixture, case)) in cases.enumerate() {
         let kind = case["command"]["type"].as_str().unwrap_or_default();
         if !types.iter().any(|name| name == kind) {

@@ -497,7 +497,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             move |id| providers.runtime_modes(id)
         }),
     });
-    let effects = core.effects(&disk, Arc::new(core_host), policy);
+    let effects = core.effects(&disk, Arc::new(core_host), policy, Arc::new(providers.clone()));
     let cleanup = StorageCleanup::new(
         Arc::new(CleanupHost {
             records: records.clone(),

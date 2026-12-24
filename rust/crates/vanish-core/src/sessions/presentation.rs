@@ -143,11 +143,7 @@ const T3_TOOLS: &[&str] = &[
 
 /// The names T3's MCP server goes by. Codex registers the `-direct` ones for tools kept out of
 /// Code Mode.
-const T3_SERVERS: &[&str] = &[
-    "vanish",
-    "vanish-direct",
-    "vanish_direct",
-];
+const T3_SERVERS: &[&str] = &["vanish", "vanish-direct", "vanish_direct"];
 
 fn pattern(source: &str) -> Regex {
     #[allow(clippy::expect_used)]
@@ -158,9 +154,8 @@ static LABEL_DONE: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i)\s+(?:complete|completed)\s*$"));
 static QUALIFIED: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i)^mcp__(?P<server>.+?)__(?P<tool>.+)$"));
-static NAMESPACED: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(r"(?i)^(?:vanish[-_]direct|vanish)(?:[.:/]|\s*·\s*)(?P<tool>.+)$")
-});
+static NAMESPACED: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i)^(?:vanish[-_]direct|vanish)(?:[.:/]|\s*·\s*)(?P<tool>.+)$"));
 static PREFIXED: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i)^(?:mcp[-_]{1,2})?vanish(?:__|[-_.:/ ])(?P<tool>.+)$"));
 static SKY_CALL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?-u:\b)sky\s*\."));

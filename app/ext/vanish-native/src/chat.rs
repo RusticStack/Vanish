@@ -1,12 +1,18 @@
 //! The conversation: what `vanish-timeline` makes of an open chat, as rows for TSX.
 
+mod alone;
+mod chips;
+mod contexts;
 mod detail;
 mod feed;
 mod links;
+mod notes;
 mod output;
 mod overview;
+mod restart;
 mod rows;
 mod source;
+mod standing;
 
 use nsh_core::prelude::*;
 
@@ -16,5 +22,6 @@ pub fn register(registry: &mut Registry) {
     registry
         .module::<links::ChatLinks>()
         .class::<feed::ChatFeed>()
-        .class::<output::ChatOutput>();
+        .class::<output::ChatOutput>()
+        .class::<alone::ChatAlone>();
 }

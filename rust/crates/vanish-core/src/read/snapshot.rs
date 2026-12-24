@@ -4,9 +4,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use serde_json::{Value, json};
-use vanish_contracts::{
-    DateTimeUtc, OrchestrationProjectShell, ProjectId, ThreadId,
-};
+use vanish_contracts::{DateTimeUtc, OrchestrationProjectShell, ProjectId, ThreadId};
 use vanish_db::rusqlite::{Connection, params_from_iter};
 
 use super::rows::{BETWEEN, SLOT, slotted};
@@ -65,7 +63,11 @@ fn live_projects(conn: &Connection) -> Result<Vec<ProjectRecord>, Error> {
 }
 
 /// The stored text of one column for every thread listed, oldest change first.
-fn listed(conn: &Connection, sql: &str, mut each: impl FnMut(&vanish_db::rusqlite::Row<'_>) -> Result<(), Error>) -> Result<(), Error> {
+fn listed(
+    conn: &Connection,
+    sql: &str,
+    mut each: impl FnMut(&vanish_db::rusqlite::Row<'_>) -> Result<(), Error>,
+) -> Result<(), Error> {
     let mut statement = conn.prepare_cached(sql)?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
@@ -94,7 +96,11 @@ pub(crate) fn threads(
     archived: bool,
 ) -> Result<Vec<vanish_contracts::OrchestrationV2ThreadShell>, Error> {
     let mut found = Vec::new();
-    let sql = if archived { ARCHIVED_BODIES } else { ACTIVE_BODIES };
+    let sql = if archived {
+        ARCHIVED_BODIES
+    } else {
+        ACTIVE_BODIES
+    };
     listed(conn, sql, |row| {
         found.push(decode("shell", text(row, 0)?)?);
         Ok(())
@@ -204,7 +210,9 @@ impl ShellText {
                 }
             }
         }
-        let size: usize = rows().map(|(row, stored)| row.len() + stored.len() + 1).sum();
+        let size: usize = rows()
+            .map(|(row, stored)| row.len() + stored.len() + 1)
+            .sum();
         let mut ids: Vec<&str> = Vec::new();
         let mut out = String::with_capacity(size + 256);
         let _ = write!(
