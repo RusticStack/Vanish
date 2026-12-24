@@ -366,7 +366,12 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     );
     let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
     let repositories = Arc::new(Repositories::new(Arc::clone(&identities)));
-    let core = Core::new(&records, &disk, Arc::clone(&repositories));
+    let core = Core::new(
+        &records,
+        &disk,
+        Arc::clone(&repositories),
+        Arc::new(providers.clone()),
+    );
     let threads = Threads::new(
         core.env.clone(),
         Arc::clone(&core.dispatcher) as _,
@@ -612,6 +617,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     if recovered.threads > 0 {
         tracing::info!(?recovered, "took up what the last run left");
     }
+    server.core.remember_limits().await?;
     let accounts = start_core(&server, replay);
     server.spawn(vanish_workflows::run_timer(
         server.scheduled.clone(),
