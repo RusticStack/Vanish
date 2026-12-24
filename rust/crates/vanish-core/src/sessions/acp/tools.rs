@@ -536,7 +536,7 @@ struct SearchPatterns {
     url: Regex,
 }
 
-static SEARCH: LazyLock<Option<SearchPatterns>> = LazyLock::new(|| {
+static SEARCH_TITLES: LazyLock<Option<SearchPatterns>> = LazyLock::new(|| {
     Some(SearchPatterns {
         web: Regex::new(
             r"(?i)^\s*(?:web search|search the web|(?:run(?:ning)?\s+)?(?:web_search|search_web)\s*$)",
@@ -551,7 +551,7 @@ fn search(mut base: ItemBase, state: &ToolState, cwd: &Path) -> OrchestrationV2T
     if let Some((query, urls)) = web_search(state) {
         let title = state.text_field("title").unwrap_or("Web search");
         let label = title.trim_end().trim_end_matches(':');
-        let label = match SEARCH.as_ref() {
+        let label = match SEARCH_TITLES.as_ref() {
             Some(patterns) if patterns.tool_name.is_match(label) => "Web search",
             _ => label,
         };
@@ -609,7 +609,7 @@ fn search(mut base: ItemBase, state: &ToolState, cwd: &Path) -> OrchestrationV2T
 
 /// The query and the pages of a web search; `None` for a search in files.
 fn web_search(state: &ToolState) -> Option<(Option<String>, Vec<String>)> {
-    let patterns = SEARCH.as_ref()?;
+    let patterns = SEARCH_TITLES.as_ref()?;
     let output = state.output();
     let action = output.and_then(|output| output.get("action"));
     let variant = first_text(state.input(), &["variant"]).map(str::to_ascii_lowercase);

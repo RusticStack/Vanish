@@ -3,6 +3,7 @@
 //! Start a [`Client`], add servers, open chats, and read snapshots when [`Options::on_changes`]
 //! says something changed. See API.md.
 
+pub mod accounts;
 mod attention;
 mod backoff;
 mod cache;
@@ -11,6 +12,7 @@ pub mod chat;
 mod chat_sync;
 mod client;
 mod commands;
+pub mod composer;
 mod config;
 mod connection;
 mod core;

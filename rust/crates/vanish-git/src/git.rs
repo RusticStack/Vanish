@@ -336,6 +336,7 @@ impl Git {
             program: "git".into(),
             args,
             cwd: None,
+            clear_env: false,
             env: self.environment_changes(&command.env),
             stdin: command.stdin.clone(),
             timeout: command.timeout,

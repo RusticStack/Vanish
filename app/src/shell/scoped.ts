@@ -6,6 +6,7 @@ import { currentWindow, focusedWindow } from "nsh/desktop";
 interface Entry<T> {
   window: string;
   value: T;
+  live?: () => boolean;
 }
 
 export function scopedRegistry<T>() {
@@ -13,20 +14,21 @@ export function scopedRegistry<T>() {
   const version = signal(0);
   const changed = () => version.set(untracked(version) + 1);
   return {
-    /** Adds until the returned function runs or the adding component goes away. */
-    add(items: readonly (readonly [string, T])[]) {
+    /** Adds until the returned function runs or the adding component goes away. While `live`
+     *  says no, an older entry of the window stands in. */
+    add(items: readonly (readonly [string, T])[], live?: () => boolean) {
       const window = currentWindow().id;
-      const added = items.map(([name, value]) => [name, { window, value }] as const);
+      const added = items.map(([name, value]) => [name, { window, value, live }] as const);
       for (const [name, entry] of added) {
         const stack = stacks.get(name);
         if (stack) stack.push(entry);
         else stacks.set(name, [entry]);
       }
       changed();
-      let live = true;
+      let present = true;
       const remove = () => {
-        if (!live) return;
-        live = false;
+        if (!present) return;
+        present = false;
         for (const [name, entry] of added) {
           const stack = stacks.get(name)!;
           stack.splice(stack.indexOf(entry), 1);
@@ -43,7 +45,8 @@ export function scopedRegistry<T>() {
       const stack = stacks.get(name);
       if (!stack) return undefined;
       const front = focusedWindow()?.id;
-      return (stack.findLast((entry) => entry.window === front) ?? stack.findLast((entry) => entry.window === "main") ?? stack.at(-1))?.value;
+      const newest = (window: string | undefined) => stack.findLast((entry) => entry.window === window && (entry.live?.() ?? true));
+      return (newest(front) ?? newest("main") ?? stack.at(-1))?.value;
     },
     /** Every name, in the order first added. Reactive. */
     names(): string[] {

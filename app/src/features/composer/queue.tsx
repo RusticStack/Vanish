@@ -22,13 +22,13 @@ function QueueRow(props: { message: QueuedMessage; first: boolean; last: boolean
     >
       <Icon name={props.message.saving ? "clock" : "corner-up-right"} size="sm" class="mr-1" />
       <View class="min-w-0 flex-1">
-        {props.message.from ? <Text class="truncate text-xs text-muted-foreground">{props.message.from}</Text> : null}
+        <If when={props.message.from}><Text class="truncate text-xs text-muted-foreground">{props.message.from}</Text></If>
         <Text class="truncate text-sm text-foreground">{props.message.text}</Text>
       </View>
-      {props.message.attachments.length > 0 ? (
+      <If when={props.message.attachments.length > 0}>
         <Text class="shrink-0 text-xs text-muted-foreground">{`${props.message.attachments.length} ${props.message.attachments.length === 1 ? "file" : "files"}`}</Text>
-      ) : null}
-      {props.editing ? <Text class="shrink-0 text-xs text-muted-foreground">Editing below</Text> : null}
+      </If>
+      <If when={props.editing}><Text class="shrink-0 text-xs text-muted-foreground">Editing below</Text></If>
       {/* Kept in place, so that a row does not jump under the pointer. */}
       <View class={cx("shrink-0 flex-row items-center", !actions() && "opacity-0")}>
         {props.first && props.last ? null : (
@@ -93,9 +93,9 @@ export function Queue(props: { data: Composing; editing: string | null; onEdit: 
             </Each>
           </ScrollArea>
         </View>
-        {messages().length > FOLDED + 1 ? (
+        <If when={messages().length > FOLDED + 1}>
           <Button variant="ghost-muted" size="xs" label={all() ? "Show fewer" : `Show all ${messages().length} waiting messages`} onPress={() => all.update((on) => !on)} />
-        ) : null}
+        </If>
       </View>
     </If>
   );
@@ -112,9 +112,13 @@ export function GoalLine(props: { data: Composing }) {
           <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground" tooltip={tooltip(shown().objective, undefined, "top")}>
             {shown().objective}
           </Text>
-          {shown().progress ? <Text class="shrink-0 text-xs text-muted-foreground">{shown().progress}</Text> : null}
-          {shown().canResume ? <Button variant="ghost-muted" size="xs" label="Resume" onPress={() => void attempt("Could not resume the goal", props.data.setGoal("resume"))} /> : null}
-          {shown().canClear ? <Button variant="ghost-muted" size="xs" label="Clear" accessibilityLabel="Clear the goal" onPress={() => void attempt("Could not clear the goal", props.data.setGoal("clear"))} /> : null}
+          <If when={shown().progress}><Text class="shrink-0 text-xs text-muted-foreground">{shown().progress}</Text></If>
+          <If when={shown().canResume}>
+            <Button variant="ghost-muted" size="xs" label="Resume" onPress={() => void attempt("Could not resume the goal", props.data.setGoal("resume"))} />
+          </If>
+          <If when={shown().canClear}>
+            <Button variant="ghost-muted" size="xs" label="Clear" accessibilityLabel="Clear the goal" onPress={() => void attempt("Could not clear the goal", props.data.setGoal("clear"))} />
+          </If>
         </View>
       )}
     </If>
@@ -138,7 +142,7 @@ export function Notices(props: { notices: readonly Notice[]; onAct: (notice: Not
           <Each of={notice().actions} key={(action) => action.id}>
             {(action) => <Button variant="ghost" size="xs" label={action().label} onPress={() => props.onAct(notice(), action().id)} />}
           </Each>
-          {notice().dismissible ? <Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Dismiss" hint="Dismiss" onPress={() => props.onAct(notice(), null)} /> : null}
+          <If when={notice().dismissible}><Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Dismiss" hint="Dismiss" onPress={() => props.onAct(notice(), null)} /></If>
         </View>
       )}
     </Each>

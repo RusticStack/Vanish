@@ -3,6 +3,8 @@ export * from "./chat";
 export * from "./types";
 export * from "./files";
 export * from "./settings";
+export * from "./accounts";
+export * from "./terminal";
 import type { ConnectionsModule, DiagnosticsModule, LiveModule, ProjectsModule, ThreadsModule } from "./types";
 
 const none = () => () => {};

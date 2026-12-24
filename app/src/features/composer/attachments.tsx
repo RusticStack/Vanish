@@ -24,30 +24,35 @@ function Tile(props: { attachment: Attachment; onRemove: () => void; onRetry: ()
       role="group"
       accessibilityLabel={`${file().name}, ${note()}`}
     >
-      {file().preview ? (
-        <Popover
-          placement="top"
-          align="start"
-          padding="none"
-          trigger={
-            <Press class={cx("size-11.5 overflow-hidden rounded-l-lg", focusRing)} accessibilityLabel={`Preview ${file().name}`}>
-              <Image src={file().preview!} class="size-11.5" />
-            </Press>
-          }
-        >
-          <Image src={file().preview!} class="h-96 w-128 rounded-lg object-contain" />
-        </Popover>
-      ) : (
-        <View class="pl-2.5">
-          <Icon name={file().kind === "image" ? "image" : "file-text"} />
-        </View>
-      )}
+      <If
+        when={file().preview}
+        else={
+          <View class="pl-2.5">
+            <Icon name={file().kind === "image" ? "image" : "file-text"} />
+          </View>
+        }
+      >
+        {(preview) => (
+          <Popover
+            placement="top"
+            align="start"
+            padding="none"
+            trigger={
+              <Press class={cx("size-11.5 overflow-hidden rounded-l-lg", focusRing)} accessibilityLabel={`Preview ${file().name}`}>
+                <Image src={preview()} class="size-11.5" />
+              </Press>
+            }
+          >
+            <Image src={preview()} class="h-96 w-128 rounded-lg object-contain" />
+          </Popover>
+        )}
+      </If>
       <View class="min-w-0 shrink">
         <Text class="truncate text-xs font-medium text-foreground">{file().name}</Text>
         <Text class={cx("truncate text-xs", failed() ? "text-destructive-foreground" : "text-muted-foreground")}>{note()}</Text>
-        {file().state === "uploading" ? <Progress accessibilityLabel={`Uploading ${file().name}`} value={file().progress ?? 0} class="h-0.5" /> : null}
+        <If when={file().state === "uploading"}><Progress accessibilityLabel={`Uploading ${file().name}`} value={file().progress ?? 0} class="h-0.5" /></If>
       </View>
-      {failed() ? <Button variant="ghost-muted" size="icon-xs" icon="refresh-cw" accessibilityLabel={`Retry ${file().name}`} hint="Try again" onPress={props.onRetry} /> : null}
+      <If when={failed()}><Button variant="ghost-muted" size="icon-xs" icon="refresh-cw" accessibilityLabel={`Retry ${file().name}`} hint="Try again" onPress={props.onRetry} /></If>
       <Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel={`Remove ${file().name}`} hint="Remove" onPress={props.onRemove} />
     </View>
   );
@@ -63,7 +68,7 @@ function ContextDetails(props: { context: DraftContext }) {
     <View class="gap-2">
       <Text class="text-xs font-medium text-popover-foreground">{comment ? context.filePath : context.terminalLabel}</Text>
       <Text class="text-xs text-muted-foreground">{comment ? `${context.sectionTitle} · ${context.rangeLabel}` : `Lines ${context.lineStart} to ${context.lineEnd}`}</Text>
-      {comment && context.text ? <Text class="text-sm text-popover-foreground">{context.text}</Text> : null}
+      <If when={comment && context.text}><Text class="text-sm text-popover-foreground">{context.text}</Text></If>
       <View class="max-h-64 rounded-lg border border-border bg-code">
         <ScrollArea class="shrink" contentClass="p-2">
           <View selectable>

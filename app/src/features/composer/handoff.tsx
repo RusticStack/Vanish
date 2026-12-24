@@ -32,38 +32,40 @@ export function HandoffCard(props: RequestCardProps) {
       }
     >
       <Text class="text-sm text-muted-foreground">It moves with its conversation and its code, uncommitted changes included. This copy becomes read-only.</Text>
-      {places() === null ? (
+      <If when={places() === null}>
         <View class="flex-row items-center gap-2">
           <Spinner size="sm" tone="muted" />
           <Text class="text-sm text-muted-foreground">Asking linked machines…</Text>
         </View>
-      ) : places()!.length === 0 ? (
+      </If>
+      <If when={places()?.length === 0}>
         <Text class="text-sm text-foreground">No other machine is linked.</Text>
-      ) : (
+      </If>
+      <If when={(places()?.length ?? 0) > 0}>
         <View class="flex-row flex-wrap gap-2">
           <Select
             accessibilityLabel="Machine"
             size="compact"
             value={place()?.environmentId ?? null}
             placeholder="Choose a machine"
-            options={places()!.map((item) => ({ value: item.environmentId, label: item.label, description: item.problem ?? undefined, icon: "server" as const, disabled: item.problem !== null }))}
+            options={(places() ?? []).map((item) => ({ value: item.environmentId, label: item.label, description: item.problem ?? undefined, icon: "server" as const, disabled: item.problem !== null }))}
             onChange={(id) => {
               machine.set(id);
               project.set(null);
             }}
           />
-          {needsProject() ? (
+          <If when={needsProject()}>
             <Select
               accessibilityLabel="Project"
               size="compact"
               value={chosen()?.id ?? null}
               placeholder="Choose a project"
-              options={place()!.projects.map((item) => ({ value: item.id, label: item.title, description: item.path }))}
+              options={(place()?.projects ?? []).map((item) => ({ value: item.id, label: item.title, description: item.path }))}
               onChange={project.set}
             />
-          ) : null}
+          </If>
         </View>
-      )}
+      </If>
     </RequestFrame>
   );
 }

@@ -25,6 +25,18 @@ test("an account is added with its own name and signs in with the code of the ve
   await app.waitFor("role:button[Night shift, Signed in]");
 });
 
+test("an account of Antigravity goes on to the vendor's page by itself, and the sign-in can be cancelled", async () => {
+  const app = await page("providers");
+  await app.press("role:button[Add account]");
+  await app.press("role:dialog[Add account] >> role:radio[Antigravity]");
+  await app.press("role:dialog[Add account] >> role:button[Add account]");
+  await app.waitFor("role:button[Open browser]");
+  await app.press("role:dialog[Sign in to “Antigravity 2”] >> role:button[Cancel sign-in]");
+  await app.waitUntil(() => !app.shows("role:button[Open browser]"));
+  await app.press("role:button[Later]");
+  await app.waitFor("role:button[Antigravity 2, Not signed in]");
+});
+
 test("a name that is taken and a refused save keep what was typed", async () => {
   const app = await page("providers");
   const name = "role:dialog[Add account] >> label:Name";

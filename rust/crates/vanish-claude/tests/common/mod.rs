@@ -31,7 +31,8 @@ fn file_url(path: &std::path::Path) -> String {
 pub fn fake_worker(idle_timeout: Duration) -> Claude {
     let hooks = crate_dir().join("tests/fake/hooks.mjs");
     Claude::new(WorkerConfig {
-        runtime: "node".into(),
+        // The Node.js that ships can be tried with `VANISH_TEST_NODE`.
+        runtime: std::env::var_os("VANISH_TEST_NODE").map_or("node".into(), PathBuf::from),
         runtime_args: vec!["--import".into(), file_url(&hooks).into()],
         script: crate_dir().join("worker/worker.mjs"),
         idle_timeout,

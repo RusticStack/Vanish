@@ -44,6 +44,8 @@ pub struct SessionOptions {
     pub policy: RuntimePolicy,
     /// Folders besides `cwd` the agent may read through the client, such as attachments.
     pub read_roots: Vec<PathBuf>,
+    /// Whether the agent reads files through the client; else it is told that it cannot.
+    pub serves_files: bool,
     /// How long each request of the startup may take.
     pub startup: Duration,
 }
@@ -66,6 +68,7 @@ impl SessionOptions {
                 ..RuntimePolicy::default()
             },
             read_roots: Vec::new(),
+            serves_files: true,
             startup: Duration::from_secs(90),
             cwd,
         }

@@ -156,6 +156,18 @@ fn account_of(accounts: &[Account], provider: Provider, folder: &Path) -> Option
         .map(|a| a.key.clone())
 }
 
+/// Where the account folders chats were held with keep their sessions, links resolved. Orca links
+/// them to the default account's; one that does not reach a session cannot continue it.
+fn session_folders<'a>(orca: &'a orca::Found, name: &str) -> HashMap<&'a Path, PathBuf> {
+    let mut found = HashMap::new();
+    for folder in orca.chat_accounts.values() {
+        found
+            .entry(folder.as_path())
+            .or_insert_with(|| files::real(&folder.join(name)));
+    }
+    found
+}
+
 fn claude_chats(options: &ScanOptions, orca: &orca::Found, found: &mut Found) {
     let shared = options.home.join(".claude");
     let dirs: Vec<PathBuf> = std::iter::once(shared.clone())
@@ -168,6 +180,7 @@ fn claude_chats(options: &ScanOptions, orca: &orca::Found, found: &mut Found) {
         .collect();
     let open = open_claude_sessions(&dirs);
     let shared_projects = files::real(&shared.join("projects"));
+    let held_in = session_folders(orca, "projects");
     let mut folders_seen = HashSet::new();
     let mut ids = HashSet::new();
     for dir in &dirs {
@@ -196,7 +209,10 @@ fn claude_chats(options: &ScanOptions, orca: &orca::Found, found: &mut Found) {
             if !ids.insert(summary.session_id.clone()) {
                 continue;
             }
-            let record = orca.chat_accounts.get(&summary.session_id);
+            let record = orca
+                .chat_accounts
+                .get(&summary.session_id)
+                .filter(|folder| held_in.get(folder.as_path()) == Some(&projects));
             let mut one = chat(
                 Provider::Claude,
                 summary.session_id,
@@ -223,6 +239,7 @@ fn codex_chats(options: &ScanOptions, orca: &orca::Found, found: &mut Found) {
         .chain(orca::codex_homes(&options.orca_data, &orca.accounts))
         .collect();
     let orca_runtime = folders::key(&options.orca_data.join("codex-runtime-home"));
+    let held_in = session_folders(orca, "sessions");
     let mut names = HashMap::new();
     for home in homes.iter().rev() {
         names.extend(codex::thread_names(home));
@@ -290,7 +307,11 @@ fn codex_chats(options: &ScanOptions, orca: &orca::Found, found: &mut Found) {
             .and_then(|name| crate::transcript::title_line(name))
             .or(summary.title)
             .unwrap_or_else(|| "Imported thread".to_owned());
-        let record = orca.chat_accounts.get(&summary.session_id);
+        let sessions = files::real(&home.join("sessions"));
+        let record = orca
+            .chat_accounts
+            .get(&summary.session_id)
+            .filter(|folder| held_in.get(folder.as_path()) == Some(&sessions));
         let mut one = chat(
             Provider::Codex,
             summary.session_id,

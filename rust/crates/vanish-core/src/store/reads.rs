@@ -941,11 +941,38 @@ pub fn unpurged_thread_ids(conn: &Connection) -> Result<Vec<ThreadId>, Error> {
         .collect()
 }
 
-/// True for an imported thread that has to continue in a copy ([`crate::model::ImportedThread::fork`]).
-pub fn import_fork_pending(conn: &Connection, thread_id: &ThreadId) -> Result<bool, Error> {
+/// True when the thread has to continue this session in a copy
+/// ([`crate::model::ImportedThread::fork`]). A session of another program it is moved to is not
+/// the imported one.
+pub fn import_fork_pending(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    origin: &ImportOrigin,
+) -> Result<bool, Error> {
     Ok(conn
-        .prepare_cached("SELECT origin_fork FROM threads WHERE id = ?1")?
-        .query_row([thread_id.as_str()], |row| row.get(0))
+        .prepare_cached("SELECT origin_fork AND origin IS ?2 FROM threads WHERE id = ?1")?
+        .query_row([thread_id.as_str(), &origin_key(origin)], |row| row.get(0))
         .optional()?
         .unwrap_or(false))
+}
+
+/// Whether a thread that held this native session was deleted, imported or started here. What
+/// a purge leaves of it still says so.
+pub fn session_was_deleted(conn: &Connection, origin: &ImportOrigin) -> Result<bool, Error> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM threads
+               WHERE origin = ?1 AND deleted_at IS NOT NULL)
+             OR EXISTS (SELECT 1 FROM records AS r JOIN threads AS t ON t.id = r.thread_id
+               WHERE r.native_id = ?2 AND r.kind = 'provider_thread'
+                 AND json_extract(r.body, '$.driver') = ?3 AND t.deleted_at IS NOT NULL)",
+        )?
+        .query_row(
+            [
+                &origin_key(origin),
+                origin.native_session_id.as_str(),
+                origin.driver.as_str(),
+            ],
+            |row| row.get(0),
+        )?)
 }
