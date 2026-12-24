@@ -86,13 +86,16 @@ impl<'a, T> Steps<'a, T> {
     }
 }
 
-fn target(core: &Core, key: &ServerKey) -> Result<Rc<crate::ServerTarget>, CommandError> {
+pub(crate) fn target(
+    core: &Core,
+    key: &ServerKey,
+) -> Result<Rc<crate::ServerTarget>, CommandError> {
     core.with(|state| state.servers.get(key).map(|server| server.target.clone()))
         .ok_or(CommandError::Stopped)
 }
 
 /// An answer that says yes; otherwise why not, in the server's words.
-async fn check(answer: Result<Answer, HttpError>) -> Result<Answer, CommandError> {
+pub(crate) async fn check(answer: Result<Answer, HttpError>) -> Result<Answer, CommandError> {
     let mut answer = match answer {
         Ok(answer) => answer,
         Err(HttpError::Io(_) | HttpError::Http(_)) => return Err(CommandError::ConnectionLost),
@@ -169,10 +172,33 @@ pub(crate) async fn save(
     to: PathBuf,
     out: Out<SaveStep>,
 ) {
+    let receive = async {
+        let asset = create(&core, &key, &resource).await?;
+        receive(&core, &key, id, &asset.relative_url, to, &out).await
+    };
     let result = tokio::select! {
         biased;
         () = out.closed() => return,
-        result = receive(&core, &key, id, &resource, to, &out) => result,
+        result = receive => result,
+    };
+    Steps::new(&core, id, &out)
+        .end(result.map(|()| SaveStep::Saved))
+        .await;
+}
+
+/// As [`save`], from a path of the server that needs no asset.
+pub(crate) async fn save_path(
+    core: Rc<Core>,
+    key: ServerKey,
+    id: u64,
+    path: String,
+    to: PathBuf,
+    out: Out<SaveStep>,
+) {
+    let result = tokio::select! {
+        biased;
+        () = out.closed() => return,
+        result = receive(&core, &key, id, &path, to, &out) => result,
     };
     Steps::new(&core, id, &out)
         .end(result.map(|()| SaveStep::Saved))
@@ -194,13 +220,12 @@ async fn receive(
     core: &Core,
     key: &ServerKey,
     id: u64,
-    resource: &AssetResource,
+    path: &str,
     to: PathBuf,
     out: &Out<SaveStep>,
 ) -> Result<(), CommandError> {
-    let asset = create(core, key, resource).await?;
     let target = target(core, key)?;
-    let mut answer = check(crate::http::open(&target, &asset.relative_url).await).await?;
+    let mut answer = check(crate::http::open(&target, path).await).await?;
     let total = answer.body().size_hint().exact();
 
     let mut name = to.file_name().unwrap_or_default().to_owned();

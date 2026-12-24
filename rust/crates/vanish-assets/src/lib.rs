@@ -41,6 +41,7 @@ use vanish_workspace::favicon::Favicons;
 use vanish_workspace::paths::{self, ServerPaths};
 use vanish_workspace::signer::Signer;
 
+pub use body::FileBody;
 pub use store::{ClaimError, Claimed};
 
 use revisions::{Page, Revisions};

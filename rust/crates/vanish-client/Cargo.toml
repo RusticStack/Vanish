@@ -34,9 +34,14 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "
 unicode-width = "0.2"
 unicode-normalization = "0.1.26"
 unicode-segmentation = "1.14.0"
+url = "2.5.9"
 vanish-contracts = { path = "../vanish-contracts" }
+vanish-preview-wire = { path = "../vanish-preview-wire" }
 vanish-rpc = { path = "../vanish-rpc" }
 zip = { version = "9.10", default-features = false, features = ["aes-crypto", "deflate-flate2-zlib-rs"] }
+# Of `image` too; used by itself because it writes into memory that is there already.
+zune-core = "0.5"
+zune-jpeg = "0.5"
 
 [dev-dependencies]
 # The fake server of the tests runs beside the client on its own runtime.

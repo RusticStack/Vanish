@@ -1,10 +1,11 @@
 // Every setting of every page, in the order the pages show them.
 import { appearance } from "./appearance";
+import { browser } from "./browser";
 import { chat, diffs, general } from "./device";
 import { labs, maintenance, sourceControl, threads, worktrees } from "./server";
 import type { Entry, PageCatalogue } from "./types";
 
-export const catalogue: readonly PageCatalogue[] = [general, appearance, chat, diffs, threads, sourceControl, worktrees, maintenance, labs];
+export const catalogue: readonly PageCatalogue[] = [general, appearance, chat, diffs, threads, browser, sourceControl, worktrees, maintenance, labs];
 
 /** The entry with this id. A wrong id is a mistake in the code. */
 export function entryOf(id: string): Entry {

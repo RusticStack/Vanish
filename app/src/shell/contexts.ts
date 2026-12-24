@@ -43,9 +43,21 @@ export interface FileMention extends Base {
   path: string;
 }
 
-export type DraftContext = ReviewComment | TerminalExcerpt | FileMention;
+/** A note on a page of the chat's browser. */
+export interface PageNote extends Base {
+  kind: "preview-annotation";
+  pageUrl: string;
+  pageTitle: string | null;
+  comment: string;
+  /** "1 selected element, 2 marked regions". */
+  targetSummary: string;
+  /** The rest of its record, as Rust made it. */
+  details: unknown;
+}
 
-export const contextLimits = { label: 200, path: 2048, comment: 16_000, excerpt: 32_000 };
+export type DraftContext = ReviewComment | TerminalExcerpt | FileMention | PageNote;
+
+export const contextLimits = { label: 200, path: 2048, comment: 16_000, excerpt: 32_000, pageNote: 8_000 };
 
 /** The key of a composer's draft: its chat, or the new chat of a project. */
 export const draftKey = (target: { chat: ChatRef | null; server: string; projectId: string | null }) =>
@@ -111,6 +123,31 @@ export function moveContexts(from: string, to: string) {
   if (from === to) return;
   for (const context of untracked(entry(from))) putContext(to, context);
   clearContexts(from);
+}
+
+/** A file made in the app, such as the picture of a page note. */
+export interface DraftFile {
+  name: string;
+  bytes: Uint8Array;
+}
+
+const offered = signal<ReadonlyMap<string, readonly DraftFile[]>>(new Map());
+
+/** Attaches files to a draft as soon as its composer is there. */
+export function offerFiles(key: string, files: readonly DraftFile[]) {
+  const now = untracked(offered);
+  offered.set(new Map(now).set(key, [...(now.get(key) ?? []), ...files]));
+}
+
+/** For the composer: the files offered to its draft, once. Reactive. */
+export function takeOfferedFiles(key: string): readonly DraftFile[] {
+  const files = offered().get(key) ?? [];
+  if (files.length > 0) {
+    const rest = new Map(untracked(offered));
+    rest.delete(key);
+    offered.set(rest);
+  }
+  return files;
 }
 
 /** After the message was sent. */
