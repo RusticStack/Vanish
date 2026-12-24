@@ -313,7 +313,7 @@ test("a dropped folder is named in the text, a secret is added under its name", 
   await app.type("label:Name", "DEPLOY_KEY");
   await app.type("label:Value", "hunter22");
   await app.press("role:button[Add to message]");
-  await app.waitUntil(() => text(app)!.includes("DEPLOY_KEY (saved in"));
+  await app.waitUntil(() => text(app)!.startsWith("[assets](C:/work/assets) DEPLOY_KEY (saved in"));
   expect(JSON.stringify(app.storage())).not.toContain("hunter22");
 });
 
