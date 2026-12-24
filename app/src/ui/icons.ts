@@ -163,6 +163,7 @@ import icon_panel_right from "./icons/panel-right.svg";
 import icon_panel_right_open from "./icons/panel-right-open.svg";
 import icon_panels_top_left from "./icons/panels-top-left.svg";
 import icon_paperclip from "./icons/paperclip.svg";
+import icon_pause from "./icons/pause.svg";
 import icon_pen_line from "./icons/pen-line.svg";
 import icon_pen_tool from "./icons/pen-tool.svg";
 import icon_pencil from "./icons/pencil.svg";
@@ -231,6 +232,8 @@ import icon_unplug from "./icons/unplug.svg";
 import icon_user_alert_filled from "./icons/user-alert-filled.svg";
 import icon_user_round from "./icons/user-round.svg";
 import icon_users from "./icons/users.svg";
+import icon_volume_2 from "./icons/volume-2.svg";
+import icon_volume_x from "./icons/volume-x.svg";
 import icon_whole_word from "./icons/whole-word.svg";
 import icon_workflow from "./icons/workflow.svg";
 import icon_wrap_text from "./icons/wrap-text.svg";
@@ -403,6 +406,7 @@ export const icons = {
   "panel-right-open": icon_panel_right_open,
   "panels-top-left": icon_panels_top_left,
   "paperclip": icon_paperclip,
+  "pause": icon_pause,
   "pen-line": icon_pen_line,
   "pen-tool": icon_pen_tool,
   "pencil": icon_pencil,
@@ -471,6 +475,8 @@ export const icons = {
   "user-alert-filled": icon_user_alert_filled,
   "user-round": icon_user_round,
   "users": icon_users,
+  "volume-2": icon_volume_2,
+  "volume-x": icon_volume_x,
   "whole-word": icon_whole_word,
   "workflow": icon_workflow,
   "wrap-text": icon_wrap_text,

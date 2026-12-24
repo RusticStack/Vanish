@@ -199,7 +199,7 @@
    "home/.gemini/config/skills/b/skill.md": "text --- name: beta --- rest",
    "home/.gemini/config/skills/c/SKILL.txt": "x",
    "home/.gemini/config/skills/num/SKILL.md": "---\nname: 12\ndescription: true\n---\nDo it.\n",
-   "home/.gemini/config/skills/nul/SKILL.md": "---\nname: null\ndescription: ~\n---\nDo it.\n",
+   "home/.gemini/config/skills/none/SKILL.md": "---\nname: null\ndescription: ~\n---\nDo it.\n",
    "home/.gemini/config/skills/padded/SKILL.md": "---\nname: \" x\"\n---\nDo it.\n",
    "home/.gemini/config/skills/listed/SKILL.md": "---\nname: [a]\n---\nDo it.\n",
    "home/.gemini/config/skills/deep/er/SKILL.md": "---\nname: deeper\n---\nDo it.\n",

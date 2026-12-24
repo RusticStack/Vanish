@@ -24,7 +24,7 @@ fn write_all(root: &Path, files: &Value) {
             continue;
         };
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, contents).unwrap();
+        std::fs::write(&path, contents).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     }
 }
 

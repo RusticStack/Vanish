@@ -8,10 +8,11 @@ use nsh_core::prelude::*;
 use vanish_client::ServerKey;
 use vanish_client::contracts::{ProjectReadFileInput, ProjectWriteFileInput, methods};
 use vanish_client::files::document::{Document, Read, Refusal, SAVE_AFTER, Write};
+use vanish_client::files::notebook::{self, Notebook};
 use vanish_client::files::table::Table;
 use vanish_client::files::viewer::{self, Viewer};
 use vanish_client::files::wire::{self, Failure};
-use vanish_client::files::{paths, text};
+use vanish_client::files::{paths, picture, text};
 
 use super::touched::{self, Touch};
 use super::{invented, shared, small};
@@ -24,6 +25,8 @@ use crate::work::{Listeners, Work};
 const LOADED: u64 = 20 * 1024 * 1024;
 /// Larger ones are not loaded at all.
 const LOADABLE: u64 = 100 * 1024 * 1024;
+/// The largest TIFF that is made into an image the app can draw.
+const TIFF: u64 = 50 * 1024 * 1024;
 /// A file that comes back on screen is read again when it is older than this.
 const OLD: Duration = Duration::from_secs(10);
 
@@ -33,6 +36,7 @@ pub enum FileKind {
     Text,
     Markdown,
     Table,
+    Notebook,
     Html,
     Diagram,
     Image,
@@ -50,6 +54,7 @@ impl From<Viewer> for FileKind {
             Viewer::Text => Self::Text,
             Viewer::Markdown => Self::Markdown,
             Viewer::Table => Self::Table,
+            Viewer::Notebook => Self::Notebook,
             Viewer::Html => Self::Html,
             Viewer::Diagram => Self::Diagram,
             Viewer::Image => Self::Image,
@@ -86,6 +91,67 @@ pub struct TableSize {
     pub cut: bool,
 }
 
+/// What a notebook is.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct NotebookSize {
+    /// The language of its code.
+    pub language: String,
+    pub cells: u32,
+}
+
+/// What a cell of a notebook holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum NotebookCellKind {
+    Markdown,
+    Code,
+    Raw,
+}
+
+impl From<notebook::CellKind> for NotebookCellKind {
+    fn from(kind: notebook::CellKind) -> Self {
+        match kind {
+            notebook::CellKind::Markdown => Self::Markdown,
+            notebook::CellKind::Code => Self::Code,
+            notebook::CellKind::Raw => Self::Raw,
+        }
+    }
+}
+
+/// What a cell printed: a text, or where to load a picture.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct NotebookOutput {
+    pub text: Option<String>,
+    pub image: Option<String>,
+}
+
+/// A cell of a notebook.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct NotebookCell {
+    pub kind: NotebookCellKind,
+    pub source: String,
+    pub outputs: Vec<NotebookOutput>,
+}
+
+impl From<&notebook::Cell> for NotebookCell {
+    fn from(cell: &notebook::Cell) -> Self {
+        let output = |output: &notebook::Output| match output {
+            notebook::Output::Text(text) => NotebookOutput {
+                text: Some(text.clone()),
+                image: None,
+            },
+            notebook::Output::Picture(address) => NotebookOutput {
+                text: None,
+                image: Some(address.clone()),
+            },
+        };
+        Self {
+            kind: cell.kind.into(),
+            source: cell.source.clone(),
+            outputs: cell.outputs.iter().map(output).collect(),
+        }
+    }
+}
+
 /// How an open file stands.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct FileState {
@@ -114,6 +180,8 @@ pub struct FileState {
     /// Where an image is loaded from.
     pub url: Option<SharedString>,
     pub table: Option<TableSize>,
+    /// Missing for a notebook that cannot be read: it shows as text.
+    pub notebook: Option<NotebookSize>,
 }
 
 /// Lines for a quote, with the name of their language for Markdown.
@@ -152,6 +220,7 @@ struct Shared {
     lines: Cell<usize>,
     /// The text the rows were found in, and the rows.
     table: RefCell<Option<(String, Table)>>,
+    notebook: RefCell<Option<Notebook>>,
     /// Loaded whole although it is large, or on the way.
     asked_for: Cell<bool>,
     /// A large file is here to its end.
@@ -194,6 +263,7 @@ impl OpenFile {
             document: RefCell::default(),
             lines: Cell::new(0),
             table: RefCell::default(),
+            notebook: RefCell::default(),
             asked_for: Cell::new(false),
             whole: Cell::new(false),
             loads: Cell::new(0),
@@ -241,6 +311,16 @@ impl OpenFile {
             .as_ref()
             .map(|(text, table)| table.cells(text, row as usize))
             .unwrap_or_default()
+    }
+
+    /// A cell of a notebook, from 0.
+    pub fn notebook_cell(&self, index: u32) -> Option<NotebookCell> {
+        let notebook = self.0.notebook.borrow();
+        notebook
+            .as_ref()?
+            .cells
+            .get(index as usize)
+            .map(NotebookCell::from)
     }
 
     /// The text without its front matter, for reading.
@@ -360,6 +440,14 @@ impl Shared {
                 rows: small(table.len()),
                 cut: table.cut(),
             }),
+            notebook: self
+                .notebook
+                .borrow()
+                .as_ref()
+                .map(|notebook| NotebookSize {
+                    language: notebook.language.clone(),
+                    cells: small(notebook.cells.len()),
+                }),
         }
     }
 
@@ -407,9 +495,23 @@ impl Shared {
         });
     }
 
+    /// Where the image is loaded from.
+    async fn picture(&self) -> Result<String, String> {
+        let name = self.path.to_lowercase();
+        if !name.ends_with(".tif") && !name.ends_with(".tiff") {
+            return super::address(&self.server, &self.folder, &self.path).await;
+        }
+        let bytes = super::bytes_up_to(&self.server, &self.folder, &self.path, TIFF).await?;
+        let bytes = bytes.ok_or("This file is too large to preview.")?;
+        let work = blocking(move || {
+            picture::from_tiff(&bytes).map(|png| super::as_url("image/png", &png))
+        });
+        work.await.map_err(|error| error.to_string())?
+    }
+
     async fn find(&self) -> Found {
         if self.viewer == Viewer::Image {
-            return match super::address(&self.server, &self.folder, &self.path).await {
+            return match self.picture().await {
                 Ok(url) => Found::Image(url),
                 Err(why) => Found::Failed(why),
             };
@@ -523,6 +625,9 @@ impl Shared {
                 (text, table)
             });
             self.table.replace(table.await.ok());
+        } else if self.viewer == Viewer::Notebook {
+            let notebook = blocking(move || notebook::parse(&text));
+            self.notebook.replace(notebook.await.ok().flatten());
         }
         self.loaded();
     }
@@ -580,6 +685,9 @@ impl Shared {
                 let text = me.document.borrow().text().to_owned();
                 let table = Table::read(&text, me.path.to_lowercase().ends_with(".tsv"));
                 me.table.replace(Some((text, table)));
+            } else if me.viewer == Viewer::Notebook && !more {
+                me.notebook
+                    .replace(notebook::parse(me.document.borrow().text()));
             }
             me.post();
             if more {

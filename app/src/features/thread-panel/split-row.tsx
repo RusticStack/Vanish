@@ -5,7 +5,9 @@ import { cx, focusRing, Icon, Menu, type IconName, type MenuEntry } from "../../
 const cell = "min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent disabled:opacity-64";
 
 export function SplitRow(props: {
-  icon: IconName;
+  icon?: IconName;
+  /** A picture in the icon's place. */
+  mark?: JSX.Element;
   label: string;
   accessibilityLabel?: string;
   disabled?: boolean;
@@ -24,7 +26,8 @@ export function SplitRow(props: {
         accessibilityLabel={props.accessibilityLabel ?? props.label}
         onPress={() => props.onPress()}
       >
-        <Icon name={props.icon} size="sm" />
+        {props.mark}
+        <If when={props.icon}>{(icon) => <Icon name={icon()} size="sm" />}</If>
         <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{props.label}</Text>
       </View>
       <Menu
