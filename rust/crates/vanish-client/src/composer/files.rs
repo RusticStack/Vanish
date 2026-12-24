@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use super::links::file_link;
 use super::picture::{self, MAX_SOURCE};
 use super::wire::{Reply, run};
-use crate::{Client, CommandError, Id};
+use crate::{Client, CommandError};
 
 pub const MAX_ATTACHMENTS: usize = 100;
 /// All pictures of a message together.
@@ -63,7 +63,7 @@ pub enum FileKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Prepared {
-    pub id: Id,
+    pub id: String,
     pub name: String,
     pub kind: FileKind,
     pub mime: String,
@@ -117,9 +117,7 @@ fn mime_of(name: &str) -> &'static str {
         Some("mov") => "video/quicktime",
         Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        Some("pptx") => {
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-        }
+        Some("pptx") => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         _ => "application/octet-stream",
     }
 }
@@ -178,7 +176,7 @@ fn attach_picture(
     let path = folder.join(format!("{id}.{}", picture::extension(format)));
     write_file(&path, bytes).map_err(|_| told(format!("'{name}' could not be copied.")))?;
     Ok(Prepared {
-        id,
+        id: id.to_string(),
         name,
         kind: FileKind::Image,
         mime: format.to_mime_type().to_owned(),
@@ -240,7 +238,7 @@ fn intake(folder: &Path, file: NewFile, place: ServerPlace) -> Result<Intake, Co
                 )));
             }
             return Ok(Intake::Attached(Prepared {
-                id: crate::new_id(),
+                id: crate::new_id().to_string(),
                 mime: mime_of(&name).to_owned(),
                 name,
                 kind: FileKind::File,
@@ -279,7 +277,7 @@ fn intake(folder: &Path, file: NewFile, place: ServerPlace) -> Result<Intake, Co
         }
     };
     Ok(Intake::Attached(Prepared {
-        id,
+        id: id.to_string(),
         mime: mime_of(&name).to_owned(),
         name,
         kind: FileKind::File,
@@ -300,7 +298,12 @@ pub(super) async fn blocking<T: Send + 'static>(
 }
 
 /// Reads a new file. Copies and smaller pictures go into `folder`.
-pub fn prepare(client: &Client, folder: PathBuf, file: NewFile, place: ServerPlace) -> Reply<Intake> {
+pub fn prepare(
+    client: &Client,
+    folder: PathBuf,
+    file: NewFile,
+    place: ServerPlace,
+) -> Reply<Intake> {
     run(client, move |_| {
         blocking(move || intake(&folder, file, place))
     })
