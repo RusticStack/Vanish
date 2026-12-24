@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
+use vanish_claude::PermissionMode;
 use vanish_settings::files::parse_lenient;
 
 use crate::env::expand_home;
@@ -26,6 +27,8 @@ pub enum LaunchArgumentError {
     Settings(#[from] LaunchSettingsError),
     #[error("The --{0} launch argument has no {1}. Add it after the flag in the Claude launch arguments, then send the message again.")]
     Missing(&'static str, &'static str),
+    #[error("Claude has no permission mode '{0}'. Fix the --permission-mode launch argument in the Claude launch arguments, then send the message again.")]
+    Mode(String),
     #[error("Claude could not read the --append-system-prompt-file launch argument at {}. Fix the path in the Claude launch arguments, then send the message again.", .0.display())]
     File(PathBuf),
 }
@@ -40,7 +43,7 @@ pub(crate) struct Chat {
     /// `--add-dir`
     pub folders: Vec<PathBuf>,
     /// What overrules the chat's own permission mode.
-    pub permission_mode: Option<String>,
+    pub permission_mode: Option<PermissionMode>,
     /// All other flags, as they are.
     pub others: Vec<(String, Option<String>)>,
 }
@@ -61,6 +64,11 @@ fn flags(arguments: &[String]) -> Vec<(String, Option<String>)> {
         }
     }
     flags
+}
+
+fn permission_mode(name: &str) -> Option<PermissionMode> {
+    use PermissionMode::{AcceptEdits, Auto, BypassPermissions, Default, DontAsk, Plan};
+    [Default, AcceptEdits, BypassPermissions, Plan, DontAsk, Auto].into_iter().find(|mode| mode.as_str() == name)
 }
 
 /// Reads the launch arguments for a chat in `folder`.
@@ -95,7 +103,10 @@ pub(crate) fn chat(arguments: &[String], folder: Option<&Path>, home: &Path) -> 
             (_, value) => chat.others.push((name, value)),
         }
     }
-    chat.permission_mode = mode.or_else(|| skips.then(|| "bypassPermissions".to_owned()));
+    chat.permission_mode = match mode.as_deref() {
+        None => skips.then_some(PermissionMode::BypassPermissions),
+        Some(name) => Some(permission_mode(name).ok_or_else(|| LaunchArgumentError::Mode(name.to_owned()))?),
+    };
     let prompts: Vec<String> = [file, inline].into_iter().flatten().filter(|text| !text.is_empty()).collect();
     chat.system_prompt = (!prompts.is_empty()).then(|| prompts.join("\n\n"));
     Ok(chat)
@@ -189,7 +200,8 @@ mod tests {
         assert_eq!(found.system_prompt.as_deref(), Some("From a file.\n\n--Say hi"));
         assert_eq!(found.folders, [Path::new("a"), Path::new("b")]);
         assert_eq!(found.plugins, [Path::new("p"), Path::new("q")]);
-        assert_eq!(found.permission_mode.as_deref(), Some("bypassPermissions"));
+        assert_eq!(found.permission_mode, Some(PermissionMode::BypassPermissions));
+        assert!(read("--permission-mode sometimes").is_err());
         assert_eq!(found.others, [("verbose".to_owned(), None), ("debug".to_owned(), Some("mcp".to_owned()))]);
         let error = read("--append-system-prompt-file gone.txt").unwrap_err().to_string();
         assert!(error.contains("gone.txt"));

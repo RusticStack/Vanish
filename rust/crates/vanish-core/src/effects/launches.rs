@@ -69,7 +69,7 @@ pub trait Accounts: Send + Sync {
 pub type TimedRetries = HashMap<String, u64>;
 
 /// Answers whether a session uses the given sign-in.
-pub type LoginCheck = dyn Fn(Option<&ServerProviderAuth>) -> Option<bool> + Sync;
+pub type LoginCheck<'a> = dyn Fn(Option<&ServerProviderAuth>) -> Option<bool> + Sync + 'a;
 
 /// An error a turn reported. Not every error is a limit.
 pub struct Observation<'a> {
@@ -80,7 +80,7 @@ pub struct Observation<'a> {
     /// `modelCooldown` of the provider's event.
     pub model_cooldown: Option<Value>,
     /// Whether the session still uses the sign-in the account has now; absent when it cannot tell.
-    pub login_is_current: Option<&'a LoginCheck>,
+    pub login_is_current: Option<&'a LoginCheck<'a>>,
 }
 
 // --- pressure -------------------------------------------------------------------------------
