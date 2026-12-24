@@ -1,3 +1,37 @@
-import { Placeholder } from "../../shell/api";
+// What a server does right now, what it used, what went wrong, and where it reports to.
+import { client } from "../../shell/api";
+import { EmptyState, SettingsGroup } from "../../ui";
+import { TelemetryExport } from "./diagnostics/export";
+import { History } from "./diagnostics/history";
+import { Logs } from "./diagnostics/logs";
+import { Processes } from "./diagnostics/processes";
+import { PageColumn } from "./page";
+import { oneServer, ScopeBar } from "./ScopeBar";
+import { AwayRow } from "./servers";
 
-export const DiagnosticsPage = () => <Placeholder name="Settings: diagnostics" icon="settings" />;
+export function DiagnosticsPage() {
+  const shown = () => client().connections().filter((server) => server.server === oneServer());
+  return (
+    <PageColumn wide>
+      <If when={client().connections().length > 1}><ScopeBar one /></If>
+      <If when={shown().length === 0}><EmptyState icon="activity" title="No server" description="Connect a server under Environments to see what it does." /></If>
+      <Each of={shown()} key={(server) => server.server}>
+        {(server) => (
+          <If
+            when={server().connected}
+            else={
+              <SettingsGroup>
+                <AwayRow label={server().label} />
+              </SettingsGroup>
+            }
+          >
+            <Processes server={server().server} />
+            <History server={server().server} />
+            <Logs server={server().server} />
+            <TelemetryExport server={server().server} />
+          </If>
+        )}
+      </Each>
+    </PageColumn>
+  );
+}

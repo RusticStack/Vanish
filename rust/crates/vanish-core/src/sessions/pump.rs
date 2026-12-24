@@ -52,6 +52,8 @@ pub(super) enum Command {
     Touch,
     /// A client opened the thread.
     Viewed,
+    /// Answers whether a turn of the session is running.
+    Working(oneshot::Sender<bool>),
     /// Answers whether the session closed. The sender holds the session's open lock.
     Close(Close, oneshot::Sender<bool>),
 }
@@ -176,6 +178,9 @@ impl Pump {
                 let _ = reply.send(run);
             }
             Command::Touch => self.arm_idle(),
+            Command::Working(reply) => {
+                let _ = reply.send(!self.busy.is_empty());
+            }
             Command::Viewed => {
                 for index in (0..self.runs.len()).rev() {
                     if let Err(lost) = self.runs[index].viewed().await {

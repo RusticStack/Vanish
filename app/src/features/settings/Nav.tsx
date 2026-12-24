@@ -1,5 +1,5 @@
 // The settings' list of pages in the sidebar, with a search over every setting.
-import { effect, keymap, Scroll, signal, Text, untracked, View, cleanup, type InputRef, type ViewRef } from "nsh";
+import { computed, effect, keymap, Scroll, signal, Text, untracked, View, cleanup, type InputRef, type ViewRef } from "nsh";
 import { navigate, route, settingsDetails, settingsLabel, settingsNav, type SettingsPage } from "../../shell/api";
 import { Button, editableFocus, Icon, Kbd, ListRow, SearchInput, SectionHeader } from "../../ui";
 import type { Place } from "./catalogue/pages";
@@ -65,7 +65,7 @@ export function SettingsNav() {
   const query = signal("");
   const active = signal(0);
   let field: InputRef | null = null;
-  const searching = () => query().trim() !== "";
+  const searching = computed(() => query().trim() !== "");
   const results = () => searchSettings(query());
   const at = () => Math.min(active(), results().length - 1);
 
@@ -129,11 +129,11 @@ export function SettingsNav() {
       </View>
       <Scroll class="min-h-0 flex-1" contentClass="gap-0.5 px-2 pb-3">
         <If when={searching()} else={<Pages />}>
-          {results().length === 0 ? (
+          <If when={results().length === 0}>
             <Text class="px-2.5 py-2 text-sm text-sidebar-muted-foreground" accessibilityLiveRegion="polite">
               No settings found
             </Text>
-          ) : null}
+          </If>
           <Each of={results()} key={(place) => `${place.page}/${place.id ?? ""}`}>
             {(place, index) => <Result place={place()} active={index() === at()} onPress={() => open(place())} />}
           </Each>

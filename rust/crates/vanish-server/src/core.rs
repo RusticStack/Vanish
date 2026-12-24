@@ -13,6 +13,7 @@ use vanish_core::react::Reactors;
 use vanish_core::sessions::Sessions;
 use vanish_core::streams::{CoreStreams, Live};
 use vanish_git::checkpoint::Checkpoints;
+use vanish_workspace::identity::RepositoryIdentities;
 
 use crate::disk::Disk;
 use crate::host::records::{Clock, Records};
@@ -30,14 +31,18 @@ pub(crate) struct Core {
     pub(crate) env: Env,
     pub(crate) sessions: Arc<Sessions>,
     pub(crate) dispatcher: Arc<Dispatcher>,
-    pub(crate) streams: CoreStreams,
+    pub(crate) streams: Arc<CoreStreams>,
     pub(crate) reactors: Arc<Reactors>,
     /// The dispatcher only borrows it.
     _offers: Arc<Offers>,
 }
 
 impl Core {
-    pub(crate) fn new(records: &Records, disk: &Disk) -> Self {
+    pub(crate) fn new(
+        records: &Records,
+        disk: &Disk,
+        identities: Arc<RepositoryIdentities>,
+    ) -> Self {
         let clock = Arc::new(Clock);
         let env = Env {
             store: records.store.clone(),
@@ -61,7 +66,11 @@ impl Core {
             dispatcher,
             reactors,
             _offers: offers,
-            streams: CoreStreams::new(env.clone(), live),
+            streams: Arc::new(
+                CoreStreams::new(env.clone(), live).with_repository_identities(move |folder| {
+                    identities.resolve(folder, false).ok().flatten()
+                }),
+            ),
             sessions,
             env,
         }

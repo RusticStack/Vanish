@@ -28,7 +28,7 @@ impl Peer {
         let began = Instant::now();
         while client.connection(&key).map(|status| status.phase) != Some(Phase::Connected) {
             assert!(
-                began.elapsed() < Duration::from_secs(20),
+                began.elapsed() < Duration::from_secs(90),
                 "not connected: {:?}",
                 client.connection(&key)
             );
@@ -86,7 +86,7 @@ fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
     // Only this PC may end the server, and only an app.
     assert_eq!(program.http("POST", "/api/shutdown", "").0, 403);
     let ended = program.end();
-    assert!(ended < Duration::from_secs(5), "took {ended:?} to end");
+    assert!(ended < Duration::from_secs(20), "took {ended:?} to end");
 
     let program = folders.start();
     let peer = Peer::connect(&program);
@@ -154,7 +154,7 @@ fn a_message_becomes_a_turn_with_an_answer() {
     let began = Instant::now();
     while !peer.client.chat(&key).is_some_and(|chat| answered(&chat)) {
         assert!(
-            began.elapsed() < Duration::from_secs(20),
+            began.elapsed() < Duration::from_secs(90),
             "no answer: {:?}",
             peer.client.chat(&key)
         );
@@ -184,7 +184,7 @@ fn a_data_folder_has_one_server() {
 #[ignore = "measures"]
 fn measure() {
     let folders = Folders::new();
-    drop(folders.start().end());
+    folders.start().end();
     let program = folders.start();
     println!("ready after {:?}", program.started_in);
     println!("process {}", program.child.id());

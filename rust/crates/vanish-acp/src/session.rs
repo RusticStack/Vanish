@@ -93,6 +93,8 @@ pub struct SessionOptions {
     pub policy: RuntimePolicy,
     /// Folders besides `cwd` the agent may read through the client, such as attachments.
     pub read_roots: Vec<PathBuf>,
+    /// Whether the agent reads files through the client; else it is told that it cannot.
+    pub serves_files: bool,
     pub timeouts: Timeouts,
 }
 
@@ -114,6 +116,7 @@ impl SessionOptions {
                 ..RuntimePolicy::default()
             },
             read_roots: Vec::new(),
+            serves_files: true,
             timeouts: Timeouts::default(),
             cwd,
         }
@@ -974,7 +977,7 @@ impl Actor {
                     None => self.respond(&id, json!({"action": "decline"})).await,
                 }
             }
-            "fs/read_text_file" if ours => {
+            "fs/read_text_file" if ours && self.options.serves_files => {
                 let cwd = self.options.cwd.clone();
                 let mut roots = self.options.policy.extra_roots.clone();
                 roots.extend(self.options.read_roots.iter().cloned());
