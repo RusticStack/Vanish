@@ -4,6 +4,8 @@
 //!
 //! `VANISH_ACP_TEST` runs only the tests whose name contains it.
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{BufRead, BufReader};

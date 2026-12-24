@@ -1,11 +1,13 @@
 //! How a session is opened, and the requests that give it the model, options and mode of a turn.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use vanish_acp::{OwnMcpTools, SessionInfo, SessionOptions, select_values, session_mode};
+use vanish_acp::{
+    OwnMcpTools, SessionInfo, SessionOptions, configured_mcp_servers, select_values, session_mode,
+};
 use vanish_contracts::{
     McpServerTransport, McpServerVariable, ModelSelection, ProviderInteractionMode,
     ProviderOptionSelectionValue, RuntimeMode,
@@ -95,7 +97,7 @@ pub(super) fn session_options(
     options.read_roots = vec![shared.host.attachments_dir()];
     options.system_prompt_append = Some(PULL_REQUEST_LINKING_INSTRUCTIONS.to_owned());
     if let Some(mcp) = mcp {
-        options.mcp_servers = mcp_servers(mcp);
+        options.mcp_servers = mcp_servers(mcp, &configured_mcp_servers(&options.launch));
         options.own_mcp_tools = Some(OwnMcpTools {
             server: OWN_SERVER.to_owned(),
             tools: t3_tools().map(str::to_owned).collect(),
@@ -129,7 +131,8 @@ fn pairs(variables: &[McpServerVariable]) -> Vec<Value> {
         .collect()
 }
 
-fn mcp_servers(mcp: &McpSession) -> Vec<Value> {
+/// Our server and those of the user, without the `configured` ones the agent starts by itself.
+fn mcp_servers(mcp: &McpSession, configured: &HashSet<String>) -> Vec<Value> {
     let own = json!({
         "type": "http",
         "name": OWN_SERVER,
@@ -139,7 +142,11 @@ fn mcp_servers(mcp: &McpSession) -> Vec<Value> {
             {"name": EXPOSURE.0, "value": EXPOSURE.1},
         ],
     });
-    let users = mcp.servers.iter().map(|server| match &server.transport {
+    let missing = mcp
+        .servers
+        .iter()
+        .filter(|server| !configured.contains(server.name.as_str()));
+    let users = missing.map(|server| match &server.transport {
         McpServerTransport::Stdio(stdio) => json!({
             "name": server.name,
             "command": stdio.command,
