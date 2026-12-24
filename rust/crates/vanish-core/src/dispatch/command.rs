@@ -4,8 +4,8 @@
 use tokio::sync::OwnedMutexGuard;
 use vanish_contracts::{
     CommandId, OrchestrationV2Command as Client,
-    OrchestrationV2CommandMessageDispatch as MessageDispatch,
-    OrchestrationV2CommandThreadForkSourcePoint as SourcePoint, RunId, ThreadId,
+    OrchestrationV2CommandMessageDispatchDispatchMode as DispatchMode,
+    OrchestrationV2ThreadForkSourcePoint as SourcePoint, RunId, ThreadId,
 };
 
 use super::context::{self, Transient};
@@ -14,7 +14,7 @@ use super::{Dispatcher, StartQueued};
 use crate::decide::{self, Decision, View, items::TurnItemExt, metadata, policy};
 use crate::model::{
     Command, Commit, CommandReceipt, DispatchOptions, DispatchResult, DomainEvent, Error,
-    ReceiptStatus, Rejection, ServerCommand,
+    EventExt, ReceiptStatus, Rejection, ServerCommand,
 };
 use crate::store::reads;
 
@@ -241,15 +241,19 @@ impl Dispatcher {
         let thread = self
             .env
             .store
-            .read(move |conn| Ok(View::new(conn).thread(&thread_id)?))
+            .read(move |conn| {
+                Ok(View::new(conn).thread(&thread_id)?.map(|thread| {
+                    (thread.runtime_mode.clone(), thread.interaction_mode.clone())
+                }))
+            })
             .await?;
         match thread {
-            Some(thread) => policy::refuse_above(
+            Some((runtime_mode, interaction_mode)) => policy::refuse_above(
                 &limit,
                 command.command_id(),
                 command.thread_id(),
-                &thread.runtime_mode,
-                &thread.interaction_mode,
+                &runtime_mode,
+                &interaction_mode,
             ),
             None => Ok(()),
         }
@@ -265,8 +269,10 @@ impl Dispatcher {
         let overtakes = message.restart_continuation_of_run_id.is_none()
             && message.steer_follow_up_of_run_id.is_none()
             && matches!(
-                message.dispatch_mode.type_name(),
-                "start_immediately" | "queue_after_active" | "defer_start"
+                message.dispatch_mode,
+                DispatchMode::StartImmediately(_)
+                    | DispatchMode::QueueAfterActive(_)
+                    | DispatchMode::DeferStart(_)
             );
         if !overtakes {
             return Ok(());
@@ -490,7 +496,6 @@ impl Dispatcher {
         let claimed = result.stored_events.iter().any(|event| {
             matches!(&event.event, DomainEvent::SubagentUpdated(event)
                 if event.payload.completion_delivery.as_ref()
-                    .and_then(Option::as_ref)
                     .is_some_and(|delivery| delivery.state.as_str() == "claimed"))
         });
         let offers_self = match client(command) {
