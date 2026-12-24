@@ -6,8 +6,8 @@ mod serve;
 
 use serde::{Deserialize, Serialize};
 use vanish_contracts::{
-    CommandId, EnvironmentId, OrchestrationV2RunStatus as RunStatus, OrchestrationV2ThreadReference,
-    RunId, RuntimeRequestId, ThreadId,
+    CommandId, EnvironmentId, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2ThreadReference, RunId, RuntimeRequestId, ThreadId,
 };
 
 pub use follow::Work;
@@ -66,6 +66,14 @@ struct Halt {
 }
 
 /// Whose work it is, as the other computer shows it.
-fn sender(here: &EnvironmentId, thread_id: ThreadId, title: Option<String>) -> OrchestrationV2ThreadReference {
-    OrchestrationV2ThreadReference { thread_id, environment_id: Some(here.clone()), title }
+fn sender(
+    here: &EnvironmentId,
+    thread_id: ThreadId,
+    title: Option<String>,
+) -> OrchestrationV2ThreadReference {
+    OrchestrationV2ThreadReference {
+        thread_id,
+        environment_id: Some(here.clone()),
+        title,
+    }
 }

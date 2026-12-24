@@ -182,7 +182,12 @@ impl Host for ToolHost {
             let snapshot = self.providers.snapshot(account.id());
             let known = configs.iter().any(|own| own.path == path);
             if let Some(snapshot) = snapshot.filter(|_| !known) {
-                configs.push(AgentConfig { agent, driver: snapshot.driver, path, format });
+                configs.push(AgentConfig {
+                    agent,
+                    driver: snapshot.driver,
+                    path,
+                    format,
+                });
             }
         }
         (configs, self.environment.home.clone())

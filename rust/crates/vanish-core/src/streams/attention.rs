@@ -6,8 +6,9 @@ use std::collections::{HashMap, HashSet};
 use tokio::sync::broadcast::error::RecvError;
 use unicode_segmentation::UnicodeSegmentation as _;
 use vanish_contracts::{
-    DateTimeUtc, EnvironmentId, OrchestrationV2Run as Run, OrchestrationV2RuntimeRequest as RuntimeRequest,
-    OrchestrationV2TurnItem as TurnItem, PeersPassOnInput, ThreadId,
+    DateTimeUtc, EnvironmentId, OrchestrationV2Run as Run,
+    OrchestrationV2RuntimeRequest as RuntimeRequest, OrchestrationV2TurnItem as TurnItem,
+    PeersPassOnInput, ThreadId,
 };
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, params};
 use vanish_rpc::Json;
@@ -504,13 +505,19 @@ fn pass(conn: &Connection, input: &PeersPassOnInput, now: i64) -> Result<bool, E
     let next = next.saturating_add(1);
     let mut writer = Writer {
         conn,
-        from: Some(From { id, label: &input.label }),
+        from: Some(From {
+            id,
+            label: &input.label,
+        }),
         last: newest(conn)?,
         now,
         wrote: false,
     };
     if input.is_whole {
-        let open = input.items.iter().map(|item| format!("{id}:{}", item.sequence));
+        let open = input
+            .items
+            .iter()
+            .map(|item| format!("{id}:{}", item.sequence));
         let open = serde_json::Value::from(open.collect::<Vec<_>>()).to_string();
         writer.clear(
             next,
@@ -522,7 +529,11 @@ fn pass(conn: &Connection, input: &PeersPassOnInput, now: i64) -> Result<bool, E
     for item in &input.items {
         match (kind_of(&item.attention), item.clears) {
             (Some(AttentionKind::Cleared), Some(cleared)) => {
-                writer.clear(next, "a.origin_id = ?1 AND a.ref_id = ?2", [id, &format!("{id}:{cleared}")])?;
+                writer.clear(
+                    next,
+                    "a.origin_id = ?1 AND a.ref_id = ?2",
+                    [id, &format!("{id}:{cleared}")],
+                )?;
             }
             (Some(kind), None) => writer.insert(
                 next,
@@ -547,7 +558,11 @@ impl Store {
     /// # Errors
     ///
     /// When the database refuses.
-    pub async fn pass_attention(&self, input: PeersPassOnInput, now: DateTimeUtc) -> Result<(), Error> {
+    pub async fn pass_attention(
+        &self,
+        input: PeersPassOnInput,
+        now: DateTimeUtc,
+    ) -> Result<(), Error> {
         self.transact(move |tx| {
             if pass(tx.conn(), &input, now.epoch_millis())? {
                 tx.publish_attention();

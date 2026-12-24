@@ -79,19 +79,27 @@ fn row(conn: &Connection, id: &str) -> Result<Option<Row>, Error> {
     let found = conn
         .prepare_cached("SELECT state, thread_id, message FROM peer_moves WHERE id = ?1")?
         .query_row([id], |row| {
-            Ok(Row { state: row.get(0)?, thread_id: row.get(1)?, message: row.get(2)? })
+            Ok(Row {
+                state: row.get(0)?,
+                thread_id: row.get(1)?,
+                message: row.get(2)?,
+            })
         })
         .optional()?;
     Ok(found)
 }
 
 fn status_of(row: Option<Row>) -> Status {
-    let Some(row) = row else { return Status::Unknown };
+    let Some(row) = row else {
+        return Status::Unknown;
+    };
     match (row.state.as_str(), row.thread_id.map(ThreadId::new)) {
         ("imported" | "landed", Some(Ok(thread_id))) => Status::Landed { thread_id },
         ("received", _) => Status::Received,
         ("landing", _) => Status::Landing,
-        ("failed", _) => Status::Failed { message: row.message.unwrap_or_default() },
+        ("failed", _) => Status::Failed {
+            message: row.message.unwrap_or_default(),
+        },
         ("cancelled", _) => Status::Cancelled,
         _ => Status::Unknown,
     }
@@ -151,7 +159,9 @@ impl Reader {
                 .map_err(io::Error::other)?;
             self.held = frame.into_data().unwrap_or_default();
         }
-        let most = usize::try_from(most).unwrap_or(usize::MAX).min(self.held.len());
+        let most = usize::try_from(most)
+            .unwrap_or(usize::MAX)
+            .min(self.held.len());
         Ok(self.held.split_to(most))
     }
 
@@ -216,7 +226,15 @@ impl Arrivals {
     ) -> Self {
         let git = MoveGit::new(host.git());
         let landings = Mutex::default();
-        Self(Arc::new(Inner { host, threads, assets, git, landings, tasks, stop }))
+        Self(Arc::new(Inner {
+            host,
+            threads,
+            assets,
+            git,
+            landings,
+            tasks,
+            stop,
+        }))
     }
 
     fn folder(&self, id: &str) -> PathBuf {
@@ -225,13 +243,24 @@ impl Arrivals {
 
     async fn status(&self, id: &str) -> Result<Status, Error> {
         let id = id.to_owned();
-        let row = self.0.threads.env().store.read(move |conn| row(conn, &id)).await?;
+        let row = self
+            .0
+            .threads
+            .env()
+            .store
+            .read(move |conn| row(conn, &id))
+            .await?;
         Ok(status_of(row))
     }
 
     /// Answers a request below [`PATH`].
     pub(super) async fn answer(&self, request: Request<Incoming>) -> Response<Body> {
-        let rest = request.uri().path().strip_prefix(PATH).unwrap_or_default().to_owned();
+        let rest = request
+            .uri()
+            .path()
+            .strip_prefix(PATH)
+            .unwrap_or_default()
+            .to_owned();
         let (id, action) = rest.split_once('/').unwrap_or((&rest, ""));
         let answered = match (request.method(), id, action) {
             (&Method::POST, CHECK, "") => return self.check(request.into_body()).await,
@@ -258,7 +287,10 @@ impl Arrivals {
         let host = &self.0.host;
         let store = &self.0.threads.env().store;
         let refusal = |message: String| {
-            Ok(Prospect { refusal: Some(message), ..Prospect::default() })
+            Ok(Prospect {
+                refusal: Some(message),
+                ..Prospect::default()
+            })
         };
         if host.account(&question.driver, &question.account).is_none() {
             let provider = provider_name(question.driver.as_str());
@@ -283,7 +315,11 @@ impl Arrivals {
         let mut projects = Vec::new();
         for project in store.read(reads::projects).await? {
             if project.deleted_at.is_none()
-                && host.repository(project.workspace_root.clone()).await.as_ref() == Some(repository)
+                && host
+                    .repository(project.workspace_root.clone())
+                    .await
+                    .as_ref()
+                    == Some(repository)
             {
                 projects.push(Choice {
                     id: project.project_id,
@@ -292,7 +328,10 @@ impl Arrivals {
                 });
             }
         }
-        Ok(Prospect { projects, refusal: None })
+        Ok(Prospect {
+            projects,
+            refusal: None,
+        })
     }
 
     /// Takes the files of a move. Sent again, they replace what came before.
@@ -303,7 +342,11 @@ impl Arrivals {
             Ok(status) => return answer_json(&status),
             Err(error) => return internal(&error),
         }
-        let part = self.0.host.moves_dir().join(format!("part-{}", Uuid::new_v4().simple()));
+        let part = self
+            .0
+            .host
+            .moves_dir()
+            .join(format!("part-{}", Uuid::new_v4().simple()));
         let received = self.store(id, &part, body).await;
         if !matches!(received, Ok(Ok(_)))
             && let Err(error) = tokio::fs::remove_dir_all(&part).await
@@ -326,9 +369,14 @@ impl Arrivals {
     ) -> Result<Result<Status, &'static str>, Trouble> {
         const INVALID: &str = "The other computer could not read this move. Update Vanish on both.";
         tokio::fs::create_dir_all(part).await?;
-        let mut reader = Reader { body, held: Bytes::new() };
+        let mut reader = Reader {
+            body,
+            held: Bytes::new(),
+        };
         let size = reader.exactly(4).await?;
-        let size = <[u8; 4]>::try_from(size).map(u32::from_be_bytes).unwrap_or(u32::MAX);
+        let size = <[u8; 4]>::try_from(size)
+            .map(u32::from_be_bytes)
+            .unwrap_or(u32::MAX);
         if size > MAX_MANIFEST {
             return Ok(Err(INVALID));
         }
@@ -342,7 +390,9 @@ impl Arrivals {
         tokio::fs::write(part.join("manifest.json"), text).await?;
         for (index, entry) in manifest.files.iter().enumerate() {
             if !matches!(entry.what, What::Folder { .. }) {
-                reader.to_file(&part.join(index.to_string()), entry.size).await?;
+                reader
+                    .to_file(&part.join(index.to_string()), entry.size)
+                    .await?;
             }
         }
 
@@ -355,7 +405,10 @@ impl Arrivals {
             .transact(move |tx| {
                 let conn = tx.conn();
                 let before = status_of(row(conn, &id)?);
-                if !matches!(before, Status::Unknown | Status::Received | Status::Failed { .. }) {
+                if !matches!(
+                    before,
+                    Status::Unknown | Status::Received | Status::Failed { .. }
+                ) {
                     return Ok(Ok(before));
                 }
                 if let Err(error) = replace(&part, &folder) {
@@ -392,19 +445,30 @@ impl Arrivals {
 
     /// The landing under way, or a new one.
     fn landing(&self, id: &str) -> Landing {
-        let mut landings = self.0.landings.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut landings = self
+            .0
+            .landings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if let Some(landing) = landings.get(id) {
             return landing.clone();
         }
         let (told, done) = watch::channel(false);
-        let landing = Landing { cancel: self.0.stop.child_token(), done };
+        let landing = Landing {
+            cancel: self.0.stop.child_token(),
+            done,
+        };
         landings.insert(id.to_owned(), landing.clone());
         let (this, id, cancel) = (self.clone(), id.to_owned(), landing.cancel.clone());
         self.0.tasks.spawn(async move {
             if let Err(error) = this.bring_down(&id, &cancel).await {
                 tracing::error!(%error, "the state of a move could not be written down");
             }
-            let mut landings = this.0.landings.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut landings = this
+                .0
+                .landings
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             landings.remove(&id);
             drop(landings);
             let _ = told.send(true);
@@ -414,7 +478,12 @@ impl Arrivals {
 
     async fn bring_down(&self, id: &str, cancel: &CancellationToken) -> Result<(), Error> {
         let taken = self
-            .update(id, "state = 'received'", "state = 'landing', message = NULL", Vec::new())
+            .update(
+                id,
+                "state = 'received'",
+                "state = 'landing', message = NULL",
+                Vec::new(),
+            )
             .await?;
         if !taken {
             return Ok(());
@@ -428,7 +497,8 @@ impl Arrivals {
         self.undo(made).await;
         if self.0.stop.is_cancelled() {
             // Not its failure: it is asked to land again once this server is back.
-            self.update(id, "state = 'landing'", "state = 'received'", Vec::new()).await?;
+            self.update(id, "state = 'landing'", "state = 'received'", Vec::new())
+                .await?;
             return Ok(());
         }
         let set = if cancel.is_cancelled() {
@@ -436,7 +506,8 @@ impl Arrivals {
         } else {
             "state = 'failed', message = ?3"
         };
-        self.update(id, "state = 'landing'", set, vec![message]).await?;
+        self.update(id, "state = 'landing'", set, vec![message])
+            .await?;
         self.forget_files(id).await;
         Ok(())
     }
@@ -449,9 +520,8 @@ impl Arrivals {
         set: &str,
         values: Vec<String>,
     ) -> Result<bool, Error> {
-        let sql = format!(
-            "UPDATE peer_moves SET {set}, updated_at = ?2 WHERE id = ?1 AND {expected}"
-        );
+        let sql =
+            format!("UPDATE peer_moves SET {set}, updated_at = ?2 WHERE id = ?1 AND {expected}");
         let id = id.to_owned();
         self.0
             .threads
@@ -489,7 +559,12 @@ impl Arrivals {
         }
     }
 
-    async fn make(&self, id: &str, cancel: &CancellationToken, made: &mut Made) -> Result<(), Trouble> {
+    async fn make(
+        &self,
+        id: &str,
+        cancel: &CancellationToken,
+        made: &mut Made,
+    ) -> Result<(), Trouble> {
         let folder = self.folder(id);
         let text = tokio::fs::read(folder.join("manifest.json")).await?;
         let mut manifest: Manifest =
@@ -517,14 +592,19 @@ impl Arrivals {
             .collect();
         let workspace = match (&manifest.project_id, &manifest.work) {
             (Some(project), Some(work)) => {
-                self.check_out(id, project, work, &files, cancel, made).await?
+                self.check_out(id, project, work, &files, cancel, made)
+                    .await?
             }
-            _ => self.unpack(id, &thread_id, &manifest.title, files.clone(), made).await?,
+            _ => {
+                self.unpack(id, &thread_id, &manifest.title, files.clone(), made)
+                    .await?
+            }
         };
         if cancel.is_cancelled() {
             return Err(Trouble(CANCELLED.to_owned()));
         }
-        self.take_attachments(&thread_id, &mut manifest, &files, made).await?;
+        self.take_attachments(&thread_id, &mut manifest, &files, made)
+            .await?;
         if cancel.is_cancelled() {
             return Err(Trouble(CANCELLED.to_owned()));
         }
@@ -574,7 +654,9 @@ impl Arrivals {
     ) -> Result<Workspace, Trouble> {
         let project = project_id.clone();
         let store = &self.0.threads.env().store;
-        let project = store.read(move |conn| reads::project(conn, &project)).await?;
+        let project = store
+            .read(move |conn| reads::project(conn, &project))
+            .await?;
         let project = project.ok_or_else(|| Trouble("The project is gone.".to_owned()))?;
         let settings = self.0.host.worktrees(project_id);
         let Some(directory) = settings.directory else {
@@ -603,7 +685,13 @@ impl Arrivals {
         };
         let path = worktree_path.to_string_lossy().into_owned();
         let places = vec![project.workspace_root.clone(), path.clone()];
-        self.update(id, "state = 'landing'", "repo_root = ?3, worktree = ?4", places).await?;
+        self.update(
+            id,
+            "state = 'landing'",
+            "repo_root = ?3, worktree = ?4",
+            places,
+        )
+        .await?;
         let input = ApplyInput {
             repo_root,
             worktree_path,
@@ -630,7 +718,11 @@ impl Arrivals {
             .map_err(|error| Trouble(error.to_string()))?;
         let branch = applied.branch.clone();
         made.workspace = Some(Taken::Checkout(Box::new(applied)));
-        Ok(Workspace { project_id: Some(project_id.clone()), path: Some(path), branch })
+        Ok(Workspace {
+            project_id: Some(project_id.clone()),
+            path: Some(path),
+            branch,
+        })
     }
 
     async fn unpack(
@@ -649,13 +741,23 @@ impl Arrivals {
             .map_err(Trouble)?
             .ok_or_else(|| Trouble("Could not create a No project folder.".to_owned()))?;
         made.workspace = Some(Taken::Folder(PathBuf::from(&folder)));
-        self.update(id, "state = 'landing'", "worktree = ?3", vec![folder.clone()]).await?;
+        self.update(
+            id,
+            "state = 'landing'",
+            "worktree = ?3",
+            vec![folder.clone()],
+        )
+        .await?;
         let place = PathBuf::from(&folder);
         tokio::task::spawn_blocking(move || scratch::place(&place, &files))
             .await
             .map_err(|error| Trouble(error.to_string()))?
             .map_err(Trouble)?;
-        Ok(Workspace { project_id: Some(project), path: Some(folder), branch: None })
+        Ok(Workspace {
+            project_id: Some(project),
+            path: Some(folder),
+            branch: None,
+        })
     }
 
     /// Stores the files of the messages, and gives the messages their ids here.
@@ -675,7 +777,9 @@ impl Arrivals {
             .collect();
         for message in &mut manifest.messages {
             for attachment in std::mem::take(&mut message.attachments) {
-                let Some(from) = stored.get(id_of(&attachment)) else { continue };
+                let Some(from) = stored.get(id_of(&attachment)) else {
+                    continue;
+                };
                 let from = (*from).clone();
                 let taken = self.0.assets.receive(thread_id, attachment, from).await?;
                 if let Some(attachment) = taken {
@@ -693,7 +797,13 @@ impl Arrivals {
         thread_id: ThreadId,
         workspace: Workspace,
     ) -> Result<MovedChat, Trouble> {
-        let groups = self.0.threads.env().settings.settings().thread_groups_enabled;
+        let groups = self
+            .0
+            .threads
+            .env()
+            .settings
+            .settings()
+            .thread_groups_enabled;
         let command_id = CommandId::new(format!("command:thread-import:{thread_id}"));
         let command_id = command_id.map_err(|error| Trouble(error.to_string()))?;
         let project_id = workspace
@@ -750,7 +860,9 @@ impl Arrivals {
             CommandId::new(format!("command:thread-import:{thread_id}:continue")),
             MessageId::new(format!("{thread_id}:continue")),
         );
-        let (Ok(command_id), Ok(message_id)) = ids else { return };
+        let (Ok(command_id), Ok(message_id)) = ids else {
+            return;
+        };
         let message = OrchestrationV2CommandMessageDispatch {
             creation_source: OrchestrationV2CreationSource::Mcp,
             linked_sender: Some(sender),
@@ -760,8 +872,9 @@ impl Arrivals {
         if let Err(error) = self.0.threads.dispatch(message).await {
             tracing::warn!(%error, "the agent of a chat that moved here could not go on");
         }
-        if let Err(error) =
-            self.update(id, "state = 'imported'", "state = 'landed'", Vec::new()).await
+        if let Err(error) = self
+            .update(id, "state = 'imported'", "state = 'landed'", Vec::new())
+            .await
         {
             tracing::warn!(%error, "the end of a move could not be written down");
         }
@@ -772,7 +885,11 @@ impl Arrivals {
         let store = &self.0.threads.env().store;
         loop {
             let landing = {
-                let landings = self.0.landings.lock().unwrap_or_else(PoisonError::into_inner);
+                let landings = self
+                    .0
+                    .landings
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
                 landings.get(id).cloned()
             };
             if let Some(mut landing) = landing {
@@ -836,16 +953,21 @@ impl Arrivals {
     }
 
     async fn finish(&self, cut: &Cut) {
-        let Some(Ok(thread_id)) = cut.thread_id.clone().map(ThreadId::new) else { return };
+        let Some(Ok(thread_id)) = cut.thread_id.clone().map(ThreadId::new) else {
+            return;
+        };
         let manifest = tokio::fs::read(self.folder(&cut.id).join("manifest.json")).await;
-        let manifest = manifest.ok().and_then(|text| serde_json::from_slice::<Manifest>(&text).ok());
+        let manifest = manifest
+            .ok()
+            .and_then(|text| serde_json::from_slice::<Manifest>(&text).ok());
         if let Some(manifest) = manifest {
             let sender = OrchestrationV2LinkedSender {
                 environment_id: manifest.source.environment_id,
                 thread_id: manifest.source.thread_id,
                 title: manifest.title,
             };
-            self.go_on(&cut.id, thread_id, sender, manifest.continuation).await;
+            self.go_on(&cut.id, thread_id, sender, manifest.continuation)
+                .await;
         }
         self.forget_files(&cut.id).await;
     }
@@ -853,7 +975,10 @@ impl Arrivals {
     async fn take_back(&self, cut: &Cut) -> Result<(), Error> {
         match (&cut.repo_root, &cut.worktree) {
             (Some(root), Some(worktree)) => {
-                self.0.git.discard(Path::new(root), Path::new(worktree), &cut.id).await;
+                self.0
+                    .git
+                    .discard(Path::new(root), Path::new(worktree), &cut.id)
+                    .await;
             }
             (None, Some(folder)) => {
                 if let Err(error) = tokio::fs::remove_dir_all(folder).await
@@ -865,7 +990,8 @@ impl Arrivals {
             _ => {}
         }
         let set = "state = 'received', repo_root = NULL, worktree = NULL";
-        self.update(&cut.id, "state = 'landing'", set, Vec::new()).await?;
+        self.update(&cut.id, "state = 'landing'", set, Vec::new())
+            .await?;
         Ok(())
     }
 

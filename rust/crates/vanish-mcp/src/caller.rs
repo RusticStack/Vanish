@@ -6,10 +6,10 @@ use serde_json::{Map, Value};
 use vanish_contracts::{
     ModelSelection, OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
     OrchestrationV2CreationSource, OrchestrationV2DelegatedFrom,
-    OrchestrationV2PendingBackgroundTask as BackgroundTask,
-    OrchestrationV2Run, OrchestrationV2ThreadReference as Reference,
-    OrchestrationV2ThreadShell as Shell, OrchestratorMcpFailureCode as Code, ProjectId,
-    ProviderInstanceId, ProviderInteractionMode, RuntimeMode, ThreadId,
+    OrchestrationV2PendingBackgroundTask as BackgroundTask, OrchestrationV2Run,
+    OrchestrationV2ThreadReference as Reference, OrchestrationV2ThreadShell as Shell,
+    OrchestratorMcpFailureCode as Code, ProjectId, ProviderInstanceId, ProviderInteractionMode,
+    RuntimeMode, ThreadId,
 };
 use vanish_core::decide::View;
 use vanish_core::decide::thread_state::is_active_run;
@@ -150,7 +150,10 @@ impl<'a> Call<'a> {
 
     /// Whether the call starts work on a task of a chat on another computer.
     pub fn delegates(&self) -> bool {
-        self.caller.asker.visitor().is_some_and(|visitor| visitor.delegates)
+        self.caller
+            .asker
+            .visitor()
+            .is_some_and(|visitor| visitor.delegates)
     }
 
     pub fn keys(&self, key: Option<&str>) -> Keys {

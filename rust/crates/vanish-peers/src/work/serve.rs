@@ -8,8 +8,8 @@ use serde_json::json;
 use vanish_contracts::{OrchestrationV2Command, OrchestrationV2CommandThreadStop, lit};
 use vanish_core::store::reads;
 use vanish_core::threads::{
-    Interrupt, Interrupted, StopTasks, ThreadError, Threads, Wait, is_terminal_run, question_digest,
-    run_outcome,
+    Interrupt, Interrupted, StopTasks, ThreadError, Threads, Wait, is_terminal_run,
+    question_digest, run_outcome,
 };
 use vanish_http::{Body, empty, json_response};
 
@@ -21,11 +21,18 @@ pub(crate) struct Workplace(pub(crate) Threads);
 
 /// A chat or a run that is gone stays gone; anything else may work later.
 fn refused(error: &ThreadError) -> Response<Body> {
-    let gone = matches!(error, ThreadError::NotFound { .. } | ThreadError::RunNotFound { .. });
+    let gone = matches!(
+        error,
+        ThreadError::NotFound { .. } | ThreadError::RunNotFound { .. }
+    );
     if !gone {
         tracing::warn!(%error, "could not answer another computer about its task");
     }
-    let status = if gone { StatusCode::GONE } else { StatusCode::INTERNAL_SERVER_ERROR };
+    let status = if gone {
+        StatusCode::GONE
+    } else {
+        StatusCode::INTERNAL_SERVER_ERROR
+    };
     refuse(status, &error.to_string())
 }
 
@@ -34,7 +41,12 @@ impl Workplace {
         if request.method() != Method::POST {
             return empty(StatusCode::METHOD_NOT_ALLOWED);
         }
-        let path = request.uri().path().strip_prefix(PATH).unwrap_or_default().to_owned();
+        let path = request
+            .uri()
+            .path()
+            .strip_prefix(PATH)
+            .unwrap_or_default()
+            .to_owned();
         match path.as_str() {
             LOOK => match read_json(request.into_body()).await {
                 Ok(look) => {
@@ -79,13 +91,23 @@ impl Workplace {
             }),
             None => None,
         };
-        Ok(Seen { status, questions: waited.pending_questions, report })
+        Ok(Seen {
+            status,
+            questions: waited.pending_questions,
+            report,
+        })
     }
 
     /// Stops the chat as its Stop button does. When the task is one of several in the chat and does
     /// not run now, only its own run is taken out.
     async fn stop(&self, halt: Halt) -> Result<(), ThreadError> {
-        let Halt { command_id, thread_id, run_id, reason, by } = halt;
+        let Halt {
+            command_id,
+            thread_id,
+            run_id,
+            reason,
+            by,
+        } = halt;
         let id = thread_id.clone();
         let (thread, runs) = self
             .0
@@ -94,7 +116,10 @@ impl Workplace {
             .read(move |conn| Ok((reads::thread(conn, &id)?, reads::live_runs(conn, &id)?)))
             .await?;
         if thread.is_none() {
-            return Err(ThreadError::NotFound { project_id: None, thread_id });
+            return Err(ThreadError::NotFound {
+                project_id: None,
+                thread_id,
+            });
         }
         let working = runs.iter().find(|run| run.status.as_str() != "queued");
         let own = run_id.filter(|id| working.is_some_and(|run| run.id != *id));
@@ -122,7 +147,12 @@ impl Workplace {
             stop_delegated_tasks: Some(false),
         });
         self.0.dispatch(stop).await?;
-        let tasks = StopTasks { thread_id, command_id, reason, stopped_by: Some(by) };
+        let tasks = StopTasks {
+            thread_id,
+            command_id,
+            reason,
+            stopped_by: Some(by),
+        };
         self.0.stop_tasks(&tasks).await
     }
 }

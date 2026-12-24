@@ -266,7 +266,9 @@ pub(crate) fn receive(
         return Ok(None);
     };
     let id = match &named {
-        ChatAttachment::File(file) => format!("{id}{}", file_extension(&file.name).replace('.', "-")),
+        ChatAttachment::File(file) => {
+            format!("{id}{}", file_extension(&file.name).replace('.', "-"))
+        }
         _ => id,
     };
     let Some((taken, stored)) = renamed(&named, &id) else {

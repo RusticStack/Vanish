@@ -54,16 +54,26 @@ async fn connect(port: u16) -> Option<TcpStream> {
         SocketAddr::from((Ipv6Addr::LOCALHOST, port)),
     ];
     let connecting = TcpStream::connect(addresses.as_slice());
-    tokio::time::timeout(CONNECT_WITHIN, connecting).await.ok()?.ok()
+    tokio::time::timeout(CONNECT_WITHIN, connecting)
+        .await
+        .ok()?
+        .ok()
 }
 
 /// Answers a path below [`PATH`].
 pub(crate) async fn answer(server: Arc<Server>, mut request: Request<Incoming>) -> Response<Body> {
-    let port = request.uri().path().strip_prefix(PATH).and_then(|port| port.parse::<u16>().ok());
+    let port = request
+        .uri()
+        .path()
+        .strip_prefix(PATH)
+        .and_then(|port| port.parse::<u16>().ok());
     let Some(port) = port.filter(|port| *port > 0) else {
         return empty(StatusCode::NOT_FOUND);
     };
-    let wanted = request.headers().get(header::UPGRADE).is_some_and(|value| value == PROTOCOL);
+    let wanted = request
+        .headers()
+        .get(header::UPGRADE)
+        .is_some_and(|value| value == PROTOCOL);
     if request.method() != Method::GET || !wanted {
         return empty(StatusCode::BAD_REQUEST);
     }

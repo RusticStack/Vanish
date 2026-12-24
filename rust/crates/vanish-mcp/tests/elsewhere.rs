@@ -46,7 +46,10 @@ impl Others for Road {
             label: label.to_owned(),
             reachable,
         };
-        let all = vec![one(THERE, "Laptop", true), one("environment:off", "Tower", false)];
+        let all = vec![
+            one(THERE, "Laptop", true),
+            one("environment:off", "Tower", false),
+        ];
         Box::pin(std::future::ready(Ok(all)))
     }
 
@@ -170,15 +173,26 @@ async fn a_tool_runs_on_the_computer_it_names() {
     let pair = Pair::of("threads").await;
     let listed = pair.call("vanish_environment_links", json!({})).await;
     assert_eq!(listed["environmentId"], HERE);
-    assert_eq!(listed["links"][0], json!({ "environmentId": THERE, "label": "Laptop", "reachable": true }));
+    assert_eq!(
+        listed["links"][0],
+        json!({ "environmentId": THERE, "label": "Laptop", "reachable": true })
+    );
 
     let read = json!({ "environmentId": THERE, "threadId": "thread:a" });
     let read = pair.call("vanish_thread_read", read).await;
     assert_eq!(read["thread"]["threadId"], "thread:a", "{read}");
     // This computer's own id means here.
     let asked = pair.road.asked.lock().unwrap().len();
-    pair.call("vanish_thread_read", json!({ "environmentId": HERE, "threadId": CALLER })).await;
-    pair.call("vanish_thread_read", json!({ "environmentId": "", "threadId": CALLER })).await;
+    pair.call(
+        "vanish_thread_read",
+        json!({ "environmentId": HERE, "threadId": CALLER }),
+    )
+    .await;
+    pair.call(
+        "vanish_thread_read",
+        json!({ "environmentId": "", "threadId": CALLER }),
+    )
+    .await;
     assert_eq!(pair.road.asked.lock().unwrap().len(), asked);
 
     let sent = json!({ "environmentId": THERE, "threadId": "thread:a", "message": "Hello" });
@@ -192,16 +206,24 @@ async fn a_tool_runs_on_the_computer_it_names() {
     let sender = json!({ "environmentId": HERE, "threadId": CALLER, "title": "The caller" });
     assert_eq!(message["linkedSender"], sender, "{message}");
 
-    let (code, text) =
-        pair.refusal("vanish_thread_read", json!({ "environmentId": THERE })).await;
+    let (code, text) = pair
+        .refusal("vanish_thread_read", json!({ "environmentId": THERE }))
+        .await;
     assert_eq!(
         (code.as_str(), text.as_str()),
-        ("target_required", "Pass threadId: the calling thread is on another computer.")
+        (
+            "target_required",
+            "Pass threadId: the calling thread is on another computer."
+        )
     );
     let read = |place: &str| json!({ "environmentId": place, "threadId": "thread:a" });
-    let (_, text) = pair.refusal("vanish_thread_read", read("environment:off")).await;
+    let (_, text) = pair
+        .refusal("vanish_thread_read", read("environment:off"))
+        .await;
     assert!(text.starts_with("Tower does not answer now."), "{text}");
-    let (_, text) = pair.refusal("vanish_thread_read", read("environment:none")).await;
+    let (_, text) = pair
+        .refusal("vanish_thread_read", read("environment:none"))
+        .await;
     assert!(text.contains("has the id environment:none"), "{text}");
     pair.stop().await;
 }
@@ -218,7 +240,10 @@ async fn work_that_was_asked_for_twice_is_done_once() {
     let lost = pair.call("vanish_thread_launch", lost).await;
     assert_ne!(first["threadId"], lost["threadId"]);
     let launched = pair.there.commands().await;
-    let made = launched.iter().filter(|(_, kind)| kind == "thread.create").count();
+    let made = launched
+        .iter()
+        .filter(|(_, kind)| kind == "thread.create")
+        .count();
     assert_eq!(made, 2, "{launched:?}");
     let chat = pair.thread(first["threadId"].as_str().unwrap()).await;
     assert_eq!(chat["launchedFrom"]["threadId"], CALLER, "{chat}");
@@ -233,7 +258,10 @@ async fn a_task_there_belongs_to_the_chat_here() {
     let target = json!({ "environmentId": THERE, "projectId": PROJECT });
     let ask = json!({ "task": "Count", "title": "Counting", "target": target });
     let task = pair.call("delegate_task", ask).await;
-    assert_eq!((&task["status"], &task["childThreadId"]), (&json!("running"), &Value::Null));
+    assert_eq!(
+        (&task["status"], &task["childThreadId"]),
+        (&json!("running"), &Value::Null)
+    );
     assert_eq!(task["remoteChild"]["label"], "Laptop");
     let child = task["remoteChild"]["threadId"].as_str().unwrap();
     let chat = pair.thread(child).await;
@@ -257,13 +285,22 @@ async fn a_task_there_belongs_to_the_chat_here() {
     .unwrap();
     pair.here.threads.dispatch(end).await.unwrap();
     let status = pair.call("task_status", json!({ "taskId": id })).await;
-    assert_eq!((&status["status"], &status["summary"]), (&json!("completed"), &json!("One, two")));
+    assert_eq!(
+        (&status["status"], &status["summary"]),
+        (&json!("completed"), &json!("One, two"))
+    );
 
     // Another message to that chat is a task again.
     let more = json!({ "environmentId": THERE, "threadId": child, "message": "And on" });
     let more = pair.call("vanish_thread_send", more).await;
-    let next = pair.call("task_status", json!({ "taskId": more["taskId"] })).await;
-    assert_eq!((&next["status"], &next["summary"]), (&json!("running"), &Value::Null), "{next}");
+    let next = pair
+        .call("task_status", json!({ "taskId": more["taskId"] }))
+        .await;
+    assert_eq!(
+        (&next["status"], &next["summary"]),
+        (&json!("running"), &Value::Null),
+        "{next}"
+    );
     pair.stop().await;
 }
 
@@ -284,9 +321,15 @@ async fn a_move_is_only_asked_for() {
     let pair = Pair::of("threads").await;
     let asked = json!({ "environmentId": THERE, "continuationPrompt": "Go on" });
     let asked = pair.call("vanish_thread_handoff", asked).await;
-    assert_eq!((&asked["state"], &asked["label"]), (&json!("proposed"), &json!("Laptop")));
+    assert_eq!(
+        (&asked["state"], &asked["label"]),
+        (&json!("proposed"), &json!("Laptop"))
+    );
     let text = asked["message"].as_str().unwrap();
-    assert!(text.starts_with("The user was asked to confirm the move to Laptop in a card."), "{text}");
+    assert!(
+        text.starts_with("The user was asked to confirm the move to Laptop in a card."),
+        "{text}"
+    );
     let asked = pair.call("vanish_thread_handoff", json!({})).await;
     assert_eq!(asked["label"], Value::Null);
     pair.stop().await;

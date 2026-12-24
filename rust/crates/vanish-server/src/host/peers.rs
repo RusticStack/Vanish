@@ -89,7 +89,10 @@ impl Host for PeerHost {
         worktree: Option<&'a str>,
     ) -> BoxFuture<'a, Result<Vec<TrackedFolder>, String>> {
         let (task_folders, home) = (Arc::clone(&self.task_folders), self.records.home_text());
-        let (root, tracked) = (project.workspace_root.clone(), project.tracked_folders.clone());
+        let (root, tracked) = (
+            project.workspace_root.clone(),
+            project.tracked_folders.clone(),
+        );
         let worktree = worktree.map(str::to_owned);
         Box::pin(blocking(move || {
             let Some(worktree) = worktree else {
@@ -100,7 +103,9 @@ impl Host for PeerHost {
                 };
                 return Ok(found.into_iter().map(folder).collect());
             };
-            let found = task_folders.find(&worktree).map_err(|error| error.to_string())?;
+            let found = task_folders
+                .find(&worktree)
+                .map_err(|error| error.to_string())?;
             let repositories = found.into_iter().flat_map(|folder| folder.repositories);
             Ok(repositories
                 .map(|repository| TrackedFolder {
@@ -114,7 +119,9 @@ impl Host for PeerHost {
     fn worktrees(&self, project: &ProjectId) -> Worktrees {
         let settings = self.records.settings.settings();
         let own = project_settings(&settings, project).and_then(|own| own.worktree_submodules);
-        let directory = self.records.worktrees_directory(&settings.worktrees_directory);
+        let directory = self
+            .records
+            .worktrees_directory(&settings.worktrees_directory);
         Worktrees {
             directory: directory.map(PathBuf::from),
             submodules: own.or(settings.worktree_submodules).map(submodule_mode),
@@ -124,7 +131,8 @@ impl Host for PeerHost {
     fn scratch_project(&self) -> BoxFuture<'_, Result<ProjectId, String>> {
         Box::pin(async {
             let made = self.workspaces.ensure_scratch().await;
-            made.map(|made| made.project_id).map_err(|error| error.to_string())
+            made.map(|made| made.project_id)
+                .map_err(|error| error.to_string())
         })
     }
 

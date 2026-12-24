@@ -49,7 +49,11 @@ fn turned_down(error: ThreadHandoffError) -> Failure {
 impl Others for OtherComputers {
     fn list(&self) -> BoxFuture<'_, Result<Vec<Elsewhere>, Failure>> {
         Box::pin(async move {
-            let all = self.directory.all().await.map_err(|error| unreadable(&error))?;
+            let all = self
+                .directory
+                .all()
+                .await
+                .map_err(|error| unreadable(&error))?;
             let shown = |computer: vanish_peers::Computer| Elsewhere {
                 environment_id: computer.environment_id,
                 label: computer.label,
@@ -66,21 +70,27 @@ impl Others for OtherComputers {
         within: Duration,
     ) -> BoxFuture<'a, Result<Reply, NoReply>> {
         Box::pin(async move {
-            let found = self.directory.find(there).await.map_err(|error| {
-                NoReply::Refused(unreadable(&error).message)
-            })?;
+            let found = self
+                .directory
+                .find(there)
+                .await
+                .map_err(|error| NoReply::Refused(unreadable(&error).message))?;
             let computer = found.ok_or(NoReply::Unknown)?;
             let Some(address) = &computer.address else {
                 return Err(NoReply::Off(computer.label));
             };
             let asked = call(address, Method::POST, PATH, Some(question), within).await;
             asked.map_err(|error| match error {
-                    CallError::Off(_) => NoReply::Off(computer.label),
-                    CallError::Unreachable(_) => NoReply::Lost(computer.label),
-                    CallError::Refused { status: StatusCode::NOT_FOUND, .. } => NoReply::Refused(
-                        format!("Vanish on {} is too old for this. Update it there.", computer.label),
-                    ),
-                    CallError::Refused { message, .. } => NoReply::Refused(message),
+                CallError::Off(_) => NoReply::Off(computer.label),
+                CallError::Unreachable(_) => NoReply::Lost(computer.label),
+                CallError::Refused {
+                    status: StatusCode::NOT_FOUND,
+                    ..
+                } => NoReply::Refused(format!(
+                    "Vanish on {} is too old for this. Update it there.",
+                    computer.label
+                )),
+                CallError::Refused { message, .. } => NoReply::Refused(message),
             })
         })
     }
@@ -93,7 +103,10 @@ impl Others for OtherComputers {
         Box::pin(async move {
             self.work.cancel(task, reason).await.map_err(|error| {
                 tracing::warn!(%error, task = %task.id, "a cancelled task was not recorded");
-                Failure::new(Code::OrchestrationError, "Unable to record the cancellation.")
+                Failure::new(
+                    Code::OrchestrationError,
+                    "Unable to record the cancellation.",
+                )
             })
         })
     }
@@ -109,7 +122,10 @@ impl Others for OtherComputers {
             continuation_prompt: request.continuation_prompt,
         };
         Box::pin(async move {
-            let asked = self.moves.propose(&chat.thread_id, &chat.instance_id, proposal).await;
+            let asked = self
+                .moves
+                .propose(&chat.thread_id, &chat.instance_id, proposal)
+                .await;
             asked.map_err(turned_down)
         })
     }
@@ -133,7 +149,9 @@ pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> R
     // Dropped with this future when the one who asked is gone.
     let (_asked, cancel) = Cancel::never();
     // On its own, so that a chat that is being started is not left half made.
-    let running = server.tasks.spawn(async move { mcp.call_from(question, cancel).await });
+    let running = server
+        .tasks
+        .spawn(async move { mcp.call_from(question, cancel).await });
     match running.await {
         Ok(reply) => json_response(StatusCode::OK, &json!(reply)),
         Err(error) => {

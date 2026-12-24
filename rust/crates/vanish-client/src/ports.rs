@@ -69,7 +69,13 @@ async fn connect(core: &Core, key: &ServerKey, port: u16) -> Result<Upgraded, Ht
 }
 
 /// Leads every connection there. Each has a connection of its own to the server.
-async fn serve(core: Rc<Core>, key: ServerKey, port: u16, v4: TcpListener, v6: Option<TcpListener>) {
+async fn serve(
+    core: Rc<Core>,
+    key: ServerKey,
+    port: u16,
+    v4: TcpListener,
+    v6: Option<TcpListener>,
+) {
     let mut open = JoinSet::new();
     loop {
         tokio::select! {
@@ -95,8 +101,17 @@ fn refused(message: String) -> CommandError {
 
 fn known(core: &Core, key: &ServerKey, port: u16) -> Option<ForwardedPort> {
     core.with(|state| {
-        let forward = state.servers.get(key)?.forwards.iter().find(|held| held.port == port)?;
-        Some(ForwardedPort { server: key.clone(), port, local_port: forward.local_port })
+        let forward = state
+            .servers
+            .get(key)?
+            .forwards
+            .iter()
+            .find(|held| held.port == port)?;
+        Some(ForwardedPort {
+            server: key.clone(),
+            port,
+            local_port: forward.local_port,
+        })
     })
 }
 
@@ -108,13 +123,15 @@ pub(crate) async fn open(
     if let Some(open) = known(&core, &key, port) {
         return Ok(open);
     }
-    connect(&core, &key, port).await.map_err(|error| match error {
-        HttpError::Status(404) => refused(format!("Nothing answers on port {port} there.")),
-        error => refused(format!("Port {port} could not be opened here: {error}.")),
-    })?;
+    connect(&core, &key, port)
+        .await
+        .map_err(|error| match error {
+            HttpError::Status(404) => refused(format!("Nothing answers on port {port} there.")),
+            error => refused(format!("Port {port} could not be opened here: {error}.")),
+        })?;
     let listening = listen_near(port).await;
-    let (local_port, v4, v6) =
-        listening.map_err(|error| refused(format!("Port {port} could not be opened here: {error}.")))?;
+    let (local_port, v4, v6) = listening
+        .map_err(|error| refused(format!("Port {port} could not be opened here: {error}.")))?;
     // Asked twice at once, the first one stays.
     if let Some(open) = known(&core, &key, port) {
         return Ok(open);
@@ -122,12 +139,20 @@ pub(crate) async fn open(
     let listening = Task::spawn(serve(core.clone(), key.clone(), port, v4, v6));
     core.with(|state| {
         let (server, changes) = state.server(&key)?;
-        server.forwards.push(Forward { port, local_port, _listening: listening });
+        server.forwards.push(Forward {
+            port,
+            local_port,
+            _listening: listening,
+        });
         changes.ports = true;
         Some(())
     })
     .ok_or(CommandError::Stopped)?;
-    Ok(ForwardedPort { server: key, port, local_port })
+    Ok(ForwardedPort {
+        server: key,
+        port,
+        local_port,
+    })
 }
 
 pub(crate) fn close(core: &Core, key: &ServerKey, port: u16) {

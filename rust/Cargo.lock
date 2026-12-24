@@ -3857,6 +3857,7 @@ dependencies = [
  "uuid",
  "vanish-contracts",
  "vanish-http",
+ "vanish-office",
  "vanish-workspace",
 ]
 
@@ -4158,12 +4159,21 @@ dependencies = [
  "vanish-github",
  "vanish-http",
  "vanish-projects",
- "vanish-recordings",
  "vanish-rpc",
  "vanish-settings",
  "vanish-setup",
  "vanish-workflows",
  "vanish-workspace",
+]
+
+[[package]]
+name = "vanish-office"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
+ "tempfile",
+ "thiserror 2.0.24",
+ "zip",
 ]
 
 [[package]]
@@ -4296,7 +4306,6 @@ dependencies = [
  "vanish-contracts",
  "vanish-core",
  "vanish-db",
- "vanish-recordings",
  "vanish-settings",
 ]
 

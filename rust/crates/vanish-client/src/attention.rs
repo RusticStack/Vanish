@@ -173,7 +173,11 @@ async fn follow(
         *from_now = false;
         set_error(core, key, None);
         core.with(|state| {
-            let own: Vec<_> = state.servers.values().filter_map(Server::environment_id).collect();
+            let own: Vec<_> = state
+                .servers
+                .values()
+                .filter_map(Server::environment_id)
+                .collect();
             let Some(server) = state.servers.get_mut(key) else {
                 return;
             };

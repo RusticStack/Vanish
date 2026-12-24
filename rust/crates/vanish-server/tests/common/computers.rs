@@ -61,7 +61,12 @@ impl Computer {
 
     fn with(name: &str, has_vendors: bool) -> Self {
         let folders = Folders::new();
-        let mut computer = Self { folders, program: None, peer: None, has_vendors };
+        let mut computer = Self {
+            folders,
+            program: None,
+            peer: None,
+            has_vendors,
+        };
         if has_vendors {
             fakes::install_vendors(computer.folders.root.path(), &computer.log());
         }
@@ -111,7 +116,9 @@ impl Computer {
     }
 
     pub fn thread(&self, id: &str) -> Value {
-        self.peer().call::<m::GetThreadProjection>(json!({ "threadId": id })).unwrap()
+        self.peer()
+            .call::<m::GetThreadProjection>(json!({ "threadId": id }))
+            .unwrap()
     }
 
     pub fn handoff(&self) -> Value {

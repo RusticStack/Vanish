@@ -9,10 +9,10 @@ use serde_json::{Map, Value, json};
 use vanish_contracts::{
     CommandId, EnvironmentId, ModelSelection, NodeId,
     OrchestrationV2DelegatedCompletionTaskDeliveryState as DeliveryState,
-    OrchestrationV2DomainEvent as Event,
-    OrchestrationV2RemoteTaskChild as RemoteChild, OrchestrationV2Subagent as Task,
-    OrchestrationV2ThreadShell as Shell, OrchestrationV2TurnItemStatus as TaskState,
-    OrchestratorMcpDelegateTaskInput, OrchestratorMcpDelegateTaskInputIsolation as Isolation,
+    OrchestrationV2DomainEvent as Event, OrchestrationV2RemoteTaskChild as RemoteChild,
+    OrchestrationV2Subagent as Task, OrchestrationV2ThreadShell as Shell,
+    OrchestrationV2TurnItemStatus as TaskState, OrchestratorMcpDelegateTaskInput,
+    OrchestratorMcpDelegateTaskInputIsolation as Isolation,
     OrchestratorMcpDelegateTaskInputMode as Mode, OrchestratorMcpDelegateTaskResult,
     OrchestratorMcpDelegateTaskResultRemoteChild, OrchestratorMcpFailureCode as Code,
     OrchestratorMcpProviderCapability, OrchestratorMcpTarget, OrchestratorMcpThreadHandoffInput,
@@ -57,7 +57,9 @@ pub(crate) fn target(
     if tool.name == MOVE {
         return Ok(None);
     }
-    let Some(asked) = arguments.shift_remove(TARGET) else { return Ok(None) };
+    let Some(asked) = arguments.shift_remove(TARGET) else {
+        return Ok(None);
+    };
     let asked = asked.as_str().map(str::trim).unwrap_or_default();
     // Some models fill in every argument.
     if asked.is_empty() || asked == here.as_str() {
@@ -68,7 +70,9 @@ pub(crate) fn target(
             "This action acts as the calling thread, which is here. Omit environmentId.",
         ));
     }
-    EnvironmentId::new(asked).map(Some).map_err(|error| Failure::invalid(error.to_string()))
+    EnvironmentId::new(asked)
+        .map(Some)
+        .map_err(|error| Failure::invalid(error.to_string()))
 }
 
 fn no_reply(there: &EnvironmentId, why: NoReply) -> Failure {
@@ -78,11 +82,15 @@ fn no_reply(there: &EnvironmentId, why: NoReply) -> Failure {
         )),
         NoReply::Off(label) => Failure::new(
             Code::OrchestrationError,
-            format!("{label} does not answer now. It may be asleep, turned off or not connected. Nothing was done there."),
+            format!(
+                "{label} does not answer now. It may be asleep, turned off or not connected. Nothing was done there."
+            ),
         ),
         NoReply::Lost(label) => Failure::new(
             Code::OrchestrationError,
-            format!("{label} stopped answering. What was asked may have happened there: look before you repeat it."),
+            format!(
+                "{label} stopped answering. What was asked may have happened there: look before you repeat it."
+            ),
         ),
         NoReply::Refused(message) => Failure::new(Code::OrchestrationError, message),
     }
@@ -127,23 +135,32 @@ struct Launched {
 
 /// The task a command wrote down, unless it was a repeated one.
 fn recorded_task(result: &DispatchResult) -> Option<&Task> {
-    result.stored_events.iter().find_map(|stored| match &stored.event {
-        Event::SubagentUpdated(event) => Some(&event.payload),
-        _ => None,
-    })
+    result
+        .stored_events
+        .iter()
+        .find_map(|stored| match &stored.event {
+            Event::SubagentUpdated(event) => Some(&event.payload),
+            _ => None,
+        })
 }
 
 impl Call<'_> {
     fn others(&self) -> Result<&dyn Others, Failure> {
         self.mcp.host.others().ok_or_else(|| {
-            Failure::denied("This server cannot reach other computers. Leave out environmentId to work here.")
+            Failure::denied(
+                "This server cannot reach other computers. Leave out environmentId to work here.",
+            )
         })
     }
 
     /// The calling chat, as the other computer is told of it. Only one that still works may
     /// change something there.
     async fn visitor(&self) -> Result<Visitor, Failure> {
-        let caller = if self.tool.read_only { self.reads().await? } else { self.acts().await? };
+        let caller = if self.tool.read_only {
+            self.reads().await?
+        } else {
+            self.acts().await?
+        };
         Ok(Visitor {
             environment_id: self.mcp.host.environment_id(),
             thread_id: caller.chat().map(|chat| chat.id.clone()),
@@ -164,7 +181,11 @@ impl Call<'_> {
         let others = self.others()?;
         // One that is told apart by a key, or only reads, can be asked again.
         let repeats = question.arguments.contains_key("clientRequestId")
-            || self.mcp.catalog.get(&question.tool).is_some_and(|tool| tool.read_only);
+            || self
+                .mcp
+                .catalog
+                .get(&question.tool)
+                .is_some_and(|tool| tool.read_only);
         let mut reply = others.ask(there, question, within).await;
         if repeats && matches!(reply, Err(NoReply::Lost(_))) {
             reply = others.ask(there, question, within).await;
@@ -187,7 +208,10 @@ impl Call<'_> {
             )
             .into());
         }
-        let takes_key = self.tool.properties().is_some_and(|all| all.contains_key("clientRequestId"));
+        let takes_key = self
+            .tool
+            .properties()
+            .is_some_and(|all| all.contains_key("clientRequestId"));
         let own_key = arguments.contains_key("clientRequestId");
         if takes_key && !own_key {
             arguments.insert("clientRequestId".to_owned(), uuid().into());
@@ -196,7 +220,11 @@ impl Call<'_> {
             return self.wait_there(there, arguments, from).await;
         }
         let tool = self.tool.name.clone();
-        let question = Question { tool, arguments, from };
+        let question = Question {
+            tool,
+            arguments,
+            from,
+        };
         let value = self.ask(there, &question, WITHIN).await?;
         if self.tool.name != "vanish_thread_send" || self.own_id().is_none() {
             return Ok(value);
@@ -262,7 +290,10 @@ impl Call<'_> {
             continuation_prompt: input.continuation_prompt,
         };
         let label = self.others()?.propose_move(origin, request).await?;
-        let to = label.as_ref().map(|label| format!(" to {label}")).unwrap_or_default();
+        let to = label
+            .as_ref()
+            .map(|label| format!(" to {label}"))
+            .unwrap_or_default();
         Ok(json!({
             "state": "proposed",
             "environmentId": environment_id,
@@ -298,7 +329,11 @@ impl Call<'_> {
                 from: from.clone(),
             };
             let page: ProjectPage = decoded(self.ask(there, &question, WITHIN).await?)?;
-            matches.extend(page.projects.into_iter().filter(|own| repository_key(own) == Some(key)));
+            matches.extend(
+                page.projects
+                    .into_iter()
+                    .filter(|own| repository_key(own) == Some(key)),
+            );
             cursor = page.next_cursor.filter(|next| *next > at);
         }
         let message = match matches.as_slice() {
@@ -337,7 +372,9 @@ impl Call<'_> {
         };
         let Capabilities { providers } = decoded(self.ask(there, &question, WITHIN).await?)?;
         if let Some(named) = named {
-            let known = providers.iter().find(|account| account.provider_instance_id == *named);
+            let known = providers
+                .iter()
+                .find(|account| account.provider_instance_id == *named);
             if let Some(known) = known.filter(|known| known.driver_kind != *driver) {
                 return Err(Failure::invalid(format!(
                     "Provider instance {named} there uses driver {}, not {driver}.",
@@ -374,17 +411,24 @@ impl Call<'_> {
         let inherited = &parent.model_selection;
         let own_driver = self.mcp.host.driver(&inherited.instance_id);
         let named = target.provider_instance_id.as_ref();
-        let driver = target.driver_kind.as_ref().or(own_driver.as_ref().filter(|_| named.is_none()));
+        let driver = target
+            .driver_kind
+            .as_ref()
+            .or(own_driver.as_ref().filter(|_| named.is_none()));
         let instance_id = match (driver, named) {
             (Some(driver), named) => {
-                self.account_there(there, from, driver, named, &inherited.instance_id).await?
+                self.account_there(there, from, driver, named, &inherited.instance_id)
+                    .await?
             }
             (None, Some(named)) => named.clone(),
             (None, None) => inherited.instance_id.clone(),
         };
         let same = instance_id == inherited.instance_id
             || (driver.is_some() && driver == own_driver.as_ref());
-        let model = target.model.clone().or_else(|| same.then(|| inherited.model.clone()));
+        let model = target
+            .model
+            .clone()
+            .or_else(|| same.then(|| inherited.model.clone()));
         let model = model.ok_or_else(|| {
             Failure::new(
                 Code::TargetRequired,
@@ -395,8 +439,17 @@ impl Call<'_> {
             .options
             .as_ref()
             .map(|options| ProviderOptionSelections(options.0.clone()))
-            .or_else(|| inherited.options.clone().filter(|_| same && model == inherited.model));
-        Ok(ModelSelection { instance_id, model, options })
+            .or_else(|| {
+                inherited
+                    .options
+                    .clone()
+                    .filter(|_| same && model == inherited.model)
+            });
+        Ok(ModelSelection {
+            instance_id,
+            model,
+            options,
+        })
     }
 
     /// `delegate_task` with `target.environmentId`: a chat there does the task, and this chat keeps
@@ -486,7 +539,11 @@ impl Call<'_> {
                 let mut stop = Map::new();
                 stop.insert("threadId".to_owned(), json!(launched.thread_id));
                 let tool = "vanish_thread_interrupt".to_owned();
-                let question = Question { tool, arguments: stop, from };
+                let question = Question {
+                    tool,
+                    arguments: stop,
+                    from,
+                };
                 if let Err(error) = self.ask(there, &question, REPLY_WITHIN).await {
                     tracing::warn!(%error, "it could not be stopped there");
                 }
@@ -502,7 +559,10 @@ impl Call<'_> {
             None => self.task_there(there, &launched.thread_id, None).await?,
         };
         let id = id.ok_or_else(|| {
-            Failure::new(Code::OrchestrationError, "The delegated task was not recorded.")
+            Failure::new(
+                Code::OrchestrationError,
+                "The delegated task was not recorded.",
+            )
         })?;
         let mut timed_out = false;
         if waits {
@@ -549,7 +609,10 @@ impl Call<'_> {
     ) -> Result<Option<NodeId>, Failure> {
         let tasks = self.remote_tasks(there, thread).await?;
         let found = tasks.into_iter().find(|task| {
-            let of = task.remote_child.as_ref().and_then(|child| child.run_id.as_ref());
+            let of = task
+                .remote_child
+                .as_ref()
+                .and_then(|child| child.run_id.as_ref());
             run.is_none() || of == run
         });
         Ok(found.map(|task| task.id))
@@ -562,11 +625,13 @@ impl Call<'_> {
     ) -> Result<Vec<Task>, Failure> {
         let (own, there, thread) = (self.thread_id()?.clone(), there.clone(), thread.clone());
         self.read(move |conn| {
-            let mut tasks = vanish_core::decide::View::new(conn).subagents(&own)?.to_vec();
+            let mut tasks = vanish_core::decide::View::new(conn)
+                .subagents(&own)?
+                .to_vec();
             tasks.retain(|task| {
-                task.remote_child.as_ref().is_some_and(|child| {
-                    child.environment_id == there && child.thread_id == thread
-                })
+                task.remote_child
+                    .as_ref()
+                    .is_some_and(|child| child.environment_id == there && child.thread_id == thread)
             });
             Ok(tasks)
         })
@@ -593,7 +658,9 @@ impl Call<'_> {
             return Ok(None);
         };
         let parent = self.chat().await?;
-        let Ok(owner) = self.parent_run(&parent, "").await else { return Ok(None) };
+        let Ok(owner) = self.parent_run(&parent, "").await else {
+            return Ok(None);
+        };
         // The id of the message there is the send's, so a repeated send is written down once.
         let command = CommandId::new(format!(
             "command:remote-followup:{}:{}:{}",
@@ -626,7 +693,10 @@ impl Call<'_> {
         match self.mcp.threads.dispatch(command).await {
             Ok(recorded) => match recorded_task(&recorded) {
                 Some(task) => Ok(Some(task.id.clone())),
-                None => self.task_there(there, &sent.thread_id, Some(&sent.run_id)).await,
+                None => {
+                    self.task_there(there, &sent.thread_id, Some(&sent.run_id))
+                        .await
+                }
             },
             Err(error) => {
                 tracing::warn!(%error, "a follow-up on another computer was not recorded");
@@ -661,7 +731,10 @@ impl Call<'_> {
     ) -> Result<OrchestratorMcpDelegateTaskResult, Failure> {
         let task = self.remote_task(id).await?;
         let task = task.ok_or_else(|| {
-            Failure::new(Code::OrchestrationError, "The delegated task was not recorded.")
+            Failure::new(
+                Code::OrchestrationError,
+                "The delegated task was not recorded.",
+            )
         })?;
         let ended = task.result.is_some();
         let status = match task.status {
@@ -671,14 +744,18 @@ impl Call<'_> {
             TaskState::Interrupted => "interrupted",
             _ => "completed",
         };
-        let is_new = task.completion_delivery.as_ref().is_none_or(|delivery| match delivery.state {
-            DeliveryState::Acknowledged => false,
-            // It was told as part of another answer of that chat.
-            DeliveryState::Disposed => delivery.shared_remote_result.is_some(),
-            _ => true,
-        });
+        let is_new =
+            task.completion_delivery
+                .as_ref()
+                .is_none_or(|delivery| match delivery.state {
+                    DeliveryState::Acknowledged => false,
+                    // It was told as part of another answer of that chat.
+                    DeliveryState::Disposed => delivery.shared_remote_result.is_some(),
+                    _ => true,
+                });
         if ended && is_new {
-            self.acknowledge(&task.id, "task-status-acknowledge").await?;
+            self.acknowledge(&task.id, "task-status-acknowledge")
+                .await?;
         }
         let child = task.remote_child.ok_or_else(Failure::unavailable)?;
         let title = child.title.as_deref().unwrap_or(&child.label);
@@ -718,7 +795,11 @@ impl Call<'_> {
         })
     }
 
-    pub(super) async fn cancel_there(&self, task: &Task, reason: Option<&str>) -> Result<(), Failure> {
+    pub(super) async fn cancel_there(
+        &self,
+        task: &Task,
+        reason: Option<&str>,
+    ) -> Result<(), Failure> {
         self.others()?.cancel(task, reason.map(str::to_owned)).await
     }
 }

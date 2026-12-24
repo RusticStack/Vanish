@@ -15,8 +15,8 @@ use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 use vanish_contracts::{
     CommandId, DelegatedTaskNotificationSource, EnvironmentId, MessageId,
-    MonitorNotificationSourcePullRequestSectionOutcome as Outcome, NodeId, OrchestrationV2AppThread,
-    OrchestrationV2Command, OrchestrationV2CommandMessageDispatch,
+    MonitorNotificationSourcePullRequestSectionOutcome as Outcome, NodeId,
+    OrchestrationV2AppThread, OrchestrationV2Command, OrchestrationV2CommandMessageDispatch,
     OrchestrationV2CommandMessageDispatchDispatchMode as DispatchMode,
     OrchestrationV2CommandMessageDispatchDispatchModeQueueAfterActive as QueueAfterActive,
     OrchestrationV2CommandQueuedRunCancel, OrchestrationV2Notification,
@@ -31,8 +31,8 @@ use vanish_core::store::reads;
 use vanish_core::threads::Threads;
 
 use super::{HOLD_SECONDS, Halt, LOOK, Look, PATH, Report, STOP, Seen, sender};
-use crate::{Directory, invalid};
 use crate::http::{CallError, call};
+use crate::{Directory, invalid};
 
 const LONGEST_PAUSE: Duration = Duration::from_secs(5 * 60);
 const FIRST_PAUSE: Duration = Duration::from_secs(2);
@@ -68,7 +68,10 @@ impl From<Error> for Trouble {
 impl From<CallError> for Trouble {
     fn from(error: CallError) -> Self {
         match error {
-            CallError::Refused { status: StatusCode::GONE, message } => Self::Final(message),
+            CallError::Refused {
+                status: StatusCode::GONE,
+                message,
+            } => Self::Final(message),
             error => Self::Later(error.to_string()),
         }
     }
@@ -80,7 +83,10 @@ fn is_open(task: &Task) -> bool {
 
 /// Whether its chat there may still work although the task has ended here.
 fn owes_stop(task: &Task) -> bool {
-    let stopped = task.remote_child.as_ref().and_then(|child| child.stopped_there);
+    let stopped = task
+        .remote_child
+        .as_ref()
+        .and_then(|child| child.stopped_there);
     let ended_here = matches!(task.status, ItemStatus::Cancelled | ItemStatus::Interrupted);
     !is_open(task) && (stopped == Some(false) || (ended_here && stopped != Some(true)))
 }
@@ -125,7 +131,14 @@ impl Work {
         stop: CancellationToken,
     ) -> Self {
         let following = Mutex::default();
-        Self(Arc::new(Inner { here, threads, directory, following, tasks, stop }))
+        Self(Arc::new(Inner {
+            here,
+            threads,
+            directory,
+            following,
+            tasks,
+            stop,
+        }))
     }
 
     async fn task(&self, id: &NodeId) -> Result<Option<(Task, Child)>, Error> {
@@ -140,7 +153,12 @@ impl Work {
 
     async fn thread(&self, id: &ThreadId) -> Result<Option<OrchestrationV2AppThread>, Error> {
         let id = id.clone();
-        self.0.threads.env().store.read(move |conn| reads::thread(conn, &id)).await
+        self.0
+            .threads
+            .env()
+            .store
+            .read(move |conn| reads::thread(conn, &id))
+            .await
     }
 
     async fn ask<T: serde::de::DeserializeOwned>(
@@ -153,10 +171,15 @@ impl Work {
         let found = self.0.directory.find(&child.environment_id).await?;
         let Some(computer) = found else {
             let label = &child.label;
-            return Err(Trouble::Final(format!("{label} is no longer one of the user's computers.")));
+            return Err(Trouble::Final(format!(
+                "{label} is no longer one of the user's computers."
+            )));
         };
         let Some(address) = computer.address else {
-            return Err(Trouble::Later(format!("{} does not answer.", computer.label)));
+            return Err(Trouble::Later(format!(
+                "{} does not answer.",
+                computer.label
+            )));
         };
         let path = format!("{PATH}{what}");
         Ok(call(&address, Method::POST, &path, Some(question), within).await?)
@@ -172,7 +195,10 @@ impl Work {
     ) -> Result<(), Trouble> {
         let run = child.run_id.as_ref().map_or("", |id| id.as_str());
         let command_id = CommandId::new(format!("command:remote-task:{key}:{}:{run}", task.id));
-        let title = self.thread(&task.thread_id).await?.map(|thread| thread.title);
+        let title = self
+            .thread(&task.thread_id)
+            .await?
+            .map(|thread| thread.title);
         let halt = Halt {
             command_id: command_id.map_err(invalid)?,
             thread_id: child.thread_id.clone(),
@@ -180,7 +206,10 @@ impl Work {
             reason,
             by: sender(&self.0.here, task.thread_id.clone(), title),
         };
-        match self.ask::<serde_json::Value>(child, STOP, &halt, within).await {
+        match self
+            .ask::<serde_json::Value>(child, STOP, &halt, within)
+            .await
+        {
             // Nothing is left there to stop.
             Err(Trouble::Final(_)) => Ok(()),
             answer => answer.map(drop),
@@ -190,8 +219,11 @@ impl Work {
     /// Ends the task here. The first result stands, so a second end does no harm; every try is a
     /// command of its own, so one that was refused does not block the next.
     async fn end(&self, task: &Task, stops: Option<u64>, end: End) -> Result<(), Error> {
-        let command_id =
-            CommandId::new(format!("command:remote-task-complete:{}:{}", task.id, Uuid::new_v4()));
+        let command_id = CommandId::new(format!(
+            "command:remote-task-complete:{}:{}",
+            task.id,
+            Uuid::new_v4()
+        ));
         let (remote_result_run_id, executed_model) = end.report.unzip();
         let command = ServerCommand::DelegatedTaskRemoteComplete {
             command_id: command_id.map_err(invalid)?,
@@ -214,12 +246,19 @@ impl Work {
     }
 
     /// One look at the task. `true` once nothing is left to do for it.
-    async fn step(&self, id: &NodeId, known: &mut HashSet<RuntimeRequestId>) -> Result<bool, Trouble> {
+    async fn step(
+        &self,
+        id: &NodeId,
+        known: &mut HashSet<RuntimeRequestId>,
+    ) -> Result<bool, Trouble> {
         let mut published = self.0.threads.env().store.subscribe();
-        let Some((task, child)) = self.task(id).await? else { return Ok(true) };
+        let Some((task, child)) = self.task(id).await? else {
+            return Ok(true);
+        };
         if owes_stop(&task) {
             let key = format!("stop-{}", child.stop_count.unwrap_or(0));
-            self.stop_there(&task, &child, &key, None, CANCEL_WITHIN * 3).await?;
+            self.stop_there(&task, &child, &key, None, CANCEL_WITHIN * 3)
+                .await?;
             let end = End {
                 status: result_status(task.status),
                 result: task.result.clone().unwrap_or_default(),
@@ -229,7 +268,10 @@ impl Work {
             self.end(&task, child.stop_count, end).await?;
         }
         if !is_open(&task) {
-            return Ok(self.task(id).await?.is_none_or(|(task, _)| !owes_stop(&task)));
+            return Ok(self
+                .task(id)
+                .await?
+                .is_none_or(|(task, _)| !owes_stop(&task)));
         }
         let look = Look {
             thread_id: child.thread_id.clone(),
@@ -245,11 +287,21 @@ impl Work {
         if let Some(open) = &seen.questions {
             self.tell_questions(&task, &child, known, open).await?;
         }
-        if task.status == ItemStatus::Pending && seen.status.is_some_and(|now| now != RunStatus::Queued) {
+        if task.status == ItemStatus::Pending
+            && seen.status.is_some_and(|now| now != RunStatus::Queued)
+        {
             self.started(&task).await?;
         }
         let end = match (seen.status, seen.report) {
-            (_, Some(Report { run_id, status, text, executed_model })) => End {
+            (
+                _,
+                Some(Report {
+                    run_id,
+                    status,
+                    text,
+                    executed_model,
+                }),
+            ) => End {
                 status: status_text(status),
                 result: text,
                 report: Some((run_id, executed_model)),
@@ -265,7 +317,10 @@ impl Work {
         };
         self.end(&task, child.stop_count, end).await?;
         // A cancel that came first keeps its result and still wants the chat there stopped.
-        Ok(self.task(id).await?.is_none_or(|(task, _)| !is_open(&task) && !owes_stop(&task)))
+        Ok(self
+            .task(id)
+            .await?
+            .is_none_or(|(task, _)| !is_open(&task) && !owes_stop(&task)))
     }
 
     async fn started(&self, task: &Task) -> Result<(), Error> {
@@ -294,9 +349,14 @@ impl Work {
         open: &[RuntimeRequestId],
     ) -> Result<(), Error> {
         let prefix = remote_question_prefix(&task.id);
-        let answered: Vec<_> = known.iter().filter(|id| !open.contains(id)).cloned().collect();
+        let answered: Vec<_> = known
+            .iter()
+            .filter(|id| !open.contains(id))
+            .cloned()
+            .collect();
         for id in answered {
-            self.take_back(&task.thread_id, &format!("{prefix}{id}")).await?;
+            self.take_back(&task.thread_id, &format!("{prefix}{id}"))
+                .await?;
             known.remove(&id);
         }
         for id in open {
@@ -317,7 +377,9 @@ impl Work {
 
     async fn take_back(&self, thread_id: &ThreadId, message_id: &str) -> Result<(), Error> {
         let queued = self.queued(thread_id).await?;
-        let Some((run_id, _)) = queued.into_iter().find(|(_, message)| message.as_str() == message_id)
+        let Some((run_id, _)) = queued
+            .into_iter()
+            .find(|(_, message)| message.as_str() == message_id)
         else {
             return Ok(());
         };
@@ -331,7 +393,13 @@ impl Work {
         let cancel = OrchestrationV2Command::QueuedRunCancel(cancel);
         match self.0.threads.dispatch(cancel).await {
             // It started in the meantime; the agent then reads that the question is answered.
-            Err(error) if self.queued(thread_id).await?.iter().any(|(_, id)| id.as_str() == message_id) => {
+            Err(error)
+                if self
+                    .queued(thread_id)
+                    .await?
+                    .iter()
+                    .any(|(_, id)| id.as_str() == message_id) =>
+            {
                 Err(error)
             }
             _ => Ok(()),
@@ -340,17 +408,33 @@ impl Work {
 
     async fn queued(&self, thread_id: &ThreadId) -> Result<Vec<(RunId, MessageId)>, Error> {
         let id = thread_id.clone();
-        let runs = self.0.threads.env().store.read(move |conn| reads::live_runs(conn, &id)).await?;
-        let queued = runs.into_iter().filter(|run| run.status == RunStatus::Queued);
+        let runs = self
+            .0
+            .threads
+            .env()
+            .store
+            .read(move |conn| reads::live_runs(conn, &id))
+            .await?;
+        let queued = runs
+            .into_iter()
+            .filter(|run| run.status == RunStatus::Queued);
         Ok(queued.map(|run| (run.id, run.user_message_id)).collect())
     }
 
     /// The questions its chat was told about and has not read yet.
-    async fn told(&self, thread_id: &ThreadId, task_id: &NodeId) -> Result<HashSet<RuntimeRequestId>, Error> {
+    async fn told(
+        &self,
+        thread_id: &ThreadId,
+        task_id: &NodeId,
+    ) -> Result<HashSet<RuntimeRequestId>, Error> {
         let prefix = remote_question_prefix(task_id);
         let queued = self.queued(thread_id).await?;
-        let ids = queued.iter().filter_map(|(_, id)| id.as_str().strip_prefix(&prefix));
-        Ok(ids.filter_map(|id| RuntimeRequestId::new(id).ok()).collect())
+        let ids = queued
+            .iter()
+            .filter_map(|(_, id)| id.as_str().strip_prefix(&prefix));
+        Ok(ids
+            .filter_map(|id| RuntimeRequestId::new(id).ok())
+            .collect())
     }
 
     async fn follow_to_end(&self, thread_id: &ThreadId, id: &NodeId) {
@@ -380,7 +464,11 @@ impl Work {
                 },
                 Err(Trouble::Later(why)) => why,
             };
-            tracing::info!(task = id.as_str(), why, "a task on another computer is asked after later");
+            tracing::info!(
+                task = id.as_str(),
+                why,
+                "a task on another computer is asked after later"
+            );
             tokio::select! {
                 () = tokio::time::sleep(pause) => pause = next_pause(pause),
                 // The app that has the way to it is back.
@@ -390,8 +478,15 @@ impl Work {
     }
 
     async fn give_up(&self, id: &NodeId, reason: String) -> Result<(), Error> {
-        let Some((task, child)) = self.task(id).await? else { return Ok(()) };
-        let end = End { status: "failed", result: reason, report: None, there: Some("stopped") };
+        let Some((task, child)) = self.task(id).await? else {
+            return Ok(());
+        };
+        let end = End {
+            status: "failed",
+            result: reason,
+            report: None,
+            there: Some("stopped"),
+        };
         self.end(&task, child.stop_count, end).await
     }
 
@@ -399,7 +494,11 @@ impl Work {
     /// looks once more before it ends.
     fn follow(&self, thread_id: ThreadId, id: NodeId) {
         {
-            let mut following = self.0.following.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut following = self
+                .0
+                .following
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             if let Some(again) = following.get_mut(&id) {
                 *again = true;
                 return;
@@ -414,7 +513,11 @@ impl Work {
                     () = this.follow_to_end(&thread_id, &id) => {}
                     () = stop.cancelled() => return,
                 }
-                let mut following = this.0.following.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut following = this
+                    .0
+                    .following
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
                 match following.get_mut(&id) {
                     Some(again) if *again => *again = false,
                     _ => {
@@ -440,8 +543,17 @@ impl Work {
 
     /// Follows every task that is not done, as after a start.
     pub(crate) async fn follow_all(&self) {
-        match self.0.threads.env().store.read(reads::open_remote_tasks).await {
-            Ok(open) => open.into_iter().for_each(|(thread_id, id)| self.follow(thread_id, id)),
+        match self
+            .0
+            .threads
+            .env()
+            .store
+            .read(reads::open_remote_tasks)
+            .await
+        {
+            Ok(open) => open
+                .into_iter()
+                .for_each(|(thread_id, id)| self.follow(thread_id, id)),
             Err(error) => tracing::error!(%error, "could not look for tasks on other computers"),
         }
     }
@@ -452,22 +564,40 @@ impl Work {
     /// # Errors
     /// When the end of the task cannot be written down.
     pub async fn cancel(&self, task: &Task, reason: Option<String>) -> Result<(), Error> {
-        let Some(child) = &task.remote_child else { return Ok(()) };
+        let Some(child) = &task.remote_child else {
+            return Ok(());
+        };
         let key = format!("cancel-{}", Uuid::new_v4());
-        let stopped = self.stop_there(task, child, &key, reason.clone(), CANCEL_WITHIN).await;
+        let stopped = self
+            .stop_there(task, child, &key, reason.clone(), CANCEL_WITHIN)
+            .await;
         let there = stopped.is_ok().then_some("stopped");
         if let Some(result) = &task.result {
             let status = result_status(task.status);
-            let end = End { status, result: result.clone(), report: None, there };
+            let end = End {
+                status,
+                result: result.clone(),
+                report: None,
+                there,
+            };
             return self.end(task, child.stop_count, end).await;
         }
-        let mut result =
-            reason.map_or_else(|| "Cancelled.".to_owned(), |reason| format!("Cancelled: {reason}"));
+        let mut result = reason.map_or_else(
+            || "Cancelled.".to_owned(),
+            |reason| format!("Cancelled: {reason}"),
+        );
         if let Err(Trouble::Final(why) | Trouble::Later(why)) = stopped {
             let label = &child.label;
-            result.push_str(&format!(" It could not be stopped on {label} yet and may still run there: {why}"));
+            result.push_str(&format!(
+                " It could not be stopped on {label} yet and may still run there: {why}"
+            ));
         }
-        let end = End { status: "cancelled", result, report: None, there };
+        let end = End {
+            status: "cancelled",
+            result,
+            report: None,
+            there,
+        };
         self.end(task, child.stop_count, end).await
     }
 }
@@ -510,11 +640,13 @@ fn question(
     let message_id = MessageId::new(format!("{prefix}{id}")).map_err(invalid)?;
     let message = OrchestrationV2CommandMessageDispatch {
         notification: Some(OrchestrationV2Notification {
-            source: OrchestrationV2NotificationSource::DelegatedTask(DelegatedTaskNotificationSource {
-                kind: lit::DelegatedTask,
-                task_ids: vec![task.id.clone()],
-                child_thread_id: None,
-            }),
+            source: OrchestrationV2NotificationSource::DelegatedTask(
+                DelegatedTaskNotificationSource {
+                    kind: lit::DelegatedTask,
+                    task_ids: vec![task.id.clone()],
+                    child_thread_id: None,
+                },
+            ),
             source_run_id: task.run_id.clone(),
             outcome: Outcome::Updated,
             summary: "Delegated task has a question".to_owned(),
@@ -525,7 +657,9 @@ fn question(
                 title: child.title.clone(),
             }]),
         }),
-        dispatch_mode: DispatchMode::QueueAfterActive(QueueAfterActive { r#type: lit::QueueAfterActive }),
+        dispatch_mode: DispatchMode::QueueAfterActive(QueueAfterActive {
+            r#type: lit::QueueAfterActive,
+        }),
         ..crate::plain_message(task.thread_id.clone(), command_id, message_id, text)
     };
     Ok(OrchestrationV2Command::MessageDispatch(Box::new(message)))

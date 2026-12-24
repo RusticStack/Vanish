@@ -7,8 +7,7 @@ use vanish_contracts::{
     OrchestrationV2ConversationMessage, OrchestrationV2CreationSource,
     OrchestrationV2LatestVisibleMessageSummaryRole as Role,
     OrchestrationV2PendingBackgroundTask as PendingTask, OrchestrationV2Run,
-    OrchestrationV2Subagent,
-    OrchestrationV2ThreadHistoryOrigin, OrchestrationV2TurnItem,
+    OrchestrationV2Subagent, OrchestrationV2ThreadHistoryOrigin, OrchestrationV2TurnItem,
     OrchestrationV2TurnItemAssistantMessage, OrchestrationV2TurnItemHandoffRequest,
     OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemUserMessage,
     OrchestrationV2UserMessageInputIntent, ThreadId, TurnItemId,
@@ -150,11 +149,10 @@ pub fn readiness(conn: &Connection, thread_id: &ThreadId) -> Result<Readiness, E
     Ok(Readiness {
         running: live.iter().any(|status| status != "queued"),
         queued: live.iter().any(|status| status == "queued"),
-        subagents_work: shell
-            .is_some_and(|shell| {
-                let mut tasks = shell.pending_background_tasks.iter();
-                tasks.any(|task| matches!(task, PendingTask::Subagent(_)))
-            }),
+        subagents_work: shell.is_some_and(|shell| {
+            let mut tasks = shell.pending_background_tasks.iter();
+            tasks.any(|task| matches!(task, PendingTask::Subagent(_)))
+        }),
         asked_at: newest.map(|run| run.requested_at),
         written_at: written.map(|message| message.created_at),
     })
@@ -205,7 +203,10 @@ pub fn subagent_work(
             Some(id) => reads::thread(conn, id)?,
             None => None,
         };
-        let has_result = task.result.as_deref().is_some_and(|text| !text.trim().is_empty());
+        let has_result = task
+            .result
+            .as_deref()
+            .is_some_and(|text| !text.trim().is_empty());
         let said: Option<OrchestrationV2ConversationMessage> = match &chat {
             Some(chat) if !has_result => rows::one(
                 conn,
@@ -343,7 +344,11 @@ fn records(thread_id: &ThreadId, messages: Vec<MovedMessage>) -> Result<Records,
             thread_id: thread_id.clone(),
             run_id: None,
             node_id: None,
-            role: if said.from_user { Role::User } else { Role::Assistant },
+            role: if said.from_user {
+                Role::User
+            } else {
+                Role::Assistant
+            },
             text: said.text,
             context: None,
             attachments: said.attachments,

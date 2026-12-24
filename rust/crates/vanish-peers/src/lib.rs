@@ -16,8 +16,8 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use vanish_assets::Assets;
 use vanish_contracts::{
-    CommandId, EnvironmentId, MessageId, OrchestrationV2Actor, OrchestrationV2CommandMessageDispatch,
-    OrchestrationV2CommandMessageDispatchDispatchMode,
+    CommandId, EnvironmentId, MessageId, OrchestrationV2Actor,
+    OrchestrationV2CommandMessageDispatch, OrchestrationV2CommandMessageDispatchDispatchMode,
     OrchestrationV2CommandMessageDispatchDispatchModeStartImmediately as StartImmediately,
     OrchestrationV2CreationSource, ThreadId, lit,
 };
@@ -64,7 +64,11 @@ impl Peers {
     #[must_use]
     pub fn new(parts: Parts) -> Self {
         let (stop, tasks) = (CancellationToken::new(), TaskTracker::new());
-        let directory = Directory::new(parts.here.clone(), parts.db.clone(), parts.neighbours.clone());
+        let directory = Directory::new(
+            parts.here.clone(),
+            parts.db.clone(),
+            parts.neighbours.clone(),
+        );
         let moves = Moves::new(&parts, directory.clone(), tasks.clone(), stop.clone());
         let work = Work::new(
             parts.here,
@@ -74,7 +78,15 @@ impl Peers {
             stop.clone(),
         );
         let workplace = Workplace(parts.threads.clone());
-        Self { directory, moves, work, workplace, threads: parts.threads, stop, tasks }
+        Self {
+            directory,
+            moves,
+            work,
+            workplace,
+            threads: parts.threads,
+            stop,
+            tasks,
+        }
     }
 
     /// Answers another server. The caller has checked that it belongs to the same person.
@@ -123,7 +135,10 @@ impl Peers {
 }
 
 fn invalid(error: impl std::fmt::Display) -> Error {
-    Error::StoredRecord { table: "peers", cause: error.to_string() }
+    Error::StoredRecord {
+        table: "peers",
+        cause: error.to_string(),
+    }
 }
 
 fn now() -> vanish_contracts::DateTimeUtc {
@@ -173,7 +188,9 @@ fn plain_message(
         explicit_queue: None,
         delegated_completion: None,
         dispatch_mode: OrchestrationV2CommandMessageDispatchDispatchMode::StartImmediately(
-            StartImmediately { r#type: lit::StartImmediately },
+            StartImmediately {
+                r#type: lit::StartImmediately,
+            },
         ),
     }
 }

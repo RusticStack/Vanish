@@ -17,7 +17,10 @@ pub(super) async fn offer(
     input: PeersOfferInput,
     _: Out<m::PeersOffer>,
 ) -> Result<(), End<Never>> {
-    let _offer = server.peers.directory.offer(input.environment_id, input.port);
+    let _offer = server
+        .peers
+        .directory
+        .offer(input.environment_id, input.port);
     // Until the app ends the stream or its connection does.
     std::future::pending().await
 }
@@ -29,6 +32,9 @@ pub(super) async fn pass_on(
     let passed = server.records.store.pass_attention(input, now()).await;
     passed.map(|()| Empty::default()).map_err(|error| {
         tracing::warn!(%error, "what another server says could not be passed on");
-        PeersPassOnError { tag: Default::default(), message: readable(&error) }
+        PeersPassOnError {
+            tag: Default::default(),
+            message: readable(&error),
+        }
     })
 }

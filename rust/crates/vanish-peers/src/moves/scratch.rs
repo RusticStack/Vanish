@@ -12,8 +12,7 @@ use super::What;
 const MAX_ENTRIES: usize = 10_000;
 pub(super) const MAX_BYTES: u64 = 50 * 1024 * 1024;
 
-const TOO_LARGE: &str =
-    "The No project folder exceeds the move limit of 50 MiB or 10,000 entries.";
+const TOO_LARGE: &str = "The No project folder exceeds the move limit of 50 MiB or 10,000 entries.";
 const UNSUPPORTED: &str = "A No project move cannot include links or special files.";
 const UNREADABLE: &str = "Could not read the No project folder.";
 const UNSAFE: &str = "The No project folder could not be unpacked safely.";
@@ -75,13 +74,17 @@ pub(super) fn list(root: &Path, folder: Option<&Path>) -> Result<Vec<Found>, Str
     let mut bytes = 0;
     for entry in walk {
         let entry = entry.map_err(|error| unreadable(&error))?;
-        let relative = entry.path().strip_prefix(folder).map_err(|error| unreadable(&error))?;
+        let relative = entry
+            .path()
+            .strip_prefix(folder)
+            .map_err(|error| unreadable(&error))?;
         if relative.as_os_str().is_empty() {
             continue;
         }
         let names: Option<Vec<&str>> = relative.iter().map(|name| name.to_str()).collect();
         let path = names.as_ref().map(|names| names.join("/"));
-        let Some(path) = path.filter(|_| !names.iter().flatten().any(|name| is_invalid(name))) else {
+        let Some(path) = path.filter(|_| !names.iter().flatten().any(|name| is_invalid(name)))
+        else {
             return Err(format!(
                 "Cannot move \"{}\". No project moves exclude Git repositories and names with colons or backslashes.",
                 relative.display()
@@ -100,7 +103,11 @@ pub(super) fn list(root: &Path, folder: Option<&Path>) -> Result<Vec<Found>, Str
         if bytes > MAX_BYTES || found.len() == MAX_ENTRIES {
             return Err(TOO_LARGE.to_owned());
         }
-        found.push(Found { what, path: entry.into_path(), size });
+        found.push(Found {
+            what,
+            path: entry.into_path(),
+            size,
+        });
     }
     Ok(found)
 }
@@ -173,7 +180,11 @@ pub(super) fn place(folder: &Path, entries: &[(What, PathBuf)]) -> Result<(), St
     there.retain(|path| !path.is_empty());
     there.sort_unstable();
     wanted.sort_unstable();
-    if there == wanted { Ok(()) } else { Err(NAMES.to_owned()) }
+    if there == wanted {
+        Ok(())
+    } else {
+        Err(NAMES.to_owned())
+    }
 }
 
 #[cfg(test)]
@@ -216,9 +227,15 @@ mod tests {
         assert_eq!(paths_of(&found), expected);
 
         let there = tempfile::tempdir().unwrap();
-        let entries: Vec<_> = found.into_iter().map(|found| (found.what, found.path)).collect();
+        let entries: Vec<_> = found
+            .into_iter()
+            .map(|found| (found.what, found.path))
+            .collect();
         place(there.path(), &entries).unwrap();
-        assert_eq!(fs::read_to_string(there.path().join("notes/a.md")).unwrap(), "a");
+        assert_eq!(
+            fs::read_to_string(there.path().join("notes/a.md")).unwrap(),
+            "a"
+        );
         assert!(there.path().join("empty").is_dir());
     }
 
@@ -240,9 +257,24 @@ mod tests {
         fs::write(&source, "x").unwrap();
         let folder = there.path().join("chat");
         fs::create_dir(&folder).unwrap();
-        for path in ["../out", "/out", "a/../../out", "C:/out", "a\\b", ".git/config", ""] {
-            let what = What::File { path: path.to_owned(), executable: false };
-            assert_eq!(place(&folder, &[(what, source.clone())]), Err(UNSAFE.to_owned()), "{path}");
+        for path in [
+            "../out",
+            "/out",
+            "a/../../out",
+            "C:/out",
+            "a\\b",
+            ".git/config",
+            "",
+        ] {
+            let what = What::File {
+                path: path.to_owned(),
+                executable: false,
+            };
+            assert_eq!(
+                place(&folder, &[(what, source.clone())]),
+                Err(UNSAFE.to_owned()),
+                "{path}"
+            );
         }
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
     }

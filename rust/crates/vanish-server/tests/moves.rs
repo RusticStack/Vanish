@@ -41,7 +41,10 @@ impl World {
         git(&source, &["commit", "--quiet", "-m", "first"]);
         git(&source, &["remote", "add", "origin", ORIGIN]);
         let target = there.folders.path("project");
-        git(&target, &["clone", "--quiet", source.to_str().unwrap(), "."]);
+        git(
+            &target,
+            &["clone", "--quiet", source.to_str().unwrap(), "."],
+        );
         git(&target, &["remote", "set-url", "origin", ORIGIN]);
         here.peer().create_project(&source);
         there.peer().create_project(&target);
@@ -56,7 +59,10 @@ impl World {
         git(&source, &["commit", "--quiet", "-m", "second"]);
         std::fs::write(source.join("changed.txt"), "changed\n").unwrap();
         std::fs::write(source.join("new.txt"), "new\n").unwrap();
-        let id = Self::only_option(&here)["environmentId"].as_str().unwrap().to_owned();
+        let id = Self::only_option(&here)["environmentId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
         Self { here, there, id }
     }
 
@@ -80,21 +86,43 @@ impl World {
             .map(|message| message["text"].as_str().unwrap())
             .collect();
         assert_eq!(texts[0], "Remember the number 42");
-        assert!(texts.iter().any(|text| text.contains("was just moved here")), "{texts:?}");
+        assert!(
+            texts
+                .iter()
+                .any(|text| text.contains("was just moved here")),
+            "{texts:?}"
+        );
         assert_eq!(chat["thread"]["branch"], "feature/x");
         let folder = PathBuf::from(chat["thread"]["worktreePath"].as_str().unwrap());
         let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
         assert_eq!(
-            [read("kept.txt"), read("changed.txt"), read("new.txt"), read("committed.txt")],
+            [
+                read("kept.txt"),
+                read("changed.txt"),
+                read("new.txt"),
+                read("committed.txt")
+            ],
             ["one\n", "changed\n", "new\n", "two\n"]
         );
         let status = git(&folder, &["status", "--porcelain"]);
         assert_eq!(status, "M changed.txt\n?? new.txt");
-        let shells = self.there.peer().client.server(&self.there.peer().key).unwrap();
-        assert_eq!(shells.chats.threads.len(), 1, "one chat, however often it was asked for");
+        let shells = self
+            .there
+            .peer()
+            .client
+            .server(&self.there.peer().key)
+            .unwrap();
+        assert_eq!(
+            shells.chats.threads.len(),
+            1,
+            "one chat, however often it was asked for"
+        );
         // What the first computer has stays as it was.
         let source = self.here.folders.path("project");
-        assert_eq!(std::fs::read_to_string(source.join("new.txt")).unwrap(), "new\n");
+        assert_eq!(
+            std::fs::read_to_string(source.join("new.txt")).unwrap(),
+            "new\n"
+        );
         assert_eq!(git(&source, &["stash", "list"]), "");
         for computer in [&self.here, &self.there] {
             let moves = computer.folders.path("data").join("userdata").join("moves");
@@ -109,7 +137,10 @@ fn a_chat_goes_on_at_the_other_computer_with_its_changes() {
     let world = World::new();
     let option = World::only_option(&world.here);
     assert_eq!(option["label"], "Laptop");
-    assert_eq!((&option["projectId"], &option["reason"]), (&json!("project-one"), &Value::Null));
+    assert_eq!(
+        (&option["projectId"], &option["reason"]),
+        (&json!("project-one"), &Value::Null)
+    );
     let started = world.here.start_move(&world.id);
     assert_eq!(started["state"], "departing", "{started}");
     let departed = world.here.wait_for_state("departed");
@@ -178,7 +209,15 @@ fn assert_stayed(world: &World, command: &str) {
     .unwrap();
     world.here.wait_until_idle("thread-one");
     let there = world.there.peer();
-    assert!(there.client.server(&there.key).unwrap().chats.threads.is_empty());
+    assert!(
+        there
+            .client
+            .server(&there.key)
+            .unwrap()
+            .chats
+            .threads
+            .is_empty()
+    );
     let target = world.there.folders.path("project");
     assert_eq!(git(&target, &["branch", "--list", "feature/x"]), "");
     assert_eq!(git(&target, &["worktree", "list"]).lines().count(), 1);
@@ -227,7 +266,11 @@ fn a_move_that_fails_says_why_and_the_chat_goes_on() {
     let why = state["lastError"].as_str().unwrap();
     assert!(why.contains("Laptop"), "{why}");
     let input = json!({ "threadId": "thread-one", "handoffId": state["handoffId"] });
-    world.here.peer().call::<m::ThreadHandoffCancel>(input).unwrap();
+    world
+        .here
+        .peer()
+        .call::<m::ThreadHandoffCancel>(input)
+        .unwrap();
     assert_stayed(&world, "command:stay");
 }
 
@@ -276,16 +319,38 @@ fn a_chat_without_a_project_takes_its_files_and_pictures_along() {
     let departed = here.wait_for_state("departed");
     let moved = there.wait_until_idle(departed["threadId"].as_str().unwrap());
     let landed = PathBuf::from(moved["thread"]["worktreePath"].as_str().unwrap());
-    assert!(landed.starts_with(there.folders.root.path()), "{}", landed.display());
-    assert_eq!(std::fs::read_to_string(landed.join("notes").join("a.txt")).unwrap(), "a note\n");
+    assert!(
+        landed.starts_with(there.folders.root.path()),
+        "{}",
+        landed.display()
+    );
+    assert_eq!(
+        std::fs::read_to_string(landed.join("notes").join("a.txt")).unwrap(),
+        "a note\n"
+    );
     assert!(!landed.join(".env").exists(), "secrets stay");
     assert!(folder.join(".env").exists() && folder.join("notes").join("a.txt").exists());
 
     let picture = &moved["messages"][0]["attachments"][0];
-    assert_eq!((&picture["name"], &picture["sizeBytes"]), (&json!("dot.png"), &json!(70)));
+    assert_eq!(
+        (&picture["name"], &picture["sizeBytes"]),
+        (&json!("dot.png"), &json!(70))
+    );
     let id = picture["id"].as_str().unwrap();
-    let kept = there.folders.path("data").join("userdata").join("attachments");
-    let found = std::fs::read_dir(&kept).unwrap().flatten().map(|entry| entry.path());
-    let file = found.into_iter().find(|path| path.file_stem().is_some_and(|stem| stem == id));
-    assert_eq!(std::fs::metadata(file.expect("the picture")).unwrap().len(), 70);
+    let kept = there
+        .folders
+        .path("data")
+        .join("userdata")
+        .join("attachments");
+    let found = std::fs::read_dir(&kept)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path());
+    let file = found
+        .into_iter()
+        .find(|path| path.file_stem().is_some_and(|stem| stem == id));
+    assert_eq!(
+        std::fs::metadata(file.expect("the picture")).unwrap().len(),
+        70
+    );
 }

@@ -24,8 +24,8 @@ use super::history::{
     Conversation, MAX_SUBAGENTS, conversation_with, moved_branch, subagent_reports,
 };
 use super::{
-    Branch, CHECK, Entry, GitWork, HOLD_SECONDS, Manifest, PATH, Prospect, Question, Source, Status,
-    What, scratch,
+    Branch, CHECK, Entry, GitWork, HOLD_SECONDS, Manifest, PATH, Prospect, Question, Source,
+    Status, What, scratch,
 };
 use crate::http::{Address, CallError, Piece, call, upload};
 use crate::{Computer, Directory, Host};
@@ -98,7 +98,14 @@ pub(super) fn silent(label: &str) -> String {
 /// Asks whether such a chat can come there.
 pub(super) async fn ask(address: &Address, question: &Question) -> Result<Prospect, CallError> {
     let within = Duration::from_secs(20);
-    call(address, Method::POST, &format!("{PATH}{CHECK}"), Some(question), within).await
+    call(
+        address,
+        Method::POST,
+        &format!("{PATH}{CHECK}"),
+        Some(question),
+        within,
+    )
+    .await
 }
 
 /// Tells the other computer to forget a move, and hears whether it has landed already.
@@ -110,7 +117,11 @@ async fn take_back(address: &Address, move_id: &str) -> Result<Status, CallError
 impl Departures {
     /// Whether a cancel came, or else this server ends.
     fn halted(&self) -> Halt {
-        if self.stop.is_cancelled() { Halt::Stopped } else { Halt::Cancelled }
+        if self.stop.is_cancelled() {
+            Halt::Stopped
+        } else {
+            Halt::Cancelled
+        }
     }
 
     async fn address(&self, environment: &EnvironmentId) -> Result<Option<Address>, Error> {
@@ -155,7 +166,10 @@ impl Departures {
                 }
                 Ok(Status::Failed { message }) => return Err(Halt::Failed(message)),
                 Ok(Status::Cancelled) => {
-                    return Err(Halt::Failed(format!("The move was stopped on {}.", handoff.label)));
+                    return Err(Halt::Failed(format!(
+                        "The move was stopped on {}.",
+                        handoff.label
+                    )));
                 }
                 Ok(Status::Unknown) if asked && !sent_again => {
                     // Its files are gone there, and so is every trace of a chat.
@@ -190,7 +204,10 @@ impl Departures {
 
     async fn land(&self, handoff: &Departing) -> Result<Status, CallError> {
         let unreachable = |error: Error| CallError::Unreachable(Box::new(error));
-        let address = self.address(&handoff.environment_id).await.map_err(unreachable)?;
+        let address = self
+            .address(&handoff.environment_id)
+            .await
+            .map_err(unreachable)?;
         let Some(address) = address else {
             return Err(CallError::Off("it is not online".into()));
         };
@@ -251,10 +268,16 @@ impl Departures {
             return Err(Halt::Failed(refusal));
         }
 
-        let folder = self.host.moves_dir().join(format!("out-{}", Uuid::new_v4().simple()));
+        let folder = self
+            .host
+            .moves_dir()
+            .join(format!("out-{}", Uuid::new_v4().simple()));
         let made = tokio::fs::create_dir_all(&folder).await;
         made.map_err(|_| Halt::Failed("No temp space for the move.".to_owned()))?;
-        let parcel = Parcel { pieces: Vec::new(), folder };
+        let parcel = Parcel {
+            pieces: Vec::new(),
+            folder,
+        };
         // Both halves end by themselves on a cancel; a pack that is dropped would leave its refs.
         let sent = async {
             log.step(Step::Packing).await;
@@ -297,11 +320,14 @@ impl Departures {
     ) -> Result<Parcel, Halt> {
         let store = &self.threads.env().store;
         let project_id = thread.project_id.clone();
-        let project = store.read(move |conn| reads::project(conn, &project_id)).await?;
+        let project = store
+            .read(move |conn| reads::project(conn, &project_id))
+            .await?;
         let project = project.filter(|project| project.deleted_at.is_none());
         let id = thread.id.clone();
-        let (listed, unlisted) =
-            store.read(move |conn| subagent_work(conn, &id, MAX_SUBAGENTS)).await?;
+        let (listed, unlisted) = store
+            .read(move |conn| subagent_work(conn, &id, MAX_SUBAGENTS))
+            .await?;
 
         let mut files: Vec<(Entry, Option<PathBuf>)> = Vec::new();
         let mut package = None;
@@ -309,7 +335,11 @@ impl Departures {
             let cwd = thread
                 .worktree_path
                 .clone()
-                .or_else(|| project.as_ref().map(|project| project.workspace_root.clone()))
+                .or_else(|| {
+                    project
+                        .as_ref()
+                        .map(|project| project.workspace_root.clone())
+                })
                 .ok_or_else(|| {
                     Halt::Failed("The checkout for this move is unavailable.".to_owned())
                 })?;
@@ -317,11 +347,16 @@ impl Departures {
                 .moved_subagent_branches
                 .iter()
                 .flatten()
-                .map(|branch| ExtraWork { branch: branch.clone(), cwd: None })
+                .map(|branch| ExtraWork {
+                    branch: branch.clone(),
+                    cwd: None,
+                })
                 .collect();
             let mut checkouts: Vec<&str> = Vec::new();
             for chat in listed.iter().filter_map(|work| work.chat.as_ref()) {
-                let Some(worktree) = chat.worktree_path.as_deref() else { continue };
+                let Some(worktree) = chat.worktree_path.as_deref() else {
+                    continue;
+                };
                 if worktree == cwd || checkouts.contains(&worktree) {
                     continue;
                 }
@@ -332,14 +367,24 @@ impl Departures {
                 });
                 checkouts.push(worktree);
             }
-            let packed = self.bundle(thread, project.as_ref(), &cwd, handoff, extras, &parcel.folder);
+            let packed = self.bundle(
+                thread,
+                project.as_ref(),
+                &cwd,
+                handoff,
+                extras,
+                &parcel.folder,
+            );
             let packed = packed.await?;
             let input = self.git.pack(packed, cancel).await;
             if self.stop.is_cancelled() {
                 return Err(Halt::Stopped);
             }
             let packed = input?;
-            let entry = Entry { what: What::Bundle, size: packed.bundle_bytes };
+            let entry = Entry {
+                what: What::Bundle,
+                size: packed.bundle_bytes,
+            };
             files.push((entry, Some(packed.bundle_path.clone())));
             package = Some(packed);
         } else {
@@ -350,24 +395,38 @@ impl Departures {
             let found = tokio::task::spawn_blocking(move || {
                 scratch::list(Path::new(&root), folder.as_deref())
             });
-            let found = found.await.map_err(|error| Halt::Failed(error.to_string()))?;
+            let found = found
+                .await
+                .map_err(|error| Halt::Failed(error.to_string()))?;
             for found in found.map_err(Halt::Failed)? {
                 let is_file = matches!(found.what, What::File { .. });
-                let entry = Entry { what: found.what, size: found.size };
+                let entry = Entry {
+                    what: found.what,
+                    size: found.size,
+                };
                 files.push((entry, is_file.then_some(found.path)));
             }
         }
 
-        let extras = package.as_ref().map(|package| package.extras.clone()).unwrap_or_default();
+        let extras = package
+            .as_ref()
+            .map(|package| package.extras.clone())
+            .unwrap_or_default();
         let (assets, id) = (self.assets.clone(), thread.id.clone());
-        let Conversation { messages, attachments } = store
+        let Conversation {
+            messages,
+            attachments,
+        } = store
             .read(move |conn| {
                 let reports = subagent_reports(&listed, unlisted, &extras);
                 conversation_with(conn, &assets, &id, reports, crate::now())
             })
             .await?;
         for carried in attachments {
-            let entry = Entry { what: What::Attachment { id: carried.id }, size: carried.size };
+            let entry = Entry {
+                what: What::Attachment { id: carried.id },
+                size: carried.size,
+            };
             files.push((entry, Some(carried.path)));
         }
 
@@ -389,11 +448,13 @@ impl Departures {
             work: package.map(work_of),
             files: files.iter().map(|(entry, _)| entry.clone()).collect(),
         };
-        let manifest = serde_json::to_vec(&manifest)
-            .map_err(|error| Halt::Failed(error.to_string()))?;
+        let manifest =
+            serde_json::to_vec(&manifest).map_err(|error| Halt::Failed(error.to_string()))?;
         let size = u32::try_from(manifest.len())
             .map_err(|_| Halt::Failed("The conversation is too long to move.".to_owned()))?;
-        parcel.pieces.push(Piece::Bytes(Bytes::copy_from_slice(&size.to_be_bytes())));
+        parcel
+            .pieces
+            .push(Piece::Bytes(Bytes::copy_from_slice(&size.to_be_bytes())));
         parcel.pieces.push(Piece::Bytes(manifest.into()));
         for (Entry { size, .. }, path) in files {
             if let Some(path) = path {
@@ -438,7 +499,12 @@ fn work_of(package: Package) -> GitWork {
         subagents: package
             .extras
             .into_iter()
-            .filter_map(|extra| Some(Branch { name: extra.branch, commit: extra.commit? }))
+            .filter_map(|extra| {
+                Some(Branch {
+                    name: extra.branch,
+                    commit: extra.commit?,
+                })
+            })
             .collect(),
     }
 }
@@ -449,7 +515,12 @@ fn continuation(asked: Option<&str>, package: Option<&Package>) -> String {
         Some(package) if package.lfs => {
             format!(" Git LFS files in this checkout arrived as pointers. {LFS}")
         }
-        Some(package) if package.extras.iter().any(|extra| extra.commit.is_some() && extra.lfs) => {
+        Some(package)
+            if package
+                .extras
+                .iter()
+                .any(|extra| extra.commit.is_some() && extra.lfs) =>
+        {
             format!(" Some moved subagent branches contain Git LFS pointers. {LFS}")
         }
         _ => String::new(),

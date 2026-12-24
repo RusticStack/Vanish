@@ -17,7 +17,10 @@ pub enum Tailnet {
     /// There is no Tailscale program.
     Missing,
     Off,
-    On { name: String, peers: Vec<Peer> },
+    On {
+        name: String,
+        peers: Vec<Peer>,
+    },
 }
 
 /// A computer of the same user that can run Vanish.

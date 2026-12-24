@@ -983,7 +983,10 @@ pub fn open_remote_tasks(conn: &Connection) -> Result<Vec<(ThreadId, NodeId)>, E
              AND json_extract(body, '$.remoteChild.stoppedThere') IS NULL))",
         [],
     )?;
-    Ok(tasks.into_iter().map(|task| (task.thread_id, task.id)).collect())
+    Ok(tasks
+        .into_iter()
+        .map(|task| (task.thread_id, task.id))
+        .collect())
 }
 
 /// Whether a thread that held this native session was deleted, imported or started here. What

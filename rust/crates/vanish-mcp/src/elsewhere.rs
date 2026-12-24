@@ -158,6 +158,8 @@ impl Mcp {
     pub async fn call_from(&self, question: Question, cancel: Cancel) -> Reply {
         let asker = Asker::Visitor(Box::new(question.from));
         let caller = Caller { asker, cancel };
-        self.call(&caller, &question.tool, question.arguments).await.into()
+        self.call(&caller, &question.tool, question.arguments)
+            .await
+            .into()
     }
 }

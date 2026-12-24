@@ -490,19 +490,30 @@ async fn another_server_is_heard_once_and_under_its_name() {
             "environmentId": "build", "label": "Build box", "isWhole": is_whole, "items": items,
         });
         let now = decode(&json!(NOW), "time").unwrap();
-        server.store.pass_attention(decode(&input, "input").unwrap(), now).await.unwrap();
+        server
+            .store
+            .pass_attention(decode(&input, "input").unwrap(), now)
+            .await
+            .unwrap();
     };
     let mut live = server.subscribe(None);
     live.replay().await;
     pass(true, vec![passed(7, "question", None)]).await;
     let first = live.next().await;
     assert_eq!(said(&first), ("question", "thread:there", "Which one?"));
-    assert_eq!((&first["origin"], &first["originId"]), (&json!("Build box"), &json!("build")));
+    assert_eq!(
+        (&first["origin"], &first["originId"]),
+        (&json!("Build box"), &json!("build"))
+    );
 
     // Its app connected again, with the same request open.
     pass(true, vec![passed(7, "question", None)]).await;
     live.silent().await;
-    pass(false, vec![passed(9, "finished", None), passed(10, "cleared", Some(7))]).await;
+    pass(
+        false,
+        vec![passed(9, "finished", None), passed(10, "cleared", Some(7))],
+    )
+    .await;
     let (finished, cleared) = (live.next().await, live.next().await);
     assert_eq!(said(&finished).0, "finished");
     assert_eq!(said(&cleared).0, "cleared");

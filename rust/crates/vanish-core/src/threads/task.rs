@@ -777,7 +777,11 @@ impl Threads {
         let mut published = self.env.store.subscribe();
         loop {
             let id = task_id.clone();
-            let task = self.env.store.read(move |conn| View::new(conn).subagent(&id)).await?;
+            let task = self
+                .env
+                .store
+                .read(move |conn| View::new(conn).subagent(&id))
+                .await?;
             if task.is_none_or(|task| task.result.is_some()) {
                 return Ok(false);
             }

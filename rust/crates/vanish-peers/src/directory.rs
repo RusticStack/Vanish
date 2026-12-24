@@ -87,7 +87,10 @@ impl Neighbours for OwnTailnet {
                 Ok(Tailnet::On { peers, .. }) => {
                     let place = |peer: Peer| Place {
                         name: peer.name,
-                        address: Address { host: peer.address, port: PORT },
+                        address: Address {
+                            host: peer.address,
+                            port: PORT,
+                        },
                         online: peer.online,
                     };
                     Some(peers.into_iter().map(place).collect())
@@ -165,7 +168,8 @@ pub struct Offer {
 
 impl Drop for Offer {
     fn drop(&mut self) {
-        self.directory.change_offers(|offers| offers.remove(&self.number));
+        self.directory
+            .change_offers(|offers| offers.remove(&self.number));
     }
 }
 
@@ -175,10 +179,16 @@ pub struct Directory(Arc<Inner>);
 
 async fn ask(place: &Place) -> Option<Environment> {
     let path = "/.well-known/vanish/environment";
-    call(&place.address, Method::GET, path, None::<&()>, ANSWERS_WITHIN)
-        .await
-        .inspect_err(|error| tracing::debug!(%error, name = place.name, "no server there"))
-        .ok()
+    call(
+        &place.address,
+        Method::GET,
+        path,
+        None::<&()>,
+        ANSWERS_WITHIN,
+    )
+    .await
+    .inspect_err(|error| tracing::debug!(%error, name = place.name, "no server there"))
+    .ok()
 }
 
 impl Directory {
@@ -206,9 +216,18 @@ impl Directory {
         let mut number = 0;
         self.change_offers(|offers| {
             number = offers.last_key_value().map_or(0, |(last, _)| last + 1);
-            offers.insert(number, Offered { environment_id, port })
+            offers.insert(
+                number,
+                Offered {
+                    environment_id,
+                    port,
+                },
+            )
         });
-        Offer { directory: self.clone(), number }
+        Offer {
+            directory: self.clone(),
+            number,
+        }
     }
 
     /// Tells when an app offers or withdraws a way.
@@ -220,7 +239,10 @@ impl Directory {
         let offers = self.0.offers.lock().unwrap_or_else(PoisonError::into_inner);
         let place = |offered: &Offered| Place {
             name: format!("{OFFERED}{}", offered.environment_id),
-            address: Address { host: "127.0.0.1".to_owned(), port: offered.port },
+            address: Address {
+                host: "127.0.0.1".to_owned(),
+                port: offered.port,
+            },
             online: true,
         };
         offers.values().map(place).collect()
@@ -237,7 +259,9 @@ impl Directory {
     async fn look(&self, fresh: Duration) -> Result<Vec<Computer>, Error> {
         let mut last = self.0.last.lock().await;
         let offers = *self.0.changed.borrow();
-        let known = last.as_ref().filter(|last| last.offers == offers && last.at.elapsed() < fresh);
+        let known = last
+            .as_ref()
+            .filter(|last| last.offers == offers && last.at.elapsed() < fresh);
         if let Some(known) = known {
             return Ok(known.found.clone());
         }
@@ -252,7 +276,9 @@ impl Directory {
         }
         let mut answered = Vec::new();
         while let Some(answer) = asked.join_next().await {
-            let Ok(Some((place, environment))) = answer else { continue };
+            let Ok(Some((place, environment))) = answer else {
+                continue;
+            };
             if environment.environment_id != self.0.here {
                 answered.push((place, environment));
             }
@@ -263,9 +289,14 @@ impl Directory {
         answered.retain(|(_, environment)| seen.insert(environment.environment_id.clone()));
         let mut found = self.remember(answered, names).await?;
         found.sort_by(|a, b| {
-            (a.label.to_lowercase(), &a.environment_id).cmp(&(b.label.to_lowercase(), &b.environment_id))
+            (a.label.to_lowercase(), &a.environment_id)
+                .cmp(&(b.label.to_lowercase(), &b.environment_id))
         });
-        *last = Some(Look { at: Instant::now(), offers, found: found.clone() });
+        *last = Some(Look {
+            at: Instant::now(),
+            offers,
+            found: found.clone(),
+        });
         Ok(found)
     }
 
@@ -287,7 +318,12 @@ impl Directory {
                 conn.execute(
                     "INSERT OR REPLACE INTO peer_computers (environment_id, name, label, seen_at)
                      VALUES (?1, ?2, ?3, ?4)",
-                    params![environment.environment_id.as_str(), place.name, environment.label, now],
+                    params![
+                        environment.environment_id.as_str(),
+                        place.name,
+                        environment.label,
+                        now
+                    ],
                 )?;
             }
             let mut found: Vec<Computer> = answered
@@ -298,17 +334,27 @@ impl Directory {
                     address: Some(place.address),
                 })
                 .collect();
-            let mut known = conn.prepare("SELECT environment_id, label, name FROM peer_computers")?;
+            let mut known =
+                conn.prepare("SELECT environment_id, label, name FROM peer_computers")?;
             let known = known.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
             for row in known {
                 let (id, label, name): (String, String, String) = row?;
-                let Ok(environment_id) = EnvironmentId::new(id) else { continue };
+                let Ok(environment_id) = EnvironmentId::new(id) else {
+                    continue;
+                };
                 let gone = names.as_ref().is_some_and(|names| !names.contains(&name));
                 if gone || name.starts_with(OFFERED) {
                     continue;
                 }
-                if found.iter().all(|computer| computer.environment_id != environment_id) {
-                    found.push(Computer { environment_id, label, address: None });
+                if found
+                    .iter()
+                    .all(|computer| computer.environment_id != environment_id)
+                {
+                    found.push(Computer {
+                        environment_id,
+                        label,
+                        address: None,
+                    });
                 }
             }
             Ok::<_, Error>(found)
@@ -324,11 +370,19 @@ impl Directory {
     pub async fn find(&self, id: &EnvironmentId) -> Result<Option<Computer>, Error> {
         for fresh in [FRESH, Duration::ZERO] {
             let found = self.look(fresh).await?;
-            let found = found.into_iter().find(|computer| computer.environment_id == *id);
-            if found.as_ref().is_some_and(|computer| computer.address.is_some())
+            let found = found
+                .into_iter()
+                .find(|computer| computer.environment_id == *id);
+            if found
+                .as_ref()
+                .is_some_and(|computer| computer.address.is_some())
                 || fresh.is_zero()
             {
-                return if found.is_some() { Ok(found) } else { self.withdrawn(id).await };
+                return if found.is_some() {
+                    Ok(found)
+                } else {
+                    self.withdrawn(id).await
+                };
             }
         }
         Ok(None)
@@ -342,7 +396,11 @@ impl Directory {
             let name = format!("{OFFERED}{environment_id}");
             let label = conn.query_row(sql, [environment_id.as_str(), &name], |row| row.get(0));
             let label: Option<String> = label.optional()?;
-            Ok::<_, Error>(label.map(|label| Computer { environment_id, label, address: None }))
+            Ok::<_, Error>(label.map(|label| Computer {
+                environment_id,
+                label,
+                address: None,
+            }))
         };
         self.0.db.read(work).await
     }

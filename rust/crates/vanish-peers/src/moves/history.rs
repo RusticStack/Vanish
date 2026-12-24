@@ -68,7 +68,9 @@ impl Files<'_> {
             return true;
         }
         let stored = self.assets.attachment_path(id).map(PathBuf::from);
-        let size = stored.as_ref().and_then(|path| std::fs::metadata(path).ok());
+        let size = stored
+            .as_ref()
+            .and_then(|path| std::fs::metadata(path).ok());
         let (Some(path), Some(size)) = (stored, size.map(|found| found.len())) else {
             self.behind.push(name.to_owned());
             return false;
@@ -78,7 +80,11 @@ impl Files<'_> {
             return false;
         }
         self.left -= size;
-        self.carried.push(Carried { id: id.to_owned(), path, size });
+        self.carried.push(Carried {
+            id: id.to_owned(),
+            path,
+            size,
+        });
         true
     }
 }
@@ -98,8 +104,10 @@ pub(super) fn conversation_with(
         created_at: at,
         attachments: Vec::new(),
     };
-    let mut bytes: usize =
-        reports.iter().map(|text| json_size(&report(text.clone(), now))).sum();
+    let mut bytes: usize = reports
+        .iter()
+        .map(|text| json_size(&report(text.clone(), now)))
+        .sum();
     let mut files = Files {
         assets,
         left: MAX_ATTACHMENTS,
@@ -107,14 +115,19 @@ pub(super) fn conversation_with(
         behind: Vec::new(),
     };
     let mut newest_first: Vec<MovedMessage> = Vec::new();
-    let limits = ConversationLimits { messages: MAX_MESSAGES, text: MAX_TEXT };
+    let limits = ConversationLimits {
+        messages: MAX_MESSAGES,
+        text: MAX_TEXT,
+    };
     let room = MAX_MESSAGES.saturating_sub(reports.len() + 1);
     conversation(conn, thread_id, limits, |mut message| {
         bytes += json_size(&message);
         if bytes > MAX_BYTES || newest_first.len() == room {
             return false;
         }
-        message.attachments.retain(|attachment| files.take(attachment));
+        message
+            .attachments
+            .retain(|attachment| files.take(attachment));
         newest_first.push(message);
         true
     })?;
@@ -122,10 +135,13 @@ pub(super) fn conversation_with(
     let mut reports = reports;
     if !files.behind.is_empty() {
         let names = files.behind.join(", ");
-        reports.insert(0, format!(
-            "Files attached to earlier messages stayed on the source machine: {}.",
-            cut(&names, 4_000)
-        ));
+        reports.insert(
+            0,
+            format!(
+                "Files attached to earlier messages stayed on the source machine: {}.",
+                cut(&names, 4_000)
+            ),
+        );
     }
     if !reports.is_empty() {
         let last = |from_user| newest_first.iter().position(|m| m.from_user == from_user);
@@ -154,7 +170,11 @@ pub(super) fn moved_branch(move_id: &str, index: usize, from: Option<&str>) -> S
     }
     let slug: String = slug.trim_matches('-').chars().take(80).collect();
     let slug = if slug.is_empty() { "subagent" } else { &slug };
-    format!("{MOVED_BRANCH_PREFIX}{}/{}-{slug}", cut(move_id, 8), index + 1)
+    format!(
+        "{MOVED_BRANCH_PREFIX}{}/{}-{slug}",
+        cut(move_id, 8),
+        index + 1
+    )
 }
 
 fn checkout_report(work: &PackedExtra) -> Option<String> {
@@ -167,9 +187,14 @@ fn checkout_report(work: &PackedExtra) -> Option<String> {
         ));
     }
     work.commit.as_ref()?;
-    let place = format!("The work from its own checkout is here as the branch {}", work.branch);
+    let place = format!(
+        "The work from its own checkout is here as the branch {}",
+        work.branch
+    );
     Some(if work.separate_index {
-        format!("{place}. Its last commit holds the working tree and its parent holds the staged version.")
+        format!(
+            "{place}. Its last commit holds the working tree and its parent holds the staged version."
+        )
     } else if work.uncommitted {
         format!("{place}, whose last commit holds what was uncommitted when the thread moved.")
     } else {
@@ -224,12 +249,22 @@ pub(super) fn subagent_reports(
         let worktree = chat.as_ref().and_then(|chat| chat.worktree_path.as_deref());
         let work = worktree.and_then(|worktree| {
             let is_its = |extra: &&PackedExtra| {
-                extra.cwd.as_ref().is_some_and(|cwd| cwd.as_os_str() == worktree)
+                extra
+                    .cwd
+                    .as_ref()
+                    .is_some_and(|cwd| cwd.as_os_str() == worktree)
             };
             extras.iter().find(is_its)
         });
-        let title = task.title.as_deref().or(chat.as_ref().map(|chat| chat.title.as_str()));
-        let heading = format!("{} ({})", cut(title.unwrap_or("Subagent"), 200), task.status);
+        let title = task
+            .title
+            .as_deref()
+            .or(chat.as_ref().map(|chat| chat.title.as_str()));
+        let heading = format!(
+            "{} ({})",
+            cut(title.unwrap_or("Subagent"), 200),
+            task.status
+        );
         let place = work.and_then(checkout_report);
         let asked = task.prompt.trim();
         let said = filled(task.result.as_deref())
@@ -238,7 +273,10 @@ pub(super) fn subagent_reports(
             .unwrap_or("It reported nothing.");
         // The newest in full; when there are too many, the older ones keep one line.
         let section = if written < MAX_REPORTS {
-            let mut parts = vec![format!("## {heading}"), format!("Task: {}", cut(asked, 2_000))];
+            let mut parts = vec![
+                format!("## {heading}"),
+                format!("Task: {}", cut(asked, 2_000)),
+            ];
             parts.extend(place);
             parts.push(cut(said, MAX_REPORT).to_owned());
             parts.join("\n\n")
@@ -313,8 +351,14 @@ mod tests {
             moved_branch(id, 0, Some("feature/a  b")),
             "vanish/moved/01234567/1-feature-a-b"
         );
-        assert_eq!(moved_branch(id, 1, Some("//")), "vanish/moved/01234567/2-subagent");
-        assert_eq!(moved_branch(id, 2, None), "vanish/moved/01234567/3-subagent");
+        assert_eq!(
+            moved_branch(id, 1, Some("//")),
+            "vanish/moved/01234567/2-subagent"
+        );
+        assert_eq!(
+            moved_branch(id, 2, None),
+            "vanish/moved/01234567/3-subagent"
+        );
     }
 
     #[test]

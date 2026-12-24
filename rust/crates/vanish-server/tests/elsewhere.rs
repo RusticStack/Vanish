@@ -34,7 +34,10 @@ struct World {
 impl World {
     /// Both have the project, and the first has a chat on Codex.
     fn new() -> Self {
-        let (here, there) = (Computer::with_vendors("Desk"), Computer::with_vendors("Laptop"));
+        let (here, there) = (
+            Computer::with_vendors("Desk"),
+            Computer::with_vendors("Laptop"),
+        );
         here.knows(&there);
         for computer in [&here, &there] {
             let folder = computer.folders.path("project");
@@ -45,11 +48,19 @@ impl World {
             git(&folder, &["remote", "add", "origin", ORIGIN]);
             computer.peer().create_project(&folder);
         }
-        here.peer().create_chat_with(&json!({ "instanceId": "codex", "model": "gpt-test" }));
-        let world = Self { here, there, id: String::new() };
+        here.peer()
+            .create_chat_with(&json!({ "instanceId": "codex", "model": "gpt-test" }));
+        let world = Self {
+            here,
+            there,
+            id: String::new(),
+        };
         let links = world.outside("vanish_environment_links", &json!({}));
         let link = &links["links"][0];
-        assert_eq!((&link["label"], &link["reachable"]), (&json!("Laptop"), &json!(true)));
+        assert_eq!(
+            (&link["label"], &link["reachable"]),
+            (&json!("Laptop"), &json!(true))
+        );
         let id = link["environmentId"].as_str().unwrap().to_owned();
         Self { id, ..world }
     }
@@ -89,7 +100,9 @@ impl World {
         let log = self.here.log();
         wait(&format!("{tool} does not answer"), || {
             let text = std::fs::read_to_string(&log).unwrap();
-            let mut notes = text.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok());
+            let mut notes = text
+                .lines()
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok());
             let note = notes.find(|note| note["method"] == *tool)?;
             let answer = note["answer"].as_str().unwrap();
             let start = answer.find("{\"").unwrap();
@@ -124,18 +137,30 @@ fn a_task_is_done_on_the_other_computer() {
         (!task["result"].is_null()).then_some(task)
     });
     assert_eq!(task["status"], "completed", "{task}");
-    assert!(task["result"].as_str().unwrap().contains("Count to three"), "{task}");
+    assert!(
+        task["result"].as_str().unwrap().contains("Count to three"),
+        "{task}"
+    );
     let chat = world.there.thread(child);
     let from = &chat["thread"]["delegatedFrom"];
-    assert_eq!((&from["threadId"], &from["title"]), (&json!("thread-one"), &json!("A chat")));
+    assert_eq!(
+        (&from["threadId"], &from["title"]),
+        (&json!("thread-one"), &json!("A chat"))
+    );
     assert_eq!(chat["thread"]["title"], "Counting");
-    assert_eq!(chat["messages"][0]["linkedSender"]["threadId"], "thread-one");
+    assert_eq!(
+        chat["messages"][0]["linkedSender"]["threadId"],
+        "thread-one"
+    );
     assert_eq!(chat["runs"].as_array().unwrap().len(), 1);
     // The result is told to the agent that asked.
     wait("the agent is not told", || {
         let chat = world.here.thread("thread-one");
         let messages = chat["messages"].as_array()?.clone();
-        messages.iter().any(|message| message["notification"].is_object()).then_some(())
+        messages
+            .iter()
+            .any(|message| message["notification"].is_object())
+            .then_some(())
     });
 }
 
@@ -143,7 +168,10 @@ fn a_task_is_done_on_the_other_computer() {
 fn a_task_goes_on_after_both_servers_were_gone() {
     let mut world = World::new();
     let answer = world.delegate("Hold on");
-    let child = answer["remoteChild"]["threadId"].as_str().unwrap().to_owned();
+    let child = answer["remoteChild"]["threadId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     assert_eq!(answer["status"], "running", "{answer}");
     world.here.kill();
     world.there.kill();
@@ -157,7 +185,12 @@ fn a_task_goes_on_after_both_servers_were_gone() {
         (!task["result"].is_null()).then_some(task)
     });
     println!("{task}");
-    let shells = world.there.peer().client.server(&world.there.peer().key).unwrap();
+    let shells = world
+        .there
+        .peer()
+        .client
+        .server(&world.there.peer().key)
+        .unwrap();
     assert_eq!(shells.chats.threads.len(), 1, "one chat works on it");
 }
 
@@ -169,10 +202,18 @@ fn a_question_of_a_task_reaches_the_chat_that_gave_it() {
     let told = wait("the chat here is not told", || {
         let chat = world.here.thread("thread-one");
         let mut messages = chat["messages"].as_array()?.iter();
-        let found = messages.find(|message| message["text"].as_str().unwrap().contains("blocked on a question"));
+        let found = messages.find(|message| {
+            message["text"]
+                .as_str()
+                .unwrap()
+                .contains("blocked on a question")
+        });
         found.cloned()
     });
-    assert_eq!(told["notification"]["summary"], "Delegated task has a question");
+    assert_eq!(
+        told["notification"]["summary"],
+        "Delegated task has a question"
+    );
     let there = json!({ "environmentId": world.id, "threadId": child });
     let ask = |action: &str, more: Value| {
         let mut input = there.clone();
@@ -183,16 +224,28 @@ fn a_question_of_a_task_reaches_the_chat_that_gave_it() {
         world.outside("vanish_pending_request", &input)
     };
     let request = ask("list", json!({}))["requestIds"][0].clone();
-    assert!(told["text"].as_str().unwrap().contains(request.as_str().unwrap()), "{told}");
+    assert!(
+        told["text"]
+            .as_str()
+            .unwrap()
+            .contains(request.as_str().unwrap()),
+        "{told}"
+    );
     let read = ask("read", json!({ "requestId": request }));
     assert_eq!(read["questions"][0]["question"], "Which size?");
-    ask("respond", json!({ "requestId": request, "answers": { "size": "Big" } }));
+    ask(
+        "respond",
+        json!({ "requestId": request, "answers": { "size": "Big" } }),
+    );
     let task = wait("the task has no result", || {
         let task = world.task();
         (!task["result"].is_null()).then_some(task)
     });
     assert_eq!(task["status"], "completed", "{task}");
-    assert!(task["result"].as_str().unwrap().contains("told Big"), "{task}");
+    assert!(
+        task["result"].as_str().unwrap().contains("told Big"),
+        "{task}"
+    );
 }
 
 #[test]
@@ -223,7 +276,9 @@ fn a_task_the_user_stops_here_is_stopped_there() {
     wait("it goes on there", || {
         let now = world.there.thread(child)["runs"][0].clone();
         assert_eq!(now["id"], run["id"]);
-        ["interrupted", "cancelled"].contains(&now["status"].as_str()?).then_some(())
+        ["interrupted", "cancelled"]
+            .contains(&now["status"].as_str()?)
+            .then_some(())
     });
 }
 
@@ -243,15 +298,21 @@ fn tools_act_where_they_are_told_to() {
         }),
     );
     let child = launched["threadId"].as_str().unwrap();
-    assert!(launched["link"].as_str().unwrap().contains(there.as_str()), "{launched}");
+    assert!(
+        launched["link"].as_str().unwrap().contains(there.as_str()),
+        "{launched}"
+    );
     let waited = world.outside(
         "vanish_thread_wait",
         &json!({ "environmentId": there, "threadId": child, "timeoutMs": 60_000 }),
     );
     assert_eq!(waited["status"], "completed", "{waited}");
-    let listed = world.outside("vanish_thread_list", &json!({
-        "environmentId": there, "projectId": "project-one",
-    }));
+    let listed = world.outside(
+        "vanish_thread_list",
+        &json!({
+            "environmentId": there, "projectId": "project-one",
+        }),
+    );
     assert_eq!(listed["threads"][0]["threadId"], child, "{listed}");
     let own = world.outside("vanish_thread_list", &json!({ "projectId": "project-one" }));
     assert_eq!(own["threads"][0]["threadId"], "thread-one", "{own}");
@@ -261,7 +322,10 @@ fn tools_act_where_they_are_told_to() {
         &json!({ "environmentId": "nobody", "projectId": "project-one" }),
     );
     let text = unknown["content"][0]["text"].as_str().unwrap();
-    assert!(text.contains("None of the user's computers has the id nobody"), "{text}");
+    assert!(
+        text.contains("None of the user's computers has the id nobody"),
+        "{text}"
+    );
     world.there.kill();
     let off = world.outside_result(
         "vanish_thread_list",
@@ -288,7 +352,10 @@ fn a_dev_server_there_is_opened_here() {
     let line = json!({ "threadId": "shell", "terminalId": "default", "data": "node serve.cjs\r" });
     there.call::<m::TerminalWrite>(line).unwrap();
     let port: u16 = wait("the dev server does not start", || {
-        std::fs::read_to_string(folder.join("port")).ok()?.parse().ok()
+        std::fs::read_to_string(folder.join("port"))
+            .ok()?
+            .parse()
+            .ok()
     });
     // Not a dev server, so nothing of it may be reached.
     let private = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -300,7 +367,10 @@ fn a_dev_server_there_is_opened_here() {
     let get = |path: &str| {
         let mut stream = TcpStream::connect(("127.0.0.1", opened.local_port))?;
         stream.set_read_timeout(Some(Duration::from_secs(20)))?;
-        write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
+        )?;
         let mut answer = String::new();
         stream.read_to_string(&mut answer)?;
         Ok::<_, std::io::Error>(answer)
@@ -311,7 +381,9 @@ fn a_dev_server_there_is_opened_here() {
     }
     assert_eq!(client.server(key).unwrap().ports, vec![opened.clone()]);
     client.close_port(key.clone(), port);
-    wait("the port stays open", || get("/three").is_err().then_some(()));
+    wait("the port stays open", || {
+        get("/three").is_err().then_some(())
+    });
     assert!(client.server(key).unwrap().ports.is_empty());
     assert!(client.open_port(key.clone(), hidden).wait().is_err());
 }
@@ -335,7 +407,10 @@ fn the_app_lends_its_way_to_an_ssh_server() {
         let input = json!({ "threadId": "thread-one" });
         let options = desk.peer().call::<m::ThreadHandoffOptions>(input).unwrap();
         let options = options["options"].as_array().unwrap().clone();
-        options.iter().map(|option| option["label"].clone()).collect::<Vec<_>>()
+        options
+            .iter()
+            .map(|option| option["label"].clone())
+            .collect::<Vec<_>>()
     };
     assert_eq!(labels(), Vec::<Value>::new());
 
@@ -347,7 +422,9 @@ fn the_app_lends_its_way_to_an_ssh_server() {
         app.add_server(target);
     }
     app.set_alerts(true);
-    wait("the way is not lent", || (labels() == ["Build box"]).then_some(()));
+    wait("the way is not lent", || {
+        (labels() == ["Build box"]).then_some(())
+    });
 
     // A device that knows only the first computer.
     let phone = &desk.peer().client;
@@ -355,26 +432,38 @@ fn the_app_lends_its_way_to_an_ssh_server() {
     let told = |client: &Client, attention: Attention| {
         wait(&format!("nobody says {attention:?}"), || {
             let notifications = client.take_changes().notifications;
-            notifications.into_iter().find(|said| said.attention == attention)
+            notifications
+                .into_iter()
+                .find(|said| said.attention == attention)
         })
     };
     server.peer().say("Ask me");
     let asked = told(phone, Attention::Question);
-    assert_eq!((asked.origin.as_deref(), &*asked.thread), (Some("ssh"), "thread-one"));
+    assert_eq!(
+        (asked.origin.as_deref(), &*asked.thread),
+        (Some("ssh"), "thread-one")
+    );
     // The app itself hears it from the server, and not a second time.
     let own = told(&app, Attention::Question);
     assert_eq!((own.server.as_str(), own.origin), ("ssh", None));
-    server.peer().call::<m::DispatchCommand>(json!({
-        "type": "thread.visit",
-        "commandId": "command:visit",
-        "threadId": "thread-one",
-        "visitedAt": "2099-01-01T00:00:00.000Z",
-    }))
-    .unwrap();
+    server
+        .peer()
+        .call::<m::DispatchCommand>(json!({
+            "type": "thread.visit",
+            "commandId": "command:visit",
+            "threadId": "thread-one",
+            "visitedAt": "2099-01-01T00:00:00.000Z",
+        }))
+        .unwrap();
     assert_eq!(told(phone, Attention::Cleared).clears, Some(asked.sequence));
     let again = app.take_changes().notifications;
-    assert!(again.iter().all(|said| said.server.as_str() == "ssh"), "{again:?}");
+    assert!(
+        again.iter().all(|said| said.server.as_str() == "ssh"),
+        "{again:?}"
+    );
 
     drop(app);
-    wait("the way is still there", || labels().is_empty().then_some(()));
+    wait("the way is still there", || {
+        labels().is_empty().then_some(())
+    });
 }

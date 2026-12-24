@@ -101,9 +101,7 @@ where
     let (mut sender, connection) =
         hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
     let driver = Driver(tokio::task::spawn_local(connection));
-    let response = sender
-        .send_request(request.body(body)?)
-        .await?;
+    let response = sender.send_request(request.body(body)?).await?;
     Ok(Answer {
         response,
         _driver: driver,
@@ -137,13 +135,17 @@ pub(crate) async fn upgrade(
     path: &str,
     protocol: &str,
 ) -> Result<Upgraded, HttpError> {
-    let request = Request::get(path).header("connection", "upgrade").header("upgrade", protocol);
+    let request = Request::get(path)
+        .header("connection", "upgrade")
+        .header("upgrade", protocol);
     let (authority, request) = addressed(server, request)?;
     let stream = crate::reach::connect(authority, server.reach).await?;
     let (mut sender, connection) =
         hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
     let _driver = Driver(tokio::task::spawn_local(connection.with_upgrades()));
-    let mut response = sender.send_request(request.body(Empty::<Bytes>::new())?).await?;
+    let mut response = sender
+        .send_request(request.body(Empty::<Bytes>::new())?)
+        .await?;
     if response.status() != hyper::StatusCode::SWITCHING_PROTOCOLS {
         return Err(HttpError::Status(response.status().as_u16()));
     }

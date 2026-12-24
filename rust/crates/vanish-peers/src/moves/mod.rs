@@ -130,8 +130,12 @@ enum What {
         #[serde(default)]
         executable: bool,
     },
-    Folder { path: String },
-    Attachment { id: String },
+    Folder {
+        path: String,
+    },
+    Attachment {
+        id: String,
+    },
 }
 
 /// Where a move is on the computer it goes to.
@@ -143,8 +147,12 @@ enum Status {
     Received,
     Landing,
     #[serde(rename_all = "camelCase")]
-    Landed { thread_id: ThreadId },
-    Failed { message: String },
+    Landed {
+        thread_id: ThreadId,
+    },
+    Failed {
+        message: String,
+    },
     Cancelled,
 }
 
@@ -152,11 +160,18 @@ enum Status {
 fn moved_thread_id(source: &Source, move_id: &str) -> Option<ThreadId> {
     let text = format!("{}\n{}\n{move_id}", source.environment_id, source.thread_id);
     let digest = Sha256::digest(text.as_bytes());
-    let hex: String = digest.iter().take(16).map(|byte| format!("{byte:02x}")).collect();
+    let hex: String = digest
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     ThreadId::new(format!("thread:import:{hex}")).ok()
 }
 
 /// A name for a folder, so nothing else that comes from the network.
 fn is_move_id(text: &str) -> bool {
-    text.len() == 32 && text.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    text.len() == 32
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }

@@ -1019,7 +1019,10 @@ impl Running {
         // Before chats end, so no step takes its chat's end for a failure.
         server.workflows.close();
         server.cleanup.stop();
-        if tokio::time::timeout(TASKS_END_WITHIN, server.peers.stop()).await.is_err() {
+        if tokio::time::timeout(TASKS_END_WITHIN, server.peers.stop())
+            .await
+            .is_err()
+        {
             tracing::warn!("a chat that moves is taken up again at the next start");
         }
         server.stop.cancel();

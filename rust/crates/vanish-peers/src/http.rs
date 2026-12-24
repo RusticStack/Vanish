@@ -88,7 +88,9 @@ pub(crate) fn refuse(status: StatusCode, message: &str) -> Response<Body> {
 
 /// The question in a request, or the answer to one that makes no sense.
 pub(crate) async fn read_json<T: DeserializeOwned>(body: Incoming) -> Result<T, Response<Body>> {
-    let body = read_body(body, MAX_QUESTION, STALLED).await.map_err(|error| error.response())?;
+    let body = read_body(body, MAX_QUESTION, STALLED)
+        .await
+        .map_err(|error| error.response())?;
     serde_json::from_slice(&body).map_err(|_| empty(StatusCode::BAD_REQUEST))
 }
 
@@ -114,7 +116,10 @@ async fn exchange(
         .await
         .map_err(CallError::lost)?;
     let answer = async {
-        let response = sender.send_request(request).await.map_err(CallError::lost)?;
+        let response = sender
+            .send_request(request)
+            .await
+            .map_err(CallError::lost)?;
         let status = response.status();
         let body = Limited::new(response.into_body(), MAX_ANSWER);
         let body = body.collect().await.map_err(CallError::lost)?.to_bytes();
@@ -157,7 +162,12 @@ fn read<T: DeserializeOwned>(answer: &Answer) -> Result<T, CallError> {
     Err(CallError::Refused {
         status: answer.status,
         message: said.map_or_else(
-            || format!("The other computer refused this (HTTP {}).", answer.status.as_u16()),
+            || {
+                format!(
+                    "The other computer refused this (HTTP {}).",
+                    answer.status.as_u16()
+                )
+            },
             |refusal| refusal.message,
         ),
     })
@@ -184,7 +194,10 @@ pub async fn call<T: DeserializeOwned>(
 pub(crate) enum Piece {
     Bytes(Bytes),
     /// A file and how much of it goes along: exactly what was announced.
-    File { path: PathBuf, size: u64 },
+    File {
+        path: PathBuf,
+        size: u64,
+    },
 }
 
 async fn feed(mut sender: Sender<Bytes, io::Error>, pieces: Vec<Piece>) -> io::Result<()> {
@@ -197,7 +210,12 @@ async fn feed(mut sender: Sender<Bytes, io::Error>, pieces: Vec<Piece>) -> io::R
                     let mut left = size;
                     while left > 0 {
                         let mut chunk = Vec::with_capacity(CHUNK);
-                        if (&mut file).take(CHUNK as u64).read_to_end(&mut chunk).await? == 0 {
+                        if (&mut file)
+                            .take(CHUNK as u64)
+                            .read_to_end(&mut chunk)
+                            .await?
+                            == 0
+                        {
                             return Err(io::Error::from(io::ErrorKind::UnexpectedEof));
                         }
                         left -= chunk.len() as u64;
@@ -240,7 +258,9 @@ pub(crate) async fn upload<T: DeserializeOwned>(
         .sum();
     let (sender, body) = Channel::new(4);
     let mut request = request(address, Method::PUT, path, Either::Right(body))?;
-    request.headers_mut().insert(header::CONTENT_LENGTH, size.into());
+    request
+        .headers_mut()
+        .insert(header::CONTENT_LENGTH, size.into());
     // An hour is far more than the largest upload takes; standing still ends it much earlier.
     let mut exchange = std::pin::pin!(exchange(address, request, Duration::from_secs(3600)));
     let answer = tokio::select! {

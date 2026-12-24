@@ -41,7 +41,10 @@ pub(crate) async fn run(core: Rc<Core>, key: ServerKey) {
         ended = session.generation;
         let found = core.with(|state| {
             let way = way(state.servers.get(&key)?)?;
-            let home = state.servers.values().find(|server| server.target.this_machine)?;
+            let home = state
+                .servers
+                .values()
+                .find(|server| server.target.this_machine)?;
             Some((way, home.session.subscribe()))
         });
         let work = async {
@@ -120,7 +123,10 @@ async fn follow(
     if let Some(cursor) = cursor {
         input["afterSequence"] = (*cursor).into();
     }
-    let mut said = there.client.subscribe(attention::METHOD, &input, Acks::Batched).await?;
+    let mut said = there
+        .client
+        .subscribe(attention::METHOD, &input, Acks::Batched)
+        .await?;
     let mut pass = PeersPassOnInput {
         environment_id: way.environment_id.clone(),
         label: way.label.clone(),
@@ -132,7 +138,11 @@ async fn follow(
         let mut newest = *cursor;
         for raw in chunk? {
             let sequence = match vanish_contracts::json::from_str::<Item>(raw.get()) {
-                Ok(Item::Attention { sequence, origin_id, .. }) => {
+                Ok(Item::Attention {
+                    sequence,
+                    origin_id,
+                    ..
+                }) => {
                     let item = vanish_contracts::json::from_str::<PassedAttention>(raw.get());
                     // What it has from another server itself goes no further.
                     pass.items.extend(item.ok().filter(|_| origin_id.is_none()));
@@ -151,7 +161,9 @@ async fn follow(
             continue;
         }
         if pass.is_whole || !pass.items.is_empty() {
-            home.client.call(methods::PeersPassOn::METHOD.name(), &pass).await?;
+            home.client
+                .call(methods::PeersPassOn::METHOD.name(), &pass)
+                .await?;
             pass.is_whole = false;
             pass.items.clear();
         }
