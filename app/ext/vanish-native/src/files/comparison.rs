@@ -83,6 +83,8 @@ pub enum ComparisonPhase {
 pub struct RepositoryPart {
     pub path: SharedString,
     pub name: SharedString,
+    /// Its folder, from the chat's.
+    pub place: SharedString,
 }
 
 /// How a comparison stands.
@@ -1014,6 +1016,7 @@ impl Shared {
         let part = |part: &vanish_client::contracts::ThreadTurnRepositoryDiff| RepositoryPart {
             path: shared(&part.repository_path),
             name: shared(&part.name),
+            place: shared(&part.relative_path),
         };
         self.repositories.replace(others.iter().map(part).collect());
         // One that this turn did not change is not asked for: all are shown then.

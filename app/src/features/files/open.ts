@@ -37,7 +37,7 @@ export function workspaceOf(chat: ChatRef | null): Workspace {
   return at.name === "draft" ? { server: at.server, chat: null, projectId: at.projectId } : { server: "local", chat: null, projectId: null };
 }
 
-function folderNow(at: Workspace): ChatFolderState {
+export function folderNow(at: Workspace): ChatFolderState {
   const folder = new ChatFolder(at.server, at.chat?.thread ?? null, at.projectId);
   const now = folder.now();
   folder.dispose();

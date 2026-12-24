@@ -54,6 +54,8 @@ pub struct ChatFolderState {
     pub windows: bool,
     /// Files that differ from the last commit.
     pub changes: u32,
+    /// The chat was read: its turns are known.
+    pub ready: bool,
     /// Newest first.
     pub turns: Vec<TurnRow>,
 }
@@ -119,16 +121,14 @@ impl Shared {
         Some(ChatKey::new(self.server.clone(), self.thread.as_deref()?))
     }
 
-    fn turns(&self, client: Option<&Client>) -> Vec<TurnRow> {
+    /// Nothing while the chat was not read.
+    fn turns(&self, client: Option<&Client>) -> Option<Vec<TurnRow>> {
         let turns = match (client, self.chat_key()) {
-            (Some(client), Some(key)) => {
-                let data = client.chat(&key).and_then(|chat| chat.data.clone());
-                data.map(|data| wire::turns(&data)).unwrap_or_default()
-            }
+            (Some(client), Some(key)) => wire::turns(client.chat(&key)?.data.as_ref()?),
             (None, _) => invented::turns(self.thread.as_deref()),
             _ => Vec::new(),
         };
-        turns.into_iter().map(TurnRow::from).collect()
+        Some(turns.into_iter().map(TurnRow::from).collect())
     }
 
     fn now(&self) -> ChatFolderState {
@@ -147,6 +147,7 @@ impl Shared {
             let shell = server.as_ref()?.chats.threads.get(thread)?;
             shell.branch.clone()
         });
+        let turns = self.turns(client.as_deref());
         ChatFolderState {
             path: path.map(shared),
             repository: local.map(|local| local.repository),
@@ -159,7 +160,8 @@ impl Shared {
                 config.environment.platform.os == Os::Windows
             }),
             changes: local.map_or(0, |local| small(local.files.len())),
-            turns: self.turns(client.as_deref()),
+            ready: turns.is_some(),
+            turns: turns.unwrap_or_default(),
         }
     }
 

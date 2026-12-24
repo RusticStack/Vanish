@@ -4,7 +4,7 @@ export * from "./explorer";
 export type ComparisonKind = "branch" | "workingTree" | "commit" | "turn" | "toolCall";
 export interface ComparisonInput { server: string; folder: string; thread?: string | null; kind: ComparisonKind; base?: string | null; commit?: string | null; turn?: number | null; item?: string | null; repository?: string | null; ignoreWhitespace: boolean; open: boolean; hideTests: boolean }
 export type ComparisonPhase = "loading" | "ready" | "failed" | "raw";
-export interface RepositoryPart { path: string; name: string }
+export interface RepositoryPart { path: string; name: string; place: string }
 export interface ComparisonState { phase: ComparisonPhase; message?: string | null; notice?: string | null; refreshing: boolean; files: number; added: number; deleted: number; tests: number; anyOpen: boolean; base?: string | null; head?: string | null; title?: string | null; repositories: RepositoryPart[]; drawing: number; listing: number }
 export type FileStatus = "modified" | "added" | "deleted" | "renamed";
 export interface DiffHeader { path: string; previous?: string | null; status: FileStatus; added: number; deleted: number; open: boolean; cut: boolean; whole: boolean; expandable: boolean; failure?: string | null }
@@ -94,7 +94,7 @@ export class Comparison implements ComparisonClass {
   setAllOpen(open: boolean) { for (const f of this.#shown) f.open = open; this.#draw(); }
   setHideTests(hide: boolean) { this.#hide = hide; for (const f of this.#files) f.asked = false; this.#show(); this.#draw({ listing: this.#state.listing + 1 }); }
   watch(_on: boolean) {}
-  setNear() {}
+  setNear(_index: number) {}
   reveal(path: string) { const f = this.#files.find((x) => x.path === path); if (!f) return null; if (!this.#shown.includes(f)) { f.asked = true; this.#show(); } f.open = true; this.#draw({ listing: this.#state.listing + 1 }); return this.indexOf(path); }
   retry(index: number) { const f = this.#shown[index]; if (f) { f.failure = null; this.#draw(); } }
   refresh() { this.#kick(); }
@@ -118,12 +118,12 @@ export const Diffs = {
   async commits(_server: string, _folder: string, _base: string | null): Promise<CommitList> { await wait(5); return { commits: invented.commits.map((c) => ({ sha: c.sha, subject: c.subject, at: Date.parse(c.committedAt), url: null })), more: false }; },
   async refs(_server: string, _folder: string, query: string): Promise<RefRow[]> { await wait(5); const has = (n: string) => n.toLowerCase().includes(query.trim().toLowerCase()); const remote = invented.refs.filter((r) => r.remote); return [...invented.refs.filter((r) => !r.remote && r.name !== invented.branch && has(r.name)).map((r) => ({ name: r.name, remote: remote.find((x) => x.name === "origin/" + r.name)?.name ?? null, remoteOnly: false })), ...remote.filter((r) => has(r.name) && !invented.refs.some((x) => !x.remote && "origin/" + x.name === r.name)).map((r) => ({ name: r.name, remote: null, remoteOnly: true }))]; },
 };
-export interface ChatFolderState { path?: string | null; repository?: boolean | null; branch?: string | null; local: boolean; windows: boolean; changes: number; turns: TurnRow[] }
+export interface ChatFolderState { path?: string | null; repository?: boolean | null; branch?: string | null; local: boolean; windows: boolean; changes: number; /** The chat was read: its turns are known. */ ready: boolean; turns: TurnRow[] }
 export class ChatFolder {
   #listeners = new Set<() => void>();
   constructor(readonly server: string, readonly thread: string | null, readonly project: string | null) {}
   now(): ChatFolderState {
-    const none = { local: true, windows: true, changes: 0, turns: [] };
+    const none = { local: true, windows: true, changes: 0, ready: true, turns: [] };
     if (this.thread && !this.project) return { ...none, path: "C:/work/scratch", repository: false, branch: null };
     if (this.project === "orchard") return { ...none, path: "C:/work/orchard", repository: true, branch: "main" };
     if (this.project === "lantern") return { ...none, path: "C:/work/paper-lantern", repository: true, branch: "main" };

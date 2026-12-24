@@ -10,12 +10,6 @@ export function CodeBlock(props: { code: string; language?: string; title?: stri
   cleanup(() => {
     if (timer !== null) clearTimeout(timer);
   });
-  const fenced = () => {
-    // A fence longer than any run of backticks in the code.
-    const longest = Math.max(2, ...(props.code.match(/`+/g) ?? []).map((run) => run.length));
-    const fence = "`".repeat(longest + 1);
-    return `${fence}${props.language ?? ""}\n${props.code}\n${fence}`;
-  };
   const copy = async () => {
     await Clipboard.writeText(props.code);
     copied.set(true);
@@ -37,11 +31,11 @@ export function CodeBlock(props: { code: string; language?: string; title?: stri
         />
       </View>
       <TextView
-        markdown={fenced()}
+        document={{ blocks: [{ type: "codeBlock", language: props.language, code: props.code }] }}
         codeBlockLanguageLabel={false}
         codeBlockActions={[]}
         selectable
-        classes={{ codeBlock: "bg-transparent px-3 py-2 font-mono text-xs" }}
+        classes={{ codeBlock: "rounded-none border-0 bg-transparent", codeBlockCode: "px-3 py-2 font-mono text-xs" }}
       />
     </View>
   );
