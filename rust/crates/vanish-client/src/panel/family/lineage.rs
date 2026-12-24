@@ -3,20 +3,16 @@
 use std::cmp::Reverse;
 use std::collections::HashSet;
 
-use indexmap::IndexMap;
-use indexmap::map::Entry;
 use vanish_contracts::{
-    OrchestrationV2AppThreadForkedFrom as ForkedFrom, OrchestrationV2AppThreadLineage as Lineage,
     OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
-    OrchestrationV2ContextTransferStatus as TransferStatus,
-    OrchestrationV2ContextTransferType as TransferType,
     OrchestrationV2ProviderSessionStatus as SessionStatus, OrchestrationV2RunStatus as RunStatus,
     OrchestrationV2SubagentOrigin as Origin, OrchestrationV2TurnItemStatus as Status,
 };
 
+use super::bonds::{Bond, Tie, bonds, origin};
 use super::card::{Around, Asked};
 use super::progress::{
-    Kept, Progress, activity, chat_word, is_active, is_agent_chat, label, latest_by_chat, tone,
+    Kept, Progress, chat_word, is_active, is_agent_chat, label, latest_by_chat, tone,
 };
 use super::stop::stop_alone;
 use super::text::{agent_title, card_preview, prompt_title};
@@ -28,85 +24,6 @@ use super::{
 use crate::chat::{ChatData, Subagent};
 use crate::composer::session;
 use crate::{ServerSnapshot, ThreadShell};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tie {
-    Fork,
-    Agent,
-    Transfer,
-}
-
-impl Tie {
-    fn new(lineage: &Lineage) -> Self {
-        match lineage.relationship_to_parent {
-            Some(Relationship::Subagent) => Self::Agent,
-            _ => Self::Fork,
-        }
-    }
-}
-
-/// How a chat is tied to the one on screen.
-#[derive(Debug, Clone, Copy)]
-struct Bond {
-    tie: Tie,
-    /// The other chat is the source and the one on screen the target.
-    is_source: bool,
-    /// What the target does, in the server's word.
-    status: Option<&'static str>,
-}
-
-impl Bond {
-    fn is_parent(self) -> bool {
-        self.tie != Tie::Transfer && self.is_source
-    }
-}
-
-/// The chats beside the one on screen, by id.
-#[derive(Default)]
-struct Bonds<'a>(IndexMap<&'a str, Bond>);
-
-impl<'a> Bonds<'a> {
-    /// The first bond of a chat counts; the same one said again brings a newer status.
-    fn add(&mut self, id: &'a str, bond: Bond) {
-        match self.0.entry(id) {
-            Entry::Vacant(entry) => {
-                entry.insert(bond);
-            }
-            Entry::Occupied(mut entry) => {
-                let first = entry.get_mut();
-                if (first.tie, first.is_source) == (bond.tie, bond.is_source) {
-                    first.status = bond.status;
-                }
-            }
-        }
-    }
-}
-
-/// The chat another one came from.
-fn origin<'a>(forked_from: Option<&'a ForkedFrom>, lineage: &'a Lineage) -> Option<&'a str> {
-    let forked = match forked_from {
-        Some(ForkedFrom::Run(from)) => Some(&from.thread_id),
-        _ => None,
-    };
-    let parent = forked.or(lineage.parent_thread_id.as_ref());
-    parent.map(|id| id.as_str())
-}
-
-/// What an agent does, as its own chat knows it when that has had a turn.
-fn agent_word(agent: &Subagent, chat: Option<&ThreadShell>) -> &'static str {
-    let shown = if is_parked(agent) {
-        Status::Waiting
-    } else {
-        agent.status
-    };
-    match chat {
-        Some(chat) if activity(chat).is_some() => chat_word(chat),
-        Some(chat) if chat.latest_run_id.is_some() && !is_active(agent.status) => {
-            chat.status.as_str()
-        }
-        _ => shown.as_str(),
-    }
-}
 
 /// A chat beside the one on screen, with what is known of it.
 struct Relative<'a> {
@@ -303,7 +220,6 @@ impl<'a> Rows<'a, '_> {
         });
         let model = own.map(|selection| selection.model.as_str());
         let asked = Asked {
-            reported: None,
             model: model.or(agent.model.as_deref()),
             selection: own.or(agent.model_selection.as_ref()),
             account,
@@ -345,10 +261,10 @@ impl<'a> Rows<'a, '_> {
             .map(|chat| chat.model_selection.instance_id.as_str())
             .or_else(|| agent.map(|agent| agent.provider_instance_id.as_str()))
             .or_else(|| chat.map(|chat| chat.provider_instance_id.as_str()));
-        let driver = agent.map(|agent| {
-            let known = account.and_then(|account| self.around.driver(account));
-            known.unwrap_or(agent.driver.as_str())
-        });
+        let driver = account
+            .and_then(|account| self.around.driver(account))
+            .or_else(|| agent.map(|agent| agent.driver.as_str()))
+            .filter(|_| relative.bond.tie == Tie::Agent && !relative.bond.is_parent());
         let key = format!("thread:{}", relative.id);
         let open = self.toggled.get(&key).copied().unwrap_or(false);
         let kind = if relative.workflow.is_some() {
@@ -394,86 +310,6 @@ impl<'a> Rows<'a, '_> {
             workflow.show(&below, rows, |_, _| {});
         }
     }
-}
-
-/// The chats around a chat. `listed` gets the chats of agents right below it.
-fn bonds<'a>(
-    server: &'a ServerSnapshot,
-    thread: &str,
-    chat: Option<&'a ChatData>,
-    latest: &IndexMap<&'a str, &'a Subagent>,
-    listed: &mut Vec<&'a str>,
-) -> Bonds<'a> {
-    let threads = &server.chats.threads;
-    let mut bonds = Bonds::default();
-    for other in threads.values() {
-        let id = other.id.as_str();
-        let above = other.lineage.parent_thread_id.as_ref();
-        if is_agent_chat(other) && above.is_some_and(|above| above.as_str() == thread) {
-            listed.push(id);
-        }
-        let forked_from = other.forked_from.as_ref().and_then(Option::as_ref);
-        let Some(origin) = origin(forked_from, &other.lineage).filter(|origin| *origin != id)
-        else {
-            continue;
-        };
-        let bond = Bond {
-            tie: Tie::new(&other.lineage),
-            is_source: id == thread,
-            status: Some(chat_word(other)),
-        };
-        if id == thread {
-            bonds.add(origin, bond);
-        } else if origin == thread {
-            bonds.add(id, bond);
-        }
-    }
-    let Some(chat) = chat else {
-        return bonds;
-    };
-    let own = &chat.thread;
-    if !threads.contains_key(thread)
-        && let Some(origin) = origin(own.forked_from.as_ref(), &own.lineage)
-    {
-        let bond = Bond {
-            tie: Tie::new(&own.lineage),
-            is_source: true,
-            status: None,
-        };
-        bonds.add(origin, bond);
-    }
-    for (id, agent) in latest {
-        let bond = Bond {
-            tie: Tie::Agent,
-            is_source: false,
-            status: Some(agent_word(agent, threads.get(*id).map(|chat| &**chat))),
-        };
-        bonds.add(id, bond);
-    }
-    for transfer in chat.context_transfers.values() {
-        let source = transfer.source_thread_id.as_str();
-        let target = transfer.target_thread_id.as_str();
-        let (id, is_source) = match (source == thread, target == thread) {
-            (true, false) => (target, false),
-            (false, true) => (source, true),
-            _ => continue,
-        };
-        // The transfer of a fork waits for the fork's first turn, so the fork is not at work.
-        let is_new_fork =
-            transfer.r#type == TransferType::Fork && transfer.status == TransferStatus::Pending;
-        let status = if is_new_fork {
-            Status::Idle.as_str()
-        } else {
-            transfer.status.as_str()
-        };
-        let bond = Bond {
-            tie: Tie::Transfer,
-            is_source,
-            status: Some(status),
-        };
-        bonds.add(id, bond);
-    }
-    bonds
 }
 
 /// The sections Lineage and Side chats of a chat, and what must be read for them.

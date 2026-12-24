@@ -6,7 +6,7 @@ use vanish_contracts::{
     OrchestrationV2CreationSource as CreationSource, OrchestrationV2TurnItemStatus as Status,
 };
 
-use super::card::{Around, Asked};
+use super::card::Around;
 use super::progress::{Progress, Turns, chat_word, label, latest_by_chat, tone};
 use super::stop::stop;
 use super::text::agent_title;
@@ -89,12 +89,6 @@ pub fn subject(
             None => turns.map_or(Progress::IDLE, Progress::of_turns),
         };
         let driver = agent.map(|agent| agent.driver.as_str());
-        let asked = Asked {
-            model: None,
-            selection: Some(about.selection),
-            reported: chat.and_then(reported),
-            account,
-        };
         let is_waiting = progress.status == Status::Idle && agent.is_some_and(is_parked);
         let status = if is_waiting {
             Status::Waiting
@@ -107,7 +101,7 @@ pub fn subject(
             status: label(status.as_str()),
             tone: tone(progress.status.as_str()),
             timing: progress.timing(),
-            card: around.card(asked, listed),
+            card: around.chat_card(about.selection, chat.and_then(reported)),
             stop: stop(agent, (!is_native).then_some(thread), progress.status),
             ..Row::new(key, 0, kind, agent_title(about.title))
         }

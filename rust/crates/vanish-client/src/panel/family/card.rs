@@ -3,8 +3,8 @@
 use unicode_normalization::UnicodeNormalization;
 use vanish_contracts::{
     ModelSelection, OrchestrationProjectShell as ProjectShell, ProviderOptionDescriptor as Setting,
-    ProviderOptionSelectionValue as Value, SelectProviderOptionDescriptorRole as Role,
-    ServerProvider, ServerProviderModel,
+    ProviderOptionSelectionValue as Value, SelectProviderOptionDescriptor as Select,
+    SelectProviderOptionDescriptorRole as Role, ServerProvider, ServerProviderModel,
 };
 
 use super::Card;
@@ -36,8 +36,6 @@ pub(super) struct Asked<'a> {
     pub model: Option<&'a str>,
     /// What it was started with.
     pub selection: Option<&'a ModelSelection>,
-    /// What its program says it runs with, for options that the selection leaves open.
-    pub reported: Option<&'a ModelSelection>,
     /// The account it runs on.
     pub account: &'a str,
 }
@@ -55,18 +53,33 @@ fn resolve<'a>(provider: &'a ServerProvider, model: &str) -> Option<&'a ServerPr
     provider.models.iter().find(|model| model.slug == slug)
 }
 
+fn name(
+    model: Option<&ServerProviderModel>,
+    provider: Option<&ServerProvider>,
+    slug: &str,
+) -> String {
+    match (model, provider) {
+        (Some(model), Some(provider)) => model_name(model, provider.driver.as_str()),
+        _ => model_name_from_slug(slug),
+    }
+}
+
 fn option<'a>(selection: Option<&'a ModelSelection>, id: &str) -> Option<&'a Value> {
     let mut options = selection?.options.as_ref()?.0.iter();
     let option = options.find(|option| option.id == id)?;
     Some(&option.value)
 }
 
-/// The effort among the `chosen` options, as the model calls it.
-fn effort<'a>(
-    model: Option<&'a ServerProviderModel>,
-    chosen: impl Fn(&str) -> Option<&'a str>,
-) -> Option<String> {
-    let settings = model
+fn choice(value: &Value) -> Option<&str> {
+    match value {
+        Value::Text(value) => Some(value),
+        Value::Flag(_) => None,
+    }
+}
+
+/// The settings of a model with several choices.
+fn settings(model: Option<&ServerProviderModel>) -> impl Iterator<Item = &Select> + Clone {
+    model
         .and_then(|model| model.capabilities.as_ref())
         .and_then(|can| can.option_descriptors.as_ref())
         .into_iter()
@@ -74,14 +87,20 @@ fn effort<'a>(
         .filter_map(|setting| match setting {
             Setting::Select(setting) => Some(setting),
             Setting::Boolean(_) => None,
-        });
-    let mut ids = settings
-        .clone()
+        })
+}
+
+/// The effort among the `chosen` options, as the model calls it.
+fn effort<'a>(
+    model: Option<&'a ServerProviderModel>,
+    chosen: impl Fn(&str) -> Option<&'a str>,
+) -> Option<String> {
+    let mut ids = settings(model)
         .filter(|setting| setting.role == Some(Role::Reasoning))
         .map(|setting| setting.id.as_str())
         .chain(REASONING_IDS);
     let (id, value) = ids.find_map(|id| Some((id, known(chosen(id))?)))?;
-    let label = settings
+    let label = settings(model)
         .filter(|setting| setting.id == id)
         .flat_map(|setting| &setting.options)
         .find(|option| option.id == value)
@@ -147,47 +166,47 @@ impl<'a> Around<'a> {
         let selected_model = find(selected);
         // A reported name can be one the account does not list while the chosen one is listed.
         let model = find(reported).or(selected_model);
-        let name = match (model, provider) {
-            (Some(model), Some(provider)) => Some(model_name(model, provider.driver.as_str())),
-            _ => reported.map(model_name_from_slug),
-        };
         let slug = model.map(|model| model.slug.as_str()).or(reported);
         let selected_slug = selected_model.map(|model| model.slug.as_str()).or(selected);
         let runs_as_selected = selected_slug == slug
             && selection.is_some_and(|selection| selection.instance_id.as_str() == asked.account);
         let selection = selection.filter(|_| runs_as_selected);
-        let reported = asked.reported.filter(|reported| {
-            selection.is_some_and(|selection| {
-                (&reported.instance_id, &reported.model)
-                    == (&selection.instance_id, &selection.model)
-            })
-        });
-        let effort = effort(model, |id| {
-            let value = option(selection, id).or_else(|| option(reported, id))?;
-            match value {
-                Value::Text(value) => Some(value.as_str()),
-                Value::Flag(_) => None,
-            }
-        });
         Card {
-            model: name,
-            effort,
+            model: reported.map(|reported| name(model, provider, reported)),
+            effort: effort(model, |id| choice(option(selection, id)?)),
             places: chat.map(|chat| self.places(chat)).unwrap_or_default(),
+        }
+    }
+
+    /// The card of a chat by what the user chose for it. Its program can have `reported` options
+    /// that the user left open.
+    pub fn chat_card(&self, chosen: &ModelSelection, reported: Option<&ModelSelection>) -> Card {
+        let provider = self.provider(chosen.instance_id.as_str());
+        let model = provider.and_then(|provider| resolve(provider, &chosen.model));
+        let reported = reported.filter(|reported| {
+            (&reported.instance_id, &reported.model) == (&chosen.instance_id, &chosen.model)
+        });
+        let chosen_option = |id: &str| {
+            // Options of the model before can still be there.
+            settings(model).find(|setting| setting.id == id)?;
+            choice(option(Some(chosen), id).or_else(|| option(reported, id))?)
+        };
+        Card {
+            model: Some(name(model, provider, &chosen.model)),
+            effort: effort(model, chosen_option),
+            places: Vec::new(),
         }
     }
 
     /// The card of a workflow's member, which has a model and an effort of its own.
     pub fn member_card(&self, account: &str, model: Option<&str>, level: Option<&str>) -> Card {
-        let Some(name) = known(model.map(str::trim)) else {
+        let Some(slug) = known(model.map(str::trim)) else {
             return Card::default();
         };
         let provider = self.provider(account);
-        let model = provider.and_then(|provider| resolve(provider, name));
+        let model = provider.and_then(|provider| resolve(provider, slug));
         Card {
-            model: Some(match (model, provider) {
-                (Some(model), Some(provider)) => model_name(model, provider.driver.as_str()),
-                _ => model_name_from_slug(name),
-            }),
+            model: Some(name(model, provider, slug)),
             effort: effort(model, |id| level.filter(|_| id == "effort")),
             places: Vec::new(),
         }

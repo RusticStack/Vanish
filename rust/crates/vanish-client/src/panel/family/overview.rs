@@ -139,7 +139,6 @@ impl<'a> Rows<'a, '_> {
         let model = model.filter(|model| !model.is_empty());
         let mut card = account.map_or_else(Default::default, |account| {
             let asked = Asked {
-                reported: None,
                 model,
                 selection: selection.or(of_shell.filter(|_| model.is_none())),
                 account,

@@ -1,6 +1,7 @@
 //! The family of a chat: the chat it came from, its forks and side chats, and the agents it
 //! started, for the thread panel (`related`) and the tab Subagents (`agents`).
 
+mod bonds;
 mod card;
 mod lineage;
 mod overview;
@@ -46,7 +47,7 @@ pub enum Relation {
 }
 
 /// What a row of the family is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Chat(Relation),
     /// Several agents that follow a plan; `open` shows its phases below it.
