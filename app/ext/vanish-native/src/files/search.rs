@@ -6,7 +6,7 @@ use vanish_client::contracts::{
     ProjectSearchContentsInput, ProjectSearchEntriesInput, methods,
 };
 use vanish_client::files::order::natural;
-use vanish_client::files::{paths, search, wire};
+use vanish_client::files::{diagram, paths, search, wire};
 use vanish_client::{FeedEvent, SaveStep, ServerKey};
 
 use super::{resource, shared, small};
@@ -177,7 +177,9 @@ impl Files {
             TextHit {
                 path: shared(&hit.path),
                 line: u32::try_from(hit.line_number).unwrap_or(u32::MAX),
-                column: ranges.first().map_or(1, |(start, _)| u32::try_from(start + 1).unwrap_or(1)),
+                column: ranges
+                    .first()
+                    .map_or(1, |(start, _)| u32::try_from(start + 1).unwrap_or(1)),
                 text: shared(shown.text),
                 ranges: shown
                     .ranges
@@ -287,5 +289,12 @@ impl Files {
     /// Where a file can be loaded from, for a while.
     pub async fn url(server: String, folder: String, path: String) -> Result<String, String> {
         super::address(&ServerKey::new(server), &folder, &path).await
+    }
+
+    /// A Mermaid diagram as an image. The error says why there is none.
+    pub async fn diagram(source: String) -> Result<String, String> {
+        let drawn = blocking(move || diagram::draw(&source)).await;
+        let svg = drawn.map_err(|error| error.to_string())??;
+        Ok(super::as_url("image/svg+xml", svg.as_bytes()))
     }
 }

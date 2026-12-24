@@ -51,6 +51,17 @@ export function placeIn(url: string): { link: string; place: { line?: number; en
   return { link: url, place: {} };
 }
 
+/** "1 row", "1,200 rows". */
+export const counted = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
+
+/** "0:07", "1:02:30". */
+export function clockText(seconds: number) {
+  const two = (value: number) => String(value).padStart(2, "0");
+  const whole = Math.floor(seconds);
+  const minutes = Math.floor(whole / 60);
+  return minutes < 60 ? `${minutes}:${two(whole % 60)}` : `${Math.floor(minutes / 60)}:${two(minutes % 60)}:${two(whole % 60)}`;
+}
+
 /** "480 bytes", "4.8 KB", "12 MB". */
 export function sizeText(bytes: number) {
   if (bytes < 1000) return `${bytes} ${bytes === 1 ? "byte" : "bytes"}`;
@@ -61,3 +72,5 @@ export function sizeText(bytes: number) {
   }
   return "";
 }
+
+export const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
