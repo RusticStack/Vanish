@@ -43,6 +43,7 @@ export class UsageView {
   constructor(_filter: UsageFilter) {}
   show(_filter: UsageFilter): void {}
   refresh(): void {}
+  dispose(): void {}
   now(): UsageReport { return real(); }
   onChange(_listener: (report: UsageReport) => void): () => void { return none(); }
   limits(): UsageLimits { return real(); }

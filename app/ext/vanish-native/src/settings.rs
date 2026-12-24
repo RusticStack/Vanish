@@ -349,7 +349,7 @@ fn post() {
             let now = state.settings.state(&watcher.scope, &watcher.path);
             let now = now.map(Setting::from);
             if now != watcher.held {
-                watcher.listener.post(now.clone());
+                live::tell(&watcher.listener, now.clone());
                 watcher.held = now;
             }
         }
@@ -384,7 +384,7 @@ impl ServerSettings {
             state.last_id += 1;
             let scope = scope.into();
             let held = state.settings.state(&scope, &path).map(Setting::from);
-            listener.post(held.clone());
+            live::tell(&listener, held.clone());
             state.watchers.push(Watcher {
                 id: state.last_id,
                 scope,
@@ -456,7 +456,7 @@ impl ServerSettings {
             return;
         }
         with(|state| {
-            let old: Vec<_> = state.samples.drain(..).collect();
+            let old = std::mem::take(&mut state.samples);
             for gone in old {
                 if servers.iter().all(|server| server.server != gone.server) {
                     state.settings.remove_server(&ServerKey::new(gone.server));

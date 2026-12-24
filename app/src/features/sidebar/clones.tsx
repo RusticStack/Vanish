@@ -45,7 +45,7 @@ function ServerClones(props: { server: string }) {
   const server = untracked(() => props.server);
   const feed = new ProjectClones(server);
   const clones = signal(feed.now());
-  const stop = feed.onChange(clones.set);
+  const stop = feed.onChange(() => clones.set(feed.now()));
   cleanup(() => {
     stop();
     feed.dispose();

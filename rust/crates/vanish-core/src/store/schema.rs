@@ -3,7 +3,7 @@
 
 use vanish_db::Schema;
 
-pub(super) const SCHEMA: Schema = Schema {
+pub const SCHEMA: Schema = Schema {
     owner: "core",
     steps: &[TABLES],
 };

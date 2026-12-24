@@ -41,6 +41,8 @@ vanish-http = { path = "../vanish-http" }
 vanish-mcp = { path = "../vanish-mcp" }
 vanish-machine = { path = "../vanish-machine" }
 vanish-orca = { path = "../vanish-orca" }
+vanish-preview = { path = "../vanish-preview" }
+vanish-preview-wire = { path = "../vanish-preview-wire" }
 vanish-providers = { path = "../vanish-providers" }
 vanish-rpc = { path = "../vanish-rpc" }
 vanish-projects = { path = "../vanish-projects" }
@@ -57,6 +59,7 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphi
 
 [dev-dependencies]
 tempfile = "3"
+tokio = { version = "1.55.0", features = ["test-util"] }
 vanish-client = { path = "../vanish-client" }
 
 [lints]

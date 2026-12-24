@@ -25,7 +25,7 @@ export function Problems(props: { title: string; problems: readonly WorkflowProb
                 )}
               </If>
               <Text class="min-w-0 flex-1 text-xs text-muted-foreground">
-                {problem().message}
+                {problem().line ? problem().message.replace(/^line \d+, /, "") : problem().message}
               </Text>
             </View>
           )}

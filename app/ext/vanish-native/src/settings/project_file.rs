@@ -1,7 +1,7 @@
 //! The file a project brings along, read from its folder on the server.
 
 use vanish_client::ServerKey;
-use vanish_client::contracts::{ProjectReadFileInput, T3ProjectFile, methods};
+use vanish_client::contracts::{ProjectReadFileInput, VanishProjectFile, methods};
 use vanish_client::settings::project_file;
 
 use super::area;
@@ -15,7 +15,7 @@ pub enum ProjectFile {
     None,
     /// It is there and cannot be read.
     Broken,
-    Read(Box<T3ProjectFile>),
+    Read(Box<VanishProjectFile>),
 }
 
 /// Reads the file of a project.

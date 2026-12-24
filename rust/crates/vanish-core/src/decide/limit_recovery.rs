@@ -158,6 +158,18 @@ fn session_error(
         .and_then(|session| session.last_error))
 }
 
+/// Whether the thread still shows the usage limit that ended `run`, and not a newer error.
+pub(crate) fn shows_limit(
+    conn: &Connection,
+    thread: &OrchestrationV2AppThread,
+    run: &OrchestrationV2Run,
+) -> Result<bool, Error> {
+    let Some(limit) = run_limit(conn, run)? else {
+        return Ok(false);
+    };
+    Ok(session_error(conn, thread)?.is_none_or(|error| error == limit.message))
+}
+
 /// A run a refused continuation retried that was itself one (`refusedSourceOf`).
 fn refused_source(
     conn: &Connection,

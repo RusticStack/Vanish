@@ -230,7 +230,7 @@ fn parse_request(head: &[u8]) -> Result<UpgradeRequest, HandshakeError> {
 /// # Errors
 ///
 /// When the connection fails, the server refuses, or its answer is not a valid upgrade.
-pub(crate) async fn connect<S: AsyncRead + AsyncWrite + Unpin>(
+pub async fn connect<S: AsyncRead + AsyncWrite + Unpin>(
     mut io: S,
     authority: &str,
     target: &str,

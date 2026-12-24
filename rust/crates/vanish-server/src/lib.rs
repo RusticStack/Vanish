@@ -17,6 +17,7 @@ mod lifecycle;
 mod login;
 mod logs;
 mod methods;
+mod preview;
 mod replay;
 mod repositories;
 mod routes;
@@ -26,6 +27,7 @@ mod server;
 #[cfg(windows)]
 mod session_end;
 mod signals;
+mod wrong_tokens;
 
 pub use server::{Options, Running, StartError, start};
 

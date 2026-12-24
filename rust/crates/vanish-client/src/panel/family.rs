@@ -203,8 +203,6 @@ pub struct Missing {
 pub struct Subject {
     /// Its row in the chat it belongs to, without `detail`.
     pub row: Row,
-    /// The agent program runs it, so it takes no messages.
-    pub read_only: bool,
     /// The chat it belongs to.
     pub parent: Id,
     /// `None` when that chat is not known here.

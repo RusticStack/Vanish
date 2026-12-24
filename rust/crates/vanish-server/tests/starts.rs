@@ -45,7 +45,7 @@ fn git(folder: &Path, arguments: &[&str]) {
 }
 
 #[test]
-fn the_agent_waits_for_the_setup_script_of_its_worktree() {
+fn a_worktree_runs_its_setup_script_before_the_agent_and_its_settle_script_at_the_end() {
     let folders = Folders::new();
     let project = folders.path("project");
     git(&project, &["init", "-q", "-b", "main"]);
@@ -65,6 +65,13 @@ fn the_agent_waits_for_the_setup_script_of_its_worktree() {
             "icon": "configure",
             "runOnWorktreeCreate": true,
             "async": false,
+        }, {
+            "id": "tidy",
+            "name": "Tidy",
+            "command": "echo done > settled.txt",
+            "icon": "configure",
+            "runOnWorktreeCreate": false,
+            "runOnSettle": true,
         }],
     }))
     .unwrap();
@@ -89,6 +96,15 @@ fn the_agent_waits_for_the_setup_script_of_its_worktree() {
     let worktree = Path::new(chat["thread"]["worktreePath"].as_str().unwrap());
     assert!(worktree.join("prepared.txt").exists(), "the agent did not wait");
     assert!(!project.join("prepared.txt").exists());
+
+    assert!(!worktree.join("settled.txt").exists());
+    peer.call::<m::DispatchCommand>(json!({
+        "type": "thread.settle",
+        "commandId": "command:settle",
+        "threadId": "thread-one",
+    }))
+    .unwrap();
+    wait("the settle script does not run", || worktree.join("settled.txt").exists().then_some(()));
     program.end();
 }
 
@@ -115,6 +131,49 @@ fn a_scheduled_task_starts_a_chat() {
     assert!(id.is_string(), "{made}");
     peer.call::<m::ScheduledTasksRunNow>(json!({ "id": id })).unwrap();
     let chat = wait("the task starts no chat", || {
+        let server = peer.client.server(&peer.key)?;
+        Some(server.chats.threads.keys().next()?.to_string())
+    });
+    wait("its turn does not end", || {
+        (runs(&peer, &chat)[0]["status"] == "completed").then_some(())
+    });
+    program.end();
+}
+
+#[test]
+fn a_webhook_starts_a_chat_for_a_caller_who_only_knows_its_address() {
+    let folders = Folders::new();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&folders.path("project"));
+    let made = peer
+        .call::<m::ScheduledTasksUpsert>(json!({
+            "title": "Build failed",
+            "prompt": "Look at the build.",
+            "enabled": true,
+            "schedule": { "type": "webhook", "signature": null },
+            "projectId": "project-one",
+            "workspaceStrategy": { "type": "root" },
+            "modelSelection": model("reply"),
+            "runtimeMode": "full-access",
+            "interactionMode": "default",
+        }))
+        .unwrap();
+    let path = made["task"]["webhook"]["path"].as_str().unwrap();
+    let error = |(status, answer): (u16, String)| {
+        (status, answer.split("\r\n\r\n").nth(1).unwrap().to_owned())
+    };
+    // Which hooks exist cannot be found out.
+    let (hook, _) = path.rsplit_once('/').unwrap();
+    let wrong = error(program.http("POST", &format!("{hook}/wrong"), ""));
+    assert_eq!(wrong.0, 404);
+    assert_eq!(wrong, error(program.http("POST", "/api/hooks/nothing/wrong", "")));
+    let large = error(program.http("POST", path, "Content-Length: 99000000\r\n"));
+    assert_eq!(large.0, 413, "{large:?}");
+    assert_eq!(program.http("GET", path, "").0, 403);
+
+    assert_eq!(program.http("POST", path, "").0, 202);
+    let chat = wait("the webhook starts no chat", || {
         let server = peer.client.server(&peer.key)?;
         Some(server.chats.threads.keys().next()?.to_string())
     });

@@ -84,7 +84,7 @@ impl ChatFileLink {
 /// `vanish-thread://v2/environment/thread`. Older ones name no environment.
 pub(super) fn thread(url: &str) -> Option<(Option<String>, String)> {
     let (scheme, rest) = url.split_once("://")?;
-    if !matches!(scheme, "vanish-thread" | "t3-thread") {
+    if scheme != "vanish-thread" {
         return None;
     }
     let (version, path) = rest.split_once('/')?;

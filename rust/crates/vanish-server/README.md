@@ -20,7 +20,7 @@ the Windows session and `POST /api/shutdown` from this PC end it.
 | `cli`, `signals`, `session_end`, `logs`, `server` | `bin.ts`, `server.ts`, `serverRuntimeStartup.ts`, `bootstrap.ts`, `serverOwnership.ts`, `serverLogger.ts` |
 | `environment`, `lifecycle`, `methods/config` | `environment/ServerEnvironment.ts`, `serverLifecycleEvents.ts`, the config stream of `ws.ts` |
 | `methods/*`, `rpc` | `ws.ts` |
-| `routes` | `http.ts`, the webhook routes, assets and uploads |
+| `routes`, `wrong_tokens` | `http.ts`, the webhook routes, assets and uploads |
 | `host/*` | the layers that join services in `server.ts`; each file implements the host trait of one crate over storage |
 | `host/secret_requests` | `secrets/SecretRequests.ts` |
 | `diffs` | `checkpointing/CheckpointDiffQuery.ts` |
@@ -51,6 +51,9 @@ the tailnet, unless `VANISH_TAILNET=1` is set, which is for the owner of the tai
 Claude's worker. `<folder>/home` is the home folder of the server and of every account. Of its own
 variables it hands on none that could name a program, a folder or a key; an account that leads
 outside of the folder is refused; nothing is fetched by itself. `tests/orca.rs` shows how to use it.
+
+With the replay agent alone the server does not follow the pull requests of chats either, so it leaves
+the GitHub account of its user alone.
 
 `VANISH_REPLAY_PAUSE=<milliseconds>` caps the pauses of the replay agent. Its models are its scenes:
 showcase, todo-list, approval, question, multi-turn, command-output, background, failure,

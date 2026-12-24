@@ -1,0 +1,842 @@
+{
+ "pages": {
+  "/": "<!doctype html><html lang=en><title>Harbor orders</title><style>body{font:16px Arial;margin:20px}.off{display:none}#bar{height:40px}#far{margin-top:1500px}</style>\n<header><nav aria-label=Main><a href=/>Orders</a> <a href=/berths>Berths</a> <a href=\"/other?x=1#part\">Other</a></nav></header>\n<main><h1>Orders</h1><p>Three <b>new</b> orders &amp; one <em>late</em>.</p>\n<form id=search onsubmit=\"event.preventDefault(); document.querySelector('#out').textContent = 'Found ' + new FormData(this).get('q')\">\n<label>Find <input name=q type=search placeholder=\"Order number\"></label><button>Search</button></form>\n<p id=out role=status></p>\n<label for=mail>Mail</label><input id=mail type=email value=\"ada@example.com\"><label>Secret <input type=password value=\"hunter2\"></label>\n<label><input type=checkbox id=late checked> Late only</label>\n<fieldset><legend>Size</legend><label><input type=radio name=size value=s checked>Small</label><label><input type=radio name=size value=l>Large</label></fieldset>\n<label>Berth <select id=berth><option value=\"\">All</option><option value=1>Berth 1</option><option value=2 disabled>Berth 2</option></select></label>\n<label>Tags <select id=tags multiple size=3><option>dry</option><option selected>cold</option><option>heavy</option></select></label>\n<label>Notes <textarea id=notes rows=2>First line\nsecond</textarea></label>\n<div id=rich contenteditable role=textbox aria-label=Message>Hello</div>\n<input type=range id=weight min=0 max=10 value=4 aria-label=Weight><progress value=3 max=10 aria-label=Loaded></progress>\n<table><caption>Ships</caption><tr><th>Name<th>Tons</tr><tr><td>Aurora<td>120</tr><tr><td>Borealis<td>80</tr></table>\n<ul><li>One<li>Two<ul><li>Two and a half</ul></ul>\n<details><summary>More</summary><p>Hidden until open</p></details>\n<button disabled>Archive</button><button aria-pressed=true>Bold</button><button aria-label=\"Close panel\">x</button><button id=count onclick=\"this.textContent = 'Clicked ' + (this.n = (this.n || 0) + 1)\">Click me</button>\n<button id=twice ondblclick=\"this.textContent='Twice'\">Double</button><button id=right oncontextmenu=\"event.preventDefault(); this.textContent='Menu'\">Right</button>\n<div class=off>Not shown</div><div aria-hidden=true>Decoration</div><span style=\"visibility:hidden\">Invisible</span>\n<img src=/dot.svg alt=\"A small ship\" width=20 height=20><svg role=img aria-label=Chart width=20 height=20></svg>\n<div id=host></div><script>document.querySelector('#host').attachShadow({mode:'open'}).innerHTML='<button>In shadow</button><slot></slot>';</script>\n<div id=hover style=\"width:100px;height:20px\" onmouseenter=\"this.textContent='Hovered'\">Hover here</div>\n<div id=keys tabindex=0 onkeydown=\"this.textContent += ' ' + [event.ctrlKey && 'Ctrl', event.shiftKey && 'Shift', event.key].filter(Boolean).join('+')\">Keys:</div>\n<iframe src=/inner title=\"Inner page\" width=300 height=80></iframe>\n<iframe src=\"http://localhost:{port}/inner\" title=\"Other site\" width=300 height=80></iframe>\n<div id=bar style=\"overflow:auto;width:200px\"><div style=\"height:400px\">Tall inside</div></div>\n<p id=far>At the end</p></main>\n<script>console.log('ready', {orders: 3}); console.warn('careful'); console.error('broken'); fetch('/missing').catch(() => {});</script></html>",
+  "/inner": "<title>Inner</title><p>Inside</p><button onclick=\"this.textContent='Pressed inside'\">Inside button</button>",
+  "/berths": "<title>Berths</title><h1>Berths</h1><button id=later disabled>Later</button><script>setTimeout(() => { document.body.insertAdjacentHTML('beforeend', '<p class=came>Arrived</p>'); document.querySelector('#later').disabled = false; }, 700)</script><button onclick=\"history.pushState({}, '', '/berths/3'); this.textContent='Moved'\">Move</button>",
+  "/other": "<title>Other</title><p id=part>Another page</p>",
+  "/ask": "<title>Ask</title><button onclick=\"document.title = String(confirm('Delete it?'))\">Delete</button><button onclick=\"document.title = String(prompt('Name?', 'Aurora'))\">Name</button><button onclick=\"alert('Saved')\">Save</button>",
+  "/drag": "<title>Drag</title><div id=a draggable=true style='width:80px;height:30px;background:#ccc'>Crate</div><div id=b style='width:200px;height:80px;background:#eee' ondragover='event.preventDefault()' ondrop=\"event.preventDefault(); this.textContent='Loaded'\">Ship</div>",
+  "/cover": "<title>Cover</title><div style='position:relative'><button id=under>Under</button><div id=lid style='position:absolute;inset:0'></div></div><p class=twin>one</p><p class=twin>two</p>",
+  "/long": "<title>Long</title><h1>Log</h1><script>for (let i = 0; i < 700; i++) document.write('<p>Line ' + i + ' of the harbor log with some words</p><button>Open ' + i + '</button>')</script>",
+  "/theme": "<title>Theme</title><style>@media (prefers-color-scheme: dark) { body { background: #000 } }</style><p>Light or dark</p>",
+  "/dot.svg": {
+   "type": "image/svg+xml",
+   "body": "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><circle cx='10' cy='10' r='8'/></svg>"
+  },
+  "/away": {
+   "status": 302,
+   "headers": {
+    "location": "/other"
+   },
+   "body": ""
+  },
+  "/broken": {
+   "status": 500,
+   "body": "<title>Broken</title><p>It broke</p>"
+  },
+  "/file": {
+   "type": "application/octet-stream",
+   "headers": {
+    "content-disposition": "attachment; filename=orders.csv"
+   },
+   "body": "a,b\n1,2\n"
+  }
+ },
+ "scenarios": [
+  {
+   "name": "a page is read",
+   "steps": [
+    {
+     "tool": "preview_open",
+     "input": {
+      "url": "http://{site}/"
+     }
+    },
+    {
+     "tool": "preview_wait_for",
+     "input": {
+      "text": "At the end"
+     }
+    },
+    {
+     "tool": "preview_snapshot"
+    },
+    {
+     "tool": "preview_snapshot",
+     "input": {
+      "includeImage": true
+     }
+    },
+    {
+     "tool": "preview_status"
+    }
+   ]
+  },
+  {
+   "name": "elements take actions",
+   "steps": [
+    {
+     "tool": "preview_open",
+     "input": {
+      "url": "http://{site}/"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "locator": "role=button[name=\"Click me\"]"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "selector": "#count",
+      "clickCount": 2
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "selector": "#twice",
+      "clickCount": 2
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "selector": "#right",
+      "button": "right"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "type",
+      "locator": "role=searchbox",
+      "text": "H-2046"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "press",
+      "key": "Enter"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "type",
+      "selector": "#mail",
+      "text": "bob@example.com",
+      "clear": true
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "type",
+      "selector": "#rich",
+      "text": " there",
+      "clear": false
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "type",
+      "selector": "#notes",
+      "text": "One\nTwo",
+      "clear": true
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "select",
+      "selector": "#berth",
+      "values": [
+       "1"
+      ]
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "select",
+      "selector": "#tags",
+      "values": [
+       "dry",
+       "heavy"
+      ]
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "hover",
+      "selector": "#hover"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "selector": "#keys"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "press",
+      "key": "a",
+      "modifiers": [
+       "Control",
+       "Shift"
+      ]
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "press",
+      "key": "ArrowDown"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "scroll",
+      "selector": "#bar",
+      "deltaY": 120
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "scroll",
+      "deltaY": 300
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "({ count: document.querySelector('#count').textContent, twice: document.querySelector('#twice').textContent, right: document.querySelector('#right').textContent, out: document.querySelector('#out').textContent, mail: document.querySelector('#mail').value, rich: document.querySelector('#rich').textContent, notes: document.querySelector('#notes').value, berth: document.querySelector('#berth').value, tags: [...document.querySelector('#tags').selectedOptions].map(o => o.value), hover: document.querySelector('#hover').textContent, keys: document.querySelector('#keys').textContent, bar: document.querySelector('#bar').scrollTop > 0 })"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "selector": "iframe[title='Inner page']"
+     }
+    },
+    {
+     "tool": "preview_snapshot"
+    }
+   ]
+  },
+  {
+   "name": "refs reach frames and go stale",
+   "steps": [
+    {
+     "tool": "preview_open",
+     "input": {
+      "url": "http://{site}/"
+     }
+    },
+    {
+     "tool": "preview_snapshot"
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "locator": "aria-ref={ref1:Inside button}"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "locator": "aria-ref={ref2:Inside button}"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "locator": "aria-ref={ref1:In shadow}"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "type",
+      "locator": "aria-ref={ref1:Find}",
+      "text": "H-7"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "locator": "aria-ref={ref1:Archive}",
+      "timeoutMs": 700
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "locator": "aria-ref={ref1:Berths}"
+     }
+    },
+    {
+     "tool": "preview_wait_for",
+     "input": {
+      "urlIncludes": "/berths"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "locator": "aria-ref={ref1:Orders}"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "locator": "aria-ref=e3"
+     }
+    },
+    {
+     "tool": "preview_navigate",
+     "input": {
+      "url": "http://{site}/"
+     }
+    },
+    {
+     "tool": "preview_snapshot"
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "locator": "aria-ref={ref1:Click me}"
+     }
+    },
+    {
+     "tool": "preview_snapshot"
+    }
+   ]
+  },
+  {
+   "name": "waiting",
+   "steps": [
+    {
+     "tool": "preview_open",
+     "input": {
+      "url": "http://{site}/berths"
+     }
+    },
+    {
+     "tool": "preview_wait_for",
+     "input": {
+      "text": "Arrived"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "selector": "#later"
+     }
+    },
+    {
+     "tool": "preview_wait_for",
+     "input": {
+      "selector": ".came"
+     }
+    },
+    {
+     "tool": "preview_wait_for",
+     "input": {
+      "locator": "role=heading[name=\"Berths\"]"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "locator": "text=Move"
+     }
+    },
+    {
+     "tool": "preview_wait_for",
+     "input": {
+      "urlIncludes": "/berths/3"
+     }
+    },
+    {
+     "tool": "preview_wait_for",
+     "input": {
+      "text": "Never",
+      "timeoutMs": 400
+     }
+    },
+    {
+     "tool": "preview_wait_for",
+     "input": {
+      "selector": ".never",
+      "urlIncludes": "nowhere",
+      "timeoutMs": 400
+     }
+    },
+    {
+     "tool": "preview_wait_for",
+     "input": {}
+    }
+   ]
+  },
+  {
+   "name": "failures say what to do",
+   "steps": [
+    {
+     "tool": "preview_open",
+     "input": {
+      "url": "http://{site}/cover"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "selector": "#under",
+      "timeoutMs": 700
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "selector": ".twin",
+      "timeoutMs": 700
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "selector": "p[",
+      "timeoutMs": 700
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "selector": "#none",
+      "timeoutMs": 700
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "locator": "role=nothing[",
+      "timeoutMs": 700
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "selector": "#under",
+      "modifiers": [
+       "Shift"
+      ]
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "type",
+      "selector": "#under",
+      "text": "x",
+      "timeoutMs": 700
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "press",
+      "key": "NoSuchKey"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "select",
+      "selector": "#under",
+      "values": [
+       "a"
+      ],
+      "timeoutMs": 700
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "throw new Error('no')"
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "null.x"
+     }
+    },
+    {
+     "tool": "preview_status",
+     "input": {
+      "tabId": "tab_unknown"
+     }
+    }
+   ]
+  },
+  {
+   "name": "going places",
+   "steps": [
+    {
+     "tool": "preview_status"
+    },
+    {
+     "tool": "preview_snapshot"
+    },
+    {
+     "tool": "preview_open",
+     "input": {}
+    },
+    {
+     "tool": "preview_navigate",
+     "input": {
+      "url": "http://{site}/away"
+     }
+    },
+    {
+     "tool": "preview_navigate",
+     "input": {
+      "url": "http://{site}/broken"
+     }
+    },
+    {
+     "tool": "preview_navigate",
+     "input": {
+      "url": "http://{site}/nothing"
+     }
+    },
+    {
+     "tool": "preview_navigate",
+     "input": {
+      "url": "http://127.0.0.1:1/"
+     }
+    },
+    {
+     "tool": "preview_navigate",
+     "input": {
+      "url": "file:///C:/Windows/win.ini"
+     }
+    },
+    {
+     "tool": "preview_navigate",
+     "input": {
+      "url": "ftp://example.com/"
+     }
+    },
+    {
+     "tool": "preview_navigate",
+     "input": {
+      "url": "javascript:alert(1)"
+     }
+    },
+    {
+     "tool": "preview_navigate",
+     "input": {
+      "url": "chrome://version"
+     }
+    },
+    {
+     "tool": "preview_navigate",
+     "input": {
+      "target": {
+       "kind": "environment-port",
+       "port": "{port}",
+       "path": "/other?x=1#part"
+      }
+     }
+    },
+    {
+     "tool": "preview_navigate",
+     "input": {
+      "url": "http://{site}/",
+      "readiness": "none"
+     }
+    },
+    {
+     "tool": "preview_navigate",
+     "input": {
+      "url": "http://{site}/file"
+     }
+    },
+    {
+     "tool": "preview_open",
+     "input": {
+      "url": "http://{site}/other"
+     }
+    },
+    {
+     "tool": "preview_open",
+     "input": {
+      "url": "http://{site}/theme",
+      "reuseExistingTab": false
+     }
+    },
+    {
+     "tool": "preview_status"
+    }
+   ]
+  },
+  {
+   "name": "sizes and appearance",
+   "steps": [
+    {
+     "tool": "preview_open",
+     "input": {
+      "url": "http://{site}/theme"
+     }
+    },
+    {
+     "tool": "preview_resize",
+     "input": {
+      "mode": "preset",
+      "preset": "pixel-7",
+      "orientation": "landscape"
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "[innerWidth, innerHeight]"
+     }
+    },
+    {
+     "tool": "preview_resize",
+     "input": {
+      "mode": "freeform",
+      "width": 500,
+      "height": 400
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "[innerWidth, innerHeight]"
+     }
+    },
+    {
+     "tool": "preview_resize",
+     "input": {
+      "mode": "freeform",
+      "width": 500
+     }
+    },
+    {
+     "tool": "preview_resize",
+     "input": {
+      "mode": "preset"
+     }
+    },
+    {
+     "tool": "preview_set_appearance",
+     "input": {
+      "colorScheme": "dark"
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "matchMedia('(prefers-color-scheme: dark)').matches"
+     }
+    },
+    {
+     "tool": "preview_set_appearance",
+     "input": {
+      "colorScheme": "light"
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "matchMedia('(prefers-color-scheme: dark)').matches"
+     }
+    },
+    {
+     "tool": "preview_resize",
+     "input": {
+      "mode": "fill"
+     }
+    },
+    {
+     "tool": "preview_snapshot",
+     "input": {
+      "includeImage": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "dialogs",
+   "steps": [
+    {
+     "tool": "preview_open",
+     "input": {
+      "url": "http://{site}/ask"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "locator": "text=Delete"
+     }
+    },
+    {
+     "tool": "preview_status"
+    },
+    {
+     "tool": "preview_snapshot"
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "locator": "text=Save"
+     }
+    },
+    {
+     "tool": "preview_dialog",
+     "input": {
+      "accept": true
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "click",
+      "locator": "text=Name"
+     }
+    },
+    {
+     "tool": "preview_dialog",
+     "input": {
+      "accept": true,
+      "promptText": "Borealis"
+     }
+    },
+    {
+     "tool": "preview_status"
+    },
+    {
+     "tool": "preview_dialog",
+     "input": {
+      "accept": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "drags and evaluates",
+   "steps": [
+    {
+     "tool": "preview_open",
+     "input": {
+      "url": "http://{site}/drag"
+     }
+    },
+    {
+     "tool": "preview_act",
+     "input": {
+      "action": "drag",
+      "source": "#a",
+      "target": "#b"
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "document.querySelector('#b').textContent"
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "Promise.resolve(3)"
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "const a = 1; a + 1"
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "await Promise.resolve('waited')"
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "undefined"
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "document.body"
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "[1, NaN, new Date(0), /a/, new Map([[1, 2]])]"
+     }
+    },
+    {
+     "tool": "preview_evaluate",
+     "input": {
+      "expression": "'x'.repeat(100000)"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a long page is cut",
+   "steps": [
+    {
+     "tool": "preview_open",
+     "input": {
+      "url": "http://{site}/long"
+     }
+    },
+    {
+     "tool": "preview_snapshot"
+    }
+   ]
+  }
+ ]
+}

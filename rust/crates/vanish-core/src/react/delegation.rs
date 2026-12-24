@@ -8,8 +8,8 @@ use serde_json::json;
 use vanish_contracts::{
     CommandId, OrchestrationV2AppThread, OrchestrationV2Command, OrchestrationV2ContextTransfer,
     OrchestrationV2ContextTransferType, OrchestrationV2ConversationMessage,
-    OrchestrationV2DelegatedCompletionCohortDisposition, OrchestrationV2ProviderSession,
-    OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2RuntimeRequest,
+    OrchestrationV2DelegatedCompletionCohortDisposition, OrchestrationV2Run,
+    OrchestrationV2RunStatus as RunStatus, OrchestrationV2RuntimeRequest,
     OrchestrationV2RuntimeRequestResponseCapability as Capability, OrchestrationV2Subagent,
     OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
     OrchestrationV2TurnItemStatus as ItemStatus, RunId, ThreadId,
@@ -75,169 +75,15 @@ impl Reactors {
         let Some(parent_id) = parent else {
             return Ok(());
         };
-        let done = self
-            .dispatch_server(ServerCommand::DelegatedTaskFinalize {
-                command_id: self.command_id("finalize")?,
-                parent_thread_id: parent_id,
-                child_thread_id: child_id.clone(),
-                sync_run_id: sync_run_id.cloned(),
-                settled_continuation_of: None,
-            })
-            .await?;
-        // What the finished tasks no longer need.
-        let mut finished = Vec::new();
-        let mut result_run = None;
-        for stored in done.stored_events {
-            match stored.event {
-                DomainEvent::SubagentUpdated(event) if event.payload.result.is_some() => {
-                    finished.push(event.payload);
-                }
-                DomainEvent::ContextTransferCreated(event) => {
-                    result_run = transfer_run(&event.payload).or(result_run);
-                }
-                _ => {}
-            }
-        }
-        let Some(result_run) = result_run else {
-            return Ok(());
-        };
-        if finished
-            .iter()
-            .any(|task| matches!(task.status, ItemStatus::Interrupted | ItemStatus::Cancelled))
-        {
-            warned(
-                "dismissing a task's question",
-                self.dismiss_questions(child_id, &result_run).await,
-            );
-        }
-        warned(
-            "releasing a delegate's session",
-            self.release_sessions(child_id, &result_run).await,
-        );
-        Ok(())
-    }
-
-    /// Questions of the run a task ended with that only a next turn could answer.
-    pub(super) async fn dismiss_questions(
-        &self,
-        child_id: &ThreadId,
-        result_run: &RunId,
-    ) -> Result<(), Error> {
-        let id = child_id.clone();
-        let result_run = result_run.clone();
-        let questions = self
-            .view(move |view| {
-                let requests: Vec<OrchestrationV2RuntimeRequest> = view.bodies(
-                    "records",
-                    "SELECT body FROM records
-                     WHERE thread_id = ?1 AND kind = 'request' AND status = 'pending'",
-                    [id.as_str()],
-                )?;
-                let runs = view.runs(&id)?;
-                let mut chain = BTreeSet::new();
-                let mut current = runs.iter().find(|run| run.id == result_run);
-                while let Some(run) = current
-                    && chain.insert(run.id.clone())
-                {
-                    current = runs.iter().find(|other| {
-                        Some(&other.id) == run.restart_continuation_of_run_id.as_ref()
-                    });
-                }
-                let mut questions = Vec::new();
-                for request in requests {
-                    if request.kind.as_str() != "user_input"
-                        || !matches!(request.response_capability, Capability::Message(_))
-                    {
-                        continue;
-                    }
-                    let node = view.record::<vanish_contracts::OrchestrationV2ExecutionNode>(
-                        "node",
-                        request.node_id.as_str(),
-                    )?;
-                    if node
-                        .and_then(|node| node.run_id)
-                        .is_some_and(|run| chain.contains(&run))
-                    {
-                        questions.push(request.id);
-                    }
-                }
-                Ok(questions)
-            })
-            .await?;
-        for request_id in questions {
-            self.client(json!({
-                "type": "thread.user-input.dismiss",
-                "commandId": format!("command:system:delegated-task-question:{}", request_id.as_str()),
-                "threadId": child_id,
-                "requestId": request_id,
-            }))
-            .await?;
-        }
-        Ok(())
-    }
-
-    /// A finished delegate otherwise keeps its provider process until the idle timeout.
-    async fn release_sessions(&self, child_id: &ThreadId, result_run: &RunId) -> Result<(), Error> {
-        let id = child_id.clone();
-        let sessions = self
-            .view(move |view| {
-                // Background tasks nobody awaits still die with the process.
-                if view
-                    .provider_threads(&id)?
-                    .iter()
-                    .any(|thread| !thread.pending_background_tasks.is_empty())
-                    || view.run_window(&id, &[])?.iter().any(|run| {
-                        matches!(
-                            run.status,
-                            RunStatus::Queued
-                                | RunStatus::Preparing
-                                | RunStatus::Starting
-                                | RunStatus::Running
-                                | RunStatus::Waiting
-                        )
-                    })
-                {
-                    return Ok(Vec::new());
-                }
-                Ok(view.provider_sessions(&id)?.to_vec())
-            })
-            .await?;
-        // Shared processes unload their threads themselves; only a per-thread process lingers.
-        let lingering: Vec<OrchestrationV2ProviderSession> = sessions
-            .into_iter()
-            .filter(|session| {
-                !matches!(session.status.as_str(), "stopped" | "error")
-                    && !session
-                        .capabilities
-                        .sessions
-                        .supports_multiple_provider_threads_per_session
-            })
-            .collect();
-        if lingering.is_empty() {
-            return Ok(());
-        }
-        // A resumed subagent or a command past its wait limit can still report.
-        let (_, facts) = self.sessions.facts().await;
-        for session in lingering {
-            if facts.get(&session.id).is_some_and(|facts| {
-                facts.has_background_work || facts.running_detached_command == Some(true)
-            }) {
-                continue;
-            }
-            self.client(json!({
-                "type": "provider-session.detach",
-                "commandId": format!(
-                    "command:system:delegated-task-release:{}:{}",
-                    result_run.as_str(),
-                    session.id.as_str()
-                ),
-                "threadId": child_id,
-                "providerSessionId": session.id,
-                "reason": "Delegated task finished.",
-            }))
-            .await?;
-        }
-        Ok(())
+        finalize(
+            &self.env,
+            self.dispatcher.as_ref(),
+            parent_id,
+            child_id,
+            sync_run_id,
+            None,
+        )
+        .await
     }
 
     /// Offers the wake of every open delivery of the thread.
@@ -700,6 +546,128 @@ async fn send_client(commands: &dyn CommandSink, command: serde_json::Value) -> 
         .map(drop)
 }
 
+/// Gives the finished tasks of `child_id` to its parent, and ends what they no longer need
+/// (`finalizeAppOwnedSubagent`).
+async fn finalize(
+    env: &Env,
+    commands: &dyn CommandSink,
+    parent_id: ThreadId,
+    child_id: &ThreadId,
+    sync_run_id: Option<&RunId>,
+    settled_continuation_of: Option<&RunId>,
+) -> Result<(), Error> {
+    let done = commands
+        .dispatch(Command::Server(Box::new(
+            ServerCommand::DelegatedTaskFinalize {
+                command_id: command_id(env.ids.allocate(IdRequest::Command {
+                    fixture_name: "reaction",
+                    command_name: "finalize",
+                }))?,
+                parent_thread_id: parent_id,
+                child_thread_id: child_id.clone(),
+                sync_run_id: sync_run_id.cloned(),
+                settled_continuation_of: settled_continuation_of.cloned(),
+            },
+        )))
+        .await?;
+    let mut finished = Vec::new();
+    let mut result_run = None;
+    for stored in done.stored_events {
+        match stored.event {
+            DomainEvent::SubagentUpdated(event) if event.payload.result.is_some() => {
+                finished.push(event.payload);
+            }
+            DomainEvent::ContextTransferCreated(event) => {
+                result_run = transfer_run(&event.payload).or(result_run);
+            }
+            _ => {}
+        }
+    }
+    let Some(result_run) = result_run else {
+        return Ok(());
+    };
+    if finished
+        .iter()
+        .any(|task| matches!(task.status, ItemStatus::Interrupted | ItemStatus::Cancelled))
+    {
+        warned(
+            "dismissing a task's question",
+            dismiss_questions(env, commands, child_id, &result_run).await,
+        );
+    }
+    // A finished delegate otherwise keeps its provider process until the idle timeout.
+    let release = ServerCommand::DelegatedTaskSessionsRelease {
+        command_id: command_id(format!(
+            "command:system:delegated-task-release:{result_run}"
+        ))?,
+        thread_id: child_id.clone(),
+    };
+    warned(
+        "releasing a delegate's session",
+        commands.dispatch(Command::Server(Box::new(release))).await,
+    );
+    Ok(())
+}
+
+/// Questions of the run a task ended with that only a next turn could answer.
+pub(super) async fn dismiss_questions(
+    env: &Env,
+    commands: &dyn CommandSink,
+    child_id: &ThreadId,
+    result_run: &RunId,
+) -> Result<(), Error> {
+    let id = child_id.clone();
+    let result_run = result_run.clone();
+    let questions = read_view(env, move |view| {
+        let requests: Vec<OrchestrationV2RuntimeRequest> = view.bodies(
+            "records",
+            "SELECT body FROM records
+                 WHERE thread_id = ?1 AND kind = 'request' AND status = 'pending'",
+            [id.as_str()],
+        )?;
+        let runs = view.runs(&id)?;
+        let mut chain = BTreeSet::new();
+        let mut current = runs.iter().find(|run| run.id == result_run);
+        while let Some(run) = current
+            && chain.insert(run.id.clone())
+        {
+            current = runs
+                .iter()
+                .find(|other| Some(&other.id) == run.restart_continuation_of_run_id.as_ref());
+        }
+        let mut questions = Vec::new();
+        for request in requests {
+            if request.kind.as_str() != "user_input"
+                || !matches!(request.response_capability, Capability::Message(_))
+            {
+                continue;
+            }
+            let node = view.record::<vanish_contracts::OrchestrationV2ExecutionNode>(
+                "node",
+                request.node_id.as_str(),
+            )?;
+            if node
+                .and_then(|node| node.run_id)
+                .is_some_and(|run| chain.contains(&run))
+            {
+                questions.push(request.id);
+            }
+        }
+        Ok(questions)
+    })
+    .await?;
+    for request_id in questions {
+        send_client(commands, json!({
+            "type": "thread.user-input.dismiss",
+            "commandId": format!("command:system:delegated-task-question:{}", request_id.as_str()),
+            "threadId": child_id,
+            "requestId": request_id,
+        }))
+        .await?;
+    }
+    Ok(())
+}
+
 /// Catches a delegated task up after a continuation was declined or its run's capture settled
 /// (`recoverDelegatedTask`). The completion wake itself follows from the committed rows.
 pub async fn recover_delegated_task(
@@ -766,18 +734,8 @@ pub async fn recover_delegated_task(
     if let Some(run) = abandoned {
         end_restart_load(env, sessions, &run).await?;
     }
-    if let Some(parent_thread_id) = parent {
-        commands
-            .dispatch(Command::Server(Box::new(
-                ServerCommand::DelegatedTaskFinalize {
-                    command_id: fresh("finalize")?,
-                    parent_thread_id,
-                    child_thread_id: thread_id.clone(),
-                    sync_run_id: None,
-                    settled_continuation_of: source_run_id.cloned(),
-                },
-            )))
-            .await?;
+    if let Some(parent_id) = parent {
+        finalize(env, commands, parent_id, thread_id, None, source_run_id).await?;
     }
     Ok(())
 }
