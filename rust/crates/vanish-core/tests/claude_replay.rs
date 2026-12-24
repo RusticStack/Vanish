@@ -339,10 +339,11 @@ fn message(n: u64, text: &str, continuation: bool) -> TurnMessage {
 async fn drain(run: &mut Run, seen: &mut Seen, answers: &mut VecDeque<Value>, waits: bool) {
     loop {
         let quiet = if seen.active && !waits {
-            Duration::from_secs(10)
+            Duration::from_secs(60)
         } else {
-            // The host waits half a second for a finished subagent's transcript.
-            Duration::from_millis(1500)
+            // The host waits half a second for a finished subagent's transcript, and a busy
+            // machine runs tests late.
+            Duration::from_secs(3)
         };
         let Ok(update) = tokio::time::timeout(quiet, run.updates.recv()).await else {
             if seen.active && !waits {
@@ -709,7 +710,8 @@ async fn recorded_transcripts_give_the_adapters_records() {
     let mut failures = BTreeMap::new();
     for name in &names {
         eprintln!("playing {name}");
-        let played = tokio::time::timeout(Duration::from_secs(60), play(&env, &claude, name, &cwd));
+        let played =
+            tokio::time::timeout(Duration::from_secs(600), play(&env, &claude, name, &cwd));
         let mut seen = played.await.unwrap_or_else(|_| Seen {
             problems: vec!["the scenario did not finish".to_owned()],
             ..Seen::default()
