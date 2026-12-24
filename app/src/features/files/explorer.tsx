@@ -1,7 +1,7 @@
 // The tree of the chat's folder, with a search over the whole project.
 import { computed, effect, signal, Text, untracked, View, type InputRef } from "nsh";
 import { Tree, type TreeRef } from "nsh/base";
-import { Button, ContextMenu, cx, fileIcon, focusKeys, Icon, Input, Skeleton, Spinner, type MenuEntry } from "../../ui";
+import { Button, ContextMenu, cx, fileIcon, focusKeys, Icon, Input, type MenuEntry, onPhone, Skeleton, Spinner } from "../../ui";
 import { attempt, putContext, contextId, draftKey, focusRegion, type ChatFolderState } from "../../shell/api";
 import type { Folder } from "./documents";
 import { copyText, editorEntries, reveal, revealLabel, saveCopy, wantedFolder, type Workspace } from "./open";
@@ -85,6 +85,7 @@ export function FileExplorer(props: {
     const folder = rust.row(path).folder;
     const whole = wholePath(props.place.path ?? "", path);
     const local = props.place.local;
+    const editors = editorEntries(props.at.server, whole, folder ? undefined : {});
     const mention = `@${folder ? `${path}/` : path}`;
     const key = draftKey({ chat: props.at.chat, server: props.at.server, projectId: props.at.projectId });
     return [
@@ -99,7 +100,7 @@ export function FileExplorer(props: {
           },
         },
       local && { label: revealLabel(props.place.windows), icon: "folder-open", onSelect: () => void reveal(props.at.server, whole) },
-      editorEntries(props.at.server, whole).length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editorEntries(props.at.server, whole) },
+      editors.length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editors },
       !folder && { label: "Save a copy…", icon: "download", onSelect: () => void saveCopy(props.at.server, props.place.path ?? "", path) },
       { label: "Copy path", icon: "copy", onSelect: () => void copyText(whole, "path") },
       { label: "Copy mention", icon: "copy", onSelect: () => void copyText(mention, "mention") },
@@ -121,7 +122,7 @@ export function FileExplorer(props: {
   const listed = () => !state().loading && !state().problem;
   return (
     <View class="min-h-0 flex-1" role="region" accessibilityLabel="File explorer">
-      <View class="h-9 flex-row items-center gap-1 border-b border-border/60 px-2">
+      <View class={cx("flex-row items-center gap-1 border-b border-border/60 px-2", onPhone() ? "h-14" : "h-9")}>
         <Button
           variant="ghost-muted"
           size="icon-xs"
@@ -190,13 +191,13 @@ export function FileExplorer(props: {
         items={items() as never}
         expanded={expanded()}
         selected={selected()}
-        itemClass="group min-h-6 w-full flex-row items-center rounded-md px-1.5 hover:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        itemClass={cx("group w-full flex-row items-center rounded-md px-1.5 hover:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring", onPhone() ? "min-h-12" : "min-h-6")}
         renderItem={(entry) => {
           const row = computed(() => (listing(), rust.row(entry.id)));
           return (
            <View
              class="min-w-0 flex-1 flex-row items-center gap-1.5"
-             style={{ paddingLeft: entry.depth * 12 }}
+             style={{ paddingLeft: entry.depth * (onPhone() ? 20 : 12) }}
              dragValue={{ mention: entry.id }}
              onMouseEnter={() => target.set(entry.id)}
            >

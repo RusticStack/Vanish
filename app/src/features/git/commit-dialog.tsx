@@ -5,10 +5,10 @@ import { CommitFiles, type CommitFile, type GitPlace } from "vanish-native";
 import { diffColors, draft, liveList, setDraft } from "../../shell/api";
 import { instanceState } from "../../shell/instance";
 import { openFile } from "../../shell/files";
-import { Button, Checkbox, CheckMark, cx, Dialog, Field, focusRing, Input, Spinner } from "../../ui";
+import { Button, Checkbox, CheckMark, cx, Dialog, Field, focusRing, Input, onPhone, phone, Spinner } from "../../ui";
 import { messageKey, runNow } from "./actions";
 
-const ROW = 26;
+const ROW = onPhone() ? 48 : 26;
 /** Where a path's own name begins: a long path loses the end of its folders, never the name. */
 const nameAt = (path: string) => path.lastIndexOf("/") + 1;
 
@@ -109,7 +109,7 @@ export function CommitDialog(props: { place: GitPlace; folder: string | null; on
               <List each={rows.keys()} keyExtractor={(path) => path} estimatedItemSize={ROW} style={{ height: Math.min(176, state().total * ROW + 8) }} class="rounded-lg border border-border bg-card" contentClass="p-1" accessibilityLabel="Files">
                 {(path) => (
                   <Press
-                    class={cx("h-6.5 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent/50", focusRing)}
+                    class={cx("h-6.5 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent/50", phone("h-12"), focusRing)}
                     role={editing() ? "checkbox" : "button"}
                     accessibilityState={editing() ? { checked: rows.row(path()).chosen } : undefined}
                     accessibilityLabel={editing() ? `Include ${path()}` : `Open ${path()}`}

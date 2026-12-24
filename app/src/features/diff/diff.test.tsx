@@ -21,6 +21,8 @@ const start = async (settings: Record<string, unknown> = {}, thread = "Refactor 
 type App = Awaited<ReturnType<typeof start>>;
 
 const unfold = async (app: App, path: string) => {
+  // New files are read last, and the headers are made anew then.
+  await app.waitFor("label:Expand src/queue/retry.ts");
   await app.waitFor(`label:Expand ${path}`);
   await app.press(`label:Expand ${path}`);
   await app.waitFor(`label:Collapse ${path}`);
@@ -35,6 +37,14 @@ const pick = async (app: App, ...path: string[]) => {
   for (const line of path) {
     await app.waitFor(line);
     await app.press(line);
+  }
+};
+
+/** The panel hears its shortcuts once the press into it has given it the keyboard. */
+const find = async (app: App) => {
+  while (!app.shows("label:Find")) {
+    await app.keyboard.press("ctrl+f");
+    await app.wait(20);
   }
 };
 
@@ -108,6 +118,14 @@ test("a comment on lines goes to the composer and back", async () => {
   await app.waitUntil(() => !app.shows("worker.ts L15"));
 });
 
+test("lines that are dragged over get one comment", async () => {
+  const app = await start();
+  await unfold(app, WORKER);
+  await app.drag("15 >> nth=1", { y: 40 });
+  await app.press("role:button[Quote]");
+  await app.waitUntil(() => app.texts().some((text) => /^worker\.ts L\d+ to L\d+$/.test(text)));
+});
+
 test("hidden tests leave the totals and the tree", async () => {
   const app = await start();
   await app.waitFor("tests/queue.test.ts");
@@ -120,8 +138,7 @@ test("text is found in folded files too", async () => {
   const app = await start();
   await app.waitFor(`label:Expand ${WORKER}`);
   await app.press("label:Copy file path >> nth=0");
-  await app.keyboard.press("ctrl+f");
-  await app.waitFor("label:Find");
+  await find(app);
   await app.type("label:Find", "MAX_ATTEMPTS");
   await app.waitFor("3 results");
   await app.keyboard.press("enter");
@@ -150,8 +167,7 @@ test("the diff stays as it is while the tree comes and goes", async () => {
   const app = await start();
   await app.waitFor(`label:Expand ${WORKER}`);
   await app.press("label:Copy file path >> nth=0");
-  await app.keyboard.press("ctrl+f");
-  await app.waitFor("label:Find");
+  await find(app);
   await app.type("label:Find", "MAX_ATTEMPTS");
   await app.waitFor("3 results");
   await app.press("label:Show file tree");

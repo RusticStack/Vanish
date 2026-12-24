@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use vanish_client::ServerKey;
 use vanish_client::contracts::AssetResource;
@@ -12,6 +12,9 @@ use crate::live;
 
 /// How the address of a project without a picture ends.
 const MISSING: &str = "/project-favicon-missing";
+/// How long a server that gave no answer is left alone. Every answer has what shows the project
+/// look again, so without a pause a server that always fails would be asked without end.
+const PAUSE: Duration = Duration::from_secs(60);
 
 /// A checkout that may have a picture.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -27,6 +30,10 @@ enum Known {
     Asked,
     Address {
         url: Option<String>,
+        until: SystemTime,
+    },
+    /// The server gave no answer.
+    Failed {
         until: SystemTime,
     },
 }
@@ -48,7 +55,8 @@ pub fn known(places: &[Place]) -> Picture {
     KNOWN.with_borrow(|known| {
         for place in places {
             match known.get(place) {
-                None => {
+                Some(Known::Failed { until }) if *until > SystemTime::now() => {}
+                None | Some(Known::Failed { .. }) => {
                     return Picture {
                         url: None,
                         open: true,
@@ -68,13 +76,13 @@ pub fn known(places: &[Place]) -> Picture {
     })
 }
 
-/// Asks for what `known` leaves open. A server that does not answer is asked again by the next
-/// call.
+/// Asks for what `known` leaves open.
 pub async fn look_for(places: Vec<Place>) {
     for place in places {
-        let without = KNOWN.with_borrow(|known| {
-            let place = known.get(&place)?;
-            Some(matches!(place, Known::Address { url: None, .. }))
+        let without = KNOWN.with_borrow(|known| match known.get(&place)? {
+            Known::Failed { until } => (*until > SystemTime::now()).then_some(true),
+            Known::Address { url, .. } => Some(url.is_none()),
+            Known::Asked => Some(false),
         });
         match without {
             Some(true) => continue,
@@ -82,12 +90,11 @@ pub async fn look_for(places: Vec<Place>) {
             None => {}
         }
         KNOWN.with_borrow_mut(|known| known.insert(place.clone(), Known::Asked));
-        let answer = ask(&place).await;
-        let found = matches!(&answer, Some(Known::Address { url: Some(_), .. }));
-        KNOWN.with_borrow_mut(|known| match answer {
-            Some(answer) => known.insert(place, answer),
-            None => known.remove(&place),
+        let answer = ask(&place).await.unwrap_or_else(|| Known::Failed {
+            until: SystemTime::now() + PAUSE,
         });
+        let found = matches!(&answer, Known::Address { url: Some(_), .. });
+        KNOWN.with_borrow_mut(|known| known.insert(place, answer));
         if found {
             return;
         }
@@ -113,9 +120,9 @@ async fn ask(place: &Place) -> Option<Known> {
 /// left out from now on.
 pub fn failed(places: &[Place]) {
     KNOWN.with_borrow_mut(|known| {
-        let shown = places.iter().find(|place| {
-            matches!(known.get(place), Some(Known::Address { url: Some(_), .. }))
-        });
+        let shown = places
+            .iter()
+            .find(|place| matches!(known.get(place), Some(Known::Address { url: Some(_), .. })));
         let Some(place) = shown else { return };
         if let Some(Known::Address { url, until }) = known.get_mut(place) {
             if *until > SystemTime::now() {
@@ -157,5 +164,21 @@ mod tests {
         put("b", Some("http://b"), SystemTime::UNIX_EPOCH);
         failed(&places);
         assert!(known(&places).open, "the address was too old");
+    }
+
+    #[test]
+    fn a_server_without_an_answer_is_left_alone_for_a_while() {
+        let place = Place {
+            server: ServerKey::new("silent"),
+            folder: "a".to_owned(),
+            chosen: None,
+        };
+        let put = |until| {
+            KNOWN.with_borrow_mut(|known| known.insert(place.clone(), Known::Failed { until }))
+        };
+        put(SystemTime::now() + PAUSE);
+        assert_eq!(known(std::slice::from_ref(&place)), Picture::default());
+        put(SystemTime::UNIX_EPOCH);
+        assert!(known(std::slice::from_ref(&place)).open);
     }
 }

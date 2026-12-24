@@ -25,6 +25,7 @@ use vanish_db::rusqlite::Transaction;
 use crate::model::{EffectLane, EffectStatus, Error, Publication, Records};
 
 pub use positions::ItemPlacement;
+pub use schema::SCHEMA;
 pub(crate) use rows::{decode, many, one};
 
 /// Publications a subscriber may fall behind by before it resumes from the database.

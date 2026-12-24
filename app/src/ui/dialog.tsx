@@ -2,6 +2,8 @@ import { Text, View, type JSX } from "nsh";
 import { Dialog as Base } from "nsh/base";
 import { Button, type ButtonVariant } from "./button";
 import { cx } from "./cx";
+import { onPhone } from "./form";
+import { BottomSheet } from "./sheet";
 
 const widths = { sm: "w-96", md: "w-112", lg: "w-128", xl: "w-160", command: "w-144" };
 
@@ -22,8 +24,28 @@ export interface DialogProps {
 const surface =
   "max-h-[90%] max-w-[92%] overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-dialog";
 
-/** A task that takes over until it is done or dismissed. */
+/** A task that takes over until it is done or dismissed; on a phone a sheet at the bottom. */
 export function Dialog(props: DialogProps) {
+  return onPhone() ? (
+    <BottomSheet
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      title={props.title}
+      heading
+      description={props.description}
+      dismissible={props.dismissible}
+      padding="gap-4 px-5"
+      footer={props.footer}
+      testID={props.testID}
+    >
+      {props.children}
+    </BottomSheet>
+  ) : (
+    <Window {...props} />
+  );
+}
+
+function Window(props: DialogProps) {
   return (
     <Base
       open={props.open}
@@ -60,6 +82,7 @@ export function Dialog(props: DialogProps) {
 export function LargeDialog(props: { open: boolean; onClose: () => void; title: string; actions?: JSX.Element; children: JSX.Element }) {
   return (
     <Base
+      statusBar={{ foreground: "light" }}
       open={props.open}
       onOpenChange={(event) => {
         if (!event.open) props.onClose();
@@ -67,7 +90,11 @@ export function LargeDialog(props: { open: boolean; onClose: () => void; title: 
       animation="fade"
       accessibilityLabel={props.title}
       backdropClass="bg-backdrop"
-      class="m-auto h-[85%] max-h-224 w-256 max-w-[92%] overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-dialog"
+      class={
+        onPhone()
+          ? "h-full w-full bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-foreground"
+          : "m-auto h-[85%] max-h-224 w-256 max-w-[92%] overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-dialog"
+      }
     >
       <View class="flex-row items-center gap-1 px-3 py-2">
         <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground" role="header">

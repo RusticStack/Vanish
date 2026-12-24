@@ -118,6 +118,10 @@ pub(super) fn mentions_skill(text: &str) -> bool {
     MENTION.is_match(text)
 }
 
+pub(super) fn calls_skill(text: &str, skills: &HashMap<String, Skill>) -> bool {
+    dispatch(text, skills, 0).is_some()
+}
+
 pub(super) fn is_goal_command(text: &str, attachments: &[ChatAttachment]) -> bool {
     attachments.is_empty()
         && text

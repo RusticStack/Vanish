@@ -19,6 +19,7 @@ pub mod dispatch;
 pub mod effects;
 pub mod ids;
 pub mod model;
+pub mod output_schema;
 pub mod pulls;
 pub mod react;
 pub mod read;

@@ -1,5 +1,5 @@
 // Plain tables of numbers: a line of headings, then lines of the same columns.
-import { Text, View, type JSX } from "nsh";
+import { Scroll, Text, View, type JSX } from "nsh";
 import { cx } from "../../../ui";
 
 export interface Col {
@@ -10,6 +10,13 @@ export interface Col {
 }
 
 export const cellClass = (col: Col) => cx(col.width ? cx(col.width, "shrink-0") : "min-w-0 flex-1", col.end && "items-end");
+
+/** Holds a table. Where it does not fit, it moves sideways and its names stay readable. */
+export const Wide = (props: { children: JSX.Element }) => (
+  <Scroll horizontal contentClass="min-w-full">
+    <View class="min-w-208 flex-1">{props.children}</View>
+  </Scroll>
+);
 
 export function Heads(props: { cols: readonly Col[] }) {
   return (
@@ -50,7 +57,7 @@ export function Facts(props: { facts: readonly Fact[] }) {
   return (
     <View class="flex-row flex-wrap border-b border-border">
       {props.facts.map((fact) => (
-        <View class="min-w-32 flex-1 gap-0.5 px-4 py-3" role="group" accessibilityLabel={fact.label}>
+        <View class="w-36 gap-0.5 px-4 py-3" role="group" accessibilityLabel={fact.label}>
           <Text class="text-xs text-muted-foreground">{fact.label}</Text>
           <Text class={cx("text-lg font-semibold tabular-nums", fact.tone?.() === "danger" ? "text-destructive-foreground" : fact.tone?.() === "warning" ? "text-warning-foreground" : "text-foreground")}>{fact.value()}</Text>
           <If when={fact.hint}><Text class="text-xs text-muted-foreground">{fact.hint}</Text></If>

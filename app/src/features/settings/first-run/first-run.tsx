@@ -16,16 +16,27 @@ import { orcaData } from "../orca/source";
 type Step = "agents" | "orca" | "project";
 
 const providers: readonly Provider[] = ["claude", "codex", "antigravity"];
-const titles: Record<Step, string> = { agents: "Set up your agents", orca: "Move over from Orca", project: "Add your first project" };
-const descriptions: Record<Step, string> = {
+const titles: Record<Step | "programs", string> = { agents: "Set up your agents", orca: "Move over from Orca", programs: "Take over your chats", project: "Add your first project" };
+const descriptions: Record<Step | "programs", string> = {
   agents: "Each agent is its vendor's own program and signs in by itself. One is enough to start.",
   orca: "Orca is on this computer. Vanish can take over what you have there. It only reads, and nothing in Orca changes.",
+  programs: "Vanish can go on with chats you had with Claude Code and Codex on this computer.",
   project: "A project is a folder your agents work in.",
 };
 
 const isReady = (account: Account) => account.enabled && account.installed && account.auth.status === "authenticated";
 
-function AgentRow(props: { server: string; account: Account }) {
+/** One row per account, and one per program that is not installed. */
+const agentRows = (server: string) =>
+  providers.flatMap((provider) => {
+    const own = accountsData().accounts(server).filter((account) => account.provider === provider);
+    return own.some((account) => account.installed) ? own : own.slice(0, 1);
+  });
+
+/** What "Set up all" still has to do. An agent that is installed and off stays as it is. */
+const unready = (server: string) => agentRows(server).filter((account) => (account.installed ? account.enabled && !isReady(account) : account.canInstall));
+
+function AgentRow(props: { server: string; account: Account; signIn: boolean }) {
   const data = accountsData();
   const state = computed(() => (props.account.status === "checking" ? "here" : !props.account.installed ? "missing" : !props.account.enabled ? "off" : "here"));
   // The vendor's own account goes by the program's name here; one the owner added keeps its name.
@@ -41,27 +52,23 @@ function AgentRow(props: { server: string; account: Account }) {
             <Button size="sm" variant="outline" label="Turn on" accessibilityLabel={`Turn on ${title()}`} onPress={() => void attempt("Could not turn it on", () => data.change(props.server, props.account.id, { enabled: true }))} />
           </SettingsRow>
         ) : (
-          <SignInRow server={props.server} account={props.account} title={title()} />
+          <SignInRow server={props.server} account={props.account} title={title()} begin={props.signIn} />
         )}
       </View>
     </View>
   );
 }
 
-function Agents(props: { server: string }) {
+function Agents(props: { server: string; all: boolean }) {
   const data = accountsData();
   const phase = computed(() => data.state(props.server).phase);
-  // One row per account, and one per program that is not installed.
-  const rows = () =>
-    providers.flatMap((provider) => {
-      const own = data.accounts(props.server).filter((account) => account.provider === provider);
-      return own.some((account) => account.installed) ? own : own.slice(0, 1);
-    });
+  // One sign-in at a time: the next begins when this one is done.
+  const turn = computed(() => (props.all ? unready(props.server).find((account) => account.installed && account.status !== "checking")?.id : undefined));
   return (
     <ScrollArea class="max-h-96 rounded-lg border border-border bg-card">
       {phase() === "ready" ? (
-        <Each of={rows()} key={(account) => `${props.server}/${account.id}`}>
-          {(account) => <AgentRow server={props.server} account={account()} />}
+        <Each of={agentRows(props.server)} key={(account) => `${props.server}/${account.id}`}>
+          {(account) => <AgentRow server={props.server} account={account()} signIn={turn() === account().id} />}
         </Each>
       ) : phase() === "failed" ? (
         <SettingsRow title="The agents could not be checked" description={data.state(props.server).message ?? undefined}>
@@ -90,6 +97,7 @@ function FromOrca(props: { copies: boolean; onCopies: (on: boolean) => void }) {
   const data = orcaData();
   const plan = computed(() => (data.scan() ? planOf(data.scan()!, new Map()) : null));
   const open = () => (data.scan() ? openChatsOf(data.scan()!).length : 0);
+  const place = () => (data.scan()?.from === "programs" ? "another program" : "Orca");
   const signIns = () => (data.scan()?.accounts ?? []).filter((account) => account.needsSignIn).length;
   const stage = computed(() => (data.progress() ? "moving" : data.report() ? "done" : plan() ? "found" : "looking"));
   const result = () => (data.report() ? reportTotals(data.report()!) : null);
@@ -98,7 +106,7 @@ function FromOrca(props: { copies: boolean; onCopies: (on: boolean) => void }) {
       {stage() === "looking" ? (
         <View class="flex-row items-center gap-2">
           <Spinner size="sm" />
-          <Text class="text-sm text-muted-foreground">Looking at Orca's projects and chats…</Text>
+          <Text class="text-sm text-muted-foreground">Looking for projects and chats…</Text>
         </View>
       ) : stage() === "moving" ? (
         <View class="gap-2">
@@ -109,19 +117,19 @@ function FromOrca(props: { copies: boolean; onCopies: (on: boolean) => void }) {
         <>
           <Found icon="circle-check" text={`${totalsText(result()?.added ?? { accounts: 0, servers: 0, projects: 0, chats: 0 })} added.`} />
           <If when={(result()?.counts.failed ?? 0) > 0}>
-            <Found icon="circle-alert" text={`${result()?.counts.failed} failed. Settings, Move from Orca, says why and tries again.`} />
+            <Found icon="circle-alert" text={`${result()?.counts.failed} failed. Settings, Import, says why and tries again.`} />
           </If>
         </>
       ) : (
         <View class="gap-3 rounded-lg border border-border bg-card p-4">
-          <Found icon="folder-input" text={`${totalsText(plan()?.totals ?? { accounts: 0, servers: 0, projects: 0, chats: 0 })} can be taken over.`} />
+          <Found icon="folder-input" text={`${totalsText(plan()?.totals ?? { accounts: 0, servers: 0, projects: 0, chats: 0 })} ${data.scan()?.from === "programs" ? "of the last 30 days " : ""}can be taken over.`} />
           <If when={signIns() > 0}>
             <Found icon="user-round" text={`${signIns() === 1 ? "1 account needs" : `${signIns()} accounts need`} one sign-in in Vanish. The others work at once.`} />
           </If>
           <If when={open() > 0}>
             <View class="gap-1.5 border-t border-border pt-3">
-              <Checkbox label={open() === 1 ? "Also copy the chat that is open in Orca" : `Also copy the ${open()} chats that are open in Orca`} checked={props.copies} onChange={props.onCopies} />
-              <Text class="pl-6 text-xs text-muted-foreground">A copy goes on here. The chat in Orca stays as it is.</Text>
+              <Checkbox label={open() === 1 ? `Also copy the chat that is open in ${place()}` : `Also copy the ${open()} chats that are open in ${place()}`} checked={props.copies} onChange={props.onCopies} />
+              <Text class="pl-6 text-xs text-muted-foreground">{`A copy goes on here. The chat ${place() === "Orca" ? "in Orca" : "there"} stays as it is.`}</Text>
             </View>
           </If>
         </View>
@@ -149,9 +157,17 @@ export function FirstRun() {
     return list;
   });
   const step = computed<Step | null>(() => steps().find((item) => !passed().includes(item)) ?? null);
+  const words = (at: Step) => (at === "orca" && orca.scan()?.from === "programs" ? "programs" : at);
   const ready = computed(() => accounts.accounts(server()).some(isReady));
   const moved = computed(() => orca.report() !== null);
   const moving = computed(() => orca.progress() !== null);
+
+  const all = signal(false);
+  const setUpAll = () => {
+    all.set(true);
+    for (const account of untracked(() => unready(server())))
+      if (!account.installed) void attempt(`Could not install ${programNames[account.provider]}`, () => accounts.startInstall(untracked(server), account.id));
+  };
 
   const finish = () => setSetting("firstRunPending", false);
   const next = () => {
@@ -164,7 +180,7 @@ export function FirstRun() {
     if (!scan) return;
     const switched = new Map<string, boolean>();
     if (untracked(copies)) for (const chat of openChatsOf(scan)) switched.set(chat.key, true);
-    void attempt("Could not move over from Orca", () => orca.move(choicesOf(scan, switched, planOf(scan, switched))));
+    void attempt("Could not move everything over", () => orca.move(choicesOf(scan, switched, planOf(scan, switched))));
   };
 
   return (
@@ -174,14 +190,19 @@ export function FirstRun() {
           open
           size="xl"
           dismissible={false}
-          title={titles[at()]}
-          description={descriptions[at()]}
+          title={titles[words(at())]}
+          description={descriptions[words(at())]}
           onOpenChange={() => {}}
           footer={
             <View class="min-w-0 flex-1 flex-row items-center gap-2">
               <Text class="min-w-0 flex-1 text-xs text-muted-foreground">{orcaKnown() && steps().length > 1 ? `Step ${steps().indexOf(at()) + 1} of ${steps().length}` : ""}</Text>
               {at() === "agents" ? (
-                <Button variant={ready() ? "default" : "outline"} label={ready() ? "Continue" : "Skip"} onPress={next} />
+                <>
+                  <If when={!all() && unready(server()).length > 1}>
+                    <Button variant="ghost-muted" label="Set up all" hint="Install and sign in to each, one after the other" onPress={setUpAll} />
+                  </If>
+                  <Button variant={ready() ? "default" : "outline"} label={ready() ? "Continue" : "Skip"} onPress={next} />
+                </>
               ) : at() === "project" ? (
                 <Button variant="outline" label="Skip" onPress={next} />
               ) : moved() ? (
@@ -208,7 +229,7 @@ export function FirstRun() {
           }
         >
           {at() === "agents" ? (
-            <Agents server={server()} />
+            <Agents server={server()} all={all()} />
           ) : at() === "orca" ? (
             <FromOrca copies={copies()} onCopies={copies.set} />
           ) : (

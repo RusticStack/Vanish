@@ -10,7 +10,7 @@ use indexmap::IndexMap;
 use serde_json::json;
 use vanish_contracts::ThreadId;
 use vanish_core::model::Error;
-use vanish_http::{Body, FromThisPc, empty, json_response, read_body};
+use vanish_http::{Body, FromThisPc, PeerAddress, empty, json_response, read_body};
 use vanish_workflows::{HookHttpRequest, handle_hook};
 
 use crate::server::Server;
@@ -21,7 +21,6 @@ const MCP: &str = "/mcp";
 /// this PC, which decides when it quits, and starts the new server after an update.
 const SHUTDOWN: &str = "/api/shutdown";
 const UPLOADS: &str = "/api/attachments/upload/";
-const HOOKS: &str = "/api/hooks/";
 const THREADS: &str = "/api/orchestration/threads/";
 /// A little more than a webhook may carry, so that the refusal is the webhook's own.
 const HOOK_BODY: usize = vanish_workflows::hook::MAX_BODY_BYTES + 1;
@@ -30,7 +29,7 @@ const HOOK_WITHIN: Duration = Duration::from_secs(30);
 pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> Response<Body> {
     let path = request.uri().path();
     if let Some((id, token)) = path
-        .strip_prefix(HOOKS)
+        .strip_prefix(vanish_http::HOOKS)
         .and_then(|rest| rest.split_once('/'))
         .filter(|(_, token)| !token.contains('/'))
         .and_then(|(id, token)| Some((decoded(id)?, decoded(token)?)))
@@ -57,7 +56,7 @@ pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> R
         }
         return empty(StatusCode::ACCEPTED);
     }
-    if path == MCP {
+    if path == MCP || path.starts_with(vanish_mcp::RELAY) {
         // Agents run on this PC. Those of chats carry a token.
         return match server.mcp.get() {
             Some(mcp) if request.extensions().get::<FromThisPc>().is_some() => {
@@ -129,7 +128,8 @@ fn text_headers(headers: &HeaderMap) -> IndexMap<String, String> {
     found
 }
 
-/// A webhook of a workflow or a scheduled task. Its address is the secret; nothing else is asked.
+/// A webhook of a workflow or a scheduled task. Its address is the secret: the door asks for no app
+/// header, only that the caller is this PC or a device of its owner.
 async fn hook(
     server: &Server,
     request: Request<Incoming>,
@@ -137,6 +137,13 @@ async fn hook(
     token: String,
 ) -> Response<Body> {
     let (head, body) = request.into_parts();
+    let peer = head.extensions.get::<PeerAddress>().map(|peer| peer.0);
+    if let Some(peer) = peer
+        && !server.wrong_tokens.admit(peer).await
+    {
+        let status = StatusCode::TOO_MANY_REQUESTS;
+        return json_response(status, &json!({ "error": "rate_limited" }));
+    }
     let known = [Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::HEAD];
     if !known.contains(&head.method) {
         return empty(StatusCode::NOT_FOUND);
@@ -168,6 +175,11 @@ async fn hook(
         },
     )
     .await;
+    if answer.status == 404
+        && let Some(peer) = peer
+    {
+        server.wrong_tokens.wrong(peer);
+    }
     let status = StatusCode::from_u16(answer.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let mut response = json_response(status, &answer.body);
     for (name, value) in answer.headers {
