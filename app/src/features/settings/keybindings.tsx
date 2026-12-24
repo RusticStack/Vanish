@@ -2,7 +2,7 @@
 import { computed, keymap, List, signal, Text, untracked, View, type ViewRef } from "nsh";
 import type { KeyRule } from "vanish-native";
 import { attempt, client } from "../../shell/api";
-import { Badge, Button, Combobox, EmptyState, Icon, Kbd, Menu, Popover, SearchInput, SettingsGroup, SettingsRow, ShortcutInput } from "../../ui";
+import { Badge, Button, Combobox, cx, EmptyState, Icon, Kbd, Menu, Popover, SearchInput, SettingsGroup, SettingsRow, ShortcutInput } from "../../ui";
 import { errorText } from "./asked";
 import { assignable, clashes, isUnassigned, keyGroups, keyRows, matching, type KeyRow } from "./keybindings/rows";
 import { WhenEditor } from "./keybindings/when-editor";
@@ -119,6 +119,7 @@ function When(props: { when: string; label: string; disabled: boolean; onChange:
           variant={props.when ? "ghost" : "ghost-muted"}
           size="micro"
           class="min-w-0 shrink font-mono"
+          trailingIcon="chevron-down"
           disabled={props.disabled}
           label={props.when || "Always"}
           accessibilityLabel={`When ${props.label} works: ${props.when || "always"}. Change it`}
@@ -272,6 +273,15 @@ function NewShortcut(props: { rows: readonly KeyRow[]; onDone: () => void }) {
   );
 }
 
+/** A line of the page: the title of a group, or a shortcut in it. */
+interface Line {
+  key: string;
+  title: string;
+  row?: KeyRow;
+  first?: boolean;
+  last?: boolean;
+}
+
 export function KeybindingsPage() {
   const query = signal("");
   const adding = signal(false);
@@ -280,7 +290,9 @@ export function KeybindingsPage() {
   const all = computed(() => keyRows(state()?.rules.map((entry) => ({ command: entry.command, keys: entry.keys, when: entry.when ?? undefined })) ?? null));
   const editor = useEditor(all);
   const locked = () => writable().length === 0;
-  const groups = () => keyGroups(matching(all(), query(), keyText));
+  const lines = computed<readonly Line[]>(() =>
+    keyGroups(matching(all(), query(), keyText)).flatMap(({ title, rows }) => [{ key: title, title }, ...rows.map((row, index) => ({ key: row.id, title, row, first: index === 0, last: index === rows.length - 1 }))]),
+  );
   return (
     <PageColumn>
       <ScopeBar projects={false} />
@@ -311,20 +323,17 @@ export function KeybindingsPage() {
           <NewShortcut rows={all()} onDone={() => adding.set(false)} />
         </If>
       </SettingsGroup>
-      <Each of={groups()} key={(group) => group.title}>
-        {(group) => (
-          <SettingsGroup title={group().title}>
-            <List each={group().rows} viewport="parent" keyExtractor={(row) => row.id}>
-              {(row, index) => (
-                <View class={index() === 0 ? "" : "border-t border-border"}>
-                  <ShortcutRow row={row()} editor={editor} locked={locked()} />
-                </View>
-              )}
-            </List>
-          </SettingsGroup>
+      {/* One list for all groups: a list for each would draw the first rows of every group at once. */}
+      <List each={lines()} viewport="parent" estimatedItemSize={71} keyExtractor={(line) => line.key} accessibilityLabel="Keybindings">
+        {(line, index) => (
+          <If when={line().row} else={<Text class={cx("px-4 pb-3 text-base font-semibold text-foreground", index() > 0 && "pt-8")} role="header">{line().title}</Text>}>
+            <View class={cx("border-x border-t border-border bg-card", line().first && "rounded-t-2xl", line().last && "rounded-b-2xl border-b")}>
+              <ShortcutRow row={line().row!} editor={editor} locked={locked()} />
+            </View>
+          </If>
         )}
-      </Each>
-      <If when={groups().length === 0}>
+      </List>
+      <If when={lines().length === 0}>
         <EmptyState icon="search" title="No keybindings match your search" actions={<Button variant="outline" size="sm" label="Clear search" onPress={() => query.set("")} />} />
       </If>
     </PageColumn>

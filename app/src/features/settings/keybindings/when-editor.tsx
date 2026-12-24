@@ -84,7 +84,7 @@ function Group(props: { node: When; depth: number; onChange: (node: When) => voi
     <View class="gap-1.5">
       <View class="flex-row flex-wrap items-center gap-1.5">
         <Select
-          class="w-32 min-w-32"
+          class="w-28 min-w-28"
           size="compact"
           accessibilityLabel="How the conditions combine"
           options={[

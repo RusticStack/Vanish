@@ -14,7 +14,9 @@ use vanish_contracts::{
 
 use crate::decide::handoff::history::{BudgetInput, handoff_budget};
 use crate::decide::handoff::reads::{HistoryItem, ReadMode, history_items};
-use crate::decide::handoff::{Prepare, covered_ordinals, fork_history_items, inherited_history_items, provider_handoff};
+use crate::decide::handoff::{
+    Prepare, covered_ordinals, fork_history_items, inherited_history_items, provider_handoff,
+};
 use crate::decide::items::TurnItemExt as _;
 use crate::decide::thread_state::provider_turn_for_run;
 use crate::decide::view::View;
@@ -219,7 +221,10 @@ impl Effects {
             "consumedAt": null,
         }))?;
         let events = vec![
-            self.run_event(start, EventBody::ContextHandoffUpdated(Box::new(handoff.clone())))?,
+            self.run_event(
+                start,
+                EventBody::ContextHandoffUpdated(Box::new(handoff.clone())),
+            )?,
             self.run_event(start, EventBody::ContextTransferUpdated(Box::new(transfer)))?,
         ];
         Ok(Recovery {
@@ -320,8 +325,10 @@ impl Effects {
             &loaded.attempts,
             &loaded.turns,
         )?;
-        let selection = start_context::previous_selection(&loaded, measured.as_ref().map(|found| found.1));
-        let same_selection = selection.is_none_or(|selection| *selection == loaded.run.model_selection);
+        let selection =
+            start_context::previous_selection(&loaded, measured.as_ref().map(|found| found.1));
+        let same_selection =
+            selection.is_none_or(|selection| *selection == loaded.run.model_selection);
         let thread_usage = target
             .context_usage
             .clone()
@@ -338,12 +345,17 @@ impl Effects {
             None => thread_usage,
         };
         let native = Native::of(&loaded, &target);
-        let usage = delivery::usage_for_handoff(native.same_thread, same_selection, previous.clone())?;
+        let usage =
+            delivery::usage_for_handoff(native.same_thread, same_selection, previous.clone())?;
         let window = usage
             .is_some()
             .then(|| previous.and_then(|usage| usage.max_tokens))
             .flatten()
-            .or_else(|| same_selection.then(|| target.context_usage.as_ref()?.max_tokens).flatten());
+            .or_else(|| {
+                same_selection
+                    .then(|| target.context_usage.as_ref()?.max_tokens)
+                    .flatten()
+            });
         target.context_usage = usage;
         let user_text = start.budget_text.clone();
         let mut attachments_of_prompt = start.attachments.clone();
@@ -380,7 +392,10 @@ impl Effects {
             .store
             .read(move |conn| {
                 let runs = reads::runs(conn, &thread_id)?;
-                let Some(run) = runs.iter().find(|run| Some(&run.id) == run_id.as_ref()).cloned()
+                let Some(run) = runs
+                    .iter()
+                    .find(|run| Some(&run.id) == run_id.as_ref())
+                    .cloned()
                 else {
                     return Ok(None);
                 };
@@ -397,8 +412,9 @@ impl Effects {
                 let rolled_back: HashSet<_> = attempts
                     .iter()
                     .filter(|attempt| {
-                        runs.iter()
-                            .any(|run| run.id == attempt.run_id && wire(&run.status) == "rolled_back")
+                        runs.iter().any(|run| {
+                            run.id == attempt.run_id && wire(&run.status) == "rolled_back"
+                        })
                     })
                     .map(|attempt| &attempt.id)
                     .collect();
@@ -498,7 +514,10 @@ impl Effects {
         resolved.error = None;
         resolved.updated_at = now;
         let mut events = vec![
-            self.run_event(start, EventBody::ContextHandoffUpdated(Box::new(handoff.clone())))?,
+            self.run_event(
+                start,
+                EventBody::ContextHandoffUpdated(Box::new(handoff.clone())),
+            )?,
             self.run_event(start, EventBody::ContextTransferUpdated(Box::new(resolved)))?,
         ];
         if let Some(failure) = failure {

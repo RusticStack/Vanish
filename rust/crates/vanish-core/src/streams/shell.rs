@@ -31,8 +31,8 @@ const BATCH: usize = 512;
 const MAX_GAP: u64 = 1000;
 const MAX_REPLAY_BYTES: i64 = 8 * 1024 * 1024;
 const MAX_CHANGED: usize = 50;
-/// How soon an unchanged row may be told again.
-const UNCHANGED_RESEND: Duration = Duration::from_secs(5);
+/// How soon an unchanged row may be told again, so that a resume cursor does not stay behind.
+pub(super) const UNCHANGED_RESEND: Duration = Duration::from_secs(5);
 /// A patch of more fields than this is sent as the whole row.
 const MAX_PATCH_FIELDS: usize = 12;
 /// Rows a subscriber is remembered to hold.
@@ -114,15 +114,10 @@ fn entry(stored: &StoredEvent) -> Entry {
 
 fn pick(commit: &Publication, pending: &mut std::collections::VecDeque<Entry>) {
     pending.extend(commit.events.iter().map(entry));
-    pending.extend(
-        commit
-            .project_events
-            .iter()
-            .map(|event| Entry::Project {
-                seq: crate::read::project_event_sequence(event),
-                id: crate::read::project_event_project(event),
-            }),
-    );
+    pending.extend(commit.project_events.iter().map(|event| Entry::Project {
+        seq: crate::read::project_event_sequence(event),
+        id: crate::read::project_event_project(event),
+    }));
 }
 
 /// What changed, each row once, in the order of its last change.
@@ -156,7 +151,11 @@ impl Row {
 }
 
 /// Reads the rows of what changed.
-fn read_rows(conn: &Connection, changed: Changed, identities: &Identities) -> Result<Vec<Row>, Error> {
+fn read_rows(
+    conn: &Connection,
+    changed: Changed,
+    identities: &Identities,
+) -> Result<Vec<Row>, Error> {
     let mut rows = Vec::with_capacity(changed.threads.len() + changed.projects.len());
     let mut statement = conn.prepare_cached(
         "SELECT s.body FROM threads t JOIN shell s ON s.thread_id = t.id
@@ -195,6 +194,8 @@ struct Sent {
 
 /// How one subscriber wants rows.
 struct Wire {
+    /// How soon an unchanged row may be told again.
+    resend: Duration,
     compact: bool,
     deltas: bool,
     sent: IndexMap<ThreadId, Sent>,
@@ -259,10 +260,13 @@ impl Wire {
             .filter(|(name, value)| before.get(name) != Some(value))
             .map(|(name, _)| *name)
             .collect();
-        let kept = fields.iter().filter(|(name, _)| before.contains_key(name)).count();
+        let kept = fields
+            .iter()
+            .filter(|(name, _)| before.contains_key(name))
+            .count();
         let lost = kept < before.len();
         let unchanged = !lost && changed.iter().all(|name| *name == updated_at);
-        if !acknowledges && unchanged && previous.at.elapsed() < UNCHANGED_RESEND {
+        if !acknowledges && unchanged && previous.at.elapsed() < self.resend {
             return Ok(None);
         }
         let item = if !self.deltas || lost || changed.len() > MAX_PATCH_FIELDS {
@@ -339,7 +343,11 @@ impl Wire {
 struct Subagents(HashMap<ThreadId, bool>);
 
 /// Coalesces entries, dropping the transcript updates of subagents.
-fn gather(conn: &Connection, entries: &[Entry], subagents: &mut Subagents) -> Result<Changed, Error> {
+fn gather(
+    conn: &Connection,
+    entries: &[Entry],
+    subagents: &mut Subagents,
+) -> Result<Changed, Error> {
     let mut changed = Changed::default();
     for entry in entries {
         match entry {
@@ -395,14 +403,15 @@ fn missed(conn: &Connection, after: u64, head: u64) -> Result<Option<Vec<Entry>>
     let gap = head - after;
     let after = i64::try_from(after).unwrap_or(i64::MAX);
     let head = i64::try_from(head).unwrap_or(i64::MAX);
-    let replayable = gap <= MAX_GAP && {
-        let bytes: i64 = conn
+    let replayable = gap <= MAX_GAP
+        && {
+            let bytes: i64 = conn
             .prepare_cached(
                 "SELECT coalesce(sum(octet_length(body)), 0) FROM events WHERE seq > ?1 AND seq <= ?2",
             )?
             .query_row((after, head), |row| row.get(0))?;
-        bytes <= MAX_REPLAY_BYTES
-    };
+            bytes <= MAX_REPLAY_BYTES
+        };
     let mut entries = Vec::new();
     if !replayable {
         // Too much to read back: one row per changed thread or project still catches up if there
@@ -517,6 +526,7 @@ pub(super) async fn subscribe<O: Outlet>(
     identities: Arc<Identities>,
     mut named: watch::Receiver<()>,
     input: Input,
+    resend: Duration,
     out: &mut O,
 ) -> Result<(), Stop> {
     let mut feed = Feed::new(store.subscribe(), |_: &Entry| 128, pick);
@@ -525,6 +535,7 @@ pub(super) async fn subscribe<O: Outlet>(
     let marker = input.request_completion_marker == Some(true);
     let after = input.after_sequence;
     let mut wire = Wire {
+        resend,
         compact,
         deltas: input.accept_shell_deltas == Some(true),
         sent: IndexMap::new(),

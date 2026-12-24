@@ -532,6 +532,7 @@ pub(crate) fn standalone_trailing_ids<'a>(
 pub(crate) struct Fold {
     pub id: String,
     pub anchor: usize,
+    pub created_at: i64,
     /// Entries the closed fold hides, in order.
     pub hidden: Vec<usize>,
     /// Every entry of the fold's span.
@@ -724,6 +725,7 @@ pub(crate) fn turn_folds(
         folds.push(Fold {
             id: group.key.text().into_owned(),
             anchor: group.anchor,
+            created_at: spans[0].2,
             hidden: segment_hidden,
             members,
             label,
@@ -744,6 +746,7 @@ pub(crate) fn turn_folds(
             folds.push(Fold {
                 id: format!("{}:steer:{}", group.key.text(), steer.id),
                 anchor: group.entries[start],
+                created_at: steer.created_at,
                 hidden: segment_hidden,
                 members,
                 label: format!("Continued for {}", format_duration(spent)),

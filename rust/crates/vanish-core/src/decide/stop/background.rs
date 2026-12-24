@@ -22,7 +22,10 @@ use crate::decide::messages::is_live;
 use crate::model::{DomainEvent, Error, EventBody, StoppedSubagent};
 
 fn is_working(status: ItemStatus) -> bool {
-    matches!(status, ItemStatus::Pending | ItemStatus::Running | ItemStatus::Waiting)
+    matches!(
+        status,
+        ItemStatus::Pending | ItemStatus::Running | ItemStatus::Waiting
+    )
 }
 
 fn is_persistent_tool(item: &OrchestrationV2TurnItem) -> bool {
@@ -178,12 +181,14 @@ fn end_orphaned(
     let item = view.open_turn_items(thread_id)?.into_iter().find(|item| {
         matches!(item, OrchestrationV2TurnItem::Subagent(item) if item.subagent_id == *subagent_id)
     });
-    let written_task = planned(plan, |event| {
-        matches!(event, DomainEvent::SubagentUpdated(event) if event.payload.id == *subagent_id)
-    });
-    let written_node = planned(plan, |event| {
-        matches!(event, DomainEvent::NodeUpdated(event) if event.payload.id == *subagent_id)
-    });
+    let written_task = planned(
+        plan,
+        |event| matches!(event, DomainEvent::SubagentUpdated(event) if event.payload.id == *subagent_id),
+    );
+    let written_node = planned(
+        plan,
+        |event| matches!(event, DomainEvent::NodeUpdated(event) if event.payload.id == *subagent_id),
+    );
     let instance = subagent.provider_instance_id.clone();
     let run_id = subagent.run_id.clone();
     let driver = subagent.driver.clone();
@@ -225,9 +230,10 @@ fn end_orphaned(
     }
     if let Some(mut item) = item
         && is_working(*item.item_status())
-        && !planned(plan, |event| {
-            matches!(event, DomainEvent::TurnItemUpdated(event) if event.payload.item_id() == item.item_id())
-        })
+        && !planned(
+            plan,
+            |event| matches!(event, DomainEvent::TurnItemUpdated(event) if event.payload.item_id() == item.item_id()),
+        )
     {
         item.settle(outcome.status, Some(outcome.completed_at), now);
         if let (OrchestrationV2TurnItem::Subagent(item), Some(result)) = (&mut item, outcome.result)
@@ -257,8 +263,7 @@ fn end_runless_turns(
     let status = node_status(outcome.status);
     let nodes: Vec<OrchestrationV2ExecutionNode> = view.open_records(thread_id, "node")?;
     let items = view.open_turn_items(thread_id)?;
-    let turns: Vec<OrchestrationV2ProviderTurn> =
-        view.open_records(thread_id, "provider_turn")?;
+    let turns: Vec<OrchestrationV2ProviderTurn> = view.open_records(thread_id, "provider_turn")?;
     for node in nodes {
         if node.kind != OrchestrationV2ExecutionNodeKind::RootTurn
             || node.run_id.is_some()
@@ -267,9 +272,10 @@ fn end_runless_turns(
             continue;
         }
         let node_id = node.id.clone();
-        if !planned(plan, |event| {
-            matches!(event, DomainEvent::NodeUpdated(event) if event.payload.id == node_id)
-        }) {
+        if !planned(
+            plan,
+            |event| matches!(event, DomainEvent::NodeUpdated(event) if event.payload.id == node_id),
+        ) {
             let mut node = node;
             node.status = status;
             node.completed_at = Some(outcome.completed_at);
@@ -280,9 +286,10 @@ fn end_runless_turns(
             if item.item_node_id() != Some(&node_id)
                 || item.item_run_id().is_some()
                 || !is_working(*item.item_status())
-                || planned(plan, |event| {
-                    matches!(event, DomainEvent::TurnItemUpdated(event) if event.payload.item_id() == item.item_id())
-                })
+                || planned(
+                    plan,
+                    |event| matches!(event, DomainEvent::TurnItemUpdated(event) if event.payload.item_id() == item.item_id()),
+                )
             {
                 continue;
             }
@@ -294,7 +301,11 @@ fn end_runless_turns(
                 );
             let mut item = item.clone();
             stop_streaming(&mut item);
-            let ended = if failed { ItemStatus::Failed } else { outcome.status };
+            let ended = if failed {
+                ItemStatus::Failed
+            } else {
+                outcome.status
+            };
             item.settle(ended, Some(outcome.completed_at), now);
             let meta = plan.meta(thread_id)?.node(&node_id).instance(instance);
             plan.push(meta, EventBody::TurnItemUpdated(Box::new(item)));
@@ -304,9 +315,10 @@ fn end_runless_turns(
             if turn.node_id != node_id
                 || turn.run_attempt_id.is_some()
                 || !matches!(turn.status, TurnStatus::Pending | TurnStatus::Running)
-                || planned(plan, |event| {
-                    matches!(event, DomainEvent::ProviderTurnUpdated(event) if event.payload.id == turn.id)
-                })
+                || planned(
+                    plan,
+                    |event| matches!(event, DomainEvent::ProviderTurnUpdated(event) if event.payload.id == turn.id),
+                )
             {
                 continue;
             }
@@ -482,10 +494,7 @@ pub(super) fn settle(plan: &mut PlanBuilder<'_>, settle: &Settle<'_>) -> Result<
         cancellation = interrupt::settle_interrupted(plan, &interrupt, &turn, settle.reason)?;
     }
     // A new turn may have started since Stop; its work is not this Stop's.
-    if runs
-        .iter()
-        .any(|run| run.id != stopped.id && is_live(run))
-    {
+    if runs.iter().any(|run| run.id != stopped.id && is_live(run)) {
         return Ok(());
     }
     settle_work(

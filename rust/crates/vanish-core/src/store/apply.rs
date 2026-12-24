@@ -399,8 +399,10 @@ fn apply_one(
             )?;
             rows::provider_thread(conn, provider_thread.as_ref().unwrap_or(&event.payload))?;
             let next = &event.payload;
-            if let Some(app_thread_id) =
-                next.app_thread_id.as_ref().filter(|_| !is_placeholder(next))
+            if let Some(app_thread_id) = next
+                .app_thread_id
+                .as_ref()
+                .filter(|_| !is_placeholder(next))
                 && let Some(thread) = threads.get(conn, app_thread_id)?
             {
                 thread.active_provider_thread_id = Some(next.id.clone());
