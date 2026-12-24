@@ -26,6 +26,13 @@ const note = (opened) =>
     })}\n`,
   );
 
+/** Told to, it leaves a program behind that ignores the end of its input, as some MCP servers do. */
+function leave(said) {
+  if (!said.includes("Leave a helper")) return;
+  const helper = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: ["pipe", "ignore", "ignore"] });
+  helper.once("spawn", () => note({ helper: helper.pid }));
+}
+
 const say = (frame) => process.stdout.write(`${JSON.stringify(frame)}\n`);
 
 /** The server's own tools, as the thread was given them. */
@@ -99,6 +106,7 @@ function codex({ id, method, params }) {
     const turn = { id: `turn-${number}`, items: [], status: "inProgress", error: null };
     const item = { type: "agentMessage", id: `item-${number}`, text, phase: "final_answer" };
     answer({ turn });
+    leave(text);
     const tell = (name, own) => say({ method: name, params: { threadId, ...own } });
     tell("turn/started", { turn: { ...turn, startedAt: now() } });
     tell("item/started", { turnId: turn.id, item: { ...item, text: "" } });
@@ -158,6 +166,7 @@ function agy({ id, method, params }) {
     const text = existsSync(`${log}.broken`)
       ? "Agent execution terminated due to error."
       : `agy heard ${prompt.map((part) => part.text ?? "").join("")}`;
+    leave(text);
     const update = { sessionUpdate: "agent_message_chunk", content: { type: "text", text } };
     say({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } });
     return answer({ stopReason: "end_turn" });
@@ -187,6 +196,9 @@ if (argv.includes("--version")) {
   await writeText();
 } else if (program === "codex" && argv.includes("mcp")) {
   console.log("[]");
+} else if (program === "claude" && argv.includes("--print")) {
+  process.stdin.once("end", () => process.exit());
+  leave(await new Promise((heard) => process.stdin.once("data", (said) => heard(String(said)))));
 } else if (program === "claude") {
   console.log(JSON.stringify({ loggedIn: true, email: "nobody@example.invalid" }));
 } else {

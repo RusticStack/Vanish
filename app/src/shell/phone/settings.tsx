@@ -5,12 +5,14 @@ import { Icon, ListRow, ScrollArea, SectionHeader } from "../../ui";
 import { navigate, type SettingsPage } from "../navigation";
 import { settingsLabel, settingsNav } from "../settings-nav";
 import { Slot } from "../Slot";
+import { UpdateRow } from "../UpdateNotice";
 import { Frame, Page } from "./page";
 
 export function SettingsList() {
   return (
     <Frame title="Settings" onBack={null}>
       <ScrollArea contentClass="gap-6 px-4 pb-8 pt-5">
+        <UpdateRow />
         <Each of={settingsNav} key={(group) => group.heading}>
           {(group) => (
             <View class="gap-1">

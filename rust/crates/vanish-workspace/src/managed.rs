@@ -321,6 +321,12 @@ impl ManagedFolders {
         }
     }
 
+    /// Whether Git has answered, so that [`scratch_root`](Self::scratch_root) stays as it is.
+    #[must_use]
+    pub fn is_scratch_known(&self) -> bool {
+        self.probed.get().is_some()
+    }
+
     /// `None` while threads without a project are off or Git has not answered.
     #[must_use]
     pub fn scratch_root(&self) -> Option<String> {

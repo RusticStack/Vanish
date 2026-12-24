@@ -174,6 +174,12 @@ impl Launch {
         true
     }
 
+    /// Whether the server of this folder runs and takes connections. One that is ending does not.
+    #[must_use]
+    pub fn answers(&self) -> bool {
+        self.running().is_some_and(|running| answers(&running))
+    }
+
     /// Asks the server to end as soon as no agent works, which may be hours later. True when it
     /// will. Whoever wants the new one after an update calls [`Self::ensure`] once it is gone.
     #[must_use]

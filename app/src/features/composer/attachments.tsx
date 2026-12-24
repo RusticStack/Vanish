@@ -27,9 +27,11 @@ function Tile(props: { attachment: Attachment; onOpen: () => void; onRemove: () 
       <If
         when={file().preview}
         else={
-          <View class="pl-2.5">
-            <Icon name={file().kind === "image" ? "image" : "file-text"} />
-          </View>
+          <If when={file().text} else={<View class="pl-2.5"><Icon name={file().kind === "image" ? "image" : "file-text"} /></View>}>
+            <Press class={cx("size-11.5 items-center justify-center rounded-l-lg", focusRing)} accessibilityLabel={`Read ${file().name}`} tooltip={tooltip("Read the text")} onPress={props.onOpen}>
+              <Icon name="file-text" />
+            </Press>
+          </If>
         }
       >
         {(preview) => (
@@ -85,20 +87,22 @@ function ContextDetails(props: { context: DraftContext }) {
 function ContextChip(props: { context: DraftContext; onRemove: () => void }) {
   return (
     <View class="h-7 max-w-64 flex-row items-center rounded-lg border border-border bg-background pr-0.5">
-      <Popover
-        placement="top"
-        align="start"
-        width="lg"
-        padding="compact"
-        trigger={
-          <Press class={cx("h-6 min-w-0 shrink flex-row items-center gap-1.5 rounded-md pl-2 pr-1", phone("h-12"), focusRing)} accessibilityLabel={props.context.label} tooltip={tooltip(props.context.label)}>
-            <Icon name={contextIcons[props.context.kind]} size="sm" tone="info" />
-            <Text class="truncate text-xs font-medium text-foreground">{props.context.label}</Text>
-          </Press>
-        }
-      >
-        <ContextDetails context={props.context} />
-      </Popover>
+      <View class="min-w-0 shrink">
+        <Popover
+          placement="top"
+          align="start"
+          width="lg"
+          padding="compact"
+          trigger={
+            <Press class={cx("h-6 min-w-0 shrink flex-row items-center gap-1.5 rounded-md pl-2 pr-1", phone("h-12"), focusRing)} accessibilityLabel={props.context.label} tooltip={tooltip(props.context.label)}>
+              <Icon name={contextIcons[props.context.kind]} size="sm" tone="info" />
+              <Text class="min-w-0 shrink truncate text-xs font-medium text-foreground">{props.context.label}</Text>
+            </Press>
+          }
+        >
+          <ContextDetails context={props.context} />
+        </Popover>
+      </View>
       <Button variant="ghost-muted" size="icon-micro" icon="x" accessibilityLabel={`Remove ${props.context.label}`} hint="Remove" onPress={props.onRemove} />
     </View>
   );
