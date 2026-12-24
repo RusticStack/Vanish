@@ -5,6 +5,7 @@ import { folderNow, openFile, workspaceOf } from "./open";
 import { FileSurface, type FileSurfaceControl } from "./surface";
 
 export { AttachmentPanel } from "./attachment";
+export { FileDialog } from "./dialog";
 export { FilesOverlays } from "./overlays";
 
 export function FilesPanel(props: PanelProps) {

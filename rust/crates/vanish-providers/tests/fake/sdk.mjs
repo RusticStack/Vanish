@@ -26,7 +26,7 @@ export function query({ options }) {
     close,
     initializationResult: () => answer((options.cwd && scenario.folders?.[options.cwd.split(/[\\/]/).pop()]) ?? scenario.init ?? {}),
     usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () => answer(scenario.usage ?? {}),
-    // Only the TypeScript asks this. It is not part of the SDK's documented interface.
+    // Only the original asks this. It is not part of the SDK's documented interface.
     getSettings: async () => {
       const user = json(join(env.CLAUDE_CONFIG_DIR ?? join(env.HOME, ".claude"), "settings.json"));
       return {

@@ -1,5 +1,4 @@
-//! Prompts that run on a schedule, once, or when a webhook URL is called
-//! (`scheduledTasks/ScheduledTaskService.ts`).
+//! Prompts that run on a schedule, once, or when a webhook URL is called.
 
 mod run;
 mod store;

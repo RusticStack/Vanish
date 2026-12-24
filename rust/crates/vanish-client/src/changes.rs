@@ -33,6 +33,8 @@ pub struct ServerChanges {
     /// The list's status or error changed.
     pub list_status: bool,
     pub projects: bool,
+    /// Ports of its computer were opened or closed here.
+    pub ports: bool,
     /// Read the whole chat list again.
     pub chats_reset: bool,
     pub chats: BTreeSet<Id>,
@@ -189,6 +191,7 @@ impl ServerChanges {
         self.config |= later.config;
         self.list_status |= later.list_status;
         self.projects |= later.projects;
+        self.ports |= later.ports;
         if later.chats_reset {
             self.reset_chats();
         }

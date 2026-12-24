@@ -2,18 +2,19 @@
 import { computed, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { SettingsActions, SettingsContent } from "../features/settings";
+import { chatEntries, ChatTitle, Crumb, titleTyped } from "../features/sidebar";
 import { UsageBar, UsagePage } from "../features/usage";
 import { WorkflowsBar, WorkflowsPage } from "../features/workflows";
-import { ContextMenu } from "../ui";
+import { ContextMenu, type MenuEntry } from "../ui";
 import { CardToggle, ChatPane, PanelButtons, useCard, WithDrawer, type Card, type Target } from "./chat-pane";
-import { client, findProject, findThread, sameChat } from "./client";
+import { chatKey, client, findProject, findThread, sameChat, type Project } from "./client";
 import { GalleryPage } from "./GalleryPage";
 import { focusWithin } from "./keys/context";
 import { PullRequestBadge } from "./PullRequestBadge";
-import { commandEntry } from "./menu";
 import { currentChat, route } from "./navigation";
 import { panelKey } from "./panels";
 import { isPoppedOut, PoppedOut } from "./popout";
+import { openProjectSettings } from "./project-settings";
 import { hasNoProjects, NoProjects, ProjectMark } from "./projects";
 import { registerRegion } from "./regions";
 import { ServerNotice } from "./ServerNotice";
@@ -21,6 +22,7 @@ import { setting } from "./settings";
 import { settingsLabel } from "./settings-nav";
 import { BrandCorner } from "./SidebarFrame";
 import { Slot } from "./Slot";
+import { startNewChat } from "./unsent";
 
 /** What a chat or draft route shows: the draft of `home` is in the first project. It changes
  *  only with what it names, not with every change of the thread. */
@@ -55,37 +57,35 @@ function Title() {
   const name = () => {
     const current = at();
     if (current.name === "settings") return settingsLabel(current.page);
-    if (current.name === "chat") return findThread(current.chat)?.title ?? "Chat";
+    if (current.name === "chat") return "";
     if (current.name === "draft" || current.name === "home") return "New thread";
     return pageTitles[current.name];
   };
-  const lead = () => (at().name === "settings" ? "Settings" : project()?.title);
-  const menu = () => [
-    commandEntry("thread.rename"),
-    commandEntry("thread.pin"),
-    commandEntry("thread.settle"),
-    commandEntry("thread.popout"),
-    "separator" as const,
-    commandEntry("thread.delete"),
-  ];
+  const chat = () => target()?.chat ?? null;
+  const newThread = (project: Project) => void startNewChat({ server: project.server, projectId: project.id });
+  const menu = (): MenuEntry[] => {
+    const open = chat();
+    if (open) return chatEntries(open, () => titleTyped.set(chatKey(open)));
+    const shown = project();
+    return shown ? [{ label: "Project settings", icon: "settings", onSelect: () => openProjectSettings(shown.server, shown.id) }] : [];
+  };
   return (
     <ContextMenu
-      disabled={at().name !== "chat"}
+      disabled={!chat() && !project()}
       items={menu()}
       trigger={
         <View class="min-w-0 shrink flex-row items-center gap-2">
-          <If when={lead()}>
-            {(name) => (
-              <View class="shrink-0 flex-row items-center gap-2">
-                <If when={project()}>{(shown) => <ProjectMark server={shown().server} project={shown().id} title={shown().title} />}</If>
-                <Text class="text-sm text-muted-foreground">{name()}</Text>
-                <Text class="text-sm text-muted-foreground">/</Text>
-              </View>
+          <If when={at().name === "settings"}><Crumb label="Settings" /></If>
+          <If when={project()}>
+            {(shown) => (
+              <Crumb label={shown().title} hint={`New thread in ${shown().title}`} onPress={chat() ? () => newThread(shown()) : undefined}>
+                <ProjectMark server={shown().server} project={shown().id} title={shown().title} />
+              </Crumb>
             )}
           </If>
-          <Text class="min-w-0 shrink truncate text-sm font-semibold text-foreground" role="header">
-            {name()}
-          </Text>
+          <If when={chat()} else={<Text class="min-w-0 shrink truncate text-sm font-semibold text-foreground" role="header">{name()}</Text>}>
+            {(open) => <ChatTitle chat={open()} />}
+          </If>
         </View>
       }
     />

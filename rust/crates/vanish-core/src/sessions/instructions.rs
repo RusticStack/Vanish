@@ -60,10 +60,14 @@ const THREADS_HEAD: &str = r#"- `vanish_thread_launch` and `create_threads` make
 "#;
 const THREADS_TAIL: &str =
     r#"- Vanish tools may load late. Try the name once before calling it absent."#;
+const VISUALS: &str = r#"### Visuals and preview
+
+- Answer data with a trend or comparison with a chart and show any visual asked for here: pass an HTML file or inline HTML to `html_preview`, then `html_render`. A screenshot file or text reply doesn't show it. Never start a server for it. Local images: absolute paths, unresized. Page tools write only on user request. Never use them to show results. An image to post, send or use elsewhere: a `.png` file path, never `html_render`.
+- Never use `preview_*` unasked to verify or show your own edit. Use them when the current request asks for browser work, including recording edits, or names a page or tab. Don't repeat preview calls from an earlier turn. Public pages: web fetch or search unless browser work was asked; then preview tools only, no web fetch. Close a tab you opened before you reply, unless the user asked for it or uses it."#;
 /// The orchestration text in parts, each below Codex's limit for one entry of extra context.
 /// `native_subagents`: the provider has subagents of its own.
 #[must_use]
-pub fn orchestration_sections(native_subagents: bool) -> [String; 2] {
+pub fn orchestration_sections(native_subagents: bool) -> [String; 3] {
     let subagents = if native_subagents {
         NATIVE_SUBAGENTS
     } else {
@@ -72,6 +76,7 @@ pub fn orchestration_sections(native_subagents: bool) -> [String; 2] {
     [
         [SUBAGENTS_HEAD, subagents, SUBAGENTS_TAIL].concat(),
         [THREADS_HEAD, THREADS_TAIL].concat(),
+        VISUALS.to_owned(),
     ]
 }
 

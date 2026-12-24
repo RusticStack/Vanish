@@ -73,7 +73,7 @@ pub enum DriverError {
 }
 
 impl DriverError {
-    /// The `_tag` the TypeScript contracts give this error.
+    /// The `_tag` of this error on the wire.
     #[must_use]
     pub fn tag(&self) -> &'static str {
         match self {

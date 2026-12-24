@@ -4,16 +4,15 @@
 mod shape;
 
 use std::cell::{Cell, RefCell};
+use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nsh_core::prelude::*;
-use vanish_client::contracts::{
-    self, DateTimeUtc, OrchestrationThreadSearchMatch as Found, methods,
-};
+use vanish_client::contracts::{self, OrchestrationThreadSearchMatch as Found, methods};
 use vanish_client::sidebar::{self as side, drop, groups, search, snooze};
-use vanish_client::{Changes, ChatKey, Client, Phase, ServerKey, ServerSnapshot};
+use vanish_client::{Changes, ChatKey, Client, Phase, ServerKey, ServerSnapshot, ThreadCommand};
 
 use crate::live::{self, ListChange, LiveList, LiveValue, Rows};
 use crate::pictures::{self, Place};
@@ -23,12 +22,16 @@ use shape::{
     SidebarMenu, SidebarName, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze,
     SidebarSummary, SidebarVerb, providers,
 };
-pub use shape::{SidebarMark, driver, millis, whole};
+pub use shape::{
+    SidebarGrouping, SidebarGroupingRule, SidebarMark, driver, millis, project_grouping, whole,
+};
 
 /// How many threads a search lists.
 const HITS: usize = 50;
 /// How many places in messages each server is asked for.
 const MESSAGES: u64 = 50;
+/// How many steps can be taken back. TSX offers them for a few seconds only.
+const STEPS: usize = 100;
 
 /// A row with what the list itself does not know of its server.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,7 +62,8 @@ thread_local! {
     static MESSAGES_FOUND: RefCell<Messages> = RefCell::new(Messages::default());
     /// Counts the searches, so that a late answer to an older one is dropped.
     static SEARCHES: Cell<u64> = const { Cell::new(0) };
-    static UNDO: RefCell<side::Commands> = const { RefCell::new(Vec::new()) };
+    /// What takes the latest steps back, by the number TSX gave them.
+    static UNDO: RefCell<VecDeque<(u32, side::Commands)>> = const { RefCell::new(VecDeque::new()) };
 }
 
 fn moves_rows(changes: &Changes) -> bool {
@@ -183,12 +187,64 @@ async fn send(commands: side::Commands, in_order: bool) -> Result<(), String> {
     refused.map_or(Ok(()), Err)
 }
 
-fn missing(what: &str) -> String {
-    format!("The app asked for this without {what}.")
+/// Does a plan, and keeps what takes it back as `step`.
+async fn carry_out(plan: side::Plan, step: u32) -> Result<(), String> {
+    if !plan.undo.is_empty() {
+        UNDO.with_borrow_mut(|steps| {
+            steps.truncate(STEPS - 1);
+            steps.push_front((step, plan.undo));
+        });
+    }
+    send(plan.commands, plan.in_order).await
 }
 
-fn date(at: f64) -> Result<DateTimeUtc, String> {
-    DateTimeUtc::from_epoch_millis(whole(at)).map_err(|_| "That time is out of range.".to_owned())
+/// Takes chats back to where they were: each on its own, one command after the other. A refusal
+/// ends only that chat's way back.
+async fn take_back(commands: side::Commands) -> Result<(), String> {
+    let client = connected()?;
+    let now = now();
+    let mut chats: Vec<(ChatKey, VecDeque<ThreadCommand>)> = Vec::new();
+    for (chat, command) in commands {
+        // The time it slept until has come: it wakes instead.
+        let over =
+            matches!(&command, ThreadCommand::Snooze { until, .. } if until.epoch_millis() <= now);
+        match chats.last_mut() {
+            Some((known, _)) if *known == chat && over => {}
+            Some((known, rest)) if *known == chat => rest.push_back(command),
+            _ => {
+                let first = if over {
+                    ThreadCommand::Unsnooze
+                } else {
+                    command
+                };
+                chats.push((chat, VecDeque::from([first])));
+            }
+        }
+    }
+    let mut refused = None;
+    while !chats.is_empty() {
+        let sent: Vec<_> = chats
+            .into_iter()
+            .filter_map(|(chat, mut rest)| {
+                let answer = client.thread_command(chat.clone(), rest.pop_front()?);
+                Some((chat, rest, answer))
+            })
+            .collect();
+        chats = Vec::new();
+        for (chat, rest, answer) in sent {
+            match answer.await {
+                Ok(_) => chats.push((chat, rest)),
+                Err(error) => {
+                    refused.get_or_insert_with(|| error.to_string());
+                }
+            }
+        }
+    }
+    refused.map_or(Ok(()), Err)
+}
+
+fn missing(what: &str) -> String {
+    format!("The app asked for this without {what}.")
 }
 
 fn plan(chats: &[SidebarChat], action: &SidebarAction) -> Result<side::Plan, String> {
@@ -222,6 +278,8 @@ fn plan(chats: &[SidebarChat], action: &SidebarAction) -> Result<side::Plan, Str
             (None, None) => return Err(missing("a group")),
         },
         SidebarVerb::Ungroup => side::Act::Leave,
+        SidebarVerb::AutoSettle => side::Act::AutoSettle(true),
+        SidebarVerb::NeverSettle => side::Act::AutoSettle(false),
     };
     Ok(side::act(&servers, &chats, now(), act))
 }
@@ -384,17 +442,25 @@ impl Sidebar {
     }
 
     /// Does something with threads. The list shows it at once and takes back what is refused.
-    pub async fn run(chats: Vec<SidebarChat>, action: SidebarAction) -> Result<(), String> {
-        let plan = plan(&chats, &action)?;
-        if !plan.undo.is_empty() {
-            UNDO.set(plan.undo);
-        }
-        send(plan.commands, plan.in_order).await
+    /// `step` names it for `undo`.
+    pub async fn run(
+        chats: Vec<SidebarChat>,
+        action: SidebarAction,
+        step: u32,
+    ) -> Result<(), String> {
+        carry_out(plan(&chats, &action)?, step).await
     }
 
-    /// Takes back the last action that can be, exactly as it was before.
-    pub async fn undo() -> Result<(), String> {
-        send(UNDO.take(), true).await
+    /// Takes back what a step did to these threads, exactly as it was before.
+    pub async fn undo(step: u32, chats: Vec<SidebarChat>) -> Result<(), String> {
+        let chats: HashSet<ChatKey> = chats.iter().map(ChatKey::from).collect();
+        let found = UNDO.with_borrow_mut(|steps| {
+            let at = steps.iter().position(|(known, _)| *known == step)?;
+            steps.remove(at)
+        });
+        let (_, mut commands) = found.unwrap_or_default();
+        commands.retain(|(chat, _)| chats.contains(chat));
+        take_back(commands).await
     }
 
     /// The chat to show once these left the list; null starts a new one. Ask before the action.
@@ -418,8 +484,8 @@ impl Sidebar {
         drop::target(&servers, &options, &list, drag).map(Into::into)
     }
 
-    /// Drops a row there.
-    pub async fn drop(dragged: String, over: String, lower: bool) -> Result<(), String> {
+    /// Drops a row there. `step` names it for `undo`.
+    pub async fn drop(dragged: String, over: String, lower: bool, step: u32) -> Result<(), String> {
         let servers = snapshots(&*connected()?);
         let (options, list) = shown();
         let drag = drop::Drag {
@@ -427,7 +493,7 @@ impl Sidebar {
             over: &over,
             lower,
         };
-        send(drop::commands(&servers, &options, &list, drag), true).await
+        carry_out(drop::commands(&servers, &options, &list, drag), step).await
     }
 
     /// The order of the projects after one was dropped on another, for `manualOrder`; null
@@ -452,11 +518,13 @@ impl Sidebar {
         groups::can_snooze(&snapshots(&client), &heading, now())
     }
 
-    /// Does something with the threads under a group's heading. `key` is the row's.
+    /// Does something with the threads under a group's heading. `key` is the row's, `step`
+    /// names it for `undo`.
     pub async fn run_group(
         key: String,
         verb: SidebarGroupVerb,
         until: Option<f64>,
+        step: u32,
     ) -> Result<(), String> {
         let servers = snapshots(&*connected()?);
         // The group is gone: there is nothing left to do.
@@ -464,20 +532,18 @@ impl Sidebar {
             return Ok(());
         };
         let (options, _) = shown();
-        let (commands, in_order) = match verb {
-            SidebarGroupVerb::Pin => (
-                groups::pin(&servers, &options.hidden_servers, &heading),
-                true,
-            ),
-            SidebarGroupVerb::Settle => (groups::settle(&servers, &heading), false),
+        let now = now();
+        let plan = match verb {
+            SidebarGroupVerb::Pin => groups::pin(&servers, &options.hidden_servers, &heading, now),
+            SidebarGroupVerb::Settle => groups::settle(&servers, &heading, now),
             SidebarGroupVerb::Snooze => {
-                let until = date(until.ok_or_else(|| missing("a time"))?)?;
-                (groups::snooze(&heading, until), false)
+                let until = whole(until.ok_or_else(|| missing("a time"))?);
+                groups::snooze(&servers, &heading, now, until)
             }
-            SidebarGroupVerb::Wake => (groups::wake(&heading), false),
-            SidebarGroupVerb::Dissolve => (groups::dissolve(&servers, &heading.group), false),
+            SidebarGroupVerb::Wake => groups::wake(&servers, &heading, now),
+            SidebarGroupVerb::Dissolve => groups::dissolve(&servers, &heading.group),
         };
-        send(commands, in_order).await
+        carry_out(plan, step).await
     }
 
     /// Gives a group a name and an icon; without one it has none.

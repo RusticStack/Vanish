@@ -1,4 +1,4 @@
-//! Pages an agent shows in its chat (`toolkits/html`, `HtmlRender.ts`).
+//! Pages an agent shows in its chat.
 
 use std::time::Duration;
 
@@ -18,7 +18,9 @@ use crate::page::{self, Page, PageError};
 const COLUMN: u32 = 736;
 const PHONE: u32 = 360;
 const PREVIEW_WIDTHS: (i64, i64) = (240, 1600);
-const HEIGHTS: (i64, i64) = (80, 2000);
+/// The height a chat keeps free for the page, and what it is without a picture.
+const HEIGHTS: (u32, u32) = (80, 2000);
+const HEIGHT: u32 = 320;
 /// Higher pages are cut in the chat and whole where they open.
 const MAX_HEIGHT: u32 = 4000;
 const TITLE_LIMIT: usize = 200;
@@ -40,7 +42,6 @@ pub(super) struct RenderInput {
     path: Option<String>,
     html: Option<String>,
     title: String,
-    height: i64,
 }
 
 fn between(value: i64, (least, most): (i64, i64)) -> u32 {
@@ -178,6 +179,7 @@ impl Call<'_> {
             .iter()
             .map(|picture| (picture.width, picture.captured_height))
             .collect();
+        let height = sizes.first().map_or(HEIGHT, |(_, height)| *height);
         // Everything is stored at once and last: a call given up before leaves nothing behind.
         let mut files = vec![("html", page.document().into_bytes())];
         files.extend(pictures.into_iter().map(|picture| ("png", picture.png)));
@@ -193,7 +195,7 @@ impl Call<'_> {
         let mut shown = json!({
             "attachmentId": stored.next(),
             "title": if title.is_empty() { "HTML" } else { title },
-            "height": between(input.height, HEIGHTS),
+            "height": height.clamp(HEIGHTS.0, HEIGHTS.1),
         });
         let pictures: Vec<Value> = stored
             .zip(sizes)

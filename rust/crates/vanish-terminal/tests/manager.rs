@@ -1,5 +1,4 @@
-//! The terminal service against a fake PTY: the behaviors of `Manager.test.ts` that a client or
-//! an agent can see.
+//! The terminal service against a fake PTY: what a client or an agent can see of it.
 // Clippy allows these in tests, but not in their helper functions.
 #![allow(clippy::unwrap_used, clippy::panic)]
 

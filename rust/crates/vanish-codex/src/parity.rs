@@ -1,5 +1,4 @@
-//! The ported functions against what the TypeScript ones return for the same inputs
-//! (`tests/fixtures/functions`, made by `tests/fixtures/dump_ts_functions.ts`).
+//! Pure functions against recorded answers for the same inputs (`tests/fixtures/functions`).
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -46,7 +45,7 @@ fn elicitations() {
     }
 }
 
-/// Our windows as the TypeScript contract writes numbers.
+/// Our windows with numbers written as in the recordings.
 fn windows_json(windows: &[crate::event::UsageWindow]) -> Value {
     let mut value = serde_json::to_value(windows).unwrap();
     for window in value.as_array_mut().unwrap() {

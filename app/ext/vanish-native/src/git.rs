@@ -1055,6 +1055,15 @@ impl Git {
         folders::to_the_end(commands::pull(place)).await
     }
 
+    /// The repositories that were added to a new chat stay with it once it is sent.
+    pub fn keep_repositories(from: GitPlace, to: GitPlace) {
+        let added = CHOSEN.with(|all| all.borrow_mut().remove(&chat_at(&from)));
+        if let Some(added) = added {
+            CHOSEN.with(|all| all.borrow_mut().insert(chat_at(&to), added));
+            views::changed();
+        }
+    }
+
     /// Stops the running push.
     pub fn cancel(place: GitPlace) {
         commands::cancel(&place);

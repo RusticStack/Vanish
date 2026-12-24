@@ -10,9 +10,9 @@ use vanish_contracts::{
     OrchestrationV2CommandMessageDispatchDispatchModeStartImmediately as StartImmediately,
     OrchestrationV2CommandMessageDispatchDispatchModeSteerActive as SteerActive,
     OrchestrationV2CommandQueuedMessagePromoteToSteer, OrchestrationV2ConversationMessage,
-    OrchestrationV2CreationSource, OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus,
-    OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemUserMessage,
+    OrchestrationV2CreationSource, OrchestrationV2LinkedSender, OrchestrationV2ProviderTurn,
+    OrchestrationV2ProviderTurnStatus, OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemUserMessage,
     OrchestrationV2UserMessageInputIntent as InputIntent, RunId, ScheduledTaskId, ThreadId, lit,
 };
 use vanish_db::rusqlite::Connection;
@@ -52,6 +52,8 @@ pub struct Send {
     pub scheduled_task_id: Option<ScheduledTaskId>,
     /// The chat whose agent sent the message.
     pub sender_thread_id: Option<ThreadId>,
+    /// The same for a chat on another computer.
+    pub linked_sender: Option<OrchestrationV2LinkedSender>,
     pub created_by: OrchestrationV2Actor,
     pub creation_source: OrchestrationV2CreationSource,
 }
@@ -145,17 +147,13 @@ fn joinable_run(
         .then_some(run))
 }
 
-fn sent_records(
-    conn: &Connection,
-    message_id: &MessageId,
-) -> Result<
-    (
-        Option<OrchestrationV2ConversationMessage>,
-        Option<OrchestrationV2Run>,
-        Option<Box<OrchestrationV2TurnItemUserMessage>>,
-    ),
-    Error,
-> {
+type SentRecords = (
+    Option<OrchestrationV2ConversationMessage>,
+    Option<OrchestrationV2Run>,
+    Option<Box<OrchestrationV2TurnItemUserMessage>>,
+);
+
+fn sent_records(conn: &Connection, message_id: &MessageId) -> Result<SentRecords, Error> {
     let view = View::new(conn);
     let message = view.message(message_id)?;
     let run = match message
@@ -322,7 +320,7 @@ impl Threads {
                     creation_source: input.creation_source,
                     scheduled_task_id: input.scheduled_task_id,
                     sender_thread_id: input.sender_thread_id,
-                    linked_sender: None,
+                    linked_sender: input.linked_sender,
                     idle_compaction: None,
                     fresh_context: input.fresh_context.then_some(true),
                     output_schema: input.output_schema,

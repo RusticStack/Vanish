@@ -7,7 +7,10 @@ use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
-#[allow(clippy::expect_used, reason = "constant patterns; the tests use them all")]
+#[allow(
+    clippy::expect_used,
+    reason = "constant patterns; the tests use them all"
+)]
 pub(super) fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("a constant pattern")
 }
@@ -19,11 +22,12 @@ static TAG: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 /// Name and value, with its quotes.
-pub(super) static ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(r#"([^\s"'<>/=]+)(?:\s*=\s*("[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s>]*))?"#)
-});
+pub(super) static ATTRIBUTE: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r#"([^\s"'<>/=]+)(?:\s*=\s*("[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s>]*))?"#));
 static REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
-    pattern("(?i)&(?:(amp|lt|gt|quot|apos|nbsp|sol|bsol|colon|period);|#(?:([0-9]+)|x([0-9a-f]+));?)")
+    pattern(
+        "(?i)&(?:(amp|lt|gt|quot|apos|nbsp|sol|bsol|colon|period);|#(?:([0-9]+)|x([0-9a-f]+));?)",
+    )
 });
 
 /// Elements whose text is code that can name an image.
@@ -49,7 +53,12 @@ fn end_of(html: &str, from: usize, name: &str) -> usize {
         let named = rest
             .get(..name.len())
             .is_some_and(|found| found.eq_ignore_ascii_case(name.as_bytes()));
-        if named && matches!(rest.get(name.len()), None | Some(b'>' | b'/' | b' ' | b'\t'..=b'\r')) {
+        if named
+            && matches!(
+                rest.get(name.len()),
+                None | Some(b'>' | b'/' | b' ' | b'\t'..=b'\r')
+            )
+        {
             return start;
         }
         at = start + 2;

@@ -4,6 +4,8 @@ import type { Step, Turn } from "./build";
 const item = (type: string, rest: Record<string, unknown>): Step => ({ item: { type, ...rest } });
 const record = (kind: string, contextId: string, label: string, rest: Record<string, unknown>) => ({ version: 1, kind, contextId, label, ...rest });
 
+const chart = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKAAAABAAQMAAACnRe7sAAAABlBMVEUXFxc7gvbR7wjJAAAAJklEQVR42mNgGIKA+f//AyNNEMYZFSQkCMNDXxBZYCgJgiVGhiAAqby+Mt8/aEMAAAAASUVORK5CYII=";
+
 const diagram = `The queue and the worker, as they are now:
 
 \`\`\`mermaid
@@ -13,6 +15,8 @@ flowchart LR
   Worker --> Agent
   Agent -->|answer| Chat
 \`\`\`
+
+![Load of the worker](${chart})
 
 A pull request says how it stands: [#42](https://github.com/acme/harbor-api/pull/42).`;
 

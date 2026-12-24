@@ -57,6 +57,21 @@ real("a first message makes the chat and is answered; the choices stay with the 
   await again.waitFor("role:button[Permissions: Supervised]");
 });
 
+real("a chat without a project begins, and the next one begins without one too", async () => {
+  const app = await start();
+  await app.waitFor(message);
+  await app.press("role:button[or start without a project]");
+  await app.waitFor("role:header[What should we work on?]");
+  await pickModel(app, REPLY);
+  const hello = `Free ${Date.now()}`;
+  await send(app, hello);
+  await app.waitFor(`role:header[${hello}]`);
+  await app.waitFor(`You wrote: ${hello}`);
+  await app.type(message, "One more");
+  await app.keyboard.press("mod+alt+enter");
+  await app.waitFor("role:header[What should we work on?]");
+});
+
 real("waiting messages are edited, moved, removed and sent in order", async () => {
   const app = await start();
   // It runs until its question is answered.
