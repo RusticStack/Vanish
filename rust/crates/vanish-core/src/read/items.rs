@@ -1,7 +1,7 @@
 //! Fields every turn item has, whatever its kind.
 
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2ThreadProjectionTurnItemsItem as ProjectionItem,
+    OrchestrationV2ThreadProjectionTurnItemsItem as ProjectionItem,
     OrchestrationV2TurnItem as TurnItem, ThreadId,
 };
 
@@ -43,15 +43,6 @@ pub(crate) use any_item;
 
 pub(crate) fn thread_id(item: &TurnItem) -> &ThreadId {
     any_item!(item, i => &i.thread_id)
-}
-
-pub(crate) fn updated_at(item: &TurnItem) -> DateTimeUtc {
-    any_item!(item, i => i.updated_at)
-}
-
-/// When the item's work began, or its last change when it never said.
-pub(crate) fn began_at(item: &TurnItem) -> DateTimeUtc {
-    any_item!(item, i => i.started_at.unwrap_or(i.updated_at))
 }
 
 /// The item itself, from a thread projection's list.
