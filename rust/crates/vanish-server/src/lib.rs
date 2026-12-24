@@ -1,4 +1,8 @@
 //! The server program: puts the other crates together into one running server.
+#![allow(
+    clippy::result_large_err,
+    reason = "the errors are those of the contracts, made once for a failed request"
+)]
 
 mod awake;
 mod background;
