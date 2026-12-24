@@ -33,7 +33,7 @@ const run = async (app: App, line: string) => {
   await app.keyboard.press("enter");
 };
 /** Gives the keyboard back to the shell while the search stays open. */
-const click = (app: App) => app.drag("label:Terminal 1", { x: 0, y: 0 });
+const click = (app: App) => app.drag("role:region[Terminal drawer]", { x: 0, y: 0 });
 /** Looks for text on the screen and in the history: how often it is there. */
 const find = async (app: App, text: string) => {
   await app.keyboard.press("ctrl+shift+f");
