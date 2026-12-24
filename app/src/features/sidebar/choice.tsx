@@ -1,11 +1,11 @@
 // A line of a project menu that is not a project.
 import { Text, View } from "nsh";
-import { cx, focusRing, Icon, type IconName } from "../../ui";
+import { cx, focusRing, Icon, type IconName, phone } from "../../ui";
 
 export function Choice(props: { icon: IconName; label: string; chosen?: boolean; onPress: () => void }) {
   return (
     <View
-      class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
+      class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", phone("min-h-12"), focusRing)}
       role="menuitem"
       focusable
       accessible

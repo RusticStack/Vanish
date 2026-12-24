@@ -1,5 +1,6 @@
 import { Text, View, type JSX, type ViewRef } from "nsh";
 import { cx } from "./cx";
+import { onPhone, phone } from "./form";
 
 /** A titled box of settings rows. */
 export function SettingsGroup(props: { title?: string; description?: string; actions?: JSX.Element; children: JSX.Element; class?: string }) {
@@ -43,6 +44,7 @@ export function SettingsRow(props: {
       ref={props.ref}
       class={cx(
         "gap-3 border-t border-border px-4 py-3 first:border-t-0 transition-colors duration-300 motion-reduce:transition-none",
+        phone("min-h-14 justify-center"),
         props.highlighted && "bg-primary/16",
         props.class,
       )}
@@ -51,10 +53,10 @@ export function SettingsRow(props: {
       <View class="flex-row flex-wrap items-center gap-x-4 gap-y-2">
         <View class="min-w-40 flex-1 gap-0.5">
           <View class="min-h-6 flex-row items-center gap-1.5">
-            <Text class="min-w-0 shrink text-sm font-medium text-foreground">{props.title}</Text>
+            <Text class={cx("min-w-0 shrink font-medium text-foreground", onPhone() ? "text-base" : "text-sm")}>{props.title}</Text>
             {props.mark}
           </View>
-          <If when={props.description}><Text class="text-xs text-muted-foreground">{props.description}</Text></If>
+          <If when={props.description}><Text class={cx("text-muted-foreground", onPhone() ? "text-sm" : "text-xs")}>{props.description}</Text></If>
           {props.note}
         </View>
         {props.children}

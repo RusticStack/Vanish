@@ -1,5 +1,6 @@
 import { cleanup, linkedSignal, Overlay, signal, untracked, View, type JSX, type ViewRef } from "nsh";
 import { cx, popupFrom, popupMargin, popupSurface, popupTransition } from "./cx";
+import { onPhone } from "./form";
 import { menusOpened } from "./menu";
 
 const OPEN_AFTER = 600;
@@ -7,18 +8,25 @@ const CLOSE_AFTER = 150;
 /** As long as the popup's transition. */
 const EXIT = 150;
 
-/**
- * Details that open beside what the pointer rests on. Everything in it is reachable another way.
- * Not `nsh/base`'s: while that one shows, a right click only closes it and opens no menu.
- */
-export function HoverCard(props: {
+interface HoverCardProps {
   trigger: JSX.Element;
   children: JSX.Element;
   placement?: "top" | "bottom" | "left" | "right";
   align?: "start" | "center" | "end";
   disabled?: boolean;
   class?: string;
-}) {
+}
+
+/**
+ * Details that open beside what the pointer rests on; a finger rests on nothing. Everything in it
+ * is reachable another way.
+ * Not `nsh/base`'s: while that one shows, a right click only closes it and opens no menu.
+ */
+export function HoverCard(props: HoverCardProps) {
+  return onPhone() ? props.trigger : <Card {...props} />;
+}
+
+function Card(props: HoverCardProps) {
   const anchor = signal<ViewRef | null>(null);
   // An opened menu and `disabled` close it at once.
   const state = linkedSignal<"closed" | "entering" | "open" | "closing">(() => (menusOpened(), props.disabled, "closed"));

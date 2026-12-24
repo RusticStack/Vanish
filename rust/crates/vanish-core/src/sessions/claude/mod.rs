@@ -417,6 +417,11 @@ impl ProviderSession for ClaudeSession {
         self.ask(move |answer| Command::AwaitTasks(task_ids, awaited, needs_user_action, answer))
     }
 
+    fn needs_own_turn(&self, text: String) -> BoxFuture<'_, bool> {
+        let needed = self.ask(|answer| Command::NeedsOwnTurn(text, answer));
+        Box::pin(async move { needed.await.unwrap_or(false) })
+    }
+
     fn has_pending_background_work(&self) -> BoxFuture<'_, bool> {
         let pending = self.pending_work.load(Ordering::Relaxed);
         Box::pin(async move { pending })
