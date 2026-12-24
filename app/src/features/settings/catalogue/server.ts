@@ -43,14 +43,6 @@ export const threads = page("threads", [
         server: "defaultModelSelection",
       },
       {
-        id: "fallback-model",
-        title: "Fallback model",
-        description: "Use this model for new threads when the default model's provider is out of usage.",
-        terms: "limit quota agent",
-        kind: "custom",
-        server: "fallbackModelSelection",
-      },
-      {
         id: "default-permissions",
         title: "Permissions",
         description: "Choose what agents in new threads may do without asking.",
