@@ -21,7 +21,7 @@ use std::time::Duration;
 use computers::{Computer, ORIGIN, git, wait};
 use serde_json::{Value, json};
 use vanish_client::contracts::methods as m;
-use vanish_client::{Attention, Client, Options, ServerKey, ServerTarget};
+use vanish_client::{Attention, Client, ForwardedPort, Options, ServerKey, ServerTarget};
 
 struct World {
     here: Computer,

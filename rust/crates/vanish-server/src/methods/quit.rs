@@ -90,7 +90,7 @@ pub(super) async fn effects(
         .filter(|task| task.enabled && task.next_run_at.is_some())
         .count();
     Ok(QuitEffects {
-        service: server.is_service,
+        service: server.goes_on_alone(),
         schedules: u32::try_from(next).unwrap_or(u32::MAX),
         // The one that asks is among them.
         devices: server.connected.load(Ordering::Relaxed).saturating_sub(1),

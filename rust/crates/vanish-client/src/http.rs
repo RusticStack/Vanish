@@ -79,6 +79,15 @@ impl Answer {
     pub fn body_mut(&mut self) -> &mut Incoming {
         self.response.body_mut()
     }
+
+    /// The whole body, which must not be larger than `most`.
+    pub async fn read(mut self, most: usize) -> Result<Bytes, HttpError> {
+        Limited::new(self.body_mut(), most)
+            .collect()
+            .await
+            .map(|body| body.to_bytes())
+            .map_err(|_| HttpError::Body)
+    }
 }
 
 /// The request with what every one carries, and where it goes.
@@ -141,11 +150,7 @@ pub(crate) async fn get(
     if !answer.status().is_success() {
         return Err(HttpError::Status(answer.status().as_u16()));
     }
-    Limited::new(answer.body_mut(), MAX_BODY)
-        .collect()
-        .await
-        .map(|body| body.to_bytes())
-        .map_err(|_| HttpError::Body)
+    answer.read(MAX_BODY).await
 }
 
 /// A connection that carries the bytes of `protocol` from here on.

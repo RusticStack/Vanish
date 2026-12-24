@@ -1,7 +1,6 @@
 //! How a session is opened, and the requests that give it the model, options and mode of a turn.
 
-use std::collections::{BTreeMap, HashSet};
-use std::ffi::OsString;
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -80,9 +79,6 @@ pub(super) fn session_options(
     for (name, value) in &runtime.environment {
         launch.env.insert(name.into(), value.expose().into());
     }
-    if let Some(mcp) = mcp {
-        add_device_environment(&mut launch.env, mcp);
-    }
     let cwd = match &runtime.cwd {
         Some(cwd) => PathBuf::from(cwd),
         None => std::env::current_dir().unwrap_or_default(),
@@ -104,24 +100,6 @@ pub(super) fn session_options(
         });
     }
     options
-}
-
-fn add_device_environment(env: &mut BTreeMap<OsString, OsString>, mcp: &McpSession) {
-    for (name, value) in &mcp.device_environment {
-        let mut value = OsString::from(value.expose());
-        if name == "PATH" {
-            // Windows keeps the case of a name but ignores it.
-            let own = env
-                .keys()
-                .find(|key| key.eq_ignore_ascii_case("PATH"))
-                .cloned();
-            if let Some(own) = own.and_then(|key| env.remove(&key)) {
-                value.push(if cfg!(windows) { ";" } else { ":" });
-                value.push(own);
-            }
-        }
-        env.insert(name.into(), value);
-    }
 }
 
 fn pairs(variables: &[McpServerVariable]) -> Vec<Value> {

@@ -12,8 +12,8 @@ use vanish_preview_wire::stream::{
     Place, Pointer, SelectMenu,
 };
 
-use super::decode::{Picture, Pool};
-use super::stream;
+use crate::pictures::{Picture, Pool};
+use crate::viewing::{Handle, Running};
 use crate::{Client, Id, ServerKey};
 
 /// Input waiting for the connection. A connection that takes none for so long is as good as gone.
@@ -118,7 +118,6 @@ pub(super) struct Inner {
     pub events: VecDeque<TabEvent>,
     pub picture: Option<Arc<Picture>>,
     pub outgoing: VecDeque<FromViewer>,
-    pub pictures: u64,
 }
 
 pub(super) struct Shared {
@@ -140,9 +139,9 @@ pub(super) struct Shared {
 /// A tab of the server's browser. It costs nothing while it is not shown.
 pub struct BrowserTab {
     shared: Arc<Shared>,
-    client: stream::Handle,
+    client: Handle,
     /// The connection, while the tab is shown.
-    showing: Mutex<Option<stream::Running>>,
+    showing: Mutex<Option<Running>>,
 }
 
 impl Client {
@@ -151,7 +150,7 @@ impl Client {
     pub fn browser_tab(&self, server: ServerKey, thread: Id, tab: String) -> BrowserTab {
         BrowserTab {
             shared: Arc::new(Shared::new(server, thread, tab)),
-            client: stream::Handle::new(self),
+            client: Handle::new(self),
             showing: Mutex::new(None),
         }
     }
@@ -267,7 +266,6 @@ impl Shared {
                 events: VecDeque::new(),
                 picture: None,
                 outgoing: VecDeque::new(),
-                pictures: 0,
             }),
             wake: Mutex::new(None),
             woken: AtomicBool::new(false),

@@ -71,6 +71,8 @@ export interface FixtureOptions {
   keybindings?: KeyRule[];
   /** No projects and no threads: the first start against an empty server. */
   empty?: boolean;
+  /** Other servers beside the one of this computer. */
+  servers?: Connection[];
   /** Why the server on this computer does not start. */
   serverError?: string;
   /** What would end with the servers that quitting can end. */
@@ -86,6 +88,7 @@ export function fixtureClient(options: FixtureOptions = {}): Client {
   const projectList = () => (options.empty ? [] : projects);
   const connections = signal<readonly Connection[]>([
     { server: SERVER, label: "This computer", connected: true, text: "Connected" },
+    ...(options.servers ?? []),
   ]);
   const rows = new Map<string, Signal<readonly Row[]>>();
   const chatRows = (chat: ChatRef) => {

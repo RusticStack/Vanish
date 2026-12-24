@@ -116,7 +116,7 @@ export function QuestionCard(props: RequestCardProps) {
       onFold={props.onFold}
       note={flow.count() > 1 ? `${flow.index() + 1}/${flow.count()}` : null}
       problem={props.request.problem ?? props.state.failures().get(props.request.id)}
-      actions={
+      actions={() =>
         dismissible() ? (
           <Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Dismiss question without answering" hint="Dismiss question without answering" disabled={props.disabled} onPress={dismiss} />
         ) : undefined

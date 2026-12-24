@@ -3476,6 +3476,7 @@ dependencies = [
  "unicode-width",
  "url",
  "vanish-contracts",
+ "vanish-device-wire",
  "vanish-preview-wire",
  "vanish-rpc",
  "zip",
@@ -3505,9 +3506,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vanish-device-wire"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "url",
+]
+
+[[package]]
 name = "vanish-launch"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "serde",
  "serde_json",
  "thiserror 2.0.24",

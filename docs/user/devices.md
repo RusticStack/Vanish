@@ -1,62 +1,37 @@
 # Devices
 
-Stream and interact with live iOS Simulators, Android Emulators, and physical Android devices right beside a thread, and let agents inspect and drive them via `device_*` tools and the `agent-device` CLI.
+See and control an Android emulator or phone next to the chat. Agents can use the same devices when you let them.
 
-## Open a device
+The devices are those of the computer where the project is. With a project on a server, that is the server's computer.
 
-Open the right panel in a project thread and choose **Device** (first-time setup starts the device hub, checks iOS/Android tools, and asks whether agents may control devices).
+## Start
 
-- Start a stopped device or attach to a running one; open additional devices via **+ → Device**.
-- Click, drag, and type directly on the live screen; use the toolbar for Home, Back, Recents, rotate, power off, **3D view** (and fold/unfold on foldables), **Tools**, or **Float device over chat**.
-- **Tools drawer**: Inspect the foreground app, toggle dark mode, text size, accessibility overlays, mock location, app permissions, iOS VoiceOver / test push notifications, and Android orientation / network toggles.
-- Closing a tab stops streaming without powering off the device. Turn off **Settings → Devices → Use devices** to stop helper processes.
+Open the right panel, choose **Device** and press **Turn on devices**. There you also choose whether agents may use them. Both can be changed later in **Settings → Devices**.
 
-## Host prerequisites
+Vanish uses the Android SDK that is installed on the computer and downloads nothing. **Settings → Devices** shows what was found and what is missing.
 
-Devices run on the environment's server machine (or an SSH/Simlock device host):
+- **Emulators** need the SDK's Platform-Tools and Android Emulator, and a virtual device. Android Studio installs all three: **SDK Manager** and **Device Manager**.
+- **Phones** need only Platform-Tools. Turn on **USB debugging** in the phone's developer options, connect it, and confirm **Allow USB debugging** on its screen.
 
-- **iOS Simulators**: macOS with Xcode.
-- **Android Emulators**: Android SDK Platform-Tools, Android Emulator, Command-line Tools (latest), an AVD created in Android Studio, and `ffmpeg` with `libx264` on `PATH` (or `SERVE_EMU_FFMPEG`). Set `ANDROID_HOME` for custom SDK paths.
-- **Physical Android devices**: SDK Platform-Tools only (no `ffmpeg`). Enable **USB debugging** (and **USB debugging (Security settings)** on Xiaomi devices), or pair wirelessly via `adb pair <addr>:<pairing-port>` then `adb connect <addr>:<port>`.
+If the SDK lies in an unusual folder, set `ANDROID_HOME` to it and restart Vanish on that computer.
 
-Restart the environment server after installing SDK tools or changing `PATH` / `SERVE_EMU_FFMPEG`.
+## Use a device
 
-## Agents and devices
+Click, drag, scroll and type on the screen. **Ctrl+V** pastes your text. **Shift+Esc** takes the keyboard back from the device.
 
-Enable **Settings → Devices → Agents can use devices** so agents can drive devices through `agent-device` (restart existing agent sessions after enabling). First iOS tap builds a small test runner once per server (~2 minutes).
+The buttons beside the screen are Back, Home, recent apps, turning, dark mode, text size and a screenshot, which goes into your message. **Device tools** has more:
 
-When an agent opens a device, it floats over chat by default (disable **Settings → Browser → Auto-show floating preview** to open in the right panel instead).
+- open a link, start, restart or stop an app
+- reduced motion, network, permissions of the app in front
+- the location, for emulators
+- boxes around the elements that accessibility services see
 
-## Remote connections
+Closing the tab ends the picture and leaves the device on. **Turn off** in the menu turns an emulator off.
 
-Device video streams through the environment server (works over LAN and Tailscale). Live video requires HTTPS or `localhost`—plain HTTP remote origins fall back to still images on iOS and disable video on Android (except Expo Simulators).
+**Float over chat** keeps the screen in sight while the panel is closed.
 
-## SSH device hosts
+## Agents
 
-Use simulators/emulators on another macOS or Linux machine (e.g., a Mac build host from Linux/Windows):
+With **Agents can use devices**, agents can see the screen, tap, type, install an `.apk` and read the log. A project can have its own setting. An agent that is already at work notices the change the next time it starts.
 
-1. Open **Settings → Devices → Add source → Machine over SSH** and enter an SSH alias or `user@host` (uses the environment server's SSH config/keys; no password prompts).
-2. Run **Test connection** to verify SSH, Node.js 22.12+, npm, and SDK tools (Android on SSH hosts requires full SDK tools + `ffmpeg` for emulators).
-3. First listing installs pinned device helpers on the SSH host.
-
-> Note: Remote simulators cannot reach `localhost` dev servers (like Metro) on your main host without port forwarding or a reachable network address.
-
-## Simlock hosts (alpha)
-
-Connect to a [Simlock](https://incubator.callstack.com/simlock/) device pool (requires Simlock 0.9.0 or later with `capabilities.stream.enabled` and `capabilities.input.enabled`):
-
-1. Enable **Settings → Labs → Simlock device hosts (alpha)** and **Settings → Devices → Use devices**.
-2. Choose **Add source → Simlock pool** with an agent token (`simlock --gateway token create --role agent`) and an HTTPS gateway URL, such as one from Tailscale Serve (give each T3 server its own token; treat it like worker shell access). Agents' `agent-device` commands refuse to send the token over plain HTTP to another machine.
-3. Closing a device with **Return device to the pool** releases the lease; simulators and emulators are wiped. Toolbar tools/rotation/screenshots are unavailable in the UI (agents can still invoke them via `device_open`).
-
-### Enrolled phones and tablets
-
-The enrolled phones and tablets that are ready on a connected, undrained worker appear in the list next to its simulators and emulators, marked **Physical**, one entry per model and OS version. Worker setup is covered in Simlock's [Use a real phone](https://incubator.callstack.com/simlock/docs/using-devices/agent-device#use-a-real-phone).
-
-- A phone is not wiped when its lease ends. Simlock removes apps that weren't on the phone when it was enrolled, except App Store and TestFlight apps on an iPhone; settings, files, accounts, keychain items, and the data of every other app stay for whoever leases it next.
-- A leased phone has no stop button in the device list. Open it and choose **Return device to the pool**.
-- An iPhone's screen needs iOS 27 or later and a worker on Xcode 27 or later, and it takes no clicks or typing from the panel. Agents can still drive it.
-
-## Device tool updates
-
-The T3 server manages device hub and `agent-device` versions automatically on itself and SSH hosts. Check versions in **Settings → Devices → Check versions**; update the remote T3 server to receive newer device tools.
+A device that an agent opens floats over the chat. To see it in the right panel instead, turn off **Settings → Browser → Auto-show floating preview**.

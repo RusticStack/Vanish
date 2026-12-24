@@ -330,24 +330,20 @@ SubscribeHtmlPreviewTheme = "subscribeHtmlPreviewTheme", Stream, SubscribeHtmlPr
 PreviewStopLocalServer = "preview.stopLocalServer", Unary, PreviewStopLocalServerInput => (), PreviewStopLocalServerError;
 /// `subscribeDiscoveredLocalServers`
 SubscribeDiscoveredLocalServers = "subscribeDiscoveredLocalServers", Stream, SubscribeDiscoveredLocalServersInput => DiscoveredLocalServerList, Never;
-/// `device.configure`
-DeviceConfigure = "device.configure", Unary, DeviceConfigureInput => DeviceServiceState, DeviceConfigureError;
 /// `device.list`
-DeviceList = "device.list", Unary, DeviceListInput => DeviceServiceState, DeviceConfigureError;
-/// `device.easAccount`
-DeviceEasAccount = "device.easAccount", Unary, DeviceEasAccountInput => DeviceEasAccount, DeviceEasAccountError;
-/// `device.simlockIdentity`
-DeviceSimlockIdentity = "device.simlockIdentity", Unary, DeviceSimlockIdentityInput => DeviceSimlockIdentity, DeviceSimlockIdentityError;
+DeviceList = "device.list", Unary, Empty => DeviceServiceState, DeviceError;
 /// `device.open`
-DeviceOpen = "device.open", Unary, DeviceOpenInput => DeviceSession, DeviceConfigureError;
+DeviceOpen = "device.open", Unary, DeviceOpenInput => DeviceSession, DeviceError;
 /// `device.close`
-DeviceClose = "device.close", Unary, DeviceCloseInput => (), DeviceConfigureError;
+DeviceClose = "device.close", Unary, DeviceCloseInput => (), Never;
 /// `device.shutdown`
-DeviceShutdown = "device.shutdown", Unary, DeviceShutdownInput => (), DeviceConfigureError;
+DeviceShutdown = "device.shutdown", Unary, DeviceTargetInput => (), DeviceError;
 /// `device.detail`
-DeviceDetail = "device.detail", Unary, DeviceDetailInput => DeviceDetail, DeviceConfigureError;
+DeviceDetail = "device.detail", Unary, DeviceTargetInput => DeviceDetail, DeviceError;
+/// `device.elements`
+DeviceElements = "device.elements", Unary, DeviceTargetInput => DeviceElements, DeviceError;
 /// `device.action`
-DeviceAction = "device.action", Unary, DeviceActionInput => DeviceDetail, DeviceConfigureError;
+DeviceAction = "device.action", Unary, DeviceActionInput => DeviceDetail, DeviceError;
 /// `subscribeDeviceState`
 SubscribeDeviceState = "subscribeDeviceState", Stream, Empty => DeviceServiceState, Never;
 /// `subscribeServerConfig`
@@ -404,6 +400,10 @@ SubscribeCommandOutput = "orchestration.subscribeCommandOutput", Stream, Orchest
 SubscribePromptSuggestion = "orchestration.subscribePromptSuggestion", Stream, OrchestrationV2SubscribePromptSuggestionInput => Option<OrchestrationV2PromptSuggestion>, Never;
 /// `server.getQuitEffects`
 ServerGetQuitEffects = "server.getQuitEffects", Unary, Empty => QuitEffects, QuitEffectsError;
+/// `server.getBackgroundService`
+ServerGetBackgroundService = "server.getBackgroundService", Unary, Empty => BackgroundService, BackgroundServiceError;
+/// `server.setBackgroundService`: the server that runs goes on either way.
+ServerSetBackgroundService = "server.setBackgroundService", Unary, BackgroundServiceChange => BackgroundService, BackgroundServiceError;
 /// `peers.offer`: sends nothing.
 PeersOffer = "peers.offer", Stream, PeersOfferInput => Empty, Never;
 /// `peers.passOn`

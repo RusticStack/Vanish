@@ -315,12 +315,11 @@ impl<'a> Call<'a> {
             })
             .await
             .unwrap_or_default();
-        let suggestion = match found {
+        let meant = match found {
             Some(found) if link => {
-                return Failure::new(
-                    Code::ThreadNotFound,
-                    format!("`{id}` is a thread link, not a thread id. Pass `{found}` instead."),
-                );
+                let message =
+                    format!("`{id}` is a thread link, not a thread id. Pass `{found}` instead.");
+                return Failure::new(Code::ThreadNotFound, message);
             }
             Some(found) => format!(" Did you mean `{found}`?"),
             None => String::new(),
@@ -331,10 +330,7 @@ impl<'a> Call<'a> {
         } else {
             " Thread ids belong to one computer: for a thread on another one, find it with `vanish_environment_links` and pass its `environmentId` to a tool that takes one."
         };
-        Failure::new(
-            Code::ThreadNotFound,
-            format!("{message}{suggestion}{elsewhere}"),
-        )
+        Failure::new(Code::ThreadNotFound, format!("{message}{meant}{elsewhere}"))
     }
 
     pub fn project(

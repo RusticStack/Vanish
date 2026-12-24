@@ -4,6 +4,7 @@ mod assets;
 mod automation;
 mod commands;
 mod config;
+mod device;
 mod discovery;
 mod files;
 mod folders;
@@ -20,6 +21,7 @@ mod projects;
 pub(crate) mod providers;
 mod quit;
 mod secrets;
+mod service;
 mod setup;
 mod source_control;
 mod storage;
@@ -222,6 +224,14 @@ pub(crate) fn call(
         Method::PreviewReportProfiles => own!(PreviewReportProfiles, preview::report_profiles),
         Method::PreviewReportStatus => one!(PreviewReportStatus, preview::report_status),
         Method::SubscribePreviewEvents => many!(SubscribePreviewEvents, preview::events),
+        Method::DeviceList => one!(DeviceList, device::list),
+        Method::DeviceOpen => one!(DeviceOpen, device::open),
+        Method::DeviceClose => one!(DeviceClose, device::close),
+        Method::DeviceShutdown => one!(DeviceShutdown, device::shutdown),
+        Method::DeviceDetail => one!(DeviceDetail, device::detail),
+        Method::DeviceElements => one!(DeviceElements, device::elements),
+        Method::DeviceAction => one!(DeviceAction, device::action),
+        Method::SubscribeDeviceState => many!(SubscribeDeviceState, device::states),
         Method::ProjectsMutate => one!(ProjectsMutate, projects::mutate),
         Method::ProjectsEnsureScratch => one!(ProjectsEnsureScratch, projects::ensure_scratch),
         Method::ProjectsCreateNew => one!(ProjectsCreateNew, projects::create_new),
@@ -275,6 +285,8 @@ pub(crate) fn call(
         Method::PeersOffer => many!(PeersOffer, peers::offer),
         Method::PeersPassOn => one!(PeersPassOn, peers::pass_on),
         Method::ServerGetQuitEffects => own!(ServerGetQuitEffects, quit::effects),
+        Method::ServerGetBackgroundService => one!(ServerGetBackgroundService, service::state),
+        Method::ServerSetBackgroundService => one!(ServerSetBackgroundService, service::change),
         Method::OrcaScan => one!(OrcaScan, orca::scan),
         Method::OrcaImport => many!(OrcaImport, orca::import),
         Method::ProgramsScan => one!(ProgramsScan, orca::scan_programs),
