@@ -1,5 +1,4 @@
-//! Cloning a repository: looking it up, running `git clone` with progress and tracking it, as
-//! `SourceControlRepositoryService.ts` and `ProjectCloneTracker.ts` do.
+//! Cloning a repository: looking it up, running `git clone` with progress and tracking it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

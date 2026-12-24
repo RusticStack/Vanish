@@ -1,5 +1,5 @@
-//! The settings service (`serverSettings.ts`): a sparse `settings.json`, secrets kept beside
-//! it, and the patches clients send.
+//! The settings service: a sparse `settings.json`, secrets kept beside it, and the patches clients
+//! send.
 //!
 //! The calls read and write files; call them from a blocking thread in async code.
 
