@@ -335,23 +335,23 @@ impl CodexHost for Host {
 /// The MCP session behind the recorded parameters of a thread load or a turn start.
 fn mcp_session(params: &Value) -> Option<McpSession> {
     let config = &params["config"];
-    let t3 = &config["mcp_servers.vanish"];
+    let server = &config["mcp_servers.vanish"];
     let context = &params["additionalContext"];
     let tools = context["vanish_tools"]["value"]
         .as_str()
         .unwrap_or_default();
     let mut session = McpSession {
         reach: Reach::Http("http://127.0.0.1:43123/mcp".to_owned()),
-        browser_tools: tools.contains("T3 Code browser"),
-        device_tools: tools.contains("T3 Code devices"),
+        browser_tools: tools.contains("Vanish browser"),
+        device_tools: tools.contains("Vanish devices"),
         ..McpSession::default()
     };
-    if t3.is_null() && context["vanish_orchestration_01"].is_null() {
+    if server.is_null() && context["vanish_orchestration_01"].is_null() {
         return None;
     }
-    if let Some(url) = t3["url"].as_str() {
+    if let Some(url) = server["url"].as_str() {
         session.reach = Reach::Http(url.to_owned());
-        let header = t3["http_headers"]["Authorization"]
+        let header = server["http_headers"]["Authorization"]
             .as_str()
             .unwrap_or_default();
         session.authorization = Redacted::new(header.to_owned());

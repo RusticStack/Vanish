@@ -9,9 +9,9 @@ use std::time::Duration;
 use super::run::{RunInput, RunOutput, TimeoutBehavior, run};
 use crate::types::Env;
 
-const AGENT_SLICE: &str = "app-t3code-agents.slice";
+const AGENT_SLICE: &str = "app-vanish-agents.slice";
 /// Owns every agent slice and competes with the server's unit under app.slice.
-const PARENT_SLICE: &str = "app-t3code.slice";
+const PARENT_SLICE: &str = "app-vanish.slice";
 const PARENT_PROPERTIES: [&str; 3] = ["CPUWeight=10", "IOWeight=10", "TasksMax=25%"];
 /// The 90 s default would outlast the leftover wait; delegation lets rootless containers manage
 /// their own cgroups.
@@ -180,13 +180,13 @@ fn owned_slice(state_dir: &Path) -> String {
     use sha2::{Digest, Sha256};
     let hash = Sha256::digest(state_dir.to_string_lossy().as_bytes());
     let hex: String = hash.iter().take(6).map(|b| format!("{b:02x}")).collect();
-    format!("app-t3code-agents-{hex}.slice")
+    format!("app-vanish-agents-{hex}.slice")
 }
 
 fn unit_name(name: &str) -> String {
     let mut random = [0; 4];
     let _ = getrandom::fill(&mut random);
-    format!("t3code-{name}-{:08x}.scope", u32::from_le_bytes(random))
+    format!("vanish-{name}-{:08x}.scope", u32::from_le_bytes(random))
 }
 
 #[derive(Debug)]
@@ -325,7 +325,7 @@ impl AgentScopes {
         let resolved = resolved.to_string_lossy().into_owned();
         let mut args = vec!["-c".to_owned()];
         let Some(systemd) = &self.systemd else {
-            args.extend([LAUNCH_SCRIPT.into(), "t3-agent".into(), resolved]);
+            args.extend([LAUNCH_SCRIPT.into(), "vanish-agent".into(), resolved]);
             args.extend(input.args);
             return Wrapped {
                 command: self.shell.clone(),
@@ -350,7 +350,7 @@ impl AgentScopes {
         args.extend(
             [
                 SCOPED_LAUNCH_SCRIPT,
-                "t3-agent",
+                "vanish-agent",
                 &systemd.runtime_dir,
                 &systemd.run,
                 "--user",
@@ -374,7 +374,9 @@ impl AgentScopes {
         }
         args.push("--".into());
         if owned && continuing {
-            args.extend([self.shell.as_str(), "-c", HOLD_SCRIPT, "t3-agent"].map(str::to_owned));
+            args.extend(
+                [self.shell.as_str(), "-c", HOLD_SCRIPT, "vanish-agent"].map(str::to_owned),
+            );
         }
         args.push(resolved);
         args.extend(input.args);
@@ -624,7 +626,7 @@ impl AgentScopes {
 
     /// Reaps what is left after the owning agent exits, including `setsid` descendants.
     pub async fn stop(self: &Arc<Self>, unit: &str, sigkill: bool, delay: Option<Duration>) {
-        if !unit.starts_with("t3code-") || !unit.ends_with(".scope") || self.systemd.is_none() {
+        if !unit.starts_with("vanish-") || !unit.ends_with(".scope") || self.systemd.is_none() {
             return;
         }
         if self.stop_exited(unit, sigkill, delay).await {

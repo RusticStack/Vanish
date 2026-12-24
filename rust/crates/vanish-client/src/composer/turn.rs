@@ -16,7 +16,7 @@ use crate::{ChatSnapshot, Id};
 /// After this long a stop can be asked for again.
 const STOP_WAIT_MILLIS: i64 = 10_000;
 /// The server's mark on a run whose folder is gone; the agent never saw its message.
-const WORKSPACE_MISSING: &str = "t3_workspace_missing";
+const WORKSPACE_MISSING: &str = "vanish_workspace_missing";
 
 /// How far the agent is with its turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

@@ -132,7 +132,7 @@ async fn a_web_page_from_elsewhere_is_refused() {
 async fn a_request_without_the_app_header_is_refused() {
     let live = live().await;
     for (method, path) in [
-        ("GET", "/.well-known/t3/environment"),
+        ("GET", "/.well-known/vanish/environment"),
         ("POST", "/echo"),
         ("OPTIONS", "/echo"),
         ("GET", "/api/auth/session"),

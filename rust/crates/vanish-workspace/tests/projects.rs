@@ -1,4 +1,4 @@
-//! `t3.json`, project icons and the repositories inside a project folder, with the
+//! `vanish.json`, project icons and the repositories inside a project folder, with the
 //! cases of `ProjectFaviconResolver.test.ts` and `WorkspaceFolders.test.ts`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -27,7 +27,7 @@ fn found(files: &[(&str, &str)]) -> Option<String> {
 #[test]
 fn icons_come_from_the_project_file_then_well_known_places() {
     let mark = found(&[
-        ("t3.json", r#"{ "iconPath": "brand/mark.svg" }"#),
+        ("vanish.json", r#"{ "iconPath": "brand/mark.svg" }"#),
         ("brand/mark.svg", "<svg/>"),
         ("favicon.svg", "<svg/>"),
     ]);
@@ -80,7 +80,7 @@ fn a_chosen_icon_may_be_outside_the_project_but_a_declared_one_may_not() {
     let cwd = mkdir(&parent.path, "a/app");
     put(&parent.path, "a/secret.svg", "<svg/>");
     put(&parent.path, "outside.svg", "<svg/>");
-    put(&cwd, "t3.json", r#"{ "iconPath": "../secret.svg" }"#);
+    put(&cwd, "vanish.json", r#"{ "iconPath": "../secret.svg" }"#);
     put(
         &cwd,
         "index.html",
@@ -256,8 +256,8 @@ fn the_project_file_is_lenient_about_comments_only() {
         assert!(project::parse(broken).is_none(), "{broken}");
     }
     let env = project::script_environment("/p", Some("/w"));
-    assert_eq!(env["T3CODE_PROJECT_ROOT"], "/p");
-    assert_eq!(env["T3CODE_WORKTREE_PATH"], "/w");
+    assert_eq!(env["VANISH_PROJECT_ROOT"], "/p");
+    assert_eq!(env["VANISH_WORKTREE_PATH"], "/w");
 }
 
 #[test]
@@ -433,7 +433,11 @@ fn discovers_repositories_from_disk() {
     let outside = temp();
     mkdir(&outside.path, ".git");
     link_dir(&outside.path, &at(&root, "linked"));
-    put(&root, "t3.json", r#"{"ignoreRepositories":["vendor/big"]}"#);
+    put(
+        &root,
+        "vanish.json",
+        r#"{"ignoreRepositories":["vendor/big"]}"#,
+    );
     let names = |found: &[TrackedFolder]| -> Vec<(String, String)> {
         found
             .iter()
@@ -507,7 +511,7 @@ fn discovery_leaves_out_mix_dependencies_and_ignored_folders() {
     }
     put(
         p,
-        "t3.json",
+        "vanish.json",
         r#"{"ignoreRepositories":["vendor","packages/big"]}"#,
     );
     let found: Vec<String> = folders::discover(p, "")
@@ -515,7 +519,7 @@ fn discovery_leaves_out_mix_dependencies_and_ignored_folders() {
         .map(|f| f.path)
         .collect();
     assert_eq!(found, [at(p, "apps/web"), at(p, "packages/small")]);
-    put(p, "t3.json", r#"{"ignoreRepositories":["."]}"#);
+    put(p, "vanish.json", r#"{"ignoreRepositories":["."]}"#);
     assert!(folders::discover(p, "").is_empty());
 }
 

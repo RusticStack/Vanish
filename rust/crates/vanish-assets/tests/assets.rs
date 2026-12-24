@@ -375,7 +375,7 @@ async fn an_agents_page_keeps_its_sandbox_and_its_proof_to_itself() {
         .await
         .expect("an address");
     let full = world
-        .get(&format!("{}?t3-fullscreen=1", relative(&plain)))
+        .get(&format!("{}?vanish-fullscreen=1", relative(&plain)))
         .await;
     assert!(full.text().starts_with("<!doctype html><p>app</p><script>"));
     assert_eq!(full.header("content-length"), full.body.len().to_string());

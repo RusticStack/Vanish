@@ -1,7 +1,7 @@
 //! Files and folders as links in a message.
 
 /// The address of what a message carries beside its text.
-const CONTEXT: &str = "t3-context://v1/";
+const CONTEXT: &str = "vanish-context://v1/";
 /// UTF-16 units of a label.
 const MAX_LABEL: usize = 200;
 
@@ -146,7 +146,7 @@ mod tests {
     #[test]
     fn context_links_are_found_and_read_as_their_label() {
         let link = context_link("thread", "thread_1", "Fix [the] build\n");
-        assert_eq!(link, "[Fix the build](t3-context://v1/thread/thread_1)");
+        assert_eq!(link, "[Fix the build](vanish-context://v1/thread/thread_1)");
         let text = format!("See {link} and [x](y).");
         assert_eq!(linked(&text, "thread").collect::<Vec<_>>(), ["thread_1"]);
         assert_eq!(

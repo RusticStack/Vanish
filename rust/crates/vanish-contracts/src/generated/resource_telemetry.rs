@@ -68,7 +68,7 @@ ElectronRenderer = "electron-renderer",
 ElectronGpu = "electron-gpu",
 ElectronUtility = "electron-utility",
 ResourceMonitor = "resource-monitor",
-UnknownT3 = "unknown-t3",
+UnknownVanish = "unknown-vanish",
 }
 }
 
@@ -388,19 +388,19 @@ pub struct ShellEnvironmentPatch {
     )]
     pub do_not_track: Option<Option<String>>,
     #[serde(
-        rename = "T3CODE_FEATURE_FLAGS",
+        rename = "VANISH_FEATURE_FLAGS",
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub t3_code_feature_flags: Option<Option<String>>,
+    pub vanish_feature_flags: Option<Option<String>>,
     #[serde(
-        rename = "T3CODE_RELEASE_BASE_URL",
+        rename = "VANISH_RELEASE_BASE_URL",
         default,
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub t3_code_release_base_url: Option<Option<String>>,
+    pub vanish_release_base_url: Option<Option<String>>,
     #[serde(
         rename = "__MISE_DIFF",
         default,
@@ -616,7 +616,7 @@ pub struct HostDiskSnapshot {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub is_t3_storage: Option<bool>,
+    pub is_vanish_storage: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -1040,7 +1040,7 @@ pub struct ResourceTelemetryGroups {
     pub backend: ResourceTelemetryAggregate,
     pub electron: ResourceTelemetryAggregate,
     pub monitor: ResourceTelemetryAggregate,
-    pub all_t3: ResourceTelemetryAggregate,
+    pub all_vanish: ResourceTelemetryAggregate,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
