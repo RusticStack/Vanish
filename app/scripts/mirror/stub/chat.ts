@@ -114,7 +114,7 @@ export interface ChatFailure {
 /** The script of an agent's workflow. */
 export interface ChatScript { id: string; text: string }
 
-export interface ChatTakenBack { text: string; parts: string[] }
+export interface ChatTakenBack { text: string; parts: string[]; kept: string[] }
 
 export interface ChatLive {
   group: string;
@@ -736,7 +736,7 @@ export class ChatFeed {
     this.runs = this.runs.filter((run) => !gone.has(run.id));
     this.items = this.items.filter((item) => !gone.has(item.runId));
     this.build();
-    return { text, parts: [] };
+    return { text, parts: [], kept: [] };
   }
   async fork(_run: string | null, _aside: boolean) { return "queue"; }
   append(item: string, text: string) {

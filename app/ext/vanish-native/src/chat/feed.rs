@@ -1337,7 +1337,7 @@ impl ChatFeed {
         let rewind = this
             .with(|feed| Rewind::new(chat, &feed.shared.open.borrow().timeline, turn, &message));
         let rewind = rewind.ok_or("The thread has changed. Select a message to rewind again.")?;
-        rewind.run(restore_files).await
+        live::keep_running(rewind.run(restore_files)).await
     }
 
     /// Makes a new chat that goes on after a turn, or after the newest one, and gives its id. An

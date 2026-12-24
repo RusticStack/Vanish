@@ -16,19 +16,26 @@ pub struct ChatTakenBack {
     pub text: String,
     /// Comments, terminal excerpts and mentions as JSON, as a draft keeps them.
     pub parts: Vec<String>,
+    /// Repositories that keep the changes: they had no snapshot from before.
+    pub kept: Vec<String>,
 }
 
 /// A message on its way back.
 pub struct Rewind {
     chat: ChatKey,
+    turn: u64,
     target: RewindTarget,
     draft: ChatTakenBack,
     files: Vec<ChatAttachment>,
 }
 
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn count(turn: f64) -> u64 {
+    turn as u64
+}
+
 pub fn target(timeline: &Timeline, turn: f64) -> Option<RewindTarget> {
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    timeline.rewind_target(turn as u64)
+    timeline.rewind_target(count(turn))
 }
 
 impl Rewind {
@@ -43,10 +50,12 @@ impl Rewind {
         let (text, parts) = logic::draft_of(&prompt.text, records);
         Some(Self {
             chat,
+            turn: count(turn),
             target,
             draft: ChatTakenBack {
                 text,
                 parts: parts.iter().map(ToString::to_string).collect(),
+                kept: Vec::new(),
             },
             files: prompt.attachments.clone(),
         })
@@ -85,8 +94,9 @@ impl Rewind {
             checkpoint: self.target.checkpoint.as_str().into(),
             restore_files: Some(restore_files),
         };
-        live::command(|client| client.thread_command(self.chat.clone(), command)).await?;
+        let kept =
+            live::command(|client| client.rewind(self.chat.clone(), self.turn, command)).await?;
         composer::give_back(&self.chat, std::mem::take(&mut files.0));
-        Ok(self.draft)
+        Ok(ChatTakenBack { kept, ..self.draft })
     }
 }

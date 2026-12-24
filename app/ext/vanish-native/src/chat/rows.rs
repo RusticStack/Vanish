@@ -1478,11 +1478,12 @@ fn attached(item: &Item) -> Vec<&str> {
     };
     let answer = request.question_answer.iter();
     let files = answer.flat_map(|answer| answer.attachments_by_question_id.values().flatten());
-    let name = |file| match file {
-        Answer::Image(file) => &*file.name,
-        Answer::File(file) => &*file.name,
-    };
-    files.map(name).collect()
+    files
+        .map(|file| match file {
+            Answer::Image(file) => file.name.as_str(),
+            Answer::File(file) => file.name.as_str(),
+        })
+        .collect()
 }
 
 pub(super) fn file(attachment: &impl Serialize) -> Option<ChatFile> {
