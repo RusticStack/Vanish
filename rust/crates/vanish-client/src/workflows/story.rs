@@ -895,7 +895,9 @@ impl Story {
     #[must_use]
     pub fn evidence(&self) -> Vec<Evidence> {
         let steps = self.told.iter().flat_map(|told| &told.detail.steps);
-        let done: Vec<&WorkflowStep> = steps.filter(|step| step.kind != StepKind::Ask).collect();
+        let done: Vec<&WorkflowStep> = steps
+            .filter(|step| !matches!(step.kind, StepKind::Ask | StepKind::Queue))
+            .collect();
         let from = done.len().saturating_sub(EVIDENCE);
         done.into_iter()
             .skip(from)

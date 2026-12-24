@@ -1,4 +1,4 @@
-//! Replays what `CodexAdapter.ts` did in its own tests (`codex_record/`) against the Rust bridge:
+//! Replays what `CodexAdapter.ts` did in its own tests against the Rust bridge:
 //! the same calls, the same messages from a fake app-server, and every request, answer and update
 //! compared in the order they happened.
 //!
@@ -33,7 +33,7 @@ use vanish_core::model::{
 use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost};
 use vanish_core::sessions::mcp::{McpServer, McpSession, McpSessions, Reach};
 use vanish_core::store::Store;
-use vanish_core::testing::{FixedClock, FixedSettings, renamed};
+use vanish_core::testing::{FixedClock, FixedSettings};
 use vanish_db::Database;
 
 /// Virtual time a step may take; the clock is paused, so this costs nothing.
@@ -51,7 +51,7 @@ fn recording() -> Vec<(String, Vec<Value>)> {
     let mut tests: Vec<(String, Vec<Value>)> = Vec::new();
     let mut index = HashMap::new();
     for line in BufReader::new(GzDecoder::new(file)).lines() {
-        let line = renamed(&line.expect("a line"));
+        let line = line.expect("a line");
         let row: Value = serde_json::from_str(&line).expect("a JSON line");
         let name = row["t"].as_str().unwrap_or_default().to_owned();
         let at = *index.entry(name.clone()).or_insert_with(|| {

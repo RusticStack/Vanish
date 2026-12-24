@@ -1,7 +1,7 @@
 //! Terminals and the process trees behind them: sessions on ConPTY or a Unix PTY, bounded
 //! history, viewer streams, and running, watching and ending child processes.
 
-mod env;
+pub mod env;
 mod error;
 mod history;
 mod inspect;
