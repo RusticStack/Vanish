@@ -324,12 +324,13 @@ impl<'a> Call<'a> {
             Some(found) => format!(" Did you mean `{found}`?"),
             None => String::new(),
         };
-        Failure::new(
-            Code::ThreadNotFound,
-            format!(
-                "{message}{meant} Thread ids belong to one computer: for a thread on another one, find it with `vanish_environment_links` and pass its `environmentId` to a tool that takes one."
-            ),
-        )
+        // A caller from elsewhere would look among the computers this one knows.
+        let elsewhere = if self.caller.asker.visitor().is_some() {
+            ""
+        } else {
+            " Thread ids belong to one computer: for a thread on another one, find it with `vanish_environment_links` and pass its `environmentId` to a tool that takes one."
+        };
+        Failure::new(Code::ThreadNotFound, format!("{message}{meant}{elsewhere}"))
     }
 
     pub fn project(

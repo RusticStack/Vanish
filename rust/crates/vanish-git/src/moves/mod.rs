@@ -1,11 +1,13 @@
 //! Moves a chat's git work to another computer as one git bundle: the commits no remote has, a
-//! commit of the working tree, one of the staged version, and the branches of its subagents.
+//! commit of the working tree, one of the staged version, one of changed files byte for byte, and
+//! the branches of its subagents.
 //!
 //! Packing leaves the checkout as it is. Applying touches only the checkout it creates, moves an
 //! existing branch only forward, runs no hook, and undoes what it did when a step fails.
 
 mod apply;
 mod error;
+mod exact;
 mod lfs;
 mod no_hooks;
 mod pack;
@@ -59,6 +61,7 @@ impl MoveGit {
 struct MoveRefs {
     snapshot: String,
     index: String,
+    exact: String,
     branches: String,
 }
 
@@ -68,6 +71,7 @@ impl MoveRefs {
         Self {
             snapshot: name("snapshot"),
             index: name("index"),
+            exact: name("exact"),
             branches: name("branches"),
         }
     }
@@ -79,7 +83,7 @@ impl MoveRefs {
         repository: &Path,
         env: &EnvChanges,
     ) -> Result<(), MoveError> {
-        let changes: String = [&self.snapshot, &self.index, &self.branches]
+        let changes: String = [&self.snapshot, &self.index, &self.exact, &self.branches]
             .into_iter()
             .map(|name| format!("delete {name}\0\0"))
             .collect();

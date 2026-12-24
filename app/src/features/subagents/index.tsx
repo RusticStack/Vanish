@@ -6,7 +6,7 @@ import { sideThreadPlace } from "../../shell/side-threads";
 import { useClock } from "../../shell/time";
 import { Button, cx, EmptyState, focusRing, Icon, phone, ProviderIcon, Spinner } from "../../ui";
 import { openAgents, type Agents, type FamilyRow, type FamilyTone } from "./data";
-import { Elapsed, openRow, RowExtras, stopLabel, stopRow, timed } from "./parts";
+import { Computer, Elapsed, openRow, RowExtras, stopLabel, stopRow, timed } from "./parts";
 
 const MINUTE = 60_000;
 const indent = (row: FamilyRow) => 8 + Math.min(row.depth, 3) * 20;
@@ -69,7 +69,7 @@ function Agent(props: { server: string; row: FamilyRow; agents: Agents }) {
     stopping.set(false);
   };
   const folds = () => props.row.open != null;
-  const open = () => props.row.thread != null && panel().surfaces.some((surface) => surface.id === `thread:${chatKey({ server: props.server, thread: props.row.thread! })}`);
+  const open = () => props.row.thread != null && panel().surfaces.some((surface) => surface.id === `thread:${chatKey({ server: props.row.server ?? props.server, thread: props.row.thread! })}`);
   const described = () => props.row.model != null || props.row.branch != null || props.row.detail != null || (props.row.tone !== "busy" && props.row.updated != null);
   return (
     <View class="flex-row items-center gap-0.5">
@@ -92,6 +92,7 @@ function Agent(props: { server: string; row: FamilyRow; agents: Agents }) {
             <View class="min-w-0 flex-1">
               <View class="min-h-5 flex-row items-center gap-1.5">
                 <Text class="min-w-0 shrink truncate text-sm font-medium text-foreground">{props.row.title}</Text>
+                <Computer row={props.row} />
                 <If when={open()}><View class="size-1.5 shrink-0 rounded-full bg-primary" accessible accessibilityLabel="Open in a tab" /></If>
                 <If when={props.row.children > 0}>
                   <View class="shrink-0 flex-row items-center gap-0.5" accessible accessibilityLabel={`${props.row.children} agents of its own`}>
