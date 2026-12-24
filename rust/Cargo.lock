@@ -2145,6 +2145,24 @@ dependencies = [
 [[package]]
 name = "vanish-mcp"
 version = "0.1.0"
+dependencies = [
+ "base64",
+ "bytes",
+ "getrandom 0.4.4",
+ "http",
+ "http-body",
+ "http-body-util",
+ "hyper",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "vanish-contracts",
+ "vanish-core",
+ "vanish-http",
+]
 
 [[package]]
 name = "vanish-orca"

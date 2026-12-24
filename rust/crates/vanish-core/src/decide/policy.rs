@@ -321,9 +321,26 @@ pub(super) fn ensure_within_mode_limit(
     runtime_mode: &RuntimeMode,
     interaction_mode: &ProviderInteractionMode,
 ) -> Result<(), Error> {
-    let Some((max_runtime, max_interaction)) = &decision.context.mode_limit else {
+    let Some(limit) = &decision.context.mode_limit else {
         return Ok(());
     };
+    within_mode_limit(
+        limit,
+        command_id,
+        thread_id,
+        runtime_mode,
+        interaction_mode,
+    )
+}
+
+/// The same for work that is no command.
+pub(crate) fn within_mode_limit(
+    (max_runtime, max_interaction): &(RuntimeMode, ProviderInteractionMode),
+    command_id: &CommandId,
+    thread_id: &ThreadId,
+    runtime_mode: &RuntimeMode,
+    interaction_mode: &ProviderInteractionMode,
+) -> Result<(), Error> {
     let mode = if mode_rank(runtime_mode) > mode_rank(max_runtime) {
         ModeKind::Runtime
     } else if *interaction_mode == ProviderInteractionMode::Default
