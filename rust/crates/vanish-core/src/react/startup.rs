@@ -83,6 +83,7 @@ impl Reactors {
     }
 
     pub(super) async fn startup(&self, waiting: &mut Waiting) {
+        waiting.limits.look_again();
         // Unread steers first: a discarded one has no other run update to tell the parent.
         for (thread_id, _) in self.rows(UNREAD_STEERS).await {
             warned(

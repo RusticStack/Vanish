@@ -2,7 +2,7 @@
 //! changed. A stale one gets an accepted receipt and changes no work, so it is not retried.
 
 use super::*;
-use crate::decide::restart_note;
+use crate::decide::{limit_recovery, restart_note};
 
 /// Whether the usage-limit continuation is still wanted. When not, the thread is rewritten here:
 /// a recovery that only has to wait takes a new request id, so it can be asked for again.
@@ -39,6 +39,7 @@ pub(super) fn usage_limit_still_due(
                 && thread.provider_instance_id == run.provider_instance_id
                 && !pending
                 && !snoozed
+                && limit_recovery::shows_limit(view.conn(), thread, run)?
         }
         _ => false,
     };

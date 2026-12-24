@@ -75,6 +75,7 @@ pub struct Account {
     pub(crate) kind: Kind,
     pub(crate) sign_in: Flow,
     check: Flight,
+    usage: Flight,
     /// Whether the first check has ended, however it went.
     checked: AtomicBool,
     live: Mutex<Live>,
@@ -128,7 +129,15 @@ impl Account {
         let sign_in = Flow::new(&instance.id, auth::methods(&kind));
         // There is nothing to ask.
         let replay = matches!(kind, Kind::Replay(_));
-        Ok(Self { instance, kind, sign_in, check: Flight::default(), checked: AtomicBool::new(replay), live: Mutex::default() })
+        Ok(Self {
+            instance,
+            kind,
+            sign_in,
+            check: Flight::default(),
+            usage: Flight::default(),
+            checked: AtomicBool::new(replay),
+            live: Mutex::default(),
+        })
     }
 
     #[must_use]
@@ -596,7 +605,10 @@ impl Providers {
                     ))
             });
             let next = self.settle(account, shown.provider(&id), next);
-            account.live().login_checked_at = Some(next.checked_at.clone());
+            let mut live = account.live();
+            live.login_checked_at = Some(next.checked_at.clone());
+            live.login.seen(&next.auth);
+            drop(live);
             shown.set(next);
             vec![id]
         });
@@ -663,6 +675,10 @@ impl Providers {
                 }
                 match read.and_then(|instance| Account::new(instance, options, &env)) {
                     Ok(account) => {
+                        if keeps && let Some(known) = &known {
+                            // The open chats still run on it.
+                            account.live().login = std::mem::take(&mut known.live().login);
+                        }
                         let next = account.first_view(shown.provider(&id), options, keeps && known.is_some(), starting);
                         shown.set(next);
                         shown.accounts.insert(id, Arc::new(account));
@@ -894,7 +910,7 @@ impl Providers {
         for account in self.accounts() {
             if account.enabled() && id.is_none_or(|id| id == account.id()) {
                 let providers = self.clone();
-                reads.spawn(async move { providers.read_usage(&account).await });
+                reads.spawn(async move { account.usage.run(providers.read_usage(&account)).await });
             }
         }
         while let Some(done) = reads.join_next().await {
@@ -954,6 +970,7 @@ impl Providers {
                 provider.auth.email = who.email.or_else(|| provider.auth.email.take());
                 provider.auth.label = who.label.or_else(|| provider.auth.label.take());
                 provider.auth.workspace_id = who.workspace_id.or_else(|| provider.auth.workspace_id.take());
+                account.live().login.seen(&provider.auth);
             }
             vec![id.clone()]
         });

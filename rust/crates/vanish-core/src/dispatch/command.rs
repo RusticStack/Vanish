@@ -564,6 +564,12 @@ impl Dispatcher {
         if let Some(why) = releases_queue(command) {
             self.start_queued_locked(command.thread_id(), why).await?;
         }
+        if let Some(Client::MessageDispatch(message)) = client(command)
+            && message.usage_limit_continuation_of_run_id.is_some()
+            && let Err(error) = self.renew_refused_continuation(message).await
+        {
+            tracing::warn!(thread = %command.thread_id(), %error, "a usage-limit recovery was not renewed");
+        }
         Ok(DispatchResult {
             sequence: receipt.result_sequence,
             stored_events,

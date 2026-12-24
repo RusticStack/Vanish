@@ -2,12 +2,14 @@
 //! `usageLimits.ts`, `claudeUsageLimits.ts` and `codexUsageLimits.ts`.
 
 use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 
 use serde::Deserialize;
 use serde_json::Value;
+use tokio::sync::watch;
 use vanish_contracts::{
-    DateTimeUtc, HttpQuotaAccountWindowsItemKind as Kind, ServerProvider, ServerProviderResetCredits,
-    ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailable,
+    DateTimeUtc, HttpQuotaAccountWindowsItemKind as Kind, ServerProvider, ServerProviderAuth,
+    ServerProviderResetCredits, ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailable,
     ServerProviderUsageLimitsUnavailableReason, ServerProviderUsageWindow,
 };
 
@@ -253,6 +255,59 @@ pub(crate) struct Live {
     streamed: Vec<ServerProviderUsageLimits>,
     /// When it was last read who is signed in.
     pub(crate) login_checked_at: Option<String>,
+    pub(crate) login: Arc<Login>,
+}
+
+/// One sign-in of an account, from when it is first seen until another takes its place.
+#[derive(Debug, Default)]
+pub(crate) struct Login {
+    /// Who it is, once the vendor's program said so.
+    who: OnceLock<String>,
+    replaced: watch::Sender<bool>,
+}
+
+fn who(auth: &ServerProviderAuth) -> Option<String> {
+    let known = |text: &Option<String>| text.clone().filter(|text| !text.is_empty());
+    let (email, workspace) = known(&auth.email).zip(known(&auth.workspace_id))?;
+    Some(format!("{email}\0{workspace}").to_lowercase())
+}
+
+impl Login {
+    pub(crate) fn seen(&self, auth: &ServerProviderAuth) {
+        if let Some(who) = who(auth) {
+            let _ = self.who.set(who);
+        }
+    }
+
+    /// Whether a session that was opened with `self` still uses what the account has now.
+    /// `retry_login` can be newer than `now`: another entry of the same account may have been
+    /// asked first.
+    pub(crate) fn is_current(self: &Arc<Self>, now: &Arc<Self>, retry_login: Option<&ServerProviderAuth>) -> bool {
+        let confirmed = retry_login.and_then(who);
+        let own = self.who.get();
+        if let (Some(own), Some(confirmed)) = (own, &confirmed)
+            && own != confirmed
+        {
+            return false;
+        }
+        if Arc::ptr_eq(self, now) {
+            return true;
+        }
+        let Some(own) = own else { return false };
+        now.who.get().or(confirmed.as_ref()) == Some(own)
+    }
+
+    pub(crate) async fn replaced(&self) {
+        // Never fails: `self` holds the sender.
+        let _ = self.replaced.subscribe().wait_for(|replaced| *replaced).await;
+    }
+}
+
+/// What is known about an account goes with its sign-in.
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.login.replaced.send_replace(true);
+    }
 }
 
 impl Live {
@@ -397,6 +452,48 @@ mod tests {
         let full = (vec![window("a", 5.0), window("b", 5.0)], false);
         assert_eq!(read(&live), [full, (vec![window("a", 9.0)], true)]);
         assert_eq!(read(&Live::default()), [(vec![window("a", 9.0), window("b", 5.0)], true)]);
+    }
+
+    fn signed_in(email: &str, workspace: &str) -> ServerProviderAuth {
+        serde_json::from_value(json!({
+            "status": "authenticated", "email": email, "workspaceId": workspace,
+        }))
+        .unwrap()
+    }
+
+    fn login(auth: Option<&ServerProviderAuth>) -> Arc<Login> {
+        let login = Arc::new(Login::default());
+        if let Some(auth) = auth {
+            login.seen(auth);
+        }
+        login
+    }
+
+    /// A limit is reported for the account that reached it, never for the one signed in since.
+    #[test]
+    fn a_session_speaks_only_for_the_sign_in_it_was_opened_with() {
+        let (own, other) = (signed_in("A@x.dev", "team"), signed_in("b@x.dev", "team"));
+        let opened = login(Some(&own));
+        assert!(opened.is_current(&opened, None));
+        assert!(!opened.is_current(&opened, Some(&other)), "the account answered as somebody else");
+        assert!(opened.is_current(&login(Some(&signed_in("a@x.dev", "team"))), None), "signed in again");
+        assert!(!opened.is_current(&login(Some(&other)), None));
+        assert!(!opened.is_current(&login(Some(&signed_in("a@x.dev", "own"))), None), "another plan");
+        // Nobody has said yet who is signed in now.
+        assert!(!opened.is_current(&login(None), None));
+        assert!(opened.is_current(&login(None), Some(&own)));
+        assert!(!login(None).is_current(&login(Some(&own)), None));
+    }
+
+    #[tokio::test]
+    async fn a_session_learns_that_its_sign_in_was_replaced() {
+        let live = Live::default();
+        let opened = Arc::clone(&live.login);
+        let waiting = tokio::spawn(async move { opened.replaced().await });
+        tokio::task::yield_now().await;
+        assert!(!waiting.is_finished());
+        drop(live);
+        waiting.await.unwrap();
     }
 
     #[test]
