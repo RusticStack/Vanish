@@ -300,6 +300,11 @@ pub(super) fn launch(
     if (subagent || app_thread.delegated_from.is_some()) && !set(&env, "CLAUDE_CODE_ARTIFACT") {
         env.push(("CLAUDE_CODE_ARTIFACT".to_owned(), "0".to_owned()));
     }
+    // The program keys its task list by session, so `/clear` would start an empty one.
+    if !set(&env, "CLAUDE_CODE_TASK_LIST_ID") {
+        let thread = app_thread.id.as_str().to_owned();
+        env.push(("CLAUDE_CODE_TASK_LIST_ID".to_owned(), thread));
+    }
     if let Some(mcp) = mcp {
         for (name, value) in &mcp.device_environment {
             let mut value = value.expose().clone();
