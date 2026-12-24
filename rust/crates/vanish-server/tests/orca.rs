@@ -5,12 +5,15 @@
 
 #[allow(dead_code, reason = "shared with the other tests")]
 mod common;
+#[path = "common/peer.rs"]
+mod peer;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use common::{Folders, Peer};
+use common::Folders;
+use peer::Peer;
 use serde_json::{Value, json};
 use vanish_client::ChatKey;
 use vanish_client::FeedEvent;

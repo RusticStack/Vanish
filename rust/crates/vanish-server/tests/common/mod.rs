@@ -1,5 +1,6 @@
 //! The real program in a temporary folder, with a home folder of its own.
 
+use std::ffi::OsString;
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::path::PathBuf;
@@ -14,6 +15,10 @@ pub struct Program {
 
 pub struct Folders {
     pub root: tempfile::TempDir,
+    /// Where the program finds fakes of the vendors' programs.
+    pub programs: Option<PathBuf>,
+    /// What the program's environment has besides, or instead.
+    pub env: Vec<(&'static str, OsString)>,
 }
 
 impl Folders {
@@ -22,7 +27,11 @@ impl Folders {
         for name in ["home", "data", "project"] {
             std::fs::create_dir(root.path().join(name)).unwrap();
         }
-        Self { root }
+        Self {
+            root,
+            programs: None,
+            env: Vec::new(),
+        }
     }
 
     pub fn path(&self, name: &str) -> PathBuf {
@@ -30,16 +39,16 @@ impl Folders {
     }
 
     /// Only the system's own programs and Git are found, so no vendor's program is ever started.
-    fn search_path() -> std::ffi::OsString {
+    fn search_path(&self) -> OsString {
         let path = std::env::var_os("PATH").unwrap_or_default();
         let kept = std::env::split_paths(&path).filter(|folder| {
-            !["claude", "codex", "agy", "gh"].iter().any(|name| {
+            !["claude", "codex", "agy", "gh", "orca", "orca-ide"].iter().any(|name| {
                 [".exe", ".cmd", ""]
                     .iter()
                     .any(|end| folder.join(format!("{name}{end}")).exists())
             })
         });
-        std::env::join_paths(kept).unwrap()
+        std::env::join_paths(self.programs.clone().into_iter().chain(kept)).unwrap()
     }
 
     pub fn command(&self, arguments: &[&str]) -> Command {
@@ -47,7 +56,7 @@ impl Folders {
         command
             .args(arguments)
             .current_dir(self.path("home"))
-            .env("PATH", Self::search_path())
+            .env("PATH", self.search_path())
             .env("VANISH_REPLAY", "1")
             .stdin(Stdio::null());
         for name in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"] {
@@ -56,6 +65,7 @@ impl Folders {
         for name in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME", "ORCA_HOME"] {
             command.env_remove(name);
         }
+        command.envs(self.env.iter().map(|(name, value)| (name, value)));
         command
     }
 
