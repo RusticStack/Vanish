@@ -32,9 +32,7 @@ use vanish_contracts::{
     SourceControlWritingStyleMode,
 };
 use vanish_git::Git;
-use vanish_git::branch_name::{
-    Naming, branch_name_from_title, feature_branch_name, generated_branch_name,
-};
+use vanish_git::branch_name::{Naming, feature_branch_name, generated_branch_name};
 use vanish_git::text::js_trim;
 use vanish_github::GitHub;
 
@@ -183,9 +181,6 @@ pub struct CommitMessage {
 pub struct BranchSubject<'a> {
     pub message: &'a str,
     pub attachments: &'a [Attachment],
-    /// The chat's title, when somebody chose it: the user renamed the chat, or an agent named
-    /// the work it delegates.
-    pub chosen_title: Option<&'a str>,
 }
 
 /// One question to a model.
@@ -374,17 +369,6 @@ impl<A: Accounts> TextGenerator<A> {
             BranchNamingMode::Semantic => Naming::Semantic,
             BranchNamingMode::Custom => Naming::Custom,
         };
-        if mode == BranchNamingMode::Static
-            && let Some(title) = subject.chosen_title
-            // A title that repeats the start of the prompt was not chosen.
-            && !subject
-                .message
-                .trim_start()
-                .starts_with(title.strip_suffix("...").unwrap_or(title))
-            && let Some(name) = branch_name_from_title(title)
-        {
-            return Ok(generated_branch_name(&name, naming));
-        }
         let selection = choose(&chooser, operation, chooser.writer_model(), origin)?;
         let request = Request {
             operation,

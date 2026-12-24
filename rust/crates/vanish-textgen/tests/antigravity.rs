@@ -340,7 +340,6 @@ async fn a_branch_name_waits_twenty_seconds_for_the_answer() {
     let subject = BranchSubject {
         message: "Fix the login",
         attachments: &[],
-        chosen_title: None,
     };
     let started = std::time::Instant::now();
     let error = scene.texts.branch_name(origin, &subject).await.unwrap_err();

@@ -61,7 +61,6 @@ async fn ask(scene: &Scene, case: &Value, attachments: &[Attachment]) -> Value {
             let subject = BranchSubject {
                 message: input["message"].as_str().unwrap(),
                 attachments,
-                chosen_title: None,
             };
             let name = scene.texts.branch_name(origin(&cwd), &subject).await;
             answer(name.map(|branch| json!({"branch": branch})))
@@ -234,35 +233,6 @@ async fn a_linked_pull_request_gives_the_title_its_subject() {
     let requests = std::fs::read_to_string(scene.folder.path().join("gh.jsonl")).unwrap();
     assert_eq!(requests.lines().count(), 1);
     assert!(requests.contains("repos/o/r/issues/7"));
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_chosen_title_names_the_branch_without_a_model() {
-    let plan = answers(&json!({"branch": "from the model"}));
-    let changes = json!({"branchNamePrefix": "me"});
-    let scene = claude_scene(&plan, changes, vec![account("claudeAgent", json!({}))]);
-    let cwd = scene.project();
-    let name = async |chosen_title| {
-        let subject = BranchSubject {
-            message: "Fix the login when the token is old",
-            attachments: &[],
-            chosen_title,
-        };
-        scene
-            .texts
-            .branch_name(origin(&cwd), &subject)
-            .await
-            .unwrap()
-    };
-    assert_eq!(name(Some("Token renewal")).await, "me/token-renewal");
-    assert_eq!(scene.calls(None).len(), 0);
-    // This one is only the start of the prompt.
-    assert_eq!(
-        name(Some("Fix the login when...")).await,
-        "me/from-the-model"
-    );
-    assert_eq!(name(None).await, "me/from-the-model");
-    assert_eq!(scene.calls(None).len(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]
