@@ -1,23 +1,32 @@
 // What the thread panel shows. Rust works it out; tests and pictures bring invented data.
-import { cleanup, effect, signal, untracked, type Accessor } from "nsh";
+import { cleanup, computed, effect, signal, untracked, type Accessor } from "nsh";
 import { DevServers, Live, ThreadPanelFeed, type DevServer, type ThreadPanelState } from "vanish-native";
 import { chatKey, type ChatRef } from "../../shell/api";
 import { fixturePanel, fixtureServers } from "./fixture";
 
 export type { DevServer, LimitTone, PanelContext, PanelLimit, PanelLimits, PanelScript, PanelScriptIcon, ThreadPanelState } from "vanish-native";
 
-/** Gives the state of a chat's panel and follows the chat; null while the chat is not known. */
-export type FollowPanel = (chat: Accessor<ChatRef>) => Accessor<ThreadPanelState | null>;
+/** A chat, or without one a new chat of the project. */
+export interface Beside {
+  chat: ChatRef | null;
+  server: string;
+  projectId: string | null;
+}
+
+/** Gives the state of the panel and follows what it stands beside; null while that is not known. */
+export type FollowPanel = (beside: Beside) => Accessor<ThreadPanelState | null>;
+
+const besideKey = ({ chat, server, projectId }: Beside) => (chat ? chatKey(chat) : `${server}/new/${projectId}`);
 
 // The pace of a limit changes with the time alone.
 const MINUTE = 60_000;
 
-const livePanel: FollowPanel = (chat) => {
+const livePanel: FollowPanel = (beside) => {
   const state = signal<ThreadPanelState | null>(null);
+  const key = computed(() => besideKey(beside));
   effect(() => {
-    chatKey(chat());
-    const { server, thread } = untracked(chat);
-    const feed = new ThreadPanelFeed(server, thread);
+    key();
+    const feed = untracked(() => new ThreadPanelFeed(beside.server, beside.chat?.thread, beside.projectId));
     state.set(feed.now());
     const stop = feed.onChange(state.set);
     const timer = setInterval(() => feed.refresh(), MINUTE);
@@ -30,7 +39,7 @@ const livePanel: FollowPanel = (chat) => {
   return state;
 };
 
-export const followPanel: FollowPanel = (chat) => (Live.fixtures() ? fixturePanel(chat) : livePanel(chat));
+export const followPanel: FollowPanel = (beside) => (Live.fixtures() ? fixturePanel(beside) : livePanel(beside));
 
 /** The servers that run because of a chat, while the caller lives. */
 export function followServers(chat: ChatRef): Accessor<DevServer[]> {

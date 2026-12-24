@@ -1,7 +1,7 @@
 // Invented relatives of the fixture's chat "Refactor the event queue": a fork, agents that work and
 // that are done, a workflow and a side chat. Every other chat has none.
 import { computed, signal, untracked } from "nsh";
-import type { AgentsSummary, ChatFamily, FamilyRow } from "vanish-native";
+import type { AgentsSummary, ChatFamily, FamilyRow, SideThread } from "vanish-native";
 import type { ChatRef } from "../../shell/api";
 import type { Agents, Family } from "./data";
 
@@ -22,6 +22,8 @@ const tester = row("agent-tester", "Write tests for retries", {
 const asks = row("agent-asks", "Check the migration", { status: "Running", tone: "busy", attention: "Needs approval", started: start - 2 * MINUTE, depth: 1, stops: "agent", model: "Haiku 5.5" });
 const review = row("agent-review", "Review the public API", { ...done(3, 12), model: "Opus 5.6", detail: "Three names could be shorter; nothing breaks." });
 const broken = row("agent-broken", "Measure the old queue", { ...done(1, 25), status: "Failed", tone: "failed", detail: "The benchmark needs a database." });
+
+const whyRing = row("why-ring", "Why a ring buffer?", { kind: "sideChat", provider: null, status: "Done" });
 
 const steps = (open: ReadonlyMap<string, boolean>): FamilyRow[] => {
   const shown = open.get("flow") ?? true;
@@ -67,7 +69,7 @@ export function fixtureFamily(chat: ChatRef): Family {
             chats: [row("deploy", "Deploy script for the staging server", { kind: "fork", thread: "deploy", provider: null, status: "Idle", tone: "quiet" })],
             active: halt([reader, tester, ...steps(open())]),
             previous: [review, broken],
-            sideChats: [row("why-ring", "Why a ring buffer?", { kind: "sideChat", provider: null, status: "Done" })],
+            sideChats: [whyRing],
             running: halt([reader, tester, ...steps(untracked(open)).slice(0, 1)]).filter((item) => item.tone === "busy").length,
             runningSideChats: 0,
             canDisconnect: true,
@@ -96,4 +98,12 @@ export function fixtureAgents(chat: ChatRef): Agents {
     toggle,
     stop,
   };
+}
+
+/** The fixture has no chats for them, but their tabs open. */
+export function fixtureSideThread(chat: ChatRef): SideThread | null {
+  const about = { parent: "queue", parentTitle: "Refactor the event queue", used: true };
+  if (chat.thread === whyRing.key) return { ...about, row: whyRing };
+  const agent = [reader, tester, asks, review, broken].find((item) => item.key === chat.thread);
+  return agent ? { ...about, row: { ...agent, depth: 0 } } : null;
 }

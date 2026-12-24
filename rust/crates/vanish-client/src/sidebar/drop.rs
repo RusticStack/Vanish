@@ -234,3 +234,76 @@ pub fn folder(
     result.extend(next.cloned());
     Some(result)
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::super::sample::{HOUR, NOW, at, chat, home, with_projects};
+    use super::*;
+
+    fn servers() -> [ServerSnapshot; 1] {
+        let server = home(&[("thread", json!({ "projectId": "a" }))]);
+        let projects = [
+            ("a", json!({})),
+            ("b", json!({})),
+            ("c", json!({})),
+            ("top", json!({ "pinnedAt": at(-HOUR) })),
+        ];
+        [with_projects(server, &projects)]
+    }
+
+    /// The key of a project as folders carry it.
+    fn key(project: &str) -> ProjectKey {
+        let entries = super::super::projects(
+            &servers(),
+            &ProjectGrouping::default(),
+            ProjectOrder::Updated,
+            &[],
+        );
+        let entry = entries.into_iter().find(|entry| &*entry.title == project);
+        entry.unwrap().key
+    }
+
+    #[test]
+    fn a_dropped_folder_keeps_the_places_of_projects_that_are_not_loaded() {
+        let manual: Vec<ProjectKey> =
+            vec![key("top"), key("a"), "elsewhere".into(), key("b"), key("c")];
+        let options = ListOptions {
+            now: NOW,
+            folders: Some(Folders {
+                order: ProjectOrder::Manual,
+                manual,
+                ..Folders::default()
+            }),
+            ..ListOptions::default()
+        };
+        let drop = |dragged: &str, over: &str, lower: bool| {
+            let row = |project| format!("folder:{}", key(project));
+            let (dragged, over) = (row(dragged), row(over));
+            let drag = Drag {
+                dragged: &dragged,
+                over: &over,
+                lower,
+            };
+            folder(&servers(), &options, drag)
+        };
+        let order = drop("c", "a", false).unwrap();
+        let expected = [key("top"), key("c"), "elsewhere".into(), key("a"), key("b")];
+        assert_eq!(order, expected);
+        assert_eq!(drop("a", "b", false), None, "it is there already");
+        assert_eq!(drop("a", "top", false), None, "pinned ones stay on top");
+    }
+
+    #[test]
+    fn a_thread_moves_to_the_checkout_on_its_own_server() {
+        let to = |project: &str| {
+            let grouping = ProjectGrouping::default();
+            super::project(&servers(), &grouping, &chat("thread"), &key(project))
+        };
+        assert_eq!(to("b").as_deref(), Some("b"));
+        assert_eq!(to("a"), None);
+        let input = move_to(&"thread".into(), &"b".into());
+        assert!(input.is_some());
+    }
+}
