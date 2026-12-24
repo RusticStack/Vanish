@@ -2,8 +2,8 @@
 import { List, signal, Text, untracked, View } from "nsh";
 import { Button as Press } from "nsh/base";
 import type { ProjectInfo } from "vanish-native";
-import { attempt, client, confirm, findProject, navigate, runCommand, type Project } from "../../shell/api";
-import { Badge, Button, cx, EmptyState, focusRing, Icon, Input, ProjectIcon, SettingsGroup, SettingsRow, Switch } from "../../ui";
+import { attempt, client, confirm, findProject, hasSettingsPage, navigate, runCommand, type Project } from "../../shell/api";
+import { Badge, Button, cx, EmptyState, focusRing, Icon, Input, onPhone, ProjectIcon, SettingsGroup, SettingsRow, Switch } from "../../ui";
 import { entryOf } from "./catalogue";
 import { ModelRow } from "./models";
 import { PageColumn } from "./page";
@@ -49,12 +49,14 @@ function AllProjects() {
     <>
       <Target id="projects">
         <SettingsGroup title="Your projects">
-          <SettingsRow title="Add a project" description="A folder on this computer or on a server, or a repository to clone.">
+          <SettingsRow title="Add a project" description={onPhone() ? "A folder on your computer, or a repository to clone." : "A folder on this computer or on a server, or a repository to clone."}>
             <Button variant="outline" size="sm" icon="plus" label="Add project" onPress={() => runCommand("project.add")} />
           </SettingsRow>
-          <SettingsRow title="Bring projects over from Orca" description="Takes over its projects, worktrees and chats. Orca keeps its own.">
-            <Button variant="outline" size="sm" label="Open" accessibilityLabel="Open the import from Orca" onPress={() => navigate({ name: "settings", page: "orca" })} />
-          </SettingsRow>
+          {hasSettingsPage("orca") ? (
+            <SettingsRow title="Bring projects over from Orca" description="Takes over its projects, worktrees and chats. Orca keeps its own.">
+              <Button variant="outline" size="sm" label="Open" accessibilityLabel="Open the import from Orca" onPress={() => navigate({ name: "settings", page: "orca" })} />
+            </SettingsRow>
+          ) : null}
           <List each={projects()} viewport="parent" keyExtractor={(project) => `${project.server}/${project.id}`} accessibilityLabel="Your projects">
             {(project) => <ProjectLine project={project()} />}
           </List>

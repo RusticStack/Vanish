@@ -1,7 +1,7 @@
 // Adding an MCP server, changing a saved one, or taking one over from an agent's own configuration.
 import { signal, Text, View } from "nsh";
 import type { McpClient, McpDraft, McpField, McpProblem, McpVariable } from "vanish-native";
-import { toast, Button, Checkbox, Dialog, Field, Input, ScrollArea, Tabs } from "../../../ui";
+import { toast, Button, Checkbox, cx, Dialog, Field, Input, phone, ScrollArea, Tabs } from "../../../ui";
 import { errorText } from "../asked";
 import { settingsData } from "../source";
 
@@ -16,9 +16,9 @@ function VariableRow(props: { variable: McpVariable; header: boolean; problem: M
   const noun = () => (props.header ? "header" : "variable");
   return (
     <View class="gap-1">
-      <View class="flex-row items-center gap-2">
+      <View class={cx("flex-row items-center gap-2", phone("flex-wrap"))}>
         <Input
-          class="min-w-0 flex-1"
+          class={cx("min-w-0 flex-1", phone("min-w-36"))}
           value={props.variable.name}
           placeholder={props.header ? "Authorization" : "API_KEY"}
           accessibilityLabel={props.header ? "Header name" : "Variable name"}
@@ -26,7 +26,7 @@ function VariableRow(props: { variable: McpVariable; header: boolean; problem: M
           onChange={(name) => props.onChange({ name })}
         />
         <Input
-          class="min-w-0 flex-1"
+          class={cx("min-w-0 flex-1", phone("min-w-36"))}
           value={props.variable.value}
           masked={props.variable.secret}
           placeholder={kept() ? "Saved. Type to replace it." : "Value"}
