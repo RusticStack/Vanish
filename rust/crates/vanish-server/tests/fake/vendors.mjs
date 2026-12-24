@@ -2,8 +2,9 @@
 // vendors.mjs <log> <name> <arguments of the program>.
 // Writes how it was started and which conversation it opened to the log, and answers a prompt with
 // "<name> heard <prompt>". Claude answers nothing while <log>.hold exists.
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { text } from "node:stream/consumers";
 
 const [, , log, program, ...argv] = process.argv;
 const now = () => Math.floor(Date.now() / 1000);
@@ -114,8 +115,23 @@ function agy({ id, method, params }) {
 
 // The test decides when the account is known.
 while (program === "claude" && existsSync(`${log}.hold`)) await new Promise((done) => setTimeout(done, 20));
+
+// `codex exec`: says "Fake <field>" for every text that is asked for.
+async function writeText() {
+  const file = (flag) => argv[argv.indexOf(flag) + 1];
+  const schema = JSON.parse(readFileSync(file("--output-schema"), "utf8"));
+  note({ fields: Object.keys(schema.properties), prompt: await text(process.stdin) });
+  const say = ([field, { type }]) => [field, type === "boolean" ? false : `Fake ${field}`];
+  const answer = Object.fromEntries(Object.entries(schema.properties).map(say));
+  writeFileSync(file("--output-last-message"), JSON.stringify(answer));
+}
+
 if (argv.includes("--version")) {
   console.log({ codex: "codex-cli 0.170.0", agy: "1.5.30", claude: "2.2.50 (Claude Code)" }[program]);
+} else if (program === "codex" && argv.includes("exec")) {
+  await writeText();
+} else if (program === "codex" && argv.includes("mcp")) {
+  console.log("[]");
 } else if (program === "claude") {
   console.log(JSON.stringify({ loggedIn: true, email: "nobody@example.invalid" }));
 } else {
