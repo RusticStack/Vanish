@@ -161,8 +161,10 @@ export function MachineRow(props: { machine: Machine }) {
   const ssh = () => at().kind === "ssh";
   const updatable = computed(() => at().enabled && at().updateAvailable && at().phase === "connected");
   const usable = () => at().enabled || (at().phase !== "offline" && at().hint === null);
+  // The state first: a narrow window cuts off the end.
+  const hint = () => (at().enabled ? null : at().hint);
   const subtitle = () =>
-    [at().address, phaseLabel(at()), at().phase === "connected" && at().updateAvailable ? versionLabel(at().version) : null].filter(Boolean).join(" · ");
+    [phaseLabel(at()), at().address, at().phase === "connected" && at().updateAvailable ? versionLabel(at().version) : null].filter(Boolean).join(" · ");
   const rename = async () => {
     const { id, label } = at();
     const name = await prompt({ title: `Rename “${label}”`, label: "Name", value: label, confirmLabel: "Rename" });
@@ -179,7 +181,7 @@ export function MachineRow(props: { machine: Machine }) {
           </View>
           <View class="flex-row items-center gap-1.5">
             {at().phase === "connecting" ? <Spinner size="xs" /> : at().enabled && at().phase === "connected" ? <Icon name="circle-check" size="xs" tone="success" /> : null}
-            <Text class="min-w-0 shrink text-xs text-muted-foreground truncate" accessibilityLiveRegion="polite">{at().hint && !at().enabled ? at().hint! : subtitle()}</Text>
+            <Text class={cx("min-w-0 shrink text-xs text-muted-foreground", hint() === null && "truncate")} accessibilityLiveRegion="polite">{hint() ?? subtitle()}</Text>
           </View>
         </View>
         {updatable() ? <Button size="xs" variant="outline" icon="circle-arrow-up" label="Update" accessibilityLabel={`Update Vanish on ${at().label}`} hint="This server runs an older Vanish" onPress={() => void attempt("Could not update Vanish there", () => data.update(at().id))} /> : null}

@@ -1,4 +1,5 @@
 import { open, type OpenOptions } from "nsh/test";
+import type { SettingsPage } from "../../../shell/api";
 import type { AccountsScenario } from "../accounts/fixture";
 import type { ConnectionsScenario } from "../connections/fixture";
 import type { OrcaScenario } from "../orca/fixture";
@@ -11,6 +12,8 @@ export interface Scenario {
   settings?: SettingsScenario;
   /** False: no project yet. */
   projects?: false;
+  /** Opened at once: a real window cannot be given a link in a test. */
+  page?: SettingsPage;
   /** The steps after the first intro are still open. */
   firstRun?: true;
 }
