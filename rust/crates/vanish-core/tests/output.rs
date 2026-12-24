@@ -7,7 +7,40 @@ use vanish_core::output_schema::{is_usable, mismatch};
 use vanish_core::testing::Fixture;
 
 /// Schemas whose answer differs on purpose, as the recording holds them, and why.
-const ACCEPTED: &[(&str, &str)] = &[];
+const ACCEPTED: &[(&str, &str)] = &[
+    (
+        r##"{"type":"object","properties":{"a":{"type":"string"}},"additionalProperties":{"type":"number"}}"##,
+        "taken here: other properties of another type were a limit of the TypeScript library",
+    ),
+    (
+        r##"{"anyOf":[{"type":"object","properties":{"a":{"type":"string"}}},{"type":"object","properties":{"b":{"type":"string"}}}],"allOf":[{"anyOf":[{"type":"object","required":["a"]},{"type":"object","required":["b"]}]}]}"##,
+        "taken here: overlapping unions were a limit of the TypeScript library",
+    ),
+    (
+        r##"{"type":"object","required":["a"],"additionalProperties":false}"##,
+        "no value fits; here the refusal says which property is the reason",
+    ),
+    (
+        r##"{"type":"object","properties":{"a":{"type":"string"}},"required":["a","b"],"additionalProperties":false}"##,
+        "no value fits; here the refusal says which property is the reason",
+    ),
+    (
+        r##"{"allOf":[{"type":"string"},{"type":"number"}]}"##,
+        "no value fits; here the refusal names the first type",
+    ),
+    (
+        r##"{"type":"object","anyOf":[{"required":["a"]},{"required":["b"]}],"properties":{"a":{"type":"string"},"b":{"type":"string"}}}"##,
+        "one problem was told once for each member of the union",
+    ),
+    (
+        r##"{"type":"object","properties":{"a":{"type":"string"}},"additionalProperties":{"type":"string"}}"##,
+        "the problem of a listed property was told twice",
+    ),
+    (
+        r##"{"$ref":"#/$defs/A","$defs":{"A":{"type":"object","properties":{"b":{"$ref":"#/$defs/B"}},"required":[]},"B":{"anyOf":[{"type":"null"},{"$ref":"#/$defs/A"}]}}}"##,
+        "a loop was told by the name of the other definition in it",
+    ),
+];
 
 fn told(schema: &Value, json: &str) -> Option<String> {
     let value = serde_json::from_str(json).unwrap();
@@ -58,7 +91,11 @@ fn recorded_schemas_and_results() {
         differences.len(),
         differences.join("\n\n")
     );
-    assert_eq!(accepted.len(), ACCEPTED.len(), "an accepted difference is gone");
+    assert_eq!(
+        accepted.len(),
+        ACCEPTED.len(),
+        "an accepted difference is gone"
+    );
 }
 
 /// A schema can ask for far more work than its size: it is refused, not worked through.

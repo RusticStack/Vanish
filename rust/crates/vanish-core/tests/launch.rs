@@ -15,17 +15,17 @@ use vanish_contracts::{
     WorktreeLayoutCommandKind, WorktreeSetupPhase, WorktreeSetupSnapshot, WorktreeSetupStageId,
 };
 use vanish_core::Env;
-use vanish_core::dispatch::{CommandSink, Dispatcher};
 use vanish_core::dispatch::launch::{
     BranchNameRequest, InitialMessage, LaunchHost, LaunchInput, Launched, Launches, SetupExit,
     SetupScript, SetupScriptRequest, WorkspaceStrategy,
 };
+use vanish_core::dispatch::{CommandSink, Dispatcher};
 use vanish_core::ids::RandomIds;
 use vanish_core::model::{BoxFuture, Command, EventExt as _, ProviderAdapter};
 use vanish_core::sessions::Sessions;
 use vanish_core::sessions::replay::{self, ReplayConfig};
 use vanish_core::streams::Live;
-use vanish_core::testing::{Fixture, FixedClock, FixedSettings, empty_store};
+use vanish_core::testing::{FixedClock, FixedSettings, Fixture, empty_store};
 use vanish_git::{DriverPaths, Git, GitDriver, GitOptions};
 use vanish_setup::WorktreeSetups;
 use vanish_workspace::lease::Leases;
@@ -574,7 +574,9 @@ async fn a_launch_makes_names_and_records_the_worktree_then_releases_the_run() -
     let world = world(false).await?;
     let launched = world.launch().await?;
     world.prepared(&launched).await?;
-    let status = world.status(launched.run_id.as_ref().ok_or("a run")?).await?;
+    let status = world
+        .status(launched.run_id.as_ref().ok_or("a run")?)
+        .await?;
     let thread = world.thread(&launched.thread_id).await?;
     assert_eq!(thread["branch"], "add-login");
     assert_eq!(branch_of(worktree(&thread)?)?, "add-login");
@@ -651,9 +653,7 @@ async fn threads_that_share_a_worktree_get_its_new_name_and_keep_it() -> Outcome
         &world.repository(),
         &["worktree", "add", "-q", "-b", temporary, &shared, "main"],
     )?;
-    let existing = |path: &str, branch: &str| {
-        json!({ "type": "existing_worktree", "worktreePath": path, "branch": branch })
-    };
+    let existing = |path: &str, branch: &str| json!({ "type": "existing_worktree", "worktreePath": path, "branch": branch });
     let quiet = world
         .launch_as("quiet", existing(&shared, temporary), false)
         .await?;
@@ -865,7 +865,10 @@ async fn a_client_without_a_base_branch_gets_the_plain_folder_or_is_asked() -> O
             "interactionMode": "default",
             "workspaceStrategy": strategy,
         }))?;
-        let resolved = world.launches.resolve_client_workspace_strategy(&input).await;
+        let resolved = world
+            .launches
+            .resolve_client_workspace_strategy(&input)
+            .await;
         Outcome::Ok(match resolved {
             Ok(strategy) => serde_json::to_value(strategy)?,
             Err(error) => json!(error.operation),
@@ -890,7 +893,8 @@ async fn a_client_without_a_base_branch_gets_the_plain_folder_or_is_asked() -> O
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_folder_without_snapshots_of_its_own_restores_its_repositories() -> Outcome {
     let fixture = Fixture::load("decisions")?;
-    let name = "checkpoint:scope:checkpoint-scope%3Athread%3Aruntime-non-git-rewind%3Aname%3Aroot:name:1";
+    let name =
+        "checkpoint:scope:checkpoint-scope%3Athread%3Aruntime-non-git-rewind%3Aname%3Aroot:name:1";
     let command_id = format!("non-git-files-{name}-true");
     let case = fixture
         .cases
@@ -936,7 +940,11 @@ async fn a_task_folder_without_snapshots_of_its_own_restores_its_repositories() 
         };
         world.records.put_task_folder(&folder, &path(&root))?;
         let records = decision.state;
-        world.env.store.transact(move |tx| tx.load(&records)).await?;
+        world
+            .env
+            .store
+            .transact(move |tx| tx.load(&records))
+            .await?;
         let answer = world.dispatcher.dispatch(decision.command).await;
         if linked {
             let asked = answer?;

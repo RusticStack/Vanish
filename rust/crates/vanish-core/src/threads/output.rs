@@ -100,7 +100,10 @@ impl Threads {
             .map_err(|_| rejected("`json` is not valid JSON text.", None))?;
         let schema = Value::Object(schema.into_iter().collect());
         if let Some(cause) = output_schema::mismatch(&schema, &value) {
-            return Err(rejected("The result does not match the schema.", Some(cause)));
+            return Err(rejected(
+                "The result does not match the schema.",
+                Some(cause),
+            ));
         }
         self.dispatch(Command::from(ServerCommand::RunOutputSubmit {
             command_id,

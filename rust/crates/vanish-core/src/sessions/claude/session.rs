@@ -737,7 +737,8 @@ impl Actor {
         if self.names_skill(&input.message.text).await {
             return Err(error(
                 ProviderErrorKind::SteerDeclined,
-                "The message calls a skill, which Claude runs only as a turn of its own.".to_owned(),
+                "The message calls a skill, which Claude runs only as a turn of its own."
+                    .to_owned(),
             ));
         }
         if let Some(selection) = &input.model_selection {

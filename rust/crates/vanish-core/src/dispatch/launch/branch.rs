@@ -7,7 +7,10 @@ pub(super) fn temporary() -> String {
     format!("{PREFIX}/{}", random_hex(4))
 }
 
-#[expect(clippy::expect_used, reason = "nothing works without the system's random numbers")]
+#[expect(
+    clippy::expect_used,
+    reason = "nothing works without the system's random numbers"
+)]
 pub(super) fn random_hex(bytes: usize) -> String {
     let mut raw = vec![0_u8; bytes];
     getrandom::fill(&mut raw).expect("the system has no random numbers");

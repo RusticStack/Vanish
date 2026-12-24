@@ -82,9 +82,10 @@ impl Dispatcher {
             .store
             .read(move |conn| {
                 let view = View::new(conn);
-                let (Some(queued), Some(target)) =
-                    (view.run(&thread_id, &queued)?, view.run(&thread_id, &target)?)
-                else {
+                let (Some(queued), Some(target)) = (
+                    view.run(&thread_id, &queued)?,
+                    view.run(&thread_id, &target)?,
+                ) else {
                     return Ok(None);
                 };
                 let session = view

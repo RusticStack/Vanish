@@ -442,7 +442,9 @@ pub(super) fn base_ref_missing(project: &ProjectRecord, base_ref: &str) -> Strin
 }
 
 /// Task folders block on Git and on the store.
-pub(in crate::dispatch) async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+pub(in crate::dispatch) async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> T {
     match tokio::task::spawn_blocking(work).await {
         Ok(value) => value,
         Err(error) => std::panic::resume_unwind(error.into_panic()),

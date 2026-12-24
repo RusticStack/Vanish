@@ -251,9 +251,7 @@ impl Launches {
         self.dispatcher
             .env
             .store
-            .read(move |conn| {
-                View::new(conn).run(&thread_id, &run_id)
-            })
+            .read(move |conn| View::new(conn).run(&thread_id, &run_id))
             .await
     }
 

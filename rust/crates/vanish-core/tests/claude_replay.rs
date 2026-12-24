@@ -19,8 +19,8 @@ use vanish_contracts::{
 use vanish_core::Env;
 use vanish_core::ids::RandomIds;
 use vanish_core::model::{
-    BoxFuture, ProviderAdapter, ProviderError, ProviderErrorKind, ProviderResult, ProviderSession, RequestAnswer,
-    RollbackTarget, SteerInput, TerminalStatus, TurnInput, TurnMessage, Update,
+    BoxFuture, ProviderAdapter, ProviderError, ProviderErrorKind, ProviderResult, ProviderSession,
+    RequestAnswer, RollbackTarget, SteerInput, TerminalStatus, TurnInput, TurnMessage, Update,
 };
 use vanish_core::sessions::claude::{ClaudeAdapter, ClaudeApp, ClaudeConfig, Skill};
 use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure};

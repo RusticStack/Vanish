@@ -2,6 +2,7 @@
 //! what a handed in value gets wrong. A keyword that would not be checked makes the schema
 //! unusable instead of being skipped in silence.
 
+use std::cell::Cell;
 use std::collections::HashSet;
 
 use serde_json::{Map, Value};
@@ -9,7 +10,9 @@ use serde_json::{Map, Value};
 type Object = Map<String, Value>;
 
 /// Schemas are written by agents and can multiply their own work: past these a value is refused.
-const MAX_STEPS: usize = 1_000_000;
+const MAX_STEPS: usize = 2_000_000;
+/// A message names what was expected, and nobody reads more of it than this.
+const MAX_LABELS: usize = 10_000;
 const MAX_DEPTH: usize = 400;
 const MAX_INTEGER: f64 = 9_007_199_254_740_991.0;
 
@@ -141,7 +144,11 @@ fn same(left: &Value, right: &Value) -> bool {
     match (left, right) {
         (Value::Number(left), Value::Number(right)) => left.as_f64() == right.as_f64(),
         (Value::Array(left), Value::Array(right)) => {
-            left.len() == right.len() && left.iter().zip(right).all(|(left, right)| same(left, right))
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right)
+                    .all(|(left, right)| same(left, right))
         }
         (Value::Object(left), Value::Object(right)) => {
             left.len() == right.len()
@@ -311,7 +318,8 @@ impl<'a> Walk<'a> {
 pub fn mismatch(schema: &Value, value: &Value) -> Option<String> {
     let mut check = Check {
         root: schema,
-        steps: 0,
+        steps: Cell::new(0),
+        told: Cell::new(0),
         depth: 0,
         at: String::new(),
     };
@@ -362,7 +370,9 @@ impl Problem {
 
 struct Check<'a> {
     root: &'a Value,
-    steps: usize,
+    steps: Cell<usize>,
+    /// Schemas asked for the names a message gives.
+    told: Cell<usize>,
     depth: usize,
     /// Where the current value is, as the message writes it.
     at: String,
@@ -374,6 +384,12 @@ impl<'a> Check<'a> {
             at: self.at.clone(),
             said,
         }
+    }
+
+    /// Counts work, and says whether there was too much of it.
+    fn exhausted(&self, steps: usize) -> bool {
+        self.steps.set(self.steps.get() + steps);
+        self.steps.get() > MAX_STEPS
     }
 
     fn broken(&self, what: impl Into<String>) -> Problem {
@@ -393,6 +409,10 @@ impl<'a> Check<'a> {
         };
         if is_never(object) || depth > MAX_DEPTH {
             return false;
+        }
+        // `check` refuses the value next.
+        if self.exhausted(1) {
+            return true;
         }
         let kind = kinds(object).is_none_or(|kinds| kinds.iter().any(|kind| kind.takes(value)));
         let literal = literals(object).is_none_or(|all| {
@@ -450,6 +470,10 @@ impl<'a> Check<'a> {
             Value::Object(object) if !is_never(object) && depth <= MAX_DEPTH => object,
             _ => return Vec::new(),
         };
+        self.told.set(self.told.get() + 1);
+        if self.told.get() > MAX_LABELS {
+            return Vec::new();
+        }
         if let Some(target) = self.target(object) {
             if is_plain_reference(object) {
                 let name = reference(object).and_then(reference_path);
@@ -488,8 +512,7 @@ impl<'a> Check<'a> {
     }
 
     fn check(&mut self, schema: &'a Value, value: &Value, out: &mut Vec<Problem>) {
-        self.steps += 1;
-        if self.steps > MAX_STEPS || self.depth > MAX_DEPTH {
+        if self.exhausted(1) || self.depth > MAX_DEPTH {
             out.push(self.broken("a value that is simpler to check"));
             return;
         }
@@ -507,8 +530,8 @@ impl<'a> Check<'a> {
             Value::Object(object) => object,
             _ => return,
         };
-        let literal = literals(object)
-            .is_none_or(|all| all.iter().any(|literal| same(literal, value)));
+        let literal =
+            literals(object).is_none_or(|all| all.iter().any(|literal| same(literal, value)));
         if !literal || !self.fits(schema, value, 0) {
             out.push(self.say(Said::Kinds(self.labels(schema, false, 0))));
             return;
@@ -547,13 +570,7 @@ impl<'a> Check<'a> {
         }
     }
 
-    fn below(
-        &mut self,
-        step: &str,
-        schema: &'a Value,
-        value: &Value,
-        out: &mut Vec<Problem>,
-    ) {
+    fn below(&mut self, step: &str, schema: &'a Value, value: &Value, out: &mut Vec<Problem>) {
         let length = self.at.len();
         self.at.push_str(step);
         self.check(schema, value, out);
@@ -727,8 +744,7 @@ impl<'a> Check<'a> {
 
     fn repeats(&mut self, items: &[Value]) -> bool {
         for (index, item) in items.iter().enumerate() {
-            self.steps += index;
-            if self.steps > MAX_STEPS || items[..index].iter().any(|other| same(other, item)) {
+            if self.exhausted(index) || items[..index].iter().any(|other| same(other, item)) {
                 return true;
             }
         }
