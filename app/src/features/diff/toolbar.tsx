@@ -1,7 +1,7 @@
 // The row above a comparison: what is compared, its totals and how it is shown.
 import { computed, signal, Text, View } from "nsh";
 import { Diffs, type ChatFolderState, type ChatRepository, type CommitList, type ComparisonState } from "vanish-native";
-import { Button, Icon, Menu, Tabs, tooltip, type MenuEntry } from "../../ui";
+import { Button, Icon, Menu, onPhone, Tabs, tooltip, type MenuEntry } from "../../ui";
 import { clockTime, DiffStat, setSetting, setting, timeAgo, type ChatRef } from "../../shell/api";
 import { BasePicker } from "./base-picker";
 import { choice, choose, hideTests, setHideTests, setTreeOpen, treeOpen, type DiffScope } from "./state";
@@ -122,6 +122,38 @@ export function Toolbar(props: ToolbarProps) {
   const tests = () => props.state?.tests ?? 0;
   const anyOpen = () => props.state?.anyOpen ?? false;
   const narrow = () => width() > 0 && width() < 480;
+
+  if (onPhone()) {
+    const more = (): MenuEntry[] => [
+      git() && props.repository !== null && { label: "Refresh", icon: "refresh-cw", onSelect: () => props.onRefresh() },
+      !treeOpen() && { label: anyOpen() ? "Collapse all files" : "Expand all files", icon: anyOpen() ? "chevrons-down-up" : "chevrons-up-down", onSelect: () => props.onFoldAll(!anyOpen()) },
+      "separator",
+      { label: "Wrap lines", checked: props.wrap, onSelect: () => props.onWrap(!props.wrap) },
+      { label: "Hide whitespace changes", checked: props.whitespaceHidden, onSelect: () => props.onWhitespace(!props.whitespaceHidden) },
+      tests() > 0 && { label: "Hide test files", checked: hideTests(), onSelect: () => setHideTests(!hideTests()) },
+    ];
+    return (
+      <View class="h-14 flex-row items-center gap-1 px-3" role="toolbar" accessibilityLabel="Diff">
+        <Menu
+          items={items()}
+          onOpenChange={(open) => open && readCommits()}
+          trigger={<Button variant="secondary" size="sm" class="max-w-44 shrink" trailingIcon="chevron-down" label={props.title} accessibilityLabel={`Diff scope: ${props.title}`} />}
+        />
+        <If when={repositories()}>
+          {(now) => <Menu items={now().items} trigger={<Button variant="ghost-muted" size="sm" class="min-w-14 max-w-36 shrink" trailingIcon="chevron-down" label={now().name} accessibilityLabel={`Repository: ${now().name}`} />} />}
+        </If>
+        <If when={props.scope.kind === "changes" && props.repository !== null}>
+          <Text class="pl-1 text-sm text-muted-foreground">vs</Text>
+          <BasePicker server={props.chat.server} folder={path()} chosen={choice(props.chat).base} shown={choice(props.chat).base ?? refs().base} onChoose={(base) => choose(props.chat, { base })} />
+        </If>
+        <View class="flex-1" />
+        <If when={files() > 0}>
+          <DiffStat added={props.state?.added ?? 0} deleted={props.state?.deleted ?? 0} size="xs" />
+        </If>
+        <Menu items={more()} align="end" trigger={<Button variant="ghost" size="icon-sm" icon="ellipsis" accessibilityLabel="Diff options" />} />
+      </View>
+    );
+  }
 
   return (
     <View

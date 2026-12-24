@@ -85,7 +85,7 @@ CREATE TABLE threads (
   body TEXT NOT NULL
 );
 CREATE INDEX threads_project ON threads (project_id);
-CREATE INDEX threads_live ON threads (updated_at)
+CREATE INDEX threads_live ON threads (updated_at, id)
   WHERE deleted_at IS NULL AND archived_at IS NULL;
 CREATE INDEX threads_settled ON threads (settled_at) WHERE settled_at IS NOT NULL;
 CREATE INDEX threads_parent ON threads (parent_id) WHERE parent_id IS NOT NULL;
@@ -117,10 +117,6 @@ CREATE TABLE settle_scripts (
 CREATE TABLE shell (
   thread_id TEXT PRIMARY KEY,
   body TEXT NOT NULL,
-  -- The row as a compact snapshot sends it, with a slot for each string it may intern, and
-  -- those strings as JSON. A list of thousands is put together without reading `body`.
-  wire TEXT NOT NULL,
-  slots TEXT NOT NULL,
   -- For a fork that shows the source's items: a change there changes this row.
   source TEXT,
   items INTEGER NOT NULL,
@@ -128,6 +124,15 @@ CREATE TABLE shell (
   searched INTEGER NOT NULL
 );
 CREATE INDEX shell_source ON shell (source) WHERE source IS NOT NULL;
+
+-- The shell row as a compact snapshot sends it, with a slot for each string it may intern, and
+-- those strings as JSON. Apart from `shell` so that several rows share a page: a list of
+-- thousands is put together from a few hundred pages.
+CREATE TABLE shell_wire (
+  thread_id TEXT PRIMARY KEY,
+  wire TEXT NOT NULL,
+  slots TEXT NOT NULL
+);
 
 CREATE TABLE runs (
   id TEXT NOT NULL UNIQUE,

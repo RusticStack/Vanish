@@ -12,7 +12,7 @@ test("the first start", async () => {
   const app = await start("./first-app.tsx");
   await app.waitFor("Which computer runs your agents?");
   await shot(app, "welcome");
-  for (const host of ["offline", "untailed", "nowhere", "example.com", "asleep", "empty", "router", "?"]) {
+  for (const host of ["offline", "untailed", "nowhere", "example.com", "asleep", "empty", "router", "alias", "office", "?"]) {
     await app.clear("label:Computer");
     await app.type("label:Computer", host);
     await app.press(app.shows("Try again") ? "Try again" : "Connect");
@@ -105,6 +105,48 @@ test("the surfaces of a chat", async () => {
   await app.press("Browser");
   await app.wait(1000);
   await shot(app, "browser");
+}, SLOW);
+
+test("reading files and changes", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.press("label:Branch, changes and scripts");
+  await app.waitFor("role:dialog[This chat]");
+  await app.press("Changes");
+  await app.wait(1500);
+  await shot(app, "diff");
+  await app.press("worker.ts");
+  await app.wait(1000);
+  await shot(app, "diff-file");
+  await app.press("label:Go back");
+  await app.waitFor("worker.ts");
+  await app.press("label:Go back");
+  await app.press("label:Branch, changes and scripts");
+  await app.waitFor("role:dialog[This chat]");
+  await app.press("id:git-menu");
+  await app.press("Commit");
+  await app.wait(800);
+  await shot(app, "commit");
+}, SLOW);
+
+test("the branch and the project", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("label:Branch, changes and scripts");
+  await app.waitFor("role:dialog[This chat]");
+  await app.press("refactor/queue");
+  await app.waitFor("label:Search refs");
+  await shot(app, "branches");
+}, SLOW);
+
+test("the project of a new chat", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("label:New chat");
+  await app.waitFor("What should we build in");
+  await app.press("harbor-api");
+  await app.wait(500);
+  await shot(app, "new-chat-project");
 }, SLOW);
 
 test("the tabs", async () => {

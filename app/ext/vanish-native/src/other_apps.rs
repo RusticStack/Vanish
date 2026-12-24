@@ -41,7 +41,13 @@ fn copies() -> Option<PathBuf> {
 fn file_name(name: &str) -> String {
     let name: String = name
         .chars()
-        .map(|c| if c.is_control() || "/\\:".contains(c) { '-' } else { c })
+        .map(|c| {
+            if c.is_control() || "/\\:".contains(c) {
+                '-'
+            } else {
+                c
+            }
+        })
         .collect();
     match name.trim_matches(['.', ' ']) {
         "" => "file".to_owned(),
@@ -73,10 +79,7 @@ impl OtherApps {
         let folder = copies.join(vanish_client::new_id().to_string());
         std::fs::create_dir_all(&folder)
             .map_err(|error| format!("There is no room for a copy: {error}"))?;
-        Ok(folder
-            .join(file_name(&name))
-            .to_string_lossy()
-            .into_owned())
+        Ok(folder.join(file_name(&name)).to_string_lossy().into_owned())
     }
 
     /// Lets the camera app take a photo. Null when the user came back without one.

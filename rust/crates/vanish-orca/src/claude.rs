@@ -1,5 +1,4 @@
-//! Claude Code's transcripts: `<config>/projects/<folder>/<session>.jsonl`. The record rules are
-//! those of `project/AgentSessionScanner.ts`.
+//! Claude Code's transcripts: `<config>/projects/<folder>/<session>.jsonl`.
 
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};

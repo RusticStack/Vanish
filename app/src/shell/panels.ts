@@ -16,6 +16,8 @@ export const surfaceKinds = {
   subagents: { title: "Subagents", icon: "bot", key: "a" },
   thread: { title: "Side chat", icon: "messages-square", key: "s" },
   file: { title: "File", icon: "file-text", key: null },
+  /** A file or a long text that came with a message. */
+  attachment: { title: "Attachment", icon: "file-text", key: null },
   "workflow-run": { title: "Workflow run", icon: "workflow", key: null },
 } satisfies Record<string, { title: string; icon: IconName; key: string | null }>;
 
@@ -25,7 +27,7 @@ export interface Surface {
   id: string;
   kind: SurfaceKind;
   title: string;
-  /** A file path, a terminal id: what tells two surfaces of a kind apart. */
+  /** A file path, a terminal id, the id of an attachment: what tells two surfaces of a kind apart. */
   resource?: string;
   /** The other chat a side chat shows. */
   chat?: ChatRef;
@@ -78,7 +80,7 @@ function update(key: string | null, change: (state: PanelState) => PanelState) {
 }
 
 // The terminals of the last run are gone, so are the pages of its browser.
-const lasting: ReadonlySet<SurfaceKind> = new Set(["files", "file", "diff", "subagents", "thread"]);
+const lasting: ReadonlySet<SurfaceKind> = new Set(["files", "file", "attachment", "diff", "subagents", "thread"]);
 const KEY = "vanish.panels";
 let saving: number | null = null;
 
@@ -257,17 +259,30 @@ export function setTerminalOpen(open: boolean) {
 }
 export const toggleTerminal = () => setTerminalOpen(!untracked(panel).terminal);
 
-/** What a panel shows at the end of its page's header, by its surface. Only a phone has these pages. */
-const pageActions = signal<ReadonlyMap<string, () => JSX.Element>>(new Map());
-export const pageActionsOf = (id: string) => pageActions().get(id);
-
-export function providePageActions(id: string, actions: () => JSX.Element) {
-  if (!onPhone()) return;
-  pageActions.set(new Map(untracked(pageActions)).set(id, actions));
-  cleanup(() => {
-    if (untracked(pageActions).get(id) !== actions) return;
-    const rest = new Map(untracked(pageActions));
-    rest.delete(id);
-    pageActions.set(rest);
-  });
+/** What a surface gives its page. Only a phone has these pages. */
+function byPage<T>() {
+  const given = signal<ReadonlyMap<string, T>>(new Map());
+  return {
+    of: (id: string) => given().get(id),
+    provide(id: string, value: T) {
+      if (!onPhone()) return;
+      given.set(new Map(untracked(given)).set(id, value));
+      cleanup(() => {
+        if (untracked(given).get(id) !== value) return;
+        const rest = new Map(untracked(given));
+        rest.delete(id);
+        given.set(rest);
+      });
+    },
+  };
 }
+
+/** What a panel shows at the end of its page's header. */
+const pageActions = byPage<() => JSX.Element>();
+export const pageActionsOf = pageActions.of;
+export const providePageActions = pageActions.provide;
+
+/** The step back inside a panel, or null when back leaves it. */
+const pageBacks = byPage<() => (() => void) | null>();
+export const pageBackOf = pageBacks.of;
+export const providePageBack = pageBacks.provide;

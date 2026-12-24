@@ -6,6 +6,7 @@
 //! only tells Java classes, and shows the notifications this module words.
 
 mod jni;
+mod memory;
 pub mod other_apps;
 mod tailnet;
 
@@ -225,6 +226,7 @@ impl Host {
                 }
             } else {
                 client.set_mode(Mode::Background(quiet()));
+                memory::give_back();
             }
         }
     }

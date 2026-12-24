@@ -38,6 +38,14 @@ pub enum Control {
     SetMcpServers(Map<String, Value>),
     McpServerStatus,
     ReconnectMcpServer(String),
+    /// Starts the CLI's own sign-in to a server. Answers `response` with `authUrl` and
+    /// `requiresUserAction`.
+    AuthenticateMcpServer(String),
+    /// The address the sign-in page sent the user's browser to.
+    SubmitMcpCallback {
+        server: String,
+        url: String,
+    },
     ReadMcpResource {
         server: String,
         uri: String,
@@ -68,6 +76,19 @@ impl Control {
             Self::SetMcpServers(servers) => ("setMcpServers", json!([servers])),
             Self::McpServerStatus => ("mcpServerStatus", json!([])),
             Self::ReconnectMcpServer(name) => ("reconnectMcpServer", json!([name])),
+            // The SDK has no method for these two; `request` sends them as they are.
+            Self::AuthenticateMcpServer(server) => (
+                "request",
+                json!([{ "subtype": "mcp_authenticate", "serverName": server }]),
+            ),
+            Self::SubmitMcpCallback { server, url } => (
+                "request",
+                json!([{
+                    "subtype": "mcp_oauth_callback_url",
+                    "serverName": server,
+                    "callbackUrl": url,
+                }]),
+            ),
             Self::ReadMcpResource { server, uri } => ("readMcpResource", json!([server, uri])),
             Self::StopTask(task) => ("stopTask", json!([task])),
             Self::BackgroundTasks(tool) => (

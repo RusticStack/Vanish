@@ -905,7 +905,20 @@ async fn an_instance_is_working_while_one_of_its_turns_runs() -> Outcome {
     let instance = std::slice::from_ref(&setup.instance_id);
     setup.open().await?;
     assert!(!setup.sessions.are_working(instance).await);
+    let [(session_id, thread_id)] = &setup.sessions.open_sessions()[..] else {
+        return Err("one session is open".into());
+    };
+    let close = async || {
+        let sessions = &setup.sessions;
+        sessions
+            .close_if_idle(session_id, thread_id, "A sign-in.")
+            .await
+    };
+    assert!(close().await);
+    assert!(setup.sessions.open_sessions().is_empty());
+    setup.open().await?;
     setup.start().await?;
+    assert!(!close().await, "a running turn is left alone");
     assert!(setup.sessions.are_working(instance).await);
     assert!(!setup.sessions.are_working(&[]).await);
     setup

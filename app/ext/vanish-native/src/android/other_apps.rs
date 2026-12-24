@@ -206,7 +206,13 @@ pub async fn share(path: PathBuf) -> Result<(), String> {
     let answer = start(|env| {
         let send = intent(env, "android.intent.action.SEND")?;
         set_type(env, &send, &copy.mime)?;
-        hand(env, &send, "android.intent.extra.STREAM", copy.uri.as_obj(), READ)?;
+        hand(
+            env,
+            &send,
+            "android.intent.extra.STREAM",
+            copy.uri.as_obj(),
+            READ,
+        )?;
         env.call_static_method(
             "android/content/Intent",
             "createChooser",

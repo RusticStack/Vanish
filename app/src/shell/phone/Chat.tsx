@@ -1,6 +1,6 @@
 // A chat on the phone, and a new one: the same chat and composer as on a desk, with the header
 // and the room for the keyboard of a phone.
-import { keyboardFrame, safeArea, signal, View, type JSX } from "nsh";
+import { effect, keyboardFrame, safeArea, signal, View, type JSX } from "nsh";
 import { Button as Press } from "nsh/base";
 import { Chat } from "../../features/chat";
 import { rowKey, sidebarData } from "../../features/sidebar/data";
@@ -18,6 +18,7 @@ import { Reply } from "../Reply";
 import { Slot } from "../Slot";
 import { useStanding } from "./connection";
 import { Page } from "./page";
+import { surfacePages } from "./surfaces";
 
 /** Ends above the keyboard, or above the system's bar while there is none. */
 function AboveKeyboard(props: { children: JSX.Element }) {
@@ -42,6 +43,10 @@ const serverName = (server: string) => client().connections().find((connection) 
 /** The folder, the branch and what else belongs to the chat. */
 function About(props: { chat: ChatRef | null; server: string; projectId: string | null }) {
   const open = signal(false);
+  // What it opened lies over the chat now, and back should lead there.
+  effect(() => {
+    if (surfacePages().length > 0) open.set(false);
+  });
   return (
     <>
       <Button variant="ghost" size="icon-sm" icon="git-branch" accessibilityLabel="Branch, changes and scripts" expanded={open()} onPress={() => open.set(true)} />

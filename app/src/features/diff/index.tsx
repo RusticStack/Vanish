@@ -1,13 +1,13 @@
 // The diff panel: what changed on the branch, since the last commit, in a commit or a turn.
 import { batch, computed, effect, linkedSignal, signal, Text, untracked, View } from "nsh";
 import type { ComparisonInput } from "vanish-native";
-import { Button, EmptyState, ScrollArea, Skeleton, Split, SplitPanel } from "../../ui";
-import { chatFolder, copyReference, findProject, findThread, registerCommands, setting, type PanelProps } from "../../shell/api";
+import { Button, EmptyState, onPhone, ScrollArea, Skeleton, Split, SplitPanel } from "../../ui";
+import { chatFolder, copyReference, findProject, findThread, providePageBack, registerCommands, setting, type PanelProps } from "../../shell/api";
 import { chatRepositories } from "../../shell/git";
 import { Code, type CodeControl } from "./code";
 import { comparing, type Shown } from "./comparison";
 import { FileTree } from "./file-tree";
-import { choice, hideTests, setHideTests, setTreeWidth, takeWanted, TREE, treeOpen, treeWidth, whitespaceHidden, type DiffScope } from "./state";
+import { choice, hideTests, setHideTests, setTreeOpen, setTreeWidth, takeWanted, TREE, treeOpen, treeWidth, whitespaceHidden, type DiffScope } from "./state";
 import { Toolbar } from "./toolbar";
 
 export { TurnOpening } from "./opening";
@@ -123,8 +123,12 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
   const revealed = linkedSignal<string | null>(() => (scope(), null));
   const reveal = (path: string) => {
     revealed.set(path);
-    code?.reveal(path);
+    if (!onPhone()) return code?.reveal(path);
+    setTreeOpen(false);
+    requestAnimationFrame(() => code?.reveal(path));
   };
+  if (onPhone()) setTreeOpen(true);
+  providePageBack(untracked(() => props.surface.id), () => (treeOpen() || state()?.files === 0 ? null : () => setTreeOpen(true)));
   // A file asked for from outside, once its comparison is there.
   effect(() => {
     if (state()?.phase !== "ready") return;
@@ -264,14 +268,23 @@ function Comparison(
           </View>
         )}
       </If>
-      <Split onResize={(sizes) => batch(() => sizes[1] && setTreeWidth(sizes[1]))}>
-        <SplitPanel minSize={256}>{body()}</SplitPanel>
-        <SplitPanel size={untracked(treeWidth)} minSize={TREE.min} maxSize={TREE.max} visible={withTree()}>
+      {onPhone() ? (
+        <>
+          <View class={withTree() ? "hidden" : "min-h-0 flex-1"}>{body()}</View>
           <If when={withTree()}>
             <FileTree shown={props.shown} onOpen={props.onOpen} />
           </If>
-        </SplitPanel>
-      </Split>
+        </>
+      ) : (
+        <Split onResize={(sizes) => batch(() => sizes[1] && setTreeWidth(sizes[1]))}>
+          <SplitPanel minSize={256}>{body()}</SplitPanel>
+          <SplitPanel size={untracked(treeWidth)} minSize={TREE.min} maxSize={TREE.max} visible={withTree()}>
+            <If when={withTree()}>
+              <FileTree shown={props.shown} onOpen={props.onOpen} />
+            </If>
+          </SplitPanel>
+        </Split>
+      )}
     </View>
   );
 }

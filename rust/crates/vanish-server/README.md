@@ -80,7 +80,6 @@ capability is announced only when its methods work (`environment`).
 | Methods | |
 | --- | --- |
 | `preview.*`, `subscribePreviewEvents` | come with the browser |
-| `mcpGateway.*`, `provider.mcpSignIn.*` | later: signing in to the user's MCP servers |
 | `provider.chatgpt.*` | later: a second ChatGPT profile |
 | `server.listTextGeneratorModels` | dropped with the text generators that need a key |
 | `server.checkSecretSource` | dropped with secrets from password managers |
