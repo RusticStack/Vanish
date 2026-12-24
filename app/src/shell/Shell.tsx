@@ -26,6 +26,7 @@ import { useShellCommands } from "./shell-commands";
 import { SidebarFrame } from "./SidebarFrame";
 import { Slot } from "./Slot";
 import { useAppearance } from "./appearance";
+import { useWindowTitle } from "./window-title";
 import { useZoom } from "./zoom";
 
 // Below this width the right panel lies over the app instead of beside it.
@@ -89,6 +90,7 @@ export function Shell() {
   useNotifications();
   useLinks();
   useSession();
+  useWindowTitle();
   useQuit();
 
   const narrow = () => windowSize().width < NARROW;

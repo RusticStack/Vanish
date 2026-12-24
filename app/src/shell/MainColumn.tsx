@@ -1,5 +1,5 @@
 // The main area: its top bar, the page or chat, and the terminal drawer under it.
-import { computed, Text, untracked, View, windowSize, type JSX } from "nsh";
+import { computed, linkedSignal, Text, untracked, View, windowSize, type JSX, type Signal } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
 import { BrowserHost } from "../features/preview";
@@ -8,9 +8,9 @@ import { TerminalDrawer } from "../features/terminal";
 import { ScriptCommands, ThreadPanel } from "../features/thread-panel";
 import { UsageBar, UsagePage } from "../features/usage";
 import { WorkflowsBar, WorkflowsPage } from "../features/workflows";
-import { Button, ContextMenu, Split, SplitPanel } from "../ui";
+import { Button, ContextMenu, Popover, Split, SplitPanel } from "../ui";
 import { client, findProject, findThread, sameChat, type ChatRef } from "./client";
-import { runCommand } from "./commands";
+import { registerCommands, runCommand } from "./commands";
 import { GalleryPage } from "./GalleryPage";
 import { shortcutFor } from "./keys/engine";
 import { PullRequestBadge } from "./PullRequestBadge";
@@ -96,8 +96,56 @@ function Title() {
   );
 }
 
+// The thread panel is a card of this width beside the chat, in a window at least that wide.
+const THREAD_PANEL = 280;
+const CARD_FROM = 1100;
+
+/** Where the thread panel goes: beside the chat, or floating over it where there is no room. */
+interface Card {
+  beside: () => boolean;
+  floating: Signal<boolean>;
+}
+
+function CardButton(props: { selected: boolean; onPress?: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      icon="panels-top-left"
+      accessibilityLabel="Toggle thread panel"
+      hint="Toggle thread panel"
+      keys={shortcutFor("threadPanel.toggle")}
+      selected={props.selected}
+      onPress={props.onPress}
+    />
+  );
+}
+
+function FloatingCard(props: { card: Card }) {
+  return (
+    <Popover
+      open={props.card.floating()}
+      onOpenChange={(open) => props.card.floating.set(open)}
+      align="end"
+      padding="none"
+      class="rounded-2xl"
+      trigger={<CardButton selected={props.card.floating()} />}
+    >
+      <If when={chatTarget()}>
+        {(target) => (
+          <View style={{ maxHeight: windowSize().height - 96 }}>
+            <Slot name="Thread panel">
+              <ThreadPanel chat={target().chat} server={target().server} projectId={target().projectId} floating />
+            </Slot>
+          </View>
+        )}
+      </If>
+    </Popover>
+  );
+}
+
 /** `rightmost`: no panel beside it, so this bar keeps clear of the window's buttons. */
-function TopBar(props: { rightmost: boolean }) {
+function TopBar(props: { rightmost: boolean; card: Card }) {
   const settingsPage = () => {
     const at = route();
     return at.name === "settings" ? at.page : null;
@@ -130,17 +178,10 @@ function TopBar(props: { rightmost: boolean }) {
         <View class="flex-1" />
       </If>
       <If when={settingsPage()}>{(page) => <SettingsActions page={page()} />}</If>
-      <If when={chatTarget() !== null && !bare() && !panel().open}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          icon="panels-top-left"
-          accessibilityLabel="Toggle thread panel"
-          hint="Toggle thread panel"
-          keys={shortcutFor("threadPanel.toggle")}
-          selected={setting("threadPanelOpen")}
-          onPress={() => runCommand("threadPanel.toggle")}
-        />
+      <If when={chatTarget() !== null && !bare()}>
+        <If when={props.card.beside()} else={<FloatingCard card={props.card} />}>
+          <CardButton selected={setting("threadPanelOpen")} onPress={() => runCommand("threadPanel.toggle")} />
+        </If>
       </If>
       <If when={chatTarget() !== null && props.rightmost}>
         <View class="flex-row items-center gap-1">
@@ -176,11 +217,8 @@ function Page(): JSX.Element {
   );
 }
 
-// The thread panel is a card of this width beside the chat.
-const THREAD_PANEL = 280;
-
-function Body() {
-  const card = () => chatTarget() !== null && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100;
+function Body(props: { card: Card }) {
+  const card = () => setting("threadPanelOpen") && props.card.beside();
   const away = computed(() => {
     const chat = chatTarget()?.chat;
     return chat && isPoppedOut(chat) ? chat : null;
@@ -230,13 +268,24 @@ function Body() {
 
 export function MainColumn(props: { rightmost: boolean }) {
   const terminal = () => panel().terminal && chatTarget() !== null;
+  const beside = computed(() => !panel().open && windowSize().width >= CARD_FROM);
+  const card: Card = { beside, floating: linkedSignal<boolean>(() => (beside(), false)) };
+  registerCommands([
+    {
+      id: "threadPanel.toggle",
+      title: "Toggle thread panel",
+      icon: "panels-top-left",
+      enabled: () => chatTarget() !== null && !bare(),
+      run: () => (beside() ? setSetting("threadPanelOpen", !setting("threadPanelOpen")) : card.floating.set(!card.floating())),
+    },
+  ]);
   return (
     <View class="h-full min-w-0 flex-1 bg-background">
-      <TopBar rightmost={props.rightmost} />
+      <TopBar rightmost={props.rightmost} card={card} />
       <ServerNotice />
       <Split axis="vertical">
         <SplitPanel minSize={200}>
-          <Body />
+          <Body card={card} />
         </SplitPanel>
         <SplitPanel size={setting("terminalHeight")} minSize={180} fixed visible={terminal()} onResize={(event) => setSetting("terminalHeight", event.size)}>
           <If when={terminal()}>

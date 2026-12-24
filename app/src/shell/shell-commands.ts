@@ -75,9 +75,8 @@ export function useShellCommands() {
     { id: "diff.toggle", title: "Toggle diff", icon: "file-diff", enabled: panels, run: () => toggleSurface("diff") },
     { id: "preview.toggle", title: "Toggle browser", icon: "globe", enabled: panels, run: () => toggleSurface("preview") },
     { id: "terminal.toggle", title: "Toggle terminal", icon: "panel-bottom", enabled: panels, run: toggleTerminal },
-    { id: "threadPanel.toggle", title: "Toggle thread panel", icon: "panels-top-left", enabled: panels, run: () => setSetting("threadPanelOpen", !setting("threadPanelOpen")) },
-    { id: "workspace.focusNext", run: () => focusNextRegion(1) },
-    { id: "workspace.focusPrevious", run: () => focusNextRegion(-1) },
+    { id: "workspace.focusNext", title: "Focus next workspace area", keywords: ["pane", "region"], run: () => focusNextRegion(1) },
+    { id: "workspace.focusPrevious", title: "Focus previous workspace area", keywords: ["pane", "region"], run: () => focusNextRegion(-1) },
     { id: "settings.open", title: "Open settings", icon: "settings", run: () => navigate({ name: "settings", page: "general" }) },
     { id: "usage.open", title: "Open usage", icon: "chart-no-axes-column", run: () => navigate({ name: "usage" }) },
     {

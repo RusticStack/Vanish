@@ -5,7 +5,7 @@ import { client } from "../../shell/api";
 import { FamilySections } from "../../shell/family";
 import { chooseEditor, editorsOf, openInEditor, preferredEditor } from "../../shell/files";
 import { GitSection, workspaceChoice, WorkspacePicker } from "../../shell/git";
-import { ContextMenu, EditorIcon, Icon } from "../../ui";
+import { ContextMenu, cx, EditorIcon, Icon } from "../../ui";
 import { Automations } from "./automations";
 import { followPanel, type Beside, type ThreadPanelState } from "./data";
 import { Scripts } from "./scripts";
@@ -58,8 +58,8 @@ export { ScriptCommands } from "./scripts";
 
 const Rule = () => <View class="-mx-2 my-1 h-px bg-border" />;
 
-/** Beside a chat, or beside a new one of the project. */
-export function ThreadPanel(props: Beside) {
+/** Beside a chat, or beside a new one of the project. `floating` leaves the frame to the popup around it. */
+export function ThreadPanel(props: Beside & { floating?: boolean }) {
   const state = followPanel(props);
   const choices = () => parts.map((part) => ({ label: part.label, checked: shows(part.id), onSelect: () => togglePart(part.id) }));
   /** The project, when the chat has one and its Git part is wanted. */
@@ -74,7 +74,7 @@ export function ThreadPanel(props: Beside) {
         <ContextMenu
           items={choices()}
           trigger={
-            <View class="max-h-full w-70 rounded-2xl border border-border bg-card" accessibilityLabel="Thread details" role="group">
+            <View class={cx("w-70", props.floating ? "min-h-0 shrink" : "max-h-full rounded-2xl border border-border bg-card")} accessibilityLabel="Thread details" role="group">
               <Scroll class="min-h-0 shrink" contentClass="gap-0.5 p-2">
                 <If when={shows("server")}><Server server={props.server} thisMachine={panel().thisMachine} /></If>
                 <If when={git()}>{(project) => <WorkspacePicker chat={props.chat} server={props.server} projectId={project()} layout="panel" />}</If>
