@@ -1,6 +1,6 @@
 // What the buttons, the menus and the questions do, and what they say when it fails.
 import { signal, untracked } from "nsh";
-import { Git, type GitActionKind, type GitPlace, type GitQuestion, type GitRun, type LayoutCommand, type LeftWorktree } from "vanish-native";
+import { Git, type GitActionKind, type GitPlace, type GitQuestion, type GitRun, type WorktreeCommand, type LeftWorktree } from "vanish-native";
 import { confirm, findProject, findThread, setDraft, type ChatRef } from "../../shell/api";
 import { toast } from "../../ui";
 import { errorText } from "./data";
@@ -9,7 +9,7 @@ import { errorText } from "./data";
 export type GitDialog =
   | { kind: "commit"; place: GitPlace }
   | { kind: "question"; place: GitPlace; run: GitRun; question: GitQuestion }
-  | { kind: "approve"; server: string; project: string; name: string; commands: readonly LayoutCommand[]; done: (approved: boolean) => void };
+  | { kind: "approve"; server: string; project: string; name: string; commands: readonly WorktreeCommand[]; done: (approved: boolean) => void };
 
 export const gitDialog = signal<GitDialog | null>(null);
 export const closeGitDialog = () => gitDialog.set(null);
@@ -44,7 +44,7 @@ export const initialize = (place: GitPlace) => void Git.init(place).catch((error
  * agree, or it could not be saved, and nothing may be sent.
  */
 export async function approveWorktreeCommands(server: string, project: string): Promise<boolean> {
-  let commands: LayoutCommand[];
+  let commands: WorktreeCommand[];
   try {
     commands = await Git.layoutCommands(server, project);
   } catch (error) {

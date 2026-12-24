@@ -1,7 +1,7 @@
 // The two questions Git asks: before pushing to the default branch, and before a project may run
 // its own commands for worktrees.
 import { Text, View } from "nsh";
-import type { LayoutCommand } from "vanish-native";
+import type { WorktreeCommand } from "vanish-native";
 import { Button, Dialog, ScrollArea } from "../../ui";
 import { closeGitDialog, runNow, type GitDialog } from "./actions";
 
@@ -35,7 +35,7 @@ export function DefaultBranchQuestion(props: { ask: Extract<GitDialog, { kind: "
   );
 }
 
-const when: Record<LayoutCommand["kind"], string> = {
+const when: Record<WorktreeCommand["kind"], string> = {
   create: "Runs when a worktree thread starts, and when its folder is restored",
   remove: "Runs when a thread's worktree is removed",
 };

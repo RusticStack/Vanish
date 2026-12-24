@@ -27,8 +27,8 @@ use super::ask::{self, ask};
 use super::folders::{self, Folder, now};
 use super::world::{self, At};
 use super::{
-    GitActionKind, GitPlace, GitRun, LayoutCommand, LayoutCommandKind, LeftWorktree, PickedBranch,
-    branches, invented, queries, views,
+    GitActionKind, GitPlace, GitRun, LeftWorktree, PickedBranch, WorktreeCommand,
+    WorktreeCommandKind, branches, invented, queries, views,
 };
 use crate::live;
 
@@ -408,12 +408,12 @@ pub async fn restore(place: GitPlace) -> Result<(), String> {
     checkout.run(command).await.map(drop)
 }
 
-impl From<WorktreeLayoutCommand> for LayoutCommand {
+impl From<WorktreeLayoutCommand> for WorktreeCommand {
     fn from(sent: WorktreeLayoutCommand) -> Self {
         Self {
             kind: match sent.kind {
-                WorktreeLayoutCommandKind::Create => LayoutCommandKind::Create,
-                WorktreeLayoutCommandKind::Remove => LayoutCommandKind::Remove,
+                WorktreeLayoutCommandKind::Create => WorktreeCommandKind::Create,
+                WorktreeLayoutCommandKind::Remove => WorktreeCommandKind::Remove,
             },
             command: sent.command,
             approved: sent.approved,
@@ -425,7 +425,10 @@ fn project_id(id: String) -> Result<ProjectId, String> {
     ProjectId::new(id).map_err(|error| error.to_string())
 }
 
-pub async fn layout_commands(server: ServerKey, id: String) -> Result<Vec<LayoutCommand>, String> {
+pub async fn layout_commands(
+    server: ServerKey,
+    id: String,
+) -> Result<Vec<WorktreeCommand>, String> {
     let input = WorkspaceLayoutCommandsInput {
         project_id: project_id(id)?,
     };
@@ -436,13 +439,13 @@ pub async fn layout_commands(server: ServerKey, id: String) -> Result<Vec<Layout
 pub async fn approve(
     server: ServerKey,
     id: String,
-    commands: Vec<LayoutCommand>,
+    commands: Vec<WorktreeCommand>,
 ) -> Result<(), String> {
     invented::note("approve", &json!(commands.len()));
-    let approval = |item: LayoutCommand| WorkspaceApproveLayoutCommandsInputApprovalsItem {
+    let approval = |item: WorktreeCommand| WorkspaceApproveLayoutCommandsInputApprovalsItem {
         kind: match item.kind {
-            LayoutCommandKind::Create => WorktreeLayoutCommandKind::Create,
-            LayoutCommandKind::Remove => WorktreeLayoutCommandKind::Remove,
+            WorktreeCommandKind::Create => WorktreeLayoutCommandKind::Create,
+            WorktreeCommandKind::Remove => WorktreeLayoutCommandKind::Remove,
         },
         command: Some(item.command),
     };

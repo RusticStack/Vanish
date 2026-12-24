@@ -319,7 +319,7 @@ pub struct RepositoriesState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum LayoutCommandKind {
+pub enum WorktreeCommandKind {
     /// Runs in a new worktree.
     Create,
     /// Runs before one is deleted.
@@ -328,8 +328,8 @@ pub enum LayoutCommandKind {
 
 /// A command a project runs for its worktrees. It needs the user's approval once.
 #[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct LayoutCommand {
-    pub kind: LayoutCommandKind,
+pub struct WorktreeCommand {
+    pub kind: WorktreeCommandKind,
     pub command: String,
     pub approved: bool,
 }
@@ -749,10 +749,14 @@ fn workspace(place: &GitPlace) -> WorkspaceState {
         ready: local.is_some(),
         offered: !begun && main.is_some() && (repository || !choices.is_empty()),
         repository,
-        fixed_name: at.folder.as_ref().filter(|_| begun).map(|_| match &at.worktree {
-            Some(path) => folder_name(path).to_owned(),
-            None => "Local checkout".to_owned(),
-        }),
+        fixed_name: at
+            .folder
+            .as_ref()
+            .filter(|_| begun)
+            .map(|_| match &at.worktree {
+                Some(path) => folder_name(path).to_owned(),
+                None => "Local checkout".to_owned(),
+            }),
         fixed_path: at.folder.filter(|_| begun).map(|folder| folder.path),
         previous: previous.map(|(branch, path)| PreviousWorktree { branch, path }),
         worktree_by_default: project.is_some_and(|project| project.worktree_by_default),
@@ -1043,7 +1047,7 @@ impl Git {
     pub async fn layout_commands(
         server: String,
         project: String,
-    ) -> Result<Vec<LayoutCommand>, String> {
+    ) -> Result<Vec<WorktreeCommand>, String> {
         commands::layout_commands(ServerKey::new(server), project).await
     }
 
@@ -1051,7 +1055,7 @@ impl Git {
     pub async fn approve_layout_commands(
         server: String,
         project: String,
-        commands: Vec<LayoutCommand>,
+        commands: Vec<WorktreeCommand>,
     ) -> Result<(), String> {
         commands::approve(ServerKey::new(server), project, commands).await
     }

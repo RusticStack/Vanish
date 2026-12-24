@@ -8,7 +8,7 @@ import { workspaceChoice } from "./workspace";
 let begun = false;
 
 /** Invented repositories, for tests and pictures. */
-function begin() {
+export function begin() {
   if (begun) return;
   begun = true;
   if (Live.fixtures()) startGitFixture();

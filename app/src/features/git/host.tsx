@@ -2,9 +2,11 @@
 import { Checkout } from "vanish-native";
 import { gitDialog, closeGitDialog, type GitDialog } from "./actions";
 import { CommitDialog } from "./commit-dialog";
+import { begin } from "./data";
 import { ApprovalQuestion, DefaultBranchQuestion } from "./questions";
 
 export function GitHost() {
+  begin();
   return (
     <Each of={gitDialog() ? [gitDialog()!] : []} key={(dialog) => dialog}>
       {(dialog) => {
