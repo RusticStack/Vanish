@@ -9,7 +9,7 @@ const place = world(folder);
 
 const ofFile = { scripts: [{ name: "Lint", command: "echo lint", icon: "lint" }] };
 const logo = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><path fill="#3a6df0" d="M0 0h8v8H0z"/></svg>';
-const harbor = place.repository("harbor", { "t3.json": JSON.stringify(ofFile), "logo.svg": logo, "a.txt": "a\n" });
+const harbor = place.repository("harbor", { "vanish.json": JSON.stringify(ofFile), "logo.svg": logo, "a.txt": "a\n" });
 place.git(harbor, "branch", "develop");
 const lantern = place.repository("lantern", { "a.txt": "a\n" });
 
