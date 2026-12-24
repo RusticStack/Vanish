@@ -146,9 +146,8 @@ impl Host for ToolHost {
         Box::pin(async move {
             let drawn = self.preview.picture(&shot).await;
             let drawn = drawn.map_err(|error| PictureError(error.to_string()))?;
-            let line = |line: vanish_preview::PageMessage| {
-                json!({"level": line.level, "text": line.text})
-            };
+            let line =
+                |line: vanish_preview::PageMessage| json!({"level": line.level, "text": line.text});
             Ok(PagePicture {
                 png: drawn.png,
                 width: drawn.width,
