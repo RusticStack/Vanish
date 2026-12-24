@@ -1,7 +1,8 @@
 // The row under the text: what goes with the message and the button that sends it.
-import { Picker, signal, Text, View, type ViewRef } from "nsh";
+import { effect, Picker, signal, Text, View, type ViewRef } from "nsh";
 import { Button as Press } from "nsh/base";
-import { Button, cx, focusRing, Icon, onPhone, phone, Popover, press, Progress, Spinner, toast, tooltip, type IconName, type IconTone } from "../../ui";
+import { FileDialog } from "nsh/desktop";
+import { Button, cx, focusRing, Icon, Menu, onPhone, phone, Popover, press, Progress, Spinner, toast, tooltip, type IconName, type IconTone } from "../../ui";
 import { attempt, registerCommands, shortcutFor } from "../../shell/api";
 import type { Composing, NewFile, RuntimeMode, UsageWindow } from "./data";
 import { tokenText, untilText } from "./logic";
@@ -11,15 +12,25 @@ import { hasKeys } from "./state";
 /** The most one file can have; a larger one is refused before it is read. */
 const MAX_FILE = 50 * 1024 * 1024;
 
-export function AttachButton(props: { data: Composing; disabled: boolean; ref: (view: ViewRef) => void; onFiles: (files: readonly NewFile[]) => void; onClosed: () => void }) {
+/** By its path a file of any size can go: it is read only when it is copied. */
+async function pickFiles(): Promise<NewFile[]> {
+  if (!onPhone()) return (await FileDialog.openFiles()).map((path) => ({ path }));
+  const picked = await Picker.pickFiles({ multiple: true, maxSize: MAX_FILE });
+  for (const file of picked) if (!file.file) toast({ type: "error", title: `${file.name} is too large`, description: "A file can have up to 50 MB." });
+  return picked.flatMap((item): NewFile[] => (item.file ? [{ file: item.file }] : []));
+}
+
+async function pickFolders(): Promise<NewFile[]> {
+  return (await FileDialog.openFolders()).map((path) => ({ path }));
+}
+
+export function AttachButton(props: { data: Composing; disabled: boolean; ref: (view: ViewRef) => void; onFiles: (files: readonly NewFile[]) => void; onSecret: () => void; onClosed: () => void }) {
   const picking = signal(false);
-  const pick = async () => {
+  const pick = async (ask: () => Promise<NewFile[]>) => {
     if (picking()) return;
     picking.set(true);
     try {
-      const picked = await Picker.pickFiles({ multiple: true, maxSize: MAX_FILE });
-      for (const file of picked) if (!file.file) toast({ type: "error", title: `${file.name} is too large`, description: "A file can have up to 50 MB." });
-      const files = picked.flatMap((item): NewFile[] => (item.file ? [{ file: item.file }] : []));
+      const files = await ask();
       if (files.length > 0) props.onFiles(files);
     } catch (error) {
       toast({ type: "error", title: "Could not open the file picker", description: error instanceof Error ? error.message : String(error) });
@@ -28,8 +39,20 @@ export function AttachButton(props: { data: Composing; disabled: boolean; ref: (
       props.onClosed();
     }
   };
-  registerCommands([{ id: "composer.attach", title: "Attach files", icon: "paperclip", enabled: () => !props.disabled, run: () => void pick() }], hasKeys(props.data));
-  return <Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach files" hint="Attach files" disabled={props.disabled} onPress={() => void pick()} />;
+  registerCommands([{ id: "composer.attach", title: "Attach files", icon: "paperclip", enabled: () => !props.disabled, run: () => void pick(pickFiles) }], hasKeys(props.data));
+  return (
+    <Menu
+      placement="top"
+      align="start"
+      items={[
+        { label: "Files…", icon: "paperclip", onSelect: () => void pick(pickFiles) },
+        // An agent on another computer cannot open a folder of this one.
+        !onPhone() && !props.data.server().remote && { label: "Folder…", icon: "folder", onSelect: () => void pick(pickFolders) },
+        { label: "Secret…", icon: "key-round", onSelect: props.onSecret },
+      ]}
+      trigger={<Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach" hint="Attach files, a folder or a secret" disabled={props.disabled} />}
+    />
+  );
 }
 
 /** Whether the agent works or only plans. */
@@ -61,6 +84,13 @@ export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; disa
   const mode = () => runtimeModes[props.data.runtimeMode()];
   const offered = (): readonly RuntimeMode[] => instanceOf(props.data.providers(), props.data.selection())?.runtimeModes ?? [];
   const usual = () => props.data.runtimeMode() === "full-access";
+  /** What the user's own settings of the agent turn off, asked again each time the list opens. */
+  const off = signal<ReadonlyMap<RuntimeMode, string>>(new Map());
+  effect(() => {
+    if (!open()) return;
+    // The server refuses such a mode too: without an answer it is only not said beforehand.
+    void props.data.modeLimits().then((limits) => off.set(new Map(limits.map(({ mode, why }) => [mode, why]))), () => off.set(new Map()));
+  });
   registerCommands([{ id: "composer.mode", title: "Choose permissions", icon: "shield", enabled: () => !props.disabled, run: () => open.update((on) => !on) }], hasKeys(props.data));
   const change = (value: RuntimeMode) => {
     open.set(false);
@@ -97,8 +127,9 @@ export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; disa
         <Each of={offered()} key={(value) => value}>
           {(value) => (
             <Press
-              class={cx("flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent", phone("min-h-14 gap-4 px-3 active:bg-accent"), focusRing)}
+              class={cx("flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent disabled:opacity-64", phone("min-h-14 gap-4 px-3 active:bg-accent"), focusRing)}
               role="radio"
+              disabled={off().has(value()) && value() !== props.data.runtimeMode()}
               ref={(view: ViewRef) => {
                 if (value() === props.data.runtimeMode()) queueMicrotask(() => view.focus());
               }}
@@ -109,7 +140,7 @@ export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; disa
               <Icon name={runtimeModes[value()].icon} />
               <View class="min-w-0 flex-1">
                 <Text class="text-sm text-popover-foreground">{runtimeModes[value()].label}</Text>
-                <Text class="text-xs text-muted-foreground">{runtimeModes[value()].description}</Text>
+                <Text class="text-xs text-muted-foreground">{off().get(value()) ?? runtimeModes[value()].description}</Text>
               </View>
               <If when={value() === props.data.runtimeMode()}><Icon name="check" size="sm" tone="foreground" /></If>
             </Press>
@@ -148,10 +179,14 @@ export function UsageMeter(props: { data: Composing }) {
   const limits = () => instanceOf(props.data.providers(), props.data.selection())?.limits ?? [];
   const nearest = () => limits().reduce((most, limit) => Math.max(most, limit.usedPercent), 0);
   const worst = () => Math.max(percent() ?? 0, nearest());
+  const open = signal(false);
+  registerCommands([{ id: "composer.usage", title: "Show usage limits", icon: "gauge", enabled: () => limits().length > 0, run: () => open.set(true) }], hasKeys(props.data));
   const summary = () => (percent() !== null ? `Context ${percent()}% full` : context() ? `Context: ${tokenText(context()!.usedTokens)} tokens` : "Usage limits");
   return (
     <If when={context() !== null || limits().length > 0}>
       <Popover
+        open={open()}
+        onOpenChange={open.set}
         placement="top"
         align="end"
         width="md"

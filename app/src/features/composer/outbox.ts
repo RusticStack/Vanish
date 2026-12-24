@@ -55,7 +55,7 @@ export function outbox(options: {
   cleanup(() => (shown = false));
   const compacts = () => data.compaction() !== null && !state.keepHistory() && !state.fresh();
   // Asked by every shortcut: it may change only when its answer does, not with every key.
-  const hasContent = computed(() => /\S/.test(draft(key)) || data.attachments().length > 0 || draftContexts(key).length > 0);
+  const hasContent = computed(() => /\S/.test(draft(key)) || data.attachments().length > 0 || draftContexts(key).some((context) => context.kind !== "response"));
   const uploading = () => data.attachments().some((file) => file.state === "preparing" || file.state === "uploading");
 
   const giveBack = (text: string, contexts: readonly DraftContext[], error: unknown) => {

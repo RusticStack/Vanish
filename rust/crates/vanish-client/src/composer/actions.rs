@@ -1,12 +1,15 @@
 //! Small commands around a chat: stopping hard, waiting for a limit, moving, goals, favorites.
 
 use serde_json::json;
-use vanish_contracts::{ProjectEntry, ThreadHandoffOptionsOutput, methods};
+use vanish_contracts::{
+    ProjectEntry, ProviderRuntimeModeLimitReason as LimitReason, RuntimeMode,
+    ThreadHandoffOptionsOutput, methods,
+};
 
 use super::notices::Action;
 use super::send::{base, resume};
 use super::wire::{Reply, call, dispatch, run, send_command};
-use crate::{ChatKey, Client, Id, ServerKey};
+use crate::{ChatKey, Client, CommandError, Id, ServerKey};
 
 /// Does what a notice offers.
 pub fn act(
@@ -123,6 +126,64 @@ pub fn set_favorite(
     })
 }
 
+/// The permission modes that the user's own settings of the agent turn off in a folder, and why.
+pub fn mode_limits(
+    client: &Client,
+    server: ServerKey,
+    instance: &str,
+    folder: &str,
+) -> Reply<Vec<(RuntimeMode, &'static str)>> {
+    let input = json!({ "instanceId": instance, "cwd": folder });
+    run(client, move |core| async move {
+        let found =
+            call::<methods::ServerGetProviderRuntimeModeLimits>(&core, &server, &input, true)
+                .await?;
+        let limits = found.limits.into_iter().map(|limit| {
+            let why = match limit.reason {
+                LimitReason::ManagedSettings => "Your organization's Claude settings turn it off.",
+                LimitReason::UserSettings => "Your Claude settings turn it off.",
+                LimitReason::ProjectSettings => "This project's Claude settings turn it off.",
+                LimitReason::Settings => "Claude's settings turn it off.",
+            };
+            (limit.mode, why)
+        });
+        Ok(limits.collect())
+    })
+}
+
+/// What the file of a skill tells the agent.
+pub fn skill_text(client: &Client, server: ServerKey, folder: &str, path: &str) -> Reply<String> {
+    let input = json!({ "cwd": folder, "relativePath": path });
+    run(client, move |core| async move {
+        let file = call::<methods::ProjectsReadFile>(&core, &server, &input, true).await?;
+        let text = without_head(&file.contents).trim();
+        if file.exists == Some(false) || file.truncated || text.is_empty() {
+            return Err(CommandError::Refused {
+                tag: None,
+                message: "The skill's file could not be read in full.".to_owned(),
+            });
+        }
+        Ok(text.to_owned())
+    })
+}
+
+/// A Markdown file without the block between two lines of dashes at its start.
+fn without_head(text: &str) -> &str {
+    let text = text.trim_start_matches('\u{feff}');
+    let mut lines = text.split_inclusive('\n');
+    if lines.next().is_none_or(|first| first.trim_end() != "---") {
+        return text;
+    }
+    let mut end = 0;
+    for line in text.split_inclusive('\n') {
+        end += line.len();
+        if end > line.len() && line.trim_end() == "---" {
+            return &text[end..];
+        }
+    }
+    text
+}
+
 /// Files and folders of a project folder that match. Without a query only its files.
 pub fn find_files(
     client: &Client,
@@ -140,4 +201,17 @@ pub fn find_files(
             .await
             .map(|found| found.entries)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_head;
+
+    #[test]
+    fn a_skill_is_inserted_without_the_head_of_its_file() {
+        assert_eq!(without_head("---\nname: a\n---\nDo it.\n"), "Do it.\n");
+        assert_eq!(without_head("---\r\nname: a\r\n---\r\nDo it."), "Do it.");
+        assert_eq!(without_head("Do it.\n---\n"), "Do it.\n---\n");
+        assert_eq!(without_head("---\nnever closed"), "---\nnever closed");
+    }
 }

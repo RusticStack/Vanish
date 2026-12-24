@@ -323,6 +323,7 @@ const queued = (runId: string, text: string, rest: Partial<QueuedMessage> = {}):
   text,
   attachments: [],
   from: null,
+  automation: null,
   held: null,
   saving: false,
   ...rest,
@@ -383,6 +384,15 @@ host.on("composer", (data) => {
 });
 
 const open = new Map<string, FixtureComposing>();
+/** What automatic choice of a machine finds, for tests. */
+// Prompts put aside are the same in every chat.
+const stashed = signal<readonly Stashed[]>([]);
+const texts = new Map<string, string>();
+let made = 0;
+
+export const leastBusy: { server: string | null } = { server: null };
+/** What the user's own settings of the agent turn off. */
+export const modeLimits: { mode: RuntimeMode; why: string }[] = [];
 /** Projects of one repository on other machines: `server/project here` to the project there. */
 export const elsewhere = new Map<string, string>();
 const keyOf = (target: Target) => (target.chat ? chatKey(target.chat) : `new/${target.server}/${target.projectId ?? ""}`);
@@ -431,11 +441,8 @@ function create(target: Target): FixtureComposing {
   const runtimeMode = signal<RuntimeMode>("full-access");
   const interactionMode = signal<InteractionMode>("default");
   const favorites = signal<readonly string[]>(["claude/claude-opus-5-6"]);
-  const stashed = signal<readonly Stashed[]>([]);
-  const texts = new Map<string, string>();
   const sent: FixtureComposing["sent"] = [];
   let failure: string | null = null;
-  let made = 0;
 
   const command = async (name: string, value: unknown) => {
     sent.push({ command: name, value });
@@ -495,6 +502,7 @@ function create(target: Target): FixtureComposing {
           connected: connection.connected,
           projectId: connection.server === target.server ? target.projectId : (elsewhere.get(`${connection.server}/${target.projectId}`) ?? null),
         })),
+    leastBusy: async () => leastBusy.server,
     moveTo: async (to) => {
       const files = untracked(set.attachments);
       fixtureComposing(to).set.attachments.update((list) => [...list, ...files]);
@@ -524,6 +532,13 @@ function create(target: Target): FixtureComposing {
     },
     detach: (id) => set.attachments.update((list) => list.filter((item) => item.id !== id)),
     retryAttachment: (id) => set.attachments.update((list) => list.map((item) => (item.id === id ? { ...item, state: "ready", problem: null } : item))),
+    modeLimits: async () => modeLimits,
+    skillText: async (name) => `Do what ${name} says.`,
+    pastedChat: (text) => (text === "vanish://thread/studio/docs" ? "[Write the docs](vanish-context://v1/thread/thread_docs)" : null),
+    onlyKey: (text) => {
+      const value = /^\s*(?:\w+=)?(sk-[A-Za-z0-9-]{16,})\s*$/.exec(text)?.[1];
+      return value ? { name: "OPENAI_API_KEY", value } : null;
+    },
     hasKey: (text) => /\bsk-[A-Za-z0-9-]{16,}/.test(text),
     secure: async (text) => {
       await command("secure", null);
@@ -538,7 +553,7 @@ function create(target: Target): FixtureComposing {
           const cut = path.lastIndexOf("/");
           found.push({ id: path, kind: "file", label: path.slice(cut + 1), detail: cut < 0 ? null : path.slice(0, cut), badge: null, insert: `@${path}`, action: null, disabled: null });
         }
-      } else if (marker === "$") {
+      } else if (marker === "$" || marker === ":") {
         for (const [name, detail, scope] of skills.filter(([name]) => has(name)))
           found.push({ id: name, kind: "skill", label: name, detail, badge: scope, insert: `$${name}`, action: null, disabled: null });
       } else {
@@ -624,6 +639,7 @@ function create(target: Target): FixtureComposing {
       stashed.update((list) => [{ id: `stash-${made}`, snippet: text.slice(0, 90), files: untracked(set.attachments).length, at: Date.now() }, ...list]);
       texts.set(`stash-${made}`, text);
       set.attachments.set([]);
+      return `stash-${made}`;
     },
     unstash: async (id) => {
       await command("unstash", id);

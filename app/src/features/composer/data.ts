@@ -103,6 +103,8 @@ export interface QueuedMessage {
   attachments: readonly Attachment[];
   /** Who wrote it, when not the user: an automation or another agent. */
   from: string | null;
+  /** The automation that wrote it. */
+  automation: string | null;
   /** Null when it can be sent now, else why not. */
   held: string | null;
   /** Still on its way to the server. */
@@ -262,7 +264,7 @@ export interface Attachment {
   problem: string | null;
 }
 
-export type SuggestionKind = "file" | "folder" | "thread" | "skill" | "command" | "app";
+export type SuggestionKind = "file" | "folder" | "thread" | "model" | "skill" | "command" | "app";
 
 export interface Suggestion {
   id: string;
@@ -273,7 +275,7 @@ export interface Suggestion {
   /** What takes the place of the typed word. */
   insert: string;
   /** What the app does instead of inserting. */
-  action: "model" | "side" | "fork" | "clear" | "secret" | null;
+  action: "model" | "side" | "fork" | "clear" | "secret" | "limits" | null;
   /** Why it cannot be chosen now. */
   disabled: string | null;
 }
@@ -364,13 +366,18 @@ export interface Composing {
   interactionMode(): InteractionMode;
   /** Every machine, for a new chat. */
   machines(): readonly Machine[];
+  /** The machine of its project with the most room, when the user lets Vanish choose it. */
+  leastBusy(): Promise<string | null>;
   /** Before a new chat goes to another machine: its attachments go along. */
   moveTo(target: Target): Promise<void>;
   /** The chat has begun: its provider stays, unless the session can be handed over. */
   started(): boolean;
   /** Whether this chat can go on with another account or provider. */
   canSwitchTo(instanceId: string): boolean;
-  /** What the user wrote in this chat, newest first. */
+  /** The permission modes that the user's own settings of the agent turn off here, and why. */
+  modeLimits(): Promise<readonly { mode: RuntimeMode; why: string }[]>;
+
+  /** What the user wrote in this chat, newest first. Older messages are loaded for it. */
   history(before: number): Promise<string | null>;
 
   attachments(): readonly Attachment[];
@@ -382,6 +389,10 @@ export interface Composing {
 
   /** Whether a pasted text has a key or password of a known form in it. */
   hasKey(text: string): boolean;
+  /** A pasted text that is one key and nothing else, with the usual name of its kind. */
+  onlyKey(text: string): { name: string; value: string } | null;
+  /** A pasted address of a chat as the message names the chat. */
+  pastedChat(text: string): string | null;
   /** Keeps the keys of a text in private files that the agent's commands can read for 24 hours.
    *  Resolves to the text with the files' names in their place. */
   secure(text: string): Promise<string>;
@@ -390,6 +401,8 @@ export interface Composing {
 
   /** `marker` is the character that opened the list, `query` what follows it. */
   suggest(marker: Marker, query: string, atStart: boolean): Promise<readonly Suggestion[]>;
+  /** What the file of a skill tells the agent. */
+  skillText(name: string): Promise<string>;
 
   setSelection(selection: ModelSelection): Promise<void>;
   setRuntimeMode(mode: RuntimeMode): Promise<void>;
@@ -423,8 +436,8 @@ export interface Composing {
 
   /** Newest first, the same for all chats. */
   stashed(): readonly Stashed[];
-  /** Puts the text and the attachments aside. */
-  stash(text: string): Promise<void>;
+  /** Puts the text and the attachments aside. Resolves to the id they have there. */
+  stash(text: string): Promise<string | null>;
   /** Takes one back: its attachments are here again, its text is the answer. */
   unstash(id: string): Promise<string>;
   dropStashed(id: string): Promise<void>;
@@ -434,7 +447,8 @@ export interface Composing {
   fork(): Promise<ChatRef>;
 }
 
-export type Marker = "@" | "$" | "/";
+/** `:` lists the skills as `$` does, and puts what the chosen one says into the message. */
+export type Marker = "@" | "$" | "/" | ":";
 
 /** A file of this computer, picked or pasted bytes, a text too long for the message, or a file made
  *  in the app. */

@@ -1,12 +1,15 @@
 // The line under a new chat's composer: which machine, folder and branch it starts on.
-import { signal, Text, untracked, View } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { Button, Dialog, Icon, Menu, type MenuEntry } from "../../ui";
-import { attempt, draftKey, findProject, findThread, moveContexts, moveDraft, registerCommands, replace } from "../../shell/api";
+import { attempt, draft, draftContexts, draftKey, findProject, findThread, moveContexts, moveDraft, registerCommands, replace } from "../../shell/api";
 import { BranchPicker, WorkspacePicker } from "../../shell/git";
 import { AddProjectDialog } from "../../shell/projects";
 import type { Composing, Machine, Target } from "./data";
 import { PermissionMenu } from "./footer";
 import { hasKeys } from "./state";
+
+/** The new chat that was just moved: its machine is chosen. */
+let moved: string | null = null;
 
 function MachineMenu(props: { target: Target; data: Composing; onClosed: () => void }) {
   const open = signal(false);
@@ -23,6 +26,7 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
     if (!(await attempt("Could not take the attachments along", props.data.moveTo(to)))) return;
     moveContexts(draftKey(props.target), draftKey(to));
     moveDraft(draftKey(props.target), draftKey(to));
+    moved = draftKey(to);
     replace({ name: "draft", server, projectId });
   };
   const choose = (machine: Machine) => {
@@ -36,10 +40,29 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
     props.onClosed();
   };
 
+  const able = () => machines().filter((machine) => machine.connected && (props.target.projectId === null || machine.projectId !== null));
+
+  // An untouched chat of a project on several machines goes to the least busy one, if the user wants that.
+  const key = draftKey(props.target);
+  let settled = moved === key || props.target.projectId === null;
+  if (moved === key) moved = null;
+  let here = true;
+  cleanup(() => (here = false));
+  const untouched = () => draft(key) === "" && props.data.attachments().length === 0 && draftContexts(key).length === 0;
+  effect(() => {
+    if (settled || props.data.selection() === null || able().length < 2) return;
+    settled = true;
+    if (!untracked(untouched)) return;
+    void props.data.leastBusy().then((server) => {
+      const machine = untracked(able).find((one) => one.server === server);
+      if (machine && here && untracked(untouched)) choose(machine);
+    }, () => undefined);
+  });
+
   /** The one after this of those that can take the chat at once. */
   const next = () => {
-    const able = machines().filter((machine) => machine.connected && (props.target.projectId === null || machine.projectId !== null));
-    return able.length > 1 ? able[(able.findIndex((machine) => machine.server === props.target.server) + 1) % able.length] : undefined;
+    const all = able();
+    return all.length > 1 ? all[(all.findIndex((machine) => machine.server === props.target.server) + 1) % all.length] : undefined;
   };
   registerCommands([{ id: "composer.cycleHost", title: "Start on the next machine", icon: "monitor", enabled: () => next() !== undefined, run: () => choose(next()!) }], hasKeys(props.data));
   const items = (): MenuEntry[] =>

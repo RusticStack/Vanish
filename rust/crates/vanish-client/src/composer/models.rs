@@ -255,7 +255,11 @@ pub(crate) fn provider_problem(provider: &ServerProvider) -> Option<String> {
 }
 
 /// Whether an account may be used in a project.
-fn is_enabled(config: &ServerConfig, project: Option<&str>, provider: &ServerProvider) -> bool {
+pub(super) fn is_enabled(
+    config: &ServerConfig,
+    project: Option<&str>,
+    provider: &ServerProvider,
+) -> bool {
     let of_project = project
         .and_then(|project| overrides(config, project))
         .and_then(|overrides| overrides.provider_instances.as_ref())

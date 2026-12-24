@@ -37,6 +37,9 @@ export function triggerAt(line: string, firstLine: boolean): Trigger | null {
       return /[/\\]/.test(query) ? null : { marker: "/", query, start, atStart };
     case "$":
       return AMOUNT.test(query) ? null : { marker: "$", query, start, atStart };
+    case ":":
+      // One letter is a smiley more often than a skill.
+      return /^[\p{L}\p{N}_-]{2,}$/u.test(query) ? { marker: ":", query, start, atStart } : null;
     default:
       return null;
   }
@@ -82,11 +85,24 @@ export interface Chip {
   label: string | null;
 }
 
-const CHIPS = /\[((?:[^\]\n\\]|\\.){1,200})\]\([^)\s]+\)|(?<![^\s(])\$[A-Za-z][\w:-]*/g;
+const CHIPS = /\[((?:[^\]\n\\]|\\.){1,200})\]\([^)\s]+\)|(?<![^\s(])(?:\$[A-Za-z][\w:-]*|model:[\w-]+\/[\w./-]*\w)/g;
 /** The link a caret stands right behind. */
 export const CHIP_BEFORE = /\[(?:[^\]\n\\]|\\.){1,200}\]\([^)\s]+\)$/;
 
 const unescape = (label: string) => label.replace(/\\(.)/g, "$1").replaceAll("&#91;", "[").replaceAll("&#93;", "]");
+
+const CITED = /^\[[^\]]*\]\(vanish-citation:[^)]*?[?&]text=([^&)]*)/;
+/** What a link is called: a quoted answer by its first words. */
+function labelOf(link: string, label: string) {
+  const cited = CITED.exec(link)?.[1];
+  if (!cited) return unescape(label);
+  try {
+    const words = decodeURIComponent(cited.replaceAll("+", " ")).replace(/\s+/g, " ").trim();
+    return `“${words.length > 48 ? `${words.slice(0, 48).trimEnd()}…` : words}”`;
+  } catch {
+    return unescape(label);
+  }
+}
 
 /** Every chip of a text. It reads all of it: not for every key. */
 export function chipsOf(text: string): Chip[] {
@@ -100,7 +116,7 @@ export function chipsOf(text: string): Chip[] {
       lineStart = at + 1;
     }
     const start = match.index - lineStart;
-    chips.push({ line, start, end: start + match[0].length, label: match[1] === undefined ? null : unescape(match[1]) });
+    chips.push({ line, start, end: start + match[0].length, label: match[1] === undefined ? null : labelOf(match[0], match[1]) });
   }
   return chips;
 }
