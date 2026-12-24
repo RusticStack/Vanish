@@ -477,7 +477,7 @@ fn limits(provider: &ServerProvider) -> Vec<UsageWindow> {
             resets_at: window
                 .resets_at
                 .as_deref()
-                .and_then(|at| DateTimeUtc::parse(at).ok())
+                .and_then(|at| DateTimeUtc::parse(at))
                 .map(|at| at.epoch_millis()),
         })
         .collect()
@@ -613,7 +613,7 @@ fn has_room(provider: &ServerProvider, now: i64) -> bool {
             window.kind != LimitKind::Other
                 && window.used_percent >= 100.0
                 && resets
-                    .and_then(|at| DateTimeUtc::parse(at).ok())
+                    .and_then(|at| DateTimeUtc::parse(at))
                     .is_some_and(|at| at.epoch_millis() > now)
         })
     })
