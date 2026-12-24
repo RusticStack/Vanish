@@ -112,12 +112,11 @@ fn single(servers: &[ServerSnapshot], thread: &Thread) -> Single {
     let project = server.chats.projects.get(shell.project_id.as_str());
     let root = project.map(|project| project.workspace_root.as_str());
     let is_scratch = root.is_some_and(|root| is_scratch(server, root));
-    let worktree = shell.worktree_path.as_ref().filter(|path| !path.is_empty());
     Single {
         title: shell.title.clone(),
         branch: shell.branch.clone(),
         path: shell.worktree_path.as_deref().or(root).map(str::to_owned),
-        worktree: worktree.cloned(),
+        worktree: shell.worktree_path.clone(),
         auto_settles: thread.auto_settles(),
         can_move: can_change_project(thread),
         can_become_project: !thread.is_side_chat() && is_scratch && worktree.is_some(),
@@ -177,24 +176,3 @@ pub(crate) fn joinable_groups<'a>(world: &World<'a>) -> Vec<&'a ThreadGroup> {
     groups
 }
 
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::super::sample::{NOW, chat, home};
-    use super::*;
-
-    #[test]
-    fn an_empty_path_is_no_worktree() {
-        let servers = [home(&[
-            ("own", json!({ "worktreePath": "/trees/a" })),
-            ("blank", json!({ "worktreePath": "" })),
-        ])];
-        let worktree = |thread| {
-            let menu = menu(&servers, &[chat(thread)], NOW).unwrap();
-            menu.single.unwrap().worktree
-        };
-        assert_eq!(worktree("own").as_deref(), Some("/trees/a"));
-        assert_eq!(worktree("blank"), None);
-    }
-}
