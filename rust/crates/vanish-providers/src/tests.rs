@@ -458,6 +458,26 @@ async fn claude_signs_in_with_a_pasted_code() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_first_start_that_fails_is_tried_again() {
+    let mut setup = Setup::new();
+    let cold = setup.path("started-once").display().to_string();
+    setup.options.env.insert("FAKE_COLD".to_owned(), cold);
+    let providers = setup.start(&json!({ "antigravity": antigravity() }));
+    providers.check_new();
+    let failed = until(&providers, "antigravity", |provider| {
+        provider.status == State::Error
+    })
+    .await;
+    assert!(failed.message.unwrap().contains("local health check"));
+    let checked = until(&providers, "antigravity", |provider| {
+        provider.version.is_some()
+    })
+    .await;
+    assert_eq!(checked.status, State::Warning);
+    assert_eq!(setup.log(), "start --version\nstart --version\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn antigravity_signs_in_and_lists_its_models() {
     let setup = Setup::new();
     let providers = setup.start(&json!({ "antigravity": antigravity() }));

@@ -342,6 +342,12 @@ impl AntigravityAccount {
         let variables = instance.config.environment.as_deref().unwrap_or_default();
         let mut env = env::for_instance(base, variables);
         env::add_vendor_folders(&mut env);
+        // Else any start may first replace the program, which takes longer than a check waits.
+        env::set(
+            &mut env,
+            "AGY_CLI_DISABLE_AUTO_UPDATE",
+            Some("true".to_owned()),
+        );
         let home = env::home(base);
         let id = instance.id.as_str();
         let place = match instance.shared_antigravity(&home) {

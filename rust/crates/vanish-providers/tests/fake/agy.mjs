@@ -8,7 +8,13 @@ const say = (line) => FAKE_LOG && appendFileSync(FAKE_LOG, `${line}\n`);
 const words = process.argv.slice(2);
 say(`start ${words.join(" ")}`);
 const lines = createInterface({ input: process.stdin });
+if (!process.env.AGY_CLI_DISABLE_AUTO_UPDATE) say("may update itself");
 if (words.includes("--version")) {
+  // Its first start fails, as one does that takes too long.
+  if (process.env.FAKE_COLD && !existsSync(process.env.FAKE_COLD)) {
+    writeFileSync(process.env.FAKE_COLD, "");
+    process.exit(1);
+  }
   console.log(process.env.FAKE_VERSION ?? "1.5.30");
   process.exit(0);
 }
