@@ -1,6 +1,5 @@
 //! What an agent does with a chat: write to it, wait, stop its turn, sort it, change its model,
-//! answer its questions and order its queue (`toolkits/thread`, `OrchestratorMcpService.ts`,
-//! `ThreadMetadataMcpService.ts`).
+//! answer its questions and order its queue.
 
 use std::collections::HashMap;
 use std::time::Duration;

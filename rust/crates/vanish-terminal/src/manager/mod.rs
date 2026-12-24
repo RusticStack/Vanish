@@ -1,8 +1,8 @@
-//! The terminal sessions of all threads. Mirrors `terminal/Manager.ts`.
+//! The terminal sessions of all threads.
 //!
 //! Lock order: a thread's lock, then `state`, then a history or a terminal's input. Events are
-//! published while `state` is held, so a snapshot and a subscription taken together miss
-//! nothing and repeat nothing.
+//! published while `state` is held, so a snapshot and a subscription taken together miss nothing
+//! and repeat nothing.
 
 mod host;
 mod persist;

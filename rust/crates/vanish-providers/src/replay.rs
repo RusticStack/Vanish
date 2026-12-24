@@ -1,5 +1,5 @@
 //! The "Replay (dev)" account: recorded turns played by the server itself, for work on the
-//! interface. Replaces the status part of `DevReplayDriver.ts`.
+//! interface.
 
 use vanish_contracts::{
     ModelCapabilities, ServerProvider, ServerProviderAuthStatus as Auth, ServerProviderModel,

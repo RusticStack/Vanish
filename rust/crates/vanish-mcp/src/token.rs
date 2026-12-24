@@ -64,8 +64,7 @@ impl Tokens {
         }
     }
 
-    /// What repeated calls of one chat, or of one outside program, are told apart by
-    /// (`requestNamespace`).
+    /// What repeated calls of one chat, or of one outside program, are told apart by.
     #[must_use]
     pub fn namespace(&self, asker: &Asker) -> String {
         match asker {

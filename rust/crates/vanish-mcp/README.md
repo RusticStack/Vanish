@@ -1,7 +1,7 @@
 # vanish-mcp
 
 The tools Vanish gives to the agents of Claude Code, Codex and Antigravity, as one MCP server at
-`POST /mcp`. Replaces `apps/server/src/mcp` with its `toolkits/`, except what is listed below.
+`POST /mcp`.
 
 ## Use
 
@@ -24,7 +24,8 @@ The tools Vanish gives to the agents of Claude Code, Codex and Antigravity, as o
 ## How it works
 
 - `src/tools.json` holds the names, texts and argument schemas, one tool per line. Models were
-  evaluated with these texts: change one only together with the evals.
+  evaluated with these texts, so change one only on purpose: `tests/catalog.rs` holds them to the
+  recorded ones.
 - Nothing is kept per session. A bearer token, signed with a key of this server run, says which chat
   and which account a call comes from.
 - An agent may do what its chat may: with full access everything the user may, else nothing in a
@@ -67,11 +68,12 @@ renewed in the background: the first request after the end of a token renews it.
 agents where the server has no address (the bridge); servers that are programs, started only when
 they are used.
 
-## Different from the TypeScript server
+## Decisions
 
-- Gone: issues, pull request tools other than linking and watching (agents use `gh`), review
-  guide, themes, widgets, broadcast, voice, outside clients with sign-in, the store of workflows.
-- Tools are named `vanish_*`. Output schemas are not listed: they were two thirds of the list.
+- There are no tools for issues, for pull requests other than linking and watching (agents use
+  `gh`), review guides, themes, widgets, broadcast, voice and a store for workflows, and no outside
+  clients with sign-in.
+- Tools are named `vanish_*`. Output schemas are not listed: they would be two thirds of the list.
 - `vanish_thread_search` finds a chat by whole words and parts of them, without the app's typo
   matching and without weighing how often a chat is used.
 - No protocol session: a call without `MCP-Session-Id` is answered.
@@ -85,7 +87,7 @@ they are used.
 
 `tests/calls.rs` makes every recorded call (`tests/fixtures/calls`) again, over HTTP on a real
 database and repository, and compares answers and commands; then once more with every named request
-sent twice. `tests/catalog.rs` holds the texts to the originals and to a size.
+sent twice. `tests/catalog.rs` holds the texts to the recorded ones and to a size.
 `tests/work.rs` covers secrets and the queue, which the recordings could not reach.
 `tests/outside.rs` is a program without a token. `tests/gateway.rs` signs in to an invented server
 with an invented sign-in page, both on 127.0.0.1.
