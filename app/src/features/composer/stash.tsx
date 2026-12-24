@@ -14,9 +14,10 @@ function age(at: number, now: number): string {
 
 const fileCount = (count: number) => (count === 0 ? "" : count === 1 ? "1 file" : `${count} files`);
 
-export function StashButton(props: { data: Composing; onTake: (entry: Stashed) => void; onClosed: () => void }) {
+export function StashButton(props: { data: Composing; onTake: (entry: Stashed) => void; onDrop: (entry: Stashed) => void; onClosed: () => void }) {
   const open = signal(false);
   const entries = () => props.data.stashed();
+  const drop = (entry: Stashed) => attempt("Could not delete the prompt", props.data.dropStashed(entry.id).then(() => props.onDrop(entry)));
   return (
     <If when={entries().length > 0}>
       <Popover
@@ -52,7 +53,7 @@ export function StashButton(props: { data: Composing; onTake: (entry: Stashed) =
                     <If when={entry().snippet && entry().files > 0}><Text class="shrink-0 text-xs text-muted-foreground">{fileCount(entry().files)}</Text></If>
                     <Text class="shrink-0 text-xs text-muted-foreground">{age(entry().at, Date.now())}</Text>
                   </Press>
-                  <Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Delete from the stash" hint="Delete" onPress={() => void attempt("Could not delete the prompt", props.data.dropStashed(entry().id))} />
+                  <Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Delete from the stash" hint="Delete" onPress={() => void drop(entry())} />
                 </View>
               )}
             </Each>

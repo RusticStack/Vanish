@@ -240,7 +240,11 @@ impl Shared {
     }
 
     /// Attaches files. Gives links to those that stay where they are.
-    pub async fn attach(self: Rc<Self>, files: Vec<NewFile>) -> Result<String, String> {
+    pub async fn attach(
+        self: Rc<Self>,
+        files: Vec<NewFile>,
+        resize: bool,
+    ) -> Result<String, String> {
         let folder = files_folder()?;
         let client = live::client().ok_or("Not connected to a server.")?;
         let room = logic::MAX_ATTACHMENTS.saturating_sub(self.local.borrow().items.len());
@@ -268,7 +272,10 @@ impl Shared {
                 stage: Stage::Preparing,
                 work: None,
             });
-            waiting.push((id, logic::prepare(&client, folder.clone(), file, place)));
+            waiting.push((
+                id,
+                logic::prepare(&client, folder.clone(), file, place, resize),
+            ));
         }
         // Not held while waiting: the app may stop its client meanwhile.
         drop(client);

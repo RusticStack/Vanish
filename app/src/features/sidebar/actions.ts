@@ -1,7 +1,7 @@
 // What a click, a menu line, a shortcut or a drop does to threads, with its question before
 // and its way back after.
 import { untracked } from "nsh";
-import { attempt, chatKey, client, confirm, currentChat, findThread, navigate, route, setting, type ChatRef } from "../../shell/api";
+import { attempt, chatKey, client, confirm, currentChat, findProject, findThread, navigate, route, setting, type ChatRef } from "../../shell/api";
 import { askedToFind } from "../../shell/find";
 import { askAboutWorktree } from "../../shell/git";
 import { openPalette } from "../../shell/Palette";
@@ -130,7 +130,8 @@ function projectInUse(): { server: string; projectId: string | null } | null {
   if (at.name === "draft") return at;
   const chat = untracked(currentChat);
   const thread = chat && untracked(() => findThread(chat));
-  if (thread) return { server: thread.server, projectId: thread.projectId ?? null };
+  // A chat without a project has the id of one that the list does not know.
+  if (thread) return { server: thread.server, projectId: untracked(() => findProject(thread.server, thread.projectId ?? null))?.id ?? null };
   const first = untracked(() => client().projects()[0]);
   return first ? { server: first.server, projectId: first.id } : null;
 }

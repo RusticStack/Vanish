@@ -6,12 +6,15 @@ import { Button, cx, editableFocus, Icon, onPhone, phone, toast } from "../../ui
 import {
   attempt,
   chatWidths,
+  contextId,
   currentChat,
   draft,
   draftCarries,
   draftContexts,
   draftKey,
+  navigate,
   provideKeyContext,
+  putContext,
   registerCommands,
   registerRegion,
   removeContext,
@@ -23,15 +26,17 @@ import {
   type ChatProps,
 } from "../../shell/api";
 import { scrollChat } from "../../shell/chat-scroll";
-import { chatLink, draggedChats } from "../../shell/composer";
+import { chatLink, draggedChats, draggedFile } from "../../shell/composer";
+import { clearContexts, moveContexts } from "../../shell/contexts";
 import { pathOf } from "../../shell/file-uri";
 import { setNextModel } from "../../shell/next-model";
+import { openAccounts } from "../../shell/project-settings";
 import { provideDraftFiles } from "../../shell/unsent";
 import { BranchNotice } from "../../shell/git";
-import { AddSecretDialog } from "./add-secret";
+import { AddSecretDialog, type PastedKey } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
 import { composing, provideComposing, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
-import { Field, type FieldHandle } from "./field";
+import { Field, type FieldHandle, type OpenTrigger } from "./field";
 import { fixtureComposing } from "./fixture";
 import { AttachButton, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
 import { forgetLater, isSentLater } from "./later";
@@ -53,6 +58,9 @@ if (Live.fixtures()) provideDraftFiles({ move: (from, to) => void fixtureComposi
 
 /** A lost connection is mentioned after this long: most come back sooner. */
 const OFFLINE_AFTER = 2_000;
+
+/** Where the contexts of a prompt put aside wait for it. */
+const stashKey = (id: string) => `stash/${id}`;
 
 export function Composer(props: ChatProps) {
   const key = computed(() => draftKey(props));
@@ -175,12 +183,13 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
         if ((offer.files.length === 0 || (await attach(offer.files))) && offer.send && !question()) send("send");
       });
   });
-  /** A pasted key never stands in the text: a private file does. */
+  /** Keys within a longer text: private files take their places. */
   const secure = async (pasted: string) => {
     const asText = { label: "Paste it as text", onPress: () => field?.insert(pasted) };
     try {
-      field?.insert(await data.secure(pasted));
-      toast({ type: "info", title: "The key is kept out of the chat", description: "This chat's commands can read it from a private file for 24 hours." });
+      const secured = await data.secure(pasted);
+      field?.insert(secured);
+      toast({ type: "info", title: "The keys are kept out of the chat", description: "This chat's commands can read them from private files for 24 hours." });
     } catch (error) {
       toast({ type: "error", title: "The key was not pasted", description: error instanceof Error ? error.message : String(error), actions: [asText] });
     }
@@ -195,7 +204,14 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       return true;
     }
     if (!question() && data.hasKey(paste.text)) {
-      void secure(paste.text);
+      const key = data.onlyKey(paste.text);
+      if (key) addingSecret.set({ ...key, text: paste.text });
+      else void secure(paste.text);
+      return true;
+    }
+    const chat = literal() ? null : data.pastedChat(paste.text);
+    if (chat) {
+      field?.insertWord(chat);
       return true;
     }
     if (paste.text.length < LARGE_PASTE || question()) return false;
@@ -203,7 +219,8 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     return true;
   };
 
-  const addingSecret = signal(false);
+  /** The dialog for a secret is open, for the key that was pasted. */
+  const addingSecret = signal<PastedKey | "new" | null>(null);
   const addSecret = async (name: string, value: string): Promise<string | null> => {
     try {
       field?.insert(`${await data.storeSecret(name, value)} `);
@@ -213,10 +230,24 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     }
   };
 
+  /** What the skill says takes the place of its name, unless the text changed meanwhile. */
+  const insertSkill = async (suggestion: Suggestion, trigger: OpenTrigger) => {
+    const before = untracked(text);
+    const put = (says: string) => {
+      if (untracked(text) === before) field?.accept({ ...suggestion, insert: says }, trigger);
+    };
+    await attempt("Could not insert the skill", data.skillText(suggestion.insert.replace(/^\$/, "")).then(put));
+    focusField();
+  };
+
   const choose = (suggestion: Suggestion) => {
     const trigger = untracked(menu.trigger);
     menu.close();
     if (!trigger) return;
+    if (trigger.marker === ":") {
+      void insertSkill(suggestion, trigger);
+      return;
+    }
     field?.accept(suggestion, trigger);
     switch (suggestion.action) {
       case "model":
@@ -229,7 +260,10 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
         void out.fork();
         break;
       case "secret":
-        addingSecret.set(true);
+        addingSecret.set("new");
+        return;
+      case "limits":
+        runCommand("composer.usage");
         return;
     }
     focusField();
@@ -250,12 +284,25 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   const canStash = computed(() => !literal() && (/\S/.test(draft(key)) || data.attachments().length > 0));
   const stash = async () => {
     const text = untracked(() => draft(key));
+    const leaving = `stash/${key}`;
     setDraft(key, "");
-    if (!(await attempt("Could not put the prompt aside", data.stash(text)))) appendDraft(key, text);
+    moveContexts(key, leaving);
+    try {
+      moveContexts(leaving, stashKey((await data.stash(text)) ?? ""));
+    } catch (error) {
+      toast({ type: "error", title: "Could not put the prompt aside", description: error instanceof Error ? error.message : String(error) });
+      moveContexts(leaving, key);
+      appendDraft(key, text);
+    }
     focusField();
   };
   const unstash = async (entry: Stashed) => {
-    await attempt("Could not take the prompt back", data.unstash(entry.id).then((text) => text && appendDraft(key, text)));
+    const back = async () => {
+      const text = await data.unstash(entry.id);
+      moveContexts(stashKey(entry.id), key);
+      if (text) appendDraft(key, text);
+    };
+    await attempt("Could not take the prompt back", back());
     queueMicrotask(() => {
       focusField();
       field?.toEnd();
@@ -277,7 +324,17 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     const own: Notice[] = [];
     const add = (id: string, tone: Notice["tone"], title: string, detail: string | null, action?: string) =>
       own.push({ id, tone, title, detail, actions: action ? [{ id, label: action }] : [], dismissible: false });
-    if (offline() && !later()) add("offline", "warning", "Reconnecting", "What you type is kept.");
+    if (offline() && !later()) {
+      const at = data.server();
+      own.push({
+        id: "offline",
+        tone: at.givenUp ? "error" : "warning",
+        title: at.givenUp ? `${at.label} is offline` : `${at.label} is reconnecting`,
+        detail: [at.reason?.replace(/\.?$/, "."), "What you type is kept."].filter(Boolean).join(" "),
+        actions: [...(at.remote ? [{ id: "disconnect", label: "Disconnect" }] : []), { id: "reconnect", label: at.givenUp ? "Reconnect" : "Retry now" }],
+        dismissible: false,
+      });
+    }
     if (question()) return own;
     if (state.editing()) add("editing", "info", "Editing a waiting message", null, "Cancel");
     if (state.fresh()) add("fresh", "info", "Your next message starts a fresh session", "The agent will not see earlier messages.", "Keep the session");
@@ -289,6 +346,9 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     if (notice.id === "editing") cancelEdit();
     else if (notice.id === "fresh") state.fresh.set(false);
     else if (notice.id === "held") release();
+    else if (action === "reconnect") data.reconnect();
+    else if (action === "disconnect") void attempt("Could not disconnect", data.disconnect()).then((done) => done && navigate({ name: "home" }));
+    else if (action === "set-up") openAccounts(target.server);
     else void attempt("That did not work", data.act(notice.id, action));
   };
 
@@ -298,6 +358,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   const hasContent = computed(() => (literal() ? /\S/.test(text()) : out.hasContent()));
   const refuses = computed(() => approvals().length > 0 && /\S/.test(draft(key)));
   const offersCompaction = () => data.compaction() !== null && !literal() && !state.fresh() && !running();
+  const asking = () => front() !== undefined;
   const hint = () => {
     const asked = front();
     if (asked?.plan) return "Say what to change in the plan";
@@ -324,12 +385,15 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     return { icon: "corner-up-right", label: "Steer", hint: why ?? "Send into the running turn. Ctrl-click sends it after the turn.", disabled };
   });
 
+  /** Enter makes a new line, and Ctrl+Enter sends. */
+  const mustModify = computed(() => setting("sendShortcut") === "mod-enter" || (setting("sendShortcut") === "mod-enter-multiline" && text().includes("\n")));
   const useKeys = takeKeys(data, !beside || justStarted);
   const mine = hasKeys(data);
   provideKeyContext("composerFocus", fieldFocused, mine);
   provideKeyContext("composerEmpty", () => fieldFocused() && !question() && !state.editing() && !out.hasContent(), mine);
   provideKeyContext("turnRunning", running, mine);
   provideKeyContext("draftThreadRoute", () => fieldFocused() && target.chat === null, mine);
+  provideKeyContext("composerRequiresModifier", mustModify, mine);
   effect(() => {
     if (!mine()) return;
     registerRegion("composer", (typed) => {
@@ -343,7 +407,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   };
   registerCommands([
     { id: "thread.stop", title: "Stop the agent", icon: "circle-stop", enabled: () => running() && !stopping(), run: stop },
-    { id: "composer.sendAlternate", enabled: hasContent, run: () => send(setting("composerRequiresModifier") ? "send" : "alternate") },
+    { id: "composer.sendAlternate", enabled: hasContent, run: () => send("alternate") },
     { id: "composer.sendBackground", enabled: () => target.chat === null && hasContent(), run: () => send("background") },
     { id: "composer.sendAndNewThread", enabled: hasContent, run: () => send("new") },
     { id: "composer.sendAndNextThread", enabled: hasContent, run: () => send("next") },
@@ -352,7 +416,8 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       if (first) void attempt("Could not send the message", data.sendQueued(first.runId));
     } },
     { id: "thread.editQueuedMessage", title: "Edit the last waiting message", icon: "pencil", enabled: () => data.queue().length > 0 && !question() && !state.editing(), run: () => edit(data.queue().at(-1)!) },
-    { id: "composer.stash", title: "Put the prompt aside", icon: "bookmark", enabled: canStash, run: () => void stash() },
+    // In the empty field it brings back what was put aside last.
+    { id: "composer.stash", title: "Put the prompt aside", icon: "bookmark", enabled: () => canStash() || (!literal() && data.stashed().length > 0), run: () => void (canStash() ? stash() : unstash(data.stashed()[0]!)) },
     { id: "composer.focus", title: "Write a message", icon: "square-pen", run: focusField },
   ], mine);
   usePromptLinks({ key, target, data, text, mine });
@@ -370,7 +435,9 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     const dropped = draggedChats(value).filter(({ chat }) => chat.server === target.server && chat.thread !== target.chat?.thread);
     return dropped.length > 0 && untracked(() => question()?.question().allowCustomAnswer ?? true) ? dropped : null;
   };
-  const chatOver = signal(false);
+  /** A row of the file tree, for a message and not for an answer. */
+  const droppedFile = (value: unknown) => (untracked(literal) ? null : draggedFile(value));
+  const carriedOver = signal(false);
 
   return (
     <View
@@ -381,13 +448,15 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
         else if (event.links.length > 0) field?.insert(event.links.join(" "));
         focusField();
       }}
-      canDrop={(value: unknown) => droppable(value) !== null}
-      onDragOver={() => chatOver.set(true)}
-      onDragLeave={() => chatOver.set(false)}
+      canDrop={(value: unknown) => droppable(value) !== null || droppedFile(value) !== null}
+      onDragOver={() => carriedOver.set(true)}
+      onDragLeave={() => carriedOver.set(false)}
       onDrop={(event: { value: unknown }) => {
-        chatOver.set(false);
+        carriedOver.set(false);
         const dropped = droppable(event.value);
+        const path = droppedFile(event.value);
         if (dropped) field?.insertWord(dropped.map(({ chat, title }) => chatLink(chat, title)).join(" "));
+        else if (path) putContext(key, { id: contextId(), kind: "mention", label: path.split("/").at(-1) || path, path });
         focusField();
       }}
       onFocusIn={useKeys}
@@ -397,14 +466,14 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
         <Notices notices={notices()} onAct={act} />
         <If when={!question()}>
           <GoalLine data={data} />
-          <Queue data={data} editing={state.editing()} onEdit={edit} />
+          <Queue data={data} server={target.server} editing={state.editing()} onEdit={edit} />
         </If>
         <Requests data={data} state={state} requests={waiting()} fieldFocused={fieldFocused()} onCard={(made) => (card = made)} />
         <If when={target.chat}>{(chat) => <BranchNotice chat={chat()} typed={hasContent()} />}</If>
         <View
           ref={(made: ViewRef) => box.set(made)}
           onLayout={(event) => width.set(event.bounds.size.width)}
-          class={cx("rounded-2xl border bg-card", chatOver() ? "border-primary" : fieldFocused() ? "border-ring/50" : "border-border")}
+          class={cx("rounded-2xl border bg-card", carriedOver() ? "border-primary" : fieldFocused() ? "border-ring/50" : "border-border")}
         >
           <If when={!literal()}>
             <AttachmentStrip
@@ -428,7 +497,10 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
                 placeholder={question()?.placeholder() ?? hint()}
                 accessibilityLabel={question() ? "Your answer" : "Message"}
                 readOnly={question() !== null && !question()!.question().allowCustomAnswer}
-                requiresModifier={onPhone() || setting("composerRequiresModifier")}
+                requiresModifier={onPhone() || mustModify()}
+                rich={setting("composerRichTextEnabled")}
+                offered={literal() || asking() ? null : data.nextPrompt()}
+                onDismissOffered={data.dismissNextPrompt}
                 literal={question() !== null}
                 menuOpen={menu.choosing()}
                 onMenuKey={(pressed) => {
@@ -469,9 +541,9 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
           </If>
           <View class={cx("min-h-11 flex-row items-center px-2 pb-2 pt-1", !onPhone() && "gap-1")}>
             <If when={!question()}>
-              <AttachButton data={data} ref={(view) => (afterField = view)} disabled={state.editing() !== null} onFiles={attach} onClosed={backToField} />
+              <AttachButton data={data} ref={(view) => (afterField = view)} disabled={state.editing() !== null} onFiles={attach} onSecret={() => addingSecret.set("new")} onClosed={backToField} />
               <PlanSwitch data={data} disabled={false} />
-              <StashButton data={data} onTake={(entry) => void unstash(entry)} onClosed={backToField} />
+              <StashButton data={data} onTake={(entry) => void unstash(entry)} onDrop={(entry) => clearContexts(stashKey(entry.id))} onClosed={backToField} />
             </If>
             <If when={(question()?.index() ?? 0) > 0}>
               <Button variant="ghost-muted" size="sm" icon="arrow-left" label="Previous" accessibilityLabel="Previous question" onPress={() => question()?.back()} />
@@ -535,13 +607,16 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
             </If>
           </View>
         </View>
-        {target.chat === null ? <Strip target={target} data={data} onClosed={backToField} /> : null}
+        <If when={target.chat === null || (setting("persistComposerContextStrip") && !props.embedded)}>
+          <Strip target={target} data={data} onClosed={backToField} />
+        </If>
       </View>
       <AddSecretDialog
-        open={addingSecret()}
+        secret={addingSecret()}
         onAdd={addSecret}
+        onPlain={(plain) => field?.insert(plain)}
         onClose={() => {
-          addingSecret.set(false);
+          addingSecret.set(null);
           queueMicrotask(focusField);
         }}
       />

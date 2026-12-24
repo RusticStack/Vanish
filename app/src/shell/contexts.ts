@@ -56,7 +56,15 @@ export interface PageNote extends Base {
   details: unknown;
 }
 
-export type DraftContext = ReviewComment | TerminalExcerpt | FileMention | PageNote;
+/** The answer a message replies to, as Rust made the record. A draft has one at most. */
+export interface ReplyTo extends Base {
+  kind: "response";
+  itemId: string;
+  citation: { text: string };
+  subagents?: unknown;
+}
+
+export type DraftContext = ReviewComment | TerminalExcerpt | FileMention | PageNote | ReplyTo;
 
 export const contextLimits = { label: 200, path: 2048, comment: 16_000, excerpt: 32_000, pageNote: 8_000 };
 
@@ -120,9 +128,11 @@ let serial = 0;
 /** An id of the form the server takes. */
 export const contextId = () => `c${Date.now().toString(36)}${(serial++).toString(36)}`;
 
-/** Adds one, or replaces the one with the same id. */
-export const putContext = (key: string, context: DraftContext) =>
-  change(key, (list) => (list.some((item) => item.id === context.id) ? list.map((item) => (item.id === context.id ? context : item)) : [...list, context]));
+/** Adds one, or replaces the one with the same id, or the answer that was replied to before. */
+export const putContext = (key: string, context: DraftContext) => {
+  const same = (item: DraftContext) => item.id === context.id || (item.kind === "response" && context.kind === "response");
+  change(key, (list) => (list.some(same) ? list.map((item) => (same(item) ? context : item)) : [...list, context]));
+};
 
 export const removeContext = (key: string, id: string) =>
   change(key, (list) => (list.some((item) => item.id === id) ? list.filter((item) => item.id !== id) : list));
@@ -130,8 +140,13 @@ export const removeContext = (key: string, id: string) =>
 /** They go to another draft with its text. */
 export function moveContexts(from: string, to: string) {
   if (from === to) return;
-  for (const context of untracked(entry(from))) putContext(to, context);
-  clearContexts(from);
+  const move = () => {
+    for (const context of untracked(entry(from))) putContext(to, context);
+    clearContexts(from);
+  };
+  move();
+  // What was kept before the app was started may not be read yet.
+  void reads.get(from)!.then(move);
 }
 
 /** A file made in the app, such as the picture of a page note, or one another app of the phone shared. */

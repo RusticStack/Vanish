@@ -10,6 +10,7 @@ export {
   GitDialogs,
   GitHost,
   GitSection,
+  keepRepositories,
   setWorkspaceChoice,
   workspaceChoice,
   WorkspacePicker,

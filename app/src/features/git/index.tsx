@@ -2,7 +2,7 @@
 // sidebar (../../shell/git).
 export { approveWorktreeCommands, askAboutWorktree } from "./actions";
 export { BaseBranchPicker, BranchPicker, type GitPickerProps } from "./branch-picker";
-export { chatRepositories } from "./data";
+export { chatRepositories, keepRepositories } from "./data";
 export { GitDialogs, GitHost } from "./host";
 export { BranchNotice } from "./notice";
 export { GitSection } from "./section";
