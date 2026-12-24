@@ -7,7 +7,7 @@ import { hasComputers } from "../../features/phone/computers";
 import { useNotices } from "../../features/phone/notices";
 import { useShared } from "../../features/phone/shared";
 import { Welcome } from "../../features/phone/welcome";
-import { Toaster } from "../../ui";
+import { onePage, Toaster, useForm } from "../../ui";
 import { useAppearance } from "../appearance";
 import { chatKey, client, findThread } from "../client";
 import { DialogHost } from "../dialogs";
@@ -28,6 +28,7 @@ import { Home, homeTab } from "./Home";
 import { SettingsPageView } from "./settings";
 import { SurfaceView } from "./Surface";
 import { leaveSurface, surfacePages, useSurfaces, type SurfacePage } from "./surfaces";
+import { Wide } from "./Wide";
 
 type PhonePage = Route | SurfacePage;
 
@@ -119,6 +120,7 @@ function Pages() {
 }
 
 export function Phone() {
+  useForm();
   void loadSettings();
   useShellCommands();
   useShortcuts();
@@ -142,7 +144,7 @@ export function Phone() {
     <View class="flex-1 bg-background text-foreground">
       <If when={settingsLoaded()}>
         <If when={!welcome()} else={<Welcome onDone={() => welcome.set(false)} />}>
-          <Pages />
+          <If when={onePage()} else={<Wide />}><Pages /></If>
           <SendLater />
         </If>
       </If>

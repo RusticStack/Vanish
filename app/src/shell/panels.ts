@@ -5,7 +5,7 @@ import { ChatAlone, Live } from "vanish-native";
 import { chatKey, type ChatRef } from "./client";
 import { route } from "./navigation";
 import type { IconName } from "../ui";
-import { onPhone } from "../ui/form";
+import { onePage } from "../ui/form";
 
 export const surfaceKinds = {
   preview: { title: "Browser", icon: "globe", key: "b" },
@@ -89,7 +89,7 @@ const read = Storage.getItem(KEY)
     const list: unknown = text ? JSON.parse(text) : [];
     if (!Array.isArray(list)) return;
     // On a phone a panel is a page of its own, and a chat opens as itself.
-    const stored = (list as [string, PanelState][]).map(([key, state]): [string, PanelState] => [key, onPhone() ? { ...state, open: false } : state]);
+    const stored = (list as [string, PanelState][]).map(([key, state]): [string, PanelState] => [key, onePage() ? { ...state, open: false } : state]);
     states.set(new Map([...stored, ...untracked(states)]));
   })
   .catch((error) => console.warn("the open panels could not be read", error));
@@ -253,7 +253,7 @@ export const showSurfaceList = () => here((state) => ({ ...state, open: true, ac
 
 /** The terminals under the chat; on a phone they are a page like the other panels. */
 export function setTerminalOpen(open: boolean) {
-  if (!onPhone()) here((state) => ({ ...state, terminal: open }));
+  if (!onePage()) here((state) => ({ ...state, terminal: open }));
   else if (open) openSurface("terminal");
   else closeSurface("terminal");
 }
@@ -265,7 +265,7 @@ function byPage<T>() {
   return {
     of: (id: string) => given().get(id),
     provide(id: string, value: T) {
-      if (!onPhone()) return;
+      if (!onePage()) return;
       given.set(new Map(untracked(given)).set(id, value));
       cleanup(() => {
         if (untracked(given).get(id) !== value) return;

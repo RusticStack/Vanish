@@ -3,7 +3,7 @@
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { TerminalList as Listing, Terminals, type TerminalListing } from "vanish-native";
 import { attempt, client, confirm, focusRegion, focusWithin, liveValue, provideKeyContext, providePageActions, registerCommands, registerRegion, setting } from "../../shell/api";
-import { Button, EmptyState, Menu, onPhone, Split, SplitPanel, trackEditable, type MenuEntry } from "../../ui";
+import { Button, EmptyState, Menu, onePage, onPhone, Split, SplitPanel, trackEditable, type MenuEntry } from "../../ui";
 import { activate, activeGroup, add, canSplit, close, ended, follow, freeId, idleTerminal, labelOf, split, step, terminalsOf, type Layout } from "./layout";
 import { Pane, type PaneRef } from "./pane";
 import { change, closingOf, inPanel, layoutOf, layoutsReady, phoneSizes, phoneText, setClosing, takeScripts, type Home, type Script } from "./state";
@@ -257,13 +257,13 @@ export function TerminalArea(props: {
             );
           }}
         </Each>
-        <If when={group() !== undefined && !several() && !finding() && !onPhone()}>
+        <If when={group() !== undefined && !several() && !finding() && !onePage()}>
           <View class="absolute right-2 top-2 flex-row items-center rounded-md border border-border bg-background">
             <Buttons layout={layout()} actions={actions} />
           </View>
         </If>
       </View>
-      <If when={several() && !onPhone()}>
+      <If when={several() && !onePage()}>
         <TerminalList layout={layout()} label={label} actions={actions} />
       </If>
     </View>

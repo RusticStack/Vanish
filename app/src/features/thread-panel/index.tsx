@@ -5,7 +5,7 @@ import { client } from "../../shell/api";
 import { FamilySections } from "../../shell/family";
 import { chooseEditor, editorsOf, openInEditor, preferredEditor } from "../../shell/files";
 import { GitSection, workspaceChoice, WorkspacePicker } from "../../shell/git";
-import { ContextMenu, cx, EditorIcon, Icon, onPhone } from "../../ui";
+import { ContextMenu, cx, EditorIcon, Icon, onePage, onPhone } from "../../ui";
 import { Automations } from "./automations";
 import { followPanel, type Beside, type ThreadPanelState } from "./data";
 import { MachineLoadRows } from "./machine-load";
@@ -75,7 +75,7 @@ export function ThreadPanel(props: Beside) {
         <ContextMenu
           items={choices()}
           trigger={
-            <View class={cx("max-h-full", onPhone() ? "w-full" : "w-70 rounded-2xl border border-border bg-card")} accessibilityLabel="Thread details" role="group">
+            <View class={cx("max-h-full", onePage() ? "w-full" : "w-70 rounded-2xl border border-border bg-card")} accessibilityLabel="Thread details" role="group">
               <Scroll class="min-h-0 shrink" contentClass="gap-0.5 p-2">
                 <If when={shows("server")}><Server server={props.server} thisMachine={panel().thisMachine} /></If>
                 <If when={git()}>{(project) => <WorkspacePicker chat={props.chat} server={props.server} projectId={project()} layout="panel" />}</If>

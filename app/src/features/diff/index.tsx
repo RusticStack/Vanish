@@ -1,7 +1,7 @@
 // The diff panel: what changed on the branch, since the last commit, in a commit or a turn.
 import { batch, computed, effect, linkedSignal, signal, Text, untracked, View } from "nsh";
 import type { ComparisonInput } from "vanish-native";
-import { Button, EmptyState, onPhone, ScrollArea, Skeleton, Split, SplitPanel } from "../../ui";
+import { Button, EmptyState, onePage, ScrollArea, Skeleton, Split, SplitPanel } from "../../ui";
 import { chatFolder, copyReference, findProject, findThread, providePageBack, registerCommands, setting, type PanelProps } from "../../shell/api";
 import { chatRepositories } from "../../shell/git";
 import { Code, type CodeControl } from "./code";
@@ -123,11 +123,11 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
   const revealed = linkedSignal<string | null>(() => (scope(), null));
   const reveal = (path: string) => {
     revealed.set(path);
-    if (!onPhone()) return code?.reveal(path);
+    if (!onePage()) return code?.reveal(path);
     setTreeOpen(false);
     requestAnimationFrame(() => code?.reveal(path));
   };
-  if (onPhone()) setTreeOpen(true);
+  if (onePage()) setTreeOpen(true);
   providePageBack(untracked(() => props.surface.id), () => (treeOpen() || state()?.files === 0 ? null : () => setTreeOpen(true)));
   // A file asked for from outside, once its comparison is there.
   effect(() => {
@@ -268,7 +268,7 @@ function Comparison(
           </View>
         )}
       </If>
-      {onPhone() ? (
+      {onePage() ? (
         <>
           <View class={withTree() ? "hidden" : "min-h-0 flex-1"}>{body()}</View>
           <If when={withTree()}>

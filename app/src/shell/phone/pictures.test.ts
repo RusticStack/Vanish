@@ -193,3 +193,36 @@ test("every settings page", async () => {
     await app.waitFor("role:tab[Settings]");
   }
 }, SLOW);
+
+test("a tablet", async () => {
+  const wide = { width: 1280, height: 800 };
+  const app = await start("./chat-app.tsx", wide);
+  await app.waitFor("label:Sidebar");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("id:message");
+  await shot(app, "tablet");
+  await app.press("label:Toggle right panel");
+  await app.press("Diff");
+  await app.press("label:Diff options");
+  await app.press("File tree");
+  await shot(app, "tablet-diff");
+  await app.press("Opus 5.6");
+  await app.waitFor("label:Search models");
+  await shot(app, "tablet-model");
+  await app.press("Haiku 5.5");
+  await app.waitUntil(() => !app.shows("label:Search models"));
+  await app.press("label:Diff options");
+  await app.waitFor("Side by side");
+  await shot(app, "tablet-menu");
+}, SLOW);
+
+test("an unfolded phone", async () => {
+  const app = await start("./chat-app.tsx", { width: 674, height: 841 });
+  await app.waitFor("label:Sidebar");
+  await shot(app, "unfolded");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("id:message");
+  await shot(app, "unfolded-chat");
+  await app.press("label:Settings");
+  await shot(app, "unfolded-settings");
+}, SLOW);

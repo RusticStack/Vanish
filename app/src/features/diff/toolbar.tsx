@@ -1,7 +1,7 @@
 // The row above a comparison: what is compared, its totals and how it is shown.
 import { computed, signal, Text, View } from "nsh";
 import { Diffs, type ChatFolderState, type ChatRepository, type CommitList, type ComparisonState } from "vanish-native";
-import { Button, Icon, Menu, onPhone, Tabs, tooltip, type MenuEntry } from "../../ui";
+import { Button, Icon, Menu, onePage, onPhone, Tabs, tooltip, type MenuEntry } from "../../ui";
 import { clockTime, DiffStat, setSetting, setting, timeAgo, type ChatRef } from "../../shell/api";
 import { BasePicker } from "./base-picker";
 import { choice, choose, hideTests, setHideTests, setTreeOpen, treeOpen, type DiffScope } from "./state";
@@ -126,8 +126,10 @@ export function Toolbar(props: ToolbarProps) {
   if (onPhone()) {
     const more = (): MenuEntry[] => [
       git() && props.repository !== null && { label: "Refresh", icon: "refresh-cw", onSelect: () => props.onRefresh() },
-      !treeOpen() && { label: anyOpen() ? "Collapse all files" : "Expand all files", icon: anyOpen() ? "chevrons-down-up" : "chevrons-up-down", onSelect: () => props.onFoldAll(!anyOpen()) },
+      (!treeOpen() || !onePage()) && { label: anyOpen() ? "Collapse all files" : "Expand all files", icon: anyOpen() ? "chevrons-down-up" : "chevrons-up-down", onSelect: () => props.onFoldAll(!anyOpen()) },
+      !onePage() && { label: "File tree", checked: treeOpen(), onSelect: () => setTreeOpen(!treeOpen()) },
       "separator",
+      !onePage() && { label: "Side by side", checked: setting("diffLayout") === "split", onSelect: () => setSetting("diffLayout", setting("diffLayout") === "split" ? "stacked" : "split") },
       { label: "Wrap lines", checked: props.wrap, onSelect: () => props.onWrap(!props.wrap) },
       { label: "Hide whitespace changes", checked: props.whitespaceHidden, onSelect: () => props.onWhitespace(!props.whitespaceHidden) },
       tests() > 0 && { label: "Hide test files", checked: hideTests(), onSelect: () => setHideTests(!hideTests()) },
