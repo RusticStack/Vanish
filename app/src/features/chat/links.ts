@@ -1,18 +1,15 @@
 // Where a link in a message leads.
-import { openUrl } from "nsh";
 import { ChatLinks } from "vanish-native";
+import { openWebLink } from "../../shell/browser";
 import { openFile } from "../../shell/files";
 import { parseLink } from "../../shell/links";
 import { navigate, openSurface, setting, type ChatRef } from "../../shell/api";
-import { toast } from "../../ui";
 import type { ChatView } from "./view";
 
 const safe = /^(https?|mailto|irc|ircs|xmpp):/i;
 
 export async function openWeb(url: string) {
-  if (!safe.test(url)) return;
-  const opened = (await openUrl(url).catch(() => ({ opened: false }))).opened;
-  if (!opened) toast({ type: "error", title: "Unable to open link in browser", description: url });
+  if (safe.test(url)) await openWebLink(url);
 }
 
 export function openLink(view: ChatView, url: string) {

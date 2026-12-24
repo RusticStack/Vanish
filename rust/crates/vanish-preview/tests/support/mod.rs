@@ -4,9 +4,20 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
+use serde_json::{Value, json};
+use tokio::io::{
+    AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader, DuplexStream, ReadHalf,
+    WriteHalf,
+};
 use tokio::net::{TcpListener, TcpStream};
+use vanish_contracts::{EnvironmentId, PreviewSessionSnapshot, ThreadId};
+use vanish_preview::browsers::BrowsersOptions;
+use vanish_preview::install::Install;
+use vanish_preview::{Preview, PreviewOptions, ToolAnswer, ToolCaller, ToolContent};
+use vanish_preview_wire::stream::{FromServer, FromViewer, Open};
+use vanish_rpc::ws::{self, Compression, Message, Reader, Writer};
 
 /// The path of the pinned headless shell; see the README.
 pub fn executable() -> PathBuf {
@@ -15,12 +26,197 @@ pub fn executable() -> PathBuf {
         .expect("VANISH_TEST_BROWSER names the headless shell")
 }
 
+pub struct Running {
+    pub preview: Preview,
+    pub folder: tempfile::TempDir,
+}
+
+/// A server's browser with the browser under test, in a folder of its own.
+pub fn preview() -> Running {
+    preview_idle(None)
+}
+
+pub fn preview_idle(idle: Option<Duration>) -> Running {
+    let folder = tempfile::tempdir().unwrap();
+    let preview = Preview::new(PreviewOptions {
+        browsers: BrowsersOptions {
+            folder: folder.path().join("server-browser"),
+            // {base}/tools/chrome-headless-shell/{platform}/{version}/{program}
+            install: Install::new(executable().ancestors().nth(5).unwrap()),
+            setup_command: "vanish browser-setup".to_owned(),
+            launcher: None,
+            scripts: Vec::new(),
+            idle,
+        },
+        attachments: folder.path().join("attachments"),
+        screenshots: folder.path().join("browser-artifacts"),
+        runtime: tokio::runtime::Handle::current(),
+    });
+    Running { preview, folder }
+}
+
+/// Ends a process this test started, as a crash would.
+pub fn end(pid: u32) {
+    let pid = pid.to_string();
+    let ended = if cfg!(windows) {
+        std::process::Command::new("taskkill").args(["/F", "/PID", &pid]).output()
+    } else {
+        std::process::Command::new("kill").args(["-9", &pid]).output()
+    };
+    assert!(ended.unwrap().status.success());
+}
+
+pub fn caller(session: &str) -> ToolCaller {
+    ToolCaller {
+        environment_id: EnvironmentId::new("environment-1").unwrap(),
+        thread_id: ThreadId::new("thread-1").unwrap(),
+        session: session.to_owned(),
+        attachments: "thread-1".to_owned(),
+    }
+}
+
+impl Running {
+    /// Calls a tool as the agent of the session.
+    pub async fn call(&self, session: &str, tool: &str, input: Value) -> Result<Value, String> {
+        let answer = self.preview.tool(&caller(session), tool, input).await;
+        let ToolContent::Text(text) = answer.content.last().unwrap() else {
+            panic!("{tool} answered with a picture");
+        };
+        if answer.is_error {
+            return Err(text.clone());
+        }
+        Ok(answer.structured.unwrap_or_else(|| text.clone().into()))
+    }
+
+    pub async fn snapshot(&self, session: &str, image: bool) -> ToolAnswer {
+        let input = json!({ "includeImage": image });
+        self.preview.tool(&caller(session), "preview_snapshot", input).await
+    }
+
+    /// The value of an expression in the agent's tab.
+    pub async fn value(&self, session: &str, expression: &str) -> Value {
+        let input = json!({ "expression": expression });
+        self.call(session, "preview_evaluate", input).await.unwrap()["value"].clone()
+    }
+
+    /// Opens a tab as the user does.
+    pub fn open(&self, url: &str) -> PreviewSessionSnapshot {
+        let input = json!({ "threadId": "thread-1", "url": url });
+        self.preview.open(serde_json::from_value(input).unwrap()).unwrap()
+    }
+}
+
+/// The user's side of a tab's stream. It draws every picture at once, unless told to be slow.
+pub struct Viewer {
+    reader: Reader<ReadHalf<DuplexStream>>,
+    writer: Writer<WriteHalf<DuplexStream>>,
+    pub said: Vec<FromServer>,
+    pub pictures: Vec<Vec<u8>>,
+    pub slow: bool,
+    pub closed: Option<(u16, String)>,
+}
+
+impl Viewer {
+    pub async fn new(preview: &Preview, tab: &str) -> Self {
+        Self::with(preview, tab, |_| ()).await
+    }
+
+    pub async fn with(preview: &Preview, tab: &str, change: impl FnOnce(&mut Open)) -> Self {
+        let mut open = Open::parse(&format!("threadId=thread-1&tabId={tab}")).unwrap();
+        change(&mut open);
+        let (near, far) = tokio::io::duplex(8 * 1024 * 1024);
+        let preview = preview.clone();
+        tokio::spawn(async move {
+            let (_, socket) = ws::accept(far, Compression::Off).await.unwrap();
+            preview.watch(&open, socket, std::future::pending()).await;
+        });
+        let socket = ws::connect(near, "localhost", "/", &[], Compression::Off).await.unwrap();
+        let (reader, writer) = socket.split();
+        Self {
+            reader,
+            writer,
+            said: Vec::new(),
+            pictures: Vec::new(),
+            slow: false,
+            closed: None,
+        }
+    }
+
+    pub async fn say(&mut self, message: &FromViewer) {
+        let text = serde_json::to_string(message).unwrap();
+        self.writer.push_text(&text, Compression::Off).unwrap();
+        self.writer.flush().await.unwrap();
+    }
+
+    /// Takes one message; false when nothing came in time or the stream has ended.
+    pub async fn step(&mut self, patience: Duration) -> bool {
+        let Ok(next) = tokio::time::timeout(patience, self.reader.next()).await else {
+            return false;
+        };
+        match next {
+            Ok(Message::Binary(picture)) => {
+                if !picture.is_empty() {
+                    self.pictures.push(picture);
+                }
+                if !self.slow {
+                    self.say(&FromViewer::Ack).await;
+                }
+            }
+            Ok(Message::Text(text)) => self.said.push(serde_json::from_str(&text).unwrap()),
+            Ok(Message::Close(reason)) => {
+                self.closed = reason;
+                return false;
+            }
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+        true
+    }
+
+    /// Follows the stream for a while and counts its pictures.
+    pub async fn follow(&mut self, time: Duration) -> usize {
+        let before = self.pictures.len();
+        let end = tokio::time::Instant::now() + time;
+        while self
+            .step(end.saturating_duration_since(tokio::time::Instant::now()))
+            .await
+        {}
+        self.pictures.len() - before
+    }
+
+    /// Waits for a message, one of those that came before too.
+    pub async fn until<T>(&mut self, find: impl Fn(&FromServer) -> Option<T>) -> T {
+        let mut seen = 0;
+        loop {
+            if let Some(found) = self.said[seen..].iter().find_map(&find) {
+                return found;
+            }
+            seen = self.said.len();
+            assert!(
+                self.step(Duration::from_secs(20)).await,
+                "the message never came: {:?} {:?}",
+                self.said,
+                self.closed
+            );
+        }
+    }
+
+    /// Waits for the next picture.
+    pub async fn picture(&mut self) -> Vec<u8> {
+        let before = self.pictures.len();
+        while self.pictures.len() == before {
+            assert!(self.step(Duration::from_secs(20)).await, "no picture came");
+        }
+        self.pictures.last().unwrap().clone()
+    }
+}
+
 #[derive(Clone)]
 pub struct Reply {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
-    pub delay: std::time::Duration,
+    pub delay: Duration,
 }
 
 impl Reply {
@@ -33,7 +229,7 @@ impl Reply {
             status: 200,
             headers: vec![("content-type".to_owned(), kind.to_owned())],
             body: body.to_vec(),
-            delay: std::time::Duration::ZERO,
+            delay: Duration::ZERO,
         }
     }
 
@@ -47,7 +243,7 @@ impl Reply {
         self
     }
 
-    pub fn after(mut self, delay: std::time::Duration) -> Self {
+    pub fn after(mut self, delay: Duration) -> Self {
         self.delay = delay;
         self
     }

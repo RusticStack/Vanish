@@ -243,20 +243,7 @@ impl Control {
         Ok(turn)
     }
 
-    /// Refuses everything from now on, and waits for what still runs.
-    pub(crate) async fn close(&self) {
-        {
-            let mut owner = lock(&self.owner);
-            if !owner.closed {
-                owner.closed = true;
-                owner.viewer = None;
-                owner.generation += 1;
-            }
-        }
-        drop(self.enter().await);
-    }
-
-    /// Like [`close`](Self::close) without waiting.
+    /// Refuses everything from now on.
     pub(crate) fn shut(&self) {
         let mut owner = lock(&self.owner);
         owner.closed = true;
@@ -319,7 +306,7 @@ mod tests {
         assert!(control.human(8).await.is_err());
         drop(control.release(7, || {}).await.unwrap());
         assert!(control.agent_can_act_now("one"));
-        control.close().await;
+        control.shut();
         assert_eq!(reason(control.agent("one", None).await), Some(Reason::Closed));
     }
 

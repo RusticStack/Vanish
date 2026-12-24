@@ -69,6 +69,8 @@ The composer adds one: a request of an agent fades in over 150 ms, without trave
 
 The files and diff panels add none: tabs, folds, the tree, the find bar and a changed diff appear at once, because their lines must not move under the pointer. Their dialogs, menus and tooltips move like all others.
 
+The browser adds three, all of opacity and at most 4 points of travel: the agent's pointer fades out 0.7 s after it rested (150 ms), the zoom shows for 1.5 s after a change (200 ms), and the line under the address moves only while a page loads. The page itself, the floating player and what is dragged follow the pointer at once, without a spring: the picture under them comes from a server and would lag behind twice.
+
 Nothing repaints all the time: skeletons are still, and the only loop is the spinner, mounted only while work runs. Under reduced motion (`motion-reduce:`) there is no scale, travel or spin; fades stay.
 
 ## States

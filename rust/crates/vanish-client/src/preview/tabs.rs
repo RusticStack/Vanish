@@ -109,9 +109,7 @@ impl Tabs {
 
     /// Takes an event of `subscribePreviewEvents`, which tells of every chat.
     pub fn event(&mut self, event: PreviewEvent) -> Step {
-        let Some((epoch, revision)) = stamp(&event) else {
-            return Step::Nothing;
-        };
+        let (epoch, revision) = stamp(&event);
         let Some(held) = &self.epoch else {
             self.early = Some((epoch.to_owned(), revision));
             return Step::Nothing;
@@ -220,15 +218,14 @@ impl Tabs {
     }
 }
 
-fn stamp(event: &PreviewEvent) -> Option<(&str, u64)> {
-    Some(match event {
+fn stamp(event: &PreviewEvent) -> (&str, u64) {
+    match event {
         PreviewEvent::Opened(event) => (&event.server_epoch, event.revision),
         PreviewEvent::Navigated(event) => (&event.server_epoch, event.revision),
         PreviewEvent::Resized(event) => (&event.server_epoch, event.revision),
         PreviewEvent::Failed(event) => (&event.server_epoch, event.revision),
         PreviewEvent::Closed(event) => (&event.server_epoch, event.revision),
-        _ => return None,
-    })
+    }
 }
 
 fn fail(tab: &mut Session, event: PreviewEventFailed) {

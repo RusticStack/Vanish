@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::time::Instant;
 use vanish_contracts::{
-    PreviewAutomationActInputButton, PreviewAutomationActInputModifiersItem as Modifier,
+    PreviewAutomationActInputButton,
     PreviewAutomationClickInput, PreviewAutomationDragInput, PreviewAutomationEvaluateInput,
     PreviewAutomationHoverInput, PreviewAutomationPressInput, PreviewAutomationPressInputKey,
     PreviewAutomationScrollInput, PreviewAutomationSelectInput, PreviewAutomationSelectResult,

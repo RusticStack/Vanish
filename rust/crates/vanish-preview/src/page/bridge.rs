@@ -24,7 +24,6 @@ pub(crate) struct Bridge {
 pub(crate) enum Argument<'a> {
     Value(Value),
     Element(&'a Element),
-    Object(&'a str),
 }
 
 impl<T: Into<Value>> From<T> for Argument<'_> {
@@ -50,7 +49,6 @@ impl Serialize for Argument<'_> {
         match self {
             Self::Value(value) => Wire::Value(value),
             Self::Element(element) => Wire::ObjectId(&element.object),
-            Self::Object(id) => Wire::ObjectId(id),
         }
         .serialize(serializer)
     }
@@ -481,5 +479,18 @@ impl Page {
 
     pub(crate) async fn main_bridge(&self) -> Result<Bridge, PageError> {
         self.bridge(super::model::MAIN).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sha2::{Digest as _, Sha256};
+
+    #[test]
+    fn the_injected_script_is_the_file_playwright_published() {
+        assert_eq!(
+            crate::install::hex(&Sha256::digest(super::INJECTED)),
+            "852e40f938e72e6129b6c9a8bde3f4cc6cfe5cecb5ac734b6b06c8ad1fde42bf"
+        );
     }
 }

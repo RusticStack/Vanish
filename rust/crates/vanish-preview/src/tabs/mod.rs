@@ -46,7 +46,7 @@ const CLOSING: Duration = Duration::from_secs(5);
 type Work = Shared<BoxFuture<'static, Result<Arc<Tab>, BrowserError>>>;
 
 /// A page that opened itself, and where from.
-struct Popup {
+pub(crate) struct Popup {
     page: Page,
     lease: Lease,
 }

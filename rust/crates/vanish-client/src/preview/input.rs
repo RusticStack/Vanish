@@ -7,8 +7,6 @@ use vanish_preview_wire::stream::{FromViewer, KeyAction, MouseAction, MouseButto
 
 const MULTI_CLICK: Duration = Duration::from_millis(500);
 const MULTI_CLICK_SLOP: f64 = 4.0;
-/// Pixels of a line, for wheels that count lines.
-pub(crate) const WHEEL_LINE: f64 = 16.0;
 
 /// The keys held with another, or with the mouse.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -311,18 +309,6 @@ impl HeldKey {
             &self.code
         }
     }
-}
-
-/// A key pressed and let go, for commands of the app that mean one.
-pub(crate) fn tap(key: &str, code: &str, modifiers: Modifiers) -> [FromViewer; 2] {
-    [KeyAction::Down, KeyAction::Up].map(|action| {
-        let press = KeyPress {
-            key: key.to_owned(),
-            code: code.to_owned(),
-            modifiers,
-        };
-        key_message(action, press, None)
-    })
 }
 
 fn key_message(action: KeyAction, press: KeyPress, text: Option<String>) -> FromViewer {

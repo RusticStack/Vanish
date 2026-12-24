@@ -1,7 +1,8 @@
 // A file and the tree beside it, in the right panel and in the dialog.
 import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Button, focusKeys, Spinner, Split, SplitPanel } from "../../ui";
-import { attempt, chatFolder, findProject, openSurface, setting, type Surface } from "../../shell/api";
+import { attempt, chatFolder, findProject, setting, type Surface } from "../../shell/api";
+import { openInBrowser } from "../../shell/browser";
 import { Files } from "vanish-native";
 import { useDocument, useFolder, type Document } from "./documents";
 import { TextEditor, type TextControl } from "./editor";
@@ -220,7 +221,7 @@ function Strips(props: { document: Document | null; place: { local: boolean }; s
   const page = computed(() => state()?.kind === "html" && state()?.phase === "text");
   const preview = async () => {
     const [server, folder, path] = JSON.parse(props.document!.key) as [string, string, string];
-    const show = async () => openSurface("preview", { resource: await Files.url(server, folder, path), title: fileName(path) });
+    const show = async () => void openInBrowser(await Files.url(server, folder, path));
     await attempt("Unable to open file in browser", show());
   };
   return (

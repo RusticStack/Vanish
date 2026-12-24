@@ -164,10 +164,6 @@ impl Outbox {
         self.end.get_or_insert(end);
     }
 
-    pub(super) fn has_ended(&self) -> bool {
-        self.end.is_some()
-    }
-
     /// The viewer drew a picture. Answers what the browser may be told now.
     pub(super) fn acked(&mut self, now: Instant) -> Option<i64> {
         if self.window.acked(now) {
