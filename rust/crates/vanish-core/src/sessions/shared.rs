@@ -42,6 +42,20 @@ pub(super) struct Registry {
     pub sessions: HashMap<Key, Entry>,
     /// Held while a session opens or closes.
     locks: HashMap<Key, Arc<tokio::sync::Mutex<()>>>,
+    /// The instance of each key that is being opened.
+    pub opening: HashMap<Key, ProviderInstanceId>,
+}
+
+/// Lives as long as [`Registry::opening`] holds the key.
+pub(super) struct Opening<'a> {
+    shared: &'a Shared,
+    key: Key,
+}
+
+impl Drop for Opening<'_> {
+    fn drop(&mut self) {
+        self.shared.registry().opening.remove(&self.key);
+    }
 }
 
 pub(super) struct Shared {
@@ -102,6 +116,11 @@ impl Shared {
         };
         held.guard = Some(lock.lock_owned().await);
         held
+    }
+
+    pub fn opening(&self, key: Key, instance_id: ProviderInstanceId) -> Opening<'_> {
+        self.registry().opening.insert(key.clone(), instance_id);
+        Opening { shared: self, key }
     }
 
     /// Every key with a session, or with one that is opening or closing now.
