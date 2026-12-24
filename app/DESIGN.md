@@ -67,6 +67,8 @@ Radius: 4 (checkbox, kbd), 6 (rows, small buttons), 8 (buttons, fields, menus), 
 
 The composer adds one: a request of an agent fades in over 150 ms, without travel, because the text under it must not move twice. The field, chips, waiting messages, notices and the suggestion list change at once.
 
+The files and diff panels add none: tabs, folds, the tree, the find bar and a changed diff appear at once, because their lines must not move under the pointer. Their dialogs, menus and tooltips move like all others.
+
 Nothing repaints all the time: skeletons are still, and the only loop is the spinner, mounted only while work runs. Under reduced motion (`motion-reduce:`) there is no scale, travel or spin; fades stay.
 
 ## States
@@ -87,3 +89,5 @@ The mark, the word and the start animation live in `src/shell/brand` (shape and 
 
 - Zoom changes text size only (NSH has no window zoom), so spacing keeps its points.
 - Scroll bars are drawn by NSH at 6 points and show while scrolling.
+- Files: the path over a file shows its folders without a menu for the deeper ones; one tab at a time is selected; results of a content search have no syntax colors; HTML shows its source and a button for the preview browser; a file over 100 MB shows its start.
+- Diffs: file headers are one line high; a changed image opens in the files panel instead of inside the diff; a commit's short id is copied, not linked.

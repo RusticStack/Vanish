@@ -2,7 +2,7 @@ export interface InventedFile { path: string; previousPath: string | null; chang
 export interface Invented { title: string; cwd: string; branch: string; files: Record<string, { text?: string; base64?: string }>; ignored: string[]; scopes: { branch: InventedFile[]; workingTree: InventedFile[] }; commits: { sha: string; subject: string; committedAt: string; files: InventedFile[] }[]; turns: { number: number; at: string; diff: string }[]; refs: { name: string; remote: boolean }[] }
 export const invented: Invented = {
  "title": "harbor-api",
- "cwd": "C:/work/harbor-api",
+ "cwd": "C:/work/worktrees/harbor-api/refactor-queue",
  "branch": "refactor/queue",
  "files": {
   ".env": {
@@ -15,7 +15,7 @@ export const invented: Invented = {
    "text": "<!doctype html>\n<title>Board</title>\n<h1>Harbor board</h1>\n"
   },
   "assets/logo.png": {
-   "base64": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAUElEQVR42u3PQQ0AAAgEoNu/tCl8+GiQgFq2AwEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQGBiwXqUwGBYxuD8AAAAABJRU5ErkJgggA="
+   "base64": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAABB0lEQVR42u3axw1CMRAA0SmBEiiDEiiMgjlyI4gKsDfYw5dcwDyJ4LCcztetFwdADbjcnu+1K+Bbn22goD7VQE19noGy+iQDlfUZBorrww3U18caaKkPNNBVH2WgsT7EQG/9vIH2+kkDK9TPGFikftjAOvVjBpaqHzCwWv2vBlLr74/PSjWQXZ9toKA+1UBNfZ6BsvokA5X1GQaK68MN1NfHGmipDzTQVR9loLE+xCACbP8RMnyJDT+jhj8yw1bCsJkzbKcNBxrDkdJwqDdcqxgutgxXi4bLXcP1uuGBw/DEZHjkMzyzGh66DaMGhmEPw7iNYeDJMHJmGPozjF0aBl+P2en/ALwAik9JxNgqC28AAAAASUVORK5CYII="
   },
   "data/berths.csv": {
    "text": "berth,length,depth,free\nA1,120,9.5,yes\nA2,120,9.5,no\nB1,210,12,yes\nB2,210,12,yes\n\"C1, outer\",340,16,no\n"
@@ -366,7 +366,7 @@ export const invented: Invented = {
    "remote": false
   },
   {
-   "name": "feat/tide-alerts",
+   "name": "release/2.4",
    "remote": false
   },
   {
@@ -374,15 +374,19 @@ export const invented: Invented = {
    "remote": false
   },
   {
+   "name": "feature/health-check",
+   "remote": false
+  },
+  {
    "name": "origin/main",
    "remote": true
   },
   {
-   "name": "origin/feat/tide-alerts",
+   "name": "origin/feature/new-billing",
    "remote": true
   },
   {
-   "name": "origin/chore/node-24",
+   "name": "origin/release/2.3",
    "remote": true
   }
  ]

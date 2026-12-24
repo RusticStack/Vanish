@@ -61,6 +61,9 @@ export const panel = computed(() => {
   return (key !== null && states().get(key)) || closed;
 });
 
+/** The panel as it is now. Another object means that somebody changed it. */
+export const panelNow = () => untracked(panel);
+
 function update(key: string | null, change: (state: PanelState) => PanelState) {
   if (key === null) return;
   const next = new Map(untracked(states));

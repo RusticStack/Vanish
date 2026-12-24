@@ -37,7 +37,7 @@ export function workspaceOf(chat: ChatRef | null): Workspace {
   return at.name === "draft" ? { server: at.server, chat: null, projectId: at.projectId } : { server: "local", chat: null, projectId: null };
 }
 
-function folderNow(at: Workspace): ChatFolderState {
+export function folderNow(at: Workspace): ChatFolderState {
   const folder = new ChatFolder(at.server, at.chat?.thread ?? null, at.projectId);
   const now = folder.now();
   folder.dispose();
@@ -47,7 +47,7 @@ function folderNow(at: Workspace): ChatFolderState {
 /** The folder that a search looks through, null without a project. */
 export function projectFolder(at: Workspace) {
   const now = folderNow(at);
-  return now.path && !now.access ? { server: at.server, projectId: at.projectId, folder: now.path } : null;
+  return now.path ? { server: at.server, projectId: at.projectId, folder: now.path } : null;
 }
 
 /** The file in the dialog over the app. */

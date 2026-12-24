@@ -20,6 +20,7 @@ mod core;
 mod errors;
 mod feed;
 pub mod files;
+pub mod git;
 mod http;
 mod mode;
 mod model;
