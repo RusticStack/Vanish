@@ -39,6 +39,7 @@ pub fn driver(state_dir: &Path) -> CommitDriver {
 }
 
 /// The checkout right before a push, as the server reads it.
+#[expect(clippy::result_large_err, reason = "the error of vanish-git")]
 pub async fn push_state(status: &Status, cwd: &Path) -> Result<PushState, GitCommandError> {
     let options = RemoteOptions {
         await_fetch: true,
