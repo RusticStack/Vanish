@@ -50,7 +50,7 @@ export function SecretCard(props: RequestCardProps) {
       <Each of={secret().fields} key={(field) => field.name}>
         {(field) => (
           <View class="gap-1">
-            {secret().fields.length > 1 ? <Text class="text-xs font-medium text-muted-foreground">{field().optional ? `${field().label} (optional)` : field().label}</Text> : null}
+            <If when={secret().fields.length > 1}><Text class="text-xs font-medium text-muted-foreground">{field().optional ? `${field().label} (optional)` : field().label}</Text></If>
             <Input
               accessibilityLabel={field().label}
               placeholder={field().placeholder ?? "Paste the secret"}

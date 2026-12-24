@@ -22,8 +22,8 @@ const registry = scopedRegistry<() => boolean>();
 const fixed: Record<string, boolean> = { isDesktop: true, isMac: false, isWeb: false };
 
 /** Provides a fact until the returned function runs or the providing component goes away. */
-export function provideKeyContext(name: KeyContext, value: () => boolean) {
-  return registry.add([[name, value]]);
+export function provideKeyContext(name: KeyContext, value: () => boolean, live?: () => boolean) {
+  return registry.add([[name, value]], live);
 }
 
 /** Whether a fact holds now; unknown names are false. Reactive. */
