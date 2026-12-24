@@ -321,6 +321,8 @@ export const Git = {
     const branch = repositories.get(key)!.branch; finished(key, "Pulled", `Updated ${branch} from origin/${branch}`); change(key, { behind: 0 });
   },
   cancel(place: GitPlace): void { canceled.add(keyOf(place)); },
+  /** Has everything on screen looked at again, when the user comes back to the window. */
+  lookAgain(): void { sent.push({ command: "lookAgain", value: null }); },
   refresh(place: GitPlace): void { sent.push({ command: "refresh", value: folderOf(place) }); },
   /** Reads which files changed, for the summary by kind of file. Here they are always known. */
   async readFiles(_place: GitPlace): Promise<void> {},

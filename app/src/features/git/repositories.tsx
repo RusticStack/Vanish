@@ -4,10 +4,10 @@ import { signal, Text, untracked, View } from "nsh";
 import { Button as Press } from "nsh/base";
 import { Checkout, ChatRepositories, type ChatRepository, type GitPlace, type WorkspaceState } from "vanish-native";
 import { DiffStat } from "../../shell/api";
-import { Button, Checkbox, cx, focusRing, Icon, Menu, PanelRow, Popover, ScrollArea, SearchInput, Spinner, toast, type MenuEntry } from "../../ui";
+import { Button, Checkbox, cx, focusRing, Icon, Input, Menu, PanelRow, Popover, ScrollArea, SearchInput, Spinner, toast, type MenuEntry } from "../../ui";
 import { errorText, follow } from "./data";
 import { GitActions } from "./section";
-import { chosenRepositories, chooseRepositories } from "./workspace";
+import { chosenRepositories, chooseRepositories, repositoriesBranch, setRepositoriesBranch } from "./workspace";
 
 /** More than this many get a filter above them. */
 const FILTERED = 8;
@@ -76,6 +76,18 @@ export function RepositoryChoice(props: { server: string; projectId: string | nu
             <Text class="px-2 py-1.5 text-xs text-muted-foreground">No repositories match</Text>
           </If>
         </ScrollArea>
+        <If when={!props.state.repository}>
+          <View class="gap-1.5 border-t border-border px-3 py-2">
+            <Text class="text-xs text-muted-foreground">Start from this branch where a repository has it</Text>
+            <Input
+              size="sm"
+              accessibilityLabel="Base branch"
+              placeholder="Each repository's default branch"
+              value={repositoriesBranch(props.server, props.projectId)}
+              onChange={(text) => setRepositoriesBranch(props.server, props.projectId, text)}
+            />
+          </View>
+        </If>
         <View class="flex-row gap-1 border-t border-border p-1.5">
           <Button variant="ghost" size="xs" label="Select all" onPress={() => choose(untracked(all).map((item) => item.path))} />
           <Button variant="ghost" size="xs" label="Select none" onPress={() => choose([])} />

@@ -119,6 +119,11 @@ pub fn read_tracked_again(server: &ServerKey, project: &str) {
     again(&TRACKED, |key, _| key.0 == *server && key.1 == project);
 }
 
+/// The same for every project on screen.
+pub fn read_again() {
+    again(&TRACKED, |_, _| true);
+}
+
 /// Invented answers count at once.
 pub fn forget() {
     TRACKED.with(|kept| kept.borrow_mut().clear());

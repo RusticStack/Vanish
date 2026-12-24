@@ -1051,6 +1051,11 @@ impl Git {
         }
     }
 
+    /// Has everything on screen looked at again, when the user comes back to the window.
+    pub fn look_again() {
+        folders::look_again();
+    }
+
     /// Reads which files changed, for the summary by kind of file.
     pub async fn read_files(place: GitPlace) {
         commands::read_files(place).await;

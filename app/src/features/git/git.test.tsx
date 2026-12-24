@@ -76,7 +76,7 @@ test("a status that is not read yet, or cannot be read, does not hide the card's
   await sample(app, { unread: false, statusError: "fatal: bad object HEAD" });
   await app.waitFor("label:Loading totals", { state: "gone" });
   await app.press("role:button[Git action options]");
-  await app.waitFor("fatal: bad object HEAD");
+  await app.waitFor("text:fatal: bad object HEAD");
 });
 
 test("a repository without a remote commits and cannot push", async () => {
@@ -276,6 +276,21 @@ test("a project with several repositories chooses which get a worktree", async (
   await app.waitFor("role:button[Repositories in the new worktree: 2 repositories]");
   await app.press("role:button[Select none]");
   await app.waitFor("role:button[Repositories in the new worktree: No repositories]");
+  // The project's folder has a branch of its own to start from.
+  expect(app.count("label:Base branch")).toBe(0);
+  await sample(app, lantern({ folder: HARBOR, repository: false, branch: null }));
+  await app.waitFor("Each repository starts from its own default branch");
+  await app.type("label:Base branch", "develop");
+  await app.waitFor("Repositories start from develop where they have it");
+});
+
+test("coming back to the window has everything looked at again", async () => {
+  const app = await chat(docs);
+  await sent(app);
+  await app.setLifecycle("inactive");
+  await app.setLifecycle("active");
+  await app.wait(400);
+  expect(await sent(app)).toEqual([{ command: "lookAgain", value: null }]);
 });
 
 test("the other repositories of a project come with their own actions", async () => {
