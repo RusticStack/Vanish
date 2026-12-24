@@ -373,12 +373,6 @@ pub struct ServerSettingsFullWire {
     pub device_onboarding_completed: bool,
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub github_star_prompt_dismissed: bool,
-    #[serde(default, deserialize_with = "de_vec_eas_device_host_config")]
-    pub eas_device_hosts: Vec<EasDeviceHostConfig>,
-    #[serde(default, deserialize_with = "de_vec_simlock_device_host_config")]
-    pub simlock_device_hosts: Vec<SimlockDeviceHostConfig>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub simlock_device_hosts_enabled: bool,
     #[serde(
         default = "default_server_settings_full_wire_sidebar_auto_settle_after_days",
         deserialize_with = "de_option_f64",
@@ -606,9 +600,6 @@ impl Default for ServerSettingsFullWire {
             enable_device_support: false,
             device_onboarding_completed: false,
             github_star_prompt_dismissed: false,
-            eas_device_hosts: Vec::new(),
-            simlock_device_hosts: Vec::new(),
-            simlock_device_hosts_enabled: false,
             sidebar_auto_settle_after_days: Some(7.0),
             compact_idle_threads: ServerSettingsFullWireCompactIdleThreads::Flag(false),
             idle_compaction: None,
@@ -1505,24 +1496,6 @@ pub struct ClientServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub github_star_prompt_dismissed: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_eas_device_host_config"
-    )]
-    pub eas_device_hosts: Option<Vec<EasDeviceHostConfig>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_simlock_device_host_config"
-    )]
-    pub simlock_device_hosts: Option<Vec<SimlockDeviceHostConfig>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub simlock_device_hosts_enabled: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -2930,12 +2903,6 @@ pub struct ServerSettings {
     pub device_onboarding_completed: bool,
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub github_star_prompt_dismissed: bool,
-    #[serde(default, deserialize_with = "de_vec_eas_device_host_config")]
-    pub eas_device_hosts: Vec<EasDeviceHostConfig>,
-    #[serde(default, deserialize_with = "de_vec_simlock_device_host_config")]
-    pub simlock_device_hosts: Vec<SimlockDeviceHostConfig>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub simlock_device_hosts_enabled: bool,
     #[serde(
         default = "default_server_settings_full_wire_sidebar_auto_settle_after_days",
         deserialize_with = "de_option_f64",
@@ -3166,9 +3133,6 @@ impl Default for ServerSettings {
             enable_device_support: false,
             device_onboarding_completed: false,
             github_star_prompt_dismissed: false,
-            eas_device_hosts: Vec::new(),
-            simlock_device_hosts: Vec::new(),
-            simlock_device_hosts_enabled: false,
             sidebar_auto_settle_after_days: Some(7.0),
             compact_idle_threads: ServerSettingsFullWireCompactIdleThreads::Flag(false),
             idle_compaction: None,
@@ -3502,24 +3466,6 @@ pub struct ServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub github_star_prompt_dismissed: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_eas_device_host_config"
-    )]
-    pub eas_device_hosts: Option<Vec<EasDeviceHostConfig>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_simlock_device_host_config"
-    )]
-    pub simlock_device_hosts: Option<Vec<SimlockDeviceHostConfig>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub simlock_device_hosts_enabled: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -3932,12 +3878,6 @@ pub struct ServerSettingsUpdateResult {
     pub device_onboarding_completed: bool,
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub github_star_prompt_dismissed: bool,
-    #[serde(default, deserialize_with = "de_vec_eas_device_host_config")]
-    pub eas_device_hosts: Vec<EasDeviceHostConfig>,
-    #[serde(default, deserialize_with = "de_vec_simlock_device_host_config")]
-    pub simlock_device_hosts: Vec<SimlockDeviceHostConfig>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub simlock_device_hosts_enabled: bool,
     #[serde(
         default = "default_server_settings_full_wire_sidebar_auto_settle_after_days",
         deserialize_with = "de_option_f64",
@@ -4175,9 +4115,6 @@ impl Default for ServerSettingsUpdateResult {
             enable_device_support: false,
             device_onboarding_completed: false,
             github_star_prompt_dismissed: false,
-            eas_device_hosts: Vec::new(),
-            simlock_device_hosts: Vec::new(),
-            simlock_device_hosts_enabled: false,
             sidebar_auto_settle_after_days: Some(7.0),
             compact_idle_threads: ServerSettingsFullWireCompactIdleThreads::Flag(false),
             idle_compaction: None,
@@ -4505,32 +4442,6 @@ fn de_null_default_index_map_project_id_server_settings_ful<'de, D: Deserializer
     d: D,
 ) -> Result<IndexMap<ProjectId, ServerSettingsFullWireProjectSettingsOverridesValue>, D::Error> {
     Ok(Option::deserialize(d)?.unwrap_or_default())
-}
-
-fn check_vec_eas_device_host_config(v: &mut [EasDeviceHostConfig]) -> check::Checked {
-    custom::unique_ids(v.iter().map(|h| h.id.as_str()))?;
-    Ok(())
-}
-
-fn de_vec_eas_device_host_config<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Vec<EasDeviceHostConfig>, D::Error> {
-    let mut value: Vec<_> = Option::deserialize(d)?.unwrap_or_default();
-    check_vec_eas_device_host_config(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_vec_simlock_device_host_config(v: &mut [SimlockDeviceHostConfig]) -> check::Checked {
-    custom::unique_ids(v.iter().map(|h| h.id.as_str()))?;
-    Ok(())
-}
-
-fn de_vec_simlock_device_host_config<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Vec<SimlockDeviceHostConfig>, D::Error> {
-    let mut value: Vec<_> = Option::deserialize(d)?.unwrap_or_default();
-    check_vec_simlock_device_host_config(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
 }
 
 fn default_server_settings_full_wire_sidebar_auto_settle_after_days() -> Option<f64> {
@@ -5257,40 +5168,6 @@ fn de_null_default_claude_settings_idle_compaction<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<ClaudeSettingsIdleCompaction, D::Error> {
     Ok(Option::deserialize(d)?.unwrap_or_else(default_claude_settings_idle_compaction))
-}
-
-fn check_option_vec_eas_device_host_config(
-    v: &mut Option<Vec<EasDeviceHostConfig>>,
-) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        custom::unique_ids(x0.iter().map(|h| h.id.as_str()))?;
-    }
-    Ok(())
-}
-
-fn de_option_vec_eas_device_host_config<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Vec<EasDeviceHostConfig>>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_vec_eas_device_host_config(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
-fn check_option_vec_simlock_device_host_config(
-    v: &mut Option<Vec<SimlockDeviceHostConfig>>,
-) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        custom::unique_ids(x0.iter().map(|h| h.id.as_str()))?;
-    }
-    Ok(())
-}
-
-fn de_option_vec_simlock_device_host_config<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Vec<SimlockDeviceHostConfig>>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_vec_simlock_device_host_config(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
 }
 
 fn check_option_vec_snooze_preset_setting(

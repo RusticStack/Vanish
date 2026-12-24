@@ -693,7 +693,10 @@ mod tests {
     async fn started(processes: &Processes, pid: u32) -> u64 {
         let (snapshot, _) = processes.refresh().await;
         let mut found = snapshot.processes.iter().map(|p| &p.identity);
-        found.find(|p| p.pid == u64::from(pid)).unwrap().start_time_ms
+        found
+            .find(|p| p.pid == u64::from(pid))
+            .unwrap()
+            .start_time_ms
     }
 
     #[tokio::test]
@@ -720,15 +723,11 @@ mod tests {
         let other = Processes::below(child.id());
         let mut stranger = sleeper();
         let stranger_ms = started(&processes, stranger.id()).await;
-        let foreign = other
-            .signal(input(stranger.id().into(), stranger_ms))
-            .await;
+        let foreign = other.signal(input(stranger.id().into(), stranger_ms)).await;
         assert!(!foreign.signaled && stranger.try_wait().unwrap().is_none());
         assert!(child.try_wait().unwrap().is_none());
 
-        let ended = processes
-            .signal(input(child.id().into(), start_ms))
-            .await;
+        let ended = processes.signal(input(child.id().into(), start_ms)).await;
         assert!(ended.signaled, "{:?}", ended.message);
         assert!(!child.wait().unwrap().success());
         stranger.kill().unwrap();

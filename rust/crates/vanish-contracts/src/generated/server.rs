@@ -1637,14 +1637,6 @@ pub struct ServerConfigUpdatedPayload {
     pub settings: Option<ServerSettingsFullWire>,
 }
 
-}
-
-}
-
-}
-
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerNpmRelease {

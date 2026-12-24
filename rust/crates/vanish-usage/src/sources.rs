@@ -188,8 +188,8 @@ impl Places<'_> {
             }
             CODEX => {
                 let config: CodexSettings = settings_of(instance)?;
-                let from_env = variable(&env, "CODEX_HOME")
-                    .filter(|_| config.home_path.trim().is_empty());
+                let from_env =
+                    variable(&env, "CODEX_HOME").filter(|_| config.home_path.trim().is_empty());
                 let layout = HomeLayout::new(
                     from_env.unwrap_or(&config.home_path),
                     &config.shadow_home_path,

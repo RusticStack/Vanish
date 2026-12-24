@@ -1,6 +1,5 @@
 use crate::check::{self, Rule};
 use crate::de;
-use crate::json;
 use crate::lit;
 #[allow(unused_imports)]
 use crate::*;
@@ -8,8 +7,6 @@ use indexmap::IndexMap;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-
-}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]

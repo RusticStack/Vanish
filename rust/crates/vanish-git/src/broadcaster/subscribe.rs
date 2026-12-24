@@ -13,8 +13,8 @@ use super::head_watch::WatchHandle;
 use super::refresh::TotalsDemand;
 use super::{Broadcaster, push_bounded};
 use crate::status::{
-    FileChange, LocalStatus, RemoteStatus, StatusError, StatusEvent, StatusHost,
-    SubscriptionInput, lock,
+    FileChange, LocalStatus, RemoteStatus, StatusError, StatusEvent, StatusHost, SubscriptionInput,
+    lock,
 };
 
 const DEFAULT_FETCH_INTERVAL: Duration = Duration::from_secs(30);

@@ -277,8 +277,6 @@ Unknown = "unknown",
 }
 }
 
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationV2AppThread {

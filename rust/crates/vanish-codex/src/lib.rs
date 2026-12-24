@@ -25,11 +25,11 @@ mod stderr;
 mod usage;
 
 pub use client::StartedTurn;
-pub use compatibility::{Compatibility, RECOMMENDED_VERSIONS, broken_version, compatibility};
 pub use client::{
     Codex, Config, Events, Input, Login, LoginFlow, Mode, Received, Thread, ThreadOptions, Trigger,
     TurnOptions,
 };
+pub use compatibility::{Compatibility, RECOMMENDED_VERSIONS, broken_version, compatibility};
 pub use error::{Error, METHOD_NOT_FOUND};
 pub use event::{
     ApprovalKind, ApprovalOption, ApprovalRequest, Decision, Event, EventKind, Failure,
