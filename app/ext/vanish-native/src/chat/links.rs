@@ -1,6 +1,7 @@
 //! Which links of a message are files, and where in them they point.
 
 use nsh_core::prelude::*;
+use vanish_client::chat::Mentions;
 
 use super::rows::shared;
 use super::{chips, notes};
@@ -25,13 +26,13 @@ impl ChatLinks {
     pub fn file_link(url: String) -> Option<ChatFileLink> {
         file_link(&url)
     }
+}
 
-    /// The text as the text view reads it: its files and contexts marked for chips, its alerts with
-    /// titles. Null when there is nothing to change.
-    pub fn marked(text: String) -> Option<String> {
-        let rewritten = notes::rewritten(&text);
-        chips::marked(rewritten.as_deref().unwrap_or(&text)).or(rewritten)
-    }
+/// The text as the text view reads it: its files, contexts and names marked for chips, its alerts
+/// with titles. None when there is nothing to change.
+pub(super) fn marked(text: &str, names: &Mentions) -> Option<String> {
+    let rewritten = notes::rewritten(text);
+    chips::marked(rewritten.as_deref().unwrap_or(text), names).or(rewritten)
 }
 
 pub(super) fn file_link(url: &str) -> Option<ChatFileLink> {
@@ -89,7 +90,7 @@ fn has_scheme(text: &str) -> bool {
     !line && !scheme.is_empty() && scheme.chars().all(word)
 }
 
-fn decoded(text: &str) -> String {
+pub(super) fn decoded(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;

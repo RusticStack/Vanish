@@ -460,12 +460,16 @@ fn thread(row: &side::ThreadRow, label: SharedString, providers: Vec<Provider>) 
         time: row.time.map(millis),
         wakes_at: row.wakes_at.map(millis),
         pinned: row.pinned,
-        pull_request: row.pull_requests.shown.as_ref().map(|shown| SidebarPullRequest {
-            number: number(shown.number),
-            url: shown.url.clone(),
-            state: Some(standing(row.pull_requests.state)),
-            checks: None,
-        }),
+        pull_request: row
+            .pull_requests
+            .shown
+            .as_ref()
+            .map(|shown| SidebarPullRequest {
+                number: number(shown.number),
+                url: shown.url.clone(),
+                state: Some(standing(row.pull_requests.state)),
+                checks: None,
+            }),
         pull_requests: row.pull_requests.count,
         subagents: row.subagents,
         open: row.open,
@@ -819,7 +823,10 @@ impl SidebarOptions {
     }
 
     pub fn manual(&self) -> Vec<side::ProjectKey> {
-        self.manual_order.iter().map(|key| key.as_str().into()).collect()
+        self.manual_order
+            .iter()
+            .map(|key| key.as_str().into())
+            .collect()
     }
 }
 
@@ -1141,6 +1148,10 @@ pub struct SidebarHit {
     pub pull_request: Option<f64>,
     /// Where a message has the query, in parts; empty when the title has it.
     pub excerpt: Vec<SidebarPart>,
+    /// What find in that chat starts with, when a message has the query.
+    pub find: Option<String>,
+    /// The message find starts at.
+    pub message: Option<String>,
 }
 
 /// Something else the command palette offers.
@@ -1154,6 +1165,9 @@ pub struct SidebarName {
 
 impl From<search::Hit> for SidebarHit {
     fn from(hit: search::Hit) -> Self {
+        let (parts, find, message) = hit.excerpt.map_or_else(Default::default, |excerpt| {
+            (excerpt.parts, Some(excerpt.find), excerpt.message)
+        });
         Self {
             server: hit.chat.server.to_string(),
             thread: hit.chat.thread.to_string(),
@@ -1163,16 +1177,15 @@ impl From<search::Hit> for SidebarHit {
             settled: hit.settled,
             time: Some(millis(hit.time)),
             pull_request: hit.pull_request.map(number),
-            excerpt: hit.excerpt.map_or_else(Vec::new, |excerpt| {
-                excerpt
-                    .parts
-                    .into_iter()
-                    .map(|part| SidebarPart {
-                        text: part.text,
-                        hit: part.hit,
-                    })
-                    .collect()
-            }),
+            excerpt: parts
+                .into_iter()
+                .map(|part| SidebarPart {
+                    text: part.text,
+                    hit: part.hit,
+                })
+                .collect(),
+            find,
+            message,
         }
     }
 }

@@ -13,14 +13,6 @@ pub fn act(client: &Client, chat: ChatKey, action: Action) -> Reply<()> {
     let thread = chat.thread.clone();
     let (run_id, reset_at, field, on) = match action {
         Action::Resume => return resume(client, chat, None),
-        Action::ForceStop { run: stuck } => {
-            let input = json!({ "threadId": &*thread, "runId": &*stuck });
-            return run(client, move |core| async move {
-                call::<methods::ForceStopThread>(&core, &chat.server, &input, false)
-                    .await
-                    .map(drop)
-            });
-        }
         Action::CancelHandoff { handoff } => {
             let input = json!({ "threadId": &*thread, "handoffId": handoff });
             return run(client, move |core| async move {

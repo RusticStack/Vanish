@@ -156,9 +156,17 @@ async fn finding_unfinished_work_reads_no_whole_table() {
                 rows.collect::<Result<_, _>>().unwrap()
             };
             let tables = names("SELECT name FROM sqlite_master WHERE type = 'table'");
-            let partial = names(
-                "SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE '% WHERE %'",
-            );
+            // Indexes that hold only what is still open; others grow with the history.
+            let open = [
+                "items_open",
+                "outbox_open",
+                "provider_sessions_live",
+                "records_asking",
+                "records_open",
+                "records_pending",
+                "runs_live",
+                "subagents_open",
+            ];
             let lists = [
                 ("unfinished", reads::UNFINISHED),
                 ("continuable", reads::CONTINUABLE),
@@ -178,7 +186,7 @@ async fn finding_unfinished_work_reads_no_whole_table() {
                     };
                     let words: Vec<&str> = rest.split(' ').collect();
                     let whole_table = tables.iter().any(|table| table == words[0]);
-                    let narrow = partial.iter().any(|index| words.contains(&index.as_str()));
+                    let narrow = open.iter().any(|index| words.contains(index));
                     assert!(
                         !whole_table || narrow,
                         "{name}: {step}\n{}",

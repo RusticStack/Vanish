@@ -21,6 +21,8 @@ import {
   type ChatProps,
 } from "../../shell/api";
 import { scrollChat } from "../../shell/chat-scroll";
+import { chatLink, draggedChat } from "../../shell/composer";
+import { setNextModel } from "../../shell/next-model";
 import { BranchNotice } from "../../shell/git";
 import { AddSecretDialog } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
@@ -89,6 +91,11 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     shown = now;
     if (!before || now?.id === before.id || untracked(fieldFocused) || !untracked(state.answered).has(before.id)) return;
     queueMicrotask(() => (now ? card?.focus() : focusField()));
+  });
+
+  effect(() => {
+    const chosen = data.selection();
+    if (target.chat) setNextModel(target.chat, chosen && !state.fresh() ? { instance: chosen.instanceId, model: chosen.model } : null);
   });
 
   // The text: the chat's own draft, the answer of the question in front, or a waiting message.
@@ -292,7 +299,11 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   provideKeyContext("turnRunning", running, mine);
   provideKeyContext("draftThreadRoute", () => fieldFocused() && target.chat === null, mine);
   effect(() => {
-    if (mine()) registerRegion("composer", focusField);
+    if (!mine()) return;
+    registerRegion("composer", (typed) => {
+      focusField();
+      if (typed) field?.insert(typed);
+    });
   });
   const stop = () => {
     if (!untracked(stopping)) void attempt("Could not stop the agent", data.stop());
@@ -320,6 +331,14 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     send("send");
   };
 
+  // Its agent reads a dropped chat by the link, which reaches only chats of its own server.
+  const droppable = (value: unknown) => {
+    const dropped = draggedChat(value);
+    if (!dropped || dropped.chat.server !== target.server || dropped.chat.thread === target.chat?.thread) return null;
+    return untracked(() => question()?.question().allowCustomAnswer ?? true) ? dropped : null;
+  };
+  const chatOver = signal(false);
+
   return (
     <View
       class={cx("items-center px-3 pb-4", !props.embedded && "sm:px-12")}
@@ -327,6 +346,15 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
         const files: NewFile[] = event.uris.map((uri) => ({ path: pathOf(uri) }));
         if (files.length > 0) attach(files);
         else if (event.links.length > 0) field?.insert(event.links.join(" "));
+        focusField();
+      }}
+      canDrop={(value: unknown) => droppable(value) !== null}
+      onDragOver={() => chatOver.set(true)}
+      onDragLeave={() => chatOver.set(false)}
+      onDrop={(event: { value: unknown }) => {
+        chatOver.set(false);
+        const dropped = droppable(event.value);
+        if (dropped) field?.insertWord(chatLink(dropped.chat, dropped.title));
         focusField();
       }}
       onFocusIn={useKeys}
@@ -343,7 +371,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
         <View
           ref={(made: ViewRef) => box.set(made)}
           onLayout={(event) => width.set(event.bounds.size.width)}
-          class={cx("rounded-2xl border bg-card", fieldFocused() ? "border-ring/50" : "border-border")}
+          class={cx("rounded-2xl border bg-card", chatOver() ? "border-primary" : fieldFocused() ? "border-ring/50" : "border-border")}
         >
           <If when={!literal()}>
             <AttachmentStrip
