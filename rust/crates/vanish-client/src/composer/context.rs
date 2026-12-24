@@ -99,17 +99,21 @@ fn measure(data: &ChatData) -> Option<Measured> {
                 cache_millis: None,
             })
         });
-    let compacted = data.turn_items.values().rev().find_map(|item| match &**item {
-        TurnItem::Compaction(item)
-            if item.status == ItemStatus::Completed
-                && (thread.is_none()
-                    || item.provider_thread_id.is_none()
-                    || item.provider_thread_id.as_ref() == thread.map(|thread| &thread.id)) =>
-        {
-            Some(&**item)
-        }
-        _ => None,
-    });
+    let compacted = data
+        .turn_items
+        .values()
+        .rev()
+        .find_map(|item| match &**item {
+            TurnItem::Compaction(item)
+                if item.status == ItemStatus::Completed
+                    && (thread.is_none()
+                        || item.provider_thread_id.is_none()
+                        || item.provider_thread_id.as_ref() == thread.map(|thread| &thread.id)) =>
+            {
+                Some(&**item)
+            }
+            _ => None,
+        });
     let Some(compacted) = compacted else {
         return current;
     };

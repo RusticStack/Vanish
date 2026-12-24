@@ -110,18 +110,16 @@ export function Button(props: ButtonProps) {
       testID={props.testID}
       onPress={() => props.onPress?.()}
     >
-      {props.loading ? (
+      <If when={props.loading}>
         <Spinner size={size().icon} tone={variant().icon} />
-      ) : props.icon ? (
-        <Icon name={props.icon} size={size().icon} tone={variant().icon} />
-      ) : null}
-      {props.children ??
-        (props.label ? (
-          <Text class={cx("truncate", "font-medium", size().text)}>
-            {props.label}
-          </Text>
-        ) : null)}
-      {props.trailingIcon ? <Icon name={props.trailingIcon} size="sm" tone={variant().icon} /> : null}
+      </If>
+      <If when={props.loading ? undefined : props.icon}>{(icon) => <Icon name={icon()} size={size().icon} tone={variant().icon} />}</If>
+      <If when={props.label && !props.children} else={props.children}>
+        <Text class={cx("truncate", "font-medium", size().text)}>
+          {props.label}
+        </Text>
+      </If>
+      <If when={props.trailingIcon}>{(trailingIcon) => <Icon name={trailingIcon()} size="sm" tone={variant().icon} />}</If>
     </Base>
   );
 }

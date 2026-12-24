@@ -117,9 +117,7 @@ fn mime_of(name: &str) -> &'static str {
         Some("mov") => "video/quicktime",
         Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        Some("pptx") => {
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-        }
+        Some("pptx") => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         _ => "application/octet-stream",
     }
 }
@@ -300,7 +298,12 @@ pub(super) async fn blocking<T: Send + 'static>(
 }
 
 /// Reads a new file. Copies and smaller pictures go into `folder`.
-pub fn prepare(client: &Client, folder: PathBuf, file: NewFile, place: ServerPlace) -> Reply<Intake> {
+pub fn prepare(
+    client: &Client,
+    folder: PathBuf,
+    file: NewFile,
+    place: ServerPlace,
+) -> Reply<Intake> {
     run(client, move |_| {
         blocking(move || intake(&folder, file, place))
     })

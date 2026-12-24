@@ -39,7 +39,7 @@ export function Badge(props: {
     cx("shrink-0 flex-row items-center justify-center gap-1 self-start border border-transparent", variant().box, sizes[props.size ?? "default"], props.class);
   const content = () => (
     <>
-      {props.icon ? <Icon name={props.icon} size="xs" tone={variant().icon} /> : null}
+      <If when={props.icon}>{(icon) => <Icon name={icon()} size="xs" tone={variant().icon} />}</If>
       <Text class="font-medium truncate">{props.label}</Text>
     </>
   );

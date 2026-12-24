@@ -25,7 +25,11 @@ enum Body {
 // Known shapes only: a wrong guess gets in the way of an ordinary paste. Group 1 is the prefix,
 // group 2 the random part where it does not reach to the end.
 const SHAPES: &[(&str, &str, Body)] = &[
-    ("OPENROUTER_API_KEY", r"^(sk-or-v1-)[0-9a-f]{64}$", Body::Any),
+    (
+        "OPENROUTER_API_KEY",
+        r"^(sk-or-v1-)[0-9a-f]{64}$",
+        Body::Any,
+    ),
     (
         "ANTHROPIC_API_KEY",
         r"^(sk-ant-(?:api03|admin01)-)([A-Za-z0-9_-]{93})AA$",
@@ -46,7 +50,11 @@ const SHAPES: &[(&str, &str, Body)] = &[
         r"^(sk-)[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}$",
         Body::Mixed,
     ),
-    ("GITHUB_TOKEN", r"^(gh[pousr]_)[A-Za-z0-9]{36}$", Body::Mixed),
+    (
+        "GITHUB_TOKEN",
+        r"^(gh[pousr]_)[A-Za-z0-9]{36}$",
+        Body::Mixed,
+    ),
     (
         "GITHUB_TOKEN",
         r"^(github_pat_)[A-Za-z0-9]{22}_[A-Za-z0-9]{59}$",
@@ -56,15 +64,27 @@ const SHAPES: &[(&str, &str, Body)] = &[
     ("GROQ_API_KEY", r"^(gsk_)[A-Za-z0-9]{52}$", Body::Mixed),
     ("XAI_API_KEY", r"^(xai-)[A-Za-z0-9]{80}$", Body::Mixed),
     ("HF_TOKEN", r"^(hf_)[A-Za-z]{34}$", Body::Letters),
-    ("PERPLEXITY_API_KEY", r"^(pplx-)[A-Za-z0-9]{48}$", Body::Mixed),
-    ("REPLICATE_API_TOKEN", r"^(r8_)[A-Za-z0-9]{37}$", Body::Mixed),
+    (
+        "PERPLEXITY_API_KEY",
+        r"^(pplx-)[A-Za-z0-9]{48}$",
+        Body::Mixed,
+    ),
+    (
+        "REPLICATE_API_TOKEN",
+        r"^(r8_)[A-Za-z0-9]{37}$",
+        Body::Mixed,
+    ),
     (
         "STRIPE_SECRET_KEY",
         r"^((?:sk|rk)_(?:live|test)_)[A-Za-z0-9]{24,247}$",
         Body::Mixed,
     ),
     ("NPM_TOKEN", r"^(npm_)[A-Za-z0-9]{36}$", Body::Mixed),
-    ("LINEAR_API_KEY", r"^(lin_api_)[A-Za-z0-9]{40}$", Body::Mixed),
+    (
+        "LINEAR_API_KEY",
+        r"^(lin_api_)[A-Za-z0-9]{40}$",
+        Body::Mixed,
+    ),
     (
         "SENDGRID_API_KEY",
         r"^(SG\.)[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$",
@@ -146,7 +166,9 @@ fn kind_of(patterns: &Patterns, value: &str) -> Option<&'static str> {
         .iter()
         .find_map(|(name, shape, body)| Some((*name, shape.captures(value)?, *body)))?;
     let prefix = found.get(1).map_or(0, |prefix| prefix.end());
-    let random = found.get(2).map_or(&value[prefix..], |random| random.as_str());
+    let random = found
+        .get(2)
+        .map_or(&value[prefix..], |random| random.as_str());
     looks_random(random, body).then_some(name)
 }
 
@@ -160,7 +182,10 @@ fn key_in_line(patterns: &Patterns, line: &str) -> Option<(String, String)> {
     };
     let name = &assigned[1];
     let upper = name.to_ascii_uppercase();
-    if PUBLIC_PREFIXES.iter().any(|prefix| upper.starts_with(prefix)) {
+    if PUBLIC_PREFIXES
+        .iter()
+        .any(|prefix| upper.starts_with(prefix))
+    {
         return None;
     }
     let value = assigned
@@ -203,7 +228,11 @@ fn unique_name(name: &str, taken: &HashSet<String>) -> String {
     let mut index = 2;
     while taken.contains(&candidate) {
         let suffix = format!("_{index}");
-        candidate = name.chars().take(MAX_NAME - suffix.len()).collect::<String>() + &suffix;
+        candidate = name
+            .chars()
+            .take(MAX_NAME - suffix.len())
+            .collect::<String>()
+            + &suffix;
         index += 1;
     }
     candidate
@@ -270,7 +299,11 @@ mod tests {
 
     #[test]
     fn a_pasted_key_is_found_with_its_name_and_leaves_the_text() {
-        let text = format!("Use these:\nexport DEPLOY_TOKEN=\"{}\" # mine\r\n{}\n", key(), key());
+        let text = format!(
+            "Use these:\nexport DEPLOY_TOKEN=\"{}\" # mine\r\n{}\n",
+            key(),
+            key()
+        );
         let keys = pasted_keys(&text);
         let names: Vec<&str> = keys.iter().map(|key| key.name.as_str()).collect();
         assert_eq!(names, ["DEPLOY_TOKEN", "GITHUB_TOKEN"]);
@@ -306,7 +339,13 @@ mod tests {
     #[test]
     fn a_typed_secret_needs_a_usable_name_and_a_value() {
         assert!(check_secret("DB_PASSWORD", "x").is_ok());
-        for (name, value) in [("", "x"), ("1A", "x"), ("A-B", "x"), ("A", " "), (&key(), "x")] {
+        for (name, value) in [
+            ("", "x"),
+            ("1A", "x"),
+            ("A-B", "x"),
+            ("A", " "),
+            (&key(), "x"),
+        ] {
             assert!(check_secret(name, value).is_err(), "{name}");
         }
     }

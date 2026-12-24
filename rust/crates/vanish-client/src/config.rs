@@ -57,7 +57,7 @@ pub(crate) fn first(
         return Err(Failure::new(
             FailureReason::Configuration,
             format!(
-                "This address now runs a different T3 Code install ({}, not {expected}). \
+                "This address now runs a different Vanish server ({}, not {expected}). \
                  Remove this connection and add it again.",
                 environment.environment_id.as_str()
             ),

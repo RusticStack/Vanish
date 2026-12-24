@@ -19,6 +19,7 @@ import { focusMain, useNotifications } from "./notify";
 import { closePalette, Palette } from "./Palette";
 import { panel, setPanelOpen } from "./panels";
 import { ThreadsHost } from "./projects";
+import { QuitDialog, useQuit } from "./quit";
 import { RightPanel } from "./RightPanel";
 import { useSession } from "./session";
 import { loadSettings, setSetting, setting, settingsLoaded } from "./settings";
@@ -74,8 +75,12 @@ function StartAnimation() {
   const done = () => show.set(null);
   return (
     <>
-      {show() === "first" || show() === "still" ? <Intro still={show() === "still"} onDone={done} /> : null}
-      {show() === "quick" ? <QuickIntro onDone={done} /> : null}
+      <If when={show() === "first" || show() === "still"}>
+        <Intro still={show() === "still"} onDone={done} />
+      </If>
+      <If when={show() === "quick"}>
+        <QuickIntro onDone={done} />
+      </If>
       <If when={setting("firstRunPending") && show() !== "first" && show() !== "still"}>
         <FirstRun />
       </If>
@@ -94,6 +99,7 @@ export function Shell() {
   useLinks();
   useReadMarks();
   useSession();
+  useQuit();
 
   const narrow = () => windowSize().width < NARROW;
   // Computed: the panel stays as it is while its surfaces change.
@@ -126,7 +132,9 @@ export function Shell() {
           visible={beside()}
           onResize={(event) => setSetting("rightPanelWidth", event.size)}
         >
-          {beside() ? <RightPanel /> : null}
+          <If when={beside()}>
+            <RightPanel />
+          </If>
         </SplitPanel>
       </Split>
       <Sheet open={panel().open && narrow()} onOpenChange={setPanelOpen} title="Right panel" bare>
@@ -140,6 +148,7 @@ export function Shell() {
       <GitHost />
       <ThreadsHost />
       <DialogHost />
+      <QuitDialog />
       <FilesOverlays />
       <TurnOpening />
       <Toaster />

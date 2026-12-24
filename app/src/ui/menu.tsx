@@ -44,18 +44,22 @@ const noteTones = { warning: "text-warning-foreground", destructive: "text-destr
 function Line(props: { entry: Action; submenu?: boolean }) {
   return (
     <View class="min-w-0 flex-1 flex-row items-center gap-2">
-      {props.entry.icon ? <Icon name={props.entry.icon} tone={props.entry.destructive ? "destructive" : "muted"} /> : null}
+      <If when={props.entry.icon}>{(icon) => <Icon name={icon()} tone={props.entry.destructive ? "destructive" : "muted"} />}</If>
       <View class="min-w-0 flex-1">
         <Text class={cx("truncate", "text-sm", props.entry.destructive ? "text-destructive-foreground" : "text-popover-foreground")}>
           {props.entry.label}
         </Text>
-        {props.entry.below ? <Text class="truncate text-xs text-muted-foreground">{props.entry.below}</Text> : null}
+        <If when={props.entry.below}>{(below) => <Text class="truncate text-xs text-muted-foreground">{below()}</Text>}</If>
       </View>
-      {props.entry.detail ? <Text class="shrink-0 text-xs text-muted-foreground">{props.entry.detail}</Text> : null}
-      {props.entry.keys ? <Kbd keys={props.entry.keys} /> : null}
-      {props.entry.shortcut ? <Kbd label={props.entry.shortcut} /> : null}
-      {props.submenu ? <Icon name="chevron-right" size="sm" /> : null}
-      {props.entry.checked ? <Icon name="check" size="sm" tone="foreground" /> : null}
+      <If when={props.entry.detail}>{(detail) => <Text class="shrink-0 text-xs text-muted-foreground">{detail()}</Text>}</If>
+      <If when={props.entry.keys}>{(keys) => <Kbd keys={keys()} />}</If>
+      <If when={props.entry.shortcut}>{(shortcut) => <Kbd label={shortcut()} />}</If>
+      <If when={props.submenu}>
+        <Icon name="chevron-right" size="sm" />
+      </If>
+      <If when={props.entry.checked}>
+        <Icon name="check" size="sm" tone="foreground" />
+      </If>
     </View>
   );
 }
