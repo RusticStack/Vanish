@@ -1,7 +1,7 @@
-//! The data folder and everything in it (`config.ts`).
+//! The data folder and everything in it.
 //!
-//! The Rust server has a folder of its own, `~/.vanish` (or `VANISH_HOME`). It never takes one
-//! that belongs to, holds or lies inside a T3 Code or Orca install.
+//! The server has a folder of its own, `~/.vanish` (or `VANISH_HOME`). It never takes one that
+//! belongs to, holds or lies inside a T3 Code or Orca install.
 
 use std::ffi::OsString;
 use std::io;

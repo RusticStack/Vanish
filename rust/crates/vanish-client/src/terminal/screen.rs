@@ -882,12 +882,18 @@ impl Screen {
             })
     }
 
-    fn repeat_find(&mut self) {
-        let due = self
-            .find
+    /// When the search has to look at new output, if nobody reads the screen before.
+    #[must_use]
+    pub fn find_due(&self) -> Option<Instant> {
+        self.find
             .as_ref()
-            .is_some_and(|find| find.stale && find.searched.elapsed() >= FIND_AGAIN);
-        if !due {
+            .filter(|find| find.stale)
+            .map(|find| find.searched + FIND_AGAIN)
+    }
+
+    /// Looks again at what came since the last search, once that is due.
+    pub fn repeat_find(&mut self) {
+        if self.find_due().is_none_or(|due| due > Instant::now()) {
             return;
         }
         let Some(mut find) = self.find.take() else {

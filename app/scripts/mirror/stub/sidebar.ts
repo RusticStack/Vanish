@@ -491,6 +491,10 @@ export interface PanelScript {
   icon: PanelScriptIcon;
   /** Runs by itself after a worktree was made. */
   onWorktree: boolean;
+  /** Its shell ends when the chat settles. */
+  stopOnSettle: boolean;
+  /** What the browser opens once it runs. */
+  preview?: string | null;
 }
 
 /** How fast a limit is used, measured by the time that has passed. */

@@ -1,5 +1,4 @@
-//! What a raw tool call did: its action, search terms, paths and titles
-//! (`shared/toolActivity`).
+//! What a raw tool call did: its action, search terms, paths and titles.
 
 use serde_json::Value;
 use vanish_contracts::OrchestrationV2TurnItemFileChange as FileChange;

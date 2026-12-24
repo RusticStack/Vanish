@@ -1,5 +1,4 @@
-//! Vanish MCP tool names, row labels and group summaries
-//! (`shared/t3McpToolPresentation` and `client-runtime/t3ToolSummary`).
+//! Vanish MCP tool names, row labels and group summaries.
 
 use std::collections::HashSet;
 
