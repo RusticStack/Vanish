@@ -23,3 +23,9 @@ export function ProjectBadge(props: { project: string | null | undefined; title:
     />
   );
 }
+
+/** The same mark for a project as a server knows it. */
+export function ProjectMark(props: { server: string; project: string; title: string }) {
+  const key = () => sidebarData().projects().find((entry) => entry.members.some((member) => member.server === props.server && member.id === props.project))?.key;
+  return <ProjectBadge project={key()} title={props.title} />;
+}

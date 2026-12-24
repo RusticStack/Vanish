@@ -254,7 +254,8 @@ pub struct ComposerUsageWindow {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ComposerProvider {
     pub instance_id: String,
-    pub driver: Provider,
+    /// Null for the replay agent, which is nobody's program.
+    pub driver: Option<Provider>,
     pub label: String,
     pub problem: Option<String>,
     pub models: Vec<ComposerModel>,
@@ -269,9 +270,10 @@ impl From<logic::ProviderInstance> for ComposerProvider {
         Self {
             instance_id: provider.instance,
             driver: match provider.driver {
-                logic::Driver::Claude => Provider::Claude,
-                logic::Driver::Codex => Provider::Codex,
-                logic::Driver::Antigravity => Provider::Antigravity,
+                logic::Driver::Claude => Some(Provider::Claude),
+                logic::Driver::Codex => Some(Provider::Codex),
+                logic::Driver::Antigravity => Some(Provider::Antigravity),
+                logic::Driver::Replay => None,
             },
             label: provider.label,
             problem: provider.problem,
@@ -939,6 +941,9 @@ pub struct ComposerWorkspace {
     pub start_from_origin: bool,
     /// Of a project with several: the folders that get a worktree. Null: the server decides.
     pub repositories: Option<Vec<String>>,
+    /// Of a project that is no repository but holds some: the branch each starts from, where it
+    /// has it.
+    pub repositories_branch: Option<String>,
 }
 
 /// The thread group that a new chat starts in.

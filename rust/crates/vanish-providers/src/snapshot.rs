@@ -8,10 +8,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use vanish_contracts::{
-    DateTimeUtc, ProviderDriverKind, ProviderInstanceId, ProviderOptionDescriptor, RuntimeMode, ServerProvider,
-    ServerProviderAuth, ServerProviderAuthStatus as Auth, ServerProviderAvailability,
-    ServerProviderModel, ServerProviderSetup, ServerProviderSlashCommand,
-    ServerProviderState as State, ServerProviderWorkspaceSnapshot,
+    DateTimeUtc, ProviderDriverKind, ProviderInstanceId, ProviderOptionDescriptor, RuntimeMode,
+    ServerProvider, ServerProviderAuth, ServerProviderAuthStatus as Auth,
+    ServerProviderAvailability, ServerProviderModel, ServerProviderSetup,
+    ServerProviderSlashCommand, ServerProviderState as State, ServerProviderWorkspaceSnapshot,
 };
 
 use crate::instances::Driver;
@@ -22,7 +22,9 @@ const MAX_WORKSPACES: usize = 16;
 
 /// The time now.
 pub(crate) fn clock() -> DateTimeUtc {
-    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
     i64::try_from(since.as_millis())
         .ok()
         .and_then(|millis| DateTimeUtc::from_epoch_millis(millis).ok())
@@ -201,11 +203,10 @@ fn keeps_missing_models(next: &ServerProvider) -> bool {
     }
     let first_check_pending = !next.installed && warning;
     // Codex can end its check with a warning before it lists any models.
-    let unfinished = next.installed
-        && (next.status == State::Error || (driver == Driver::Codex && warning));
+    let unfinished =
+        next.installed && (next.status == State::Error || (driver == Driver::Codex && warning));
     // Antigravity's check neither signs in nor lists models.
-    let unverified =
-        driver == Driver::Antigravity && warning && next.auth.status == Auth::Unknown;
+    let unverified = driver == Driver::Antigravity && warning && next.auth.status == Auth::Unknown;
     first_check_pending || unfinished || unverified
 }
 
@@ -226,7 +227,10 @@ fn merge_models(next: &mut ServerProvider, previous: &[ServerProviderModel]) {
         Vec::new()
     };
     let keep_default = !next.models.is_empty()
-        && !next.models.iter().any(|model| model.is_default == Some(true));
+        && !next
+            .models
+            .iter()
+            .any(|model| model.is_default == Some(true));
     for model in &mut next.models {
         kept.retain(|known| known.slug != model.slug);
         let Some(known) = previous.iter().find(|known| known.slug == model.slug) else {
@@ -285,9 +289,9 @@ fn retains_models(previous: &ServerProvider, next: &ServerProvider) -> bool {
 /// A new check, completed with what the previous one knew.
 #[must_use]
 pub fn merge(previous: Option<&ServerProvider>, mut next: ServerProvider) -> ServerProvider {
-    let Some(previous) = previous.filter(|previous| {
-        previous.auth.subscription_sharing == next.auth.subscription_sharing
-    }) else {
+    let Some(previous) = previous
+        .filter(|previous| previous.auth.subscription_sharing == next.auth.subscription_sharing)
+    else {
         return next;
     };
     let signed_out = next.auth.status == Auth::Unauthenticated;
@@ -319,19 +323,25 @@ pub fn merge(previous: Option<&ServerProvider>, mut next: ServerProvider) -> Ser
         next.models_retained = Some(true);
     }
     if next.workspace_rescanned_at.is_none() {
-        next.workspace_rescanned_at.clone_from(&previous.workspace_rescanned_at);
+        next.workspace_rescanned_at
+            .clone_from(&previous.workspace_rescanned_at);
     }
     next
 }
 
-fn newest(mut snapshots: Vec<ServerProviderWorkspaceSnapshot>) -> Vec<ServerProviderWorkspaceSnapshot> {
+fn newest(
+    mut snapshots: Vec<ServerProviderWorkspaceSnapshot>,
+) -> Vec<ServerProviderWorkspaceSnapshot> {
     let extra = snapshots.len().saturating_sub(MAX_WORKSPACES);
     snapshots.drain(..extra);
     snapshots
 }
 
 /// Stores what a folder adds to an account. Parts still being read keep their known values.
-pub(crate) fn put_workspace(provider: &mut ServerProvider, mut scan: ServerProviderWorkspaceSnapshot) {
+pub(crate) fn put_workspace(
+    provider: &mut ServerProvider,
+    mut scan: ServerProviderWorkspaceSnapshot,
+) {
     let mut all = provider.workspace_snapshots.take().unwrap_or_default();
     // A scan of another folder has nothing this one may keep.
     let known = all
@@ -339,7 +349,8 @@ pub(crate) fn put_workspace(provider: &mut ServerProvider, mut scan: ServerProvi
         .find(|known| known.cwd == scan.cwd && known.fallback_cwd == scan.fallback_cwd);
     if let Some(known) = known {
         if scan.option_descriptors.is_none() {
-            scan.option_descriptors.clone_from(&known.option_descriptors);
+            scan.option_descriptors
+                .clone_from(&known.option_descriptors);
         }
         if scan.slash_commands_pending == Some(true) {
             scan.slash_commands.clone_from(&known.slash_commands);
@@ -425,7 +436,9 @@ pub fn read_cache(folder: &Path, id: &ProviderInstanceId) -> Option<ServerProvid
         return None;
     }
     serde_json::from_str(&text)
-        .inspect_err(|error| tracing::warn!(path = %path.display(), %error, "provider status cache ignored"))
+        .inspect_err(
+            |error| tracing::warn!(path = %path.display(), %error, "provider status cache ignored"),
+        )
         .ok()
 }
 
@@ -441,5 +454,8 @@ pub fn write_cache(folder: &Path, provider: &ServerProvider) -> io::Result<()> {
     let mut text = serde_json::to_string_pretty(&provider)?;
     text.push('\n');
     std::fs::create_dir_all(folder)?;
-    vanish_settings::files::write_atomic(&cache_path(folder, &provider.instance_id), text.as_bytes())
+    vanish_settings::files::write_atomic(
+        &cache_path(folder, &provider.instance_id),
+        text.as_bytes(),
+    )
 }

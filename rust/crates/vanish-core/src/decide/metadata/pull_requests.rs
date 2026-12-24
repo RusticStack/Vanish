@@ -429,7 +429,7 @@ fn start_watch(
     let pending = checks_pending.unwrap_or_else(|| {
         link.snapshot
             .as_ref()
-            .and_then(|snapshot| snapshot.checks_state.clone().flatten())
+            .and_then(|snapshot| snapshot.checks_state.flatten())
             == Some(PullRequestChecksState::Pending)
             || ended.is_some_and(|ended| ended.checks_pending == Some(true))
     });

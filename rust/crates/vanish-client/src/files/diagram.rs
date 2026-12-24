@@ -42,11 +42,11 @@ pub fn draw(source: &str) -> Result<String, String> {
     if source.len() > MOST {
         return Err("The diagram is too large.".to_owned());
     }
-    let mut request = SvgRequest::default();
+    // Merman's own drawing has no HTML in it, which the app could not show.
+    let mut request = SvgRequest::default().with_auto_output_profile();
     if let Some(theme) = &*THEME {
         request = request.with_native_theme(theme.clone());
     }
-    request.pipeline = Some(merman::svg::SvgPipeline::resvg_safe());
     let control = OperationControl::new().with_deadline(PATIENCE);
     let answer = Renderer::new().render(RenderRequest::svg(source, control, request));
     match answer.map_err(|error| error.to_string())? {

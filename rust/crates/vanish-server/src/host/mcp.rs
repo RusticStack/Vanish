@@ -10,11 +10,11 @@ use vanish_contracts::{
     TurnItemId,
 };
 use vanish_core::dispatch::launch::LaunchHost;
-use vanish_core::model::{BoxFuture, ProviderAdapter as _};
+use vanish_core::model::BoxFuture;
 use vanish_core::sessions::Sessions;
 use vanish_github::GitHub;
 use vanish_github::pull::{PullRef, PullRequest};
-use vanish_mcp::host::{AgentConfig, ConfigFormat, Fresh, Host, Saved, SecretError};
+use vanish_mcp::host::{AgentConfig, Bridge, ConfigFormat, Fresh, Host, Saved, SecretError};
 use vanish_providers::registry::Providers;
 
 use super::secret_requests::{self, SecretRequests};
@@ -33,7 +33,9 @@ pub(crate) struct ToolHost {
     pub(crate) secrets: Arc<SecretRequests>,
     /// As it was at the start; only the name can change.
     pub(crate) descriptor: ExecutionEnvironmentDescriptor,
-    pub(crate) origin: String,
+    /// Not there when the server listens on a socket file only.
+    pub(crate) origin: Option<String>,
+    pub(crate) bridge: Option<Bridge>,
     pub(crate) runtime: Handle,
 }
 
@@ -98,9 +100,14 @@ impl Host for ToolHost {
     }
 
     fn origin(&self) -> Option<String> {
-        Some(self.origin.clone())
+        self.origin.clone()
     }
 
+    fn bridge(&self) -> Option<Bridge> {
+        self.bridge.clone()
+    }
+
+    /// Those of the login shell are this process's own, see `login`.
     fn variable(&self, name: &str) -> Option<String> {
         std::env::var(name).ok()
     }

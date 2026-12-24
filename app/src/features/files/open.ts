@@ -86,6 +86,13 @@ export async function openFile(chat: ChatRef | null, path: string, options: Open
   openSurface("file", { resource: target, title: fileName(target), preview: options.preview, place, replaces: "files" });
 }
 
+/** The path of a file in the chat's folder; null for one that lies elsewhere. */
+export function relativePath(chat: ChatRef | null, path: string) {
+  const { path: folder } = folderNow(workspaceOf(chat));
+  const inside = folder ? insideOf(folder, path) : path;
+  return isAbsolute(inside) ? null : inside;
+}
+
 /** The whole path of a file of the chat, as its machine writes it. */
 export async function fullPath(chat: ChatRef | null, path: string) {
   return wholePath(folderNow(workspaceOf(chat)).path ?? "", path);
@@ -99,6 +106,12 @@ export async function copyText(text: string, what: string) {
 export async function saveCopy(server: string, folder: string, path: string) {
   const target = await FileDialog.saveFile({ fileName: fileName(path) });
   if (target) await attempt("Could not save the file", Files.save(server, folder, path, target));
+}
+
+/** The same for a file of a chat. */
+export function saveCopyOf(chat: ChatRef | null, path: string) {
+  const at = workspaceOf(chat);
+  return saveCopy(at.server, folderNow(at).path ?? "", path);
 }
 
 // Editors

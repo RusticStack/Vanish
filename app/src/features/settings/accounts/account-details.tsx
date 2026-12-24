@@ -1,6 +1,6 @@
 // Everything about one account.
 import { computed, Text, View } from "nsh";
-import { confirm } from "../../../shell/api";
+import { confirm, findProject } from "../../../shell/api";
 import { Button, Icon, Select, SettingsRow, Spinner, Switch } from "../../../ui";
 import { AccountIcon, ColorPicker } from "./color";
 import type { Account } from "./data";
@@ -55,6 +55,27 @@ function DefaultRow(props: { server: string; account: Account; starting: string 
         <Button size="sm" variant="outline" label="Use for new chats" disabled={!usable()} onPress={() => set(props.account.id)} />
       )}
     </SettingsRow>
+  );
+}
+
+function ProjectsRow(props: { server: string; account: Account }) {
+  const data = accountsData();
+  // A project that is gone may have left its choice behind.
+  const without = computed(() => props.account.offIn.filter((id) => findProject(props.server, id)));
+  const names = () => {
+    const all = without().map((id) => findProject(props.server, id)?.title ?? "");
+    return all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all[all.length - 1]}` : all[0];
+  };
+  const everywhere = async () => {
+    const { server, account } = props;
+    for (const project of without()) await data.useInProject(server, account.id, project, true);
+  };
+  return (
+    <If when={props.account.enabled && without().length > 0}>
+      <SettingsRow title="Projects" description={`Not used in ${names()}.`}>
+        <Button size="sm" variant="outline" label="Use in all projects" onPress={() => void attempt("Could not change the account", everywhere)} />
+      </SettingsRow>
+    </If>
   );
 }
 
@@ -128,6 +149,7 @@ export function AccountDetails(props: { server: string; account: Account; severa
         <If when={props.several}>
           <DefaultRow server={props.server} account={props.account} starting={props.starting} />
         </If>
+        <ProjectsRow server={props.server} account={props.account} />
         <SettingsRow title="Usage access" description={`Lets Vanish read what ${programNames[props.account.provider]} wrote about past use, for the usage page.`}>
           <Switch checked={props.account.usageAccess} accessibilityLabel="Usage access" onChange={(usageAccess) => void attempt("Could not change the usage access", () => data.change(props.server, props.account.id, { usageAccess }))} />
         </SettingsRow>

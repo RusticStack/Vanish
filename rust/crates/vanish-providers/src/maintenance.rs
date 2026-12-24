@@ -14,8 +14,8 @@ use vanish_contracts::{
     ProviderDriverKind, ProviderInstanceId, ServerProvider, ServerProviderAuthStatus as Auth,
     ServerProviderCompatibilityStatus as Compatibility, ServerProviderState as State,
     ServerProviderUpdateError, ServerProviderUpdateInput, ServerProviderUpdateState,
-    ServerProviderUpdateStatus as Status, ServerProviderUpdatedPayload, ServerProviderVersionAdvisory,
-    ServerProviderVersionAdvisoryStatus as Advisory,
+    ServerProviderUpdateStatus as Status, ServerProviderUpdatedPayload,
+    ServerProviderVersionAdvisory, ServerProviderVersionAdvisoryStatus as Advisory,
 };
 
 use crate::env::{self, Env};
@@ -40,12 +40,21 @@ const CHANGED: &str = "Provider installation changed. Refresh and try again.";
 const INCOMPATIBLE: &str = "The latest provider version is incompatible with this Vanish release. Review provider settings.";
 
 regex!(NPM_CODE, r"^npm (error|ERR!) code E");
-regex!(NPM_DETAIL, r"^npm (error|ERR!)( (code|syscall|path|dest|errno|file) | A complete log of this run|$)");
+regex!(
+    NPM_DETAIL,
+    r"^npm (error|ERR!)( (code|syscall|path|dest|errno|file) | A complete log of this run|$)"
+);
 regex!(ERROR_CODE, r"\bE[A-Z]{3,}: ");
 regex!(COLORS, r"\x1b\[[0-9;:]*m");
 regex!(PLAIN_VERSION, r"^\d+\.\d+\.\d+$");
-regex!(WINGET, r"/winget/(links|packages/anthropic\.claudecode_[^/]+)/claude\.exe$");
-regex!(CHOCOLATEY, r"/chocolatey/(bin|lib/claude-code/tools)/claude\.exe$");
+regex!(
+    WINGET,
+    r"/winget/(links|packages/anthropic\.claudecode_[^/]+)/claude\.exe$"
+);
+regex!(
+    CHOCOLATEY,
+    r"/chocolatey/(bin|lib/claude-code/tools)/claude\.exe$"
+);
 regex!(HOMEBREW, r"/(cellar|caskroom)/([^/]+)/[^/]+/");
 
 /// The command that updates a program.
@@ -61,7 +70,9 @@ impl Command {
     /// As the user would type it.
     fn shown(&self) -> String {
         let quoted = |word: &str| {
-            let plain = word.chars().all(|c| c.is_alphanumeric() || "_./:@=-".contains(c) || (cfg!(windows) && c == '\\'));
+            let plain = word.chars().all(|c| {
+                c.is_alphanumeric() || "_./:@=-".contains(c) || (cfg!(windows) && c == '\\')
+            });
             match (plain, cfg!(windows)) {
                 (true, _) => word.to_owned(),
                 (false, true) => format!("'{}'", word.replace('\'', "''")),
@@ -70,13 +81,23 @@ impl Command {
         };
         let program = quoted(&self.program);
         // PowerShell takes a quoted program for text without this.
-        let call = if cfg!(windows) && program != self.program { "& " } else { "" };
+        let call = if cfg!(windows) && program != self.program {
+            "& "
+        } else {
+            ""
+        };
         let words: Vec<String> = self.arguments.iter().map(|word| quoted(word)).collect();
-        format!("{call}{program} {}", words.join(" ")).trim_end().to_owned()
+        format!("{call}{program} {}", words.join(" "))
+            .trim_end()
+            .to_owned()
     }
 
     fn short(&self) -> String {
-        let name = self.program.rsplit(['/', '\\']).next().unwrap_or(&self.program);
+        let name = self
+            .program
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(&self.program);
         format!("{name} {}", self.arguments.join(" "))
     }
 }
@@ -109,7 +130,10 @@ fn normal(path: &Path) -> String {
 fn codex_home(path: &Path) -> Option<String> {
     let text = path.to_string_lossy();
     let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
-    let at = text.replace('\\', "/").to_ascii_lowercase().rfind("/packages/standalone/")?;
+    let at = text
+        .replace('\\', "/")
+        .to_ascii_lowercase()
+        .rfind("/packages/standalone/")?;
     (at > 0).then(|| text[..at].to_owned())
 }
 
@@ -120,7 +144,8 @@ fn own_updater(driver: Driver, program: &Path, real: &Path, env: &Env) -> Option
         arguments: vec!["update".to_owned()],
         env: variables,
     };
-    let either = |test: &dyn Fn(&str) -> bool| [program, real].iter().any(|path| test(&normal(path)));
+    let either =
+        |test: &dyn Fn(&str) -> bool| [program, real].iter().any(|path| test(&normal(path)));
     match driver {
         // A plain file at ~/.local/bin/claude is somebody's wrapper, which the updater cannot see.
         Driver::Claude => either(&|path| {
@@ -134,12 +159,17 @@ fn own_updater(driver: Driver, program: &Path, real: &Path, env: &Env) -> Option
             Some(update(vec![("CODEX_HOME", Some(home))]))
         }
         Driver::Antigravity => {
-            let folder = env::vendor_folders(env)
-                .into_iter()
-                .find(|folder| normal(folder).ends_with(if cfg!(windows) { "/agy/bin" } else { "/.local/bin" }))?;
+            let folder = env::vendor_folders(env).into_iter().find(|folder| {
+                normal(folder).ends_with(if cfg!(windows) {
+                    "/agy/bin"
+                } else {
+                    "/.local/bin"
+                })
+            })?;
             let own = folder.join(if cfg!(windows) { "agy.exe" } else { "agy" });
             let own = std::fs::canonicalize(&own).unwrap_or(own);
-            (normal(&own) == normal(real)).then(|| update(vec![("AGY_CLI_DISABLE_AUTO_UPDATE", None)]))
+            (normal(&own) == normal(real))
+                .then(|| update(vec![("AGY_CLI_DISABLE_AUTO_UPDATE", None)]))
         }
         Driver::Replay => None,
     }
@@ -159,7 +189,11 @@ fn npm_prefix(program: &Path, real: &Path, package: &str) -> Option<PathBuf> {
         return (!foreign).then(|| PathBuf::from(if at == 0 { "/" } else { &text[..at] }));
     }
     let manifest = |prefix: &Path| {
-        prefix.join("node_modules").join(package.replace('/', "\\")).join("package.json").is_file()
+        prefix
+            .join("node_modules")
+            .join(package.replace('/', "\\"))
+            .join("package.json")
+            .is_file()
     };
     let beside = program.parent()?;
     if manifest(beside) {
@@ -174,10 +208,18 @@ fn npm_prefix(program: &Path, real: &Path, package: &str) -> Option<PathBuf> {
 
 /// Finds out who owns a program. Reads the disk.
 fn plan(driver: Driver, program: &str, env: &Env) -> Plan {
-    let Some(program) = process::locate(program, env) else { return Plan::default() };
-    let Ok(real) = std::fs::canonicalize(&program) else { return Plan::default() };
+    let Some(program) = process::locate(program, env) else {
+        return Plan::default();
+    };
+    let Ok(real) = std::fs::canonicalize(&program) else {
+        return Plan::default();
+    };
     let shown = PathBuf::from(real.to_string_lossy().trim_start_matches(r"\\?\"));
-    let manual = |command: Option<String>| Plan { manual: command, path: Some(shown.clone()), ..Plan::default() };
+    let manual = |command: Option<String>| Plan {
+        manual: command,
+        path: Some(shown.clone()),
+        ..Plan::default()
+    };
     let paths = [normal(&program), normal(&real)];
     let any = |test: &dyn Fn(&str) -> bool| paths.iter().any(|path| test(path));
     if any(&|path| WINGET.is_match(path)) {
@@ -190,9 +232,16 @@ fn plan(driver: Driver, program: &str, env: &Env) -> Plan {
         return manual(None);
     }
     let latest = package(driver).map(|package| format!("{package}@latest"));
-    let with = |command: &str| latest.as_ref().map(|package| format!("{command} {package}"));
+    let with = |command: &str| {
+        latest
+            .as_ref()
+            .map(|package| format!("{command} {package}"))
+    };
     // Launchers of these managers hide who the program really belongs to.
-    if any(&|path| path.contains("/mise/shims/") || (path.contains("/mise/installs/") && !path.contains("/mise/installs/node/"))) {
+    if any(&|path| {
+        path.contains("/mise/shims/")
+            || (path.contains("/mise/installs/") && !path.contains("/mise/installs/node/"))
+    }) {
         return manual(None);
     }
     if any(&|path| path.contains("/.bun/bin/")) {
@@ -207,7 +256,8 @@ fn plan(driver: Driver, program: &str, env: &Env) -> Plan {
     if any(&|path| path.contains("/volta/") || path.contains("/.volta/")) {
         return manual(with("volta install"));
     }
-    let npm = package(driver).and_then(|package| Some((package, npm_prefix(&program, &real, package)?)));
+    let npm =
+        package(driver).and_then(|package| Some((package, npm_prefix(&program, &real, package)?)));
     if let Some((package, prefix)) = npm {
         return Plan {
             update: Some(npm_install(package, &prefix, "latest")),
@@ -216,9 +266,14 @@ fn plan(driver: Driver, program: &str, env: &Env) -> Plan {
         };
     }
     if let Some(update) = own_updater(driver, &program, &real, env) {
-        return Plan { update: Some(update), ..manual(None) };
+        return Plan {
+            update: Some(update),
+            ..manual(None)
+        };
     }
-    let brew = HOMEBREW.captures(&paths[1]).and_then(|found| Some(found.get(2)?.as_str().to_owned()));
+    let brew = HOMEBREW
+        .captures(&paths[1])
+        .and_then(|found| Some(found.get(2)?.as_str().to_owned()));
     manual(brew.map(|formula| format!("brew upgrade {formula}")))
 }
 
@@ -265,8 +320,13 @@ async fn npm_latest(package: &str, prefix: &Path, env: &Env) -> Option<String> {
         return Some(latest.to_owned());
     }
     // Nothing to report means that the installed version is the newest.
-    let listed = ask(&["ls", "-g", "--prefix", &prefix, "--depth", "0", "--json", package]).await?;
-    listed["dependencies"][package]["version"].as_str().map(str::to_owned)
+    let listed = ask(&[
+        "ls", "-g", "--prefix", &prefix, "--depth", "0", "--json", package,
+    ])
+    .await?;
+    listed["dependencies"][package]["version"]
+        .as_str()
+        .map(str::to_owned)
 }
 
 type Latest = HashMap<PathBuf, (Instant, Option<String>)>;
@@ -283,11 +343,17 @@ pub(crate) struct Maintenance {
 
 impl Maintenance {
     async fn plan(&self, account: &Account) -> Plan {
-        let (driver, program, env) = (account.driver(), account.program_name(), account.environment().clone());
-        tokio::task::spawn_blocking(move || plan(driver, &program, &env)).await.unwrap_or_else(|error| {
-            tracing::error!(%error, "could not find out who installed a program");
-            Plan::default()
-        })
+        let (driver, program, env) = (
+            account.driver(),
+            account.program_name(),
+            account.environment().clone(),
+        );
+        tokio::task::spawn_blocking(move || plan(driver, &program, &env))
+            .await
+            .unwrap_or_else(|error| {
+                tracing::error!(%error, "could not find out who installed a program");
+                Plan::default()
+            })
     }
 
     async fn latest(&self, driver: Driver, plan: &Plan, env: &Env, fresh: bool) -> Option<String> {
@@ -296,7 +362,12 @@ impl Maintenance {
         // Held while asking, so that several accounts of one program ask once.
         let mut latest = self.latest.lock().await;
         if let Some((asked, found)) = latest.get(&key).filter(|_| !fresh)
-            && asked.elapsed() < if found.is_some() { FOUND_KEPT } else { MISSING_KEPT }
+            && asked.elapsed()
+                < if found.is_some() {
+                    FOUND_KEPT
+                } else {
+                    MISSING_KEPT
+                }
         {
             return found.clone();
         }
@@ -319,7 +390,8 @@ impl Maintenance {
         }
         let plan = self.plan(account).await;
         let latest = if allowed && provider.version.is_some() {
-            self.latest(account.driver(), &plan, account.environment(), fresh).await
+            self.latest(account.driver(), &plan, account.environment(), fresh)
+                .await
         } else {
             None
         };
@@ -327,7 +399,11 @@ impl Maintenance {
     }
 }
 
-fn advisory(provider: &ServerProvider, plan: &Plan, latest: Option<String>) -> ServerProviderVersionAdvisory {
+fn advisory(
+    provider: &ServerProvider,
+    plan: &Plan,
+    latest: Option<String>,
+) -> ServerProviderVersionAdvisory {
     let (status, message) = match (&provider.version, &latest) {
         (Some(current), Some(latest)) if version::compare(current, latest).is_lt() => {
             let message = match (&plan.update, &plan.path) {
@@ -337,7 +413,9 @@ fn advisory(provider: &ServerProvider, plan: &Plan, latest: Option<String>) -> S
                     path.display()
                 ),
                 (None, None) => {
-                    format!("Version {latest} is out. Update it with the app or tool that installed it.")
+                    format!(
+                        "Version {latest} is out. Update it with the app or tool that installed it."
+                    )
                 }
             };
             (Advisory::BehindLatest, Some(message))
@@ -349,7 +427,11 @@ fn advisory(provider: &ServerProvider, plan: &Plan, latest: Option<String>) -> S
         status,
         current_version: provider.version.clone(),
         latest_version: latest,
-        update_command: plan.update.as_ref().map(Command::shown).or_else(|| plan.manual.clone()),
+        update_command: plan
+            .update
+            .as_ref()
+            .map(Command::shown)
+            .or_else(|| plan.manual.clone()),
         can_update: plan.update.is_some(),
         can_install_version: Some(plan.npm.is_some()),
         checked_at: Some(now()),
@@ -374,14 +456,24 @@ fn progress_line(line: &str) -> Option<String> {
 /// The line that best says what went wrong. Installers often follow their error with hints; npm
 /// puts its error after a block of details.
 fn failure(output: &Output) -> String {
-    let lines = |text: &str| -> Vec<String> { text.split(['\n', '\r']).filter_map(progress_line).collect() };
+    let lines = |text: &str| -> Vec<String> {
+        text.split(['\n', '\r']).filter_map(progress_line).collect()
+    };
     let streams = [lines(&output.stderr), lines(&output.stdout)];
     let last = |test: &dyn Fn(&String) -> bool| {
-        streams.iter().find_map(|lines| lines.iter().rfind(|line| test(line)).cloned())
+        streams
+            .iter()
+            .find_map(|lines| lines.iter().rfind(|line| test(line)).cloned())
     };
-    let npm = streams[0].iter().position(|line| NPM_CODE.is_match(line)).and_then(|at| {
-        streams[0][at + 1..].iter().find(|line| !NPM_DETAIL.is_match(line)).cloned()
-    });
+    let npm = streams[0]
+        .iter()
+        .position(|line| NPM_CODE.is_match(line))
+        .and_then(|at| {
+            streams[0][at + 1..]
+                .iter()
+                .find(|line| !NPM_DETAIL.is_match(line))
+                .cloned()
+        });
     let reason = npm
         .or_else(|| last(&|line| ERROR_CODE.is_match(line) && !line.contains("ERROR: ")))
         .or_else(|| {
@@ -396,12 +488,17 @@ fn failure(output: &Output) -> String {
         Some(code) if code != 0 => format!("Update command exited with code {code}"),
         _ => "Update command failed".to_owned(),
     };
-    reason.map_or_else(|| format!("{summary}."), |reason| format!("{summary}: {reason}"))
+    reason.map_or_else(
+        || format!("{summary}."),
+        |reason| format!("{summary}: {reason}"),
+    )
 }
 
 fn printed(output: &Output) -> Option<String> {
-    let both: Vec<&str> =
-        [output.stderr.trim(), output.stdout.trim()].into_iter().filter(|text| !text.is_empty()).collect();
+    let both: Vec<&str> = [output.stderr.trim(), output.stdout.trim()]
+        .into_iter()
+        .filter(|text| !text.is_empty())
+        .collect();
     (!both.is_empty()).then(|| both.join("\n\n").chars().take(MAX_OUTPUT).collect())
 }
 
@@ -414,7 +511,11 @@ struct End {
 
 impl End {
     fn failed(message: impl Into<String>) -> Self {
-        Self { status: Status::Failed, message: message.into(), output: None }
+        Self {
+            status: Status::Failed,
+            message: message.into(),
+            output: None,
+        }
     }
 }
 
@@ -440,7 +541,10 @@ impl Providers {
             Some(id) => id.clone(),
             None => ProviderInstanceId::new(input.provider.as_str()).map_err(|_| unsupported())?,
         };
-        let account = self.account(&id).filter(|account| is_driver(account, &input.provider)).ok_or_else(unsupported)?;
+        let account = self
+            .account(&id)
+            .filter(|account| is_driver(account, &input.provider))
+            .ok_or_else(unsupported)?;
         let plan = self.0.maintenance.plan(&account).await;
         if plan.update.is_none() {
             return Err(unsupported());
@@ -462,7 +566,9 @@ impl Providers {
             tracing::error!(%error, "an update broke off");
             return Err(refused("Update command failed."));
         }
-        Ok(ServerProviderUpdatedPayload { providers: self.snapshots().to_vec() })
+        Ok(ServerProviderUpdatedPayload {
+            providers: self.snapshots().to_vec(),
+        })
     }
 
     async fn show_update(&self, account: &Arc<Account>, plan: Plan, target: Option<String>) {
@@ -486,20 +592,40 @@ impl Providers {
                 message: Some(message),
                 output,
             };
-            self.set_update(&shown, Some(&Update { state, target: target.clone() }));
+            self.set_update(
+                &shown,
+                Some(&Update {
+                    state,
+                    target: target.clone(),
+                }),
+            );
         };
         let turn = match self.0.maintenance.turn.try_lock() {
             Ok(turn) => turn,
             Err(_) => {
-                show(Status::Queued, None, None, "Waiting for another provider update to finish.".to_owned(), None);
+                show(
+                    Status::Queued,
+                    None,
+                    None,
+                    "Waiting for another provider update to finish.".to_owned(),
+                    None,
+                );
                 self.0.maintenance.turn.lock().await
             }
         };
         let started = now();
         let say = |message: String| show(Status::Running, Some(&started), None, message, None);
-        let end = self.run_update(account, &sharing, &plan, target.as_deref(), &say).await;
+        let end = self
+            .run_update(account, &sharing, &plan, target.as_deref(), &say)
+            .await;
         drop(turn);
-        show(end.status, Some(&started), Some(now()), end.message, end.output);
+        show(
+            end.status,
+            Some(&started),
+            Some(now()),
+            end.message,
+            end.output,
+        );
     }
 
     async fn run_update(
@@ -512,7 +638,9 @@ impl Providers {
     ) -> End {
         let maintenance = &self.0.maintenance;
         say("Checking for the latest version".to_owned());
-        let latest = maintenance.latest(account.driver(), plan, account.environment(), true).await;
+        let latest = maintenance
+            .latest(account.driver(), plan, account.environment(), true)
+            .await;
         let candidate = target.or(latest.as_deref());
         let rating = compat::rate(account.driver().kind(), candidate);
         let status = rating.as_ref().map(|rating| rating.status);
@@ -523,33 +651,57 @@ impl Providers {
             }
             _ => None,
         };
-        let recommended = rating.as_ref().and_then(|rating| rating.recommended_version.as_deref());
-        if target.is_some() && (command.is_none() || recommended != target || status != Some(Compatibility::Supported)) {
-            return End::failed("This version is no longer recommended or this installer cannot install a specific version. Refresh provider settings.");
+        let recommended = rating
+            .as_ref()
+            .and_then(|rating| rating.recommended_version.as_deref());
+        if target.is_some()
+            && (command.is_none()
+                || recommended != target
+                || status != Some(Compatibility::Supported))
+        {
+            return End::failed(
+                "This version is no longer recommended or this installer cannot install a specific version. Refresh provider settings.",
+            );
         }
-        if matches!(status, Some(Compatibility::Broken | Compatibility::Unsupported)) {
+        if matches!(
+            status,
+            Some(Compatibility::Broken | Compatibility::Unsupported)
+        ) {
             return End::failed(INCOMPATIBLE);
         }
-        let Some(command) = command else { return End::failed(CHANGED) };
-        if target.is_none() && let Some(latest) = &latest {
+        let Some(command) = command else {
+            return End::failed(CHANGED);
+        };
+        if target.is_none()
+            && let Some(latest) = &latest
+        {
             self.refresh_account(account.id()).await;
             let current = self.snapshot(account.id()).is_some_and(|provider| {
                 provider.installed
                     && provider.status != State::Error
-                    && provider.version.is_some_and(|version| version::compare(&version, latest).is_ge())
+                    && provider
+                        .version
+                        .is_some_and(|version| version::compare(&version, latest).is_ge())
             });
             if current {
-                return End { status: Status::Succeeded, message: "Already up to date.".to_owned(), output: None };
+                return End {
+                    status: Status::Succeeded,
+                    message: "Already up to date.".to_owned(),
+                    output: None,
+                };
             }
         }
 
         say("Waiting for running provider work to finish.".to_owned());
-        let ids: Vec<ProviderInstanceId> = sharing.iter().map(|account| account.id().clone()).collect();
+        let ids: Vec<ProviderInstanceId> =
+            sharing.iter().map(|account| account.id().clone()).collect();
         if self.has_working_sessions(&ids, DRAIN).await {
             return End::failed(BUSY);
         }
         let output = {
-            let Some(program) = self.program(account.driver()) else { return End::failed(CHANGED) };
+            let Some(program) = self.program(account.driver()) else {
+                return End::failed(CHANGED);
+            };
             let Ok(_changing) = tokio::time::timeout(DRAIN, program.write()).await else {
                 return End::failed(BUSY);
             };
@@ -585,46 +737,83 @@ impl Providers {
                 Ok(output) => output,
                 Err(error) => {
                     tracing::warn!(%error, "an update command did not run");
-                    return End::failed(format!("Failed to run update command {}: {error}", program.display()));
+                    return End::failed(format!(
+                        "Failed to run update command {}: {error}",
+                        program.display()
+                    ));
                 }
             }
         };
         let printed = printed(&output);
         if output.code != Some(0) {
-            tracing::warn!(code = output.code, command = command.short(), "an update command failed");
-            return End { output: printed, ..End::failed(failure(&output)) };
+            tracing::warn!(
+                code = output.code,
+                command = command.short(),
+                "an update command failed"
+            );
+            return End {
+                output: printed,
+                ..End::failed(failure(&output))
+            };
         }
         say("Verifying the installed version".to_owned());
         self.refresh_driver(account.driver()).await;
         let (status, message) = self.verify(account.id(), target, latest.as_deref());
-        End { status, message, output: printed }
+        End {
+            status,
+            message,
+            output: printed,
+        }
     }
 
-    fn verify(&self, id: &ProviderInstanceId, target: Option<&str>, latest: Option<&str>) -> (Status, String) {
+    fn verify(
+        &self,
+        id: &ProviderInstanceId,
+        target: Option<&str>,
+        latest: Option<&str>,
+    ) -> (Status, String) {
         let provider = self.snapshot(id);
         let Some(provider) = provider.filter(|provider| provider.installed) else {
             return (
                 Status::Unchanged,
-                "Update command completed, but Vanish could not verify the provider version.".to_owned(),
+                "Update command completed, but Vanish could not verify the provider version."
+                    .to_owned(),
             );
         };
-        let signed_out = provider.auth.status == Auth::Unauthenticated && provider.version.is_some();
+        let signed_out =
+            provider.auth.status == Auth::Unauthenticated && provider.version.is_some();
         let wrong = target.is_some_and(|target| {
-            provider.version.as_deref().is_some_and(|version| version.trim_start_matches('v') != target)
+            provider
+                .version
+                .as_deref()
+                .is_some_and(|version| version.trim_start_matches('v') != target)
         });
         if (provider.status == State::Error && !signed_out) || wrong {
-            let message = match provider.message.as_deref().map(str::trim).filter(|_| !wrong) {
-                Some(reason) => format!("Update command completed, but the provider cannot start: {reason}"),
-                None => "Update command completed, but Vanish could not verify the provider version.".to_owned(),
+            let message = match provider
+                .message
+                .as_deref()
+                .map(str::trim)
+                .filter(|_| !wrong)
+            {
+                Some(reason) => {
+                    format!("Update command completed, but the provider cannot start: {reason}")
+                }
+                None => {
+                    "Update command completed, but Vanish could not verify the provider version."
+                        .to_owned()
+                }
             };
             return (Status::Unchanged, message);
         }
         let old = target.is_none()
-            && provider.version.as_deref().zip(latest).is_some_and(|(version, latest)| {
-                version::compare(version, latest).is_lt()
-            });
+            && provider
+                .version
+                .as_deref()
+                .zip(latest)
+                .is_some_and(|(version, latest)| version::compare(version, latest).is_lt());
         if old {
-            let message = "Update command completed, but Vanish still detects an outdated provider version.";
+            let message =
+                "Update command completed, but Vanish still detects an outdated provider version.";
             return (Status::Unchanged, message.to_owned());
         }
         (Status::Succeeded, "Provider updated.".to_owned())
@@ -649,29 +838,56 @@ mod tests {
     use super::*;
 
     fn output(stderr: &str, stdout: &str) -> Output {
-        Output { code: Some(1), stdout: stdout.to_owned(), stderr: stderr.to_owned() }
+        Output {
+            code: Some(1),
+            stdout: stdout.to_owned(),
+            stderr: stderr.to_owned(),
+        }
     }
 
     #[test]
     fn a_failed_update_names_its_reason() {
         let npm = "npm error code EACCES\nnpm error syscall rename\nnpm error path /usr/lib\nnpm error errno -13\nnpm error Error: EACCES: permission denied\nnpm error A complete log of this run can be found in: x";
         for (output, expected) in [
-            (output(npm, ""), "npm error Error: EACCES: permission denied"),
-            (output("Error: no space left\nTry running claude doctor", ""), "Error: no space left"),
-            (output("", "\u{1b}[31mdownload failed\u{1b}[0m\nbye"), "download failed"),
+            (
+                output(npm, ""),
+                "npm error Error: EACCES: permission denied",
+            ),
+            (
+                output("Error: no space left\nTry running claude doctor", ""),
+                "Error: no space left",
+            ),
+            (
+                output("", "\u{1b}[31mdownload failed\u{1b}[0m\nbye"),
+                "download failed",
+            ),
             (output("", "bye"), "bye"),
         ] {
-            assert_eq!(failure(&output), format!("Update command exited with code 1: {expected}"));
+            assert_eq!(
+                failure(&output),
+                format!("Update command exited with code 1: {expected}")
+            );
         }
-        assert_eq!(failure(&output("", "")), "Update command exited with code 1.");
+        assert_eq!(
+            failure(&output("", "")),
+            "Update command exited with code 1."
+        );
     }
 
     #[test]
     fn only_the_owner_of_a_program_updates_it() {
         let root = tempfile::tempdir().unwrap();
         let home = root.path().join("home");
-        let name = if cfg!(windows) { "claude.exe" } else { "claude" };
-        let native = if cfg!(windows) { ".local/bin" } else { ".local/share/claude/versions/2.1.0" };
+        let name = if cfg!(windows) {
+            "claude.exe"
+        } else {
+            "claude"
+        };
+        let native = if cfg!(windows) {
+            ".local/bin"
+        } else {
+            ".local/share/claude/versions/2.1.0"
+        };
         let folder = |path: &str| {
             let folder = root.path().join(path);
             std::fs::create_dir_all(&folder).unwrap();
@@ -685,22 +901,42 @@ mod tests {
                 ("PATH".to_owned(), folder.to_string_lossy().into_owned()),
             ])
         };
-        let own = plan(Driver::Claude, "claude", &env(&folder(&format!("home/{native}"))));
+        let own = plan(
+            Driver::Claude,
+            "claude",
+            &env(&folder(&format!("home/{native}"))),
+        );
         assert_eq!(own.update.unwrap().arguments, ["update"]);
         assert_eq!(own.npm, None);
         let other = plan(Driver::Claude, "claude", &env(&folder("tools")));
         assert_eq!((other.update, other.manual), (None, None));
         assert!(other.path.is_some());
-        assert_eq!(plan(Driver::Claude, "claude", &env(root.path())), Plan::default());
+        assert_eq!(
+            plan(Driver::Claude, "claude", &env(root.path())),
+            Plan::default()
+        );
 
-        let global = if cfg!(windows) { "npm/node_modules" } else { "npm/lib/node_modules" };
+        let global = if cfg!(windows) {
+            "npm/node_modules"
+        } else {
+            "npm/lib/node_modules"
+        };
         let package = root.path().join(global).join("@anthropic-ai/claude-code");
         std::fs::create_dir_all(&package).unwrap();
         std::fs::write(package.join("package.json"), "{}").unwrap();
         std::fs::write(package.join(name), "").unwrap();
-        let path = if cfg!(windows) { folder("npm") } else { package };
+        let path = if cfg!(windows) {
+            folder("npm")
+        } else {
+            package
+        };
         let npm = plan(Driver::Claude, "claude", &env(&path));
         assert!(npm.npm.unwrap().ends_with("npm"));
-        assert!(npm.update.unwrap().shown().ends_with("@anthropic-ai/claude-code@latest"));
+        assert!(
+            npm.update
+                .unwrap()
+                .shown()
+                .ends_with("@anthropic-ai/claude-code@latest")
+        );
     }
 }

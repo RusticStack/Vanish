@@ -1,5 +1,5 @@
 // The diff panel: what changed on the branch, since the last commit, in a commit or a turn.
-import { batch, computed, effect, signal, Text, untracked, View } from "nsh";
+import { batch, computed, effect, linkedSignal, signal, Text, untracked, View } from "nsh";
 import type { ComparisonInput } from "vanish-native";
 import { Button, EmptyState, ScrollArea, Skeleton, Split, SplitPanel } from "../../ui";
 import { chatFolder, copyReference, findProject, findThread, registerCommands, setting, type PanelProps } from "../../shell/api";
@@ -120,11 +120,7 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
     return of === folder()?.path ? null : of;
   };
 
-  const revealed = signal<string | null>(null);
-  effect(() => {
-    scope();
-    revealed.set(null);
-  });
+  const revealed = linkedSignal<string | null>(() => (scope(), null));
   const reveal = (path: string) => {
     revealed.set(path);
     code?.reveal(path);

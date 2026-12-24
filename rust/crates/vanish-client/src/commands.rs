@@ -308,6 +308,8 @@ pub enum Workspace {
         /// Of a project with several: the folders that get a worktree. None leaves it to the
         /// server.
         repositories: Option<Vec<String>>,
+        /// Without a base: where a repository of the project starts if it has this branch.
+        repositories_branch: Option<String>,
     },
 }
 
@@ -433,7 +435,7 @@ fn receipt(answer: &Json) -> Result<Receipt, CommandError> {
     .map_err(|error| CommandError::Unreadable(error.to_string()))
 }
 
-fn new_command_id() -> Result<String, CommandError> {
+pub(crate) fn new_command_id() -> Result<String, CommandError> {
     crate::time::uuid().map_err(|error| CommandError::Unreadable(error.to_string()))
 }
 
@@ -482,7 +484,18 @@ fn running_run(core: &Core, chat: &ChatKey) -> Option<Id> {
 pub(crate) async fn thread_command(
     core: Rc<Core>,
     chat: ChatKey,
+    command: ThreadCommand,
+) -> Result<Receipt, CommandError> {
+    let id = new_command_id()?;
+    thread_command_as(core, chat, command, &id).await
+}
+
+/// `id` is what the server's later word on the command names.
+pub(crate) async fn thread_command_as(
+    core: Rc<Core>,
+    chat: ChatKey,
     mut command: ThreadCommand,
+    id: &str,
 ) -> Result<Receipt, CommandError> {
     if let ThreadCommand::Interrupt { run: run @ None } = &mut command {
         *run = running_run(&core, &chat);
@@ -497,7 +510,7 @@ pub(crate) async fn thread_command(
         let lane = lane(&core, &chat).ok_or(CommandError::Stopped)?;
         let _turn = lane.lock().await;
         let session = current_session(&core, &chat.server)?;
-        let wire = command.wire(&chat.thread, &new_command_id()?);
+        let wire = command.wire(&chat.thread, id);
         let answer = request::<methods::DispatchCommand>(
             &core,
             &chat.server,
@@ -684,10 +697,13 @@ fn launch_wire(
             branch,
             start_from_origin,
             repositories,
+            repositories_branch,
         } => {
             let mut fields = json!({ "type": "worktree" });
             if let Some(base) = base_ref {
                 fields["baseRef"] = json!(base);
+            } else if let Some(base) = repositories_branch {
+                fields["plainProjectBaseRef"] = json!(base);
             }
             if let Some(branch) = branch {
                 fields["branch"] = json!(branch);
@@ -918,7 +934,7 @@ mod tests {
             message.delivery = delivery;
             decodes(dispatch_wire(&message, "c", "m", Vec::new(), "web"));
         }
-        let chat = NewChat {
+        let mut chat = NewChat {
             project: "p".into(),
             title: "t".to_owned(),
             generate_title: true,
@@ -930,6 +946,7 @@ mod tests {
                 branch: None,
                 start_from_origin: Some(true),
                 repositories: Some(vec!["/work/api".to_owned()]),
+                repositories_branch: Some("release".to_owned()),
             },
             group: Some(ThreadGroup {
                 id: "g".to_owned(),
@@ -938,6 +955,18 @@ mod tests {
             }),
         };
         let launch = launch_wire(&message, &chat, "c", "m", Vec::new(), "web");
+        assert!(launch["workspaceStrategy"]["plainProjectBaseRef"].is_null());
+        if let Err(error) = serde_json::from_value::<Launch>(launch) {
+            panic!("{error}");
+        }
+        if let Workspace::NewWorktree { base_ref, .. } = &mut chat.workspace {
+            *base_ref = None;
+        }
+        let launch = launch_wire(&message, &chat, "c", "m", Vec::new(), "web");
+        assert_eq!(
+            launch["workspaceStrategy"]["plainProjectBaseRef"],
+            "release"
+        );
         if let Err(error) = serde_json::from_value::<Launch>(launch) {
             panic!("{error}");
         }

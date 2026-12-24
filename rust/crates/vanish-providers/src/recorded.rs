@@ -89,7 +89,9 @@ fn answer(name: &str, input: &Value) -> Value {
             let mut list: Vec<ServerProviderModel> = read(&input["models"]);
             let version = text("version").map(|version| version.trim_start_matches('v'));
             let update_required = codex_update_required(&list, version, now(input));
-            models::catalog("codex").unwrap().apply(&mut list, codex_family);
+            models::catalog("codex")
+                .unwrap()
+                .apply(&mut list, codex_family);
             json!({ "models": list, "updateRequired": update_required })
         }
         "withCustom" => json!(with_custom_models(
@@ -108,7 +110,10 @@ fn answer(name: &str, input: &Value) -> Value {
         "order" => {
             let mut providers: Vec<ServerProvider> = read(input);
             providers.sort_by(snapshot::order);
-            providers.iter().map(|provider| json!(provider.instance_id)).collect()
+            providers
+                .iter()
+                .map(|provider| json!(provider.instance_id))
+                .collect()
         }
         "workspace" => {
             let mut provider: ServerProvider = read(&input["provider"]);
@@ -118,12 +123,18 @@ fn answer(name: &str, input: &Value) -> Value {
             if let Some(folder) = text("fallbackCwd") {
                 fields.insert("fallbackCwd".to_owned(), json!(folder));
             }
-            for (from, to) in [("workspaceModels", "models"), ("workspaceModelsPending", "modelsPending")] {
+            for (from, to) in [
+                ("workspaceModels", "models"),
+                ("workspaceModelsPending", "modelsPending"),
+            ] {
                 if let Some(value) = fields.remove(from) {
                     fields.insert(to.to_owned(), value);
                 }
             }
-            snapshot::put_workspace(&mut provider, read::<ServerProviderWorkspaceSnapshot>(&scan));
+            snapshot::put_workspace(
+                &mut provider,
+                read::<ServerProviderWorkspaceSnapshot>(&scan),
+            );
             json!(provider)
         }
         other => panic!("no answer for {other}"),

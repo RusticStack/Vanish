@@ -1,7 +1,7 @@
 //! The repositories of a project that has several: which a chat shows, which it can still add,
 //! and which a new worktree gets.
 
-use super::worktree::{same, within};
+use super::worktree::{below, same, within};
 
 /// A folder the project tracks.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -12,6 +12,14 @@ pub struct Tracked {
     pub git: bool,
     /// Without a commit there is nothing to make a worktree from.
     pub empty: bool,
+}
+
+impl Tracked {
+    /// Where it lies in the project, when its name does not say that already.
+    #[must_use]
+    pub fn place(&self, project: &str) -> Option<String> {
+        below(project, &self.path).filter(|place| *place != self.name)
+    }
 }
 
 /// A repository of a chat's own folder, with the worktree made of it there.
@@ -300,5 +308,16 @@ mod tests {
             },
         ];
         assert_eq!(choices(&all).len(), 1);
+    }
+
+    #[test]
+    fn a_repository_says_where_it_lies_unless_its_name_does() {
+        let inside = Tracked {
+            name: "ui".into(),
+            ..tracked("libs/ui")
+        };
+        assert_eq!(inside.place("/p").as_deref(), Some("libs/ui"));
+        assert_eq!(tracked("api").place("/p"), None);
+        assert_eq!(tracked("api").place("/other"), None);
     }
 }

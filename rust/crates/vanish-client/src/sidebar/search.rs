@@ -68,6 +68,10 @@ pub struct Excerpt {
     /// The user wrote it, not the agent.
     pub from_user: bool,
     pub parts: Vec<Part>,
+    /// What find in the chat starts with.
+    pub find: String,
+    /// The message; older servers do not name it.
+    pub message: Option<String>,
 }
 
 /// A thread that can be found.
@@ -105,7 +109,10 @@ pub fn search(
     let found = rank_messages(&world, &candidates, messages.found);
     let lead = (messages.query.trim() == typed.trim())
         .then(|| {
-            let open = options.open.as_ref().and_then(|open| world.row_of(open));
+            let open = options
+                .open
+                .as_ref()
+                .and_then(|open| world.row_of(open, &options.hidden_servers));
             found.iter().find(|(at, found)| {
                 let candidate = &candidates[*at];
                 found.quality.unwrap_or(1.0) >= MESSAGE_WORDS
@@ -148,6 +155,14 @@ pub fn search(
                 .map(|(_, found)| Excerpt {
                     from_user: found.source == Source::User,
                     parts: excerpt::parts(&found.snippet, messages.query),
+                    find: excerpt::sought(
+                        &found.snippet,
+                        messages.query,
+                        found
+                            .quality
+                            .is_none_or(|quality| quality >= MESSAGE_PHRASE),
+                    ),
+                    message: found.message_id.as_ref().map(|id| id.as_str().to_owned()),
                 });
             Hit {
                 pull_request: found_pull_request(&world, candidate, &query, typed),

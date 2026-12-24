@@ -2,7 +2,7 @@
 import { computed, signal, untracked, type Accessor, type Signal } from "nsh";
 import { ChatFeed, type ChatFoldKind, type ChatMark, type ChatRow, type ChatRowBody, type ChatState } from "vanish-native";
 import type { Asset } from "./assets";
-import { chatKey, liveList, liveValue, type ChatRef, type LiveList } from "../../shell/api";
+import { attempt, chatKey, liveList, liveValue, type ChatRef, type LiveList } from "../../shell/api";
 
 /** What a row of one kind holds. */
 export type RowData<K extends ChatRowBody["kind"]> = Extract<ChatRowBody, { kind: K }>["data"];
@@ -25,21 +25,25 @@ export interface ChatView {
   toggle(kind: ChatFoldKind, id: string): void;
   /** Told before anything opens or closes, so the list stops following its end. */
   hold: () => void;
-  /** Scrolls to a row, loaded or not. */
-  goTo: (key: string) => void;
+  /** Scrolls to a loaded row, a little below the top edge. */
+  goTo: (key: string, how?: { above?: number; animated?: boolean }) => void;
   /** State of one row that lasts while its cell shows other rows. */
   kept<T>(name: string, first: T): Signal<T>;
   /** The user's messages, for the strip at the edge and the step from turn to turn. */
   marks: Accessor<readonly ChatMark[]>;
+  /** The column has room for the actions of a message beside it. */
+  wide: Signal<boolean>;
+  /** Find is open: the list neither follows its end nor loads more by itself. */
+  finding: Signal<boolean>;
   /** What find looks for, and the match it is on. */
   found: Signal<{ query: string; item: string; occurrence: number } | null>;
+  /** A message to go to, by item id, and the text to mark in it for a moment. */
+  wanted: Signal<{ item: string; quote?: string } | null>;
   /** Counts how often find was asked for while it is open. */
   refind: Signal<number>;
   gallery: Signal<Gallery | null>;
   /** The turn the user wants to go back before, while the question stands. */
-  rewinding: Signal<{ turn: number; text: string } | null>;
-  /** What went wrong with the last action here. */
-  error: Signal<string | null>;
+  rewinding: Signal<{ message: string; turn: number } | null>;
 }
 
 // What a chat keeps while the app runs: which long messages are unfolded, which lines wrap.
@@ -70,26 +74,15 @@ export function openView(chat: ChatRef | null, feed: ChatFeed, embedded: boolean
     },
     // Which messages there are only changes with the rows.
     marks: computed(() => (rows.keys(), feed.marks())),
+    wide: signal(true),
+    finding: signal(false),
     found: signal<{ query: string; item: string; occurrence: number } | null>(null),
+    wanted: signal<{ item: string; quote?: string } | null>(null),
     refind: signal(0),
     gallery: signal<Gallery | null>(null),
-    rewinding: signal<{ turn: number; text: string } | null>(null),
-    error: signal<string | null>(null),
+    rewinding: signal<{ message: string; turn: number } | null>(null),
   };
   return view;
-}
-
-/** Runs an action of the chat; what goes wrong stands above the messages. */
-export async function act(view: ChatView, failure: string, action: Promise<unknown>): Promise<boolean> {
-  view.error.set(null);
-  try {
-    await action;
-    return true;
-  } catch (error) {
-    const said = error instanceof Error ? error.message : String(error);
-    view.error.set(said || failure);
-    return false;
-  }
 }
 
 /** Reads without listening. */
