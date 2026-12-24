@@ -6,7 +6,7 @@ import type { HandoffPlace } from "./data";
 import { RequestFrame, type RequestCardProps } from "./request-frame";
 import { answerOnce } from "./state";
 
-const isOpen = (place: HandoffPlace) => !place.problem || place.addTo !== null;
+const isOpen = (place: HandoffPlace) => !place.problem || !!place.addTo;
 
 /** The agent asks to go on with this chat on another machine. */
 export function HandoffCard(props: RequestCardProps) {
@@ -22,8 +22,8 @@ export function HandoffCard(props: RequestCardProps) {
     if (!to || !ready()) return;
     const { chat } = props.request;
     const go = (projectId: string | null) => void answerOnce(props.state, props.request, () => props.data.answerHandoff(props.request, { environmentId: to.environmentId, projectId }));
-    const project = to.addTo !== null && findThread(chat)?.projectId;
-    if (project) addElsewhere({ server: chat.server, projectId: project }, to.addTo!, go);
+    const projectId = findThread(chat)?.projectId;
+    if (to.addTo && projectId) addElsewhere({ server: chat.server, projectId }, to.addTo, go);
     else go(chosen()?.id ?? null);
   };
   const decline = () => void answerOnce(props.state, props.request, () => props.data.answerHandoff(props.request, null));

@@ -6,7 +6,7 @@ import { Button, Dialog, RadioGroup, Select, Spinner } from "../../ui";
 import { addElsewhere } from "./add-project";
 import { sidebarData, type ThreadPlace } from "./data";
 
-const isOpen = (place: ThreadPlace) => place.problem === null || place.addTo !== null;
+const isOpen = (place: ThreadPlace) => place.problem == null || !!place.addTo;
 
 function Form(props: { chat: ChatRef }) {
   const chat = untracked(() => props.chat);
@@ -28,7 +28,7 @@ function Form(props: { chat: ChatRef }) {
     const [to, into] = untracked(() => [place(), chosen()]);
     if (!to || !untracked(ready) || untracked(busy)) return;
     const projectId = untracked(() => findThread(chat)?.projectId);
-    if (to.addTo !== null && projectId) {
+    if (to.addTo && projectId) {
       close();
       addElsewhere({ server: chat.server, projectId }, to.addTo, (added) => void attempt("Could not move the thread", sidebarData().moveAway(chat, to.environmentId, added)));
       return;

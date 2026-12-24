@@ -2,8 +2,8 @@
 
 use nsh_core::JsonValue;
 use nsh_core::prelude::*;
-use vanish_client::composer as logic;
 use vanish_client::Phase;
+use vanish_client::composer as logic;
 use vanish_client::contracts::{self, ChatAttachment};
 
 use crate::live;
