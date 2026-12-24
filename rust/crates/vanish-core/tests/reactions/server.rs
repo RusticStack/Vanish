@@ -390,8 +390,8 @@ impl ProviderSession for Conversation {
                 .lock()
                 .expect("asked")
                 .iter()
-                .cloned()
-                .find(|request| request["id"] == answer.request_id.as_str());
+                .find(|request| request["id"] == answer.request_id.as_str())
+                .cloned();
             if let Some(mut request) = asked {
                 request["status"] = json!("resolved");
                 request["resolvedAt"] = json!("2026-01-01T00:00:01.000Z");
