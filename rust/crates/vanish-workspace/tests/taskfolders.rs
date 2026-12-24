@@ -1,5 +1,4 @@
-//! The behaviour of `TaskFolders.test.ts`, `ManagedProjectFolders.test.ts` and worktree
-//! restoring, with real repositories.
+//! Task folders, folders the server makes itself and restored worktrees, with real repositories.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

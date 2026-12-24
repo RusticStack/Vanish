@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use crate::git::{self, Git};
 
-/// Changed or new, as the original counted it for ranking and `status:modified`.
+/// Changed or new, for ranking and `status:modified`.
 pub(crate) const MODIFIED: u8 = 1;
 pub(crate) const UNTRACKED: u8 = 2;
 pub(crate) const STAGED: u8 = 4;
