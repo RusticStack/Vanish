@@ -19,7 +19,7 @@ use vanish_client::contracts::{
     WorkflowRunsSubscribeInput, WorkflowRunsUpdate, methods,
 };
 use vanish_client::workflows::{Board, Filter, Line, Row, Story};
-use vanish_client::{Changes, ConnectionStatus, FeedEvent, ServerKey};
+use vanish_client::{Changes, FeedEvent, Phase, ServerKey};
 
 use crate::live::{self, ListChange, Listening, LiveList, LiveValue, Rows};
 use shown::{
@@ -128,7 +128,7 @@ impl Hub {
             _ => WorkflowListState::Loading,
         };
         let away = server
-            .is_none_or(|server| !matches!(server.connection, ConnectionStatus::Connected { .. }));
+            .is_none_or(|server| server.connection.phase != Phase::Connected);
         WorkflowFacts::new(facts, state, away, self.error.borrow().clone())
     }
 }

@@ -39,7 +39,6 @@ struct Recorded {
 
 /// Where the two engines differ on purpose or by taste, with the reason.
 const DIFFERENT: &[(&str, &str)] = &[
-    ("cursor_alt", "whether two rows count as one wrapped line"),
     (
         "saved_cursor_alt",
         "the same, and '_' is a blank among the line drawing characters",
