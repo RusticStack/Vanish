@@ -1,14 +1,16 @@
 // The diff panel: what changed on the branch, since the last commit, in a commit or a turn.
 import { batch, computed, effect, signal, Text, untracked, View } from "nsh";
-import { ChatRepositories, type ComparisonInput } from "vanish-native";
+import type { ComparisonInput } from "vanish-native";
 import { Button, EmptyState, ScrollArea, Skeleton, Split, SplitPanel } from "../../ui";
 import { chatFolder, copyReference, findProject, findThread, registerCommands, setting, type PanelProps } from "../../shell/api";
+import { chatRepositories } from "../../shell/git";
 import { Code, type CodeControl } from "./code";
 import { comparing, type Shown } from "./comparison";
 import { FileTree } from "./file-tree";
-import { follow } from "../git/data";
 import { choice, hideTests, setHideTests, setTreeWidth, takeWanted, TREE, treeOpen, treeWidth, whitespaceHidden, type DiffScope } from "./state";
 import { Toolbar } from "./toolbar";
+
+export { TurnOpening } from "./opening";
 
 const loading: Record<ComparisonInput["kind"], string> = {
   toolCall: "Loading tool call diff...",
@@ -36,8 +38,7 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
     () => props.chat.server,
   );
   // The folder Git is asked about: the chat's own, or another repository it works in.
-  const tracked = follow(() => props.chat, (chat) => new ChatRepositories(chat.server, chat.thread));
-  const others = () => tracked().shown;
+  const others = chatRepositories(() => props.chat);
   const repository = computed(() => {
     const place = folder();
     if (!place?.path) return null;

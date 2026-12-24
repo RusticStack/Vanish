@@ -5,6 +5,7 @@ export {
   BaseBranchPicker,
   BranchNotice,
   BranchPicker,
+  chatRepositories,
   clearWorkspaceChoice,
   GitHost,
   GitSection,

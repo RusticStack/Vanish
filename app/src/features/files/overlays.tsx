@@ -1,7 +1,6 @@
 // What the files feature shows over the app, and its commands that work everywhere.
 import { batch, signal, untracked } from "nsh";
 import { currentChat, registerCommands } from "../../shell/api";
-import { TurnOpening } from "../diff/opening";
 import { FileDialog } from "./dialog";
 import { dialogFile, openFavorite } from "./open";
 import { FilePicker } from "./picker";
@@ -29,7 +28,6 @@ export function FilesOverlays() {
       <FilePicker open={shown() === "picker"} onClose={() => shown.set(null)} />
       <ContentSearch open={shown() === "search"} onClose={() => shown.set(null)} />
       <FileDialog />
-      <TurnOpening />
     </>
   );
 }

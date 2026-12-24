@@ -1,6 +1,7 @@
 // The window: sidebar, main area, right panel, and what floats over them.
 import { computed, effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } from "nsh";
 import { Application, focusedWindow, titleBar } from "nsh/desktop";
+import { TurnOpening } from "../features/diff";
 import { FilesOverlays } from "../features/files";
 import { SshPrompts } from "../features/settings/connections/ssh-prompts";
 import { FirstRun } from "../features/settings/first-run/first-run";
@@ -140,6 +141,7 @@ export function Shell() {
       <ThreadsHost />
       <DialogHost />
       <FilesOverlays />
+      <TurnOpening />
       <Toaster />
       <StartAnimation />
       <SshPrompts />
