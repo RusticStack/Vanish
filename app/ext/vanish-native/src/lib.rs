@@ -6,9 +6,13 @@
 
 mod accounts;
 mod alerts;
+mod ask;
 mod chat;
+mod composer;
 mod connections;
 mod editors;
+mod files;
+mod git;
 pub mod live;
 mod log;
 mod machines;
@@ -20,6 +24,7 @@ mod server;
 mod sidebar;
 mod thread_panel;
 mod threads;
+mod work;
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -53,6 +58,9 @@ fn native(registry: &mut Registry) {
         .module::<threads::Threads>();
     accounts::register(registry);
     chat::register(registry);
+    composer::register(registry);
+    files::register(registry);
+    git::register(registry);
 }
 
 thread_local! {

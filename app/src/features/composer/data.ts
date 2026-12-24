@@ -387,7 +387,7 @@ export interface Composing {
   answer(request: AgentRequest, answers: Answers): Promise<void>;
   dismissQuestion(request: AgentRequest): Promise<void>;
   /** Starts the work a plan describes, here or in a new chat. */
-  implement(request: AgentRequest, newChat: boolean): Promise<void>;
+  implement(request: AgentRequest, newChat: boolean): Promise<ChatRef | null>;
   /** Puts a plan away; it stays in the chat. */
   dismissPlan(request: AgentRequest): Promise<void>;
   /** Null declines. */
