@@ -60,7 +60,7 @@ pub enum Control {
 }
 
 impl Control {
-    fn call(self) -> (&'static str, Value) {
+    pub(crate) fn call(self) -> (&'static str, Value) {
         match self {
             Self::SetModel(model) => ("setModel", json!([model])),
             Self::SetPermissionMode(mode) => ("setPermissionMode", json!([mode.as_str()])),
