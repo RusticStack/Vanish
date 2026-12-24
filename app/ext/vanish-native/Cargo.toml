@@ -25,6 +25,14 @@ vanish-launch = { path = "../../../rust/crates/vanish-launch" }
 vanish-machines = { path = "../../../rust/crates/vanish-machines" }
 vanish-timeline = { path = "../../../rust/crates/vanish-timeline" }
 
+# A picture of a window (src/snapshots.rs).
+[target.'cfg(windows)'.dependencies]
+xcap = "0.11"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.14", default-features = false, features = ["screenshot", "tokio"] }
+url = "2"
+
 # The connection that outlives the screen (src/android.rs).
 [target.'cfg(target_os = "android")'.dependencies]
 libc = "0.2"

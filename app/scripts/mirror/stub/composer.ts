@@ -334,10 +334,17 @@ export interface ComposerMachine {
   projectId?: string | null;
 }
 
+export interface ComposerWindow {
+  app: string;
+  title: string;
+  takenAt: string;
+}
+
 export interface ComposerFile {
   path?: string | null;
   name: string;
   bytes?: Uint8Array | null;
+  window?: ComposerWindow | null;
 }
 
 const none = () => () => {};

@@ -63,6 +63,9 @@ export function shortcutFor(id: string): string | undefined {
   return undefined;
 }
 
+/** The command of a keystroke, on whatever screen it holds. Reactive. */
+export const commandOn = (keys: string) => rules().findLast((rule) => rule.keys === keys)?.command;
+
 // What a popped-out chat has no place for: its keys bring the main window forward.
 const IN_MAIN = new Set(["commandPalette.toggle", "filePicker.toggle", "projectSearch.toggle", "chat.new", "chat.newLocal", "chat.newWithoutProject", "usage.open"]);
 

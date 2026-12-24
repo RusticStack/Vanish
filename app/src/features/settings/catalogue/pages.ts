@@ -13,7 +13,6 @@ export interface Place {
 
 export const places: readonly Place[] = [
   { page: "keybindings", title: "Keybindings", terms: "keyboard shortcuts hotkeys keys commands rebind" },
-  { page: "snapshots", title: "SnapShots", terms: "screenshot capture window screen shortcut" },
   { page: "providers", title: "Providers", terms: "accounts claude codex antigravity sign in login subscription models usage limits" },
   { page: "providers", title: "Update programs automatically", terms: "claude codex antigravity new version cli upgrade" },
   { page: "providers", title: "Compact idle threads", terms: "context tokens summary cache" },
