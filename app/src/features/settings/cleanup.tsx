@@ -1,5 +1,5 @@
 // Running the cleanup rules now, what the last run did, and space the database can give back.
-import { List, signal, Text, View } from "nsh";
+import { computed, List, signal, Text, View } from "nsh";
 import type { CleanupEntry, CleanupRun, DatabaseSpace } from "vanish-native";
 import { attempt, confirm } from "../../shell/api";
 import { Button, Icon, SettingsGroup, SettingsRow, type IconName, type IconTone } from "../../ui";
@@ -66,16 +66,19 @@ function LastRun(props: { server: string; run: CleanupRun }) {
         <Text class="min-w-0 flex-1 text-right pr-2 text-xs text-muted-foreground truncate">{countsText(props.run)}</Text>
       </View>
       <If when={open()}>
-        {props.run.entries.length === 0 ? (
+        <If
+          when={props.run.entries.length === 0}
+          else={
+            <View>
+              <List each={props.run.entries} viewport="parent" keyExtractor={(entry) => entry.key} accessibilityLabel="What the last run did">
+                {(entry) => <EntryRow entry={entry()} />}
+              </List>
+              {props.run.omitted > 0 ? <Text class="border-t border-border px-4 py-2 text-xs text-muted-foreground">{`And ${props.run.omitted} more.`}</Text> : null}
+            </View>
+          }
+        >
           <Text class="border-t border-border px-4 py-3 text-xs text-muted-foreground">Nothing needed cleanup.</Text>
-        ) : (
-          <View>
-            <List each={props.run.entries} viewport="parent" keyExtractor={(entry) => entry.key} accessibilityLabel="What the last run did">
-              {(entry) => <EntryRow entry={entry()} />}
-            </List>
-            {props.run.omitted > 0 ? <Text class="border-t border-border px-4 py-2 text-xs text-muted-foreground">{`And ${props.run.omitted} more.`}</Text> : null}
-          </View>
-        )}
+        </If>
       </If>
     </View>
   );
@@ -103,7 +106,7 @@ function RunLine(props: { server: string }) {
 const connected = () => serversInView().filter((server) => server.connected).map((server) => server.server);
 
 export function DeleteNowRow(props: { entry: Entry }) {
-  const hasRules = useHasRules();
+  const hasRules = computed(useHasRules());
   const running = signal(false);
   const run = async () => {
     running.set(true);
@@ -164,7 +167,7 @@ function DatabaseRow(props: { server: string; space: DatabaseSpace }) {
             : `The database still holds space of deleted history. Free it on the server with: ${props.space.command}`
       }
     >
-      {props.space.canReclaim ? (
+      <If when={props.space.canReclaim}>
         <Button
           variant="outline"
           size="sm"
@@ -172,7 +175,7 @@ function DatabaseRow(props: { server: string; space: DatabaseSpace }) {
           loading={restarting() && !props.space.failure}
           onPress={() => void start()}
         />
-      ) : null}
+      </If>
     </SettingsRow>
   );
 }

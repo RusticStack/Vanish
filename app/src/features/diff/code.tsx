@@ -1,9 +1,9 @@
 // The lines of a comparison: files under their names, what is between the changes, comments.
-import { computed, effect, signal, Text, untracked, View } from "nsh";
+import { computed, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { DiffView, type DiffDecoration, type DiffFile, type DiffLineRange, type DiffSeparator, type DiffViewRef } from "nsh/base";
 import type { ComparisonState, DiffHeader, Quote } from "vanish-native";
 import { Button, CommentCard, CommentForm, cx, emptyQuery, FindBar, focusRing, Icon, tooltip, type FindQuery, type IconName, type IconTone } from "../../ui";
-import { attempt, codeFont, contextId, diffColors, DiffStat, draftContexts, draftKey, putContext, removeContext, setting, type ChatRef, type ReviewComment } from "../../shell/api";
+import { attempt, codeFont, contextId, diffColors, DiffStat, draftContexts, draftKey, putContext, focusRegion, removeContext, setting, type ChatRef, type ReviewComment } from "../../shell/api";
 import { openFile } from "../../shell/files";
 import type { Shown } from "./comparison";
 import { CopyPath } from "./copy-path";
@@ -39,6 +39,8 @@ export function Code(props: {
   const text = computed(() => (drawing(), rust.text()));
   const lines = signal<DiffLineRange | null>(null);
   const writing = signal<Quote | null>(null);
+  // What is written stays while its lines are out of view.
+  const written = signal("");
   // The file whose name has scrolled away above its lines.
   const top = signal<number | null>(null);
   let view: DiffViewRef | undefined;
@@ -90,6 +92,7 @@ export function Code(props: {
     const quote = rust.quote(range.side, range.start, range.end);
     if (!quote) return;
     writing.set(quote);
+    written.set("");
     view?.setSelectedLines(null);
     lines.set(null);
   };
@@ -185,6 +188,7 @@ export function Code(props: {
 
   // Drawing
 
+  let again: string | null = null;
   const Header = (header: { index: number; sticky?: boolean }) => {
     const file = computed(() => (drawing(), rust.header(header.index)));
     return (
@@ -192,6 +196,11 @@ export function Code(props: {
         {(now) => {
           const status = () => statusIcons[now().status];
           const toggle = () => fold(header.index, !now().open);
+          // A new patch makes the headers anew: the button that was used gets the focus back.
+          const useButton = () => {
+            again = now().path;
+            toggle();
+          };
           return (
             <View
               class={cx("group h-full w-full flex-row items-center gap-1 bg-card pl-1 pr-3 font-sans hover:bg-message-surface", header.sticky && "border-b border-border")}
@@ -199,13 +208,18 @@ export function Code(props: {
               accessibilityElementsHidden={header.sticky}
             >
               <Button
+                ref={(button: ViewRef) => {
+                  if (header.sticky || again !== untracked(now).path) return;
+                  again = null;
+                  queueMicrotask(() => button.focus());
+                }}
                 variant="ghost-muted"
                 size="icon-micro"
                 icon={now().open ? "chevron-down" : "chevron-right"}
                 expanded={now().open}
                 accessibilityLabel={`${now().open ? "Collapse" : "Expand"} ${now().path}`}
                 hint={now().open ? "Collapse diff" : "Expand diff"}
-                onPress={toggle}
+                onPress={useButton}
               />
               <View accessible accessibilityLabel={status().label} tooltip={tooltip(status().label)}>
                 <Icon name={status().icon} size="sm" tone={status().tone} />
@@ -240,7 +254,10 @@ export function Code(props: {
                   icon={now().whole ? "minimize-2" : "maximize-2"}
                   label={now().whole ? "Changes only" : "Whole file"}
                   class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-                  onPress={() => void attempt("Could not show the whole file", rust.showWhole(header.index, !now().whole))}
+                  onPress={() => {
+                    again = now().path;
+                    void attempt("Could not show the whole file", rust.showWhole(header.index, !now().whole));
+                  }}
                 />
               </If>
               <DiffStat added={now().added} deleted={now().deleted} />
@@ -253,7 +270,10 @@ export function Code(props: {
 
   const Between = (separator: { index: number }) => {
     const row = computed(() => (drawing(), rust.row(separator.index)));
-    const open = (how: "all" | "up" | "down") => void attempt("Could not show more lines", rust.openGap(separator.index, how));
+    const open = (how: "all" | "up" | "down") => {
+      focusRegion("panel");
+      void attempt("Could not show more lines", rust.openGap(separator.index, how));
+    };
     const label = () => {
       const now = row();
       if (!now) return "";
@@ -263,21 +283,18 @@ export function Code(props: {
     };
     return (
       <View class={cx("h-full w-full flex-row items-center gap-1 px-2 font-sans", row()?.note ? "" : "bg-card/70")}>
-        {row()?.opens ? (
-          row()!.steps ? (
-            <>
-              {row()!.opens !== "up" ? (
-                <Button variant="ghost-muted" size="icon-micro" icon="chevron-down" accessibilityLabel="Show 100 lines below" hint="Show 100 more lines" onPress={() => open("down")} />
-              ) : null}
-              {row()!.opens !== "down" ? (
-                <Button variant="ghost-muted" size="icon-micro" icon="chevron-up" accessibilityLabel="Show 100 lines above" hint="Show 100 more lines" onPress={() => open("up")} />
-              ) : null}
-              <Button variant="ghost-muted" size="micro" label="Expand all" onPress={() => open("all")} />
-            </>
-          ) : (
-            <Button variant="ghost-muted" size="icon-micro" icon="chevrons-up-down" accessibilityLabel={`Show ${label()}`} hint="Show these lines" onPress={() => open("all")} />
-          )
-        ) : null}
+        <If when={row()?.opens && row()!.steps && row()!.opens !== "up"}>
+          <Button variant="ghost-muted" size="icon-micro" icon="chevron-down" accessibilityLabel="Show 100 lines below" hint="Show 100 more lines" onPress={() => open("down")} />
+        </If>
+        <If when={row()?.opens && row()!.steps && row()!.opens !== "down"}>
+          <Button variant="ghost-muted" size="icon-micro" icon="chevron-up" accessibilityLabel="Show 100 lines above" hint="Show 100 more lines" onPress={() => open("up")} />
+        </If>
+        <If when={row()?.opens && row()!.steps}>
+          <Button variant="ghost-muted" size="micro" label="Expand all" onPress={() => open("all")} />
+        </If>
+        <If when={row()?.opens && !row()!.steps}>
+          <Button variant="ghost-muted" size="icon-micro" icon="chevrons-up-down" accessibilityLabel={`Show ${label()}`} hint="Show these lines" onPress={() => open("all")} />
+        </If>
         <Text class="min-w-0 flex-1 truncate font-sans text-2xs text-muted-foreground">{label()}</Text>
       </View>
     );
@@ -331,7 +348,7 @@ export function Code(props: {
         )}
         renderAnnotation={(annotation) =>
           annotation.id === "draft" ? (
-            <CommentForm range={untracked(draft)?.label ?? ""} onCancel={() => writing.set(null)} onQuote={() => add("")} onSubmit={add} />
+            <CommentForm text={written} range={untracked(draft)?.label ?? ""} onCancel={() => writing.set(null)} onQuote={() => add("")} onSubmit={add} />
           ) : (
             <Comment id={annotation.id} comments={comments()} onDelete={() => removeContext(key, annotation.id)} />
           )

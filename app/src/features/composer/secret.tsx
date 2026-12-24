@@ -36,11 +36,13 @@ export function SecretCard(props: RequestCardProps) {
         <>
           <Button size="sm" label="Save securely" disabled={!ready()} onPress={() => void save()} />
           <Button size="sm" variant="outline" label="Decline" disabled={props.disabled} onPress={decline} />
-          {secret().url ? (
-            <View tooltip={tooltip(secret().url!)}>
-              <Button size="sm" variant="ghost-muted" trailingIcon="arrow-up-right" label={host(secret().url!)} accessibilityLabel={`Open ${host(secret().url!)}`} onPress={() => void openUrl(secret().url!)} />
-            </View>
-          ) : null}
+          <If when={secret().url}>
+            {(url) => (
+              <View tooltip={tooltip(url())}>
+                <Button size="sm" variant="ghost-muted" trailingIcon="arrow-up-right" label={host(url())} accessibilityLabel={`Open ${host(url())}`} onPress={() => void openUrl(url())} />
+              </View>
+            )}
+          </If>
         </>
       }
     >

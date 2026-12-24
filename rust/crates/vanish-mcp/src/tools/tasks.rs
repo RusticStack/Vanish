@@ -20,7 +20,7 @@ use vanish_contracts::{
 };
 use vanish_core::decide::View;
 use vanish_core::decide::thread_state::is_active_run;
-use vanish_core::model::{Command, DispatchResult, Error};
+use vanish_core::model::{DispatchResult, Error};
 use vanish_core::threads::{TaskRead, ThreadError, Threads};
 
 use crate::caller::{Call, command};
@@ -71,13 +71,17 @@ fn failed(what: &str, error: &Error) -> Failure {
 }
 
 /// The newest run of the caller that works or whose background subagent calls.
-struct ParentRun {
-    run: OrchestrationV2Run,
-    node: NodeId,
+pub(super) struct ParentRun {
+    pub run: OrchestrationV2Run,
+    pub node: NodeId,
 }
 
 impl Call<'_> {
-    async fn parent_run(&self, shell: &Shell, refusal: &str) -> Result<ParentRun, Failure> {
+    pub(super) async fn parent_run(
+        &self,
+        shell: &Shell,
+        refusal: &str,
+    ) -> Result<ParentRun, Failure> {
         let refused = || Failure::new(Code::ParentNotActive, refusal);
         let active = self.active_run().await?;
         let run = match active {
@@ -304,20 +308,20 @@ impl Call<'_> {
 
     /// Where the worktree of a task starts: from the commit its parent has checked out.
     async fn task_worktree(&self, parent: &Shell) -> Result<Value, Failure> {
-        let host = &self.mcp.host;
+        let launches = &self.mcp.launches;
         let own_folder = parent.worktree_path.as_deref();
         let repositories = async || {
-            let found = host
-                .repositories(&parent.project_id, own_folder)
+            let found = launches
+                .child_worktree_repositories(&parent.project_id, own_folder)
                 .await
-                .map_err(|detail| {
+                .map_err(|error| {
                     Failure::invalid(format!(
-                        "{detail} Use isolation \"shared\" to work in the parent's folder."
+                        "{} Use isolation \"shared\" to work in the parent's folder.",
+                        error.detail
                     ))
                 })?;
             Ok::<_, Failure>(found.map(|found| {
                 found
-                    .folders
                     .into_iter()
                     .map(|path| json!({ "path": path }))
                     .collect::<Vec<_>>()
@@ -334,7 +338,7 @@ impl Call<'_> {
             }
             strategy
         };
-        if host.is_plain_folder(&parent.project_id).await {
+        if launches.is_non_git_project(&parent.project_id).await {
             // No commit of its own: each repository starts from the parent's branch where it has
             // it, and `HEAD` leaves it on its default branch.
             let base = parent.branch.as_deref().unwrap_or("HEAD");
@@ -343,13 +347,13 @@ impl Call<'_> {
         }
         let project = self.require_project(&parent.project_id).await?;
         let root = project.workspace_root.as_str();
-        let base = host
+        let base = self
             .commit(own_folder.unwrap_or(root), "HEAD")
             .await
             .ok_or_else(|| Failure::invalid("Unable to resolve the parent checkout commit."))?;
         // The worktree is made from the project's folder, which another repository's commit
         // is not in.
-        if own_folder.is_some() && host.commit(root, &base).await.is_none() {
+        if own_folder.is_some() && self.commit(root, &base).await.is_none() {
             return Err(Failure::invalid(format!(
                 "Isolation \"worktree\" creates the child checkout in project \"{}\" ({root}), which does not contain the parent checkout's commit. Use isolation \"shared\" to work in the parent's checkout.",
                 project.title,
@@ -358,7 +362,7 @@ impl Call<'_> {
         // Other repositories in the project can only match the name of a branch.
         let branch = match &parent.branch {
             Some(branch) => {
-                let at = host.commit(root, &format!("refs/heads/{branch}")).await;
+                let at = self.commit(root, &format!("refs/heads/{branch}")).await;
                 (at.as_ref() == Some(&base)).then(|| branch.clone())
             }
             None => None,
@@ -465,7 +469,10 @@ impl Call<'_> {
             && let Some(run) = created_run(&result, child)
             && run.workspace_preparation.is_some()
         {
-            self.mcp.host.prepare_run(command_id, child, &run.id).await;
+            let launches = &self.mcp.launches;
+            launches
+                .prepare_run(command_id, child.clone(), run.id.clone())
+                .await;
         }
         if waits {
             return self.await_task(&task.id, &keys, input.timeout_ms).await;
@@ -637,11 +644,9 @@ impl Call<'_> {
                     }
                     let of_task = run.delegated_task_id.as_ref() == Some(&asked)
                         || Some(&run.id) == own_run.as_ref()
-                        || view
-                            .message(&id, &run.user_message_id)?
-                            .is_some_and(|message| {
-                                message.sender_thread_id.as_ref() == Some(&parent)
-                            });
+                        || view.message(&run.user_message_id)?.is_some_and(|message| {
+                            message.sender_thread_id.as_ref() == Some(&parent)
+                        });
                     if of_task {
                         found.push(run.id);
                     }

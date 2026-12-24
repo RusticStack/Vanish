@@ -1,5 +1,5 @@
 // The main area: its top bar, the page or chat, and the terminal drawer under it.
-import { Text, View, windowSize, type JSX } from "nsh";
+import { computed, Text, View, windowSize, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
 import { Composer } from "../features/composer";
@@ -152,7 +152,7 @@ function Page(): JSX.Element {
 const THREAD_PANEL = 280;
 
 function Body() {
-  const card = () => Boolean(chatTarget()?.chat) && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100;
+  const card = computed(() => Boolean(chatTarget()?.chat) && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100);
   // Nothing to write to yet; a chat without a project has a route of its own.
   const bare = () => route().name === "home" && hasNoProjects();
   return (
@@ -190,7 +190,8 @@ function Body() {
 }
 
 export function MainColumn(props: { rightmost: boolean }) {
-  const terminal = () => panel().terminal && chatTarget() !== null;
+  // Computed: other changes of the panels must not make the drawer anew.
+  const terminal = computed(() => panel().terminal && chatTarget() !== null);
   return (
     <View class="h-full min-w-0 flex-1 bg-background">
       <TopBar rightmost={props.rightmost} />

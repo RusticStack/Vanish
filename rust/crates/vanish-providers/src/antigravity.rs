@@ -35,8 +35,6 @@ const VERSION_LIMIT: Duration = Duration::from_secs(20);
 const MODELS_LIMIT: Duration = Duration::from_secs(90);
 const MAX_FOLDERS: usize = 32;
 const MAX_CHOICES: usize = 64;
-/// The first release that keeps one sign-in per account's folder.
-const MINIMUM_VERSION: [u32; 3] = [1, 5, 30];
 /// The model a chat asks for when the user left the choice to the account.
 const DEFAULT_MODEL: &str = "antigravity-default";
 const WITHOUT_AUTO: [RuntimeMode; 3] =
@@ -492,9 +490,9 @@ impl AntigravityAccount {
         let Some(version) = version.filter(|_| output.code == Some(0)) else {
             return (true, None, Some("Antigravity could not complete its local health check.".to_owned()));
         };
-        let old = vanish_acp::parse_version(&version).is_some_and(|version| version < MINIMUM_VERSION);
+        let old = vanish_acp::parse_version(&version).is_some_and(|version| version < vanish_acp::MINIMUM_VERSION);
         let error = old.then(|| {
-            let [major, minor, patch] = MINIMUM_VERSION;
+            let [major, minor, patch] = vanish_acp::MINIMUM_VERSION;
             format!(
                 "Antigravity {version} is too old for Vanish. Update the Antigravity executable at {} to {major}.{minor}.{patch} or newer, then retry.",
                 program.display()
