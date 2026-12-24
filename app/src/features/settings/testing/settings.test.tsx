@@ -132,6 +132,8 @@ test("keybindings: a command loses its keys, says so, and gets the default back"
   await app.press("role:button[More for Diff: Toggle Ctrl+D]");
   await app.press("role:menuitem[Unassign]");
   await app.waitUntil(() => !app.shows("role:button[Shortcut of Diff: Toggle: Ctrl+D. Change it]"));
+  // A menu opened again while it closes still has its old lines.
+  await app.wait(300);
   await app.press("role:button[More for Diff: Toggle]");
   await app.press("role:menuitem[Reset to default]");
   await app.waitFor("role:button[Shortcut of Diff: Toggle: Ctrl+D. Change it]");

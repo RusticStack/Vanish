@@ -1,6 +1,6 @@
 // Invented answers for the pages, for tests and pictures. Nothing here reads the computer.
 import type { CleanupRun, CleanupState, DatabaseSpace, GitHubState, KeybindingsState, KeyRule, ModelChoice, SampleServer, SecretStore } from "vanish-native";
-import { DEFAULT_KEYBINDINGS } from "../../shell/api";
+import { APP_KEYBINDINGS, DEFAULT_KEYBINDINGS } from "../../shell/api";
 import type { SettingsData } from "./source";
 import { fixtureDiagnostics, type DiagnosticsScenario } from "./diagnostics/fixture";
 import { fixtureArchive, fixtureLicenses, type ArchiveScenario } from "./archive-fixture";
@@ -92,7 +92,7 @@ export interface SettingsScenario {
 const sameRule = (a: KeyRule, b: KeyRule) => a.command === b.command && a.keys === b.keys && (a.when ?? "") === (b.when ?? "");
 
 const serverRules = (): KeyRule[] => [
-  ...DEFAULT_KEYBINDINGS.filter((rule) => !/^(zoom|settings)\./.test(rule.command) && rule.command !== "thread.pin").map((rule) => ({ ...rule, when: rule.when ?? null })),
+  ...DEFAULT_KEYBINDINGS.filter((rule) => !APP_KEYBINDINGS.includes(rule) && rule.command !== "thread.pin").map((rule) => ({ ...rule, when: rule.when ?? null })),
   { command: "thread.pin", keys: "alt+p", when: "!terminalFocus" },
 ];
 
@@ -135,6 +135,8 @@ export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
     Tasks: fixtureTasks(scenario.tasks),
     Keybindings: {
       ...keybindings,
+      inUse: () => null,
+      onInUse: () => () => {},
       save: (server, rule, replaces) => changeKeys(server, (rules) => [...rules.filter((entry) => !(replaces && sameRule(entry, replaces))), rule]),
       remove: (server, rule) => changeKeys(server, (rules) => rules.filter((entry) => !sameRule(entry, rule))),
       open: () => wait(20),

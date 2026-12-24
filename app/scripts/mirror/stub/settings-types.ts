@@ -36,6 +36,8 @@ export interface GitHubModule { check(server: string): Promise<GitHubState> }
 export interface KeyRule { command: string; keys: string; when?: string | null }
 export interface KeybindingsState { rules: KeyRule[]; problems: string[] }
 export interface KeybindingsModule {
+  inUse(): KeyRule[] | null;
+  onInUse(listener: (rules: KeyRule[] | null) => void): () => void;
   now(server: string): KeybindingsState | null;
   onChange(server: string, listener: (state: KeybindingsState | null) => void): () => void;
   save(server: string, rule: KeyRule, replaces: KeyRule | null): Promise<void>;
