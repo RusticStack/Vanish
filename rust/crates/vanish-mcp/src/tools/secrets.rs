@@ -44,7 +44,7 @@ impl Call<'_> {
         &self,
         input: OrchestratorMcpRequestSecretInput,
     ) -> Result<Value, ToolError> {
-        let parent = self.acts().await?;
+        let parent = self.live_chat().await?;
         let refusal =
             "Asking for a secret requires an active run owned by this MCP provider session.";
         let owner = self.parent_run(&parent, refusal).await?;
@@ -65,9 +65,9 @@ impl Call<'_> {
                 )
                 .into());
             }
-            let namespace = self.mcp.tokens.namespace(&self.caller.origin);
+            let namespace = self.mcp.tokens.namespace(&self.caller.asker);
             let file = host
-                .pasted_secret(self.thread_id(), &namespace, &keys.key, value)
+                .pasted_secret(self.thread_id()?, &namespace, &keys.key, value)
                 .await
                 .map_err(Failure::from)?;
             return Ok(json!({ "status": "saved", "file": file }));

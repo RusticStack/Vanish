@@ -74,10 +74,16 @@ mod tests {
         let guard = Arc::new(WrongTokens::default());
         let (one, other) = (IpAddr::from([10, 0, 0, 1]), IpAddr::from([10, 0, 0, 2]));
         for _ in 0..FREE {
-            assert_eq!(waited(Arc::clone(&guard), one).await, (true, Duration::ZERO));
+            assert_eq!(
+                waited(Arc::clone(&guard), one).await,
+                (true, Duration::ZERO)
+            );
             guard.wrong(one);
         }
-        assert_eq!(waited(Arc::clone(&guard), other).await, (true, Duration::ZERO));
+        assert_eq!(
+            waited(Arc::clone(&guard), other).await,
+            (true, Duration::ZERO)
+        );
         let mut crowd = JoinSet::new();
         for _ in 0..=WAITING {
             crowd.spawn(waited(Arc::clone(&guard), one));

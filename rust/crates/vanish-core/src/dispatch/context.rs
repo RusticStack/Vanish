@@ -3,17 +3,19 @@
 
 use vanish_contracts::RunId;
 
+use super::outside::Outside;
 use super::restore;
 use crate::decide::{View, metadata};
 use crate::model::{Command, DecideContext, DispatchOptions, Error};
 
 /// What is true only while this process runs.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub(super) struct Transient {
     pub pending_restart_stop: Option<RunId>,
     pub deferred_start: Option<RunId>,
     pub worktree_setup_held: bool,
     pub workspace_retry_stopped: bool,
+    pub outside: Outside,
 }
 
 /// The context of a command as the stored state gives it.
@@ -42,9 +44,9 @@ pub(super) fn build(
         command_id: Some(command.command_id().clone()),
         worktree_setup_held: transient.worktree_setup_held,
         deferred_start: transient.deferred_start,
-        needs_own_turn: false,
+        needs_own_turn: transient.outside.needs_own_turn,
         restore_shares_workspace: restore::shares_workspace(view, command)?,
-        restores_task_repositories: false,
+        restores_task_repositories: transient.outside.restores_task_repositories,
         workspace_retry_stopped: transient.workspace_retry_stopped,
         cancelled_task: options.cancelled_task.clone(),
     })

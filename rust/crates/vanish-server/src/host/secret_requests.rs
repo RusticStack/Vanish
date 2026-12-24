@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use tokio::sync::Mutex;
 use vanish_contracts::{
-    CommandId, OrchestrationV2RunStatus as RunStatus, OrchestrationV2SecretRequestStatus as Status, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemSecretRequest, ProjectId, SecretRequestAnswerInput,
-    SecretRequestAnswerInputAnswer as Answer, SecretRequestError,
+    CommandId, OrchestrationV2RunStatus as RunStatus, OrchestrationV2SecretRequestStatus as Status,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemSecretRequest, ProjectId,
+    SecretRequestAnswerInput, SecretRequestAnswerInputAnswer as Answer, SecretRequestError,
     SecretRequestFailureReason as Reason, ThreadId, TurnItemId,
 };
 use vanish_core::dispatch::CommandSink;
@@ -415,7 +415,11 @@ impl SecretRequests {
         };
         let saved = values.is_some();
         self.keep(&input.thread_id, &card, &project, values).await?;
-        let status = if saved { Status::Saved } else { Status::Declined };
+        let status = if saved {
+            Status::Saved
+        } else {
+            Status::Declined
+        };
         let recorded = self
             .commands
             .dispatch(
@@ -618,10 +622,19 @@ mod tests {
         let values = [(None, "value".to_owned())];
         disk.store(&thread, "item", &project, &values, &[]).unwrap();
         let reference = disk.reference(&thread, "item", None);
-        assert_eq!(disk.consume(&reference, "other"), Err(Reason::RefUnavailable));
+        assert_eq!(
+            disk.consume(&reference, "other"),
+            Err(Reason::RefUnavailable)
+        );
         assert_eq!(disk.consume(&reference, "project"), Ok("value".to_owned()));
-        assert_eq!(disk.consume(&reference, "project"), Err(Reason::RefUnavailable));
-        assert_eq!(disk.consume("secret-ref:../x", "project"), Err(Reason::InvalidRef));
+        assert_eq!(
+            disk.consume(&reference, "project"),
+            Err(Reason::RefUnavailable)
+        );
+        assert_eq!(
+            disk.consume("secret-ref:../x", "project"),
+            Err(Reason::InvalidRef)
+        );
     }
 
     #[test]
@@ -635,7 +648,10 @@ mod tests {
         let reference = disk.reference(&thread, "item", Some("a"));
         let file = disk.deliver(&reference, "project").unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "value");
-        assert_eq!(disk.read(&reference, "project"), Err(Reason::RefUnavailable));
+        assert_eq!(
+            disk.read(&reference, "project"),
+            Err(Reason::RefUnavailable)
+        );
         assert_eq!(disk.deliver(&reference, "project").unwrap(), file);
     }
 }

@@ -9,13 +9,13 @@ use vanish_contracts::{
     OrchestrationGetFullThreadDiffError, OrchestrationGetFullThreadDiffInput,
     OrchestrationGetFullThreadDiffResult, OrchestrationGetTurnDiffError,
     OrchestrationGetTurnDiffInput, OrchestrationGetWorkflowScriptError,
-    OrchestrationGetWorkflowScriptErrorReason as Reason, OrchestrationV2GetShellSnapshotError,
+    OrchestrationGetWorkflowScriptErrorReason as Reason, OrchestrationV2ForceStopThreadError,
+    OrchestrationV2ForceStopThreadInput, OrchestrationV2ForceStopThreadResult,
+    OrchestrationV2GetNativeChildWorkError, OrchestrationV2GetNativeChildWorkInput,
+    OrchestrationV2GetNativeChildWorkResult, OrchestrationV2GetShellSnapshotError,
     OrchestrationV2GetWorkflowScriptInput, OrchestrationV2GetWorkflowScriptResult,
-    OrchestrationV2GetWorktreeThreadIdsInput, OrchestrationV2WorktreeThreadIds,
-    OrchestrationV2ForceStopThreadError, OrchestrationV2ForceStopThreadInput,
-    OrchestrationV2ForceStopThreadResult, OrchestrationV2GetNativeChildWorkError,
-    OrchestrationV2GetNativeChildWorkInput, OrchestrationV2GetNativeChildWorkResult,
-    OrchestrationV2StopWorkflowError, OrchestrationV2StopWorkflowInput,
+    OrchestrationV2GetWorktreeThreadIdsInput, OrchestrationV2StopWorkflowError,
+    OrchestrationV2StopWorkflowInput, OrchestrationV2WorktreeThreadIds,
 };
 use vanish_core::store::reads;
 
@@ -68,8 +68,13 @@ pub(super) async fn worktree_threads(
     server: Arc<Server>,
     input: OrchestrationV2GetWorktreeThreadIdsInput,
 ) -> Result<OrchestrationV2WorktreeThreadIds, OrchestrationV2GetShellSnapshotError> {
-    let found =
-        blocking(move || server.disk.task_folders.worktree_thread_ids(&input.worktree_path)).await;
+    let found = blocking(move || {
+        server
+            .disk
+            .task_folders
+            .worktree_thread_ids(&input.worktree_path)
+    })
+    .await;
     let thread_ids = found.map_err(|error| OrchestrationV2GetShellSnapshotError {
         tag: Default::default(),
         message: "Failed to load the worktree's threads".to_owned(),
@@ -110,7 +115,11 @@ pub(super) async fn native_child_work(
         Ok(Some(task)) if task.driver.as_str() == "antigravity" => {
             "Reading Antigravity's own subagents is not available yet in this server.".to_owned()
         }
-        Ok(_) => return Ok(OrchestrationV2GetNativeChildWorkResult { children: Vec::new() }),
+        Ok(_) => {
+            return Ok(OrchestrationV2GetNativeChildWorkResult {
+                children: Vec::new(),
+            });
+        }
         Err(error) => error.to_string(),
     };
     Err(OrchestrationV2GetNativeChildWorkError {

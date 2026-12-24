@@ -15,7 +15,7 @@ use vanish_client::files::wire::{self, Failure};
 use vanish_client::files::{paths, picture, text};
 
 use super::touched::{self, Touch};
-use super::{Wanted, shared, small};
+use super::{ATTACHED, Wanted, shared, small};
 use crate::ask::try_ask;
 use crate::live::Listening;
 use crate::work::{Listeners, Work};
@@ -251,7 +251,8 @@ impl Drop for OpenFile {
 
 #[class]
 impl OpenFile {
-    /// A path is relative to the folder, or absolute.
+    /// A path is relative to the folder, or absolute. With `attachment:<id>` as the folder it is
+    /// the name of a file that came with a message.
     pub fn new(server: String, folder: String, path: String) -> Self {
         Self(Rc::new(Shared {
             server: ServerKey::new(server),
@@ -431,7 +432,7 @@ impl Shared {
             partial,
             offered: partial && !self.asked_for.get() && (LOADED..LOADABLE).contains(&disk.bytes),
             editable: shows_text && document.editable(),
-            read_only: shows_text && !document.editable(),
+            read_only: shows_text && !document.editable() && !self.attached(),
             unsaved: document.unsaved(),
             saving: document.saving(),
             conflict: document.conflict(),
@@ -482,8 +483,15 @@ impl Shared {
         self.touched.replace(Some(heard));
     }
 
+    /// It came with a message: nobody changes it.
+    fn attached(&self) -> bool {
+        self.folder.starts_with(ATTACHED)
+    }
+
     fn load(self: &Rc<Self>) {
-        if self.document.borrow().unsaved() {
+        // The address of an image ends after a while, its text stays what it is.
+        let known = matches!(self.phase.get(), FilePhase::Text | FilePhase::Unknown);
+        if self.document.borrow().unsaved() || (known && self.attached()) {
             return;
         }
         let load = self.loads.get() + 1;
@@ -521,6 +529,9 @@ impl Shared {
         if !self.viewer.reads_text() {
             return Found::Unknown;
         }
+        if self.attached() {
+            return self.find_attached().await;
+        }
         let input = ProjectReadFileInput {
             cwd: self.folder.clone(),
             relative_path: self.path.clone(),
@@ -538,6 +549,26 @@ impl Shared {
                 Failure::Other(why) => Found::Failed(why),
                 Failure::ChangedOnDisk | Failure::Unknown => Found::Failed(error.to_string()),
             },
+        }
+    }
+
+    async fn find_attached(&self) -> Found {
+        let read = super::bytes_up_to(&self.server, &self.folder, &self.path, LOADABLE);
+        let bytes = match read.await {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Found::Failed("This file is too large to preview.".to_owned()),
+            Err(why) => return Found::Failed(why),
+        };
+        let size = bytes.len() as u64;
+        match blocking(move || text::decode(bytes)).await {
+            Ok(Some(text)) => Found::Text(Read {
+                text,
+                bytes: size,
+                truncated: false,
+                read_only: true,
+            }),
+            Ok(None) => Found::Unknown,
+            Err(error) => Found::Failed(error.to_string()),
         }
     }
 

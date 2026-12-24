@@ -27,6 +27,7 @@ Options of serve:
   --port PORT          The port on 127.0.0.1 and the Tailscale address (default: 8264, 0 for any)
   --socket PATH        Listen on this socket file only (Linux)
   --stop-with-parent   Also stop when standard input closes
+  --service            A service of this computer runs it: it goes on when the app quits
 
 Options of browser setup:
   --base-dir FOLDER    The data folder of the server that the browser is for
@@ -34,8 +35,13 @@ Options of browser setup:
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
-    Serve { options: Options, with_parent: bool },
-    BrowserSetup { base_dir: Option<PathBuf> },
+    Serve {
+        options: Options,
+        with_parent: bool,
+    },
+    BrowserSetup {
+        base_dir: Option<PathBuf>,
+    },
     /// Connects one agent to a server behind a socket file.
     #[cfg(unix)]
     McpBridge,
@@ -97,6 +103,7 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
             "--socket" if cfg!(unix) => options.socket = Some(PathBuf::from(value()?)),
             "--socket" => return Err("--socket works on Linux only.".to_owned()),
             "--stop-with-parent" => with_parent = true,
+            "--service" => options.is_service = true,
             "--help" | "-h" => return Ok(Command::Help),
             _ => return Err(format!("Unknown option: {name}")),
         }
@@ -194,7 +201,9 @@ fn set_browser_up(base_dir: Option<PathBuf>) -> ExitCode {
 
 #[cfg(unix)]
 fn mcp_bridge() -> ExitCode {
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
     match runtime.and_then(|runtime| runtime.block_on(vanish_mcp::bridge::run())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
