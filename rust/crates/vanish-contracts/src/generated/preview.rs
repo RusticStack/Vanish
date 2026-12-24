@@ -341,6 +341,9 @@ pub struct PreviewSessionSnapshot {
     pub reveal: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reveal_request: Option<PreviewSessionSnapshotRevealRequest>,
+    /// The number of the change with which clients were asked last to show it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revealed: Option<u64>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

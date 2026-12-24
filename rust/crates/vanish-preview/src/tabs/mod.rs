@@ -24,7 +24,7 @@ use vanish_preview_wire::viewport;
 pub(crate) use dialog::Dialog;
 pub(crate) use navigation::net_error;
 pub(crate) use painting::{Needed, Painting};
-pub(crate) use tab::{NAVIGATION_TIMEOUT, Tab};
+pub(crate) use tab::{DIAGNOSTICS, NAVIGATION_TIMEOUT, Tab};
 
 use crate::browsers::{BrowserError, Browsers, INCOGNITO, Lease};
 use crate::cdp::Ignored;

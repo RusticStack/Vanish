@@ -10,8 +10,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use support::{Reply, Site, Viewer, preview, preview_with};
 use vanish_preview_wire::stream::{
-    Controller, DialogAnswer, Found, FromServer, FromViewer, KeyAction, MouseAction, MouseButton,
-    NoteTool, Place,
+    ConsoleLine, Controller, DialogAnswer, Found, FromServer, FromViewer, KeyAction, MouseAction,
+    MouseButton, NoteTool, Place,
 };
 
 const PAGE: &str = "<!doctype html><title>Yard</title><style>body{margin:0;font:16px Arial}</style>
@@ -57,6 +57,14 @@ async fn yard() -> Site {
         ("/long", LONG),
         ("/inner", "<title>Inner</title><p>More grain</p>"),
         ("/menus", MENUS),
+        (
+            "/talks",
+            "<title>Talks</title><script src='/talks.js'></script><img src='/lost.png'>",
+        ),
+        (
+            "/talks.js",
+            "console.log('Ships', 3);\nconsole.warn({ free: 2 });\nonclick = () => { console.info('Later'); throw new Error('Sunk'); };",
+        ),
     ])
     .await
 }
@@ -879,4 +887,60 @@ async fn a_browser_that_ends_is_started_again() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     panic!("no new browser");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VANISH_TEST_BROWSER"]
+async fn the_console_is_told_to_a_viewer_who_asks() {
+    async fn lines(viewer: &mut Viewer, count: usize) -> Vec<ConsoleLine> {
+        let mut all = Vec::new();
+        while all.len() < count {
+            let told = viewer.until(|said| match said {
+                FromServer::Console { lines } => Some(lines.clone()),
+                _ => None,
+            });
+            all.extend(told.await);
+        }
+        all
+    }
+    let site = yard().await;
+    let running = preview();
+    let (_tab, mut viewer) = opened(&running, &site.url("/talks"), "Talks").await;
+    viewer.say(&FromViewer::Console { after: Some(0) }).await;
+    let first = lines(&mut viewer, 3).await;
+    let script = |place: &str| Some(format!("{}:{place}", site.url("/talks.js")));
+    let start = first[0].number;
+    let line = |number, level: &str, text: &str, place| ConsoleLine {
+        number: start + number,
+        level: level.to_owned(),
+        text: text.to_owned(),
+        place,
+    };
+    assert_eq!(
+        first[..2],
+        [
+            line(0, "log", "Ships 3", script("1:9")),
+            line(1, "warning", "{free: 2}", script("2:9")),
+        ]
+    );
+    assert_eq!(first[2].level, "error");
+    let lost = first[2].place.as_deref().unwrap();
+    assert!(lost.starts_with(&site.url("/lost.png")), "{lost}");
+
+    click(&mut viewer, 300.0, 300.0).await;
+    let new = lines(&mut viewer, 2).await;
+    assert_eq!(new[0], line(3, "info", "Later", script("3:27")));
+    assert_eq!((new[1].number, new[1].level.as_str()), (start + 4, "error"));
+    assert!(new[1].text.starts_with("Uncaught Error: Sunk"), "{new:?}");
+    assert_eq!(new[1].place, script("3:52"));
+
+    // Who comes back gets only what is new to them.
+    viewer.say(&FromViewer::Console { after: None }).await;
+    click(&mut viewer, 300.0, 300.0).await;
+    viewer.follow(Duration::from_millis(500)).await;
+    let after = Some(start + 4);
+    viewer.say(&FromViewer::Console { after }).await;
+    let missed = lines(&mut viewer, 2).await;
+    let numbers: Vec<_> = missed.iter().map(|line| line.number - start).collect();
+    assert_eq!(numbers, [5, 6]);
 }

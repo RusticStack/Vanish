@@ -157,6 +157,24 @@ test("a text is found on the page, and its picture and video are taken along", a
   await gone(app, "label:Stop recording");
 });
 
+test("the console of a page is read and cleared", async () => {
+  const app = await browsing();
+  await go(app, "localhost:5173");
+  await app.waitFor("You have control");
+  await app.press("label:Preview menu");
+  await app.press("Show console");
+  await app.waitFor("Berth 2 has no crane");
+  await app.waitFor("berths.js:7:13");
+  await app.screenshot(`${SHOTS}/console.png`);
+  await app.press("role:button[Clear]");
+  await app.waitFor("The page has logged nothing.");
+  await app.press("label:Close the console");
+  await gone(app, "role:group[Console]");
+  await app.press("label:Preview menu");
+  await app.press("Show console");
+  await app.waitFor("The page has logged nothing.");
+});
+
 test("a right click offers what the page has there", async () => {
   const app = await browsing();
   await go(app, "localhost:5173");

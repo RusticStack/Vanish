@@ -76,8 +76,9 @@ impl Viewed for Shared {
             unavailable: None,
             resize_at: None,
             cap_at: None,
-            input_waits: false,
+            input_waits: self.lock().console,
             input_at: Instant::now(),
+            console: false,
             picture_by: None,
             failures,
         }
@@ -118,6 +119,8 @@ struct Viewer<'a, W> {
     /// Input waits to go out, which it may from `input_at` on.
     input_waits: bool,
     input_at: Instant,
+    /// The server was asked for the page's console.
+    console: bool,
     /// Without a picture until then the browser does not draw.
     picture_by: Option<Instant>,
     /// Attempts since the last connection that worked.
@@ -203,7 +206,15 @@ impl<W: AsyncWrite + Unpin> Viewer<'_, W> {
     }
 
     async fn send_input(&mut self) -> std::io::Result<()> {
-        let waiting = std::mem::take(&mut self.shared.lock().outgoing);
+        let (mut waiting, console, logged) = {
+            let mut inner = self.shared.lock();
+            let waiting = std::mem::take(&mut inner.outgoing);
+            (waiting, inner.console, inner.logged)
+        };
+        if std::mem::replace(&mut self.console, console) != console {
+            let after = console.then_some(logged);
+            waiting.push_back(FromViewer::Console { after });
+        }
         for message in &waiting {
             let text = serde_json::to_string(message)?;
             self.writer.push_text(&text, Compression::Off)?;

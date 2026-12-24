@@ -108,12 +108,16 @@ impl Tab {
                 level,
                 text,
                 by_page,
-            } => self.log_console(PreviewAutomationConsoleEntry {
-                level: level.to_owned(),
-                text: text::console(text, by_page),
-                timestamp: iso_now(),
-                source: None,
-            }),
+                place,
+            } => {
+                let entry = PreviewAutomationConsoleEntry {
+                    level: level.to_owned(),
+                    text: text::console(text, by_page),
+                    timestamp: iso_now(),
+                    source: None,
+                };
+                self.log_console(entry, place);
+            }
             PageEvent::NavigationStarted {
                 url,
                 number,

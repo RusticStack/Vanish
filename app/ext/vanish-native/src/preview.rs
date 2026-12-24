@@ -10,6 +10,8 @@ mod view;
 
 use nsh_core::prelude::*;
 
+pub use tabs::reach_servers;
+
 pub fn register(registry: &mut Registry) {
     registry
         .module::<commands::Browser>()
