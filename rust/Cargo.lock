@@ -2634,7 +2634,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3865,8 +3865,12 @@ name = "vanish-claude"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "regex",
+ "ruzstd",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
+ "tar",
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
@@ -3890,6 +3894,7 @@ dependencies = [
  "jiff",
  "merman",
  "parking_lot",
+ "percent-encoding",
  "regex",
  "rusqlite",
  "serde",
@@ -4290,6 +4295,7 @@ dependencies = [
  "getrandom 0.4.4",
  "indexmap",
  "regex-lite",
+ "rustix",
  "saphyr-parser",
  "serde",
  "serde_json",
@@ -4343,6 +4349,7 @@ dependencies = [
  "hyper-util",
  "indexmap",
  "percent-encoding",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -4372,6 +4379,7 @@ dependencies = [
  "vanish-rpc",
  "vanish-settings",
  "vanish-setup",
+ "vanish-ssh",
  "vanish-terminal",
  "vanish-textgen",
  "vanish-usage",
@@ -4472,6 +4480,7 @@ dependencies = [
  "flate2",
  "jiff",
  "regex",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
