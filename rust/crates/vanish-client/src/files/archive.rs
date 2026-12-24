@@ -280,7 +280,6 @@ impl Archive {
             }
             found.push((name, item));
         }
-        drop(tar);
         let mut archive = Self::new(Held::Plain(bytes));
         for (name, item) in found {
             archive.add(&name, item)?;
