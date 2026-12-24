@@ -15,6 +15,7 @@ use vanish_contracts::{
 };
 
 use super::turn::{active_run, session};
+use super::words::server_words;
 use crate::chat::ChatData;
 use crate::{ProjectShell, ServerConfig, Threads};
 
@@ -26,6 +27,7 @@ const ALL_MODES: [RuntimeMode; 4] = [
     RuntimeMode::Auto,
     RuntimeMode::FullAccess,
 ];
+const TURNED_OFF: &str = "Turned off in the settings";
 /// How providers call their choice of effort when they do not mark it.
 const REASONING_IDS: [&str; 6] = [
     "reasoningEffort",
@@ -229,6 +231,9 @@ fn is_ready(provider: &ServerProvider) -> bool {
 
 /// Why the models of an account cannot be used now.
 pub(crate) fn provider_problem(provider: &ServerProvider) -> Option<String> {
+    if !provider.enabled {
+        return Some(TURNED_OFF.to_owned());
+    }
     if is_ready(provider) {
         return None;
     }
@@ -242,7 +247,7 @@ pub(crate) fn provider_problem(provider: &ServerProvider) -> Option<String> {
         .unavailable_reason
         .as_ref()
         .or(provider.message.as_ref());
-    Some(said.map_or_else(|| "Not available".to_owned(), Clone::clone))
+    Some(said.map_or_else(|| "Not available".to_owned(), |said| server_words(said)))
 }
 
 /// Whether an account may be used in a project.
@@ -512,7 +517,7 @@ pub fn providers(
             problem: if enabled {
                 provider_problem(provider)
             } else {
-                Some("Turned off in the settings".to_owned())
+                Some(TURNED_OFF.to_owned())
             },
             models: models(config, provider, chosen.map(|chosen| chosen.model.as_str())),
             runtime_modes: runtime_modes(provider),

@@ -60,9 +60,9 @@ export function fixtureProjects(scenario: ProjectsScenario = {}): { ProjectDetai
   let folders: ProjectFolder[] = [
     { path: "/work/harbor-api", shown: ".", name: "harbor-api", state: "git", fixed: true, offered: false },
     { path: "/work/harbor-api/clients/js", shown: "clients/js", name: "js", state: "git", fixed: true, offered: false },
-    { path: "/work/harbor-docs", shown: "../harbor-docs", name: "harbor-docs", state: "plain", fixed: false, offered: false },
-    { path: "/work/harbor-old", shown: "../harbor-old", name: "harbor-old", state: "missing", fixed: false, offered: false },
-    { path: "/work/harbor-web", shown: "../harbor-web", name: "harbor-web", state: "git", fixed: false, offered: true },
+    { path: "/work/harbor-docs", shown: "/work/harbor-docs", name: "harbor-docs", state: "plain", fixed: false, offered: false },
+    { path: "/work/harbor-old", shown: "/work/harbor-old", name: "harbor-old", state: "missing", fixed: false, offered: false },
+    { path: "/work/harbor-web", shown: "/work/harbor-web", name: "harbor-web", state: "git", fixed: false, offered: true },
   ];
   let layout = scenario.layout ?? [];
   const defaults: ActionRow[] = [action("install", "Install", "bun install", { icon: "configure", onWorktree: true, waits: true })];
@@ -115,7 +115,7 @@ export function fixtureProjects(scenario: ProjectsScenario = {}): { ProjectDetai
       async addFolder(_server, _project, path) {
         await work();
         const name = path.replace(/\/+$/, "").split("/").pop()!;
-        folders = folders.some((folder) => folder.path === path) ? folders.map((folder) => (folder.path === path ? { ...folder, offered: false } : folder)) : [...folders, { path, shown: `../${name}`, name, state: "plain", fixed: false, offered: false }];
+        folders = folders.some((folder) => folder.path === path) ? folders.map((folder) => (folder.path === path ? { ...folder, offered: false } : folder)) : [...folders, { path, shown: path, name, state: "plain", fixed: false, offered: false }];
         return folders;
       },
       async removeFolder(_server, _project, path) {

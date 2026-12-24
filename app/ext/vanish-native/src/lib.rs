@@ -6,14 +6,25 @@
 
 mod accounts;
 mod alerts;
+mod ask;
 mod chat;
+mod composer;
 mod connections;
+mod editors;
+mod files;
+mod git;
 pub mod live;
 mod log;
 mod machines;
+mod new_project;
+pub mod pictures;
 mod projects;
+mod pull_request;
 mod server;
+mod sidebar;
+mod thread_panel;
 mod threads;
+mod work;
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -37,10 +48,19 @@ fn native(registry: &mut Registry) {
         .module::<connections::Connections>()
         .module::<machines::Machines>()
         .module::<projects::Projects>()
+        .module::<editors::Editors>()
+        .module::<new_project::NewProjects>()
+        .module::<pull_request::PullRequestChats>()
+        .class::<new_project::ProjectClones>()
+        .module::<sidebar::Sidebar>()
+        .class::<thread_panel::ThreadPanelFeed>()
         .module::<server::LocalServer>()
         .module::<threads::Threads>();
     accounts::register(registry);
     chat::register(registry);
+    composer::register(registry);
+    files::register(registry);
+    git::register(registry);
 }
 
 thread_local! {

@@ -95,6 +95,8 @@ export function ModelPicker(props: {
   none?: string;
   /** Shown while nothing is chosen. */
   placeholder?: string;
+  /** Only models that can write titles and commit messages. */
+  writes?: boolean;
   disabled?: boolean;
   class?: string;
   onChange: (selection: Selection | null) => void;
@@ -105,7 +107,8 @@ export function ModelPicker(props: {
     return at ? models().find((model) => keyOf(model) === keyOf(at)) : undefined;
   };
   const options = (): Option[] => {
-    const list: Option[] = models().map((model) => ({
+    const offered = models().filter((model) => !props.writes || model.writes);
+    const list: Option[] = offered.map((model) => ({
       value: keyOf(model),
       label: model.name,
       description: model.problem ?? undefined,
@@ -142,7 +145,7 @@ export function ModelPicker(props: {
   );
 }
 
-export function ModelRow(props: { entry: Entry; none?: string; bound?: Bound }) {
+export function ModelRow(props: { entry: Entry; none?: string; writes?: boolean; bound?: Bound }) {
   const { entry } = props;
   const bound = props.bound ?? bind(entry);
   const models = useModels(serverInView);
@@ -160,6 +163,7 @@ export function ModelRow(props: { entry: Entry; none?: string; bound?: Bound }) 
         selection={mixed() ? null : (bound.value() as Selection | null)}
         label={entry.title}
         none={props.none}
+        writes={props.writes}
         placeholder={mixed() ? "Mixed" : undefined}
         disabled={bound.locked()}
         onChange={bound.set}

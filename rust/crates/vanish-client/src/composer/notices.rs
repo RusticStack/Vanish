@@ -8,6 +8,7 @@ use vanish_contracts::{
 
 use super::models::{Selection, provider, provider_label, provider_problem};
 use super::turn::{active_run, root_failure, stop_request};
+use super::words::server_words;
 use crate::chat::ChatData;
 use crate::{Id, ServerConfig, SyncStatus};
 
@@ -236,7 +237,7 @@ fn handoff(data: &ChatData) -> Option<Notice> {
             &failed.handoff_id,
             Tone::Error,
             format!("Could not move to {}", failed.label),
-            Detail::Text(failed.last_error.clone()),
+            Detail::Text(server_words(&failed.last_error)),
             Vec::new(),
             true,
         ),
@@ -248,7 +249,12 @@ fn account(config: &ServerConfig, selection: &Selection, computer: &str) -> Opti
     let provider = provider(config, &selection.instance)?;
     let problem = provider_problem(provider)?;
     let label = provider_label(provider);
-    let (title, detail) = if !provider.installed {
+    let (title, detail) = if !provider.enabled {
+        (
+            format!("{label} is turned off on {computer}"),
+            Detail::Text("Turn it on in the settings, or choose another model.".to_owned()),
+        )
+    } else if !provider.installed {
         (
             format!("{label} is not installed on {computer}"),
             Detail::Text("Install it there, or choose another model.".to_owned()),

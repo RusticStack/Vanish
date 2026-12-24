@@ -147,7 +147,7 @@ fn attach(part: Weak<dyn Part>) {
 }
 
 /// The TSX functions that hear about one part.
-struct Listeners<T> {
+pub(crate) struct Listeners<T> {
     next: Cell<u64>,
     all: RefCell<Vec<(u64, Callback<T>)>>,
 }
@@ -162,22 +162,22 @@ impl<T> Default for Listeners<T> {
 }
 
 impl<T: JsValue + Clone + 'static> Listeners<T> {
-    fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.all.borrow().is_empty()
     }
 
-    fn add(&self, listener: Callback<T>) -> u64 {
+    pub(crate) fn add(&self, listener: Callback<T>) -> u64 {
         let id = self.next.get();
         self.next.set(id + 1);
         self.all.borrow_mut().push((id, listener));
         id
     }
 
-    fn remove(&self, id: u64) {
+    pub(crate) fn remove(&self, id: u64) {
         self.all.borrow_mut().retain(|(held, _)| *held != id);
     }
 
-    fn post(&self, value: &T) {
+    pub(crate) fn post(&self, value: &T) {
         for (_, listener) in self.all.borrow().iter() {
             listener.post(value.clone());
         }
@@ -421,7 +421,7 @@ impl<T> PartialEq for Same<T> {
     }
 }
 
-fn difference<R: PartialEq>(old: &Rows<R>, new: &Rows<R>) -> ListChange {
+pub(crate) fn difference<R: PartialEq>(old: &Rows<R>, new: &Rows<R>) -> ListChange {
     let key = |rows: &Rows<R>, index: usize| rows.get_index(index).map(|(key, _)| key.clone());
     let same = |a: usize, b: usize| {
         old.get_index(a).map(|(key, _)| key) == new.get_index(b).map(|(key, _)| key)

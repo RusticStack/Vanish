@@ -7,6 +7,8 @@ interface Confirm {
   title: string;
   description?: string;
   confirmLabel: string;
+  /** What not doing it is called, when "Cancel" would not say it. */
+  cancelLabel?: string;
   destructive?: boolean;
   done: (answer: boolean) => void;
 }
@@ -77,6 +79,7 @@ export function DialogHost() {
             title={question().title}
             description={question().description}
             confirmLabel={question().confirmLabel}
+            cancelLabel={(question() as Confirm).cancelLabel}
             confirmVariant={(question() as Confirm).destructive ? "destructive" : "default"}
             onConfirm={() => answer(question() as Confirm, true)}
             onCancel={() => answer(question() as Confirm, false)}

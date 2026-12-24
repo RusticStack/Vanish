@@ -110,6 +110,28 @@ pub struct Excerpt {
     pub diff: String,
 }
 
+impl Excerpt {
+    /// Its short name in the composer: `worker.ts L12 to L18`.
+    #[must_use]
+    pub fn chip(&self, path: &str) -> String {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        if self.label.ends_with(" lines") {
+            return format!("{name} {}", self.label);
+        }
+        let numbers: Vec<String> = self
+            .label
+            .split(" to ")
+            .map(|number| format!("L{}", number.trim_start_matches(['+', '-'])))
+            .collect();
+        let before = if self.label.starts_with('-') {
+            " (before)"
+        } else {
+            ""
+        };
+        format!("{name} {}{before}", numbers.join(" to "))
+    }
+}
+
 /// Unchanged lines that are not shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Gap {

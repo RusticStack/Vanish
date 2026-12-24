@@ -253,7 +253,7 @@ pub fn remove_upload(client: &Client, server: ServerKey, attachment: &ChatAttach
     let id = match attachment {
         ChatAttachment::Image(image) => image.id.clone(),
         ChatAttachment::File(file) => file.id.clone(),
-        _ => return,
+        ChatAttachment::Unknown(_) => return,
     };
     drop(run(client, move |core| async move {
         remove(&core, &server, &id).await;

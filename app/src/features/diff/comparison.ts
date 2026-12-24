@@ -1,5 +1,6 @@
 // A comparison kept in Rust, as signals.
 import { cleanup, computed, effect, signal, untracked, type Accessor } from "nsh";
+import { focusedWindow } from "nsh/desktop";
 import { Comparison, type ComparisonInput, type ComparisonState } from "vanish-native";
 
 export interface Shown {
@@ -53,6 +54,10 @@ export function comparing(input: Accessor<ComparisonInput | null>): Accessor<Sho
     if (!now || !of) return shown.set(null);
     const next = take(now, of);
     shown.set(next);
+    // Coming back to the window reads again what is old by now.
+    effect(() => {
+      if (focusedWindow()) next.rust.watch(true);
+    });
     cleanup(() => rest(next));
   });
   return shown;
