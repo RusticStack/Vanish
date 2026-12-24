@@ -2,7 +2,7 @@
 // `sidebar`), and its types come from there; this file only names them. Tests and pictures
 // bring their own.
 import { Live, type SidebarAction, type SidebarChat, type SidebarDetails, type SidebarDrop, type SidebarGroupVerb, type SidebarHit, type SidebarMark, type SidebarMenu, type SidebarName, type SidebarOptions, type SidebarProject, type SidebarRow, type SidebarSnooze, type SidebarSummary } from "vanish-native";
-import { findProject } from "../../shell/api";
+import { client, findProject } from "../../shell/api";
 import { fixtureSidebar } from "./fixture";
 import { liveSidebar } from "./live-data";
 
@@ -97,6 +97,12 @@ export const sidebarData = () => (data ??= fixtureSidebar());
 
 /** Other data in its place, before anything is drawn: the pictures' samples. */
 export const provideSidebarData = (other: SidebarData) => void (data = other);
+
+/** The servers a project is on, by name, once there are several to choose from. */
+export function serversOf(project: SidebarProject): string[] {
+  const all = client().connections();
+  return all.length < 2 ? [] : all.filter((one) => project.members.some((member) => member.server === one.server)).map((one) => one.label);
+}
 
 /** The entry a project stands under. A folder has one, which names only the newest of its projects. */
 export function entryOf(server: string, id: string | null): SidebarProject | undefined {

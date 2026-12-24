@@ -4,7 +4,7 @@ import { chatKey, navigate } from "../../shell/api";
 import type { PaletteItem } from "../../ui";
 import { openHit, openThread } from "./actions";
 import { ago } from "./clock";
-import { sidebarData, type SearchHit } from "./data";
+import { serversOf, sidebarData, type SearchHit } from "./data";
 import { findEntry, threadIn } from "./menus";
 import { markOf } from "./project-badge";
 import { query as listQuery } from "./search";
@@ -34,7 +34,10 @@ export const recentThreads = () => (hits = sidebarData().recent(RECENT)).map(thr
 export const foundProjects = (query: string, group: string, kind: "project" | "draft" = "project"): PaletteItem[] =>
   sidebarData().searchProjects(query).flatMap((key) => {
     const entry = findEntry(key);
-    return entry ? [{ id: `${kind}:${key}`, label: entry.title, detail: entry.members.map((member) => member.path).join(" · "), mark: markOf(entry), group }] : [];
+    if (!entry) return [];
+    const servers = serversOf(entry);
+    const folders = servers.length > 1 ? [] : entry.members.map((member) => member.path);
+    return [{ id: `${kind}:${key}`, label: entry.title, detail: [...servers, ...folders].join(" · "), mark: markOf(entry), group }];
   });
 
 /** The lines a query finds, best first. */
