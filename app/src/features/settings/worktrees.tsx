@@ -20,13 +20,13 @@ function BranchNamingRow(props: { entry: Entry }) {
       <SettingRow entry={props.entry} bound={mode}>
         <ChoiceControl label={props.entry.title} choices={modes} bound={mode} />
       </SettingRow>
-      {mode.value() === "static" ? (
+      <If when={mode.value() === "static"}>
         <SettingRow
           entry={{ id: "branch-prefix", title: "Branch prefix", description: "Put this before the name: the prefix “work” gives work/add-search. Empty means no prefix.", kind: "text", placeholder: "No prefix", server: "branchNamePrefix" }}
           bound={prefix}
         />
-      ) : null}
-      {mode.value() === "custom" ? (
+      </If>
+      <If when={mode.value() === "custom"}>
         <SettingRow
           entry={{
             id: "branch-instructions",
@@ -39,7 +39,7 @@ function BranchNamingRow(props: { entry: Entry }) {
           }}
           bound={instructions}
         />
-      ) : null}
+      </If>
     </>
   );
 }

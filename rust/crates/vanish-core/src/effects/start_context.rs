@@ -20,7 +20,7 @@ use crate::decide::items::TurnItemExt as _;
 use crate::decide::thread_state::{context_boundary_ordinal, is_scheduled_fresh_run};
 use crate::decide::view::View;
 use crate::ids;
-use crate::model::{Error, PolicyInput, ResolveRuntimePolicy, RuntimePolicy};
+use crate::model::{Error, ProjectRecord};
 use crate::store::reads;
 
 use super::delivery::{estimate_text_tokens, is_slash_command, native_thread_id, omitted_ids, wire};
@@ -47,7 +47,7 @@ pub(super) struct Loaded {
     /// The request of every run that has one.
     pub messages: HashMap<MessageId, OrchestrationV2ConversationMessage>,
     pub session: Option<OrchestrationV2ProviderSession>,
-    pub policy: Result<RuntimePolicy, Error>,
+    pub project: Option<ProjectRecord>,
 }
 
 pub(super) enum Load {
@@ -63,7 +63,6 @@ pub(super) fn load(
     conn: &Connection,
     thread_id: &ThreadId,
     run_id: &RunId,
-    policy: &dyn ResolveRuntimePolicy,
 ) -> Result<Load, Error> {
     let Some(thread) = reads::thread(conn, thread_id)? else {
         return Err(Error::ThreadNotFound {
@@ -135,12 +134,6 @@ pub(super) fn load(
         .into_iter()
         .find(|session| Some(&session.id) == provider_thread.provider_session_id.as_ref());
     let project = reads::project(conn, &thread.project_id)?;
-    let resolved = policy.resolve(PolicyInput {
-        thread: &thread,
-        model_selection: &run.model_selection,
-        project: project.as_ref(),
-        include_workspace: true,
-    });
     Ok(Load::Ready(Box::new(Loaded {
         turns: reads::provider_turns(conn, thread_id)?,
         handoffs: reads::context_handoffs(conn, thread_id)?,
@@ -159,7 +152,7 @@ pub(super) fn load(
         fresh_prompts,
         messages,
         session,
-        policy: resolved,
+        project,
     })))
 }
 

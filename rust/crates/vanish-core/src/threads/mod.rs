@@ -6,6 +6,7 @@
 mod background;
 mod error;
 mod output;
+mod secret;
 mod send;
 mod settle;
 mod stop;
@@ -26,6 +27,7 @@ use crate::store::reads;
 
 pub use background::{Awaited, Programs};
 pub use error::{BackgroundWaitProblem, StopWorkflowProblem, ThreadError};
+pub use secret::{SecretAnswer, SecretCard};
 pub use send::{Delivery, Send, SendMode, Sent};
 pub use settle::Settled;
 pub use stop::{Interrupt, Interrupted, StopTasks};

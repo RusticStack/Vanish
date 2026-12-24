@@ -1,5 +1,5 @@
 // The row above a comparison: what is compared, its totals and how it is shown.
-import { signal, Text, View } from "nsh";
+import { computed, signal, Text, View } from "nsh";
 import { Diffs, type ChatFolderState, type CommitList, type ComparisonState } from "vanish-native";
 import { Button, Icon, Menu, Tabs, tooltip, type MenuEntry } from "../../ui";
 import { clockTime, DiffStat, setSetting, setting, timeAgo, type ChatRef } from "../../shell/api";
@@ -89,7 +89,7 @@ export function Toolbar(props: ToolbarProps) {
   const files = () => props.state?.files ?? 0;
   const tests = () => props.state?.tests ?? 0;
   const anyOpen = () => props.state?.anyOpen ?? false;
-  const narrow = () => width() > 0 && width() < 480;
+  const narrow = computed(() => width() > 0 && width() < 480);
 
   return (
     <View

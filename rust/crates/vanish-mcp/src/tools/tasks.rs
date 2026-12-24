@@ -638,7 +638,7 @@ impl Call<'_> {
                     let of_task = run.delegated_task_id.as_ref() == Some(&asked)
                         || Some(&run.id) == own_run.as_ref()
                         || view
-                            .message(&id, &run.user_message_id)?
+                            .message(&run.user_message_id)?
                             .is_some_and(|message| {
                                 message.sender_thread_id.as_ref() == Some(&parent)
                             });
