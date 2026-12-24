@@ -36,10 +36,7 @@ pub fn build(servers: &[ServerSnapshot], options: &ListOptions) -> List {
         directory: &directory,
         options,
         open: options.open.as_ref().and_then(|open| world.row_of(open)),
-        labels: servers
-            .iter()
-            .map(|server| (servers.len() > 1).then(|| server.label.as_str().into()))
-            .collect(),
+        labels: server_labels(servers),
         icons: None,
         rows: Vec::new(),
         jumps: 0,
@@ -91,6 +88,15 @@ pub fn build(servers: &[ServerSnapshot], options: &ListOptions) -> List {
         empty,
         changes_at: builder.changes_at,
     }
+}
+
+/// The name of each server, while there is more than one to tell apart.
+pub(crate) fn server_labels(servers: &[ServerSnapshot]) -> Vec<Option<Arc<str>>> {
+    let label = |server: &ServerSnapshot| server.label.as_str().into();
+    servers
+        .iter()
+        .map(|server| (servers.len() > 1).then(|| label(server)))
+        .collect()
 }
 
 /// Whether a server has not delivered its list, not even one from the last run.

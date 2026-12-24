@@ -193,7 +193,11 @@ async fn what_the_user_changed_here_stays() {
     let mut renamed = json!(thread(&store).await);
     renamed["title"] = json!("Mine");
     renamed["pinnedAt"] = json!("2026-02-01T00:00:00.000Z");
-    write_events(&store, vec![event("e1", "thread.metadata-updated", renamed)]).await;
+    write_events(
+        &store,
+        vec![event("e1", "thread.metadata-updated", renamed)],
+    )
+    .await;
 
     let mut next = chat("Second", "2026-01-02T00:00:00.000Z");
     next.records.messages.truncate(1);
@@ -269,12 +273,7 @@ async fn event_types(store: &Store) -> Vec<String> {
         .read(|conn| {
             Ok(reads::events_after(conn, Some(&thread_id()), 0, None, 100)?
                 .iter()
-                .map(|stored| {
-                    json!(stored.event)["type"]
-                        .as_str()
-                        .unwrap()
-                        .to_owned()
-                })
+                .map(|stored| json!(stored.event)["type"].as_str().unwrap().to_owned())
                 .collect())
         })
         .await
@@ -301,7 +300,10 @@ async fn a_deleted_thread_keeps_only_that_it_was_deleted() {
     assert_eq!(history(&store).await, (0, 0));
     assert_eq!(thread(&store).await.title, "Deleted thread");
     assert_eq!(waiting().await.unwrap(), []);
-    assert_eq!(event_types(&store).await, ["thread.created", "thread.deleted"]);
+    assert_eq!(
+        event_types(&store).await,
+        ["thread.created", "thread.deleted"]
+    );
     let text = store
         .read(|conn| {
             Ok(json!(

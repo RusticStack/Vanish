@@ -60,7 +60,7 @@ pub enum Control {
 }
 
 impl Control {
-    fn call(self) -> (&'static str, Value) {
+    pub(crate) fn call(self) -> (&'static str, Value) {
         match self {
             Self::SetModel(model) => ("setModel", json!([model])),
             Self::SetPermissionMode(mode) => ("setPermissionMode", json!([mode.as_str()])),
@@ -208,6 +208,13 @@ impl Session {
         if let Some(link) = self.link.take() {
             self.claude.detach(link.id);
         }
+    }
+
+    /// Whether this program names the prompt a frame answers before the turn's result, so that
+    /// frames of other turns can be told apart as they arrive.
+    #[must_use]
+    pub fn echoes_prompts_early(&self) -> bool {
+        self.translator.echoes_early()
     }
 
     /// Sends a user message built with [`crate::message::UserMessage`].

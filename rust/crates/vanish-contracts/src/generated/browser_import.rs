@@ -51,7 +51,7 @@ UnsupportedPlatform = "unsupportedPlatform",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserImportInput {
     pub source_id: BrowserImportSourceId,
@@ -61,7 +61,7 @@ pub struct BrowserImportInput {
     pub target_profile_id: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserImportResult {
     #[serde(deserialize_with = "de_i64")]
@@ -71,7 +71,7 @@ pub struct BrowserImportResult {
     pub skipped_domains: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserImportSource {
     pub id: BrowserImportSourceId,
@@ -82,7 +82,7 @@ pub struct BrowserImportSource {
     pub unavailable: Option<BrowserImportUnavailableReason>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserImportSourceProfile {
     #[serde(deserialize_with = "de_string")]
@@ -97,7 +97,7 @@ pub struct BrowserImportSourceProfile {
     pub cookie_count: Option<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopPreviewImportCookiesInputSchema {
     #[serde(deserialize_with = "de_string_3")]

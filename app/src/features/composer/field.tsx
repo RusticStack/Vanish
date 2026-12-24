@@ -220,6 +220,7 @@ export function Field(props: FieldProps) {
       <Editor
         ref={(made: EditorRef) => {
           editor = made;
+          if (text) queueMicrotask(() => made.run("moveDocumentEnd"));
         }}
         defaultValue={text}
         readOnly={props.readOnly}

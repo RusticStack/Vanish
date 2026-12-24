@@ -6,10 +6,8 @@ import { lastUndo, undo } from "./actions";
 import { addProject } from "./add-project";
 import { sidebarData } from "./data";
 import { focusSearch, Header } from "./header";
-import { useSidebarCommands } from "./keys";
 import { RowView } from "./rows";
 import { query, SearchResults } from "./search";
-import { SnoozeDialog } from "./snooze-dialog";
 import { scoped, scopeTo, setView, useOptions } from "./state";
 
 /** Why the list is empty, and the way out. */
@@ -78,7 +76,6 @@ function UndoNotice() {
 export function Sidebar() {
   let list: ListRef | null = null;
   useOptions();
-  useSidebarCommands();
   registerRegion("sidebar", () => (list ? list.focus() : focusSearch()));
   return (
     <View class="min-h-0 flex-1">
@@ -100,7 +97,6 @@ export function Sidebar() {
         </List>
       </If>
       <UndoNotice />
-      <SnoozeDialog />
     </View>
   );
 }

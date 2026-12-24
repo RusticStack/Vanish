@@ -1,0 +1,861 @@
+//! Plays every recorded Claude transcript through the bridge (worker and fake SDK of
+//! `vanish-claude`) and compares the records with what the TypeScript adapter made of the same
+//! transcript (`vanish-claude/tests/fixtures/adapter`).
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::collections::{BTreeMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Map, Value, json};
+use tokio::sync::mpsc;
+use vanish_contracts::{
+    DateTimeUtc, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, ProviderInstanceId,
+    ServerSettings, ThreadId,
+};
+use vanish_core::Env;
+use vanish_core::ids::RandomIds;
+use vanish_core::model::{
+    BoxFuture, ProviderAdapter, ProviderError, ProviderResult, ProviderSession, RequestAnswer,
+    RollbackTarget, SteerInput, TerminalStatus, TurnInput, TurnMessage, Update,
+};
+use vanish_core::sessions::claude::{ClaudeAdapter, ClaudeApp, ClaudeConfig};
+use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure};
+use vanish_core::testing::{FixedClock, FixedSettings, empty_store};
+
+/// Item types the orchestrator produces, not the provider.
+const ORCHESTRATION: [&str; 5] = [
+    "user_message",
+    "checkpoint",
+    "run_interrupt_request",
+    "run_interrupt_result",
+    "notification",
+];
+
+/// Needs the adapter's restart harness, so it was not recorded.
+const UNRECORDED: &str = "claude_subagent_resume_after_restart";
+
+#[derive(Default)]
+struct App {
+    /// The ids the recording's prompts were sent with.
+    uuids: Mutex<VecDeque<String>>,
+}
+
+impl McpSessions for App {
+    fn mcp_session<'a>(&'a self, _: &'a ThreadId) -> BoxFuture<'a, Option<McpSession>> {
+        Box::pin(async { None })
+    }
+
+    fn report_mcp_startup(
+        &self,
+        _: &ThreadId,
+        _: &ProviderInstanceId,
+        _: &str,
+        _: Option<McpStartupFailure>,
+    ) {
+    }
+
+    fn has_pending_wake<'a>(&'a self, _: &'a ThreadId) -> BoxFuture<'a, bool> {
+        Box::pin(async { false })
+    }
+}
+
+impl ClaudeApp for App {
+    fn message_uuid(&self) -> Option<String> {
+        self.uuids.lock().unwrap().pop_front()
+    }
+}
+
+/// What the fake SDK found different from the recording: it says so in a message of a type
+/// nobody knows, which the bridge logs.
+#[derive(Clone, Default)]
+struct Mismatches(Arc<Mutex<Vec<String>>>);
+
+struct Text(String);
+
+impl tracing::field::Visit for Text {
+    fn record_debug(&mut self, _: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        self.0.push_str(&format!("{value:?}"));
+    }
+}
+
+impl tracing::Subscriber for Mismatches {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn event(&self, event: &tracing::Event<'_>) {
+        let mut text = Text(String::new());
+        event.record(&mut text);
+        let warns = *event.metadata().level() <= tracing::Level::WARN;
+        // Prompts carry ids of our own.
+        if (warns || text.0.contains("mismatch")) && !text.0.contains("mismatch: prompt") {
+            self.0.lock().unwrap().push(text.0);
+        }
+    }
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+fn crate_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn claude_dir() -> PathBuf {
+    crate_dir().join("../vanish-claude")
+}
+
+fn transcripts() -> PathBuf {
+    std::env::var_os("VANISH_FIXTURES").map_or_else(
+        || crate_dir().join("../../../apps/server/testkit/fixtures"),
+        PathBuf::from,
+    )
+}
+
+fn worker() -> vanish_claude::Claude {
+    let hooks = claude_dir()
+        .join("tests/fake/hooks.mjs")
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    let slash = if hooks.starts_with('/') { "" } else { "/" };
+    vanish_claude::Claude::new(vanish_claude::WorkerConfig {
+        runtime: "node".into(),
+        runtime_args: vec!["--import".into(), format!("file://{slash}{hooks}").into()],
+        script: claude_dir().join("worker/worker.mjs"),
+        idle_timeout: Duration::from_secs(60),
+    })
+}
+
+fn adapter(
+    env: &Env,
+    claude: &vanish_claude::Claude,
+    name: &str,
+    segment: usize,
+    uuids: VecDeque<String>,
+) -> ClaudeAdapter {
+    let transcript = transcripts().join(name).join("claude_transcript.ndjson");
+    let mut variables: BTreeMap<String, String> = std::env::vars().collect();
+    // No test may look into the real account of whoever runs it.
+    let account = if name.ends_with("unavailable") {
+        "/vanish-test-auto-off"
+    } else {
+        "/vanish-test-no-account"
+    };
+    variables.insert("CLAUDE_CONFIG_DIR".into(), account.into());
+    variables.insert("VANISH_REPLAY".into(), transcript.display().to_string());
+    variables.insert("VANISH_SEGMENT".into(), segment.to_string());
+    let config = ClaudeConfig {
+        instance_id: ProviderInstanceId::new("claudeAgent").unwrap(),
+        claude: claude.clone(),
+        account: vanish_claude::Account {
+            base_env: Some(variables),
+            ..vanish_claude::Account::default()
+        },
+        executable: "claude".into(),
+        settings: Map::new(),
+        attachments_dir: crate_dir(),
+        extra_args: Vec::new(),
+        plugins: Vec::new(),
+        append_system_prompt: None,
+        subagent_prompt_cache_ttl: None,
+        resume_compaction: false,
+    };
+    let app = App {
+        uuids: Mutex::new(uuids),
+    };
+    ClaudeAdapter::new(env.clone(), config, Arc::new(app)).unwrap()
+}
+
+/// The policy each scenario runs under (`testkit/fixtures/shared.ts`).
+fn policy(name: &str, cwd: &str) -> Value {
+    let read_only = json!({ "type": "readOnly", "access": { "type": "fullAccess" } });
+    let workspace = json!({ "type": "workspaceWrite", "writableRoots": [] });
+    let (approval, sandbox) = match name {
+        "tool_call_denied_write" => (json!("on-request"), workspace),
+        "tool_call_read_only" => (json!("never"), read_only),
+        "tool_call_read_only_on_request" => (json!("on-request"), read_only),
+        "tool_call_restricted_granular" => (
+            json!({ "granular": { "rules": true } }),
+            json!({ "type": "readOnly", "access": { "type": "restricted", "readableRoots": [] } }),
+        ),
+        "tool_call_workspace_never" => (json!("never"), workspace),
+        _ => (Value::Null, Value::Null),
+    };
+    let mode = if name.starts_with("claude_auto_mode") {
+        "auto"
+    } else {
+        "full-access"
+    };
+    let mut policy = json!({ "runtimeMode": mode, "interactionMode": "default", "cwd": cwd });
+    if !approval.is_null() {
+        policy["approvalPolicy"] = approval;
+        policy["sandboxPolicy"] = sandbox;
+    }
+    policy
+}
+
+const AT: &str = "2026-01-01T00:00:00.000Z";
+const THREAD: &str = "thread-fixture";
+
+fn selection(model: &str) -> Value {
+    json!({ "instanceId": "claudeAgent", "model": model })
+}
+
+struct Run {
+    session: Arc<dyn ProviderSession>,
+    updates: mpsc::Receiver<ProviderResult<Update>>,
+}
+
+/// What the whole scenario produced.
+#[derive(Default)]
+struct Seen {
+    /// Latest state of each turn item, by id.
+    items: Vec<(String, Value)>,
+    runs: Vec<&'static str>,
+    turns: Vec<OrchestrationV2ProviderTurn>,
+    provider_thread: Option<OrchestrationV2ProviderThread>,
+    pending_requests: VecDeque<(Value, String)>,
+    /// A turn runs.
+    active: bool,
+    continuations: usize,
+    run_ordinal: u64,
+    problems: Vec<String>,
+}
+
+impl Seen {
+    fn apply(&mut self, update: Update) {
+        match update {
+            Update::TurnItemUpdated { turn_item, .. } => {
+                let item = serde_json::to_value(&turn_item).unwrap();
+                let id = item["id"].as_str().unwrap().to_owned();
+                match self.items.iter_mut().find(|(k, _)| *k == id) {
+                    Some((_, existing)) => *existing = item,
+                    None => self.items.push((id, item)),
+                }
+            }
+            Update::ProviderThreadUpdated {
+                provider_thread, ..
+            } => self.provider_thread = Some(*provider_thread),
+            Update::ProviderTurnUpdated { provider_turn, .. } => {
+                self.turns.retain(|t| t.id != provider_turn.id);
+                self.turns.push(*provider_turn);
+            }
+            Update::RuntimeRequestUpdated {
+                runtime_request, ..
+            } => {
+                let request = serde_json::to_value(&runtime_request).unwrap();
+                if request["status"] == "pending" {
+                    let id = request["id"].as_str().unwrap().to_owned();
+                    self.pending_requests.push_back((request, id));
+                }
+            }
+            Update::ContinuationRequested { .. } => self.continuations += 1,
+            Update::TurnTerminal(terminal) => {
+                self.active = false;
+                self.runs.push(match terminal.status {
+                    TerminalStatus::Completed => "completed",
+                    TerminalStatus::Interrupted => "interrupted",
+                    TerminalStatus::Cancelled => "cancelled",
+                    TerminalStatus::Failed => "failed",
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+fn turn_input(
+    seen: &mut Seen,
+    model: &str,
+    policy: &Value,
+    text: &str,
+    continuation: bool,
+) -> TurnInput {
+    seen.run_ordinal += 1;
+    let n = seen.run_ordinal;
+    let selection = selection(model);
+    let app_thread = json!({
+        "createdBy": "user", "creationSource": "web", "id": THREAD, "projectId": "project-1",
+        "title": "Fixture", "providerInstanceId": "claudeAgent", "modelSelection": selection,
+        "runtimeMode": policy["runtimeMode"], "interactionMode": "default", "branch": null,
+        "worktreePath": null, "activeProviderThreadId": null,
+        "lineage": { "parentThreadId": null, "relationshipToParent": null, "rootThreadId": THREAD },
+        "forkedFrom": null, "createdAt": AT, "updatedAt": AT, "archivedAt": null,
+        "deletedAt": null,
+    });
+    let provider_thread = seen.provider_thread.clone().unwrap();
+    let native_thread_has_turns = !seen.turns.is_empty();
+    seen.active = true;
+    TurnInput {
+        app_thread: serde_json::from_value(app_thread).unwrap(),
+        run_id: serde_json::from_value(json!(format!("run-{n}"))).unwrap(),
+        run_ordinal: n,
+        attempt_id: serde_json::from_value(json!(format!("attempt-{n}"))).unwrap(),
+        root_node_id: serde_json::from_value(json!(format!("root-{n}"))).unwrap(),
+        provider_thread: Box::new(provider_thread),
+        provider_turn_ordinal: n,
+        native_thread_has_turns,
+        restart_continuation_of_run_id: None,
+        resume: false,
+        message: message(n, text, continuation),
+        inline_context_length: 0,
+        model_selection: serde_json::from_value(selection).unwrap(),
+        runtime_policy: serde_json::from_value(policy.clone()).unwrap(),
+        app_context: Vec::new(),
+    }
+}
+
+fn message(n: u64, text: &str, continuation: bool) -> TurnMessage {
+    let (by, source) = if continuation {
+        ("agent", "provider")
+    } else {
+        ("user", "web")
+    };
+    let origin = json!({
+        "createdBy": by, "creationSource": source, "id": format!("message-{n}"),
+        "threadId": THREAD, "runId": format!("run-{n}"), "nodeId": null, "role": "user",
+        "text": text, "attachments": [], "streaming": false, "createdAt": AT, "updatedAt": AT,
+    });
+    TurnMessage {
+        message_id: serde_json::from_value(json!(format!("message-{n}"))).unwrap(),
+        text: text.to_owned(),
+        attachments: Vec::new(),
+        carried_steer_message_ids: Vec::new(),
+        origin: serde_json::from_value(origin).unwrap(),
+    }
+}
+
+/// Takes updates until the turn ended and nothing more comes, or nothing comes for `quiet`
+/// while the script wants something from us.
+async fn drain(run: &mut Run, seen: &mut Seen, answers: &mut VecDeque<Value>, waits: bool) {
+    loop {
+        let quiet = if seen.active && !waits {
+            Duration::from_secs(10)
+        } else {
+            // The host waits half a second for a finished subagent's transcript.
+            Duration::from_millis(1500)
+        };
+        let Ok(update) = tokio::time::timeout(quiet, run.updates.recv()).await else {
+            if seen.active && !waits {
+                seen.problems.push("the turn did not end".to_owned());
+                seen.active = false;
+            }
+            return;
+        };
+        let Some(update) = update else {
+            seen.problems.push("the updates ended".to_owned());
+            return;
+        };
+        match update {
+            Ok(update) => {
+                if std::env::var_os("VANISH_TRACE").is_some() {
+                    let text = serde_json::to_string(&update).unwrap();
+                    eprintln!("{}", text.chars().take(300).collect::<String>());
+                }
+                seen.apply(update);
+            }
+            Err(error) => seen.problems.push(error.message),
+        }
+        while let Some((_, id)) = seen.pending_requests.pop_front() {
+            let Some(recorded) = answers.pop_front() else {
+                seen.problems.push("a request nobody recorded".to_owned());
+                continue;
+            };
+            let decision = match (
+                recorded["behavior"].as_str(),
+                recorded["decisionClassification"].as_str(),
+            ) {
+                (Some("allow"), Some("user_permanent")) => "acceptForSession",
+                (Some("allow"), _) => "accept",
+                _ if recorded["interrupt"] == true => "cancel",
+                _ => "decline",
+            };
+            let answer = RequestAnswer {
+                request_id: serde_json::from_value(json!(id)).unwrap(),
+                decision: Some(serde_json::from_value(json!(decision)).unwrap()),
+                feedback: None,
+                answers: None,
+            };
+            if let Err(error) = run.session.respond(answer).await {
+                seen.problems.push(error.message);
+            }
+        }
+    }
+}
+
+/// Runs what the program started on its own.
+async fn continuations(
+    run: &mut Run,
+    seen: &mut Seen,
+    answers: &mut VecDeque<Value>,
+    model: &str,
+    policy: &Value,
+) {
+    while seen.continuations > 0 {
+        seen.continuations = 0;
+        let input = turn_input(seen, model, policy, "", true);
+        if let Err(error) = run.session.start_turn(input).await {
+            seen.problems.push(error.message);
+            return;
+        }
+        drain(run, seen, answers, false).await;
+    }
+}
+
+async fn play(env: &Env, claude: &vanish_claude::Claude, name: &str, cwd: &str) -> Seen {
+    let text = std::fs::read_to_string(transcripts().join(name).join("claude_transcript.ndjson"))
+        .expect("transcript");
+    let entries: Vec<Value> = text
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| serde_json::from_str(l).expect("json"))
+        .collect();
+    let mut segments: Vec<(Value, Vec<Value>)> = Vec::new();
+    let mut answers = VecDeque::new();
+    for entry in &entries {
+        if entry["type"] != "expect_outbound" {
+            continue;
+        }
+        let frame = &entry["frame"];
+        match frame["type"].as_str().unwrap_or_default() {
+            "query.open" => segments.push((frame["options"].clone(), Vec::new())),
+            "permission.response" => answers.push_back(frame["result"].clone()),
+            "prompt.offer" | "query.interrupt" => {
+                segments.last_mut().expect("open").1.push(frame.clone());
+            }
+            _ => {}
+        }
+    }
+
+    let policy = policy(name, cwd);
+    let mut seen = Seen::default();
+    for (index, (options, steps)) in segments.iter().enumerate() {
+        let model = options["model"].as_str().unwrap_or_default();
+        let uuids = steps
+            .iter()
+            .filter_map(|step| step["message"]["uuid"].as_str().map(str::to_owned))
+            .collect();
+        let adapter = adapter(env, claude, name, index, uuids);
+        let request = vanish_core::model::OpenSession {
+            thread_id: serde_json::from_value(json!(THREAD)).unwrap(),
+            provider_session_id: serde_json::from_value(json!(format!("session-{index}"))).unwrap(),
+            model_selection: serde_json::from_value(selection(model)).unwrap(),
+            runtime_policy: serde_json::from_value(policy.clone()).unwrap(),
+            title: Some("Fixture".to_owned()),
+            provider_thread: seen.provider_thread.clone().map(Box::new),
+            resume_from_session: None,
+            initial_native_thread_id: options["sessionId"].as_str().map(str::to_owned),
+            imported_native_session: false,
+            fork_native_session: false,
+            restart_continuation_run_id: None,
+        };
+        let opened = match adapter.open(request).await {
+            Ok(opened) => opened,
+            Err(error) => {
+                seen.problems.push(error.message);
+                break;
+            }
+        };
+        seen.provider_thread = Some(*opened.provider_thread);
+        let mut run = Run {
+            session: opened.session,
+            updates: opened.updates,
+        };
+        let mut steps = steps.iter().peekable();
+        while let Some(step) = steps.next() {
+            let waits = steps.peek().is_some_and(|next| {
+                next["type"] == "query.interrupt" || next["message"]["priority"] == "next"
+            });
+            let prompt = match &step["message"]["message"]["content"] {
+                Value::String(text) => text.clone(),
+                content => content[0]["text"].as_str().unwrap_or_default().to_owned(),
+            };
+            let turn = seen.turns.last().map(|t| t.id.clone());
+            let done: Result<(), ProviderError> = if step["type"] == "query.interrupt" {
+                match turn {
+                    Some(turn) => run.session.interrupt(turn, false).await,
+                    None => Ok(()),
+                }
+            } else if step["message"]["priority"] == "next" {
+                let n = seen.run_ordinal;
+                run.session
+                    .steer(SteerInput {
+                        run_id: serde_json::from_value(json!(format!("run-{n}"))).unwrap(),
+                        provider_turn_id: turn.expect("a turn to steer"),
+                        message: message(n + 100, &prompt, false),
+                        model_selection: None,
+                        app_context: Vec::new(),
+                        requeued_if_unread: false,
+                    })
+                    .await
+            } else {
+                continuations(&mut run, &mut seen, &mut answers, model, &policy).await;
+                let input = turn_input(&mut seen, model, &policy, &prompt, false);
+                run.session.start_turn(input).await
+            };
+            if let Err(error) = done {
+                seen.problems
+                    .push(format!("{:?}: {}", error.kind, error.message));
+                seen.active = false;
+            }
+            drain(&mut run, &mut seen, &mut answers, waits).await;
+        }
+        continuations(&mut run, &mut seen, &mut answers, model, &policy).await;
+        if let Some((next, _)) = segments.get(index + 1)
+            && let Some(at) = next["resumeSessionAt"].as_str()
+        {
+            let target = seen.turns.iter().find(|t| {
+                t.native_turn_ref
+                    .as_ref()
+                    .is_some_and(|r| r.native_id.as_deref() == Some(at))
+            });
+            if let Some(turn) = target {
+                let target = RollbackTarget::ProviderTurn {
+                    checkpoint_id: serde_json::from_value(json!("checkpoint-1")).unwrap(),
+                    app_run_ordinal: 1,
+                    provider_turn: turn.clone().into(),
+                    message: None,
+                };
+                match run.session.rollback(target, seen.turns.clone()).await {
+                    Ok(thread) => seen.provider_thread = Some(thread),
+                    Err(error) => seen.problems.push(error.message),
+                }
+            }
+        }
+        if let Err(error) = run.session.close().await {
+            seen.problems.push(error.message);
+        }
+    }
+    seen
+}
+
+/// The fields of a record that describe what the provider did.
+fn comparable(item: &Value) -> Value {
+    let kind = item["type"].as_str().unwrap_or_default();
+    let keys: &[&str] = match kind {
+        "assistant_message" | "reasoning" => &["status", "title", "text", "streaming"],
+        "command_execution" => &[
+            "status",
+            "title",
+            "input",
+            "description",
+            "output",
+            "exitCode",
+        ],
+        "file_change" => &[
+            "status",
+            "title",
+            "fileName",
+            "diffStr",
+            "operation",
+            "toolNonExecutionKind",
+        ],
+        "web_search" => &["status", "title", "patterns", "results", "output"],
+        "dynamic_tool" => &[
+            "status",
+            "title",
+            "toolName",
+            "input",
+            "output",
+            "toolIcon",
+            "toolSource",
+        ],
+        // Its status follows the answer, which the core records.
+        "approval_request" => &["title", "requestKind", "prompt"],
+        "subagent" => &[
+            "status",
+            "title",
+            "origin",
+            "driver",
+            "providerInstanceId",
+            "prompt",
+            "progress",
+            "result",
+        ],
+        "compaction" => &[
+            "status",
+            "title",
+            "driver",
+            "beforeTokenCount",
+            "afterTokenCount",
+        ],
+        "system_notice" => &["status", "title", "message"],
+        "error" => &["status", "title", "failure"],
+        _ => &["status", "title"],
+    };
+    let mut kept = Map::new();
+    kept.insert("type".into(), item["type"].clone());
+    for key in keys {
+        let Some(value) = item.get(*key).filter(|v| !v.is_null()) else {
+            continue;
+        };
+        let value = if *key == "failure" {
+            json!({ "class": value["class"], "message": value["message"], "code": value["code"] })
+        } else {
+            value.clone()
+        };
+        let mut value = value;
+        strip_ids(&mut value);
+        kept.insert((*key).to_owned(), value);
+    }
+    let mut kept = Value::Object(kept);
+    shorten(&mut kept);
+    sorted(kept)
+}
+
+/// Text that names this machine's folders, or a reason read from settings files, is compared
+/// by its start.
+fn shorten(value: &mut Value) {
+    match value {
+        Value::String(text) => {
+            for prefix in [
+                "Claude could not authenticate.",
+                "Asking about each action:",
+            ] {
+                if text.starts_with(prefix) {
+                    prefix.clone_into(text);
+                }
+            }
+        }
+        Value::Object(map) => map.values_mut().for_each(shorten),
+        Value::Array(items) => items.iter_mut().for_each(shorten),
+        _ => {}
+    }
+}
+
+/// The recording dropped these keys wherever they appeared, ids and times being ours to make.
+fn strip_ids(value: &mut Value) {
+    match value {
+        Value::Object(map) => {
+            for key in [
+                "id",
+                "threadId",
+                "runId",
+                "messageId",
+                "requestId",
+                "createdAt",
+                "updatedAt",
+                "startedAt",
+                "completedAt",
+            ] {
+                map.shift_remove(key);
+            }
+            map.values_mut().for_each(strip_ids);
+        }
+        Value::Array(items) => items.iter_mut().for_each(strip_ids),
+        _ => {}
+    }
+}
+
+/// Key order and the ids inside a value are ours to choose.
+fn sorted(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let ordered: BTreeMap<String, Value> = map.into_iter().collect();
+            Value::Object(
+                ordered
+                    .into_iter()
+                    .filter(|(_, v)| !v.is_null())
+                    .map(|(k, v)| (k, sorted(v)))
+                    .collect(),
+            )
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
+    }
+}
+
+#[tokio::test]
+async fn recorded_transcripts_give_the_adapters_records() {
+    let expected_dir = claude_dir().join("tests/fixtures/adapter");
+    let claude = worker();
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(FixedClock(DateTimeUtc::parse(AT).unwrap()));
+    let env = Env {
+        store: empty_store(dir.path(), "replay").await.unwrap(),
+        ids: Arc::new(RandomIds::new(clock.clone())),
+        clock,
+        settings: Arc::new(FixedSettings(Arc::new(
+            serde_json::from_value::<ServerSettings>(json!({})).unwrap(),
+        ))),
+    };
+    let cwd = dir.path().display().to_string();
+    let only = std::env::var("VANISH_ONLY").unwrap_or_default();
+    let mut names: Vec<String> = std::fs::read_dir(transcripts())
+        .expect("fixtures")
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| {
+            transcripts()
+                .join(n)
+                .join("claude_transcript.ndjson")
+                .is_file()
+                && n != UNRECORDED
+                && only.split(',').any(|part| n.contains(part))
+        })
+        .collect();
+    names.sort();
+
+    let mismatches = Mismatches::default();
+    let _logs = tracing::subscriber::set_default(mismatches.clone());
+    let mut failures = BTreeMap::new();
+    for name in &names {
+        eprintln!("playing {name}");
+        let played = tokio::time::timeout(Duration::from_secs(60), play(&env, &claude, name, &cwd));
+        let mut seen = played.await.unwrap_or_else(|_| Seen {
+            problems: vec!["the scenario did not finish".to_owned()],
+            ..Seen::default()
+        });
+        seen.problems.extend(mismatches.0.lock().unwrap().drain(..));
+        let expected: Value = serde_json::from_str(
+            &std::fs::read_to_string(expected_dir.join(format!("{name}.json")))
+                .expect("recorded adapter output"),
+        )
+        .expect("json");
+        let mut want_main = Vec::new();
+        let mut want_children = Vec::new();
+        let mut want_runs = Vec::new();
+        for thread in expected["threads"].as_array().unwrap() {
+            let items: Vec<Value> = thread["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|i| !ORCHESTRATION.contains(&i["type"].as_str().unwrap_or_default()))
+                .map(comparable)
+                .collect();
+            if thread["subagent"] == true {
+                want_children.push(json!(items).to_string());
+            } else {
+                want_main.extend(items);
+                // Rolling a turn back is the orchestrator's doing.
+                want_runs.extend(
+                    thread["runs"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(|r| if r == "rolled_back" { "completed" } else { r }.to_owned()),
+                );
+            }
+        }
+
+        let mut threads: BTreeMap<String, Vec<(u64, Value)>> = BTreeMap::new();
+        for (_, item) in &seen.items {
+            let thread = item["threadId"].as_str().unwrap_or_default().to_owned();
+            threads
+                .entry(thread)
+                .or_default()
+                .push((item["ordinal"].as_u64().unwrap_or_default(), item.clone()));
+        }
+        let mut got_main = Vec::new();
+        let mut got_children = Vec::new();
+        for (thread, mut items) in threads {
+            items.sort_by_key(|(ordinal, _)| *ordinal);
+            let items: Vec<Value> = items
+                .iter()
+                .map(|(_, i)| i)
+                .filter(|i| !ORCHESTRATION.contains(&i["type"].as_str().unwrap_or_default()))
+                .map(comparable)
+                .collect();
+            if thread == THREAD {
+                got_main = items;
+            } else {
+                got_children.push(json!(items).to_string());
+            }
+        }
+        want_children.sort();
+        got_children.sort();
+
+        let mut report = seen.problems;
+        if seen.runs != want_runs {
+            report.push(format!("runs: {:?} want {want_runs:?}", seen.runs));
+        }
+        let most = got_main.len().max(want_main.len());
+        for at in 0..most {
+            if got_main.get(at) != want_main.get(at) {
+                report.push(format!(
+                    "item {at} of {}/{}:\n  got  {}\n  want {}",
+                    got_main.len(),
+                    want_main.len(),
+                    short(got_main.get(at)),
+                    short(want_main.get(at))
+                ));
+                break;
+            }
+        }
+        if std::env::var_os("VANISH_DUMP").is_some() {
+            for (label, list) in [("got", &got_main), ("want", &want_main)] {
+                for item in list {
+                    eprintln!(
+                        "{label} {}",
+                        short(Some(item)).chars().take(160).collect::<String>()
+                    );
+                }
+            }
+        }
+        for (got, want) in got_main
+            .iter()
+            .zip(&want_main)
+            .filter(|(a, b)| a != b)
+            .take(1)
+        {
+            let empty = Map::new();
+            let (got, want) = (
+                got.as_object().unwrap_or(&empty),
+                want.as_object().unwrap_or(&empty),
+            );
+            for key in got.keys().chain(want.keys()) {
+                if got.get(key) != want.get(key) {
+                    let (got, want) = (short(got.get(key)), short(want.get(key)));
+                    let at = got
+                        .chars()
+                        .zip(want.chars())
+                        .take_while(|(a, b)| a == b)
+                        .count();
+                    let from = |text: &str| {
+                        text.chars()
+                            .skip(at.saturating_sub(40))
+                            .take(160)
+                            .collect::<String>()
+                    };
+                    report.push(format!("  {key}: {:?} want {:?}", from(&got), from(&want)));
+                }
+            }
+        }
+        if got_children != want_children {
+            let all = |list: &[String]| short(Some(&json!(list)));
+            report.push(format!(
+                "children:\n  got  {}\n  want {}",
+                all(&got_children),
+                all(&want_children)
+            ));
+        }
+        if !report.is_empty() {
+            failures.insert(name.clone(), report);
+        }
+    }
+    let text: String = failures
+        .iter()
+        .map(|(name, report)| format!("== {name}\n{}\n", report.join("\n")))
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "{} of {} differ\n{text}",
+        failures.len(),
+        names.len()
+    );
+}
+
+fn short(value: Option<&Value>) -> String {
+    let text = value.map_or_else(|| "nothing".to_owned(), Value::to_string);
+    match text.char_indices().nth(600) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text,
+    }
+}

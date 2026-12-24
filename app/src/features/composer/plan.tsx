@@ -52,7 +52,6 @@ export function PlanCard(props: RequestCardProps) {
           {CHOICES.map((choice, index) => (
             <KeyButton label={choice.label} keys={props.keyFor(index)} variant={index === 0 ? "default" : "outline"} disabled={props.disabled} onPress={() => implement(index)} />
           ))}
-          <Text class="min-w-0 flex-1 text-xs text-muted-foreground">Or type what the plan should change.</Text>
         </>
       }
     >
