@@ -163,7 +163,9 @@ test("a file is written, refused with its line, and saved", async () => {
 test("servers without runs say why", async () => {
   await (await start({ state: "off" })).waitFor("Workflows are off");
   await (await start({ state: "loading" })).waitFor("label:Loading workflow runs");
-  await (await start({ state: "empty" })).waitFor("No workflow runs yet");
+  const empty = await start({ state: "empty" });
+  await empty.waitFor("No workflow runs yet");
+  await empty.waitFor("role:button[Read the guide]");
 });
 
 test("ten thousand runs open at once and only those in view are drawn", async () => {
