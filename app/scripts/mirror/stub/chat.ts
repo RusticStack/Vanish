@@ -366,21 +366,14 @@ export interface ChatMark {
   text: string;
   answer?: string | null;
 }
-export interface ChatMember {
-  thread: string;
+export interface ChatLone {
   parent?: string | null;
-  title: string;
   provider?: Provider | null;
   model: string;
   state: ChatAgentState;
   needs?: string | null;
-  level: number;
-  children: number;
-  branch?: string | null;
-  detail?: string | null;
   startedAt?: number | null;
   endedAt?: number | null;
-  changedAt: number;
 }
 export interface ChatHit {
   total: number;
@@ -659,32 +652,16 @@ export class ChatOutput {
   dispose() {}
 }
 
-const member = (thread: string, title: string, rest: Partial<ChatMember>): ChatMember => ({ thread, parent: "limits", title, provider: "claude", model: "Opus 5.5", state: "running", needs: null, level: 0, children: 0, branch: null, detail: null, startedAt: Date.now() - 190_000, endedAt: null, changedAt: Date.now() - 60_000, ...rest });
-
-export class ChatFamily {
-  constructor(_server: string, private thread: string) {}
-  now(): ChatMember[] {
-    if (this.thread !== "limits") return [];
-    return [
-      member("flaky", "Port the tests", { needs: "Needs approval", children: 2, branch: "vanish/port-tests", detail: "Asks to run bun install" }),
-      member("t1", "Find the slow test", { level: 1, detail: "Runs the suite with timings" }),
-      member("t2", "Read the old parser", { level: 1, state: "completed", endedAt: Date.now() - 100_000, detail: "It keeps the last token, which the new one drops." }),
-      member("t3", "Measure the start", { provider: "codex", model: "gpt-5.5", state: "completed", endedAt: Date.now() - 20_000, changedAt: Date.now() - 720_000, detail: "412 ms before, 38 ms after" }),
-      member("t4", "Update the docs", { provider: "antigravity", model: "Gemini 3.1 Pro", state: "failed", endedAt: Date.now() - 20_000, changedAt: Date.now() - 7_200_000, detail: "The page does not exist" }),
-    ];
-  }
-  onChange(_listener: Listen<ChatMember[]>) { return () => {}; }
-  dispose() {}
-}
-
-/** A subagent that takes no messages; here the ones below the first. */
+/** A subagent that takes no messages: two of the fixture's agents. */
 export class ChatAlone {
   constructor(_server: string, private thread: string) {}
-  now(): ChatMember | null {
-    if (!/^t\d$/.test(this.thread)) return null;
-    return new ChatFamily("", "limits").now().find((one) => one.thread === this.thread) ?? null;
+  now(): ChatLone | null {
+    const started = Date.now() - 900_000;
+    if (this.thread === "agent-review") return { parent: "queue", provider: "claude", model: "Opus 5.6", state: "completed", needs: null, startedAt: started, endedAt: started + 180_000 };
+    if (this.thread === "agent-reader") return { parent: "queue", provider: "claude", model: "Haiku 5.5", state: "running", needs: null, startedAt: Date.now() - 240_000, endedAt: null };
+    return null;
   }
-  onChange(_listener: Listen<ChatMember | null>) { return () => {}; }
+  onChange(_listener: Listen<ChatLone | null>) { return () => {}; }
   dispose() {}
 }
 

@@ -59,7 +59,7 @@ pub fn on_change(#[args(change)] listener: Callback<ListChange>) -> Stop { ALL.w
 
 ```tsx
 const threads = liveList(Area);
-<List each={threads.keys()} estimatedItemHeight={36}>
+<List each={threads.keys()}>
   {(key) => <ListRow title={threads.row(key()).title} />}
 </List>
 ```
@@ -116,6 +116,10 @@ impl Terminals {
 ### Anything else
 
 `live::client()` is the client, `live::listen` calls a function with every set of changes, `live::open_chat` opens one chat and calls a function with its changes until the returned value is dropped. All on NSH's thread: do nothing slow there. A thread of your own may hold a `Feed`.
+
+### Work that goes on after a call
+
+`live::keep_running(work)` for whatever must go on after a function called from TSX has returned: await what it gives, `cancel()` it, or drop it and the work goes on. nsh's `spawn` is for native components and panics in such a call.
 
 ## The local log
 

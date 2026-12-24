@@ -15,14 +15,16 @@ const start = (options: OpenOptions = {}) =>
 
 live("threads arrive from the server and a rename goes there and back", async () => {
   const app = await start();
+  await app.waitFor("role:button[Fix the login redirect 0]");
   await app.press("role:button[Fix the login redirect 0]");
   await app.waitFor("role:header[Fix the login redirect 0]");
   await app.keyboard.press("mod+k");
+  await app.waitFor("label:Commands");
   await app.type("label:Commands", "rename thread");
   await app.keyboard.press("enter");
   await app.waitFor("role:dialog[Rename thread]");
-  await app.clear("label:Name");
-  await app.type("label:Name", "Sign in goes home");
+  await app.clear("label:Thread name");
+  await app.type("label:Thread name", "Sign in goes home");
   await app.keyboard.press("enter");
   await app.waitFor("role:header[Sign in goes home]");
   await app.waitFor("role:button[Sign in goes home]");
@@ -30,13 +32,15 @@ live("threads arrive from the server and a rename goes there and back", async ()
 
 live("a rename the server refuses is taken back and said", async () => {
   const app = await start();
+  await app.waitFor("role:button[Add rate limits to the API 1]");
   await app.press("role:button[Add rate limits to the API 1]");
   await app.keyboard.press("mod+k");
+  await app.waitFor("label:Commands");
   await app.type("label:Commands", "rename thread");
   await app.keyboard.press("enter");
   await app.waitFor("role:dialog[Rename thread]");
-  await app.clear("label:Name");
-  await app.type("label:Name", "refuse me");
+  await app.clear("label:Thread name");
+  await app.type("label:Thread name", "refuse me");
   await app.keyboard.press("enter");
   await app.waitFor("Could not rename the thread");
   await app.waitFor("role:header[Add rate limits to the API 1]");
@@ -45,10 +49,13 @@ live("a rename the server refuses is taken back and said", async () => {
 
 live("deleting the open thread takes its row away", async () => {
   const app = await start();
+  await app.waitFor("role:button[Upgrade the build tools 2]");
   await app.press("role:button[Upgrade the build tools 2]");
   await app.keyboard.press("mod+k");
+  await app.waitFor("label:Commands");
   await app.type("label:Commands", "delete thread");
   await app.keyboard.press("enter");
+  await app.waitFor("role:button[Delete]");
   await app.press("role:button[Delete]");
   await app.waitUntil(() => !app.shows("role:button[Upgrade the build tools 2]"));
   await app.waitFor("role:button[Investigate slow start 3]");

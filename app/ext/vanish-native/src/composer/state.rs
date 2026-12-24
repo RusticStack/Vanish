@@ -1,0 +1,721 @@
+//! What one composer reads: its server's and chat's snapshots, and what the user chose and did
+//! that no server knows yet. Kept per target until the app ends; it listens only while a screen
+//! shows it.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use nsh_core::prelude::*;
+use vanish_client::composer as logic;
+use vanish_client::contracts::{ProviderInteractionMode, RuntimeMode};
+use vanish_client::{
+    ChatChanges, ChatKey, ChatSnapshot, Client, Id, Phase, ServerKey, ServerSnapshot, SyncStatus,
+};
+
+use super::attachments::Item;
+use super::part::Part;
+use super::types::{
+    ComposerAttachment, ComposerChoice, ComposerContextUse, ComposerGoal, ComposerMachine,
+    ComposerNotice, ComposerProvider, ComposerQueuedMessage, ComposerRequest, ComposerStatus,
+    ComposerTurn,
+};
+pub use crate::live::keep_running;
+use crate::live::{self, Kept, Listening};
+
+/// A chat, or the new chat of a project.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Target {
+    pub server: ServerKey,
+    pub thread: Option<Id>,
+    pub project: Option<Id>,
+}
+
+/// A choice that the server has not confirmed yet.
+struct Wanted<T> {
+    value: T,
+    /// The server took it: from now on its word counts.
+    taken: bool,
+}
+
+/// What the user chose; for a chat only until the server says the same.
+struct Choices<T>(Option<Wanted<T>>);
+
+impl<T> Default for Choices<T> {
+    fn default() -> Self {
+        Self(None)
+    }
+}
+
+impl<T: Clone + PartialEq> Choices<T> {
+    pub fn choose(&mut self, value: T) {
+        self.0 = Some(Wanted {
+            value,
+            taken: false,
+        });
+    }
+
+    fn get(&self) -> Option<T> {
+        self.0.as_ref().map(|wanted| wanted.value.clone())
+    }
+
+    fn drop_when(&mut self, done: impl Fn(&Wanted<T>) -> bool) {
+        if self.0.as_ref().is_some_and(done) {
+            self.0 = None;
+        }
+    }
+
+    /// The server's word after a change of the chat.
+    fn heard(&mut self, value: &T) {
+        self.drop_when(|wanted| wanted.taken || wanted.value == *value);
+    }
+
+    fn finish(&mut self, value: &T, taken: bool) {
+        if let Some(wanted) = &mut self.0
+            && wanted.value == *value
+        {
+            wanted.taken = taken;
+            if !taken {
+                self.0 = None;
+            }
+        }
+    }
+}
+
+/// What only this app knows about a composer.
+#[derive(Default)]
+pub struct Local {
+    pub items: Vec<Item>,
+    /// The files of messages on their way out.
+    pub leaving: Vec<logic::Prepared>,
+    pub answers: logic::AnswerBook,
+    /// Notices and plans the user put away.
+    pub dismissed: HashSet<String>,
+    pub stop: Option<logic::StopPress>,
+    selection: Choices<logic::Selection>,
+    runtime_mode: Choices<RuntimeMode>,
+    interaction_mode: Choices<ProviderInteractionMode>,
+    /// Messages on their way into the queue.
+    pub sent: Vec<Id>,
+    /// Where the chat can go, by request.
+    places: HashMap<Id, Vec<logic::HandoffPlace>>,
+    asked_places: HashSet<Id>,
+    /// The notices as they stand, with what their actions do.
+    pub notices: Vec<logic::Notice>,
+    /// Child chats that wait for an approval, open while they do.
+    children: Vec<Child>,
+    /// The id a new chat will get. Its secrets are kept under it before it exists.
+    pub next_chat: Option<Id>,
+    /// Reads again when something changes by time alone.
+    timer: Option<(i64, Kept<()>)>,
+    /// The newest question for suggestions.
+    pub asked: u64,
+    /// Screens that show this composer, and what is followed for them.
+    screens: usize,
+    listening: Vec<Listening>,
+}
+
+struct Child {
+    thread: Id,
+    title: String,
+    open: Listening,
+}
+
+/// Each piece TSX hears about by itself.
+#[derive(Default)]
+pub struct Parts {
+    pub status: Rc<Part<ComposerStatus>>,
+    pub turn: Rc<Part<ComposerTurn>>,
+    pub requests: Rc<Part<Vec<ComposerRequest>>>,
+    pub queue: Rc<Part<Vec<ComposerQueuedMessage>>>,
+    pub goal: Rc<Part<Option<ComposerGoal>>>,
+    pub notices: Rc<Part<Vec<ComposerNotice>>>,
+    pub context: Rc<Part<Option<ComposerContextUse>>>,
+    pub compaction: Rc<Part<Option<f64>>>,
+    pub providers: Rc<Part<Vec<ComposerProvider>>>,
+    pub favorites: Rc<Part<Vec<String>>>,
+    pub choice: Rc<Part<ComposerChoice>>,
+    /// The accounts this chat can go on with.
+    pub switchable: Rc<Part<Vec<String>>>,
+    pub machines: Rc<Part<Vec<ComposerMachine>>>,
+    pub attachments: Rc<Part<Vec<ComposerAttachment>>>,
+}
+
+pub struct Shared {
+    pub target: Target,
+    pub local: RefCell<Local>,
+    pub parts: Parts,
+}
+
+/// Which snapshots are to be read again.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Stale {
+    pub chat: bool,
+    pub config: bool,
+    pub connection: bool,
+    pub machines: bool,
+}
+
+impl Stale {
+    pub const ALL: Self = Self {
+        chat: true,
+        config: true,
+        connection: true,
+        machines: true,
+    };
+    pub const CHAT: Self = Self {
+        chat: true,
+        config: false,
+        connection: false,
+        machines: false,
+    };
+}
+
+thread_local! {
+    static KEPT: RefCell<HashMap<Target, Rc<Shared>>> = RefCell::default();
+}
+
+pub fn now() -> i64 {
+    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    since.map_or(0, |since| {
+        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+    })
+}
+
+/// Hears a chat only for what the composer reads. Text that streams is not part of it.
+fn concerns(client: &Client, chat: &ChatKey, changes: &ChatChanges) -> bool {
+    if changes.reset || changes.thread || changes.activity || changes.status {
+        return true;
+    }
+    if changes.items.is_empty() {
+        return false;
+    }
+    client
+        .chat(chat)
+        .and_then(|chat| chat.data.clone())
+        .is_some_and(|data| {
+            let mut items = changes.items.iter();
+            items.any(|item| logic::is_request(&data, item))
+        })
+}
+
+impl Shared {
+    /// The composer of a target, the same one each time.
+    pub fn of(target: Target) -> Rc<Self> {
+        if let Some(shared) = KEPT.with_borrow(|kept| kept.get(&target).cloned()) {
+            return shared;
+        }
+        let shared = Rc::new(Self {
+            target: target.clone(),
+            local: RefCell::default(),
+            parts: Parts::default(),
+        });
+        KEPT.with_borrow_mut(|kept| kept.insert(target, Rc::clone(&shared)));
+        shared.take_kept();
+        shared
+    }
+
+    /// Every composer of this run.
+    pub fn all() -> Vec<Rc<Self>> {
+        KEPT.with_borrow(|kept| kept.values().cloned().collect())
+    }
+
+    pub fn chat(&self) -> Option<ChatKey> {
+        let thread = self.target.thread.clone()?;
+        Some(ChatKey {
+            server: self.target.server.clone(),
+            thread,
+        })
+    }
+
+    /// The chat this composer writes to, or will.
+    pub fn chat_to_be(&self) -> ChatKey {
+        self.chat().unwrap_or_else(|| ChatKey {
+            server: self.target.server.clone(),
+            thread: self
+                .local
+                .borrow_mut()
+                .next_chat
+                .get_or_insert_with(vanish_client::new_id)
+                .clone(),
+        })
+    }
+
+    /// A screen shows this composer: from now on it follows its server and chat.
+    pub fn enter(self: &Rc<Self>) {
+        let first = {
+            let mut local = self.local.borrow_mut();
+            local.screens += 1;
+            local.screens == 1
+        };
+        if first {
+            let listening = self.follow();
+            self.local.borrow_mut().listening = listening;
+        }
+    }
+
+    /// A screen went away. After the last one nothing is followed any more.
+    pub fn leave(&self) {
+        let mut local = self.local.borrow_mut();
+        local.screens = local.screens.saturating_sub(1);
+        if local.screens > 0 {
+            return;
+        }
+        let listening = std::mem::take(&mut local.listening);
+        let children = std::mem::take(&mut local.children);
+        let timer = local.timer.take();
+        // Outside the borrow: closing a chat can call back.
+        drop(local);
+        if let Some((_, timer)) = timer {
+            timer.cancel();
+        }
+        drop((listening, children));
+    }
+
+    fn follow(self: &Rc<Self>) -> Vec<Listening> {
+        let weak = Rc::downgrade(self);
+        let mut all = vec![live::listen(move |client, changes| {
+            let Some(shared) = weak.upgrade() else { return };
+            let mut stale = Stale {
+                machines: shared.target.thread.is_none()
+                    && (changes.server_list
+                        || changes
+                            .servers
+                            .values()
+                            .any(|server| server.connection || server.projects)),
+                ..Stale::default()
+            };
+            if let Some(server) = changes.servers.get(&shared.target.server) {
+                stale.connection = server.connection;
+                stale.config = server.config || server.projects;
+                let own = shared.target.thread.as_ref();
+                let own_row = own.is_some_and(|own| server.chats.contains(own));
+                stale.chat = own_row || server.chats_reset || server.list_status;
+                if shared.children_changed(client, &server.chats, server.chats_reset) {
+                    stale.chat = true;
+                }
+            }
+            shared.read(client, stale);
+        })];
+        if let Some(chat) = self.chat() {
+            let weak = Rc::downgrade(self);
+            let key = chat.clone();
+            all.push(live::open_chat(chat, move |client, changes| {
+                if let Some(shared) = weak.upgrade()
+                    && concerns(client, &key, changes)
+                {
+                    shared.read(client, Stale::CHAT);
+                }
+            }));
+        }
+        if let Some(client) = live::client() {
+            self.children_changed(&client, &[], true);
+            self.read(&client, Stale::ALL);
+        }
+        all
+    }
+
+    /// Opens the child chats that ask for something and closes the others.
+    fn children_changed<'a>(
+        self: &Rc<Self>,
+        client: &Client,
+        changed: impl IntoIterator<Item = &'a Id>,
+        all: bool,
+    ) -> bool {
+        let Some(own) = &self.target.thread else {
+            return false;
+        };
+        let Some(server) = client.server(&self.target.server) else {
+            return false;
+        };
+        let threads = &server.chats.threads;
+        let mut changed = changed.into_iter();
+        let touched = all
+            || changed.any(|id| {
+                threads.get(id).is_some_and(|thread| {
+                    let parent = thread.lineage.parent_thread_id.as_ref();
+                    parent.is_some_and(|parent| parent.as_str() == &**own)
+                })
+            });
+        if !touched {
+            return false;
+        }
+        let asking = logic::asking_children(own, threads);
+        let mut old = std::mem::take(&mut self.local.borrow_mut().children);
+        let same = old.len() == asking.len()
+            && old
+                .iter()
+                .zip(&asking)
+                .all(|(child, (thread, title))| child.thread == *thread && child.title == *title);
+        if same {
+            self.local.borrow_mut().children = old;
+            return false;
+        }
+        let mut children = Vec::with_capacity(asking.len());
+        for (thread, title) in asking {
+            let open = match old.iter().position(|child| child.thread == thread) {
+                Some(at) => old.swap_remove(at).open,
+                None => self.open_child(ChatKey {
+                    server: self.target.server.clone(),
+                    thread: thread.clone(),
+                }),
+            };
+            children.push(Child {
+                thread,
+                title,
+                open,
+            });
+        }
+        self.local.borrow_mut().children = children;
+        true
+    }
+
+    fn open_child(self: &Rc<Self>, chat: ChatKey) -> Listening {
+        let weak = Rc::downgrade(self);
+        let key = chat.clone();
+        live::open_chat(chat, move |client, changes| {
+            if let Some(shared) = weak.upgrade()
+                && concerns(client, &key, changes)
+            {
+                shared.read(client, Stale::CHAT);
+            }
+        })
+    }
+
+    /// Reads again after the user did something.
+    pub fn reread(self: &Rc<Self>, stale: Stale) {
+        if let Some(client) = live::client() {
+            self.read(&client, stale);
+        }
+    }
+
+    pub fn read(self: &Rc<Self>, client: &Client, stale: Stale) {
+        let Some(server) = client.server(&self.target.server) else {
+            return;
+        };
+        if stale.machines {
+            let machines = if self.target.thread.is_none() {
+                let project = self.target.project.as_ref();
+                logic::machines(&client.servers(), &self.target.server, project)
+            } else {
+                Vec::new()
+            };
+            let machines = machines.into_iter().map(ComposerMachine::from).collect();
+            self.parts.machines.set(machines);
+        }
+        if stale.connection && server.connection.phase == Phase::Connected {
+            self.go_on_uploading();
+        }
+        let chat = self.chat().and_then(|chat| client.chat(&chat));
+        let selection = self.selection();
+        if stale.chat || stale.config {
+            self.read_choice(&server, chat.as_deref());
+            self.read_chat(client, &server, chat.as_deref());
+        }
+        // The chosen model is listed although it is hidden or gone.
+        if stale.config || self.selection() != selection {
+            self.read_models(&server);
+        }
+        if stale.chat || stale.config || stale.connection {
+            self.parts.status.set(self.status(&server, chat.as_deref()));
+        }
+    }
+
+    fn status(&self, server: &ServerSnapshot, chat: Option<&ChatSnapshot>) -> ComposerStatus {
+        let data = chat.and_then(|chat| chat.data.as_deref());
+        let blocked = if self.target.thread.is_some() {
+            logic::blocked(chat.map_or(SyncStatus::Empty, |chat| chat.status), data)
+        } else if self.target.project.is_none() {
+            Some("Choose a project first".to_owned())
+        } else {
+            None
+        };
+        ComposerStatus {
+            connected: server.connection.phase == Phase::Connected,
+            blocked,
+            started: data.is_some_and(|data| !data.runs.is_empty()),
+        }
+    }
+
+    /// The project's id: the chat's own, or the one of the new chat.
+    pub fn project(&self, server: &ServerSnapshot) -> Option<Id> {
+        match &self.target.thread {
+            Some(thread) => {
+                let thread = server.chats.threads.get(thread)?;
+                Some(thread.project_id.as_str().into())
+            }
+            None => self.target.project.clone(),
+        }
+    }
+
+    fn read_choice(&self, server: &ServerSnapshot, chat: Option<&ChatSnapshot>) {
+        let mut local = self.local.borrow_mut();
+        let config = server.config.as_deref();
+        let project = self.project(server);
+        let data = chat.and_then(|chat| chat.data.as_deref());
+        // The list shows a change at once, the chat only when the server confirmed it.
+        let row = self
+            .target
+            .thread
+            .as_ref()
+            .and_then(|thread| server.chats.threads.get(thread));
+        let held = row
+            .map(|row| logic::Selection::read(&row.model_selection))
+            .or_else(|| data.map(|data| logic::Selection::read(&data.thread.model_selection)));
+        if let Some(held) = &held {
+            local.selection.heard(held);
+        }
+        if let Some(data) = data {
+            local.runtime_mode.heard(&data.thread.runtime_mode);
+            local.interaction_mode.heard(&data.thread.interaction_mode);
+        }
+        let selection = local.selection.get().or(held).or_else(|| {
+            let project = project
+                .as_ref()
+                .and_then(|id| server.chats.projects.get(id));
+            if self.target.thread.is_some() {
+                return None;
+            }
+            let threads = &server.chats.threads;
+            logic::default_selection(config?, project.map(AsRef::as_ref), threads, now())
+        });
+        let runtime_mode = local
+            .runtime_mode
+            .get()
+            .or_else(|| data.map(|data| data.thread.runtime_mode))
+            .or_else(|| {
+                config.map(|config| logic::default_runtime_mode(config, project.as_deref()))
+            })
+            .unwrap_or(RuntimeMode::FullAccess);
+        let interaction_mode = local
+            .interaction_mode
+            .get()
+            .or_else(|| data.map(|data| data.thread.interaction_mode))
+            .unwrap_or(ProviderInteractionMode::Default);
+        let chosen = selection.as_ref();
+        self.parts.choice.set(ComposerChoice {
+            runtime_mode: logic::allowed_runtime_mode(config, chosen, runtime_mode).into(),
+            interaction_mode: logic::allowed_interaction_mode(config, chosen, interaction_mode)
+                .into(),
+            selection: selection.map(Into::into),
+        });
+    }
+
+    pub fn selection(&self) -> Option<logic::Selection> {
+        self.parts.choice.now().selection.map(Into::into)
+    }
+
+    fn read_models(&self, server: &ServerSnapshot) {
+        let Some(config) = server.config.as_deref() else {
+            return;
+        };
+        let project = self.project(server);
+        let selection = self.selection();
+        let providers = logic::providers(config, project.as_deref(), selection.as_ref());
+        self.parts
+            .providers
+            .set(providers.into_iter().map(Into::into).collect());
+        self.parts.favorites.set(logic::favorites(config));
+    }
+
+    fn read_chat(
+        self: &Rc<Self>,
+        client: &Client,
+        server: &ServerSnapshot,
+        chat: Option<&ChatSnapshot>,
+    ) {
+        let at = now();
+        let data = chat.and_then(|chat| chat.data.as_deref());
+        let config = server.config.as_deref();
+        let selection = self.selection();
+        let mut next: Vec<Option<i64>> = Vec::new();
+
+        if let Some(chat) = chat {
+            let mut local = self.local.borrow_mut();
+            let (turn, later) = logic::turn(chat, local.stop.as_ref(), at);
+            if turn.phase == logic::TurnPhase::Idle {
+                local.stop = None;
+            }
+            next.push(later);
+            self.parts.turn.set(turn.into());
+            let threads = Some(&*server.chats.threads);
+            let queue = logic::queue(chat, threads, &local.sent);
+            self.parts
+                .queue
+                .set(queue.into_iter().map(Into::into).collect());
+        }
+        if let Some(data) = data {
+            self.parts.goal.set(logic::goal(data).map(Into::into));
+            self.parts
+                .context
+                .set(logic::context_use(data).map(Into::into));
+            if let (Some(config), Some(selection)) = (config, &selection) {
+                let offer = logic::compaction_offer(data, config, selection, at);
+                next.push(offer.from);
+                #[allow(clippy::cast_precision_loss)]
+                self.parts
+                    .compaction
+                    .set(offer.tokens.map(|tokens| tokens as f64));
+                let instances = config.providers.iter().map(|one| one.instance_id.as_str());
+                let able = instances.filter(|one| logic::can_switch_to(data, config, one));
+                self.parts.switchable.set(able.map(str::to_owned).collect());
+            }
+        } else if self.target.thread.is_none()
+            && let Some(config) = config
+        {
+            let instances = config.providers.iter().map(|one| one.instance_id.as_str());
+            self.parts
+                .switchable
+                .set(instances.map(str::to_owned).collect());
+        }
+        let (notices, later) = logic::notices(data, config, selection.as_ref(), &server.label, at);
+        next.push(later);
+        {
+            let mut local = self.local.borrow_mut();
+            let shown: Vec<logic::Notice> = notices
+                .into_iter()
+                .filter(|notice| !(notice.dismissible && local.dismissed.contains(&notice.id)))
+                .collect();
+            self.parts
+                .notices
+                .set(shown.iter().cloned().map(Into::into).collect());
+            local.notices = shown;
+        }
+        if let Some(data) = data {
+            self.read_requests(client, data);
+        }
+        self.wake_at(next.into_iter().flatten().filter(|later| *later > at).min());
+    }
+
+    fn read_requests(self: &Rc<Self>, client: &Client, data: &vanish_client::chat::ChatData) {
+        let mut local = self.local.borrow_mut();
+        let mut found = logic::requests(data, &local.places);
+        let mut open: Vec<Arc<ChatSnapshot>> = Vec::new();
+        for child in &local.children {
+            let key = ChatKey {
+                server: self.target.server.clone(),
+                thread: child.thread.clone(),
+            };
+            if let Some(chat) = client.chat(&key) {
+                if let Some(data) = chat.data.as_deref() {
+                    found.extend(logic::child_requests(data, &child.title));
+                }
+                open.push(chat);
+            }
+        }
+        if !local.answers.is_empty() {
+            let children = open.iter().filter_map(|chat| chat.data.as_deref());
+            let known: Vec<_> = std::iter::once(data).chain(children).collect();
+            local
+                .answers
+                .settle(|request| known.iter().any(|data| logic::waits_for(data, request)));
+        }
+        found.retain(|request| {
+            !local.answers.hides(&request.id) && !local.dismissed.contains(&*request.id)
+        });
+        let unknown: Vec<Id> = found
+            .iter()
+            .filter(|request| matches!(request.ask, logic::Ask::Handoff(None)))
+            .map(|request| request.id.clone())
+            .filter(|request| !local.asked_places.contains(request))
+            .collect();
+        local.asked_places.extend(unknown.iter().cloned());
+        drop(local);
+        for request in unknown {
+            self.ask_places(client, request);
+        }
+        let server = self.target.server.as_str();
+        let shown = found
+            .into_iter()
+            .map(|one| ComposerRequest::new(server, one));
+        self.parts.requests.set(shown.collect());
+    }
+
+    /// Asks once where the chat could go on.
+    fn ask_places(self: &Rc<Self>, client: &Client, request: Id) {
+        let Some(chat) = self.chat() else { return };
+        let answer = logic::handoff_options(client, chat);
+        let shared = Rc::clone(self);
+        keep_running(async move {
+            let places = answer.await;
+            {
+                let mut local = shared.local.borrow_mut();
+                match &places {
+                    Ok(options) => {
+                        let places = logic::handoff_places(options);
+                        local.places.insert(request, places);
+                    }
+                    // The next change of the chat asks again.
+                    Err(_) => {
+                        local.asked_places.remove(&request);
+                    }
+                }
+            }
+            if places.is_ok() {
+                shared.reread(Stale::CHAT);
+            }
+        });
+    }
+
+    fn wake_at(self: &Rc<Self>, at: Option<i64>) {
+        let mut local = self.local.borrow_mut();
+        // Nobody looks: the next screen reads everything again.
+        let at = at.filter(|_| local.screens > 0);
+        if local.timer.as_ref().map(|(held, _)| *held) == at {
+            return;
+        }
+        if let Some((_, timer)) = local.timer.take() {
+            timer.cancel();
+        }
+        let Some(at) = at else { return };
+        let wait = u64::try_from(at - now()).unwrap_or_default();
+        let weak: Weak<Self> = Rc::downgrade(self);
+        let timer = keep_running(async move {
+            timer(Duration::from_millis(wait)).await;
+            if let Some(shared) = weak.upgrade() {
+                let ended = shared.local.borrow_mut().timer.take();
+                shared.reread(Stale::CHAT);
+                drop(ended);
+            }
+        });
+        local.timer = Some((at, timer));
+    }
+
+    pub fn choose_selection(&self, selection: logic::Selection) {
+        self.local.borrow_mut().selection.choose(selection);
+    }
+
+    pub fn choose_runtime_mode(&self, mode: RuntimeMode) {
+        self.local.borrow_mut().runtime_mode.choose(mode);
+    }
+
+    pub fn choose_interaction_mode(&self, mode: ProviderInteractionMode) {
+        self.local.borrow_mut().interaction_mode.choose(mode);
+    }
+
+    pub fn finish_selection(&self, selection: &logic::Selection, taken: bool) {
+        self.local.borrow_mut().selection.finish(selection, taken);
+    }
+
+    pub fn finish_runtime_mode(&self, mode: RuntimeMode, taken: bool) {
+        self.local.borrow_mut().runtime_mode.finish(&mode, taken);
+    }
+
+    pub fn finish_interaction_mode(&self, mode: ProviderInteractionMode, taken: bool) {
+        self.local
+            .borrow_mut()
+            .interaction_mode
+            .finish(&mode, taken);
+    }
+
+    /// The next new chat starts with the defaults again.
+    pub fn forget_choices(&self) {
+        let mut local = self.local.borrow_mut();
+        local.selection = Choices::default();
+        local.runtime_mode = Choices::default();
+        local.interaction_mode = Choices::default();
+        local.next_chat = None;
+    }
+}

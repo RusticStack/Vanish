@@ -38,7 +38,7 @@ function Editor(props: { variable: EnvironmentVariable | null; others: readonly 
         <Input class="min-w-40 flex-1" size="sm" accessibilityLabel="Value" placeholder={props.variable?.sensitive ? "Saved. Type to replace it" : "Value"} masked={sensitive()} value={value()} onChange={value.set} onSubmit={() => void save()} autoFocus={props.variable !== null} />
         <Button size="icon-sm" variant="ghost-muted" icon={sensitive() ? "lock" : "lock-open"} selected={sensitive()} accessibilityLabel="Sensitive" hint={sensitive() ? "Sensitive: kept apart and never shown again" : "Plain text"} onPress={() => chosen.set(!sensitive())} />
       </View>
-      {tried() && problem() ? <Text class="text-xs text-destructive-foreground" accessibilityLiveRegion="polite">{problem()}</Text> : null}
+      <If when={tried() && problem()}><Text class="text-xs text-destructive-foreground" accessibilityLiveRegion="polite">{problem()}</Text></If>
       <View class="flex-row justify-end gap-2">
         <Button size="sm" variant="outline" label="Cancel" onPress={props.onClose} />
         <Button size="sm" label="Save" loading={saving()} onPress={() => void save()} />
@@ -64,14 +64,14 @@ export function Variables(props: { server: string; account: Account }) {
       description="API keys, addresses and other settings the program reads. A running chat gets a change with its next start."
       actions={editing() === "" ? undefined : <Button size="sm" variant="ghost-muted" icon="plus" label="Add variable" onPress={() => editing.set("")} />}
     >
-      {none() ? <SettingsRow title="No variables" description="The program starts with the ones of this computer." /> : null}
+      <If when={none()}><SettingsRow title="No variables" description="The program starts with the ones of this computer." /></If>
       <Each of={list()} key={(variable) => variable.name}>
         {(variable) => (
           <If
             when={editing() === variable().name}
             else={
               <View class="min-h-11 flex-row items-center gap-2 border-t border-border px-4 py-1.5 first:border-t-0">
-                {variable().sensitive ? <Icon name="lock" size="sm" /> : null}
+                <If when={variable().sensitive}><Icon name="lock" size="sm" /></If>
                 <Text class="min-w-0 max-w-[50%] shrink font-mono text-xs text-foreground truncate">{variable().name}</Text>
                 <Text class="min-w-0 flex-1 font-mono text-xs text-muted-foreground truncate">{variable().sensitive ? "Saved, not shown" : variable().value || "(empty)"}</Text>
                 <Button size="icon-xs" variant="ghost-muted" icon="pencil" accessibilityLabel={`Edit ${variable().name}`} hint="Edit" onPress={() => editing.set(variable().name)} />

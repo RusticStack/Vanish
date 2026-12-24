@@ -3,23 +3,34 @@ import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { Button, focusKeys, Spinner, Split, SplitPanel } from "../../ui";
 import { attempt, chatFolder, findProject, openSurface, setting, type Surface } from "../../shell/api";
 import { Files } from "vanish-native";
+import { ArchiveView } from "./archive";
+import { DatabaseView } from "./database";
+import { DiagramView } from "./diagram";
 import { useDocument, useFolder, type Document } from "./documents";
 import { TextEditor, type TextControl } from "./editor";
 import { FileExplorer, type ExplorerControl } from "./explorer";
+import { FontView } from "./font";
 import { FileHeader } from "./header";
 import { ImageView } from "./image";
 import { MarkdownView } from "./markdown";
+import { AudioView, VideoView } from "./media";
+import { NotebookView } from "./notebook";
 import { LoadingFile, NoPreview, ReadFailure, Strip } from "./notices";
 import { saveCopy, reveal, revealLabel, type FilePlace, type Workspace } from "./open";
 import { fileName, isAbsolute, sizeText, wholePath } from "./paths";
-import { EXPLORER, explorerOpen, explorerWidth, markdownRendered, renderMarkdown, renderTable, setExplorerOpen, setExplorerWidth, tableRendered } from "./state";
+import { EXPLORER, explorerOpen, explorerWidth, isRendered, setExplorerOpen, setExplorerWidth, setRendered as remember, type Rendered } from "./state";
 import { TableView } from "./table";
 
 export interface FileSurfaceControl {
   find: () => void;
 }
 
-type Shown = "loading" | "failed" | "folder" | "image" | "none" | "tooLarge" | "markdown" | "table" | "text";
+/** As much of a file as the server sends at once. */
+const READ = 1024 * 1024;
+
+const INSIDE = ["archive", "database", "font", "audio", "video"] as const;
+type Inside = (typeof INSIDE)[number];
+type Shown = "loading" | "failed" | "folder" | "image" | "none" | Rendered | "text" | Inside;
 
 export function FileSurface(props: {
   at: Workspace;
@@ -38,7 +49,7 @@ export function FileSurface(props: {
     () => props.at.projectId,
     () => props.at.server,
   );
-  const folder = computed(() => (place()?.access ? null : (place()?.path ?? null)));
+  const folder = computed(() => place()?.path ?? null);
   const project = computed(() => findProject(props.at.server, props.at.projectId)?.title ?? (folder() ? fileName(folder()!) : "Files"));
   const outside = computed(() => props.path !== null && isAbsolute(props.path));
   const alone = computed(() => props.path === null);
@@ -61,24 +72,30 @@ export function FileSurface(props: {
   const dismissed = signal(0);
   const atLine = computed(() => props.place?.line !== undefined && props.place.request !== dismissed());
   const kind = computed(() => state()?.kind ?? "other");
-  const rendered = computed(() => !atLine() && (kind() === "markdown" ? markdownRendered(props.dialog ?? false) : kind() === "table" && tableRendered()));
+  const drawn = computed<Rendered | null>(() => {
+    const now = kind();
+    if (now === "notebook") return state()?.notebook ? now : null;
+    return now === "markdown" || now === "table" || now === "diagram" ? now : null;
+  });
+  const rendered = computed(() => !atLine() && drawn() !== null && isRendered(drawn()!, props.dialog ?? false));
   const setRendered = (on: boolean) => {
     dismissed.set(props.place?.request ?? 0);
-    if (untracked(kind) === "markdown") renderMarkdown(props.dialog ?? false, on);
-    else renderTable(on);
+    const now = untracked(drawn);
+    if (now) remember(now, props.dialog ?? false, on);
   };
   const wrap = signal(setting("wordWrap"));
 
   const view = computed<Shown>(() => {
     const phase = state()?.phase ?? "loading";
+    if (phase === "none") return INSIDE.find((one) => one === kind()) ?? "none";
     if (phase !== "text") return phase;
-    return rendered() ? (kind() as "markdown" | "table") : "text";
+    return rendered() ? drawn()! : "text";
   });
 
   let text: TextControl | undefined;
   let explorer: ExplorerControl | undefined;
   let focusNext = false;
-  const find = () => (text && untracked(view) !== "table" ? text.find() : explorer?.search());
+  const find = () => (text ? text.find() : explorer?.search());
   props.control?.({ find });
 
   const open = (path: string, how: { preview: boolean; focus: boolean } & FilePlace) => {
@@ -88,6 +105,15 @@ export function FileSurface(props: {
   };
   const whole = () => wholePath(folder() ?? "", props.path ?? "");
   const save = () => void saveCopy(props.at.server, folder() ?? "", props.path!);
+
+  const nothing = (text: string) => (
+    <NoPreview title="No preview for this file" text={text}>
+      <Button variant="outline" size="sm" label="Save a copy…" onPress={save} />
+      <If when={place()?.local}>
+        <Button variant="outline" size="sm" label={revealLabel(place()?.windows ?? false)} onPress={() => void reveal(props.at.server, whole())} />
+      </If>
+    </NoPreview>
+  );
 
   const body = (shown: Document) => {
     text = undefined;
@@ -109,21 +135,17 @@ export function FileSurface(props: {
       case "image":
         return <If when={state()?.url}>{(url) => <ImageView url={url()} name={fileName(props.path ?? "")} />}</If>;
       case "none":
-        return (
-          <NoPreview title="No preview for this file" text={noPreview(props.path ?? "")}>
-            <Button variant="outline" size="sm" label="Save a copy…" onPress={save} />
-            <If when={place()?.local}>
-              <Button variant="outline" size="sm" label={revealLabel(place()?.windows ?? false)} onPress={() => void reveal(props.at.server, whole())} />
-            </If>
-          </NoPreview>
-        );
-      case "tooLarge":
-        return (
-          <NoPreview title="This file is large" text={`${sizeText(state()?.bytes ?? 0)}. It takes a moment to open and more memory while it is shown.`}>
-            <Button variant="outline" size="sm" label="Load anyway" onPress={() => rust.loadAnyway()} />
-            <Button variant="outline" size="sm" label="Save a copy…" onPress={save} />
-          </NoPreview>
-        );
+        return nothing(noPreview(props.path ?? ""));
+      case "archive":
+        return <ArchiveView document={shown} />;
+      case "database":
+        return <DatabaseView document={shown} />;
+      case "font":
+        return <FontView document={shown} damaged={nothing("The font is damaged or unsupported. Save it to open in another app.")} />;
+      case "audio":
+        return <AudioView document={shown} />;
+      case "video":
+        return <VideoView document={shown} />;
       case "markdown":
         return (
           <MarkdownView
@@ -136,6 +158,10 @@ export function FileSurface(props: {
         );
       case "table":
         return <TableView document={shown} />;
+      case "notebook":
+        return <NotebookView document={shown} />;
+      case "diagram":
+        return <DiagramView document={shown} onSource={() => setRendered(false)} />;
       case "text": {
         const focus = focusNext;
         focusNext = false;
@@ -147,7 +173,6 @@ export function FileSurface(props: {
   const problem = computed(() => {
     const now = place();
     if (!now) return null;
-    if (now.access) return now.access;
     return now.path === null || now.path === undefined ? "Files are only available when a project is open." : null;
   });
   const keys = focusKeys(props.dialog ? { "mod+f": find } : {});
@@ -174,6 +199,7 @@ export function FileSurface(props: {
                 wrap={wrap()}
                 onWrap={wrap.set}
                 source={view() === "text"}
+                drawn={drawn()}
                 rendered={rendered()}
                 onRendered={setRendered}
                 explorer={outside() ? undefined : treeWanted()}
@@ -224,21 +250,22 @@ function Strips(props: { document: Document | null; place: { local: boolean }; s
   const state = () => props.document?.state() ?? null;
   const page = computed(() => state()?.kind === "html" && state()?.phase === "text");
   const preview = async () => {
-    const [server, folder, path] = JSON.parse(props.document!.key) as [string, string, string];
+    const { server, folder, path } = props.document!;
     const show = async () => openSurface("preview", { resource: await Files.url(server, folder, path), title: fileName(path) });
     await attempt("Unable to open file in browser", show());
   };
   return (
     <View>
-      <If when={state()?.phase === "text" && state()?.canWrite === false}>
-        <Strip text="Read-only connection. Unsaved edits are kept until write access returns." />
-      </If>
-      <If when={state()?.phase === "text" && state()?.readOnly && state()?.canWrite}>
-        <Strip text={state()?.partial ? `The first ${sizeText(1_000_000)} of a file of ${sizeText(state()?.bytes ?? 0)}. It can only be read here.` : "This file can only be read here."} />
+      <If when={state()?.phase === "text" && state()?.readOnly}>
+        <Strip text={state()?.partial ? `The first ${sizeText(READ)} of a file of ${sizeText(state()?.bytes ?? 0)}. It can only be read here.` : "This file can only be read here."}>
+          <If when={state()?.offered}>
+            <Button variant="outline" size="xs" label="Load all" onPress={() => props.document?.rust.loadAll()} />
+          </If>
+        </Strip>
       </If>
       <If when={state()?.conflict}>
         <Strip tone="warning" text="The file changed on disk while you were editing. Saving replaces that change.">
-          <Button variant="outline" size="xs" label="Save" disabled={state()?.saving || !state()?.canWrite} onPress={() => props.document?.rust.overwrite()} />
+          <Button variant="outline" size="xs" label="Save" disabled={state()?.saving} onPress={() => props.document?.rust.overwrite()} />
           <Button variant="outline" size="xs" label="Load the file and drop my changes" disabled={state()?.saving} onPress={() => props.document?.rust.discard()} />
         </Strip>
       </If>

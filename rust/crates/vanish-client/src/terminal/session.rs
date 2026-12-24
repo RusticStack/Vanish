@@ -25,7 +25,7 @@ const WAITING_CHUNKS: usize = 4;
 /// Output printed before the view gets a turn to read the screen.
 const SLICE: usize = 16 * 1024;
 /// The view is woken at most this often.
-const WAKE_EVERY: Duration = Duration::from_millis(8);
+const WAKE_EVERY: Duration = Duration::from_millis(16);
 
 /// What a terminal is and how its shell starts.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -57,9 +57,9 @@ pub enum TerminalStatus {
 pub struct TerminalState {
     pub status: TerminalStatus,
     pub exit_code: Option<i64>,
+    /// The signal that ended the shell, not on Windows.
+    pub exit_signal: Option<i64>,
     pub error: Option<String>,
-    /// The shell ended while it was shown, not before.
-    pub ended_here: bool,
 }
 
 pub(super) struct Inner {
@@ -164,7 +164,6 @@ impl Terminal {
             inner.theme = theme;
             inner.cell = cell;
             inner.answered = false;
-            inner.state.ended_here = false;
             inner.fit(size);
         }
         *self.shared.wake.lock() = Some(Arc::new(wake));
@@ -301,20 +300,13 @@ impl Inner {
     }
 
     fn set_status(&mut self, status: TerminalStatus) {
-        let ran = matches!(
-            self.state.status,
-            TerminalStatus::Running | TerminalStatus::Starting
-        );
-        let over = matches!(status, TerminalStatus::Exited | TerminalStatus::Closed);
-        self.state.status = status;
-        self.state.error = None;
-        if over {
-            self.state.ended_here |= ran && self.answered;
+        if matches!(status, TerminalStatus::Exited | TerminalStatus::Closed) {
             self.pid = None;
-        } else {
-            self.state.ended_here = false;
-            self.state.exit_code = None;
         }
+        self.state = TerminalState {
+            status,
+            ..TerminalState::default()
+        };
     }
 
     fn take_snapshot(&mut self, snapshot: TerminalSessionSnapshot, restarted: bool) {
@@ -324,7 +316,8 @@ impl Inner {
             && snapshot.session_generation.is_some()
             && snapshot.session_generation == self.generation;
         if goes_on {
-            let known = matches!((snapshot.sequence, self.sequence), (Some(new), Some(old)) if new <= old);
+            let known =
+                matches!((snapshot.sequence, self.sequence), (Some(new), Some(old)) if new <= old);
             if !known {
                 self.screen.feed(&snapshot.history);
             }
@@ -348,6 +341,7 @@ impl Inner {
         });
         self.pid = snapshot.pid;
         self.state.exit_code = snapshot.exit_code;
+        self.state.exit_signal = snapshot.exit_signal;
         self.state.error = snapshot.error;
         self.answered = true;
     }
@@ -360,6 +354,7 @@ impl Inner {
             TerminalAttachStreamEvent::Exited(event) => {
                 self.set_status(TerminalStatus::Exited);
                 self.state.exit_code = event.exit_code;
+                self.state.exit_signal = event.exit_signal;
             }
             TerminalAttachStreamEvent::Closed(_) => {
                 self.set_status(TerminalStatus::Closed);

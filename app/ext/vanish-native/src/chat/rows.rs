@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use nsh_core::prelude::*;
 use serde::Serialize;
 use serde_json::Value;
-use vanish_client::chat::ChatData;
+use vanish_client::chat::{ChatData, handoff_label, switch_label};
 use vanish_client::contracts::{self, OrchestrationV2TurnItem as Item};
 use vanish_timeline::{self as timeline, RowKind as Kind, SubagentRequest, Timeline};
 
@@ -537,6 +537,8 @@ pub fn shows(kind: &Kind, item: &str) -> bool {
 
 /// What a row needs besides itself to be put into words.
 pub struct Context<'a> {
+    /// The accounts of the server, which name the models.
+    pub providers: &'a [contracts::ServerProvider],
     pub timeline: &'a Timeline,
     /// Lines the user opened.
     pub opened: &'a HashSet<String>,
@@ -744,12 +746,10 @@ impl Context<'_> {
             }),
             (None, None) => None,
         };
-        prompt.model_switch = item.model_switch.as_ref().and_then(|switch| {
-            let switch = serde_json::to_value(switch).ok()?;
-            let model = |side: &str| Some(switch.get(side)?.get("model")?.as_str()?.to_owned());
-            let (from, to) = (model("from")?, model("to")?);
-            (from != to).then(|| shared(format!("{from} → {to}")))
-        });
+        prompt.model_switch = item
+            .model_switch
+            .as_ref()
+            .and_then(|switch| switch_label(self.providers, &switch.from, &switch.to).map(shared));
         prompt
     }
 
@@ -916,7 +916,8 @@ impl Context<'_> {
             Item::Handoff(handoff) => {
                 marker.icon = ChatIcon::ArrowRightLeft;
                 marker.label = "Context handoff".into();
-                marker.detail = handoff_models(handoff);
+                let runs = &self.timeline.context().runs;
+                marker.detail = Some(shared(handoff_label(self.providers, handoff, runs)));
             }
             Item::RunInterruptResult(result) => {
                 marker.icon = ChatIcon::CircleStop;
@@ -1095,28 +1096,6 @@ fn agent_title(title: &str) -> String {
         })
     });
     words.collect::<Vec<_>>().join(" ")
-}
-
-fn handoff_models(handoff: &contracts::OrchestrationV2TurnItemHandoff) -> Option<SharedString> {
-    let value = serde_json::to_value(handoff).ok()?;
-    let from = value.get("fromModelSelections").and_then(Value::as_array);
-    let from = from
-        .into_iter()
-        .flatten()
-        .filter_map(|model| model.get("model")?.as_str());
-    let mut from: Vec<&str> = from.collect();
-    if from.is_empty() {
-        from = handoff
-            .from_provider_instance_ids
-            .iter()
-            .map(|id| id.as_str())
-            .collect();
-    }
-    let to = handoff
-        .to_model
-        .as_deref()
-        .unwrap_or(handoff.to_provider_instance_id.as_str());
-    Some(shared(format!("{} → {to}", from.join(", "))))
 }
 
 fn compaction_marker(row: &timeline::CompactionRow) -> ChatMarker {

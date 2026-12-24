@@ -4,7 +4,8 @@ import { signal, untracked } from "nsh";
 import type { Provider } from "../../../shell/api";
 import type { OrcaChat, OrcaChoices, OrcaData, OrcaOutcome, OrcaProject, OrcaReport, OrcaScan } from "./data";
 
-export type OrcaScenario = "content" | "absent" | "failed" | "looking" | "large";
+/** "again": most was moved before, and the project orchard was removed in Vanish since. */
+export type OrcaScenario = "content" | "absent" | "failed" | "looking" | "large" | "again";
 
 const STEP = 60;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -17,13 +18,12 @@ function small(now: number): OrcaScan {
   const at = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
   const chat = (id: number, provider: Provider, of: string | undefined, title: string, hours: number, rest: Partial<OrcaChat> = {}): OrcaChat => ({ key: `${provider}:chat-${id}`, provider, title, ...(of ? { project: `project:${of}` } : {}), updatedAt: at(hours), ...rest });
   return {
-    orcaVersion: "1.4.320",
     accounts: [
-      { key: "claude:default", provider: "claude", label: "Default", needsSignIn: false, selected: true },
-      { key: "claude:work", provider: "claude", label: "ada@harbor.example", organization: "Harbor", needsSignIn: false, selected: false },
-      { key: "claude:studio", provider: "claude", label: "studio@lantern.example", needsSignIn: false, selected: false },
-      { key: "codex:default", provider: "codex", label: "ada@lantern.example", needsSignIn: false, selected: true },
-      { key: "antigravity:second", provider: "antigravity", label: "ada.second@lantern.example", needsSignIn: true, selected: false },
+      { key: "claude:default", provider: "claude", label: "Default", needsSignIn: false, inOrcaFolder: false, selected: true },
+      { key: "claude:work", provider: "claude", label: "ada@harbor.example", organization: "Harbor", needsSignIn: false, inOrcaFolder: true, selected: false },
+      { key: "claude:studio", provider: "claude", label: "studio@lantern.example", needsSignIn: false, inOrcaFolder: true, selected: false },
+      { key: "codex:default", provider: "codex", label: "ada@lantern.example", needsSignIn: false, inOrcaFolder: false, selected: true },
+      { key: "antigravity:second", provider: "antigravity", label: "ada.second@lantern.example", needsSignIn: true, inOrcaFolder: false, selected: false },
     ],
     servers: [
       { key: "server:build", label: "build", configHost: "build", host: "build.harbor.example", port: 2222, user: "ada" },
@@ -91,6 +91,17 @@ export function fixtureOrca(scenario: OrcaScenario = "content"): OrcaData {
   const progress = signal<{ done: number; total: number } | null>(null);
   const report = signal<OrcaReport | null>(null);
   const present = new Set<string>();
+  const removed = new Set<string>();
+  if (scenario === "again") {
+    const before = small(0);
+    const gone = "project:orchard";
+    for (const { key } of [...before.accounts, ...before.servers, ...before.projects]) if (key !== gone && key !== "project:lighthouse") present.add(key);
+    for (const chat of before.chats) {
+      if (chat.project === gone) removed.add(chat.key);
+      else if (!chat.open && chat.historyOnly === undefined && chat.title !== "Rate limits for the public endpoints") present.add(chat.key);
+    }
+    removed.add(gone);
+  }
   let failing = scenario === "failed";
   let stopped = false;
 
@@ -101,7 +112,7 @@ export function fixtureOrca(scenario: OrcaScenario = "content"): OrcaData {
         .filter((chat) => {
           const choice = choices.items[chat.key];
           if (choice === "skip" || (chat.historyOnly !== undefined && !choice)) return false;
-          return !chat.open || (choice === "copy" && chat.provider !== "antigravity");
+          return !chat.open || choice === "copy";
         })
         .map((chat) => chat.project),
     );
@@ -110,6 +121,7 @@ export function fixtureOrca(scenario: OrcaScenario = "content"): OrcaData {
     if (present.has(key)) return { type: "alreadyThere" };
     const choice = choices.items[key];
     if (choice === "skip") return { type: "skipped", detail: "Not chosen." };
+    if (removed.has(key) && !choice) return { type: "skipped", detail: "You removed it in Vanish." };
     if (kind === "project") {
       const item = found.projects.find((candidate) => candidate.key === key)!;
       if (item.missing) return { type: "skipped", detail: "Its folder no longer exists." };
@@ -123,6 +135,7 @@ export function fixtureOrca(scenario: OrcaScenario = "content"): OrcaData {
       if (item.title === "Explain the retry logic") return { type: "failed", detail: "Its transcript: the file ends in the middle of a line." };
     }
     present.add(key);
+    removed.delete(key);
     return { type: "added" };
   };
 
@@ -142,7 +155,8 @@ export function fixtureOrca(scenario: OrcaScenario = "content"): OrcaData {
         failing = false;
         return phase.set("failed");
       }
-      scan.set(scenario === "large" ? large(Date.now()) : small(Date.now()));
+      const found = scenario === "large" ? large(Date.now()) : small(Date.now());
+      scan.set({ ...found, present: [...present], removed: [...removed] });
       phase.set("found");
     },
     move: async (choices) => {

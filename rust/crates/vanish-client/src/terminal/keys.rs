@@ -70,6 +70,10 @@ pub fn bindings() -> Vec<(String, KeyBytes)> {
         );
         fixed(&format!("alt+{letter}"), format!("\x1b{letter}"));
     }
+    // The shell's own: the last argument of the line before, the arguments as numbers.
+    for key in "0123456789.,/-=;'".chars() {
+        fixed(&format!("alt+{key}"), format!("\x1b{key}"));
+    }
     for (index, key) in ["P", "Q", "R", "S"].into_iter().enumerate() {
         fixed(&format!("f{}", index + 1), format!("\x1bO{key}"));
         for (prefix, modifier) in MODIFIERS {

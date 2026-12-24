@@ -46,7 +46,10 @@ pub fn switch_label(
     let side = |selection: &ModelSelection, effort: Option<Effort>| {
         let model = model_changed
             .then(|| model_name(providers, selection.instance_id.as_str(), &selection.model));
-        let words: Vec<String> = model.into_iter().chain(effort.map(|effort| effort.label)).collect();
+        let words: Vec<String> = model
+            .into_iter()
+            .chain(effort.map(|effort| effort.label))
+            .collect();
         words.join(" ")
     };
     Some(format!("{} → {}", side(from, before), side(to, after)))
@@ -61,31 +64,51 @@ struct Effort {
 fn effort(providers: &[ServerProvider], selection: &ModelSelection) -> Option<Effort> {
     let stated = |id: &str| {
         let mut options = selection.options.iter().flat_map(|options| &options.0);
-        options.find(|option| option.id == id).and_then(|option| match &option.value {
-            ProviderOptionSelectionValue::Text(value) => Some(value.clone()),
-            ProviderOptionSelectionValue::Flag(_) => None,
-        })
+        options
+            .find(|option| option.id == id)
+            .and_then(|option| match &option.value {
+                ProviderOptionSelectionValue::Text(value) => Some(value.clone()),
+                ProviderOptionSelectionValue::Flag(_) => None,
+            })
     };
     let words = |value: &str| {
-        if value == UNNAMED_EFFORT { "Default" } else { value }.to_owned()
+        if value == UNNAMED_EFFORT {
+            "Default"
+        } else {
+            value
+        }
+        .to_owned()
     };
-    let model = provider(providers, selection.instance_id.as_str())
-        .and_then(|provider| provider.models.iter().find(|model| model.slug == selection.model));
+    let model = provider(providers, selection.instance_id.as_str()).and_then(|provider| {
+        provider
+            .models
+            .iter()
+            .find(|model| model.slug == selection.model)
+    });
     let Some(model) = model else {
         let value = REASONING_IDS.iter().find_map(|id| stated(id))?;
         let label = words(&value);
         return Some(Effort { value, label });
     };
-    let descriptors = model.capabilities.as_ref()?.option_descriptors.iter().flatten();
-    let select = descriptors.into_iter().find_map(|descriptor| match descriptor {
-        ProviderOptionDescriptor::Select(select) if is_reasoning(select) => Some(select),
-        _ => None,
-    })?;
-    let value = stated(&select.id).or_else(|| select.current_value.clone()).or_else(|| {
-        let mut options = select.options.iter();
-        let default = options.find(|option| option.is_default == Some(true))?;
-        Some(default.id.clone())
-    })?;
+    let descriptors = model
+        .capabilities
+        .as_ref()?
+        .option_descriptors
+        .iter()
+        .flatten();
+    let select = descriptors
+        .into_iter()
+        .find_map(|descriptor| match descriptor {
+            ProviderOptionDescriptor::Select(select) if is_reasoning(select) => Some(select),
+            _ => None,
+        })?;
+    let value = stated(&select.id)
+        .or_else(|| select.current_value.clone())
+        .or_else(|| {
+            let mut options = select.options.iter();
+            let default = options.find(|option| option.is_default == Some(true))?;
+            Some(default.id.clone())
+        })?;
     let named = select.options.iter().find(|option| option.id == value);
     let label = named.map_or_else(|| words(&value), |option| option.label.clone());
     Some(Effort { value, label })

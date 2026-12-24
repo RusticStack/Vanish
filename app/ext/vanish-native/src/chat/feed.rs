@@ -15,8 +15,8 @@ use vanish_client::contracts::{
     WorktreeSetupSnapshot, WorktreeSetupSubscribeInput, methods,
 };
 use vanish_client::{
-    ChatChanges, ChatKey, ChatSnapshot, Client, Feed, FeedEvent, ServerKey, SyncStatus, TextTarget,
-    ThreadCommand,
+    ChatChanges, ChatKey, ChatSnapshot, Client, Feed, FeedEvent, SaveStep, ServerKey, SyncStatus,
+    TextTarget, ThreadCommand,
 };
 use vanish_timeline::{
     ChatContext, FoldRef, RowKind, Settings, Timeline, TimestampFormat, ToolCallVisibility, Update,
@@ -316,7 +316,12 @@ impl Open {
                 None => detail::of(&self.timeline, entry, item),
             }
         };
+        let server = known
+            .as_ref()
+            .and_then(|(client, chat)| client.server(&chat.server));
+        let config = server.as_ref().and_then(|server| server.config.as_deref());
         let context = rows::Context {
+            providers: config.map_or(&[], |config| &config.providers),
             timeline: &self.timeline,
             opened: &self.opened,
             now: now(),
@@ -338,6 +343,20 @@ impl Open {
             .rev()
             .find(|row| holds(&row.kind))?;
         Some(shared(&row.key))
+    }
+
+    /// The rows that name models, for when the accounts of the server changed.
+    fn renamed(&self, change: &mut ListChange) {
+        let names_models = |kind: &RowKind| match kind {
+            RowKind::Event(event) => matches!(event.source.item, Item::Handoff(_)),
+            RowKind::Message(message) => {
+                matches!(&message.source.item, Item::UserMessage(item) if item.model_switch.is_some())
+            }
+            _ => false,
+        };
+        let rows = self.timeline.rows().iter();
+        let named = rows.filter(|row| names_models(&row.kind));
+        change.changed.extend(named.map(|row| shared(&row.key)));
     }
 
     /// Takes over what a server sent.
@@ -845,9 +864,14 @@ impl ChatFeed {
         at: String,
         index: Option<f64>,
     ) -> Result<ChatAddress, String> {
-        // The client gets this call with the transfers.
-        let _ = this.with(|feed| feed.resource(kind, at, index))?;
-        Err("Pictures cannot be loaded yet.".to_owned())
+        let (chat, resource) = this.with(|feed| feed.resource(kind, at, index))?;
+        let address =
+            live::command(|client| client.asset_address(chat.server.clone(), resource)).await?;
+        let expires = address.expires_at.duration_since(std::time::UNIX_EPOCH);
+        Ok(ChatAddress {
+            url: address.url,
+            expires_at: expires.map_or(0.0, |at| at.as_secs_f64() * 1000.0),
+        })
     }
 
     /// Saves a picture or file at a path the user chose.
@@ -858,8 +882,17 @@ impl ChatFeed {
         index: Option<f64>,
         to: String,
     ) -> Result<(), String> {
-        let _ = (this.with(|feed| feed.resource(kind, at, index))?, to);
-        Err("Files cannot be saved yet.".to_owned())
+        let (chat, resource) = this.with(|feed| feed.resource(kind, at, index))?;
+        let client = live::client().ok_or("Not connected to a server.")?;
+        let mut steps = client.save_asset(chat.server.clone(), resource, to.into());
+        while let Some(step) = steps.next().await {
+            match step {
+                FeedEvent::Value(SaveStep::Saved) => return Ok(()),
+                FeedEvent::Value(SaveStep::Received { .. }) => {}
+                FeedEvent::Failed(error) => return Err(error.to_string()),
+            }
+        }
+        Err("The connection to the server was lost.".to_owned())
     }
 
     fn resource(
@@ -1143,8 +1176,9 @@ fn watch_setup(chat: &ChatKey, shared: &Rc<Shared>) -> Option<Listening> {
         let Some(shared) = weak.upgrade() else { return };
         // A child chat that starts to wait for the user changes only the list of chats.
         let list = changes.servers.get(&chat.server);
+        let config = list.is_some_and(|list| list.config);
         let mut touched =
-            list.is_some_and(|list| list.config || !list.chats.is_empty() || list.chats_reset);
+            config || list.is_some_and(|list| !list.chats.is_empty() || list.chats_reset);
         if changes.feeds.contains(&feed.id) {
             while let Some(event) = feed.try_next() {
                 if let FeedEvent::Value(setup) = event {
@@ -1157,6 +1191,9 @@ fn watch_setup(chat: &ChatKey, shared: &Rc<Shared>) -> Option<Listening> {
             shared.follow(client, |open, snapshot| {
                 let mut change = ListChange::default();
                 open.set_client(client, snapshot, &mut change);
+                if config {
+                    open.renamed(&mut change);
+                }
                 change
             });
         }

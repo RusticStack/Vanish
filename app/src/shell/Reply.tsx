@@ -1,6 +1,6 @@
 // Below a chat: the composer, or the bar of a subagent that takes no messages.
 import { Composer } from "../features/composer";
-import { aloneChat, SubagentBar } from "../features/subagents/bar";
+import { aloneChat, SubagentBar } from "../features/chat/alone";
 import type { ChatProps } from "./api";
 
 export function Reply(props: ChatProps) {

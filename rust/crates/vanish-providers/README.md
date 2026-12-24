@@ -35,7 +35,7 @@ providers.check_new();                                       // one check per ac
 
 `cargo test -p vanish-providers` needs `node` on `PATH`. The programs are fakes in `tests/fake`, with
 temporary homes. `tests/fixtures` holds what today's TypeScript answered for the same fakes
-(`tests/record`, run from a copy of `apps/server`); snapshots, models and skills are compared
+(`generate.ts`, `checks.ts` and `skills.ts` there, run from a copy in `apps/server`); snapshots, models and skills are compared
 field by field.
 
 ## Left out, to keep vendor accounts safe

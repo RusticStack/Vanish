@@ -532,7 +532,7 @@ fn child_needs_stop(view: &View<'_>, child: &OrchestrationV2AppThread) -> Result
 
 /// What to do with one delegated task when its parent stops.
 enum StopStep {
-    Remote(ServerCommand),
+    Remote(Box<ServerCommand>),
     Child {
         thread_id: ThreadId,
         stop: bool,
@@ -562,10 +562,9 @@ pub async fn stop_delegated_tasks(
         .await?;
         for step in steps {
             let sent = match step {
-                StopStep::Remote(command) => commands
-                    .dispatch(Command::Server(Box::new(command)))
-                    .await
-                    .map(drop),
+                StopStep::Remote(command) => {
+                    commands.dispatch(Command::Server(command)).await.map(drop)
+                }
                 StopStep::Child {
                     thread_id,
                     stop,
@@ -627,7 +626,7 @@ fn stop_steps(
         }
         let Some(child_id) = &task.child_thread_id else {
             if let Some(command) = stop_remote(parent_id, task, stop_id, reason)? {
-                steps.push(StopStep::Remote(command));
+                steps.push(StopStep::Remote(Box::new(command)));
             }
             continue;
         };

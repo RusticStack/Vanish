@@ -32,7 +32,7 @@ pub struct Receipt {
 }
 
 /// A command on one thread.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ThreadCommand {
     Archive,
     Unarchive,
@@ -69,6 +69,14 @@ pub enum ThreadCommand {
     Rename {
         title: String,
     },
+    /// Moves the thread to another branch, and with a path to another worktree. `None` is the
+    /// project's own folder.
+    SetWorkspace {
+        branch: Option<String>,
+        worktree_path: Option<String>,
+    },
+    /// Asks the server to write a new title.
+    RegenerateTitle,
     SetModelSelection(ModelSelection),
     SetRuntimeMode(RuntimeMode),
     SetInteractionMode(ProviderInteractionMode),
@@ -138,6 +146,13 @@ impl ThreadCommand {
             Self::ReorderActive { order_key } => ShellEdit::ReorderActive(order_key.clone()),
             Self::MarkUnread => ShellEdit::MarkUnread,
             Self::Rename { title } => ShellEdit::Rename(title.clone()),
+            Self::SetWorkspace {
+                branch,
+                worktree_path,
+            } => ShellEdit::Workspace {
+                branch: branch.clone(),
+                worktree_path: worktree_path.clone(),
+            },
             Self::SetModelSelection(selection) => ShellEdit::ModelSelection(selection.clone()),
             Self::SetGroup(group) => ShellEdit::Group(group.clone()),
             _ => return None,
@@ -197,6 +212,14 @@ impl ThreadCommand {
             }
             Self::MarkUnread => ("thread.mark-unread", json!({})),
             Self::Rename { title } => ("thread.metadata.update", json!({ "title": title })),
+            Self::SetWorkspace {
+                branch,
+                worktree_path,
+            } => (
+                "thread.metadata.update",
+                json!({ "branch": branch, "worktreePath": worktree_path }),
+            ),
+            Self::RegenerateTitle => ("thread.metadata.update", json!({ "regenerateTitle": true })),
             Self::SetModelSelection(selection) => (
                 "thread.model-selection.set",
                 json!({ "modelSelection": selection }),
@@ -282,6 +305,9 @@ pub enum Workspace {
         base_ref: Option<String>,
         branch: Option<String>,
         start_from_origin: Option<bool>,
+        /// Of a project with several: the folders that get a worktree. None leaves it to the
+        /// server.
+        repositories: Option<Vec<String>>,
     },
 }
 
@@ -296,6 +322,8 @@ pub struct NewChat {
     pub runtime_mode: RuntimeMode,
     pub interaction_mode: ProviderInteractionMode,
     pub workspace: Workspace,
+    /// The thread group it starts in.
+    pub group: Option<ThreadGroup>,
 }
 
 /// What happens to a message while the chat is working.
@@ -655,6 +683,7 @@ fn launch_wire(
             base_ref,
             branch,
             start_from_origin,
+            repositories,
         } => {
             let mut fields = json!({ "type": "worktree" });
             if let Some(base) = base_ref {
@@ -665,6 +694,10 @@ fn launch_wire(
             }
             if let Some(start) = start_from_origin {
                 fields["startFromOrigin"] = json!(start);
+            }
+            if let Some(repositories) = repositories {
+                let folders = repositories.iter().map(|path| json!({ "path": path }));
+                fields["repositories"] = folders.collect();
             }
             fields
         }
@@ -677,7 +710,7 @@ fn launch_wire(
     if let Some(context) = &message.context {
         initial["context"] = context.clone();
     }
-    json!({
+    let mut launch = json!({
         "commandId": command_id,
         "creationSource": creation_source,
         "threadId": &*message.thread,
@@ -689,7 +722,11 @@ fn launch_wire(
         "interactionMode": chat.interaction_mode,
         "workspaceStrategy": workspace,
         "initialMessage": initial,
-    })
+    });
+    if let Some(group) = &chat.group {
+        launch["group"] = json!(group);
+    }
+    launch
 }
 
 pub(crate) async fn send_message(
@@ -821,6 +858,7 @@ mod tests {
             ThreadCommand::Rename {
                 title: "t".to_owned(),
             },
+            ThreadCommand::RegenerateTitle,
             ThreadCommand::SetModelSelection(selection.clone()),
             ThreadCommand::SetRuntimeMode(RuntimeMode::FullAccess),
             ThreadCommand::SetInteractionMode(ProviderInteractionMode::Plan),
@@ -891,7 +929,13 @@ mod tests {
                 base_ref: Some("main".to_owned()),
                 branch: None,
                 start_from_origin: Some(true),
+                repositories: Some(vec!["/work/api".to_owned()]),
             },
+            group: Some(ThreadGroup {
+                id: "g".to_owned(),
+                name: "Release".to_owned(),
+                icon: None,
+            }),
         };
         let launch = launch_wire(&message, &chat, "c", "m", Vec::new(), "web");
         if let Err(error) = serde_json::from_value::<Launch>(launch) {

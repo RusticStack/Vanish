@@ -15,6 +15,7 @@ use vanish_contracts::{
 };
 
 use super::turn::{active_run, session};
+use super::words::server_words;
 use crate::chat::ChatData;
 use crate::{ProjectShell, ServerConfig, Threads};
 
@@ -26,6 +27,7 @@ const ALL_MODES: [RuntimeMode; 4] = [
     RuntimeMode::Auto,
     RuntimeMode::FullAccess,
 ];
+const TURNED_OFF: &str = "Turned off in the settings";
 /// How providers call their choice of effort when they do not mark it.
 pub(crate) const REASONING_IDS: [&str; 6] = [
     "reasoningEffort",
@@ -201,7 +203,8 @@ fn slug_name(slug: &str) -> String {
 /// The name of an account: its own, or the one of its program.
 pub(crate) fn provider_label(provider: &ServerProvider) -> String {
     let driver = provider.driver.as_str();
-    let kind = Driver::read(driver).map_or_else(|| slug_name(driver), |kind| kind.name().to_owned());
+    let kind =
+        Driver::read(driver).map_or_else(|| slug_name(driver), |kind| kind.name().to_owned());
     let own = provider.display_name.as_deref().map_or("", str::trim);
     if !own.is_empty() && own != kind {
         return own.to_owned();
@@ -228,6 +231,9 @@ fn is_ready(provider: &ServerProvider) -> bool {
 
 /// Why the models of an account cannot be used now.
 pub(crate) fn provider_problem(provider: &ServerProvider) -> Option<String> {
+    if !provider.enabled {
+        return Some(TURNED_OFF.to_owned());
+    }
     if is_ready(provider) {
         return None;
     }
@@ -241,7 +247,7 @@ pub(crate) fn provider_problem(provider: &ServerProvider) -> Option<String> {
         .unavailable_reason
         .as_ref()
         .or(provider.message.as_ref());
-    Some(said.map_or_else(|| "Not available".to_owned(), Clone::clone))
+    Some(said.map_or_else(|| "Not available".to_owned(), |said| server_words(said)))
 }
 
 /// Whether an account may be used in a project.
@@ -358,7 +364,10 @@ fn custom_models(config: &ServerConfig, provider: &ServerProvider) -> Vec<Model>
         .into_iter()
         .flatten()
         .filter_map(|entry| {
-            let slug = entry.as_str().or_else(|| entry.get("slug")?.as_str())?.trim();
+            let slug = entry
+                .as_str()
+                .or_else(|| entry.get("slug")?.as_str())?
+                .trim();
             if slug.is_empty() || slug.encode_utf16().count() > MAX_CUSTOM_MODEL {
                 return None;
             }
@@ -477,7 +486,7 @@ fn limits(provider: &ServerProvider) -> Vec<UsageWindow> {
             resets_at: window
                 .resets_at
                 .as_deref()
-                .and_then(|at| DateTimeUtc::parse(at))
+                .and_then(DateTimeUtc::parse)
                 .map(|at| at.epoch_millis()),
         })
         .collect()
@@ -508,7 +517,7 @@ pub fn providers(
             problem: if enabled {
                 provider_problem(provider)
             } else {
-                Some("Turned off in the settings".to_owned())
+                Some(TURNED_OFF.to_owned())
             },
             models: models(config, provider, chosen.map(|chosen| chosen.model.as_str())),
             runtime_modes: runtime_modes(provider),
@@ -550,14 +559,19 @@ pub fn favorites(config: &ServerConfig) -> Vec<String> {
 ///
 /// # Errors
 /// When the account has no usable name.
-pub fn wire(config: Option<&ServerConfig>, selection: &Selection) -> Result<ModelSelection, String> {
+pub fn wire(
+    config: Option<&ServerConfig>,
+    selection: &Selection,
+) -> Result<ModelSelection, String> {
     let instance_id = ProviderInstanceId::new(&selection.instance)
         .map_err(|_| "Choose a model first.".to_owned())?;
     let provider = config.and_then(|config| Some((config, provider(config, &selection.instance)?)));
     let listed = provider.map(|(config, provider)| {
         let models = models(config, provider, Some(&selection.model));
         let slug = resolve_model(provider, &models, &selection.model);
-        let model = models.into_iter().find(|model| Some(&model.slug) == slug.as_ref());
+        let model = models
+            .into_iter()
+            .find(|model| Some(&model.slug) == slug.as_ref());
         (slug, model)
     });
     let (slug, model) = listed.unwrap_or_default();
@@ -565,7 +579,11 @@ pub fn wire(config: Option<&ServerConfig>, selection: &Selection) -> Result<Mode
     let mut chosen = selection.options.clone();
     // An effort level that became a switch of its own.
     let switch = known.is_some_and(|model| model.options.iter().any(|o| o.id == "ultracode"));
-    if switch && let Some(effort) = chosen.iter_mut().find(|o| o.id == "effort" && o.value == "ultracode") {
+    if switch
+        && let Some(effort) = chosen
+            .iter_mut()
+            .find(|o| o.id == "effort" && o.value == "ultracode")
+    {
         "xhigh".clone_into(&mut effort.value);
         if !chosen.iter().any(|option| option.id == "ultracode") {
             chosen.push(OptionValue {
@@ -581,7 +599,10 @@ pub fn wire(config: Option<&ServerConfig>, selection: &Selection) -> Result<Mode
                 Some(model) => {
                     let offered = model.options.iter().find(|known| known.id == option.id)?;
                     let valid = offered.kind == OptionKind::Boolean
-                        || offered.choices.iter().any(|choice| choice.id == option.value);
+                        || offered
+                            .choices
+                            .iter()
+                            .any(|choice| choice.id == option.value);
                     valid.then_some(offered.kind)?
                 }
                 // What is not known is sent as it was chosen.
@@ -591,7 +612,9 @@ pub fn wire(config: Option<&ServerConfig>, selection: &Selection) -> Result<Mode
             Some(ProviderOptionSelection {
                 id: option.id,
                 value: match kind {
-                    OptionKind::Boolean => ProviderOptionSelectionValue::Flag(option.value == "true"),
+                    OptionKind::Boolean => {
+                        ProviderOptionSelectionValue::Flag(option.value == "true")
+                    }
                     OptionKind::Select => ProviderOptionSelectionValue::Text(option.value),
                 },
             })
@@ -613,7 +636,7 @@ fn has_room(provider: &ServerProvider, now: i64) -> bool {
             window.kind != LimitKind::Other
                 && window.used_percent >= 100.0
                 && resets
-                    .and_then(|at| DateTimeUtc::parse(at))
+                    .and_then(DateTimeUtc::parse)
                     .is_some_and(|at| at.epoch_millis() > now)
         })
     })
@@ -673,7 +696,9 @@ pub fn default_selection(
             .max_by_key(|thread| thread.created_at.epoch_millis())
             .map(|thread| thread.model_selection.clone())
     };
-    let wanted = set.or_else(last).filter(|selection| usable(selection).is_some());
+    let wanted = set
+        .or_else(last)
+        .filter(|selection| usable(selection).is_some());
     if let Some(wanted) = wanted {
         let provider = usable(&wanted)?;
         let fallback = config.settings.fallback_model_selection.as_ref();
@@ -791,7 +816,10 @@ pub fn can_switch_to(data: &ChatData, config: &ServerConfig, instance: &str) -> 
         return true;
     }
     let hands_over = if let Some(session) = session(data) {
-        session.capabilities.sessions.supports_provider_switching_via_handoff
+        session
+            .capabilities
+            .sessions
+            .supports_provider_switching_via_handoff
     } else if active_run(data).is_some() {
         false
     } else {

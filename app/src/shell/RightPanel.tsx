@@ -15,7 +15,7 @@ import { findThread } from "./client";
 import { command, registerCommands, runCommand } from "./commands";
 import { focusWithin, provideKeyContext } from "./keys/context";
 import { shortcutFor } from "./keys/engine";
-import { fullPath } from "./files";
+import { fullPath, openNewDiff } from "./files";
 import { currentChat, route } from "./navigation";
 import { activateSurface, closeSurfaces, isUnsaved, keepSurface, moveSurface, openSurface, panel, surfaceKinds, type Surface, type SurfaceKind } from "./panels";
 import { registerRegion } from "./regions";
@@ -54,8 +54,12 @@ const bodies: Record<SurfaceKind, (props: PanelProps) => JSX.Element> = {
 const offered = (Object.entries(surfaceKinds) as [SurfaceKind, (typeof surfaceKinds)[SurfaceKind]][]).filter(([, info]) => info.key !== null);
 
 const sideChats = () => !!command("composer.sideChat");
-/** A side chat is started by the composer of the chat on screen; everything else just opens. */
-const openKind = (kind: SurfaceKind) => (kind === "thread" ? void runCommand("composer.sideChat") : openSurface(kind));
+/** A side chat is started by the composer of the chat on screen, a diff starts as new ones do; everything else just opens. */
+function openKind(kind: SurfaceKind) {
+  if (kind === "thread") runCommand("composer.sideChat");
+  else if (kind === "diff") openNewDiff(untracked(currentChat));
+  else openSurface(kind);
+}
 
 function SurfaceList() {
   // Each letter opens its surface while the list is on screen.

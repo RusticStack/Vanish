@@ -40,7 +40,7 @@ export function useThreadCommands() {
     ...Array.from({ length: 9 }, (_, index) => ({ id: `thread.jump.${index + 1}`, run: () => jump(index + 1) })),
     { id: "thread.next", title: "Next thread", run: () => step(1) },
     { id: "thread.previous", title: "Previous thread", run: () => step(-1) },
-    { id: "thread.undo", title: "Undo", enabled: () => lastUndo() !== null, run: undo },
+    { id: "thread.undo", title: "Undo", enabled: () => lastUndo() !== null, run: () => void undo() },
     { id: "chat.new", title: "New thread", icon: "square-pen", run: newThread },
     {
       id: "thread.pin",
@@ -49,7 +49,7 @@ export function useThreadCommands() {
       },
       icon: "pin",
       enabled: inThread,
-      run: () => does({ do: untracked(thread)?.pinned ? "unpin" : "pin" })(),
+      run: () => does({ verb: untracked(thread)?.pinned ? "unpin" : "pin" })(),
     },
     {
       id: "thread.settle",
@@ -59,7 +59,7 @@ export function useThreadCommands() {
       icon: "circle-check",
       keywords: ["done", "reopen"],
       enabled: inThread,
-      run: () => does({ do: untracked(thread)?.settled ? "unsettle" : "settle" })(),
+      run: () => does({ verb: untracked(thread)?.settled ? "unsettle" : "settle" })(),
     },
     { id: "thread.snooze", title: "Snooze thread…", icon: "clock", enabled: () => inThread() && !thread()!.settled, run: () => askSnooze([untracked(currentChat)!]) },
     {
@@ -72,11 +72,11 @@ export function useThreadCommands() {
       run: () => {
         const chat = untracked(currentChat)!;
         if (untracked(thread)?.unread) client().markRead(chat);
-        else void act([chat], { do: "markUnread" });
+        else void act([chat], { verb: "markUnread" });
       },
     },
-    { id: "thread.regenerateTitle", title: "Regenerate thread title", icon: "sparkles", enabled: inThread, run: does({ do: "retitle" }) },
-    { id: "thread.archive", title: "Archive thread", icon: "archive", enabled: () => inThread() && thread()!.status !== "running", run: does({ do: "archive" }) },
-    { id: "thread.delete", title: "Delete thread", icon: "trash-2", enabled: inThread, run: does({ do: "delete" }) },
+    { id: "thread.regenerateTitle", title: "Regenerate thread title", icon: "sparkles", enabled: inThread, run: does({ verb: "retitle" }) },
+    { id: "thread.archive", title: "Archive thread", icon: "archive", enabled: () => inThread() && thread()!.status !== "running", run: does({ verb: "archive" }) },
+    { id: "thread.delete", title: "Delete thread", icon: "trash-2", enabled: inThread, run: does({ verb: "delete" }) },
   ]);
 }
