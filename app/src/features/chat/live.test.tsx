@@ -20,7 +20,7 @@ async function chat(title: string) {
   await app.press(`role:button[${title}]`);
   await app.waitFor(`role:header[${title}]`);
   // Nothing is sent before the chat is there.
-  await app.waitUntil(() => app.texts("label:Conversation").join("") !== "", { timeout: 15_000 });
+  await app.waitUntil(() => app.shows("No messages yet") || app.texts("label:Conversation").join("") !== "", { timeout: 15_000 });
   return app;
 }
 type App = Awaited<ReturnType<typeof chat>>;
@@ -41,10 +41,21 @@ live("a message becomes a working line, then an answer under its fold", async ()
 
 live("a long answer grows, and Stop ends it", async () => {
   const app = await chat("chat-bench-stream");
-  await send(app, "Take your time.");
-  await app.waitFor("text:/^Step 1: the next part/", { timeout: 20_000 });
+  const after = (text: string, words: string) =>
+    app.waitUntil(() => app.texts("label:Conversation").join("").split(text)[1]?.includes(words) ?? false, { timeout: 20_000 });
+  const first = `Take your time ${Date.now() % 100_000}`;
+  await send(app, first);
+  await after(first, "Step 1: the next part");
+  await after(first, "Step 2: the next part");
   await app.press("role:button[Stop]");
-  await app.waitFor("text:/^You stopped after/", { timeout: 20_000 });
+  await after(first, "Stopped by user");
+  // The stopped turn keeps all its rows until the next one starts, then it folds.
+  const second = `Go on ${Date.now() % 100_000}`;
+  await send(app, second);
+  await after(first, "You stopped after");
+  await after(second, "Step 1: the next part");
+  await app.press("role:button[Stop]");
+  await after(second, "Stopped by user");
 }, 90_000);
 
 live("a turn that failed says why", async () => {
