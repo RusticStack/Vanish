@@ -22,6 +22,7 @@ export * from "./input";
 export * from "./kbd";
 export * from "./menu";
 export * from "./palette";
+export * from "./panel-row";
 export * from "./popover";
 export * from "./progress";
 export * from "./provider-icon";

@@ -36,6 +36,8 @@ export interface CheckoutState {
   /** The branch the chat last ran on, when the folder is on another one now. */
   movedFrom?: string | null;
   uncommitted: boolean;
+  /** Not a repository itself, but the project has others in it: none is made here. */
+  holdsRepositories: boolean;
   /** Nothing to do yet: a chat that never ran in a clean folder. */
   quiet: boolean;
   initializing: boolean;
@@ -74,7 +76,7 @@ export interface BranchesState {
 }
 export interface Branch { name: string; badge?: "current" | "worktree" | "remote" | "default" | null; remote: boolean; held: boolean }
 /** What a new chat works on after a branch was picked. */
-export interface PickedBranch { branch: string; remote: boolean; worktreePath?: string | null }
+export interface PickedBranch { branch: string; worktreePath?: string | null }
 export interface PreviousWorktree { branch?: string | null; path: string }
 export interface TrackedRepository { name: string; path: string }
 export interface WorkspaceState {
@@ -102,7 +104,7 @@ export interface SetupStep { id: string; label: string; state: SetupStepState; n
 export interface SetupFact { label: string; value: string }
 export interface SetupState { title?: string | null; failed: boolean; running: boolean; finished: boolean; summary: string; steps: SetupStep[]; facts: SetupFact[]; error?: string | null; terminal?: string | null; startedAt: number; endedAt?: number | null }
 export interface LayoutCommand { kind: "create" | "remove"; command: string; approved: boolean }
-export interface LeftWorktree { folder: string; path: string }
+export interface LeftWorktree { folder: string; path: string; /** Deleting it loses changes. */ uncommitted: boolean }
 
 // Invented data
 export interface SampleFile { path: string; insertions: number; deletions: number }
@@ -166,7 +168,7 @@ function stateOf(place: GitPlace): CheckoutState {
   const state = {
     folder, name: nameOf(folder), ready: status !== null, repository: status?.repository ?? folder !== null, branch: switching.get(key) ?? status?.branch ?? null, detached: !!status?.repository && status.branch === null,
     isDefault: status?.isDefault ?? false, movedFrom: chat && !chat.worktree && !place.folder && chat.branch && status?.branch && chat.branch !== status.branch ? chat.branch : null, uncommitted: (status?.files.length ?? 0) > 0,
-    initializing: initializing.has(key), switching: switching.has(key), action: quickAction(status, busy, !away), menu: menu(status, busy, !away), notices: notices(status, error), changes: changes(status), error, running: running.get(key) ?? null, done: done.get(key) ?? null,
+    holdsRepositories: status?.repository === false && (projectOf(place)?.repositories.length ?? 0) > 0, initializing: initializing.has(key), switching: switching.has(key), action: quickAction(status, busy, !away), menu: menu(status, busy, !away), notices: notices(status, error), changes: changes(status), error, running: running.get(key) ?? null, done: done.get(key) ?? null,
   };
   return { ...state, quiet: quiet(chat?.ran ?? false, state) };
 }
@@ -287,7 +289,7 @@ async function pick(place: GitPlace, name: string, remote: boolean, make: boolea
   const chat = chatOf(place);
   if (chat) chats.set(place.server + "/" + place.thread, { ...chat, branch: local });
   change(key, { branch: local, branches, ...(make ? { upstream: false, ahead: 0, behind: 0 } : {}) });
-  return { branch: local, remote: false, worktreePath: place.worktree ?? null };
+  return { branch: local, worktreePath: place.worktree ?? null };
 }
 export const Git = {
   async init(place: GitPlace): Promise<void> {
@@ -321,15 +323,14 @@ export const Git = {
   dismiss(place: GitPlace): void { if (done.delete(keyOf(place))) post(); },
   refresh(place: GitPlace): void { sent.push({ command: "refresh", value: folderOf(place) }); },
   question(place: GitPlace, action: GitActionKind): GitQuestion | null { return question(statusOf(place), action); },
-  async pickBranch(place: GitPlace, name: string, forWorktree: boolean): Promise<PickedBranch> {
+  async pickBranch(place: GitPlace, name: string): Promise<PickedBranch> {
     const at = repositories.get(keyOf(place))!, picked = at.branches.find((b) => b.name === name)!;
-    if (forWorktree) return { branch: name, remote: picked.remote, worktreePath: null };
     sent.push({ command: "pickBranch", value: { name, folder: folderOf(place) } });
     const project = projectOf(place)!.folder, chat = chatOf(place);
     if (picked.worktree && !samePath(picked.worktree, folderOf(place))) {
       const path = samePath(picked.worktree, project) ? null : picked.worktree;
       if (chat) { chats.set(place.server + "/" + place.thread, { ...chat, branch: name, worktree: path }); post(); }
-      return { branch: name, remote: false, worktreePath: path };
+      return { branch: name, worktreePath: path };
     }
     return pick(place, name, picked.remote, false);
   },
@@ -342,9 +343,9 @@ export const Git = {
     const at = projects.get(server + "/" + project)!; projects.set(server + "/" + project, { ...at, commands: at.commands.map((item) => ({ ...item, approved: true })) });
   },
   /** The worktree that no chat uses once this one is gone. */
-  leftWorktree(server: string, thread: string): LeftWorktree | null {
+  async leftWorktree(server: string, thread: string): Promise<LeftWorktree | null> {
     const chat = chats.get(server + "/" + thread); if (!chat?.worktree) return null;
-    return [...chats.values()].some((item) => item !== chat && samePath(item.worktree, chat.worktree)) ? null : { folder: nameOf(chat.worktree), path: chat.worktree };
+    return [...chats.values()].some((item) => item !== chat && samePath(item.worktree, chat.worktree)) ? null : { folder: nameOf(chat.worktree), path: chat.worktree, uncommitted: (repositories.get(server + "/" + chat.worktree)?.files.length ?? 0) > 0 };
   },
   async removeWorktree(server: string, project: string, path: string): Promise<void> { sent.push({ command: "removeWorktree", value: path }); const why = taken(); if (why) throw why; },
   sample(next: GitSample): void {
