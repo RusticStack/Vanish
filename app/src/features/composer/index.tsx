@@ -23,6 +23,7 @@ import {
 } from "../../shell/api";
 import { scrollChat } from "../../shell/chat-scroll";
 import { chatLink, draggedChat } from "../../shell/composer";
+import { pathOf } from "../../shell/file-uri";
 import { setNextModel } from "../../shell/next-model";
 import { BranchNotice } from "../../shell/git";
 import { AddSecretDialog } from "./add-secret";
@@ -522,10 +523,4 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       <SuggestionList suggestions={menu} anchor={box()} width={width()} onChoose={choose} />
     </View>
   );
-}
-
-/** The path a `file:` address names. */
-function pathOf(uri: string): string {
-  const path = decodeURIComponent(uri.replace(/^file:\/\//, ""));
-  return /^\/[A-Za-z]:/.test(path) ? path.slice(1) : path;
 }

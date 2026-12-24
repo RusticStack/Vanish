@@ -34,6 +34,19 @@ const isUnsent = (item: unknown): item is UnsentChat =>
   typeof (item as UnsentChat).preview === "string" &&
   typeof (item as UnsentChat).startedAt === "number";
 
+const TYPED = "vanish.chats-with-text";
+const typedIn = signal<ReadonlySet<string>>(new Set());
+
+/** Something unsent stands in the message field of a chat. It follows typing a little behind. */
+export const hasUnsent = (key: string) => typedIn().has(key);
+
+void Storage.getItem(TYPED)
+  .then((stored) => {
+    const keys: unknown = stored ? JSON.parse(stored) : [];
+    if (Array.isArray(keys)) typedIn.update((now) => new Set([...keys.filter((key) => typeof key === "string"), ...now]));
+  })
+  .catch((error) => console.warn("the chats with unsent text could not be read", error));
+
 void Storage.getItem(LISTED)
   .then((stored) => {
     const list: unknown = stored ? JSON.parse(stored) : [];
@@ -49,10 +62,10 @@ const carriedBy = (key: string) => {
   return { files, contexts };
 };
 
-/** A new chat with only pictures or a comment on code is unsent too: whoever keeps those says how many. */
+/** A message of only pictures or a comment on code is unsent too: whoever keeps those says how many. */
 export function draftCarries(key: string, what: "files" | "contexts", count: number) {
   const now = carriedBy(key);
-  if (!key.startsWith(NEW) || now[what] === count) return;
+  if (now[what] === count) return;
   carried.set(key, { ...now, [what]: count });
   // Its text decides what the list shows of it.
   void readDraft(key).then(() => list([key]));
@@ -60,11 +73,17 @@ export function draftCarries(key: string, what: "files" | "contexts", count: num
 
 function list(keys: readonly string[]) {
   const before = untracked(unsent);
+  const typedBefore = untracked(typedIn);
   let next = before;
+  let typed = typedBefore;
   for (const key of keys) {
-    if (!key.startsWith(NEW)) continue;
     const { files, contexts } = carriedBy(key);
     const things = files + contexts;
+    if (!key.startsWith(NEW)) {
+      const has = things > 0 || untracked(entry(key)).trim() !== "";
+      if (has !== typed.has(key)) typed = new Set(has ? [...typed, key] : [...typed].filter((other) => other !== key));
+      continue;
+    }
     const text = (untracked(entry(key)).trim().split("\n", 1)[0] ?? "").slice(0, PREVIEW);
     const preview = text || (things > 0 ? `${things} attachment${things === 1 ? "" : "s"}` : "");
     const known = next.find((item) => item.key === key);
@@ -72,6 +91,10 @@ function list(keys: readonly string[]) {
     if (!preview) next = next.filter((item) => item.key !== key);
     else if (known) next = next.map((item) => (item === known ? { ...item, preview, files, contexts } : item));
     else next = [{ key, preview, startedAt: Date.now(), files, contexts }, ...next];
+  }
+  if (typed !== typedBefore) {
+    typedIn.set(typed);
+    void Storage.setItem(TYPED, JSON.stringify([...typed])).catch((error) => console.warn("the chats with unsent text could not be saved", error));
   }
   if (next === before) return;
   unsent.set(next);

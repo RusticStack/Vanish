@@ -760,6 +760,10 @@ export interface SidebarModule {
 
 /** Adds projects to a server. */
 export interface NewProjectsModule {
+  /** The server of this computer; null while it is not connected. */
+  here(): string | null;
+  /** Which of these paths of this computer are folders. */
+  folders(paths: string[]): string[];
   /** The path to begin with: where the server keeps projects. */
   home(server: string): string;
   /** Where a new project goes; null while the server has not said. */
@@ -843,6 +847,7 @@ const none = () => () => {};
 const done = async () => {};
 const no = async (): Promise<never> => { throw new Error("Not connected to a server."); };
 export const NewProjects: NewProjectsModule = {
+  here: () => null, folders: () => [],
   home: () => "~/", newProjectsFolder: () => null, browse: no, addFolder: no, cloneRepository: no, create: no, cancelClone: no, retryClone: no, removeClone: no,
 };
 export const PullRequestChats: PullRequestChatsModule = { reference: () => null, find: no, checkOut: no };
@@ -981,6 +986,44 @@ export interface DevServer {
 }
 
 /** The servers of one chat. */
+/** What is new about a program. */
+export type AgentNewsKind = "updating" | "failed" | "unchanged" | "updated" | "required" | "available";
+
+/** One thing that is new about a program. */
+export interface AgentNews {
+  /** The same for as long as it says the same. */
+  key: string;
+  /** The program on its server, the same in all news about it. */
+  about: string;
+  kind: AgentNewsKind;
+  provider: Provider;
+  /** The server's name; null when there is only one. */
+  serverLabel?: string | null;
+  /** The version to go to. */
+  version?: string | null;
+  /** What the server says about it. */
+  message?: string | null;
+}
+
+export const AgentProgramNews = {
+  now: (): AgentNews[] => [],
+  onChange: (_listener: (news: AgentNews[]) => void) => () => {},
+};
+
+/** The terminals of a chat in which a program runs. */
+export interface BusyTerminals {
+  thread: string;
+  /** Their ids, never empty. */
+  terminals: string[];
+}
+
+export class BusyTerminalFeed {
+  constructor(_server: string) {}
+  now(): BusyTerminals[] { return []; }
+  onChange(_listener: (chats: BusyTerminals[]) => void): () => void { return () => {}; }
+  dispose() {}
+}
+
 export class DevServers {
   constructor(_server: string, _thread: string) {}
   now(): DevServer[] { return []; }

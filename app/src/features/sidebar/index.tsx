@@ -5,14 +5,17 @@ import { Button, onPhone, Skeleton } from "../../ui";
 import { addProject } from "./add-project";
 import { sidebarData } from "./data";
 import { EmptyPlaces } from "./drag";
+import { FileDropHint, listTakesFiles } from "./file-drop";
 import { focusSearch, Header } from "./header";
 import { useRowMotion } from "./motion";
+import { UndoNotice } from "./undo-notice";
 import { focusRows, listKeys, useReveal } from "./places";
 import { RowView, shelfPush } from "./rows";
 import { query, RecentSearches, SearchResults } from "./search";
 import { SnoozeSheet } from "./swipe";
 import { scoped, scopeTo, setView, useOptions } from "./state";
 
+export { AgentNewsNotice } from "./agent-news";
 export { ChatTitle, Crumb, titleTyped } from "./chat-title";
 export { MachineWarningButton } from "./machine-warning";
 export { chatEntries } from "./menus";
@@ -109,12 +112,13 @@ export function ThreadList(props: { header?: JSX.Element }) {
   const inside = focusWithin();
   registerRegion("sidebar", () => (list ? focusRows(list) : focusSearch()), inside.focused);
   return (
-    <View class="min-h-0 flex-1" {...inside.handlers}>
+    <View class="min-h-0 flex-1" {...inside.handlers} {...listTakesFiles()}>
       {props.header}
       <RecentSearches />
       <If when={query().trim() === ""} else={<SearchResults />}>
         <Threads onList={(made) => (list = made)} />
       </If>
+      <FileDropHint />
       {onPhone() ? (
         <>
           <View class="flex-row px-3"><UndoNotice /></View>

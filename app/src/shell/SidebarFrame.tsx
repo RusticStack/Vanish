@@ -3,7 +3,7 @@
 import { View } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { SettingsNav } from "../features/settings/Nav";
-import { MachineWarningButton, Sidebar, UndoNotice } from "../features/sidebar";
+import { AgentNewsNotice, MachineWarningButton, Sidebar, UndoNotice } from "../features/sidebar";
 import { Button } from "../ui";
 import { Brand } from "./brand/Brand";
 import { runCommand } from "./commands";
@@ -70,6 +70,7 @@ export function SidebarFrame() {
       >
         <SettingsNav />
       </If>
+      <AgentNewsNotice />
       <Footer />
     </View>
   );

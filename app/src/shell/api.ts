@@ -5,7 +5,7 @@ export { command, listedCommands, registerCommands, runCommand, type Command } f
 export { confirm, prompt } from "./dialogs";
 export { diffColors, DiffStat, shortCount } from "./DiffStat";
 export * from "./contexts";
-export { draft, draftCarries, draftEdits, moveDraft, provideDraftFiles, readDraft, setDraft, takeDraftFiles, unsentChats, type UnsentChat } from "./drafts";
+export { draft, draftCarries, draftEdits, hasUnsent, moveDraft, provideDraftFiles, readDraft, setDraft, takeDraftFiles, unsentChats, type UnsentChat } from "./drafts";
 export { PullRequestBadge } from "./PullRequestBadge";
 export { chatFolder, type ChatFolderState } from "./folder";
 export { copyReference } from "./copy";

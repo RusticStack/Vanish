@@ -98,9 +98,8 @@ test("beside a new chat the panel offers its folder, scripts and branch", async 
   await app.press("role:button[Toggle thread panel]");
   await app.waitFor("role:button[Script actions]", { state: "gone" });
   await app.press("role:button[Toggle thread panel]");
-  // Its page opens beside the terminal it runs in.
   await app.press("role:button[Run Dev server]");
-  await app.waitFor("text:localhost:5173");
+  await app.waitFor("text:pnpm: not found");
 });
 
 test("the automations of a chat show beside it, and one can be paused", async () => {

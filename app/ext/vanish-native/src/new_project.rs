@@ -10,10 +10,10 @@ use nsh_core::prelude::*;
 use vanish_client::adding;
 use vanish_client::contracts::{
     self, Empty, ExecutionEnvironmentPlatformOs as Os, FilesystemBrowseEntry,
-    FilesystemBrowseInput, ProjectClonePhase as Phase, ProjectCloneSnapshot,
+    FilesystemBrowseInput, ProjectClonePhase as Stands, ProjectCloneSnapshot,
     ProjectCloneStage as Stage, ProjectMutation, methods,
 };
-use vanish_client::{Client, CommandError, FeedEvent, ServerKey, ServerSnapshot};
+use vanish_client::{Client, CommandError, FeedEvent, Phase, ServerKey, ServerSnapshot};
 
 use crate::live::{self, LiveFeed};
 
@@ -255,6 +255,15 @@ impl NewProjects {
         mutate(server, change).await
     }
 
+    /// The server of this computer; null while it is not connected.
+    pub fn here() -> Option<String> {
+        let servers = live::client()?.servers();
+        let here = servers
+            .iter()
+            .find(|server| server.this_machine && server.connection.phase == Phase::Connected)?;
+        Some(here.key.to_string())
+    }
+
     /// Which of these paths of this computer are folders.
     pub fn folders(paths: Vec<String>) -> Vec<String> {
         let is_folder = |path: &String| std::path::Path::new(path).is_dir();
@@ -274,7 +283,9 @@ impl NewProjects {
         let into = adding::folder(&into, runs_windows(&snapshot))?;
         let config = snapshot.config.as_ref();
         let by_host = config.is_some_and(|config| config.settings.ghq_clone_layout);
-        let folders = by_host.then(|| adding::by_host(&repository.address)).flatten();
+        let folders = by_host
+            .then(|| adding::by_host(&repository.address))
+            .flatten();
         let folders = folders.unwrap_or_else(|| vec![repository.name.clone()]);
         let destination = folders
             .iter()
@@ -363,10 +374,10 @@ fn clone_of(snapshot: &ProjectCloneSnapshot) -> ProjectClone {
         text
     };
     let (state, detail) = match snapshot.phase {
-        Phase::Running => (ProjectCloneState::Running, Some(progress())),
-        Phase::Done => (ProjectCloneState::Done, None),
-        Phase::Failed => (ProjectCloneState::Failed, snapshot.error.clone()),
-        Phase::Cancelled => (ProjectCloneState::Cancelled, None),
+        Stands::Running => (ProjectCloneState::Running, Some(progress())),
+        Stands::Done => (ProjectCloneState::Done, None),
+        Stands::Failed => (ProjectCloneState::Failed, snapshot.error.clone()),
+        Stands::Cancelled => (ProjectCloneState::Cancelled, None),
     };
     ProjectClone {
         project_id: snapshot.project_id.to_string(),

@@ -252,3 +252,38 @@ test("the notice about a short computer leads to its largest agent, and goes whe
   await app.press("role:button[Until it clears]");
   await app.waitFor(notice, { state: "gone" });
 });
+
+test("files dropped on a thread go into its message, and a dropped folder becomes a project", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Fix the flaky upload test]");
+  await app.dropFiles("role:button[Fix the flaky upload test]", ["file:///C:/work/trace.log"]);
+  await app.waitFor("role:header[Fix the flaky upload test]");
+  await app.waitFor("trace.log");
+  await app.dropFiles("role:button[Settled]", ["file:///C:/work/trace.log"]);
+  await app.waitFor("Only folders can be added as projects");
+  await app.dropFiles("role:button[Settled]", ["file:///C:/work/lighthouse"]);
+  await app.waitFor("What should we build in");
+});
+
+test("a thread with an unsent message is marked in the list until that is thrown away", async () => {
+  const app = await start();
+  await app.press("role:button[Fix the flaky upload test]");
+  await app.type("label:Message", "Also look at the retries");
+  expect(app.shows("label:Unsent text")).toBe(false);
+  await app.press("role:button[Add rate limits to the public routes]");
+  await app.waitFor("label:Unsent text");
+  await app.hover("role:button[Fix the flaky upload test]");
+  await app.press("label:Discard draft");
+  await app.waitFor("label:Unsent text", { state: "gone" });
+  await app.press("role:button[Undo]");
+  await app.waitFor("label:Unsent text");
+});
+
+test("news about the program of an agent stays above the footer until it is dismissed", async () => {
+  const app = await open("./sample-app.tsx", { platform: "windows", width: 1100, height: 780, storage: settled });
+  await app.waitFor("Codex needs an update to work");
+  await app.press("role:button[Dismiss]");
+  await app.waitFor("Claude 2.1.9 is available");
+  await app.press("role:button[Claude 2.1.9 is available]");
+  await app.waitFor("Claude 2.1.9 is available", { state: "gone" });
+});

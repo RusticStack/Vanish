@@ -17,6 +17,9 @@ export function fixtureAdding(): Adding {
     return (all.find((project) => project.title === name) ?? all[0]!).id;
   };
   return {
+    here: () => "local",
+    // What has no ending is a folder.
+    folders: (paths) => paths.filter((path) => !/\.\w+$/.test(path)),
     home: () => "C:/work/",
     newProjectsFolder: () => "C:/work",
     browse: async (_server, path) => {

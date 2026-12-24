@@ -8,9 +8,11 @@ import { MoveDialog } from "./move-dialog";
 import { PullRequestHost } from "./pull-request";
 import { RecentThreads } from "./recent";
 import { SnoozeDialog } from "./snooze-dialog";
+import { useRunningTerminals } from "./terminals";
 
 export function ThreadsHost() {
   useThreadCommands();
+  useRunningTerminals();
   useAgentCommands();
   return (
     <>

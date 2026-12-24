@@ -140,16 +140,19 @@ export interface DraftFile {
   bytes: Uint8Array;
 }
 
-const offered = signal<ReadonlyMap<string, readonly DraftFile[]>>(new Map());
+/** One of those, or the path of a file on this computer. */
+export type OfferedFile = DraftFile | { path: string };
+
+const offered = signal<ReadonlyMap<string, readonly OfferedFile[]>>(new Map());
 
 /** Attaches files to a draft as soon as its composer is there. */
-export function offerFiles(key: string, files: readonly DraftFile[]) {
+export function offerFiles(key: string, files: readonly OfferedFile[]) {
   const now = untracked(offered);
   offered.set(new Map(now).set(key, [...(now.get(key) ?? []), ...files]));
 }
 
 /** For the composer: the files offered to its draft, once. Reactive. */
-export function takeOfferedFiles(key: string): readonly DraftFile[] {
+export function takeOfferedFiles(key: string): readonly OfferedFile[] {
   const files = offered().get(key) ?? [];
   if (files.length > 0) {
     const rest = new Map(untracked(offered));

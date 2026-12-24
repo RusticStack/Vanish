@@ -5,6 +5,7 @@ import { Button, ContextMenu, cx, focusRing, Icon, markBackground, phone, Projec
 import { discardDraft, openDraft } from "./actions";
 import { sidebarData, type DraftRow, type FolderRow, type GroupRow, type MoreRow, type ShelfRow } from "./data";
 import { DropLine, folderDrag, rowDrag, takes } from "./drag";
+import { filesOver, rowTakesFiles } from "./file-drop";
 import { draftIn, findEntry, folderEntries, groupEntries, projectEntries } from "./menus";
 import { placed } from "./places";
 import { ProjectBadge } from "./project-badge";
@@ -133,13 +134,14 @@ function Draft(props: { id: string; row: DraftRow }) {
       items={[...projectEntries(props.row), { label: "Discard draft", icon: "trash-2", destructive: true, onSelect: discard }]}
       trigger={
         <View
-          class={cx("group my-0.5 min-h-15 justify-center gap-0.5 rounded-md px-2.5 py-2", phone("px-4 py-2.5"), props.row.open ? "bg-sidebar-active" : "bg-warning/4 hover:bg-sidebar-hover", focusRing)}
+          class={cx("group my-0.5 min-h-15 justify-center gap-0.5 rounded-md px-2.5 py-2", phone("px-4 py-2.5"), filesOver(props.id) ? "bg-sidebar-selected" : props.row.open ? "bg-sidebar-active" : "bg-warning/4 hover:bg-sidebar-hover", focusRing)}
           role="button"
           focusable
           accessible
           accessibilityLabel={`Draft: ${props.row.preview}`}
           accessibilityState={{ current: props.row.open ? "page" : undefined }}
           onPress={open}
+          {...rowTakesFiles(() => props.id, () => ({ draft: props.row.draft, open }))}
           {...placed(() => props.id)}
         >
           <View class="min-h-5 flex-row items-center gap-1.5">

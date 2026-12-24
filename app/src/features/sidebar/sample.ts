@@ -1,5 +1,6 @@
 // A list with every state at once, for pictures and tests. The app never loads it.
 import { signal } from "nsh";
+import type { AgentNews } from "vanish-native";
 import type { ChatRef } from "../../shell/api";
 import type { Details, MenuState, Options, ProjectEntry, Row, SidebarData, ThreadRow } from "./data";
 import { fixtureSidebar } from "./fixture";
@@ -133,3 +134,8 @@ export function sampleMachines(): Machines {
     stop: async () => null,
   };
 }
+
+export const sampleNews = (): AgentNews[] => [
+  { key: "local/codex/required", about: "local/codex", kind: "required", provider: "codex", version: "0.61.0", message: "Vanish needs version 0.60 or newer." },
+  { key: "local/claude/available", about: "local/claude", kind: "available", provider: "claude", version: "2.1.9" },
+];
