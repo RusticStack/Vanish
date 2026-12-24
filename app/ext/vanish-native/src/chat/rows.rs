@@ -515,6 +515,17 @@ pub struct ChatPlan {
 pub struct ChatPage {
     pub attachment: SharedString,
     pub title: SharedString,
+    /// What it looks like, for columns of different width. None while the server cannot take any.
+    pub pictures: Vec<ChatPagePicture>,
+}
+
+/// A picture of a page on a clear ground.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatPagePicture {
+    pub attachment: SharedString,
+    /// In points.
+    pub width: f64,
+    pub height: f64,
 }
 
 /// An app of an MCP server.
@@ -915,6 +926,7 @@ impl Context<'_> {
             Kind::HtmlRender(page) => ChatRowBody::Page(ChatPage {
                 attachment: shared(&page.attachment_id),
                 title: shared(&page.title),
+                pictures: pictures_of(page),
             }),
             Kind::McpApp(app) => {
                 let word = |key: &str| {
@@ -1843,6 +1855,15 @@ fn logo(icon: Option<&Value>, source: Option<&timeline::ToolSource>) -> Option<C
         // The icons of apps on the server's computer are not asked for.
         _ => None,
     }
+}
+
+fn pictures_of(page: &timeline::HtmlRenderRow) -> Vec<ChatPagePicture> {
+    let picture = |picture: &timeline::PagePicture| ChatPagePicture {
+        attachment: shared(&picture.attachment_id),
+        width: f64::from(picture.width),
+        height: f64::from(picture.height),
+    };
+    page.pictures.iter().map(picture).collect()
 }
 
 fn summary_icon(group: &timeline::WorkToggleRow) -> ChatIcon {

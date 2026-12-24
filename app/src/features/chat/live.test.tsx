@@ -1,6 +1,6 @@
 // The chat on a real server that answers with the replay agent. It needs VANISH_SERVER and
 // the chats "chat-command-output", "chat-bench-stream" and "chat-failure", each
-// named after the scene it plays; a plain `nsh test` skips it.
+// named after the scene it plays and at rest; a plain `nsh test` skips it.
 import { open, test } from "nsh/test";
 import { Live } from "vanish-native";
 

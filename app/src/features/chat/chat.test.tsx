@@ -141,7 +141,6 @@ test("a chat opens at the last message when the settings say so", async () => {
 test("files and what was attached are chips in the text", async () => {
   const app = await chat("Add rate limits to the public routes");
   await app.wheel("label:Conversation", { y: -6000 });
-  await app.wheel("label:Conversation", { y: 300 });
   await app.press("role:button[Terminal excerpt, Terminal 1 lines 3 to 5. Show details]");
   await app.waitFor("Lines 3–5");
   await app.keyboard.press("escape");

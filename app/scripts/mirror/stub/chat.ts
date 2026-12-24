@@ -105,7 +105,7 @@ export interface ChatLine {
   agent?: ChatAgent | null;
   signIn?: ChatSignIn | null;
 }
-export interface ChatSignIn { server: string; place: string; requested: boolean }
+export interface ChatSignIn { server: string; icon?: string | null; place: string; requested: boolean }
 export type ChatWithoutSignIn = "turnOff" | "isOff" | "doNotAsk" | "nothing";
 export interface ChatFailure {
   label: string;
@@ -216,9 +216,15 @@ export interface ChatPlan {
   streaming: boolean;
   foldable: boolean;
 }
+export interface ChatPagePicture {
+  attachment: string;
+  width: number;
+  height: number;
+}
 export interface ChatPage {
   attachment: string;
   title: string;
+  pictures: ChatPagePicture[];
 }
 export interface ChatApp {
   server: string;
@@ -853,7 +859,6 @@ const agent = (id: string, title: string, rest: Partial<ChatAgent>): ChatAgent =
 function events(): ChatRow[] {
   const long = Array.from({ length: 30 }, (_, line) => `Line ${line + 1} of a long message that somebody pasted from a log file.`).join("\n");
   const bodies: ChatRowBody[] = [
-    { kind: "agents", data: { group: "failed", hidden: 0, open: true, agents: [agent("a5", "Update the docs", { state: "failed", detail: "The page does not exist." })] } },
     prompt("p-long", long),
     prompt("p-files", "Look at these.", { files: [{ id: "f1", name: "screenshot.png", mime: "image/png", kind: "image", size: "PNG · 1.2 MB" }, { id: "f2", name: "error-report-of-last-night.pdf", mime: "application/pdf", kind: "file", size: "PDF · 340 KB" }], modelSwitch: "Switched to Claude Opus 5.5" }),
     prompt("p-contexts", "Why does [Terminal 1 lines 3 to 5](vanish-context://v1/terminal/c1) fail since [queue.rs](vanish-context://v1/mention/c2)? See [Seed the database](vanish-context://v1/thread/c4) and [an old excerpt](vanish-context://v1/terminal/gone).", {
@@ -864,6 +869,7 @@ function events(): ChatRow[] {
         { id: "c4", kind: "thread", label: "Seed the database", title: "Seed the database with sample orchards", target: "t-6", loose: false },
       ],
     }),
+    { kind: "agents", data: { group: "failed", hidden: 0, open: true, agents: [agent("a5", "Update the docs", { state: "failed", detail: "The page does not exist." })] } },
     prompt("p-steer", "Stop at the first failure.", { delivery: { steer: true, note: "waiting to be read", failed: false, hint: "The agent reads it at its next step." } }),
     prompt("p-failed", "And now the other one.", { delivery: { steer: false, note: "Not sent", failed: true, hint: "The server did not answer." } }),
     prompt("p-agent", "The migration is ready.\n\nI changed **three** files and ran the tests.", { author: "agent", sender: { thread: "flaky", title: "Migrate the store" }, summary: "The migration is ready." }),

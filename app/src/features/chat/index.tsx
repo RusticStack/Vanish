@@ -137,7 +137,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
       class="min-h-0 flex-1"
       onLayout={(event) => {
         width.set(event.bounds.size.width);
-        view.wide.set(Math.min(event.bounds.size.width - 2 * EDGE, chatColumn()) >= 592);
+        view.column.set(Math.min(event.bounds.size.width - 2 * EDGE, chatColumn()));
         height.set(event.bounds.size.height);
       }}
     >

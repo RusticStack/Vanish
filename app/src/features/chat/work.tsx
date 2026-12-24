@@ -65,7 +65,7 @@ function Step(props: { view: ChatView; line: ChatLine; inset?: boolean; onDetail
           )}
         </Each>
         <If when={props.line.signIn}>{(signIn) => <SignInActions view={props.view} line={props.line.id} signIn={signIn()} />}</If>
-        <If when={props.line.link}>{(link) => <Button variant="ghost-muted" size="icon-xs" icon="external-link" accessibilityLabel="Open in browser" hint={link()} onPress={() => void openWeb(link())} />}</If>
+        <If when={props.line.link}>{(link) => <Button variant="ghost-muted" size="icon-xs" icon="external-link" accessibilityLabel="Open in browser" hint={link()} onPress={() => void openWeb(props.view, link())} />}</If>
         <View class="flex-1" />
         <HoverTime line={props.line} />
         <If when={props.line.expandable}><Chevron open={props.line.open} /></If>
@@ -319,7 +319,7 @@ export function Failure(props: { view: ChatView; failure: ChatFailure }) {
       <If when={props.failure.message}>{(message) => <Text class={cx("pl-[30px] text-foreground/80", prose)}>{message()}</Text>}</If>
       <If when={props.failure.verifyUrl || props.failure.retryRun}>
         <View class="select-none flex-row gap-2 pl-[30px] pt-1">
-          <If when={props.failure.verifyUrl}>{(verifyUrl) => <Button variant="outline" size="xs" trailingIcon="external-link" label="Verify Google account" onPress={() => void openWeb(verifyUrl())} />}</If>
+          <If when={props.failure.verifyUrl}>{(verifyUrl) => <Button variant="outline" size="xs" trailingIcon="external-link" label="Verify Google account" onPress={() => void openWeb(props.view, verifyUrl())} />}</If>
           <If when={props.failure.retryRun}>{(retryRun) => <RetryButton view={props.view} run={retryRun()} />}</If>
         </View>
       </If>

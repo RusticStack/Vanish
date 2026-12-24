@@ -203,7 +203,7 @@ export function Markdown(props: {
     void shown?.revealRange(anchor);
   };
   const chosen = async (id: string, url: string | null | undefined) => {
-    if (url && (id === "here" || id === "outside")) return openWeb(url, id);
+    if (url && (id === "here" || id === "outside")) return openWeb(props.view, url, id);
     const file = url ? ChatLinks.fileLink(url) : null;
     if (!file) return;
     if (id === "panel") void openFile(props.view.chat, file.path, { ...placeOf(file), in: "panel" });
