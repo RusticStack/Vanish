@@ -10,8 +10,13 @@ mod plan;
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::{ChatKey, Id, ServerSnapshot, ThreadCommand};
+use crate::contracts::{
+    ProjectId, ThreadId, ThreadWorkspaceDestination as Destination,
+    ThreadWorkspaceDestinationProject as ToProject, ThreadsMoveWorkspaceInput, lit,
+};
+use crate::{ChatKey, Id, ServerSnapshot};
 
+use super::act::Commands;
 use super::menu::can_change_project;
 use super::model::{
     Folders, List, ListOptions, ProjectGrouping, ProjectKey, ProjectOrder, Section,
@@ -96,7 +101,7 @@ pub fn commands(
     options: &ListOptions,
     list: &List,
     drag: Drag,
-) -> Vec<(ChatKey, ThreadCommand)> {
+) -> Commands {
     resolve(servers, options, list, drag)
         .map(|(_, commands)| commands)
         .unwrap_or_default()
@@ -107,7 +112,7 @@ fn resolve(
     options: &ListOptions,
     list: &List,
     drag: Drag,
-) -> Option<(Target, Vec<(ChatKey, ThreadCommand)>)> {
+) -> Option<(Target, Commands)> {
     if options.folders.is_some() {
         return None;
     }
@@ -158,6 +163,20 @@ pub fn project(
         .find(|(_, project, _)| project.archived_at.as_ref().is_none_or(Option::is_none))
         .filter(|_| !group.scratch)
         .map(|(_, project, _)| Id::from(project.id.as_str()))
+}
+
+/// What [`ThreadsMoveWorkspace`](crate::contracts::methods::ThreadsMoveWorkspace) takes to move a
+/// thread to a project. The conversation goes along, files stay in their folder. None when one of
+/// the ids is not an id.
+#[must_use]
+pub fn move_to(thread: &Id, project: &Id) -> Option<ThreadsMoveWorkspaceInput> {
+    Some(ThreadsMoveWorkspaceInput {
+        thread_id: ThreadId::new(&**thread).ok()?,
+        target: Destination::Project(ToProject {
+            r#type: lit::Project,
+            project_id: ProjectId::new(&**project).ok()?,
+        }),
+    })
 }
 
 /// The manual order of projects after a folder was dropped on another: `Folders::manual` from

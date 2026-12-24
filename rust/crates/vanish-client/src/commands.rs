@@ -32,7 +32,7 @@ pub struct Receipt {
 }
 
 /// A command on one thread.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ThreadCommand {
     Archive,
     Unarchive,
@@ -75,6 +75,8 @@ pub enum ThreadCommand {
         branch: Option<String>,
         worktree_path: Option<String>,
     },
+    /// Asks the server to write a new title.
+    RegenerateTitle,
     SetModelSelection(ModelSelection),
     SetRuntimeMode(RuntimeMode),
     SetInteractionMode(ProviderInteractionMode),
@@ -216,6 +218,10 @@ impl ThreadCommand {
             } => (
                 "thread.metadata.update",
                 json!({ "branch": branch, "worktreePath": worktree_path }),
+            ),
+            Self::RegenerateTitle => (
+                "thread.metadata.update",
+                json!({ "regenerateTitle": true }),
             ),
             Self::SetModelSelection(selection) => (
                 "thread.model-selection.set",
@@ -841,6 +847,7 @@ mod tests {
             ThreadCommand::Rename {
                 title: "t".to_owned(),
             },
+            ThreadCommand::RegenerateTitle,
             ThreadCommand::SetModelSelection(selection.clone()),
             ThreadCommand::SetRuntimeMode(RuntimeMode::FullAccess),
             ThreadCommand::SetInteractionMode(ProviderInteractionMode::Plan),

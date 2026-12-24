@@ -29,6 +29,8 @@ tar = { version = "0.4.47", default-features = false }
 thiserror = "2"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 unicode-width = "0.2"
+unicode-normalization = "0.1.26"
+unicode-segmentation = "1.14.0"
 vanish-contracts = { path = "../vanish-contracts" }
 vanish-rpc = { path = "../vanish-rpc" }
 zip = { version = "9.10", default-features = false, features = ["aes-crypto", "deflate-flate2-zlib-rs"] }

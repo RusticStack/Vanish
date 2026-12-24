@@ -12,6 +12,7 @@ use vanish_contracts::{
     OrchestrationV2TurnItemSystemNotice, RunId, ThreadId, lit,
 };
 
+use super::command::Waiting;
 use super::{Dispatcher, Rewind, StartQueued};
 use crate::decide::delegation::is_unread_steer;
 use crate::decide::items::TurnItemExt;
@@ -327,7 +328,7 @@ impl Dispatcher {
                         cause: error.to_string(),
                     }
                 })?;
-            self.dispatch_locked(command, DispatchOptions::default(), None)
+            self.dispatch_locked(command, DispatchOptions::default(), Waiting::default())
                 .await?;
             Ok(())
         })

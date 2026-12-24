@@ -12,7 +12,7 @@ export { copyReference } from "./copy";
 export { remembered } from "./stored";
 export { focusWithin, keyContext, provideKeyContext, type KeyContext } from "./keys/context";
 export { shortcutFor } from "./keys/engine";
-export { modHeld } from "./keys/held";
+export { modHeld, shiftHeld } from "./keys/held";
 export { canGoBack, canGoForward, currentChat, goBack, goForward, hasSettingsPage, navigate, replace, route, settingsPages, type Route, type SettingsPage } from "./navigation";
 export { activateSurface, closeSurface, keepSurface, markUnsaved, openSurface, setPanelOpen, setTerminalOpen, type OpenSurfaceOptions, type Surface, type SurfaceKind } from "./panels";
 export { Placeholder } from "./Placeholder";

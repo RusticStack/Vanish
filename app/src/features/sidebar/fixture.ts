@@ -1,7 +1,9 @@
 // The sidebar over the invented threads, for tests and pictures. Real lists come from Rust.
 import { signal } from "nsh";
-import { chatKey, client, type ChatRef, type Thread } from "../../shell/api";
-import type { Options, PullRequestLink, Row, RowStatus, Section, SidebarData, ThreadRow } from "./data";
+import { client, type ChatRef, type Thread } from "../../shell/api";
+import { rowKey, type Action, type Options, type PullRequestLink, type Row, type RowStatus, type Section, type SidebarData, type ThreadRow, type Verb } from "./data";
+
+const inverse: Partial<Record<Verb, Verb>> = { settle: "unsettle", snooze: "wake", unpin: "pin", archive: "unarchive" };
 
 /** Every invented thread. */
 function threads(): Thread[] {
@@ -23,7 +25,7 @@ export function fixtureSidebar(): SidebarData {
   const snoozed = signal<ReadonlyMap<string, number>>(new Map());
   const archived = signal<ReadonlySet<string>>(new Set());
   const pinned = signal<ReadonlySet<string>>(new Set());
-  const keyOf = (thread: Thread) => chatKey({ server: thread.server, thread: thread.id });
+  const keyOf = (thread: Thread) => rowKey({ server: thread.server, thread: thread.id });
   const projectKey = (thread: Thread) => (thread.projectId == null ? null : `${thread.server}/${thread.projectId}`);
   const sectionOf = (thread: Thread): Section =>
     snoozed().has(keyOf(thread)) ? "snoozed" : thread.settled ? "settled" : thread.pinned ? "pinned" : "active";
@@ -56,7 +58,7 @@ export function fixtureSidebar(): SidebarData {
       pullRequest: linkOf(thread),
       pullRequests: thread.pullRequest ? 1 : 0,
       subagents: 0,
-      open: open !== null && chatKey(open) === keyOf(thread),
+      open: open !== null && rowKey(open) === keyOf(thread),
       canSnooze: section !== "settled",
       group: null,
       lastInGroup: false,
@@ -83,24 +85,41 @@ export function fixtureSidebar(): SidebarData {
     return made;
   };
   const keys = () => [...rows().keys()];
-  const find = (chat: ChatRef) => threads().find((thread) => keyOf(thread) === chatKey(chat));
+  const find = (chat: ChatRef) => threads().find((thread) => keyOf(thread) === rowKey(chat));
+  const projects = () =>
+    client().projects().map((project) => ({
+      key: `${project.server}/${project.id}`,
+      title: project.title,
+      members: [{ server: project.server, id: project.id, path: project.path }],
+      pinned: pinned().has(project.id),
+      icon: null,
+      pictureOpen: false,
+    }));
+  const has = (text: string, query: string) => text.toLowerCase().includes(query.trim().toLowerCase());
+  const hit = (thread: Thread) => ({ server: thread.server, thread: thread.id, title: thread.title, project: projectKey(thread), projectTitle: title(thread), settled: thread.settled, time: thread.updatedAt, pullRequest: null, excerpt: [] });
+  let back: { chats: ChatRef[]; action: Action } | null = null;
   const each = async (chats: readonly ChatRef[], change: (chat: ChatRef) => Promise<void>) => void (await Promise.all(chats.map(change)));
+  const run = async (chats: ChatRef[], action: Action) => {
+    const verb = inverse[action.verb];
+    if (verb) back = { chats, action: { verb } };
+    const wake = () => snoozed.update((map) => new Map([...map].filter(([key]) => !chats.some((chat) => rowKey(chat) === key))));
+    if (action.verb === "pin" || action.verb === "unpin") await each(chats, (chat) => client().setThreadPinned(chat, action.verb === "pin"));
+    else if (action.verb === "settle" || action.verb === "unsettle") await each(chats, (chat) => client().setThreadSettled(chat, action.verb === "settle"));
+    else if (action.verb === "rename") await each(chats, (chat) => client().renameThread(chat, action.title ?? ""));
+    else if (action.verb === "delete") await each(chats, (chat) => client().deleteThread(chat));
+    else if (action.verb === "snooze") snoozed.update((map) => new Map([...map, ...chats.map((chat) => [rowKey(chat), action.until ?? 0] as const)]));
+    else if (action.verb === "wake") wake();
+    else if (action.verb === "archive") archived.update((set) => new Set([...set, ...chats.map(rowKey)]));
+    else if (action.verb === "unarchive") archived.update((set) => new Set([...set].filter((key) => !chats.some((chat) => rowKey(chat) === key))));
+  };
   return {
     keys,
     row: (key) => rows().get(key) ?? { kind: "divider" },
     summary: () => ({
       empty: rows().size > 0 ? null : client().projects().length === 0 ? "noProjects" : (options()?.scope.length ?? 0) > 0 ? "noneInScope" : "noThreads",
-      older: "none",
     }),
-    projects: () =>
-      client().projects().map((project) => ({
-        key: `${project.server}/${project.id}`,
-        title: project.title,
-        members: [{ server: project.server, id: project.id, path: project.path }],
-        pinned: pinned().has(project.id),
-        icon: null,
-        picture: null,
-      })),
+    projects,
+    project: (key) => projects().find((project) => project.key === key),
     setOptions: options.set,
     menu: (chats) => {
       const threads = chats.flatMap((chat) => find(chat) ?? []);
@@ -143,23 +162,15 @@ export function fixtureSidebar(): SidebarData {
           }
         : null;
     },
+    lookForPicture() {},
+    pictureFailed() {},
     snoozePresets: () => [
       { id: "hour", label: "In 1 hour", when: "", until: Date.now() + 3_600_000 },
       { id: "tomorrow", label: "Tomorrow", when: "9:00 AM", until: Date.now() + 20 * 3_600_000 },
     ],
-    run: async (chats, action) => {
-      const wake = () => snoozed.update((map) => new Map([...map].filter(([key]) => !chats.some((chat) => chatKey(chat) === key))));
-      if (action.do === "pin" || action.do === "unpin") await each(chats, (chat) => client().setThreadPinned(chat, action.do === "pin"));
-      else if (action.do === "settle" || action.do === "unsettle") await each(chats, (chat) => client().setThreadSettled(chat, action.do === "settle"));
-      else if (action.do === "rename") await each(chats, (chat) => client().renameThread(chat, action.title));
-      else if (action.do === "delete") await each(chats, (chat) => client().deleteThread(chat));
-      else if (action.do === "snooze") snoozed.update((map) => new Map([...map, ...chats.map((chat) => [chatKey(chat), action.until] as const)]));
-      else if (action.do === "wake") wake();
-      else if (action.do === "archive") archived.update((set) => new Set([...set, ...chats.map(chatKey)]));
-      else if (action.do === "unarchive") archived.update((set) => new Set([...set].filter((key) => !chats.some((chat) => chatKey(chat) === key))));
-    },
+    run,
     next: (parked) => {
-      const gone = new Set(parked.map(chatKey));
+      const gone = new Set(parked.map(rowKey));
       const list = keys().filter((key) => rows().get(key)?.thread?.look === "card");
       const at = list.findIndex((key) => gone.has(key));
       const to = [...list.slice(at + 1), ...list.slice(0, Math.max(at, 0)).reverse()].find((key) => !gone.has(key));
@@ -168,18 +179,28 @@ export function fixtureSidebar(): SidebarData {
     },
     dropTarget: () => null,
     drop: async () => {},
-    loadOlder: () => {},
-    search: (query) => {
-      const words = query.trim().toLowerCase();
-      return {
-        query,
-        searching: false,
-        failed: false,
-        hits: present()
-          .filter((thread) => thread.title.toLowerCase().includes(words))
-          .map((thread) => ({ server: thread.server, thread: thread.id, title: thread.title, project: projectKey(thread), projectTitle: title(thread), settled: thread.settled, time: thread.updatedAt, pullRequest: null, excerpt: null })),
-      };
+    dropProject: () => null,
+    canSnoozeGroup: () => false,
+    runGroup: async () => {},
+    editGroup: async () => {},
+    iconProblem: () => null,
+    undo: async () => {
+      const last = back;
+      back = null;
+      if (last) await run(last.chats, last.action);
     },
+    lookUp: () => {},
+    messages: () => "idle",
+    search: (query) => present().filter((thread) => has(thread.title, query)).map(hit),
+    recent: (count) => [...present()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, count).map(hit),
+    latest: (project) => {
+      const thread = [...present()].filter((item) => projectKey(item) === project).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      return thread ? { server: thread.server, thread: thread.id } : null;
+    },
+    searchProjects: (query) => projects().filter((project) => has(project.title, query)).map((project) => project.key),
+    rank: (query, names) => names.flatMap((item, at) => ([item.name, ...item.words].some((text) => has(text, query)) ? [at] : [])),
+    moveToProject: async () => {},
+    becomeProject: async () => {},
     setProjectPinned: async (key, on) => {
       const id = key.slice(key.indexOf("/") + 1);
       pinned.update((set) => new Set(on ? [...set, id] : [...set].filter((other) => other !== id)));

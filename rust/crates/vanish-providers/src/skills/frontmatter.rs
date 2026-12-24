@@ -112,8 +112,9 @@ pub(super) fn quote_special(head: &str) -> String {
         .into_owned()
 }
 
-/// The fields of a head; none when it says nothing. Fails when it is not a YAML map.
-pub(super) fn fields(head: &str) -> Result<Option<Fields>, ()> {
+/// The fields of a head; none when it says nothing. Fails when it is not a YAML map; `or_list`
+/// takes a list for a map without fields.
+pub(super) fn fields(head: &str, or_list: bool) -> Result<Option<Fields>, ()> {
     let mut events = Parser::new_from_str(head);
     let mut next = move || match events.next() {
         Some(Ok((event, _))) => Ok(event),
@@ -127,6 +128,10 @@ pub(super) fn fields(head: &str) -> Result<Option<Fields>, ()> {
             _ if found.is_some() => return Err(()),
             Event::Scalar(text, ScalarStyle::Plain, ..) if is_null(&text) => {}
             Event::MappingStart(..) => found = Some(mapping(&mut next)?),
+            list @ Event::SequenceStart(..) if or_list => {
+                skip(list, &mut next)?;
+                found = Some(Fields::new());
+            }
             _ => return Err(()),
         }
     }
