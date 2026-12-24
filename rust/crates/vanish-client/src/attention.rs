@@ -20,6 +20,8 @@ const UNSUPPORTED: &str = "This server cannot send background notifications.";
 pub enum Attention {
     Finished,
     Failed,
+    /// A run ended at a usage limit.
+    Limited,
     Approval,
     Question,
     /// Answered or opened elsewhere: take down the notification `clears` names.

@@ -1,4 +1,4 @@
-//! Signed URLs, with the cases of `AssetAccess.test.ts`, and the answers they serve.
+//! Signed URLs and the answers they serve.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
