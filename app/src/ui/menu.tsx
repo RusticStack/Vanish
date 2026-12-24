@@ -1,6 +1,6 @@
 import { signal, Text, View, type JSX } from "nsh";
 import { ContextMenu as BaseContext, Menu as Base, MenuItem as BaseItem, MenuSeparator as BaseSeparator, Submenu as BaseSubmenu } from "nsh/base";
-import { cx, popupFrom, popupSurface, popupTransition } from "./cx";
+import { cx, popupFrom, popupMargin, popupSurface, popupTransition } from "./cx";
 import { Icon, type IconName } from "./icon";
 import { Kbd } from "./kbd";
 import { tooltip } from "./tooltip";
@@ -129,6 +129,7 @@ export function Menu(props: MenuProps) {
       align={props.align ?? "start"}
       placement={props.placement ?? "bottom"}
       offset={4}
+      margin={popupMargin}
       popupClass={cx(popup, props.class)}
       popupStartingClass={popupFrom}
       popupEndingClass="opacity-0"
@@ -149,6 +150,7 @@ export function ContextMenu(props: { trigger: JSX.Element; items: readonly MenuE
       class={props.class}
       trigger={props.trigger}
       disabled={props.disabled}
+      margin={popupMargin}
       popupClass={popup}
       popupStartingClass={popupFrom}
       popupEndingClass="opacity-0"

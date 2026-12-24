@@ -26,6 +26,7 @@ mod files;
 mod git;
 pub mod live;
 mod log;
+mod machine_load;
 mod machines;
 mod new_project;
 mod orca;
@@ -75,6 +76,8 @@ fn native(registry: &mut Registry) {
         .module::<sidebar::Sidebar>()
         .class::<thread_panel::ThreadPanelFeed>()
         .class::<dev_servers::DevServers>()
+        .class::<machine_load::MachineLoad>()
+        .module::<machine_load::MachineWarnings>()
         .class::<family::FamilyFeed>()
         .class::<family::AgentsFeed>()
         .class::<family::SideThreadFeed>()

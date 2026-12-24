@@ -9,6 +9,7 @@ import { sidebarData, type ThreadRow } from "./data";
 import { ThreadDetails } from "./details";
 import { DropLine, dragging, rowDrag, sweepDrag, sweptBy } from "./drag";
 import { jumpHints } from "./keys";
+import { machines } from "./machines";
 import { snoozeEntries, threadEntries } from "./menus";
 import { ProjectBadge } from "./project-badge";
 import { clearSelection, isSelected, renaming, selectionSize, selectTo, toggleSelected } from "./state";
@@ -19,12 +20,25 @@ const chatOf = (row: ThreadRow): ChatRef => ({ server: row.server, thread: row.t
 /** The row whose snooze menu is open. Its actions stay while the pointer is in the menu. */
 const snoozing = signal<string | null>(null);
 
+/** The row that was pressed. Its details stay away until the pointer leaves it, also when it moves in the list meanwhile. */
+const quiet = signal<string | null>(null);
+
 /** What a row is called after its title: its state and project. */
 function words(row: ThreadRow) {
   return [statusWords(row.status), row.projectTitle, row.pinned ? "Pinned" : null].filter(Boolean).join(", ");
 }
 
-function Title(props: { id: string; row: ThreadRow; class?: string }) {
+const isBusy = (row: ThreadRow) => row.status === "preparing" || row.status === "working" || row.status === "goal";
+
+/** Titles that need no look stand back until the pointer or the keyboard is on their row. */
+function titleInk(row: ThreadRow) {
+  if (row.section === "settled" || row.section === "snoozed")
+    return cx("group-hover:text-sidebar-foreground group-focus-visible:text-sidebar-foreground", row.recedes ? "text-sidebar-label" : "text-sidebar-muted-foreground");
+  if (row.recedes) return "text-sidebar-foreground/75 group-hover:text-sidebar-foreground group-focus-visible:text-sidebar-foreground";
+  return "font-medium text-sidebar-foreground";
+}
+
+function Title(props: { id: string; row: ThreadRow }) {
   let text = "";
   const finish = (save: boolean) => {
     if (untracked(renaming) !== props.id) return;
@@ -36,7 +50,7 @@ function Title(props: { id: string; row: ThreadRow; class?: string }) {
     <If
       when={renaming() === props.id}
       else={
-        <Text class={cx("min-w-0 flex-1 truncate text-sm", props.row.recedes ? "text-sidebar-muted-foreground" : "font-medium text-sidebar-foreground", props.class)}>
+        <Text class={cx("min-w-0 flex-1 truncate text-sm", titleInk(props.row))}>
           {props.row.title}
         </Text>
       }
@@ -102,6 +116,15 @@ function Actions(props: { id: string; row: ThreadRow }) {
 }
 
 const sweepIcons = { settle: "circle-check", unsettle: "undo-2", wake: "alarm-clock-off" } as const;
+
+/** The computer runs short and this thread's agent is among the largest there. */
+function Heavy(props: { row: ThreadRow }) {
+  return (
+    <If when={machines().note(chatOf(props.row))}>
+      {(note) => <View accessible accessibilityLabel={note()}><Icon name="triangle-alert" size="xs" tone="warning" /></View>}
+    </If>
+  );
+}
 
 interface LineProps {
   id: string;
@@ -176,6 +199,7 @@ function Card(props: LineProps) {
         <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.projectTitle ?? "No project"}</Text>
         <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
         <View class="flex-1" />
+        <Heavy row={props.row} />
         <End id={props.id} row={props.row} jump={props.jump} pointed={props.pointed} />
       </View>
       <View class="min-h-5 flex-row items-center gap-1.5">
@@ -216,8 +240,9 @@ function Line(props: LineProps) {
     <View class="w-full gap-0.5">
       <View class="min-h-5 flex-row items-center gap-1.5">
         <If when={alone()}><Mark row={props.row} class="opacity-60" /></If>
-        <Title id={props.id} row={props.row} class={props.row.section === "settled" || props.row.section === "snoozed" ? "font-normal text-sidebar-muted-foreground" : ""} />
+        <Title id={props.id} row={props.row} />
         <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
+        <Heavy row={props.row} />
         <End id={props.id} row={props.row} jump={props.jump} pointed={props.pointed} />
       </View>
       <If when={props.row.look === "folderTwoLines" || props.row.look === "member"}>
@@ -241,9 +266,7 @@ const insets = { card: "px-2.5 py-2", slim: "min-h-9 px-2.5 py-1", folder: "min-
 
 export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | null }): JSX.Element {
   const chat = () => chatOf(props.row);
-  // A press closes the card; it comes back once the pointer left the row and returned.
-  const pressed = signal(false);
-  // Actions are made for the row under the pointer only: made for every row, they cost a third of the list.
+  // Actions are made for the row under the pointer only, which leaves less to build for each row while scrolling.
   const pointed = signal(false);
   const press = (modifiers: { control: boolean; shift: boolean }, clicks: number) => {
     if (untracked(renaming) === props.id) return;
@@ -257,14 +280,14 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
       items={threadEntries(props.row)}
       trigger={
         <HoverCard
-          disabled={pressed() || renaming() !== null || snoozing() !== null || dragging() || selectionSize() > 0}
+          disabled={quiet() === props.id || renaming() !== null || snoozing() !== null || dragging() || selectionSize() > 0}
           trigger={
             <View
               class={cx(
                 "group my-0.5 justify-center rounded-md data-dragging:opacity-50",
                 insets[props.row.look],
                 props.row.open ? "bg-sidebar-active" : isSelected(props.id) || sweptBy(props.id) ? "bg-sidebar-selected" : cx(groupTint(props.row), "hover:bg-sidebar-hover"),
-                props.row.recedes && !props.row.open && props.row.status !== "none" && "opacity-70",
+                props.row.recedes && isBusy(props.row) && "opacity-70 hover:opacity-100 focus-visible:opacity-100",
                 focusRing,
               )}
               role="button"
@@ -273,11 +296,11 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
               accessibilityLabel={props.row.title}
               accessibilityValue={{ text: words(props.row) }}
               accessibilityState={{ selected: isSelected(props.id), current: props.row.open ? "page" : undefined }}
-              onPressDown={() => pressed.set(true)}
+              onPressDown={() => quiet.set(props.id)}
               onMouseEnter={() => pointed.set(true)}
               onMouseLeave={() => {
                 pointed.set(false);
-                pressed.set(false);
+                quiet.set(null);
               }}
               onPress={(event) => press(event.modifiers, event.clickCount)}
               onKeyDown={(event) => {
