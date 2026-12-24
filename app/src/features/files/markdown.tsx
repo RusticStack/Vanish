@@ -9,7 +9,7 @@ import type { TextControl } from "./editor";
 import type { FilePlace } from "./open";
 import { linkedFrom, placeIn } from "./paths";
 
-const parts: TextViewClasses = {
+export const markdownParts: TextViewClasses = {
   heading: "mt-4 font-semibold text-foreground first:mt-0",
   heading1: "text-[22px] leading-[28px]",
   heading2: "text-[18px] leading-[24px]",
@@ -166,10 +166,10 @@ export function MarkdownView(props: {
               ref={(ref: TextViewRef) => (text = ref)}
               markdown={markdown()}
               options={{ html: true, math: setting("mathRenderingEnabled") }}
-              classes={parts}
+              classes={markdownParts}
               selectable
               searchMatches={marks()}
-              currentSearchMatch={found().ranges.length > MARKS ? 0 : current()}
+              currentSearchMatch={found().ranges.length === 0 ? undefined : found().ranges.length > MARKS ? 0 : current()}
               renderCodeBlock={(block) => <CodeBlock code={block.code} language={block.language} />}
               renderImage={(image) => <Picture src={image.src} name={image.alt ?? ""} document={path} server={props.server} folder={props.folder} />}
               onLinkPress={(event) => void open(event.url)}

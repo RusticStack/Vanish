@@ -16,11 +16,11 @@ pub(crate) mod orphans;
 pub mod presentation;
 mod pump;
 mod release;
+pub mod replay;
 mod run;
 mod shared;
 mod stall;
 mod trim;
-pub mod replay;
 
 use std::collections::BTreeMap;
 use std::path::Path;

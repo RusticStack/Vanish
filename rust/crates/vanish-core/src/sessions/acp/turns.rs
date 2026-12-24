@@ -15,13 +15,14 @@ use vanish_contracts::{
     TurnTokenUsage,
 };
 
+use super::background::Detached;
 use super::input::{Delivery, is_compaction};
 use super::plans::{self, Change, Plans};
 use super::records::{Records, read};
 use super::requests::Pending;
 use super::steer::{self, Action, Output, Queued, Steering};
 use super::text::{Ink, Kind, Texts};
-use super::tools::{self, COMPACTION, Call};
+use super::tools::{self, COMPACTION, Call, Waits};
 use super::usage::TurnUsage;
 use crate::ids;
 use crate::model::{IdSource, SteerStatus, TerminalStatus, TurnInput, TurnTerminal, Update};
@@ -37,10 +38,13 @@ const REPLY_QUIET: Duration = Duration::from_secs(2 * 60);
 const CANCEL_GRACE: Duration = Duration::from_secs(3);
 /// Silence after which a prompt is given up.
 const INACTIVITY: Duration = Duration::from_secs(15 * 60);
-/// Silence after which work the turn waits for is given up.
-const HOLD: Duration = Duration::from_secs(30 * 60);
+/// Silence after which work the turn or the thread waits for is given up.
+pub(super) const HOLD: Duration = Duration::from_secs(30 * 60);
 /// A deadline seen this late passed while the computer slept, which is no silence of the agent.
-const OVERSLEPT: Duration = Duration::from_secs(60);
+pub(super) const OVERSLEPT: Duration = Duration::from_secs(60);
+/// `agy` answers a prompt only once its background commands ended. A reply that ended in text
+/// and is followed by nothing for this long is complete.
+const REPLY_COMPLETE: Duration = Duration::from_secs(10);
 
 macro_rules! ink {
     ($turn:ident, $now:expr) => {
@@ -64,9 +68,9 @@ pub(super) struct Around<'a> {
 }
 
 /// A prompt the agent has not answered.
-struct Sent {
+pub(super) struct Sent {
     sequence: u64,
-    delivery: Delivery,
+    pub delivery: Delivery,
     /// The message that steered the turn with it.
     steer: Option<MessageId>,
 }
@@ -118,6 +122,10 @@ pub(super) struct Turn {
     usage: TurnUsage,
     /// A reply began and its end was not reported.
     reply_open: bool,
+    /// The last output was text.
+    ends_in_text: bool,
+    /// When a reply ended in text, until something follows it.
+    replied: Option<Instant>,
     /// How the turn ends once nothing more is expected: the prompt was answered.
     settled: Option<TerminalStatus>,
     finish_at: Option<Instant>,
@@ -170,6 +178,8 @@ impl Turn {
             sent: 0,
             usage: TurnUsage::default(),
             reply_open: false,
+            ends_in_text: false,
+            replied: None,
             settled: None,
             finish_at: None,
             last_word: Instant::now(),
@@ -221,6 +231,7 @@ impl Turn {
         self.sent += 1;
         self.settled = None;
         self.finish_at = None;
+        self.replied = None;
         self.last_word = Instant::now();
         self.prompts.insert(
             rpc,
@@ -349,7 +360,28 @@ impl Turn {
 
     /// Work the agent goes on from by itself, or a question it waits for.
     fn is_held(&self) -> bool {
-        !self.pending.is_empty() || self.calls.values().any(Call::outlives_prompt)
+        let waits = |call: &Call| call.waits == Waits::Turn && call.wakes_agent();
+        !self.pending.is_empty() || self.calls.values().any(waits)
+    }
+
+    /// When the turn ends although its prompt is open, because only background commands are
+    /// left: its own, or with `background` those of an earlier turn.
+    fn outrun(&self, background: bool) -> Option<Instant> {
+        let mut open = self.calls.values().filter(|call| call.is_open()).peekable();
+        let only_commands = (background || open.peek().is_some())
+            && open.all(Call::is_background_command)
+            && self.pending.is_empty();
+        let replied = self.replied.filter(|_| only_commands)?;
+        (self.settled.is_none() && !self.interrupted).then(|| replied + REPLY_COMPLETE)
+    }
+
+    /// The turn no longer waits for what the agent goes on from.
+    fn release(&mut self, waits: Waits) {
+        for call in self.calls.values_mut() {
+            if call.waits == Waits::Turn && call.wakes_agent() {
+                call.waits = waits;
+            }
+        }
     }
 
     /// Sets when a settled turn ends, after anything that may keep it open.
@@ -379,25 +411,41 @@ impl Turn {
         (!busy).then(|| self.last_word + INACTIVITY)
     }
 
-    pub(super) fn deadline(&self) -> Option<Instant> {
-        [self.texts.due(), self.finish_at, self.silence_ends()]
-            .into_iter()
-            .flatten()
-            .min()
+    /// `background`: commands of an earlier turn still run.
+    pub(super) fn deadline(&self, background: bool) -> Option<Instant> {
+        [
+            self.texts.due(),
+            self.finish_at,
+            self.outrun(background),
+            self.silence_ends(),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     /// Writes text that is due. Some when the turn is over; the agent is then given up when it
     /// said nothing.
-    pub(super) fn on_timer(&mut self, at: Instant, now: DateTimeUtc) -> Option<Expired> {
+    pub(super) fn on_timer(
+        &mut self,
+        at: Instant,
+        now: DateTimeUtc,
+        background: bool,
+    ) -> Option<Expired> {
         self.texts.flush(at, ink!(self, now), &mut self.out);
         if self.finish_at.is_some_and(|finish| finish <= at) {
             return self.settled.map(Expired::Settled);
+        }
+        if self.outrun(background).is_some_and(|due| due <= at) {
+            self.release(Waits::Thread);
+            return Some(Expired::Settled(TerminalStatus::Completed));
         }
         let due = self.silence_ends().filter(|due| *due <= at)?;
         if at.duration_since(due) > OVERSLEPT {
             self.last_word = at;
             return None;
         }
+        self.release(Waits::Nobody);
         Some(self.settled.map_or(Expired::Silent, Expired::Settled))
     }
 
@@ -410,6 +458,7 @@ impl Turn {
         match kind {
             "usage_update" => {
                 self.reply_open = false;
+                self.replied = self.ends_in_text.then(Instant::now);
                 let action = self.steering.reply_ended();
                 self.act(action, around.now);
             }
@@ -471,9 +520,16 @@ impl Turn {
     }
 
     fn output(&mut self, output: Output, now: DateTimeUtc) {
-        self.reply_open = true;
+        self.goes_on(output == Output::Message);
         let action = self.steering.output(output);
         self.act(action, now);
+    }
+
+    /// The agent is in the middle of a reply.
+    fn goes_on(&mut self, with_text: bool) {
+        self.reply_open = true;
+        self.ends_in_text = with_text;
+        self.replied = None;
     }
 
     fn act(&mut self, action: Action, now: DateTimeUtc) {
@@ -524,11 +580,11 @@ impl Turn {
         let silent = !self.reply_open
             && update["sessionUpdate"] == "tool_call_update"
             && matches!(update["status"].as_str(), None | Some("in_progress"))
-            && known.is_some_and(|call| call.state.kind() == Some("execute"));
+            && known.is_some_and(Call::is_background_command);
         let known = known.is_some();
         if !silent {
             if known {
-                self.reply_open = true;
+                self.goes_on(false);
             } else {
                 self.output(Output::Tool, around.now);
             }
@@ -609,32 +665,37 @@ impl Turn {
             self.texts.tool_started(ink!(self, now), &mut self.out);
         }
         let position = self.positions.get(&native_id, now);
-        let (node, base) = self
+        if !id.starts_with(COMPACTION) {
+            let place = (native_id.as_str(), id, position);
+            let rows = tools::rows(&self.records, place, call, around.cwd, now);
+            self.out.extend(rows);
+            return;
+        }
+        let (node, mut base) = self
             .records
             .tool(&native_id, id, position, call.status(), now);
-        let item = if id.starts_with(COMPACTION) {
-            let driver = Some(self.records.scope.driver.clone());
-            turn_item!(base, Compaction(OrchestrationV2TurnItemCompaction) {
-                driver: driver,
-                summary: call.state.output().and_then(vanish_acp::output_text),
-                before_token_count: around.used_tokens,
-                after_token_count: None,
-            })
-        } else {
-            tools::item(base, &call.state, around.cwd)
-        };
+        base.title = call.state.text_field("title").map(str::to_owned);
+        let driver = Some(self.records.scope.driver.clone());
+        let item = turn_item!(base, Compaction(OrchestrationV2TurnItemCompaction) {
+            driver: driver,
+            summary: call.state.output().and_then(vanish_acp::output_text),
+            before_token_count: around.used_tokens,
+            after_token_count: None,
+        });
         self.out.push(node);
         self.out.push(self.records.scope.item_update(item));
     }
 
-    /// Gives calls the agent will not finish a last state.
+    /// Gives calls the agent will not finish a last state. After a completed turn, commands
+    /// nobody waits for run on.
     fn end_calls(&mut self, status: Status, only_unstarted: bool, around: &mut Around<'_>) {
+        let run_on = status == Status::Completed;
         let open: Vec<String> = self
             .calls
             .iter()
             .filter(|(_, call)| match call.status() {
                 Status::Pending => true,
-                Status::Running => !only_unstarted,
+                Status::Running => !only_unstarted && !(run_on && call.waits != Waits::Turn),
                 _ => false,
             })
             .map(|(id, _)| id.clone())
@@ -751,7 +812,7 @@ impl Turn {
         self.last_word = Instant::now();
         let known = call.is_some_and(|id| self.calls.contains_key(id));
         let child = call.is_some_and(|id| is_forwarded_child_call(id, &self.session_id));
-        self.reply_open = true;
+        self.goes_on(false);
         if !known && !child && self.steering.asked() {
             self.release_steers(now);
         }
@@ -769,7 +830,7 @@ impl Turn {
     /// The user answered, so the agent goes on.
     pub(super) fn resumed(&mut self) {
         self.last_word = Instant::now();
-        self.reply_open = true;
+        self.goes_on(false);
         self.steering.resumed();
         self.arm();
     }
@@ -800,11 +861,9 @@ impl Turn {
     /// Marks whether the turn waits for background commands. True when there are any.
     pub(super) fn await_background(&mut self, awaited: bool) -> bool {
         let mut matched = false;
-        for call in self.calls.values_mut() {
-            let was = std::mem::replace(&mut call.released, false);
-            let outlives = call.outlives_prompt();
-            call.released = if outlives { !awaited } else { was };
-            matched |= outlives && (awaited || !was);
+        for call in self.calls.values_mut().filter(|call| call.wakes_agent()) {
+            matched |= awaited || call.waits == Waits::Turn;
+            call.waits = if awaited { Waits::Turn } else { Waits::Nobody };
         }
         self.arm();
         matched
@@ -835,6 +894,30 @@ impl Turn {
                 self.show_compaction(now);
             }
         }
+    }
+
+    /// The commands that run on after the turn completed.
+    pub(super) fn detach(&mut self, now: DateTimeUtc) -> Vec<(String, Detached)> {
+        let mut detached = Vec::new();
+        for (id, call) in std::mem::take(&mut self.calls) {
+            if call.is_open() {
+                let native_id = format!("{}:tool:{id}", self.session_id);
+                let command = Detached {
+                    awaited: (call.waits == Waits::Thread).then(Instant::now),
+                    records: self.records.clone(),
+                    position: self.positions.get(&native_id, now),
+                    native_id,
+                    call,
+                };
+                detached.push((id, command));
+            }
+        }
+        detached
+    }
+
+    /// The prompts the agent may still answer.
+    pub(super) fn take_prompts(&mut self) -> HashMap<i64, Sent> {
+        std::mem::take(&mut self.prompts)
     }
 
     /// The row of a `/compact` whose compaction the agent did not report.

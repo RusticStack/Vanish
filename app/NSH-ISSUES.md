@@ -10,3 +10,7 @@ One entry per problem: what happens, the workaround. None of them has a repro ap
 6. **Headless tests did not run `quit` listeners** on `app.window("main").pressClose()` or `app.quit()`. The quit path was checked in a release build.
 7. **The Windows release runner has no `--background`**, so a measuring build needs `<Window activate={false}>` to leave the keyboard alone. `nsh test --target windows --headless` needs nothing.
 8. **`nsh test <folder>` takes the folder for an app** ("no App.tsx"), although its help says it runs the folder's tests. Name the test file.
+9. **`DiffView` gives a file header and a separator exactly one line height** (20 points here), whatever `renderFileHeader` and `renderSeparator` return. Headers of the diff panel are built to fit one line.
+10. **`DiffView` leaves one empty separator row under the header of a file without shown lines** (a folded or a binary file), and calls `renderSeparator` for it. The panel uses the row: it holds the note of a file without lines, and stays blank for a folded one.
+11. **A new `patch` of `DiffView` builds every header and separator again**, also of files that did not change. What a header knows (folds, whole file) is kept in Rust, not in signals of the header.
+12. **`spawn` panics in a function or class that TSX calls** ("no reactive runtime: signals are used on the engine thread, while components run"), also inside `Owner::detached().run(...)`. It compiles and passes the crate's tests, and fails only in the running app. `live::keep_running` does the same work from `Live.run()`.

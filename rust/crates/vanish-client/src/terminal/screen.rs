@@ -291,7 +291,10 @@ impl Screen {
         grid.update_history(HOT_LIMIT);
         // Should a line wrap differently here, the newer rows keep their numbers.
         let missing = before.saturating_sub(self.history.rows() + self.hot());
-        debug_assert_eq!(missing, dropped, "a moved line takes as many rows as before");
+        debug_assert_eq!(
+            missing, dropped,
+            "a moved line takes as many rows as before"
+        );
         self.base += missing as u64;
     }
 
@@ -627,6 +630,20 @@ impl Screen {
         (from < to).then_some((from as u16, to as u16))
     }
 
+    /// The first and the last row with something selected, from 1 for the oldest row.
+    #[must_use]
+    pub fn selected_rows(&self) -> Option<(usize, usize)> {
+        let selection = self
+            .selection
+            .as_ref()
+            .filter(|selection| selection.start < selection.end)?;
+        let last = selection.end.row - u64::from(selection.end.column == 0);
+        Some((
+            self.index(selection.start.row) + 1,
+            self.index(last.max(selection.start.row)) + 1,
+        ))
+    }
+
     /// The selected text. Rows that only wrapped are one line, and blanks at a line's end are
     /// left out.
     #[must_use]
@@ -701,10 +718,7 @@ impl Screen {
         let index = self.index(at.row);
         let (first, rows) = self.whole_line(index);
         let text: String = rows.iter().map(|row| row.text.as_str()).collect();
-        let before: usize = rows[..index - first]
-            .iter()
-            .map(|row| row.text.len())
-            .sum();
+        let before: usize = rows[..index - first].iter().map(|row| row.text.len()).sum();
         let byte = before + rows[index - first].byte_at(at.column);
         let ends = |c: char| WORD_ENDS.contains(c);
         let Some(pressed) = text[byte..].chars().next() else {
@@ -759,10 +773,7 @@ impl Screen {
         if cell >= pressed.width {
             return Vec::new();
         }
-        let before: usize = rows[..index - first]
-            .iter()
-            .map(|row| row.text.len())
-            .sum();
+        let before: usize = rows[..index - first].iter().map(|row| row.text.len()).sum();
         let byte = before + pressed.byte_at(cell);
         let top = self.top();
         let hit = |start: usize, end: usize| {
@@ -967,7 +978,9 @@ impl Screen {
         if row >= top && row < top + rows {
             return;
         }
-        let above = self.index(row).saturating_sub(usize::from(self.size.rows) / 2);
+        let above = self
+            .index(row)
+            .saturating_sub(usize::from(self.size.rows) / 2);
         self.scroll_to(above);
     }
 

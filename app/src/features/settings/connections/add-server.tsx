@@ -1,6 +1,7 @@
 // Adding a server: a name from the ssh config or an address, a look at it, then installing Vanish there.
 import { computed, resource, signal, Text, untracked, View } from "nsh";
-import { Button, Dialog, Field, Icon, Input, ListRow, ScrollArea, SearchInput, Skeleton, Spinner } from "../../../ui";
+import { registerCommands, shortcutFor } from "../../../shell/api";
+import { Button, Dialog, Field, Icon, Input, Kbd, ListRow, ScrollArea, SearchInput, Skeleton, Spinner } from "../../../ui";
 import { attempt } from "../accounts/parts";
 import type { DiscoveredHost, Probe, SshTarget } from "./data";
 import { connectionsData } from "./source";
@@ -18,11 +19,15 @@ function Form(props: { target: SshTarget; problem: string | null; onChange: (cha
   const data = connectionsData();
   const hosts = resource(() => data.hosts());
   const added = () => new Set(data.machines().filter((machine) => machine.kind === "ssh").map((machine) => machine.address));
-  const matches = () => {
+  const matches = computed(() => {
     const query = props.target.host.trim().toLowerCase();
     return (hosts() ?? []).filter((host) => !added().has(hostAddress(host)) && (!query || host.alias.toLowerCase().includes(query) || host.hostname.toLowerCase().includes(query)));
-  };
-  const list = computed(() => (hosts.state() === "pending" ? "loading" : hosts.error() ? "failed" : matches().length > 0 ? "some" : "none"));
+  });
+  const choose = (host: DiscoveredHost) => props.onChange({ host: host.alias, username: host.username ?? "", port: host.port ? String(host.port) : "" });
+  // The shortcuts of the first nine threads choose a server while this list is there.
+  const jumps = Array.from({ length: 9 }, (_, index) => `thread.jump.${index + 1}`);
+  registerCommands(jumps.map((id, index) => ({ id, enabled: () => index < matches().length, run: () => choose(untracked(matches)[index]!) })));
+  const list = computed(() => (hosts.state() === "pending" ? "loading" : hosts.error() ? "failed" : matches().length > 0 ? "some" : hosts()?.length && props.target.host.trim() ? "noMatch" : "none"));
   return (
     <View class="gap-4">
       <Field label="Server" help="A name from your ssh config, or an address." error={props.problem ?? undefined}>
@@ -39,19 +44,26 @@ function Form(props: { target: SshTarget; problem: string | null; onChange: (cha
         <ScrollArea class="max-h-44 rounded-lg border border-border">
           <View class="p-1" role="list" accessibilityLabel="Known servers">
             <Each of={matches()} key={(host) => `${host.source}:${host.alias}:${host.port ?? ""}`}>
-              {(host) => (
+              {(host, index) => (
                 <ListRow
                   title={host().alias}
                   icon="server"
                   selected={props.target.host === host().alias}
                   accessibilityLabel={`${host().alias}, ${hostAddress(host())}`}
-                  trailing={hostAddress(host()) === host().alias ? undefined : <Text class="min-w-0 shrink text-xs text-muted-foreground truncate">{hostAddress(host())}</Text>}
-                  onPress={() => props.onChange({ host: host().alias, username: host().username ?? "", port: host().port ? String(host().port) : "" })}
+                  trailing={
+                    <>
+                      <If when={hostAddress(host()) !== host().alias}><Text class="min-w-0 shrink text-xs text-muted-foreground truncate">{hostAddress(host())}</Text></If>
+                      <If when={jumps[index()] && shortcutFor(jumps[index()]!)}>{(keys) => <Kbd keys={keys()} />}</If>
+                    </>
+                  }
+                  onPress={() => choose(host())}
                 />
               )}
             </Each>
           </View>
         </ScrollArea>
+      ) : list() === "noMatch" ? (
+        <Text class="text-xs text-muted-foreground">{`No server in your ssh config matches “${props.target.host.trim()}”. An address still works.`}</Text>
       ) : null}
       <View class="flex-row gap-3">
         <Field class="min-w-0 flex-1" label="User name">

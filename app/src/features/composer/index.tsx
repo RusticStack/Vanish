@@ -1,6 +1,7 @@
 // Where the user writes to the agents, and where the agents' requests are answered.
 import { computed, cleanup, effect, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
 import { currentWindow } from "nsh/desktop";
+import { Live } from "vanish-native";
 import { Button, cx, editableFocus, Icon, toast } from "../../ui";
 import {
   attempt,
@@ -18,6 +19,8 @@ import {
   shortcutFor,
   type ChatProps,
 } from "../../shell/api";
+import { scrollChat } from "../../shell/chat-scroll";
+import { BranchNotice } from "../../shell/git";
 import { AddSecretDialog } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
 import { composing, provideComposing, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
@@ -26,6 +29,7 @@ import { fixtureComposing } from "./fixture";
 import { AttachButton, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
 import { deliveryFor, LARGE_PASTE, tokenText, tooLong } from "./logic";
 import { ModelPicker } from "./model-picker";
+import { nativeComposing } from "./native";
 import { editKey, outbox, sideChatStarted, type Intent } from "./outbox";
 import { questionFlow } from "./question";
 import { GoalLine, Notices, Queue } from "./queue";
@@ -35,7 +39,7 @@ import { appendDraft, composerState, frontRequest, hasKeys, takeKeys, typingGate
 import { Strip } from "./strip";
 import { SuggestionList, suggestions } from "./suggestions";
 
-provideComposing(fixtureComposing);
+provideComposing(Live.fixtures() ? fixtureComposing : nativeComposing);
 
 /** A lost connection is mentioned after this long: most come back sooner. */
 const OFFLINE_AFTER = 2_000;
@@ -334,6 +338,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
           <Queue data={data} editing={state.editing()} onEdit={edit} />
         </If>
         <Requests data={data} state={state} requests={waiting()} fieldFocused={fieldFocused()} onCard={(made) => (card = made)} />
+        <If when={target.chat}>{(chat) => <BranchNotice chat={chat()} typed={hasContent()} />}</If>
         <View
           ref={(made: ViewRef) => box.set(made)}
           onLayout={(event) => width.set(event.bounds.size.width)}
@@ -378,6 +383,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
                   question()?.typed(typed);
                 }}
                 onEnter={onEnter}
+                onScrollChat={(to) => scrollChat(target.chat, to)}
                 onLeave={(step) => {
                   if (step === 1) afterField?.focus();
                   else if (card) card.focus();

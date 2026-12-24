@@ -5,12 +5,16 @@
 
 #[allow(dead_code, reason = "shared with the other tests")]
 mod common;
+#[allow(dead_code, reason = "shared with the other tests")]
+#[path = "common/peer.rs"]
+mod peer;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use common::{Folders, Peer};
+use common::{Folders, Program};
+use peer::Peer;
 use serde_json::{Value, json};
 use vanish_client::ChatKey;
 use vanish_client::FeedEvent;
@@ -38,8 +42,18 @@ fn database(path: &Path, sql: &str) -> Connection {
 }
 
 fn git(folder: &Path, arguments: &[&str]) {
-    let who = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
-    let done = Command::new("git").current_dir(folder).args(who).args(arguments).output().unwrap();
+    let who = [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+    ];
+    let done = Command::new("git")
+        .current_dir(folder)
+        .args(who)
+        .args(arguments)
+        .output()
+        .unwrap();
     assert!(done.status.success(), "{done:?}");
 }
 
@@ -56,20 +70,13 @@ fn link(at: &Path, target: &Path) {
     std::os::unix::fs::symlink(target, at).unwrap();
 }
 
-/// A program of this name that starts the fake one.
-fn install(bin: &Path, name: &str) {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake/vendors.mjs");
+/// A program of this name in the folder.
+fn install(folder: &Path, name: &str, command: &str) {
     #[cfg(windows)]
-    let (file, text) = (
-        format!("{name}.cmd"),
-        format!("@node \"{}\" {name} %*\r\n", script.display()),
-    );
+    let (file, text) = (format!("{name}.cmd"), format!("@{command} %*\r\n"));
     #[cfg(unix)]
-    let (file, text) = (
-        name.to_owned(),
-        format!("#!/bin/sh\nexec node '{}' {name} \"$@\"\n", script.display()),
-    );
-    let program = bin.join(file);
+    let (file, text) = (name.to_owned(), format!("#!/bin/sh\n{command} \"$@\"\n"));
+    let program = folder.join(file);
     std::fs::write(&program, text).unwrap();
     #[cfg(unix)]
     {
@@ -78,9 +85,35 @@ fn install(bin: &Path, name: &str) {
     }
 }
 
+/// Node.js by its full path: the accounts' own `PATH` holds the fakes and nothing else.
+fn node() -> PathBuf {
+    let name = format!("node{}", std::env::consts::EXE_SUFFIX);
+    let path = std::env::var_os("PATH").unwrap();
+    let found = std::env::split_paths(&path)
+        .map(|folder| folder.join(&name))
+        .find(|node| node.is_file());
+    found.expect("this test needs Node.js")
+}
+
+/// Every file and folder below.
+fn all(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(all(&path));
+        }
+        found.push(path);
+    }
+    found.sort();
+    found
+}
+
 /// A PC with Orca: one project with a worktree, an account of its own for Claude, and four chats.
 struct Pc {
     folders: Folders,
+    /// The home folder and the programs of whoever runs the test.
+    owner: tempfile::TempDir,
     log: PathBuf,
     project: PathBuf,
     worktree: PathBuf,
@@ -89,16 +122,33 @@ struct Pc {
 
 impl Pc {
     fn new() -> Self {
-        let mut folders = Folders::new();
+        let folders = Folders::new();
         let (home, project) = (folders.path("home"), folders.path("project"));
         let worktree = folders.path("feature");
         git(&project, &["init", "-q", "-b", "main"]);
         git(&project, &["commit", "-q", "--allow-empty", "-m", "Start"]);
-        git(&project, &["worktree", "add", "-q", "-b", "feature", worktree.to_str().unwrap()]);
+        git(
+            &project,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "feature",
+                worktree.to_str().unwrap(),
+            ],
+        );
 
-        let orca = home.join("orca");
+        let orca = home.join(if cfg!(windows) {
+            "AppData/Roaming/orca"
+        } else {
+            ".config/orca"
+        });
         let account = orca.join("claude-profiles/a1/home");
-        put(&orca.join("orca-profile-index.json"), &[json!({ "activeProfileId": "local-default" })]);
+        put(
+            &orca.join("orca-profile-index.json"),
+            &[json!({ "activeProfileId": "local-default" })],
+        );
         let profile = database(
             &orca.join("profiles/local-default/profile-state.db"),
             "CREATE TABLE profile_state_documents(domain TEXT PRIMARY KEY, payload TEXT, revision INTEGER);
@@ -106,13 +156,24 @@ impl Pc {
              CREATE TABLE profile_state_document_parts(domain TEXT, part_key TEXT, payload TEXT, ordinal INTEGER);",
         );
         for (domain, payload) in [
-            ("repos", json!([{ "id": "r1", "path": project, "displayName": "Moved", "kind": "git" }])),
-            ("settings", json!({ "claudeManagedAccounts": [
+            (
+                "repos",
+                json!([{ "id": "r1", "path": project, "displayName": "Moved", "kind": "git" }]),
+            ),
+            (
+                "settings",
+                json!({ "claudeManagedAccounts": [
                 { "id": "a1", "email": "one@example.invalid", "managedAuthRuntime": "host" },
-            ] })),
+            ] }),
+            ),
         ] {
             let row = (domain, payload.to_string());
-            profile.execute("INSERT INTO profile_state_documents VALUES (?1, ?2, 7)", row).unwrap();
+            profile
+                .execute(
+                    "INSERT INTO profile_state_documents VALUES (?1, ?2, 7)",
+                    row,
+                )
+                .unwrap();
         }
         let bound = json!({
             "providerHandleChain": [{ "handle": { "sessionId": CLAUDE } }],
@@ -122,35 +183,58 @@ impl Pc {
             &orca.join("agent-session-domain.db"),
             "CREATE TABLE agent_session_records(session_id TEXT, record_json TEXT);",
         )
-        .execute("INSERT INTO agent_session_records VALUES ('one', ?1)", [bound.to_string()])
+        .execute(
+            "INSERT INTO agent_session_records VALUES ('one', ?1)",
+            [bound.to_string()],
+        )
         .unwrap();
 
         for (id, request) in [(CLAUDE, "Ask Claude"), (OPEN, "Still open")] {
-            put(&home.join(format!(".claude/projects/demo/{id}.jsonl")), &[
-                json!({ "type": "user", "sessionId": id, "cwd": project,
+            put(
+                &home.join(format!(".claude/projects/demo/{id}.jsonl")),
+                &[
+                    json!({ "type": "user", "sessionId": id, "cwd": project,
                     "timestamp": "2026-01-02T03:04:05.000Z", "message": { "content": request } }),
-                json!({ "type": "assistant", "sessionId": id, "timestamp": "2026-01-02T03:04:06.000Z",
+                    json!({ "type": "assistant", "sessionId": id, "timestamp": "2026-01-02T03:04:06.000Z",
                     "message": { "model": "claude-test", "content": "Sure" } }),
-            ]);
+                ],
+            );
         }
         std::fs::create_dir_all(&account).unwrap();
         link(&account.join("projects"), &home.join(".claude/projects"));
         let open = json!({ "pid": std::process::id(), "sessionId": OPEN });
         put(&home.join(".claude/sessions/1.json"), &[open]);
-        put(&home.join(format!(".codex/sessions/2026/01/02/rollout-2026-01-02T03-04-05-{CODEX}.jsonl")), &[
-            json!({ "type": "session_meta", "payload": { "id": CODEX, "cwd": worktree, "thread_source": "user" } }),
-            json!({ "type": "event_msg", "payload": { "type": "user_message", "message": "Ask Codex" } }),
-            json!({ "type": "response_item", "payload": { "type": "message", "role": "assistant",
+        put(
+            &home.join(format!(
+                ".codex/sessions/2026/01/02/rollout-2026-01-02T03-04-05-{CODEX}.jsonl"
+            )),
+            &[
+                json!({ "type": "session_meta", "payload": { "id": CODEX, "cwd": worktree, "thread_source": "user" } }),
+                json!({ "type": "event_msg", "payload": { "type": "user_message", "message": "Ask Codex" } }),
+                json!({ "type": "response_item", "payload": { "type": "message", "role": "assistant",
                 "content": [{ "type": "output_text", "text": "Sure" }] } }),
-        ]);
+            ],
+        );
         let agy = home.join(".gemini/antigravity-cli");
-        put(&agy.join(format!("brain/{AGY}/.system_generated/logs/transcript.jsonl")), &[
-            json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+        put(
+            &agy.join(format!(
+                "brain/{AGY}/.system_generated/logs/transcript.jsonl"
+            )),
+            &[
+                json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
                 "content": "<USER_REQUEST>\nAsk Antigravity\n</USER_REQUEST>" }),
-            json!({ "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "content": "Sure" }),
-        ]);
+                json!({ "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "content": "Sure" }),
+            ],
+        );
         put(&agy.join(format!("conversations/{AGY}.db")), &[]);
-        let uri = format!("file:///{}", project.to_str().unwrap().replace('\\', "/").trim_start_matches('/'));
+        let uri = format!(
+            "file:///{}",
+            project
+                .to_str()
+                .unwrap()
+                .replace('\\', "/")
+                .trim_start_matches('/')
+        );
         database(
             &agy.join("conversation_summaries.db"),
             "CREATE TABLE conversation_summaries(conversation_id TEXT, title TEXT, workspace_uris TEXT,
@@ -162,51 +246,100 @@ impl Pc {
         )
         .unwrap();
 
-        let (bin, log) = (folders.path("bin"), folders.path("log"));
-        std::fs::create_dir_all(&bin).unwrap();
-        std::fs::create_dir_all(home.join("temp")).unwrap();
+        let (root, log) = (folders.root.path(), folders.path("log"));
         std::fs::write(&log, "").unwrap();
+        let fakes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake");
+        let start = [node(), fakes.join("vendors.mjs"), log.clone()]
+            .map(|path| format!("\"{}\"", path.display()))
+            .join(" ");
         for name in ["codex", "agy", "claude"] {
-            install(&bin, name);
+            install(root, name, &format!("{start} {name}"));
         }
-        let worker = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake/claude-worker");
-        folders.programs = Some(bin);
-        // As if Vanish was started from a terminal inside Orca.
-        folders.env = vec![
-            ("FAKE_LOG", log.clone().into()),
-            ("VANISH_CLAUDE_WORKER", worker.into()),
-            ("ORCA_PANE_KEY", "pane".into()),
-            ("CLAUDE_CONFIG_DIR", orca.join("claude-profiles/other/home").into()),
-        ];
-        // Chats in the system's temporary folder count as throwaways, and this PC lies in it.
-        for name in ["TMP", "TEMP", "TMPDIR"] {
-            folders.env.push((name, home.join("temp").into()));
+        let worker = json!(fakes.join("claude-worker/worker.mjs"));
+        let start = format!(
+            "import {{ pathToFileURL }} from \"node:url\";\nglobalThis.fakeLog = {};\nawait import(pathToFileURL({worker}));\n",
+            json!(log),
+        );
+        put(&root.join("claude-worker/worker.mjs"), &[]);
+        std::fs::write(root.join("claude-worker/worker.mjs"), start).unwrap();
+
+        let owner = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(owner.path().join("home/.claude/projects")).unwrap();
+        for name in ["codex", "agy", "claude", "gh", "npm", "orca"] {
+            let started = owner.path().join(format!("{name} was started"));
+            install(
+                owner.path(),
+                name,
+                &format!("echo > \"{}\"", started.display()),
+            );
         }
-        Self { folders, log, project, worktree, account }
+        Self {
+            folders,
+            owner,
+            log,
+            project,
+            worktree,
+            account,
+        }
+    }
+
+    /// As if whoever runs the test started Vanish in a terminal of their own Orca.
+    fn start(&self) -> Program {
+        self.folders.start_with(|command| {
+            let (own, home) = (self.owner.path(), self.owner.path().join("home"));
+            let found = Folders::search_path();
+            let path = std::iter::once(own.to_owned()).chain(std::env::split_paths(&found));
+            command
+                .env_remove("VANISH_REPLAY")
+                .env("VANISH_FAKE_PROGRAMS", self.folders.root.path())
+                .env("PATH", std::env::join_paths(path).unwrap())
+                .env("ORCA_PANE_KEY", "pane");
+            for name in [
+                "HOME",
+                "USERPROFILE",
+                "APPDATA",
+                "LOCALAPPDATA",
+                "XDG_CONFIG_HOME",
+            ] {
+                command.env(name, &home);
+            }
+            for name in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME"] {
+                command.env(name, home.join(name));
+            }
+        })
     }
 
     /// The conversations the programs opened, oldest first.
     fn opened(&self) -> Vec<Value> {
         let log = std::fs::read_to_string(&self.log).unwrap();
-        log.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+        log.lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
     }
 }
 
 fn same_folder(shown: &Value, folder: &Path) -> bool {
     let key = |path: &str| path.replace('\\', "/").trim_end_matches('/').to_lowercase();
-    shown.as_str().is_some_and(|shown| key(shown) == key(folder.to_str().unwrap()))
+    shown
+        .as_str()
+        .is_some_and(|shown| key(shown) == key(folder.to_str().unwrap()))
 }
 
 /// The outcome of each item, by its key.
 fn import(peer: &Peer, choices: Value) -> Vec<(String, Value)> {
     let choices: OrcaChoices = serde_json::from_value(choices).unwrap();
-    let mut feed = peer.client.watch::<m::OrcaImport>(peer.key.clone(), &choices);
+    let mut feed = peer
+        .client
+        .watch::<m::OrcaImport>(peer.key.clone(), &choices);
     let (began, mut report) = (Instant::now(), Vec::new());
     loop {
         match feed.try_next() {
             Some(FeedEvent::Value(progress)) => {
                 for item in &progress.items {
-                    report.push((item.key.clone(), serde_json::to_value(&item.outcome).unwrap()));
+                    report.push((
+                        item.key.clone(),
+                        serde_json::to_value(&item.outcome).unwrap(),
+                    ));
                 }
                 assert_eq!(progress.done, report.len() as u64);
                 if progress.done == progress.total {
@@ -217,13 +350,18 @@ fn import(peer: &Peer, choices: Value) -> Vec<(String, Value)> {
             Some(FeedEvent::Restarted) => panic!("the import started twice"),
             None => std::thread::sleep(Duration::from_millis(10)),
         }
-        assert!(began.elapsed() < PATIENCE, "the import does not end: {report:?}");
+        assert!(
+            began.elapsed() < PATIENCE,
+            "the import does not end: {report:?}"
+        );
     }
 }
 
 fn outcome<'a>(report: &'a [(String, Value)], key: &str) -> &'a str {
     let found = report.iter().find(|(held, _)| held == key);
-    found.unwrap_or_else(|| panic!("no {key}: {report:?}")).1["type"].as_str().unwrap()
+    found.unwrap_or_else(|| panic!("no {key}: {report:?}")).1["type"]
+        .as_str()
+        .unwrap()
 }
 
 fn wait<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
@@ -240,13 +378,17 @@ fn wait<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
 /// The chat with this title in the list, as `(id, row)`.
 fn listed(peer: &Peer, title: &str) -> Option<(String, Value)> {
     let server = peer.client.server(&peer.key)?;
-    let row = server.chats.threads.values().find(|thread| thread.title == title)?;
+    let row = server
+        .chats
+        .threads
+        .values()
+        .find(|thread| thread.title == title)?;
     let row = serde_json::to_value(&**row).unwrap();
     Some((row["id"].as_str().unwrap().to_owned(), row))
 }
 
 /// Everything said in the chat, once the program's answer is there.
-fn talk(peer: &Peer, thread: &str, text: &str, answer: &str) -> Vec<String> {
+fn talk(peer: &Peer, thread: &str, text: &str, program: &str) -> Vec<String> {
     let key = ChatKey::new(peer.key.clone(), thread);
     peer.client.open_chat(key.clone());
     peer.call::<m::DispatchCommand>(json!({
@@ -263,12 +405,20 @@ fn talk(peer: &Peer, thread: &str, text: &str, answer: &str) -> Vec<String> {
     .unwrap();
     let mut said = Vec::new();
     let began = Instant::now();
-    while !said.iter().any(|text: &String| text.contains(answer)) {
+    // Antigravity gets Vanish's instructions before the first message.
+    let heard = format!("{program} heard");
+    while !said
+        .iter()
+        .any(|said: &String| said.starts_with(&heard) && said.ends_with(text))
+    {
         let chat = peer.client.chat(&key);
         assert!(began.elapsed() < PATIENCE, "no answer: {chat:#?}");
         let data = chat.and_then(|chat| chat.data.clone());
         said = data.map_or_else(Vec::new, |data| {
-            data.messages.values().map(|message| message.text.clone()).collect()
+            data.messages
+                .values()
+                .map(|message| message.text.clone())
+                .collect()
         });
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -279,7 +429,8 @@ fn talk(peer: &Peer, thread: &str, text: &str, answer: &str) -> Vec<String> {
 #[test]
 fn chats_from_orca_go_on_in_their_own_programs() {
     let pc = Pc::new();
-    let program = pc.folders.start();
+    let untouched = all(pc.owner.path());
+    let program = pc.start();
     let peer = Peer::connect(&program);
     let scan = || peer.call::<m::OrcaScan>(json!({})).unwrap()["scan"].clone();
 
@@ -288,7 +439,11 @@ fn chats_from_orca_go_on_in_their_own_programs() {
     assert_eq!(found["chats"].as_array().unwrap().len(), 4, "{found:#}");
     let project = found["projects"][0]["key"].as_str().unwrap();
     let chat = |provider: &str, id: &str| format!("chat:{provider}:{id}");
-    let own = found["accounts"].as_array().unwrap().iter().find(|a| a["inOrcaFolder"] == true);
+    let own = found["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["inOrcaFolder"] == true);
     assert_eq!(own.unwrap()["key"], "account:claude:a1");
 
     let choices = json!({ "items": { chat("claude", OPEN): "copy" } });
@@ -312,10 +467,17 @@ fn chats_from_orca_go_on_in_their_own_programs() {
     }
     let present = scan()["present"].clone();
     for key in &taken {
-        assert!(present.as_array().unwrap().contains(&json!(key)), "{key}: {present}");
+        assert!(
+            present.as_array().unwrap().contains(&json!(key)),
+            "{key}: {present}"
+        );
     }
     let settings = peer.call::<m::ServerGetSettings>(json!({})).unwrap();
-    assert_eq!(settings["providerInstances"].as_object().unwrap().len(), 2, "{settings:#}");
+    assert_eq!(
+        settings["providerInstances"].as_object().unwrap().len(),
+        2,
+        "{settings:#}"
+    );
 
     // They are in the list, settled, and each goes on where it was.
     let start = |title: &str| wait(title, || listed(&peer, title));
@@ -327,7 +489,7 @@ fn chats_from_orca_go_on_in_their_own_programs() {
     ] {
         let (id, row) = start(title);
         assert_eq!(row["settledOverride"], "settled", "{row:#}");
-        let said = talk(&peer, &id, "go on", &format!("{name} heard go on"));
+        let said = talk(&peer, &id, "go on", name);
         assert!(said.iter().any(|text| text == title), "{said:?}");
         assert!(said.iter().any(|text| text == "Sure"), "{said:?}");
         let opened = pc.opened();
@@ -341,12 +503,18 @@ fn chats_from_orca_go_on_in_their_own_programs() {
         assert_eq!(entry["method"], method, "{entry:#}");
         assert!(same_folder(&entry["folder"], folder), "{entry:#}");
         assert_eq!(entry["orca"], json!([]), "{entry:#}");
+        // Antigravity may get a folder of its own; none is the owner's.
+        let profile = Path::new(entry["profile"].as_str().unwrap());
+        assert!(profile.starts_with(pc.folders.root.path()), "{entry:#}");
         match (title, name) {
             ("Ask Claude", _) => assert!(same_folder(&entry["home"], &pc.account), "{entry:#}"),
             (_, "agy") => {
                 let gemini = pc.folders.path("home").join(".gemini");
                 let line = entry["argv"].as_array().unwrap();
-                assert!(line.iter().any(|argument| same_folder(argument, &gemini)), "{entry:#}");
+                assert!(
+                    line.iter().any(|argument| same_folder(argument, &gemini)),
+                    "{entry:#}"
+                );
                 assert!(line.contains(&json!("antigravity-cli")), "{entry:#}");
             }
             // The program's own default folder: its variable is not set.
@@ -361,12 +529,17 @@ fn chats_from_orca_go_on_in_their_own_programs() {
         json!({ "type": "thread.delete", "commandId": "command:delete", "threadId": id }),
     )
     .unwrap();
-    wait("deleted", || listed(&peer, "Ask Antigravity").is_none().then_some(()));
+    wait("deleted", || {
+        listed(&peer, "Ask Antigravity").is_none().then_some(())
+    });
     let gone = chat("antigravity", AGY);
     assert_eq!(scan()["removed"], json!([gone]));
     let third = import(&peer, choices);
     assert_eq!(outcome(&third, &gone), "skipped");
-    assert!(third.iter().all(|(_, outcome)| outcome["type"] != "added"), "{third:?}");
+    assert!(
+        third.iter().all(|(_, outcome)| outcome["type"] != "added"),
+        "{third:?}"
+    );
     let fourth = import(&peer, json!({ "items": { gone.clone(): "take" } }));
     assert_eq!(outcome(&fourth, &gone), "added");
     let (again, _) = start("Ask Antigravity");
@@ -374,4 +547,5 @@ fn chats_from_orca_go_on_in_their_own_programs() {
 
     assert!(pc.account.join("projects").exists());
     program.end();
+    assert_eq!(all(pc.owner.path()), untouched);
 }

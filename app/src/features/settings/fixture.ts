@@ -1,6 +1,6 @@
 // Invented answers for the pages, for tests and pictures. Nothing here reads the computer.
 import type { CleanupRun, CleanupState, DatabaseSpace, GitHubState, KeybindingsState, KeyRule, ModelChoice, SampleServer, SecretStore } from "vanish-native";
-import { DEFAULT_KEYBINDINGS } from "../../shell/api";
+import { APP_KEYBINDINGS, DEFAULT_KEYBINDINGS } from "../../shell/api";
 import type { SettingsData } from "./source";
 import { fixtureDiagnostics, type DiagnosticsScenario } from "./diagnostics/fixture";
 import { fixtureArchive, fixtureLicenses, type ArchiveScenario } from "./archive-fixture";
@@ -46,12 +46,12 @@ const effort = (...ids: string[]) => ({
 const fast = { id: "fastMode", label: "Fast mode", toggle: true, choices: [], defaultValue: "false" };
 
 const models: ModelChoice[] = [
-  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-opus-5-5", name: "Claude Opus 5.5", options: [effort("low", "medium", "high", "xhigh"), fast], problem: null },
-  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-sonnet-5", name: "Claude Sonnet 5", options: [effort("low", "medium", "high")], problem: null },
-  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-haiku-5", name: "Claude Haiku 5", options: [], problem: null },
-  { instanceId: "codex", provider: "codex", account: "Codex", model: "gpt-6.1-codex", name: "GPT-6.1 Codex", options: [effort("low", "medium", "high", "xhigh"), fast], problem: null },
-  { instanceId: "codex", provider: "codex", account: "Codex", model: "gpt-5.4-mini", name: "GPT-5.4 Mini", options: [{ ...effort("low", "medium", "high"), id: "reasoningEffort" }], problem: null },
-  { instanceId: "antigravity", provider: "antigravity", account: "Antigravity", model: "gemini-3.4-pro", name: "Gemini 3.4 Pro", options: [], problem: "Not signed in" },
+  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-opus-5-5", name: "Claude Opus 5.5", options: [effort("low", "medium", "high", "xhigh"), fast], writes: true, problem: null },
+  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-sonnet-5", name: "Claude Sonnet 5", options: [effort("low", "medium", "high")], writes: true, problem: null },
+  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-haiku-5", name: "Claude Haiku 5", options: [], writes: true, problem: null },
+  { instanceId: "codex", provider: "codex", account: "Codex", model: "gpt-6.1-codex", name: "GPT-6.1 Codex", options: [effort("low", "medium", "high", "xhigh"), fast], writes: true, problem: null },
+  { instanceId: "codex", provider: "codex", account: "Codex", model: "gpt-5.4-mini", name: "GPT-5.4 Mini", options: [{ ...effort("low", "medium", "high"), id: "reasoningEffort" }], writes: true, problem: null },
+  { instanceId: "antigravity", provider: "antigravity", account: "Antigravity", model: "gemini-3.4-pro", name: "Gemini 3.4 Pro", options: [], writes: true, problem: "Not signed in" },
 ];
 
 export const signedInGitHub: GitHubState = { installed: true, version: "2.83.1", signedIn: "yes", account: "octocat", host: "github.com", detail: null, hint: null };
@@ -92,7 +92,7 @@ export interface SettingsScenario {
 const sameRule = (a: KeyRule, b: KeyRule) => a.command === b.command && a.keys === b.keys && (a.when ?? "") === (b.when ?? "");
 
 const serverRules = (): KeyRule[] => [
-  ...DEFAULT_KEYBINDINGS.filter((rule) => !/^(zoom|settings)\./.test(rule.command) && rule.command !== "thread.pin").map((rule) => ({ ...rule, when: rule.when ?? null })),
+  ...DEFAULT_KEYBINDINGS.filter((rule) => !APP_KEYBINDINGS.includes(rule) && rule.command !== "thread.pin").map((rule) => ({ ...rule, when: rule.when ?? null })),
   { command: "thread.pin", keys: "alt+p", when: "!terminalFocus" },
 ];
 
@@ -128,6 +128,7 @@ export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
       },
     },
     ServerDiagnostics: fixtureDiagnostics(scenario.diagnostics),
+    ServerInfo: { now: () => ({ version: "0.1.0", system: "Windows x64", logs: "C:\\Users\\sam\\.vanish\\userdata\\logs" }), onChange: () => () => {} },
     ...fixtureProjects(scenario.projects),
     Archive: fixtureArchive(scenario.archive),
     Licenses: fixtureLicenses(),
@@ -135,6 +136,8 @@ export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
     Tasks: fixtureTasks(scenario.tasks),
     Keybindings: {
       ...keybindings,
+      inUse: () => null,
+      onInUse: () => () => {},
       save: (server, rule, replaces) => changeKeys(server, (rules) => [...rules.filter((entry) => !(replaces && sameRule(entry, replaces))), rule]),
       remove: (server, rule) => changeKeys(server, (rules) => rules.filter((entry) => !sameRule(entry, rule))),
       open: () => wait(20),

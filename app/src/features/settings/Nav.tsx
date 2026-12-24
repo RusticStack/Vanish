@@ -26,6 +26,7 @@ function Pages() {
                 size="compact"
                 icon={item().icon}
                 title={item().label}
+                class={current() === item().page ? undefined : "text-sidebar-muted-foreground"}
                 selected={current() === item().page}
                 onPress={() => navigate({ name: "settings", page: item().page })}
               />

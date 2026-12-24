@@ -111,7 +111,8 @@ update({ title: "Renamed", autoPull: true, faviconPath: "icon.png", defaultThrea
 update({ defaultModelSelection: model, trackedFolders: folder });
 update({ defaultModelSelection: null, defaultThreadEnvMode: null, faviconPath: null, projectIcon: null, trackedFolders: [], scripts: [], autoPull: false });
 update({ projectIcon: { kind: "emoji", emoji: "🎉" } });
-for (const text of ["A", "AB", "ABC", "e\u0301x", "👨‍👩‍👧👍", "👨‍👩‍👧👍x", "क्षx", "ab c"]) {
+// Only letters and digits: the contract refuses the rest before a command is planned.
+for (const text of ["A", "AB", "ABC", "e\u0301x", "e\u0301xy", "क्षx", "क्षxy", "1a"]) {
   update({ projectIcon: { kind: "monogram", text, color: "blue" } });
 }
 update({ workspaceRoot: "/work/a" });

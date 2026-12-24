@@ -1,0 +1,98 @@
+// The pages for accounts, computers and Orca on the real server, with invented vendor programs,
+// an invented Orca and an invented home folder: `scripts/accounts-test.sh` makes them and runs this
+// file. A plain `nsh test` skips it, since it would act on the real ones.
+import { expect, open, test } from "nsh/test";
+
+/** Real programs answer, on a PC that may be busy. */
+const slow = { timeout: 60_000 };
+const live = (name: string, body: () => Promise<void>) => (process.env.VANISH_INVENTED_HOME ? test : test.skip)(name, body, 300_000);
+
+async function settings(page: string, ready: string) {
+  const app = await open("./App.tsx", {
+    platform: "windows",
+    width: 1280,
+    height: 1000,
+    storage: { "vanish.settings": JSON.stringify({ introSeen: true, firstRunPending: false }) },
+  });
+  await app.waitFor("role:navigation[Sidebar]", slow);
+  await app.openWithUrl(`vanish://settings/${page}`);
+  await app.waitFor(ready, slow);
+  return app;
+}
+const providers = () => settings("providers", "role:button[Add account]");
+
+live("an account of Claude is added, signed in with a code, kept, signed out and removed", async () => {
+  const app = await providers();
+  const dialog = "role:dialog[Sign in to “Night shift”]";
+  await app.press("role:button[Add account]");
+  await app.type("role:dialog[Add account] >> label:Name", "Night shift");
+  await app.press("role:dialog[Add account] >> role:button[Add account]");
+  await app.waitFor(`${dialog} >> role:button[Sign in]`, slow);
+  await app.press(`${dialog} >> role:button[Sign in]`);
+  await app.waitFor(`${dialog} >> label:Code`, slow);
+  await app.type(`${dialog} >> label:Code`, "the-code");
+  await app.submit(`${dialog} >> label:Code`);
+  await app.waitFor("Ready. It can be chosen in every new chat.", slow);
+  await app.press("role:button[Done]");
+  await app.waitFor("role:button[Night shift, Signed in]", slow);
+
+  // Another start of the app reads it from the server.
+  const later = await providers();
+  await later.waitFor("role:button[Night shift, Signed in]", slow);
+  await later.press("role:button[Night shift, Signed in]");
+  await later.press("role:button[Sign out]");
+  await later.press("role:alertdialog[Sign out of “Night shift”?] >> role:button[Sign out]");
+  await later.waitFor("role:button[Night shift, Not signed in]", slow);
+  await later.press("role:button[Remove Night shift]");
+  await later.press("role:alertdialog >> role:button[Remove]");
+  await later.waitUntil(() => !later.shows("role:button[Night shift, Not signed in]"), slow);
+});
+
+live("a secret variable is saved and never comes back", async () => {
+  const app = await providers();
+  await app.waitFor("role:button[Codex, Signed in]", slow);
+  await app.press("role:button[Codex, Signed in]");
+  await app.press("role:button[Add variable]");
+  await app.type("role:region[Codex] >> label:Name >> nth=1", "EXTRA_API_KEY");
+  await app.type("label:Value", "sk-invented");
+  await app.press("role:button[Save]");
+  await app.waitFor("Saved, not shown", slow);
+  const later = await providers();
+  await later.waitFor("role:button[Codex, Signed in]", slow);
+  await later.press("role:button[Codex, Signed in]");
+  await later.waitFor("EXTRA_API_KEY", slow);
+  expect(later.shows("Saved, not shown")).toBe(true);
+  expect(later.shows("sk-invented")).toBe(false);
+});
+
+live("Codex shows its plan, its models and how much is used", async () => {
+  const app = await providers();
+  await app.waitFor("role:button[Codex, Signed in]", slow);
+  await app.press("role:button[Codex, Signed in]");
+  await app.waitFor("GPT-6-SOL", slow);
+  await app.waitFor("ChatGPT Pro 200 Subscription", slow);
+  await app.waitFor("41% used", slow);
+  await app.waitFor("22% used", slow);
+  await app.press("role:switch[Show GPT-6-ASTRA in the model picker]");
+  await app.waitFor("Hidden from the picker", slow);
+  await app.press("role:button[Use for new chats]");
+  await app.waitFor("role:button[Let Vanish choose]", slow);
+});
+
+live("Orca is moved over, a chat that is open there as a copy, and a second time adds nothing", async () => {
+  const app = await settings("orca", "role:button[Move over]");
+  await app.waitFor("1 chat is open in Orca", slow);
+  await app.waitFor("3 projects, 5 chats, 1 account and 1 server · 2 in Vanish already", slow);
+  await app.press("role:checkbox[Take a copy]");
+  await app.press("role:button[Move over]");
+  await app.waitFor("3 projects, 6 chats, 1 account and 1 server added", slow);
+  await app.press("role:button[Look again]");
+  await app.waitFor("Nothing new · 13 in Vanish already", slow);
+
+  // Another start of the app has all of it: the server is in the list and stays off.
+  const later = await settings("connections", "This PC");
+  await later.waitFor("build", slow);
+  await later.waitFor("ada@build.harbor.example:2222", slow);
+  await later.openWithUrl("vanish://settings/providers");
+  await later.waitFor("role:button[ada@harbor.example, Not signed in]", slow);
+});

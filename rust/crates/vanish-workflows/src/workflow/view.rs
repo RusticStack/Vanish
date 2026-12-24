@@ -305,6 +305,7 @@ pub struct Watcher {
     workflows: Workflows,
     changes: watch::Receiver<u64>,
     deltas: bool,
+    asked: bool,
     sent: Option<Sent>,
 }
 
@@ -316,7 +317,8 @@ struct Sent {
 impl Watcher {
     /// Waits for the next update; `None` once the service is gone.
     pub async fn next(&mut self) -> Option<Result<wire::WorkflowRunsUpdate, Error>> {
-        if self.sent.is_some() {
+        // Also after an error: asking again at once would never end.
+        if std::mem::replace(&mut self.asked, true) {
             self.changes.changed().await.ok()?;
             // A run writes several rows per step; one list answers a burst of them.
             while tokio::time::timeout(SETTLE, self.changes.changed())
@@ -390,6 +392,7 @@ impl Workflows {
             changes: self.subscribe_changes(),
             workflows: self.clone(),
             deltas,
+            asked: false,
             sent: None,
         }
     }

@@ -41,7 +41,17 @@ export function ReadFailure(props: { message: string; path: string; hint?: strin
   );
 }
 
-/** A file this app has no view for, or one too large to open without being asked. */
+/** What went wrong inside a file, with a way to try once more where that can help. */
+export function Failed(props: { message: string; onRetry?: () => void }) {
+  return (
+    <View class="flex-1 items-center justify-center gap-3 px-6" role="alert">
+      <Text class="text-center text-xs text-destructive-foreground">{props.message}</Text>
+      <If when={props.onRetry}>{(retry) => <Button variant="outline" size="xs" label="Try again" onPress={() => retry()()} />}</If>
+    </View>
+  );
+}
+
+/** A file this app has no view for. */
 export function NoPreview(props: { title: string; text: string; children?: JSX.Element }) {
   return (
     <View class="flex-1 items-center justify-center gap-3 px-6">

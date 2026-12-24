@@ -10,10 +10,11 @@ use vanish_client::contracts::{
     OrchestrationV2ShellThreadStatus as Status,
 };
 use vanish_client::{
-    ChatKey, Client, SendMessage, ServerConfig, ServerKey, ThreadCommand, ThreadShell,
+    Changes, ChatKey, Client, SendMessage, ServerConfig, ServerKey, ThreadCommand, ThreadShell,
 };
 
 use crate::live::{self, ListChange, LiveList, LiveValue, Rows, Same};
+use crate::server::LOCAL;
 
 /// Whose agent a thread runs.
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
@@ -110,28 +111,18 @@ struct Row {
 
 thread_local! {
     static ALL: LiveList<Row> = LiveList::new(
-        |changes| {
-            changes.server_list
-                || changes.servers.values().any(|server| {
-                    server.chats_reset
-                        || server.config
-                        || !server.chats.is_empty()
-                        || !server.chats_removed.is_empty()
-                })
-        },
+        |changes| any_thread(changes) || changes.servers.values().any(|server| server.config),
         read,
     );
-    static WAITING: LiveValue<u32> = LiveValue::new(
-        |changes| {
-            changes.server_list
-                || changes.servers.values().any(|server| {
-                    server.chats_reset
-                        || !server.chats.is_empty()
-                        || !server.chats_removed.is_empty()
-                })
-        },
-        count_waiting,
-    );
+    static WAITING: LiveValue<u32> = LiveValue::new(any_thread, count_waiting);
+    static WORKING: LiveValue<u32> = LiveValue::new(any_thread, count_working);
+}
+
+fn any_thread(changes: &Changes) -> bool {
+    changes.server_list
+        || changes.servers.values().any(|server| {
+            server.chats_reset || !server.chats.is_empty() || !server.chats_removed.is_empty()
+        })
 }
 
 /// Whether a thread is one of its own, not the inside of another one.
@@ -170,6 +161,17 @@ fn count_waiting(client: &Client) -> u32 {
         .iter()
         .map(|server| server.chats.threads.values().filter(|t| waiting(t)).count())
         .sum();
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+/// Threads on this computer whose agent a stop of the server would interrupt.
+fn count_working(client: &Client) -> u32 {
+    let works = |thread: &&Arc<ThreadShell>| {
+        thread.active_run_id.is_some() || !thread.pending_background_tasks.is_empty()
+    };
+    let count = client.server(&ServerKey::new(LOCAL)).map_or(0, |server| {
+        server.chats.threads.values().filter(works).count()
+    });
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 
@@ -282,6 +284,16 @@ impl Threads {
     /// Hears when that number changes.
     pub fn on_waiting(#[args(count)] listener: Callback<u32>) -> Stop {
         WAITING.with(|waiting| waiting.on_change(listener))
+    }
+
+    /// How many threads on this computer have an agent at work.
+    pub fn working() -> u32 {
+        WORKING.with(LiveValue::now)
+    }
+
+    /// Hears when that number changes.
+    pub fn on_working(#[args(count)] listener: Callback<u32>) -> Stop {
+        WORKING.with(|working| working.on_change(listener))
     }
 
     /// Renames a thread. The list shows the name at once and takes it back when this fails.

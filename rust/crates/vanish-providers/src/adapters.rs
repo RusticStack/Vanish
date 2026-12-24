@@ -26,7 +26,6 @@ use vanish_acp::{Agent, SessionInfo, SessionOptions};
 use vanish_core::sessions::acp::{AcpAdapter, AcpConfig, AcpHost};
 use vanish_core::sessions::claude::{ClaudeAdapter, ClaudeApp, ClaudeConfig, CompiledModel, Skill};
 use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost};
-use vanish_core::store::Store;
 use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure};
 
 use crate::claude::launch::Chat;
@@ -350,6 +349,12 @@ impl Chats {
         if account.sign_in.is_changing() {
             return Err(refused("This provider's sign-in is changing. Try again after it finishes."));
         }
+        if let Some(folder) = account.missing_folder().await {
+            return Err(refused(format!(
+                "The folder {} of this account does not exist. Sign in to the account in Settings, then send the message again.",
+                folder.display()
+            )));
+        }
         let _using = self.providers.use_program(&self.id).await;
         // Waiting for an update can take long.
         if !self.account().is_some_and(|now| Arc::ptr_eq(&now, &account)) {
@@ -386,41 +391,14 @@ impl ProviderAdapter for Chats {
     }
 }
 
-/// Chats that work: a turn runs, or something it started goes on after it.
-struct Open {
-    sessions: std::sync::Weak<Sessions>,
-    store: Store,
-}
-
-impl Open {
-    async fn is_working(&self, instances: &[ProviderInstanceId]) -> bool {
-        let Some(sessions) = self.sessions.upgrade() else { return false };
-        let running = self.store.read(|conn| {
-            let mut statement = conn.prepare_cached(
-                "SELECT DISTINCT json_extract(body, '$.providerInstanceId') FROM runs
-                 WHERE status IN ('preparing', 'starting', 'running', 'waiting')",
-            )?;
-            let ids = statement.query_map([], |row| row.get::<_, String>(0))?;
-            Ok(ids.collect::<Result<Vec<_>, _>>()?)
-        });
-        match running.await {
-            Ok(ids) if !ids.iter().any(|id| instances.iter().any(|known| known.as_str() == id)) => {}
-            Ok(_) => return true,
-            Err(error) => {
-                tracing::warn!(%error, "could not tell whether chats are working");
-                return true;
-            }
-        }
-        let (_, sessions) = sessions.facts().await;
-        sessions.values().any(|session| {
-            session.has_background_work && instances.contains(&session.provider_session.provider_instance_id)
-        })
-    }
-}
-
-impl OpenSessions for Open {
+impl OpenSessions for std::sync::Weak<Sessions> {
     fn working<'a>(&'a self, instances: &'a [ProviderInstanceId]) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
-        Box::pin(self.is_working(instances))
+        Box::pin(async move {
+            match self.upgrade() {
+                Some(sessions) => sessions.are_working(instances).await,
+                None => false,
+            }
+        })
     }
 
     fn close<'a>(
@@ -429,7 +407,7 @@ impl OpenSessions for Open {
         detail: &'a str,
     ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
         Box::pin(async move {
-            if let Some(sessions) = self.sessions.upgrade() {
+            if let Some(sessions) = self.upgrade() {
                 sessions.close_instances(instances, detail).await;
             }
         })
@@ -466,10 +444,13 @@ impl Providers {
     pub fn serve_chats(&self, sessions: &Arc<Sessions>, env: vanish_core::Env, host: Arc<dyn ChatHost>) -> JoinHandle<()> {
         let providers = self.clone();
         sessions.use_runtime_modes(Arc::new(move |id| providers.runtime_modes(id)));
-        self.use_sessions(Arc::new(Open { sessions: Arc::downgrade(sessions), store: env.store.clone() }));
+        self.use_sessions(Arc::new(Arc::downgrade(sessions)));
         let mut changes = self.account_changes();
-        let known = |providers: &Providers| -> BTreeSet<(ProviderInstanceId, &'static str)> {
-            providers.accounts().iter().map(|account| (account.id().clone(), account.driver().kind())).collect()
+        // One that could not be started had no adapter, so being turned on counts as new.
+        let known = |providers: &Providers| -> BTreeSet<(ProviderInstanceId, &'static str, bool)> {
+            let can_start = |account: &Account| account.antigravity().is_none_or(|found| found.data_folder().is_some());
+            let accounts = providers.accounts();
+            accounts.iter().map(|account| (account.id().clone(), account.driver().kind(), can_start(account))).collect()
         };
         changes.mark_unchanged();
         let mut shown = known(self);

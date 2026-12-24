@@ -27,6 +27,9 @@ pub struct Launch {
     pub cwd: PathBuf,
     /// Variables added to the inherited environment.
     pub env: Vec<(String, String)>,
+    /// Nothing is inherited: `env` is the whole environment. What this process was started with
+    /// can name another `CODEX_HOME`.
+    pub clear_env: bool,
     /// The installed CLI version, needed only with `--strict-config`.
     pub version: Option<String>,
     /// Config settings (`key=value`) this app requires. They follow the user's arguments.
@@ -43,6 +46,7 @@ impl fmt::Debug for Launch {
             .field("launch_args", &self.launch_args)
             .field("cwd", &self.cwd)
             .field("env", &names)
+            .field("clear_env", &self.clear_env)
             .field("version", &self.version)
             .field("overrides", &self.overrides)
             .finish()
@@ -57,6 +61,7 @@ impl Launch {
             launch_args: String::new(),
             cwd: cwd.into(),
             env: Vec::new(),
+            clear_env: false,
             version: None,
             overrides: Vec::new(),
         }
@@ -68,7 +73,7 @@ impl Launch {
             .rev()
             .find(|(key, _)| key == name)
             .map(|(_, value)| value.into())
-            .or_else(|| std::env::var_os(name))
+            .or_else(|| std::env::var_os(name).filter(|_| !self.clear_env))
     }
 
     /// The program, found on the `PATH` it is started with.
@@ -136,6 +141,9 @@ impl Launch {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        if self.clear_env {
+            command.env_clear();
+        }
         for (name, value) in self.environment() {
             match value {
                 Some(value) => command.env(name, value),
@@ -263,6 +271,29 @@ mod tests {
             tokenize(r#"-c model="gpt 5" --x '' a\ b "q\"q\n" C:\dir"#),
             ["-c", "model=gpt 5", "--x", "", "a b", "q\"q\\n", "C:\\dir"]
         );
+    }
+
+    #[tokio::test]
+    async fn a_whole_environment_lets_nothing_else_in() {
+        let mut launch = Launch::new(".");
+        let (program, arguments): (_, &[&str]) = if cfg!(windows) {
+            ("cmd.exe", &["/c", "set"])
+        } else {
+            ("env", &[])
+        };
+        launch.binary = program.to_owned();
+        launch.env = ["PATH", "SystemRoot"]
+            .into_iter()
+            .filter_map(|name| Some((name.to_owned(), std::env::var(name).ok()?)))
+            .collect();
+        // Cargo sets it for every test.
+        for (clear_env, inherits) in [(false, true), (true, false)] {
+            launch.clear_env = clear_env;
+            let output = launch.program(arguments).output().await.unwrap();
+            let shown = String::from_utf8_lossy(&output.stdout).into_owned();
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(shown.contains("CARGO_MANIFEST_DIR"), inherits, "{shown}");
+        }
     }
 
     #[test]

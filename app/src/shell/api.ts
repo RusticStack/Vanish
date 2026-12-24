@@ -1,6 +1,6 @@
 // What features may use of the shell. Features never import each other.
 export * from "./client";
-export { DEFAULT_KEYBINDINGS } from "./keys/defaults";
+export { APP_KEYBINDINGS, DEFAULT_KEYBINDINGS } from "./keys/defaults";
 export { command, listedCommands, registerCommands, runCommand, type Command } from "./commands";
 export { confirm, prompt } from "./dialogs";
 export { diffColors, DiffStat, shortCount } from "./DiffStat";
@@ -8,12 +8,12 @@ export * from "./contexts";
 export { draft, moveDraft, setDraft, unsentChats, type UnsentChat } from "./drafts";
 export { PullRequestBadge } from "./PullRequestBadge";
 export { chatFolder, type ChatFolderState } from "./folder";
+export { copyReference } from "./copy";
 export { remembered } from "./stored";
 export { focusWithin, keyContext, provideKeyContext, type KeyContext } from "./keys/context";
 export { shortcutFor } from "./keys/engine";
-export { modHeld } from "./keys/held";
+export { modHeld, shiftHeld } from "./keys/held";
 export { canGoBack, canGoForward, currentChat, goBack, goForward, hasSettingsPage, navigate, replace, route, settingsPages, type Route, type SettingsPage } from "./navigation";
-export { notify } from "./notify";
 export { activateSurface, closeSurface, keepSurface, markUnsaved, openSurface, setPanelOpen, setTerminalOpen, type OpenSurfaceOptions, type Surface, type SurfaceKind } from "./panels";
 export { Placeholder } from "./Placeholder";
 export { attempt, liveList, liveText, liveValue, type LiveList } from "./live";

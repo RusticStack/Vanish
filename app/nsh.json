@@ -46,9 +46,27 @@
       "path": "ext/vanish-native",
       "targets": [
         "windows",
-        "linux"
+        "linux",
+        "android"
       ]
     }
+  },
+  "android": {
+    "allowBackup": false,
+    "permissions": [
+      "FOREGROUND_SERVICE",
+      "FOREGROUND_SERVICE_REMOTE_MESSAGING",
+      "POST_NOTIFICATIONS",
+      "ACCESS_NETWORK_STATE",
+      "RECEIVE_BOOT_COMPLETED"
+    ],
+    "libraries": [
+      "android/vanish-keepalive.jar"
+    ],
+    "application": [
+      "<service android:name=\"dev.rusticstack.vanish.KeepAliveService\" android:exported=\"false\" android:foregroundServiceType=\"remoteMessaging\"/>",
+      "<receiver android:name=\"dev.rusticstack.vanish.KeepAliveService$Boot\" android:exported=\"false\"><intent-filter><action android:name=\"android.intent.action.BOOT_COMPLETED\"/><action android:name=\"android.intent.action.MY_PACKAGE_REPLACED\"/></intent-filter></receiver>"
+    ]
   },
   "icon": "assets/icon.svg"
 }

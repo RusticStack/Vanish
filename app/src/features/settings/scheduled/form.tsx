@@ -2,6 +2,7 @@
 import { computed, signal, Text, untracked, View } from "nsh";
 import type { ScheduleKind, TaskDraft, TaskField, TaskPlace, TaskThread, WebhookFilter } from "vanish-native";
 import { attempt, client, confirm } from "../../../shell/api";
+import { BaseBranchPicker } from "../../../shell/git";
 import { Button, Calendar, Checkbox, Combobox, Dialog, Field, Input, Popover, ScrollArea, Select, Switch, Tabs } from "../../../ui";
 import { useCopy } from "../accounts/parts";
 import { errorText } from "../asked";
@@ -50,7 +51,7 @@ const weekdays = [
 ] as const;
 
 const WEBHOOK_PROMPT = "Handle this webhook:\n{{body}}";
-const MOST_FILTERS = 10;
+const MOST_FILTERS = 16;
 const soon = () => {
   const next = new Date(Date.now() + 60 * 60_000);
   const two = (value: number) => String(value).padStart(2, "0");
@@ -185,7 +186,7 @@ function When(props: Part & { zone: string | null }) {
             </If>
             <If when={props.draft.kind === "once"}><Text class="text-sm text-foreground">at</Text></If>
             <TimeInput label="Time" value={props.draft.time} onChange={(time) => props.change({ time })} />
-            <If when={props.zone}><Text class="text-xs text-muted-foreground">{props.zone}</Text></If>
+            <If when={props.draft.kind === "time" && props.zone}><Text class="text-xs text-muted-foreground">{props.zone}</Text></If>
             <If when={props.draft.kind === "time"}>
               <View class="flex-row items-center gap-1" role="group" accessibilityLabel="Days to run">
                 <Text class="pr-1 text-sm text-foreground">on</Text>
@@ -294,7 +295,12 @@ export function TaskForm(props: { server: string; draft: TaskDraft; servers: rea
         {place() === "worktree" ? (
           <Field label="Base branch">
             <View class="flex-row flex-wrap items-center gap-3">
-              <Input class="min-w-40 flex-1" accessibilityLabel="Base branch" placeholder="The project's default branch" value={draft().branch} onChange={(branch) => change({ branch })} />
+              <Each of={draft().project ? [draft().project] : []} key={(project) => project}>
+                {(project) => <BaseBranchPicker server={props.server} projectId={project()} value={draft().branch || null} onChange={(branch) => change({ branch })} />}
+              </Each>
+              <If when={draft().branch}>
+                <Button size="sm" variant="ghost-muted" label="Use the default" hint="Start from the project's default branch" onPress={() => change({ branch: "" })} />
+              </If>
               <Checkbox label="Start from the newest on origin" checked={draft().fromOrigin} onChange={(fromOrigin) => change({ fromOrigin })} />
             </View>
           </Field>

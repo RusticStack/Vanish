@@ -133,7 +133,7 @@ impl<'a> Thread<'a> {
         let parked = holds_completion && shell.status != Status::Failed;
         let activity = shell.activity_run_status.flatten();
         let has_runtime = shell.latest_run_id.is_some() || parked || activity.is_some();
-        let runtime = has_runtime.then(|| match activity {
+        let runtime = has_runtime.then_some(match activity {
             _ if parked => Status::Idle,
             Some(ActivityStatus::Preparing) => Status::Preparing,
             Some(ActivityStatus::Starting) => Status::Starting,
@@ -213,6 +213,16 @@ impl<'a> Thread<'a> {
 
     pub fn is_settled(&self) -> bool {
         self.shell.settled_override == Some(SettledOverride::Settled)
+    }
+
+    pub fn is_archived(&self) -> bool {
+        self.shell.archived_at.is_some()
+    }
+
+    /// The server is writing a title for it.
+    pub fn is_retitling(&self) -> bool {
+        let regeneration = &self.shell.title_regeneration;
+        regeneration.as_ref().is_some_and(Option::is_some)
     }
 
     pub fn is_pinned(&self) -> bool {
@@ -494,11 +504,14 @@ impl<'a> Thread<'a> {
         }
     }
 
-    /// Whether it woke and nobody has looked at it since.
+    /// When it came back from a snooze, while nobody has looked at it since.
+    pub fn unseen_wake(&self, now: Millis) -> Option<Millis> {
+        self.woke_at(now)
+            .filter(|woke| self.visited().is_none_or(|seen| seen < *woke))
+    }
+
+    /// Whether the list says that it woke.
     pub fn is_woke(&self, now: Millis) -> bool {
-        !self.is_settled()
-            && self
-                .woke_at(now)
-                .is_some_and(|woke| self.visited().is_none_or(|seen| seen < woke))
+        !self.is_settled() && self.unseen_wake(now).is_some()
     }
 }

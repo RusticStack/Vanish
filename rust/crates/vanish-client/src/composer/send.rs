@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use vanish_contracts::{
     ChatAttachment, ModelSelection, OrchestrationV2RuntimeRequestStatus as RequestStatus,
     ProviderApprovalDecision, ProviderInteractionMode, RuntimeMode, SecretStorePastedResult,
-    methods,
+    ThreadGroup, methods,
 };
 
 use super::queue::{self, SendNow};
@@ -50,8 +50,12 @@ pub struct Outgoing {
 pub enum OutgoingTarget {
     Chat(Id),
     New {
+        /// The id it gets.
+        thread: Id,
         project: Id,
         workspace: Workspace,
+        /// The thread group it starts in.
+        group: Option<ThreadGroup>,
         /// What the chat is called at first.
         title: String,
     },
@@ -114,29 +118,49 @@ async fn set_modes(
     Ok(())
 }
 
-/// Sends a message, making its chat first when it is a new one. Gives the chat's id at once.
-pub fn send(client: &Client, server: &ServerKey, message: Outgoing) -> (Id, Reply<()>) {
+/// A message on its way.
+pub struct Sending {
+    pub chat: Id,
+    pub message: Id,
+    pub reply: Reply<()>,
+}
+
+/// Sends a message, making its chat first when it is a new one.
+pub fn send(client: &Client, server: &ServerKey, message: Outgoing) -> Sending {
     let thread = match &message.target {
         OutgoingTarget::Chat(thread) => thread.clone(),
-        OutgoingTarget::New { .. } => crate::new_id(),
+        OutgoingTarget::New { thread, .. } => thread.clone(),
     };
     let chat = ChatKey {
         server: server.clone(),
         thread: thread.clone(),
     };
+    let id = crate::new_id();
+    let message_id = id.clone();
     let reply = run(client, move |core| async move {
-        deliver(&core, chat, message).await
+        deliver(&core, chat, message, message_id).await
     });
-    (thread, reply)
+    Sending {
+        chat: thread,
+        message: id,
+        reply,
+    }
 }
 
-async fn deliver(core: &Rc<Core>, chat: ChatKey, message: Outgoing) -> Result<(), CommandError> {
+async fn deliver(
+    core: &Rc<Core>,
+    chat: ChatKey,
+    message: Outgoing,
+    message_id: Id,
+) -> Result<(), CommandError> {
     let mut delivery = message.delivery;
     let mut new_chat = None;
     match message.target {
         OutgoingTarget::New {
+            thread: _,
             project,
             workspace,
+            group,
             title,
         } => {
             new_chat = Some(NewChat {
@@ -150,6 +174,7 @@ async fn deliver(core: &Rc<Core>, chat: ChatKey, message: Outgoing) -> Result<()
                 runtime_mode: message.runtime_mode,
                 interaction_mode: message.interaction_mode,
                 workspace,
+                group,
             });
         }
         OutgoingTarget::Chat(_) => {
@@ -171,7 +196,7 @@ async fn deliver(core: &Rc<Core>, chat: ChatKey, message: Outgoing) -> Result<()
     }
     let send = SendMessage {
         thread: chat.thread,
-        message_id: None,
+        message_id: Some(message_id),
         text: message.text,
         attachments: message
             .attachments
@@ -340,7 +365,9 @@ pub fn answer_secret(
     let server = chat.server.clone();
     run(client, move |core| async move {
         let result = call::<methods::SecretsAnswerRequest>(&core, &server, &input, false).await;
-        result.map(drop).map_err(|error| without_value(error, SECRET_FAILED))
+        result
+            .map(drop)
+            .map_err(|error| without_value(error, SECRET_FAILED))
     })
 }
 
@@ -348,11 +375,13 @@ pub fn answer_secret(
 /// connection's words pass.
 fn without_value(error: CommandError, instead: &str) -> CommandError {
     match error {
-        CommandError::Refused { tag: Some(tag), message }
-            if matches!(
-                tag.as_str(),
-                "SecretRequestError" | "EnvironmentAuthorizationError"
-            ) =>
+        CommandError::Refused {
+            tag: Some(tag),
+            message,
+        } if matches!(
+            tag.as_str(),
+            "SecretRequestError" | "EnvironmentAuthorizationError"
+        ) =>
         {
             CommandError::Refused {
                 tag: Some(tag),
@@ -379,7 +408,12 @@ async fn store_secret(
 }
 
 /// Keeps the keys of a pasted text in private files. Gives the text with the files' names.
-pub fn secure_text(client: &Client, chat: ChatKey, text: String, keys: Vec<PastedKey>) -> Reply<String> {
+pub fn secure_text(
+    client: &Client,
+    chat: ChatKey,
+    text: String,
+    keys: Vec<PastedKey>,
+) -> Reply<String> {
     run(client, move |core| async move {
         let mut files = Vec::with_capacity(keys.len());
         for key in &keys {
@@ -416,7 +450,14 @@ pub fn implement_plan(
             ThreadCommand::SetInteractionMode(ProviderInteractionMode::Default),
         )
         .await?;
-        let message = plan_message(&core, &chat.thread, &chat.thread, &plan_id, &plan, selection);
+        let message = plan_message(
+            &core,
+            &chat.thread,
+            &chat.thread,
+            &plan_id,
+            &plan,
+            selection,
+        );
         let sent = dispatch(&core, &chat.server, &message).await;
         if sent.is_err() {
             // The plan is offered again only in plan mode.
@@ -634,7 +675,11 @@ mod tests {
                 message: typed.to_owned(),
             },
         ] {
-            assert!(!without_value(error, SECRET_FAILED).to_string().contains(typed));
+            assert!(
+                !without_value(error, SECRET_FAILED)
+                    .to_string()
+                    .contains(typed)
+            );
         }
     }
 }

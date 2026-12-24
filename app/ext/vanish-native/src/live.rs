@@ -5,22 +5,32 @@
 //! it concerns to read its snapshot again; only what differs is posted to TSX. Nothing runs
 //! while nothing changes, and a part no screen listens to is not even read.
 
+// The lint fires on Android although the values that can be `const` are.
+#![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
+
 use std::cell::{Cell, RefCell};
+use std::pin::Pin;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 
 use nsh_core::prelude::*;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 use vanish_client::contracts::Rpc;
 use vanish_client::{
     Changes, ChatChanges, ChatKey, Client, Feed, FeedEvent, Options, Pending, ServerKey,
 };
 
 thread_local! {
-    static CLIENT: RefCell<Option<Rc<Client>>> = const { RefCell::new(None) };
+    static CLIENT: RefCell<Option<Arc<Client>>> = const { RefCell::new(None) };
     static PARTS: RefCell<Vec<Weak<dyn Part>>> = const { RefCell::new(Vec::new()) };
     static WOKEN: Arc<Notify> = Arc::new(Notify::new());
+    /// Handed over and not taken up yet.
+    static HANDED: RefCell<Vec<Work>> = const { RefCell::new(Vec::new()) };
+    static WORKER: RefCell<Option<Waker>> = const { RefCell::new(None) };
 }
+
+type Work = Pin<Box<dyn Future<Output = ()>>>;
 
 /// Something that shows a piece of the client's state.
 trait Part {
@@ -28,22 +38,37 @@ trait Part {
 }
 
 /// Starts the client, once. Fails only when the system gives no thread.
-pub fn start(options: Options) -> Result<Rc<Client>, String> {
+pub fn start(options: Options) -> Result<Arc<Client>, String> {
     if let Some(client) = client() {
         return Ok(client);
     }
     let woken = WOKEN.with(Arc::clone);
-    let client = Client::start(Options {
-        on_changes: Box::new(move || woken.notify_one()),
-        ..options
-    })
-    .map_err(|error| error.to_string())?;
-    let client = Rc::new(client);
+    let client = new_client(options, move || woken.notify_one())?;
     CLIENT.with(|slot| slot.replace(Some(client.clone())));
     Ok(client)
 }
 
-/// Saves the cache and closes every connection.
+#[cfg(not(target_os = "android"))]
+fn new_client(
+    options: Options,
+    wake: impl Fn() + Send + Sync + 'static,
+) -> Result<Arc<Client>, String> {
+    let options = Options {
+        on_changes: Box::new(wake),
+        ..options
+    };
+    Client::start(options)
+        .map(Arc::new)
+        .map_err(|error| error.to_string())
+}
+
+/// A phone's process has one client, which also outlives the screen (`android.rs`).
+#[cfg(target_os = "android")]
+fn new_client(_: Options, wake: impl Fn() + Send + 'static) -> Result<Arc<Client>, String> {
+    crate::android::on_screen(wake).ok_or_else(|| "The system gave no thread.".to_owned())
+}
+
+/// Saves the cache and closes every connection. A phone keeps them for its service.
 pub fn stop() {
     // Taken out first: the drop joins the client's thread.
     let client = CLIENT.with(RefCell::take);
@@ -52,7 +77,7 @@ pub fn stop() {
 
 /// The running client; none while the app shows invented data.
 #[must_use]
-pub fn client() -> Option<Rc<Client>> {
+pub fn client() -> Option<Arc<Client>> {
     CLIENT.with(|slot| slot.borrow().clone())
 }
 
@@ -67,17 +92,89 @@ pub async fn command<T>(ask: impl FnOnce(&Client) -> Pending<T>) -> Result<T, St
 /// Hands changes to the parts, for as long as the app runs.
 pub async fn run() {
     let woken = WOKEN.with(Arc::clone);
-    loop {
-        woken.notified().await;
-        deliver();
+    let deliveries = async {
+        loop {
+            woken.notified().await;
+            deliver();
+        }
+    };
+    tokio::join!(deliveries, work());
+}
+
+/// Work handed to [`keep_running`]; awaiting it gives what comes of it. Dropping it lets the
+/// work go on.
+pub struct Kept<T> {
+    output: oneshot::Receiver<T>,
+    cancel: oneshot::Sender<()>,
+}
+
+impl<T> Kept<T> {
+    /// Ends the work now. Whoever waits for it waits forever.
+    pub fn cancel(self) {
+        // Refused only when the work is over already.
+        let _ = self.cancel.send(());
     }
+}
+
+impl<T> Future for Kept<T> {
+    type Output = T;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
+        match Pin::new(&mut self.output).poll(cx) {
+            Poll::Ready(Ok(value)) => Poll::Ready(value),
+            Poll::Ready(Err(_)) | Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+/// Runs work that goes on after a call from TSX, whatever becomes of the screen that asked.
+/// Use this and not nsh's `spawn`, which panics there: it needs a component that runs.
+pub fn keep_running<T: 'static>(work: impl Future<Output = T> + 'static) -> Kept<T> {
+    let (done, output) = oneshot::channel();
+    let (cancel, cancelled) = oneshot::channel();
+    let work = async move {
+        tokio::select! {
+            biased;
+            Ok(()) = cancelled => {}
+            value = work => {
+                // Nobody may be waiting for it.
+                let _ = done.send(value);
+            }
+        }
+    };
+    HANDED.with(|handed| handed.borrow_mut().push(Box::pin(work)));
+    if let Some(worker) = WORKER.with(RefCell::take) {
+        worker.wake();
+    }
+    Kept { output, cancel }
+}
+
+/// Does what [`keep_running`] is given. There is never much of it at once, so all of it is
+/// polled when any of it can go on.
+async fn work() {
+    let mut running: Vec<Work> = Vec::new();
+    std::future::poll_fn(|cx| {
+        WORKER.with(|worker| worker.replace(Some(cx.waker().clone())));
+        loop {
+            running.extend(HANDED.with(RefCell::take));
+            running.retain_mut(|work| work.as_mut().poll(cx).is_pending());
+            // Work may hand over more.
+            if HANDED.with(|handed| handed.borrow().is_empty()) {
+                return Poll::<()>::Pending;
+            }
+        }
+    })
+    .await;
 }
 
 fn deliver() {
     let Some(client) = client() else {
         return;
     };
+    #[cfg(not(target_os = "android"))]
     let changes = client.take_changes();
+    #[cfg(target_os = "android")]
+    let changes = crate::android::changes(&client);
     if changes.is_empty() {
         return;
     }
@@ -147,7 +244,7 @@ fn attach(part: Weak<dyn Part>) {
 }
 
 /// The TSX functions that hear about one part.
-struct Listeners<T> {
+pub(crate) struct Listeners<T> {
     next: Cell<u64>,
     all: RefCell<Vec<(u64, Callback<T>)>>,
 }
@@ -162,22 +259,22 @@ impl<T> Default for Listeners<T> {
 }
 
 impl<T: JsValue + Clone + 'static> Listeners<T> {
-    fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.all.borrow().is_empty()
     }
 
-    fn add(&self, listener: Callback<T>) -> u64 {
+    pub(crate) fn add(&self, listener: Callback<T>) -> u64 {
         let id = self.next.get();
         self.next.set(id + 1);
         self.all.borrow_mut().push((id, listener));
         id
     }
 
-    fn remove(&self, id: u64) {
+    pub(crate) fn remove(&self, id: u64) {
         self.all.borrow_mut().retain(|(held, _)| *held != id);
     }
 
-    fn post(&self, value: &T) {
+    pub(crate) fn post(&self, value: &T) {
         for (_, listener) in self.all.borrow().iter() {
             listener.post(value.clone());
         }
@@ -233,6 +330,14 @@ impl<T: JsValue + Clone + PartialEq + Default + 'static> LiveValue<T> {
         part.held.borrow().clone().unwrap_or_default()
     }
 
+    /// Reads the value again because something besides the client's state changed.
+    pub fn refresh(&self) {
+        let asked_for = self.0.held.borrow().is_some();
+        if let (Some(client), true) = (client(), asked_for) {
+            self.0.reread(&client);
+        }
+    }
+
     /// Calls `listener` with each later value until the returned function is called.
     pub fn on_change(&self, listener: Callback<T>) -> Stop {
         // Later values are compared with this one.
@@ -249,9 +354,14 @@ impl<T: JsValue + Clone + PartialEq + Default + 'static> LiveValue<T> {
 
 impl<T: JsValue + Clone + PartialEq + 'static> Part for Value<T> {
     fn changed(&self, client: &Client, changes: &Changes) {
-        if !(self.touches)(changes) {
-            return;
+        if (self.touches)(changes) {
+            self.reread(client);
         }
+    }
+}
+
+impl<T: JsValue + Clone + PartialEq + 'static> Value<T> {
+    fn reread(&self, client: &Client) {
         if self.listeners.is_empty() {
             self.stale.set(true);
             return;
@@ -345,7 +455,8 @@ impl<R: Clone + PartialEq + 'static> LiveList<R> {
     /// Reads the rows again because something besides the client's state changed: a filter, a
     /// folded section. TSX hears the difference like any other.
     pub fn refresh(&self) {
-        if let (Some(client), true) = (client(), self.0.held.borrow().is_some()) {
+        let asked_for = self.0.held.borrow().is_some();
+        if let (Some(client), true) = (client(), asked_for) {
             self.0.reread(&client);
         }
     }
@@ -407,7 +518,7 @@ impl<T> PartialEq for Same<T> {
     }
 }
 
-fn difference<R: PartialEq>(old: &Rows<R>, new: &Rows<R>) -> ListChange {
+pub(crate) fn difference<R: PartialEq>(old: &Rows<R>, new: &Rows<R>) -> ListChange {
     let key = |rows: &Rows<R>, index: usize| rows.get_index(index).map(|(key, _)| key.clone());
     let same = |a: usize, b: usize| {
         old.get_index(a).map(|(key, _)| key) == new.get_index(b).map(|(key, _)| key)
@@ -677,6 +788,40 @@ mod tests {
             let keys: usize = change.splices.iter().map(|splice| splice.keys.len()).sum();
             assert_eq!(keys, *sent, "keys sent for {old:?} to {new:?}");
         }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn work_goes_on_without_its_caller_until_it_is_cancelled() {
+        let said: Rc<RefCell<Vec<&str>>> = Rc::default();
+        let heard = said.clone();
+        // Handed over before anything runs it, and it hands over more itself.
+        drop(keep_running(async move {
+            tokio::task::yield_now().await;
+            heard.borrow_mut().push("first");
+            let more = heard.clone();
+            keep_running(async move { more.borrow_mut().push("second") }).await;
+            heard.borrow_mut().push("third");
+        }));
+        let heard = said.clone();
+        let (open, gate) = oneshot::channel::<()>();
+        let stopped = keep_running(async move {
+            let _ = gate.await;
+            heard.borrow_mut().push("never");
+        });
+        let caller = async {
+            assert_eq!(keep_running(async { 7 }).await, 7);
+            stopped.cancel();
+            tokio::task::yield_now().await;
+            assert!(open.send(()).is_err(), "the cancelled work is gone");
+            while said.borrow().len() < 3 {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::select! {
+            () = work() => {}
+            () = caller => {}
+        }
+        assert_eq!(*said.borrow(), ["first", "second", "third"]);
     }
 
     #[test]
