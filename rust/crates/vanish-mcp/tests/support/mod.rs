@@ -47,6 +47,10 @@ use vanish_workflows::workflow::{self, Workflows};
 use client::Client;
 use doubles::{Account, Door, Double, NoTailscale, Now, Overrides, ServerSettings};
 
+/// `ask` waits for one text and gives it back.
+const WORKFLOW: &str = "steps:\n  - { id: go, wait: {}, returns: { type: string } }\n\
+    result: ${{ steps.go.output }}\n";
+
 pub struct World {
     pub root: PathBuf,
     pub repo: PathBuf,
@@ -101,6 +105,8 @@ impl World {
         std::fs::create_dir_all(state.join("attachments")).unwrap();
         git(&repo, &["init", "-q", "-b", "main"]);
         std::fs::write(repo.join("a.txt"), "a\n").unwrap();
+        std::fs::create_dir_all(state.join("workflows")).unwrap();
+        std::fs::write(state.join("workflows/ask.yaml"), WORKFLOW).unwrap();
         git(&repo, &["add", "."]);
         git(&repo, &["commit", "-qm", "first"]);
         git(&repo, &["branch", "feature"]);

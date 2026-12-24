@@ -32,7 +32,7 @@ const stopped = await all
     undefined,
     { signal: stopper.signal, timeout: 60_000 },
   )
-  .then(() => "answered", () => "stopped");
+  .then((answer) => JSON.stringify(answer), () => "stopped");
 const proxy = await connect({ "x-vanish-tool-exposure": "deferred-proxy" });
 const direct = await connect({ "x-vanish-direct-tools": "1" });
 const result = {

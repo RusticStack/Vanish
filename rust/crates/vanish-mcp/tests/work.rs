@@ -158,22 +158,43 @@ async fn a_queued_message_can_be_read_changed_and_steered() {
     )
     .await;
 
-    // As a scheduled task does.
+    // As a scheduled task does. The turn runs in no session that takes messages, so it waits.
     let busy = ThreadId::new("thread:a").unwrap();
     let steer = CommandId::new("command:test:steer").unwrap();
     let run = RunId::new(queued[0].as_str()).unwrap();
     let steered = world.threads.steer_queued(&busy, steer, &run).await;
-    assert!(steered.unwrap());
+    assert!(!steered.unwrap());
     let list = call(&world, "vanish_queue", queue("list", json!({}))).await;
-    assert_eq!(list["items"], json!([]));
-    let idle = ThreadId::new("thread:none").unwrap();
-    let nothing = CommandId::new("command:test:nothing").unwrap();
-    assert!(
-        !world
-            .threads
-            .steer_queued(&idle, nothing, &run)
-            .await
-            .unwrap()
-    );
+    assert_eq!(list["items"].as_array().unwrap().len(), 1, "{list}");
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_workflow_is_started_once_and_answered() {
+    let world = World::of("threads", &json!({ "workflowsEnabled": true })).await;
+    let run = |arguments: Value| call(&world, "vanish_workflow", arguments);
+    let start = json!({
+        "action": "start", "workflow": "ask", "input": {}, "idempotencyKey": "one",
+    });
+    let started = run(start.clone()).await;
+    let id = started["run"]["runId"].as_str().expect("an id").to_owned();
+    assert_eq!(run(start).await["run"]["runId"], json!(id));
+    let list = run(json!({ "action": "list" })).await;
+    assert_eq!(list["runs"].as_array().unwrap().len(), 1, "{list}");
+
+    let read = json!({ "action": "read", "runId": id });
+    let reach = async |status: &str| {
+        let reached = async {
+            while run(read.clone()).await["run"]["status"] != status {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let reached = tokio::time::timeout(Duration::from_secs(60), reached).await;
+        assert!(reached.is_ok(), "{}", run(read.clone()).await);
+    };
+    reach("waiting").await;
+    run(json!({ "action": "signal", "runId": id, "wait": "go", "value": "yes" })).await;
+    reach("completed").await;
+    assert_eq!(run(read).await["run"]["result"], "yes");
     world.stop().await;
 }

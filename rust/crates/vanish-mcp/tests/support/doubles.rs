@@ -541,7 +541,10 @@ fn not_in_a_test<'a, T: Send + 'a>() -> flows::HostResult<'a, T> {
 
 impl flows::Host for Double {
     fn settings(&self) -> flows::Settings {
-        flows::Settings::default()
+        flows::Settings {
+            workflows_enabled: true,
+            ..flows::Settings::default()
+        }
     }
     fn project<'a>(&'a self, reference: &'a str) -> flows::HostResult<'a, Option<flows::Project>> {
         Box::pin(async move {

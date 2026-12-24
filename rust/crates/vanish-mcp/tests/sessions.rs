@@ -209,7 +209,7 @@ async fn the_official_sdk_works_with_it() {
     assert!(done.status.success(), "{error}");
     let got: Value = serde_json::from_slice(&done.stdout).unwrap();
     println!("{got:#}");
-    assert_eq!(got["server"], "vanish");
+    assert_eq!(got["server"], "Vanish");
     assert_eq!(
         got["direct"],
         json!(["delegate_task", "vanish_thread_wait"])

@@ -10,6 +10,7 @@
 mod support;
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use regex::Regex;
 use serde_json::{Value, json};
@@ -27,12 +28,22 @@ const DIFFERENT: &[(&str, &[usize], &str, &str)] = &[
         "vanish-http refuses web pages itself",
     ),
     ("protocol", &[15], "$", "a call needs no session"),
+    ("protocol", &[37], "", "the tools have another order"),
     (
         "tasks",
         &[25],
         "$.answer.body.resultContextTransferId",
         "vanish-core's reactions to commits do not run in this test",
     ),
+    (
+        "tasks",
+        &[23],
+        "again",
+        "the same: the task's own row stays open",
+    ),
+    ("tasks", &[24], "$.commands", "the same"),
+    ("schedule", &[7], "$.commands", "the same"),
+    ("read", &[9], "$.commands", "the same"),
     (
         "read",
         &[47, 48],
@@ -59,6 +70,12 @@ const DIFFERENT: &[(&str, &[usize], &str, &str)] = &[
     ),
     (
         "launch",
+        &[8],
+        "$.answer.body",
+        "the recording has slashes there",
+    ),
+    (
+        "launch",
         &[17, 18, 19],
         "$",
         "the recording had no Git worktrees",
@@ -68,6 +85,12 @@ const DIFFERENT: &[(&str, &[usize], &str, &str)] = &[
         &[12, 13, 14],
         "$",
         "a tool that is not listed says why instead of being unknown",
+    ),
+    (
+        "claude",
+        &[6, 7],
+        "list",
+        "the recorded server had no workflows",
     ),
     ("limited", &[17], "$", "the same"),
     ("read", &[68], "$", "the same"),
@@ -168,6 +191,15 @@ fn project_command(event: &str) -> Option<&'static str> {
     }
 }
 
+/// A launch goes on after its answer, so these commands belong to no step.
+fn is_later(id: &str) -> bool {
+    id.contains(":progress:")
+        || (id.starts_with("mcp:launch:")
+            && [":workspace", ":release"]
+                .iter()
+                .any(|end| id.ends_with(end)))
+}
+
 /// The commands of a step in their order, each once, as id and type.
 fn commands(did: &Value, plain: &Plain, seen: &mut HashSet<String>) -> Vec<String> {
     let mut found = Vec::new();
@@ -181,7 +213,12 @@ fn commands(did: &Value, plain: &Plain, seen: &mut HashSet<String>) -> Vec<Strin
             found.push(format!("{} {kind}", plain.text(id, true)));
         }
         for event in entry["events"].as_array().into_iter().flatten() {
-            let kind = project_command(event["type"].as_str().unwrap_or_default());
+            // Sent by the service itself, where nothing was recorded but its events.
+            let stops = |id: &str| id.contains(":cancel-task:");
+            let kind = match event["commandId"].as_str() {
+                Some(id) if stops(id) => Some("thread.stop"),
+                _ => project_command(event["type"].as_str().unwrap_or_default()),
+            };
             if let (Some(kind), Some(id)) = (kind, event["commandId"].as_str())
                 && seen.insert(id.to_owned())
             {
@@ -211,6 +248,7 @@ async fn replay(scenario: &str, twice: bool) {
     let mut projects: HashMap<String, String> = HashMap::new();
     let (mut seen, mut known) = (HashSet::new(), HashSet::new());
     let mut wrong: Vec<String> = Vec::new();
+    let mut to_come: HashSet<String> = HashSet::new();
     for (at, step) in steps.iter().enumerate() {
         let step = placed(step, &world);
         let token = |thread: &str| {
@@ -303,7 +341,9 @@ async fn replay(scenario: &str, twice: bool) {
                 };
                 if expected != actual {
                     let (gone, new) = (only(&expected, &actual), only(&actual, &expected));
-                    wrong.push(format!("{at} list {own:?}: gone {gone:?}, new {new:?}"));
+                    let found = vec![format!("list {own:?}: gone {gone:?}, new {new:?}")];
+                    let found = unexpected(scenario, at, found);
+                    wrong.extend(found.iter().map(|line| format!("{at} {line}")));
                 }
             }
             "call" => {
@@ -329,14 +369,23 @@ async fn replay(scenario: &str, twice: bool) {
                 let message = reply.message();
                 let failed = message.get("error").is_some();
                 let result = &message[if failed { "error" } else { "result" }];
+                let mut sent = commands(&step["did"], &plain, &mut seen);
+                sent.retain(|command| {
+                    let id = command.split(' ').next().unwrap_or_default();
+                    let later = is_later(id);
+                    if later {
+                        to_come.insert(id.to_owned());
+                    }
+                    !later
+                });
                 let expected = json!({
                     "failed": step["failed"],
                     "answer": plain.answer(&step["reply"], step["failed"] == true, waits == 0),
-                    "commands": commands(&step["did"], &plain, &mut seen),
+                    "commands": sent,
                 });
                 let new = |known: &mut HashSet<String>, all: Vec<(String, String)>| {
                     all.into_iter()
-                        .filter(|(id, _)| known.insert(id.clone()))
+                        .filter(|(id, _)| known.insert(id.clone()) && !is_later(id))
                         .map(|(id, kind)| format!("{} {kind}", plain.text(&id, true)))
                         .collect::<Vec<String>>()
                 };
@@ -359,7 +408,13 @@ async fn replay(scenario: &str, twice: bool) {
                     let (recorded, mut found) = (names(&expected), names(&actual));
                     found.truncate(recorded.len());
                     if recorded != found {
-                        wrong.push(format!("{at} {arguments}:\n  {recorded:?}\n  {found:?}"));
+                        let found = vec![format!("{recorded:?}\n  {found:?}")];
+                        let found = unexpected(scenario, at, found);
+                        wrong.extend(
+                            found
+                                .iter()
+                                .map(|line| format!("{at} {arguments}:\n  {line}")),
+                        );
                     }
                     continue;
                 }
@@ -386,13 +441,29 @@ async fn replay(scenario: &str, twice: bool) {
                     let again = world.client.call(&token, &headers, tool, &arguments).await;
                     let more = new(&mut known, world.commands().await);
                     if !more.is_empty() {
-                        wrong.push(format!("{at} {tool} again: {more:?} {}", again.body));
+                        let found = vec![format!("again {tool}: {more:?} {}", again.body)];
+                        let found = unexpected(scenario, at, found);
+                        wrong.extend(found.iter().map(|line| format!("{at} {line}")));
                     }
                 }
                 world.clock.advance(1000 * (1 + waits));
             }
             _ => {}
         }
+    }
+    let done = async {
+        while !to_come.is_empty() {
+            for (id, _) in world.commands().await {
+                to_come.remove(&plain.text(&id, true));
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    if tokio::time::timeout(Duration::from_secs(60), done)
+        .await
+        .is_err()
+    {
+        wrong.push(format!("never sent: {to_come:?}"));
     }
     world.stop().await;
     assert!(

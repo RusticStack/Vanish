@@ -133,9 +133,14 @@ pub fn decode<T: DeserializeOwned>(
             })
             .collect();
         let why = error.into_inner().to_string();
-        let mut letters = why.chars();
-        let first = letters.next().map(|letter| letter.to_ascii_uppercase());
-        let why: String = first.into_iter().chain(letters).collect();
+        let why = match why.strip_prefix("expected ") {
+            Some("a URL") => "Expected an http(s) URL".to_owned(),
+            Some(what) => match what.strip_prefix("a string matching ") {
+                Some(pattern) => format!("Expected a string matching the RegExp {pattern}"),
+                None => format!("Expected {what}"),
+            },
+            None => why,
+        };
         if steps.is_empty() {
             invalid(tool, &why)
         } else {

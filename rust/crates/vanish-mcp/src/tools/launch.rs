@@ -521,7 +521,7 @@ impl Call<'_> {
         let launches = &self.mcp.launches;
         let checked = launches.check_worktree_base(project, strategy, None).await;
         checked.map_err(|error| {
-            let branch = worktree.branch.as_ref().map(|branch| branch.as_str());
+            let branch = worktree.branch.as_deref();
             let from_origin = worktree.start_from_origin == Some(true);
             Failure::invalid(format!(
                 "{} No thread was created. {}",
