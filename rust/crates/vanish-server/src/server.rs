@@ -30,6 +30,7 @@ use vanish_http::secrets::{SecretError, SecretStore};
 use vanish_mcp::{Mcp, Services};
 use vanish_http::{Body, Limits, ListenError, ServerOptions};
 use vanish_machine::{Editors, HostResources, LocalServers, Processes};
+use vanish_preview::Preview;
 use vanish_providers::registry::Providers;
 use vanish_projects::{Projects, Workspaces};
 use vanish_settings::cleanup::StorageCleanup;
@@ -167,6 +168,8 @@ pub(crate) struct Server {
     pub(crate) providers: Providers,
     pub(crate) threads: Threads,
     pub(crate) tools: Arc<Tools>,
+    /// The browser of agents and the user.
+    pub(crate) preview: Preview,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) asked_to_end: Notify,
     pub(crate) scheduled: ScheduledTasks,
@@ -236,6 +239,7 @@ impl vanish_http::App for Door {
         Arc::new(Connection {
             server: Arc::clone(&self.0),
             id: format!("connection-{number}"),
+            profiles: OnceLock::new(),
         })
     }
 
@@ -463,6 +467,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             runtime: tokio::runtime::Handle::current(),
         }),
     );
+    let preview = crate::preview::start(&paths);
     let stop = CancellationToken::new();
     let setup_scripts = SetupScripts::new(terminals.clone(), stop.clone());
     let core_host = CoreHost {
@@ -474,6 +479,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         source: Arc::clone(&source.host),
         assets: assets.clone(),
         terminals: terminals.clone(),
+        preview: preview.clone(),
         scheduled: scheduled.clone(),
         preparing,
         setup_scripts: setup_scripts.clone(),
@@ -554,6 +560,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         providers,
         threads,
         tools: Arc::new(Tools::new(records.clone())),
+        preview,
         projects,
         workspaces,
         identities,
@@ -617,6 +624,14 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     server.spawn({
         let server = Arc::clone(&server);
         async move { server.cleanup.run().await }
+    });
+    server.spawn({
+        let preview = server.preview.clone();
+        async move {
+            if let Err(error) = preview.clean().await {
+                tracing::warn!(%error, "what a browser left could not be removed");
+            }
+        }
     });
     server.spawn({
         let server = Arc::clone(&server);
@@ -843,7 +858,7 @@ impl Running {
             tracing::error!(%error, "could not record the end of running turns");
         }
         server.source.shutdown();
-        server.terminals.shutdown().await;
+        tokio::join!(server.terminals.shutdown(), server.preview.close());
         if let Err(error) = server.db.close().await {
             tracing::error!(%error, "could not close the database");
         }

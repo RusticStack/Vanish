@@ -15,6 +15,7 @@ pub mod page;
 mod preview;
 mod profiles;
 mod recording;
+pub mod setup;
 #[cfg(windows)]
 mod sys;
 mod tabs;

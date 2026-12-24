@@ -12,6 +12,7 @@ mod launch;
 pub(crate) mod machine;
 mod orca;
 mod orchestration;
+mod preview;
 mod projects;
 pub(crate) mod providers;
 mod secrets;
@@ -202,6 +203,15 @@ pub(crate) fn call(
             many!(SubscribeDiscoveredLocalServers, machine::local_servers)
         }
         Method::PreviewStopLocalServer => one!(PreviewStopLocalServer, machine::stop_local_server),
+        Method::PreviewOpen => one!(PreviewOpen, preview::open),
+        Method::PreviewResize => one!(PreviewResize, preview::resize),
+        Method::PreviewAdjust => one!(PreviewAdjust, preview::adjust),
+        Method::PreviewClose => one!(PreviewClose, preview::close),
+        Method::PreviewList => one!(PreviewList, preview::list),
+        Method::PreviewClearProfile => one!(PreviewClearProfile, preview::clear_profile),
+        Method::PreviewReportProfiles => own!(PreviewReportProfiles, preview::report_profiles),
+        Method::PreviewReportStatus => one!(PreviewReportStatus, preview::report_status),
+        Method::SubscribePreviewEvents => many!(SubscribePreviewEvents, preview::events),
         Method::ProjectsMutate => one!(ProjectsMutate, projects::mutate),
         Method::ProjectsEnsureScratch => one!(ProjectsEnsureScratch, projects::ensure_scratch),
         Method::ProjectsCreateNew => one!(ProjectsCreateNew, projects::create_new),

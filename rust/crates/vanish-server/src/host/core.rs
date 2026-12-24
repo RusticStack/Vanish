@@ -19,6 +19,7 @@ use vanish_core::model::{
     AppContextNote, BoxFuture, Error, ProjectRecord, SettingsSource as _,
 };
 use vanish_git::status::StatusHost as _;
+use vanish_preview::Preview;
 use vanish_setup::{Observe, Outcome, SetupScripts, Trigger, resolve_scripts};
 use vanish_terminal::TerminalManager;
 use vanish_terminal::types::CloseInput;
@@ -75,6 +76,7 @@ pub(crate) struct CoreHost {
     pub(crate) source: Arc<GitHost>,
     pub(crate) assets: Assets,
     pub(crate) terminals: TerminalManager,
+    pub(crate) preview: Preview,
     pub(crate) scheduled: ScheduledTasks,
     pub(crate) preparing: Preparing,
     pub(crate) setup_scripts: SetupScripts,
@@ -428,8 +430,9 @@ impl Host for CoreHost {
 
     fn cleanup_previews<'a>(
         &'a self,
-        _thread_id: &'a ThreadId,
+        thread_id: &'a ThreadId,
     ) -> BoxFuture<'a, Result<(), Error>> {
+        self.preview.close_thread(thread_id);
         Box::pin(std::future::ready(Ok(())))
     }
 

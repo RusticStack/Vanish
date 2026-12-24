@@ -111,7 +111,7 @@ pub async fn diagnose(executable: &Path, output: &str, command: &str) -> Option<
     })
 }
 
-async fn is_root() -> bool {
+pub(crate) async fn is_root() -> bool {
     cfg!(unix) && printed(Path::new("id"), &["-u"]).await.trim() == "0"
 }
 
@@ -131,7 +131,7 @@ fn matches(pattern: Option<&Regex>, text: &str) -> Vec<String> {
 }
 
 /// Asks the program itself first: ldd also names libraries that NixOS provides in its own way.
-async fn missing_libraries(executable: &Path) -> Vec<String> {
+pub(crate) async fn missing_libraries(executable: &Path) -> Vec<String> {
     let refused = matches(
         LOADER_ERROR.as_ref(),
         &printed(executable, &["--version"]).await,
@@ -147,7 +147,7 @@ async fn missing_libraries(executable: &Path) -> Vec<String> {
     if listed.is_empty() { refused } else { listed }
 }
 
-async fn printed(program: &Path, arguments: &[&str]) -> String {
+pub(crate) async fn printed(program: &Path, arguments: &[&str]) -> String {
     let output = tokio::process::Command::new(program)
         .args(arguments)
         .stdin(Stdio::null())
@@ -164,14 +164,18 @@ async fn printed(program: &Path, arguments: &[&str]) -> String {
     }
 }
 
-/// Whether the browser would be refused its sandbox: known before the first start, so that the
-/// panel can offer the setup. A profile on the disk can still be unloaded; only a failed start
-/// tells that without root.
-pub async fn sandbox_blocked() -> bool {
+pub(crate) async fn namespaces_restricted() -> bool {
     cfg!(target_os = "linux")
         && tokio::fs::read_to_string(USERNS_RESTRICTION)
             .await
             .is_ok_and(|value| value.trim() == "1")
+}
+
+/// Whether the browser would be refused its sandbox: known before the first start, so that the
+/// panel can offer the setup. A profile on the disk can still be unloaded; only a failed start
+/// tells that without root.
+pub async fn sandbox_blocked() -> bool {
+    namespaces_restricted().await
         && !tokio::fs::try_exists(APPARMOR_PROFILE_PATH)
             .await
             .unwrap_or(false)
