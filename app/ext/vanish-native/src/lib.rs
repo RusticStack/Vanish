@@ -22,8 +22,11 @@ mod projects;
 mod pull_request;
 mod server;
 mod sidebar;
+mod terminal;
 mod thread_panel;
 mod threads;
+mod usage;
+mod workflows;
 mod work;
 
 use std::cell::Cell;
@@ -61,6 +64,9 @@ fn native(registry: &mut Registry) {
     composer::register(registry);
     files::register(registry);
     git::register(registry);
+    terminal::register(registry);
+    usage::register(registry);
+    workflows::register(registry);
 }
 
 thread_local! {
