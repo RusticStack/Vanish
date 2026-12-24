@@ -59,7 +59,9 @@ pub enum Operation {
 }
 
 impl Operation {
-    fn name(self) -> &'static str {
+    /// The name in errors, here and on the wire.
+    #[must_use]
+    pub fn name(self) -> &'static str {
         match self {
             Self::CommitMessage => "generateCommitMessage",
             Self::BranchName => "generateBranchName",
