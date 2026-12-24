@@ -88,6 +88,11 @@ async fn remove(path: &Path) {
 }
 
 impl Tab {
+    /// Where the tab keeps the files a viewer gave its page. It goes with the downloads.
+    pub(crate) fn upload_folder(&self, service: &super::Service) -> PathBuf {
+        folder(&service.downloads, self).join("uploads")
+    }
+
     /// Removes what the tab downloaded.
     pub(super) async fn remove_downloads(&self, root: &Path) {
         if let Err(error) = tokio::fs::remove_dir_all(folder(root, self)).await

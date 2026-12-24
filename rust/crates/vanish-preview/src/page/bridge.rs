@@ -374,6 +374,20 @@ impl Bridge {
         Ok(remote.object_id.map(|object| self.adopted(object)))
     }
 
+    /// An element a function given as source returned, or nothing.
+    pub(crate) async fn pick(
+        &self,
+        function: &str,
+        arguments: Vec<Argument<'_>>,
+    ) -> Result<Option<Element>, PageError> {
+        let handle = self.context.call_handle(function, arguments).await?;
+        Ok(handle.map(|handle| Element {
+            bridge: self.clone(),
+            object: Arc::clone(&handle.object),
+            _handle: handle,
+        }))
+    }
+
     /// Calls a method of an object the page keeps for us.
     pub(crate) async fn method<T: DeserializeOwned>(
         &self,

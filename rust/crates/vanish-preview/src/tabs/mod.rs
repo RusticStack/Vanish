@@ -32,6 +32,7 @@ use crate::manager::{Manager, Opening};
 use crate::page::{Page, WaitUntil};
 use crate::profiles::{self, Profiles};
 use crate::text;
+use crate::tools::Current;
 use crate::viewer::End;
 
 /// Tabs one agent may have open.
@@ -128,6 +129,10 @@ pub(crate) struct Service {
     pub(crate) refs: RefNames,
     /// Where recordings go.
     pub(crate) attachments: PathBuf,
+    /// Where screenshots go.
+    pub(crate) screenshots: PathBuf,
+    /// The tab each agent uses.
+    pub(crate) current: Current,
     /// Gives viewers, their size wishes and reservations their numbers.
     numbers: AtomicU64,
     downloads: PathBuf,
@@ -163,6 +168,7 @@ impl Service {
         browsers: Browsers,
         folder: &std::path::Path,
         attachments: PathBuf,
+        screenshots: PathBuf,
         runtime: Handle,
     ) -> Arc<Self> {
         let mut namespace = uuid::Uuid::new_v4().simple().to_string();
@@ -176,6 +182,8 @@ impl Service {
                 next: AtomicU64::new(0),
             },
             attachments,
+            screenshots,
+            current: Current::default(),
             numbers: AtomicU64::new(1),
             downloads: folder.join("downloads"),
             open: Mutex::default(),
@@ -552,6 +560,8 @@ impl Service {
     }
 
     fn finish(&self, tab: &Arc<Tab>, end: End) {
+        self.current
+            .forget(|thread| !self.manager.list(thread).sessions.is_empty());
         let (viewers, recording, unload) = {
             let mut state = tab.state();
             state.closing = true;

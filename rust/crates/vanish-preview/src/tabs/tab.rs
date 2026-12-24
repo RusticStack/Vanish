@@ -4,11 +4,12 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
+use serde_json::json;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::time::Instant;
 use vanish_contracts::{
-    PreviewAppearancePreference, PreviewAutomationActionEvent, PreviewAutomationConsoleEntry,
+    PreviewAdjustInputClear, PreviewAppearancePreference, PreviewAutomationActionEvent, PreviewAutomationConsoleEntry,
     PreviewAutomationLoadError, PreviewAutomationNetworkEntry, PreviewNavStatus,
     PreviewSessionSnapshot, PreviewViewportSetting,
 };
@@ -19,8 +20,9 @@ use super::Service;
 use super::dialog::Dialog;
 use super::files::{OpenChooser, Saved};
 use crate::browsers::{DEFAULT_SIZE, Lease};
-use crate::cdp::CdpError;
+use crate::cdp::{CdpError, Ignored, Nothing};
 use crate::control::Control;
+use crate::manager::Adjustment;
 use crate::page::{Page, PageError, Size};
 use crate::recording::Recording;
 use crate::viewer::Viewer;
@@ -106,6 +108,8 @@ pub(crate) struct State {
     pub(crate) used: Instant,
     /// Snapshots being taken: no moving pictures meanwhile.
     pub(crate) captures: u32,
+    /// Counts the snapshots.
+    pub(crate) snapshots: u64,
 }
 
 pub(super) fn keep<T>(entries: &mut VecDeque<T>, entry: T, limit: usize) {
@@ -177,6 +181,7 @@ impl Tab {
                 refs: Refs::default(),
                 used: now,
                 captures: 0,
+                snapshots: 0,
             }),
         }
     }
@@ -317,6 +322,31 @@ impl Tab {
             .await?;
         if before != self.page.layout() {
             self.tell_viewport();
+        }
+        Ok(())
+    }
+
+    /// Applies what a client changed in the tab's settings, and does what it asked for once.
+    pub(crate) async fn adjust(
+        &self,
+        snapshot: &PreviewSessionSnapshot,
+        asked: Adjustment,
+    ) -> Result<(), CdpError> {
+        self.apply_rendering(snapshot).await?;
+        let session = self.page.session();
+        let forget = asked.clear.map(|clear| match clear {
+            PreviewAdjustInputClear::Cookies => "Network.clearBrowserCookies",
+            PreviewAdjustInputClear::Cache => "Network.clearBrowserCache",
+        });
+        if let Some(forget) = forget {
+            session.call::<Ignored>(forget, Nothing {}).await?;
+        }
+        if asked.hard_reload {
+            self.state().first_url = None;
+            self.leave_busy_page(None).await;
+            session
+                .call::<Ignored>("Page.reload", json!({ "ignoreCache": true }))
+                .await?;
         }
         Ok(())
     }

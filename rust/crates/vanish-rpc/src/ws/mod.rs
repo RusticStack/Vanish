@@ -18,6 +18,8 @@ pub const MAX_MESSAGE_BYTES: usize = 100 * 1024 * 1024;
 const READ_CHUNK: usize = 8 * 1024;
 /// How much is reserved for a long frame before its bytes arrive.
 const MAX_READ_AHEAD: usize = 1024 * 1024;
+/// A control frame carries 125 bytes, two of them the code.
+const MAX_CLOSE_REASON: usize = 123;
 /// Buffers that grew past this are given back instead of kept for the connection's lifetime.
 const KEPT_CAPACITY: usize = 64 * 1024;
 
@@ -92,7 +94,8 @@ impl<S> WebSocket<S> {
         self.deflate.is_some()
     }
 
-    pub(crate) fn split(self) -> (Reader<ReadHalf<S>>, Writer<WriteHalf<S>>)
+    /// Both ends, for a protocol other than the RPC of this crate.
+    pub fn split(self) -> (Reader<ReadHalf<S>>, Writer<WriteHalf<S>>)
     where
         S: AsyncRead + AsyncWrite,
     {
@@ -122,7 +125,7 @@ impl<S> WebSocket<S> {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Message {
+pub enum Message {
     Text(String),
     Binary(Vec<u8>),
     Ping(Vec<u8>),
@@ -131,7 +134,7 @@ pub(crate) enum Message {
 }
 
 #[derive(Debug)]
-pub(crate) enum ReadError {
+pub enum ReadError {
     /// The stream ended or failed without a close frame.
     Lost(String),
     /// The peer broke the protocol; close with `code`.
@@ -152,7 +155,8 @@ struct Partial {
     data: Vec<u8>,
 }
 
-pub(crate) struct Reader<R> {
+/// Reads messages. Answering a ping is up to whoever reads it.
+pub struct Reader<R> {
     io: R,
     buf: BytesMut,
     role: Role,
@@ -164,7 +168,7 @@ pub(crate) struct Reader<R> {
 
 impl<R: AsyncRead + Unpin> Reader<R> {
     /// The next message. Safe to cancel: everything read so far is kept.
-    pub(crate) async fn next(&mut self) -> Result<Message, ReadError> {
+    pub async fn next(&mut self) -> Result<Message, ReadError> {
         loop {
             if let Some(message) = self.parse()? {
                 return Ok(message);
@@ -306,7 +310,8 @@ fn parse_close(data: &[u8]) -> Result<Message, ReadError> {
     Ok(Message::Close(Some((code, reason))))
 }
 
-pub(crate) struct Writer<W> {
+/// Buffers messages until [`Writer::flush`].
+pub struct Writer<W> {
     io: W,
     /// Frames not yet written.
     out: BytesMut,
@@ -329,7 +334,7 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     }
 
     /// Buffers a text message. With `Compression::Off`, or without the extension, it goes as is.
-    pub(crate) fn push_text(
+    pub fn push_text(
         &mut self,
         text: &str,
         compression: Compression,
@@ -350,16 +355,34 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
         }
     }
 
-    pub(crate) fn push_pong(&mut self, payload: &[u8]) -> std::io::Result<()> {
+    /// Buffers a binary message, never compressed.
+    pub fn push_binary(&mut self, data: &[u8]) -> std::io::Result<()> {
+        self.push(frame::BINARY, false, data)
+    }
+
+    pub fn push_ping(&mut self) -> std::io::Result<()> {
+        self.push(frame::PING, false, &[])
+    }
+
+    pub fn push_pong(&mut self, payload: &[u8]) -> std::io::Result<()> {
         self.push(frame::PONG, false, payload)
     }
 
     /// Buffers a close frame. `None` sends no status.
-    pub(crate) fn push_close(&mut self, code: Option<u16>) -> std::io::Result<()> {
+    pub fn push_close(&mut self, code: Option<u16>) -> std::io::Result<()> {
         match code {
             Some(code) => self.push(frame::CLOSE, false, &code.to_be_bytes()),
             None => self.push(frame::CLOSE, false, &[]),
         }
+    }
+
+    /// Buffers a close frame that says why. A reason that does not fit is left out.
+    pub fn push_close_reason(&mut self, code: u16, reason: &str) -> std::io::Result<()> {
+        let mut payload = code.to_be_bytes().to_vec();
+        if reason.len() <= MAX_CLOSE_REASON {
+            payload.extend_from_slice(reason.as_bytes());
+        }
+        self.push(frame::CLOSE, false, &payload)
     }
 
     pub(crate) fn buffered(&self) -> usize {
@@ -367,7 +390,7 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
     }
 
     /// Writes what is buffered. Safe to cancel: the rest goes out with the next call.
-    pub(crate) async fn flush(&mut self) -> std::io::Result<()> {
+    pub async fn flush(&mut self) -> std::io::Result<()> {
         self.io.write_all_buf(&mut self.out).await?;
         self.io.flush().await?;
         if self.out.capacity() > KEPT_CAPACITY {
@@ -391,7 +414,7 @@ impl<W: AsyncWrite + Unpin> Writer<W> {
             .is_some_and(Compressor::is_allocated)
     }
 
-    pub(crate) async fn shutdown(&mut self) -> std::io::Result<()> {
+    pub async fn shutdown(&mut self) -> std::io::Result<()> {
         self.io.shutdown().await
     }
 }

@@ -60,6 +60,18 @@ pub struct Size {
     pub height: u32,
 }
 
+impl Size {
+    // The scale only makes it smaller.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub(crate) fn scaled(self, scale: f64) -> Self {
+        let part = |length: u32| ((f64::from(length) * scale).round() as u32).max(1);
+        Self {
+            width: part(self.width),
+            height: part(self.height),
+        }
+    }
+}
+
 /// How every page of a context starts.
 #[derive(Debug, Clone)]
 pub struct PageOptions {
@@ -642,6 +654,46 @@ impl Page {
             }
             answer = answer => answer,
         }
+    }
+
+    /// Ends a script that keeps the page from answering for `budget`, or a second. Before a
+    /// navigation starts: one within a site uses the same process and would wait for the script for
+    /// ever, and the browser does not deliver the end of a script once a navigation waits.
+    pub(crate) async fn stop_busy_script(&self, budget: Option<Duration>) {
+        const PROBE: Duration = Duration::from_secs(1);
+        let answer = self
+            .0
+            .session
+            .call::<Ignored>("Runtime.evaluate", json!({ "expression": "0" }));
+        let budget = budget.map_or(PROBE, |budget| budget.min(PROBE));
+        if tokio::time::timeout(budget, answer).await.is_err() {
+            // Nobody waits for it: a page that hangs without a script may never answer.
+            self.0
+                .session
+                .post("Runtime.terminateExecution", Nothing {});
+        }
+    }
+
+    /// Waits until the page drew `frames` times and its animations ended. One that the page pauses
+    /// never ends, so that is waited for two seconds at most.
+    pub(crate) async fn settle(&self, frames: u32) -> Result<(), PageError> {
+        const SETTLE: &str = r#"async frames => {
+  const paint = async count => { while (count-- > 0) await new Promise(requestAnimationFrame); };
+  await paint(frames);
+  const ended = Promise.allSettled(document.getAnimations()
+    .filter(animation => animation.playState === "running" && animation.effect?.getComputedTiming().iterations !== Infinity)
+    .map(animation => animation.finished));
+  await Promise.race([ended, new Promise(resolve => setTimeout(resolve, 2000))]);
+  await paint(2);
+  return null;
+}"#;
+        let world = self.world(MAIN, World::Own).await?;
+        world.call(SETTLE, vec![frames.into()]).await
+    }
+
+    /// The frame around a frame.
+    pub(crate) fn parent_frame(&self, frame: FrameKey) -> Option<FrameKey> {
+        self.model().frames.get(&frame).and_then(|frame| frame.parent)
     }
 
     /// Ends the page. With `unload` it may first ask whether to leave.
