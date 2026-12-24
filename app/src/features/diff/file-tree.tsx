@@ -63,7 +63,7 @@ export function FileTree(props: { shown: Shown; onOpen: (path: string) => void }
         renderItem={(entry) => {
           const status = entry.folder ? null : (header(entry.id)?.status ?? "modified");
           return (
-            <View class="min-w-0 flex-1 flex-row items-center gap-1.5" style={{ paddingLeft: entry.depth * 12 }}>
+            <View class="w-full min-w-0 flex-row items-center gap-1.5" style={{ paddingLeft: entry.depth * 12 }}>
               {entry.folder ? (
                 <>
                   <Icon name="chevron-right" size="xs" class="group-aria-expanded:rotate-90" />

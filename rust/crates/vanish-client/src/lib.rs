@@ -25,6 +25,7 @@ pub mod settings;
 mod shell;
 mod shell_sync;
 mod snapshot;
+pub mod terminal;
 #[cfg(test)]
 mod tests;
 mod time;

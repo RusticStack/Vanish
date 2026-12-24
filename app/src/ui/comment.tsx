@@ -20,7 +20,7 @@ export function CommentForm(props: {
   };
   const keys = focusKeys({ "mod+enter": submit, escape: () => props.onCancel() });
   return (
-    <View class="gap-2 border-l-2 border-primary/55 bg-card px-3 py-2" role="form" accessibilityLabel={`Comment on lines ${props.range}`} {...keys}>
+    <View class="gap-2 border-l-2 border-primary/55 bg-card px-3 py-2" role="group" accessibilityLabel="New comment" {...keys}>
       <Input
         multiline
         autoFocus
@@ -45,13 +45,13 @@ export function CommentForm(props: {
 /** A comment that waits in the composer, under its lines. */
 export function CommentCard(props: { text: string; range: string; onDelete: () => void; children?: JSX.Element }) {
   return (
-    <View class="group flex-row items-start gap-2 border-l-2 border-primary/55 bg-primary/5 px-3 py-2" role="article" accessibilityLabel={`Comment on lines ${props.range}`}>
+    <View class="group flex-row items-start gap-2 border-l-2 border-primary/55 bg-primary/5 px-3 py-2" role="group" accessibilityLabel={`Comment on lines ${props.range}`}>
       <View class="pt-0.5">
         <Icon name="message-circle" size="sm" tone="muted" />
       </View>
-      <Text class="min-w-0 flex-1 text-sm text-foreground" selectable>
-        {props.text}
-      </Text>
+      <View class="min-w-0 flex-1" selectable>
+        <Text class="text-sm text-foreground">{props.text}</Text>
+      </View>
       <Button variant="ghost-destructive" size="icon-micro" icon="trash-2" accessibilityLabel="Delete comment" hint="Delete comment" onPress={() => props.onDelete()} />
     </View>
   );

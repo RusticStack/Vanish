@@ -31,5 +31,5 @@ export interface Adding {
 }
 
 // The invented folders stand in until the binding is there.
-const data: Adding = fixtureAdding();
-export const adding = () => data;
+let data: Adding | null = null;
+export const adding = () => (data ??= fixtureAdding());

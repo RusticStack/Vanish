@@ -68,15 +68,15 @@ export interface CataloguePageProps {
   /** Above and below the sections of the catalogue. */
   before?: JSX.Element;
   after?: JSX.Element;
-  /** Some settings here belong to servers, so the page says whose they are. */
-  scoped?: boolean;
+  /** Some settings here belong to servers, so the page says whose they are. "servers": no project can differ. */
+  scoped?: "projects" | "servers";
 }
 
 export function CataloguePage(props: CataloguePageProps) {
   const sections = catalogue.find((entry) => entry.page === props.page)?.sections ?? [];
   return (
     <PageColumn>
-      {props.scoped ? <ScopeBar /> : null}
+      {props.scoped ? <ScopeBar projects={props.scoped === "projects"} /> : null}
       {props.before}
       {sections.map((section) => (
         <CatalogueSection section={section} custom={props.custom} hidden={props.hidden} />

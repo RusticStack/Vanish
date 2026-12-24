@@ -94,7 +94,7 @@ export function Toolbar(props: ToolbarProps) {
       class="flex-row items-center gap-2 px-2 pb-2 pt-1.5"
       role="toolbar"
       accessibilityLabel="Diff"
-      onLayout={(event) => width.set(event.width)}
+      onLayout={(event) => width.set(event.bounds.size.width)}
     >
       <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
         <Menu

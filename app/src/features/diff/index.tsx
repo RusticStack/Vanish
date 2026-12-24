@@ -2,7 +2,7 @@
 import { batch, computed, effect, signal, Text, untracked, View } from "nsh";
 import type { ComparisonInput } from "vanish-native";
 import { Button, EmptyState, ScrollArea, Skeleton, Split, SplitPanel } from "../../ui";
-import { findThread, focusWithin, provideKeyContext, registerCommands, setting, type PanelProps } from "../../shell/api";
+import { findThread, registerCommands, setting, type PanelProps } from "../../shell/api";
 import { Code, type CodeControl } from "./code";
 import { chatFolder, comparing, type Shown } from "./comparison";
 import { FileTree } from "./file-tree";
@@ -22,10 +22,8 @@ export function DiffPanel(props: PanelProps) {
 }
 
 function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
-  const area = focusWithin();
-  provideKeyContext("previewFocus", area.focused);
   let code: CodeControl | undefined;
-  registerCommands([{ id: "preview.find", run: () => code?.find(), enabled: () => area.focused() }]);
+  registerCommands([{ id: "preview.find", run: () => code?.find() }]);
 
   const thread = () => findThread(props.chat);
   const folder = chatFolder(
@@ -115,7 +113,7 @@ function Panel(props: PanelProps & { chat: NonNullable<PanelProps["chat"]> }) {
   };
 
   return (
-    <View class="min-h-0 flex-1" {...area.handlers}>
+    <View class="min-h-0 flex-1">
       {folder() ? (
         <Toolbar
           chat={props.chat}
@@ -255,9 +253,9 @@ function Raw(props: { reason: string; text: string }) {
     <View class="min-h-0 flex-1 gap-2 p-3">
       <Text class="text-2xs text-muted-foreground">{props.reason}</Text>
       <ScrollArea class="min-h-0 flex-1 rounded-md border border-border bg-code" contentClass="p-3">
-        <Text class="font-mono text-2xs text-foreground" selectable>
-          {props.text}
-        </Text>
+        <View selectable>
+          <Text class="font-mono text-2xs text-foreground">{props.text}</Text>
+        </View>
       </ScrollArea>
     </View>
   );

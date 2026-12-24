@@ -8,10 +8,11 @@ publish = false
 
 [dependencies]
 indexmap = "2"
-nsh-base = "0.11.0"
+jiff = "1"
 nsh-core = "0.11.0"
 serde = "1"
 serde_json = "1"
 tokio = { version = "1", features = ["sync"] }
+vanish-ansi = { path = "../../../rust/crates/vanish-ansi" }
 vanish-client = { path = "../../../rust/crates/vanish-client" }
 vanish-timeline = { path = "../../../rust/crates/vanish-timeline" }
