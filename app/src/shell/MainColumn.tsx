@@ -16,6 +16,7 @@ import { PullRequestBadge } from "./PullRequestBadge";
 import { commandEntry } from "./menu";
 import { currentChat, route } from "./navigation";
 import { panel } from "./panels";
+import { isPoppedOut, PoppedOut } from "./popout";
 import { hasNoProjects, NewThreadHero, NoProjects } from "./projects";
 import { Reply } from "./Reply";
 import { ServerNotice } from "./ServerNotice";
@@ -180,8 +181,12 @@ function Body() {
   const card = () => Boolean(chatTarget()?.chat) && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100;
   // Nothing to write to yet; a chat without a project has a route of its own.
   const bare = computed(() => route().name === "home" && hasNoProjects());
+  const away = computed(() => {
+    const chat = chatTarget()?.chat;
+    return chat && isPoppedOut(chat) ? chat : null;
+  });
   return (
-    <If when={bare() ? null : chatTarget()} else={<If when={bare()} else={<Page />}><NoProjects /></If>}>
+    <If when={bare() || away() ? null : chatTarget()} else={<If when={away()} else={<If when={bare()} else={<Page />}><NoProjects /></If>}>{(chat) => <PoppedOut chat={chat()} />}</If>}>
       {(target) => (
         // The chat and composer move over, so the card covers neither.
         <View class="min-h-0 flex-1" style={{ paddingRight: card() ? THREAD_PANEL + 16 : 0 }}>

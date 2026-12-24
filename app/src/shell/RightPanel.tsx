@@ -31,9 +31,10 @@ function SideChat(props: PanelProps) {
     if (shown) return findThread(shown)?.projectId ?? null;
     return at.name === "draft" ? at.projectId : null;
   };
+  const inside = focusWithin();
   return (
-    <View class="min-h-0 flex-1">
-      <Chat chat={chat()} server={server()} projectId={projectId()} embedded />
+    <View class="min-h-0 flex-1" {...inside.handlers}>
+      <Chat chat={chat()} server={server()} projectId={projectId()} embedded focused={inside.focused()} />
       <Reply chat={chat()} server={server()} projectId={projectId()} />
     </View>
   );
