@@ -50,7 +50,7 @@ const weekdays = [
 ] as const;
 
 const WEBHOOK_PROMPT = "Handle this webhook:\n{{body}}";
-const MOST_FILTERS = 10;
+const MOST_FILTERS = 16;
 const soon = () => {
   const next = new Date(Date.now() + 60 * 60_000);
   const two = (value: number) => String(value).padStart(2, "0");
@@ -185,7 +185,7 @@ function When(props: Part & { zone: string | null }) {
             </If>
             <If when={props.draft.kind === "once"}><Text class="text-sm text-foreground">at</Text></If>
             <TimeInput label="Time" value={props.draft.time} onChange={(time) => props.change({ time })} />
-            <If when={props.zone}><Text class="text-xs text-muted-foreground">{props.zone}</Text></If>
+            <If when={props.draft.kind === "time" && props.zone}><Text class="text-xs text-muted-foreground">{props.zone}</Text></If>
             <If when={props.draft.kind === "time"}>
               <View class="flex-row items-center gap-1" role="group" accessibilityLabel="Days to run">
                 <Text class="pr-1 text-sm text-foreground">on</Text>

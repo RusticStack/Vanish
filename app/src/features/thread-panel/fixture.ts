@@ -1,45 +1,45 @@
-// The thread panel over invented servers, scripts and limits.
-import { signal } from "nsh";
-import type { Limit, PanelData, Script } from "./data";
-import { client, findProject, findThread } from "../../shell/api";
+// The thread panel over invented scripts and limits.
+import { computed } from "nsh";
+import type { FollowPanel, PanelLimit } from "./data";
+import { findProject, findThread } from "../../shell/api";
 
 const HOUR = 3_600_000;
-const limit = (id: string, label: string, left: number, rest: Partial<Limit> = {}): Limit => ({
-  id, label, account: null, shown: left, left, tone: left <= 10 ? "error" : left <= 20 ? "warning" : null, tick: null, pace: null, timeLeft: null, resetsAt: null, ...rest,
+const limit = (id: string, label: string, left: number, rest: Partial<PanelLimit> = {}): PanelLimit => ({
+  id, label, left, tone: left <= 10 ? "error" : left <= 20 ? "warning" : null, ...rest,
 });
 
-export function fixturePanel(): PanelData {
-  const scripts = signal<readonly Script[]>([]);
-  let made = 0;
-  return {
-    panel: (chat) => {
-      const thread = findThread(chat);
-      const connection = client().connections().find((item) => item.server === chat.server);
-      if (!thread || !connection) return null;
-      const project = findProject(chat.server, thread.projectId);
-      const fiveHours = limit("5h", "5h", 58, { pace: "on", timeLeft: 55, tick: 55, resetsAt: Date.now() + 2.7 * HOUR });
-      const weekly = limit("weekly", "Weekly", 17, { pace: "ahead", timeLeft: 41, tick: 41, resetsAt: Date.now() + 69 * HOUR });
-      return {
-        server: connection.label,
-        thisMachine: true,
-        trouble: connection.connected ? null : connection.text,
-        folder: project?.path ?? null,
-        editors: [{ id: "cursor", label: "Cursor" }, { id: "vscode", label: "VS Code" }, { id: "file-manager", label: "Explorer" }],
-        noEditors: null,
-        scripts: project ? [...scripts()] : [],
-        usage: {
-          showUsed: false,
-          unavailable: null,
-          groups: [{ key: "claude", provider: thread.provider ?? null, label: thread.provider === "codex" ? "Codex" : "Claude", account: null, accounts: 1, weekly: true, summary: [weekly], more: 0, limits: [fiveHours, weekly] }],
-        },
-        context: { used: 84_200, max: 200_000, percent: 42, compactAt: 167_000, input: 82_900, cached: 79_400, output: 1_300 },
-      };
-    },
-    openIn: async () => {},
-    saveScript: async (_chat, script) => {
-      const saved = { ...script, id: script.id ?? `script-${++made}` };
-      scripts.update((list) => (script.id ? list.map((item) => (item.id === script.id ? saved : item)) : [...list, saved]));
-    },
-    deleteScript: async (_chat, id) => scripts.update((list) => list.filter((item) => item.id !== id)),
-  };
-}
+export const fixturePanel: FollowPanel = (chat) => {
+  const from = Date.now();
+  return computed(() => {
+    const thread = findThread(chat());
+    if (!thread) return null;
+    const project = findProject(chat().server, thread.projectId);
+    const provider = thread.provider ?? null;
+    return {
+      thisMachine: true,
+      reachable: true,
+      folder: project?.path ?? null,
+      scripts: project
+        ? [
+            { id: "setup", name: "Install", command: "pnpm install", icon: "configure" as const, onWorktree: true },
+            { id: "dev", name: "Dev server", command: "pnpm dev", icon: "play" as const, onWorktree: false },
+            { id: "test", name: "Tests", command: "pnpm test", icon: "test" as const, onWorktree: false },
+          ]
+        : [],
+      primary: project ? "dev" : null,
+      limits: {
+        provider,
+        label: provider === "codex" ? "Codex" : provider === "antigravity" ? "Antigravity" : "Claude",
+        limits: [
+          limit("5h", "5h", 58, { pace: "on", timeLeft: 55, resetsAt: from + 2.7 * HOUR }),
+          limit("weekly", "Weekly", 17, { pace: "ahead", timeLeft: 41, resetsAt: from + 69 * HOUR }),
+        ],
+        summary: [1],
+        more: 0,
+        weekly: true,
+        notice: null,
+      },
+      context: { used: 84_200, max: 200_000, percent: 42, compactAt: 167_000, input: 82_900, cached: 79_400, output: 1_300 },
+    };
+  });
+};
