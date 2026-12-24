@@ -5,12 +5,16 @@
 
 #[allow(dead_code, reason = "shared with the other tests")]
 mod common;
+#[allow(dead_code, reason = "shared with the other tests")]
+#[path = "common/peer.rs"]
+mod peer;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use common::{Folders, Peer};
+use common::{Folders, Program};
+use peer::Peer;
 use serde_json::{Value, json};
 use vanish_client::ChatKey;
 use vanish_client::FeedEvent;
@@ -56,20 +60,13 @@ fn link(at: &Path, target: &Path) {
     std::os::unix::fs::symlink(target, at).unwrap();
 }
 
-/// A program of this name that starts the fake one.
-fn install(bin: &Path, name: &str) {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake/vendors.mjs");
+/// A program of this name in the folder.
+fn install(folder: &Path, name: &str, command: &str) {
     #[cfg(windows)]
-    let (file, text) = (
-        format!("{name}.cmd"),
-        format!("@node \"{}\" {name} %*\r\n", script.display()),
-    );
+    let (file, text) = (format!("{name}.cmd"), format!("@{command} %*\r\n"));
     #[cfg(unix)]
-    let (file, text) = (
-        name.to_owned(),
-        format!("#!/bin/sh\nexec node '{}' {name} \"$@\"\n", script.display()),
-    );
-    let program = bin.join(file);
+    let (file, text) = (name.to_owned(), format!("#!/bin/sh\n{command} \"$@\"\n"));
+    let program = folder.join(file);
     std::fs::write(&program, text).unwrap();
     #[cfg(unix)]
     {
@@ -78,9 +75,33 @@ fn install(bin: &Path, name: &str) {
     }
 }
 
+/// Node.js by its full path: the accounts' own `PATH` holds the fakes and nothing else.
+fn node() -> PathBuf {
+    let name = format!("node{}", std::env::consts::EXE_SUFFIX);
+    let path = std::env::var_os("PATH").unwrap();
+    let found = std::env::split_paths(&path).map(|folder| folder.join(&name)).find(|node| node.is_file());
+    found.expect("this test needs Node.js")
+}
+
+/// Every file and folder below.
+fn all(folder: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(all(&path));
+        }
+        found.push(path);
+    }
+    found.sort();
+    found
+}
+
 /// A PC with Orca: one project with a worktree, an account of its own for Claude, and four chats.
 struct Pc {
     folders: Folders,
+    /// The home folder and the programs of whoever runs the test.
+    owner: tempfile::TempDir,
     log: PathBuf,
     project: PathBuf,
     worktree: PathBuf,
@@ -89,14 +110,14 @@ struct Pc {
 
 impl Pc {
     fn new() -> Self {
-        let mut folders = Folders::new();
+        let folders = Folders::new();
         let (home, project) = (folders.path("home"), folders.path("project"));
         let worktree = folders.path("feature");
         git(&project, &["init", "-q", "-b", "main"]);
         git(&project, &["commit", "-q", "--allow-empty", "-m", "Start"]);
         git(&project, &["worktree", "add", "-q", "-b", "feature", worktree.to_str().unwrap()]);
 
-        let orca = home.join("orca");
+        let orca = home.join(if cfg!(windows) { "AppData/Roaming/orca" } else { ".config/orca" });
         let account = orca.join("claude-profiles/a1/home");
         put(&orca.join("orca-profile-index.json"), &[json!({ "activeProfileId": "local-default" })]);
         let profile = database(
@@ -162,27 +183,50 @@ impl Pc {
         )
         .unwrap();
 
-        let (bin, log) = (folders.path("bin"), folders.path("log"));
-        std::fs::create_dir_all(&bin).unwrap();
-        std::fs::create_dir_all(home.join("temp")).unwrap();
+        let (root, log) = (folders.root.path(), folders.path("log"));
         std::fs::write(&log, "").unwrap();
+        let fakes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake");
+        let start = [node(), fakes.join("vendors.mjs"), log.clone()]
+            .map(|path| format!("\"{}\"", path.display()))
+            .join(" ");
         for name in ["codex", "agy", "claude"] {
-            install(&bin, name);
+            install(root, name, &format!("{start} {name}"));
         }
-        let worker = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake/claude-worker");
-        folders.programs = Some(bin);
-        // As if Vanish was started from a terminal inside Orca.
-        folders.env = vec![
-            ("FAKE_LOG", log.clone().into()),
-            ("VANISH_CLAUDE_WORKER", worker.into()),
-            ("ORCA_PANE_KEY", "pane".into()),
-            ("CLAUDE_CONFIG_DIR", orca.join("claude-profiles/other/home").into()),
-        ];
-        // Chats in the system's temporary folder count as throwaways, and this PC lies in it.
-        for name in ["TMP", "TEMP", "TMPDIR"] {
-            folders.env.push((name, home.join("temp").into()));
+        let worker = json!(fakes.join("claude-worker/worker.mjs"));
+        let start = format!(
+            "import {{ pathToFileURL }} from \"node:url\";\nglobalThis.fakeLog = {};\nawait import(pathToFileURL({worker}));\n",
+            json!(log),
+        );
+        put(&root.join("claude-worker/worker.mjs"), &[]);
+        std::fs::write(root.join("claude-worker/worker.mjs"), start).unwrap();
+
+        let owner = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(owner.path().join("home/.claude/projects")).unwrap();
+        for name in ["codex", "agy", "claude", "gh", "npm", "orca"] {
+            let started = owner.path().join(format!("{name} was started"));
+            install(owner.path(), name, &format!("echo > \"{}\"", started.display()));
         }
-        Self { folders, log, project, worktree, account }
+        Self { folders, owner, log, project, worktree, account }
+    }
+
+    /// As if whoever runs the test started Vanish in a terminal of their own Orca.
+    fn start(&self) -> Program {
+        self.folders.start_with(|command| {
+            let (own, home) = (self.owner.path(), self.owner.path().join("home"));
+            let found = Folders::search_path();
+            let path = std::iter::once(own.to_owned()).chain(std::env::split_paths(&found));
+            command
+                .env_remove("VANISH_REPLAY")
+                .env("VANISH_FAKE_PROGRAMS", self.folders.root.path())
+                .env("PATH", std::env::join_paths(path).unwrap())
+                .env("ORCA_PANE_KEY", "pane");
+            for name in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"] {
+                command.env(name, &home);
+            }
+            for name in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME"] {
+                command.env(name, home.join(name));
+            }
+        })
     }
 
     /// The conversations the programs opened, oldest first.
@@ -279,7 +323,8 @@ fn talk(peer: &Peer, thread: &str, text: &str, answer: &str) -> Vec<String> {
 #[test]
 fn chats_from_orca_go_on_in_their_own_programs() {
     let pc = Pc::new();
-    let program = pc.folders.start();
+    let untouched = all(pc.owner.path());
+    let program = pc.start();
     let peer = Peer::connect(&program);
     let scan = || peer.call::<m::OrcaScan>(json!({})).unwrap()["scan"].clone();
 
@@ -341,6 +386,9 @@ fn chats_from_orca_go_on_in_their_own_programs() {
         assert_eq!(entry["method"], method, "{entry:#}");
         assert!(same_folder(&entry["folder"], folder), "{entry:#}");
         assert_eq!(entry["orca"], json!([]), "{entry:#}");
+        // Antigravity may get a folder of its own; none is the owner's.
+        let profile = Path::new(entry["profile"].as_str().unwrap());
+        assert!(profile.starts_with(pc.folders.root.path()), "{entry:#}");
         match (title, name) {
             ("Ask Claude", _) => assert!(same_folder(&entry["home"], &pc.account), "{entry:#}"),
             (_, "agy") => {
@@ -374,4 +422,5 @@ fn chats_from_orca_go_on_in_their_own_programs() {
 
     assert!(pc.account.join("projects").exists());
     program.end();
+    assert_eq!(all(pc.owner.path()), untouched);
 }

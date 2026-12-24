@@ -46,12 +46,12 @@ const effort = (...ids: string[]) => ({
 const fast = { id: "fastMode", label: "Fast mode", toggle: true, choices: [], defaultValue: "false" };
 
 const models: ModelChoice[] = [
-  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-opus-5-5", name: "Claude Opus 5.5", options: [effort("low", "medium", "high", "xhigh"), fast], problem: null },
-  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-sonnet-5", name: "Claude Sonnet 5", options: [effort("low", "medium", "high")], problem: null },
-  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-haiku-5", name: "Claude Haiku 5", options: [], problem: null },
-  { instanceId: "codex", provider: "codex", account: "Codex", model: "gpt-6.1-codex", name: "GPT-6.1 Codex", options: [effort("low", "medium", "high", "xhigh"), fast], problem: null },
-  { instanceId: "codex", provider: "codex", account: "Codex", model: "gpt-5.4-mini", name: "GPT-5.4 Mini", options: [{ ...effort("low", "medium", "high"), id: "reasoningEffort" }], problem: null },
-  { instanceId: "antigravity", provider: "antigravity", account: "Antigravity", model: "gemini-3.4-pro", name: "Gemini 3.4 Pro", options: [], problem: "Not signed in" },
+  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-opus-5-5", name: "Claude Opus 5.5", options: [effort("low", "medium", "high", "xhigh"), fast], writes: true, problem: null },
+  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-sonnet-5", name: "Claude Sonnet 5", options: [effort("low", "medium", "high")], writes: true, problem: null },
+  { instanceId: "claudeAgent", provider: "claude", account: "Claude", model: "claude-haiku-5", name: "Claude Haiku 5", options: [], writes: true, problem: null },
+  { instanceId: "codex", provider: "codex", account: "Codex", model: "gpt-6.1-codex", name: "GPT-6.1 Codex", options: [effort("low", "medium", "high", "xhigh"), fast], writes: true, problem: null },
+  { instanceId: "codex", provider: "codex", account: "Codex", model: "gpt-5.4-mini", name: "GPT-5.4 Mini", options: [{ ...effort("low", "medium", "high"), id: "reasoningEffort" }], writes: true, problem: null },
+  { instanceId: "antigravity", provider: "antigravity", account: "Antigravity", model: "gemini-3.4-pro", name: "Gemini 3.4 Pro", options: [], writes: true, problem: "Not signed in" },
 ];
 
 export const signedInGitHub: GitHubState = { installed: true, version: "2.83.1", signedIn: "yes", account: "octocat", host: "github.com", detail: null, hint: null };

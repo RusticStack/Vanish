@@ -1,6 +1,8 @@
 // Pictures of every state, to compare with the web app. They need `--target`.
 import { open, test, type OpenOptions } from "nsh/test";
 
+// Under builds the drawing is slow.
+const SLOW = 180_000;
 const SHOTS = "C:/Projects/Vanish-port-audit/shots/sidebar";
 const settings = (more: object = {}) => ({ "vanish.settings": JSON.stringify({ introSeen: true, ...more }) });
 const start = (options: OpenOptions = {}) => open("./sample-app.tsx", { platform: "windows", width: 1100, height: 1080, storage: settings(), ...options });
@@ -14,13 +16,13 @@ test("every state as cards", async () => {
   await app.rightClick("role:button[Refactor the event queue]");
   await app.waitFor("Archive");
   await app.screenshot(`${SHOTS}/menu.png`);
-});
+}, SLOW);
 
 test("projects as folders", async () => {
   const app = await start({ storage: settings({ boringSidebarEnabled: true, boringSidebarMultilineRows: true }) });
   await app.waitFor("role:button[Refactor the event queue]");
   await app.screenshot(`${SHOTS}/states-folders.png`);
-});
+}, SLOW);
 
 test("the filter, and the dialogs", async () => {
   const app = await start({ height: 780 });
@@ -34,14 +36,54 @@ test("the filter, and the dialogs", async () => {
   await app.press("Clone");
   await app.waitFor("label:Repository");
   await app.screenshot(`${SHOTS}/add-project-clone.png`);
-});
+  await app.press("New project");
+  await app.waitFor("label:Project name");
+  await app.screenshot(`${SHOTS}/add-project-new.png`);
+  await app.keyboard.press("escape");
+  await app.rightClick("role:button[Refactor the event queue]");
+  await app.press("role:menuitem[Move to project…]");
+  await app.waitFor("role:dialog[Move thread to project]");
+  await app.screenshot(`${SHOTS}/move.png`);
+}, SLOW);
+
+test("a group's dialog, and a new thread in it", async () => {
+  const app = await start({ height: 780 });
+  await app.rightClick("role:button[Release 2.0]");
+  await app.press("role:menuitem[Edit group…]");
+  await app.waitFor("role:dialog[Edit group]");
+  await app.wait(400);
+  await app.screenshot(`${SHOTS}/group.png`);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("role:dialog[Edit group]"));
+  await app.rightClick("role:button[Release 2.0]");
+  await app.press("role:menuitem[New thread in group]");
+  await app.waitFor("In the group Release 2.0");
+  await app.screenshot(`${SHOTS}/new-in-group.png`);
+}, SLOW);
+
+test("the palette's search, and a chat on a pull request", async () => {
+  const app = await open("../../../App.tsx", { platform: "windows", width: 1100, height: 780, storage: settings() });
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.keyboard.press("mod+k");
+  await app.waitFor("Recent threads");
+  await app.screenshot(`${SHOTS}/palette.png`);
+  await app.type("label:Commands", "the");
+  await app.waitFor("Threads");
+  await app.screenshot(`${SHOTS}/palette-search.png`);
+  await app.clear("label:Commands");
+  await app.type("label:Commands", "from pull request");
+  await app.keyboard.press("enter");
+  await app.type("label:Pull request", "#42");
+  await app.waitFor("Show the tide tables offline");
+  await app.screenshot(`${SHOTS}/pull-request.png`);
+}, SLOW);
 
 test("the hover card", async () => {
   const app = await start({ height: 780 });
   await app.hover("role:button[Refactor the event queue]");
   await app.waitFor("event-queue");
   await app.screenshot(`${SHOTS}/hover-card.png`);
-});
+}, SLOW);
 
 test("the picker of the new thread's project, and a time of one's own to snooze until", async () => {
   const app = await open("../../../App.tsx", { platform: "windows", width: 1100, height: 780, storage: settings() });
@@ -55,4 +97,21 @@ test("the picker of the new thread's project, and a time of one's own to snooze 
   await app.keyboard.press("enter");
   await app.waitFor("role:dialog[Custom snooze]");
   await app.screenshot(`${SHOTS}/snooze.png`);
-});
+}, SLOW);
+
+test("the app: list, search, and an open chat with its thread panel", async () => {
+  const app = await open("../../../App.tsx", { platform: "windows", width: 1280, height: 800, storage: settings() });
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.screenshot(`${SHOTS}/list.png`);
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("role:button[Claude limits]");
+  await app.waitFor("5h");
+  await app.screenshot(`${SHOTS}/thread-panel.png`);
+  await app.press("role:button[Choose editor]");
+  await app.wait(300);
+  await app.screenshot(`${SHOTS}/editors.png`);
+  await app.keyboard.press("escape");
+  await app.type("label:Search threads", "setup");
+  await app.waitFor("role:button[Write the setup guide]");
+  await app.screenshot(`${SHOTS}/search.png`);
+}, SLOW);

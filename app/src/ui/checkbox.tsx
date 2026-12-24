@@ -34,7 +34,16 @@ export function Checkbox(props: {
       }
       onChange={(event) => props.onChange?.(event.checked)}
     >
-      {props.label ? <Text class="text-sm text-foreground">{props.label}</Text> : null}
+      <If when={props.label}>{(label) => <Text class="text-sm text-foreground">{label()}</Text>}</If>
     </Base>
+  );
+}
+
+/** Only the box, for a row that is the checkbox itself. */
+export function CheckMark(props: { checked: boolean }) {
+  return (
+    <View class={cx("size-4 shrink-0 items-center justify-center rounded border", props.checked ? "border-primary bg-primary" : "border-input bg-input/32")} accessibilityElementsHidden>
+      {props.checked ? <Icon name="check" size="xs" tone="primary-foreground" /> : null}
+    </View>
   );
 }

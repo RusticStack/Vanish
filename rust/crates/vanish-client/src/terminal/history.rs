@@ -17,6 +17,8 @@ struct Line {
     spans: Box<[Span]>,
     links: Option<Box<[Link]>>,
     width: u32,
+    /// How many rows it takes at the history's width.
+    rows: u32,
     /// The next line continues this one: it was too long to be kept as one.
     joined: bool,
 }
@@ -31,14 +33,20 @@ impl Line {
         self.text.len() == self.width as usize
     }
 
-    fn rows(&self, cols: usize) -> usize {
-        if self.width as usize <= cols {
+    fn wrap(&mut self, cols: usize) -> usize {
+        let rows = if self.width as usize <= cols {
             1
         } else if self.is_plain() {
             self.text.len().div_ceil(cols)
         } else {
             1 + breaks(&self.text, cols).count()
-        }
+        };
+        self.rows = u32::try_from(rows).unwrap_or(u32::MAX);
+        self.rows()
+    }
+
+    fn rows(&self) -> usize {
+        self.rows as usize
     }
 
     /// The byte where row `row` of this line starts.
@@ -105,7 +113,7 @@ impl History {
     /// Adds a line and takes its text out of `row`. Returns how many rows the oldest lines took
     /// that had to go.
     pub fn push(&mut self, row: &mut Row) -> usize {
-        let line = Line {
+        let mut line = Line {
             text: row.text.as_str().into(),
             spans: match row.spans.as_slice() {
                 [only] if only.style == Default::default() => Box::default(),
@@ -113,10 +121,11 @@ impl History {
             },
             links: (!row.links.is_empty()).then(|| row.links.as_slice().into()),
             width: u32::try_from(row.width).unwrap_or(u32::MAX),
+            rows: 1,
             joined: row.wrapped,
         };
         row.clear();
-        self.rows += line.rows(self.cols);
+        self.rows += line.wrap(self.cols);
         self.bytes += line.bytes();
         self.lines.push_back(line);
         let mut dropped = 0;
@@ -125,7 +134,7 @@ impl History {
                 break;
             };
             self.bytes -= line.bytes();
-            dropped += line.rows(self.cols);
+            dropped += line.rows();
         }
         self.rows -= dropped;
         dropped
@@ -133,7 +142,7 @@ impl History {
 
     pub fn resize(&mut self, cols: usize) {
         self.cols = cols;
-        self.rows = self.lines.iter().map(|line| line.rows(cols)).sum();
+        self.rows = self.lines.iter_mut().map(|line| line.wrap(cols)).sum();
     }
 
     /// The line that row `row` belongs to, and which of the line's rows it is.
@@ -145,7 +154,7 @@ impl History {
         if row > self.rows / 2 {
             let mut start = self.rows;
             for (index, line) in self.lines.iter().enumerate().rev() {
-                start -= line.rows(self.cols);
+                start -= line.rows();
                 if row >= start {
                     return Some((index, row - start));
                 }
@@ -153,7 +162,7 @@ impl History {
         } else {
             let mut start = 0;
             for (index, line) in self.lines.iter().enumerate() {
-                let rows = line.rows(self.cols);
+                let rows = line.rows();
                 if row < start + rows {
                     return Some((index, row - start));
                 }
@@ -223,7 +232,7 @@ impl History {
             .lines
             .iter()
             .take(place.line)
-            .map(|line| line.rows(self.cols))
+            .map(Line::rows)
             .sum();
         before + self.position(place.line, place.byte).0
     }
@@ -256,7 +265,7 @@ impl History {
             .enumerate()
             .rev()
             .map(move |(index, line)| {
-                start -= line.rows(self.cols);
+                start -= line.rows();
                 (index, start, &*line.text)
             })
     }

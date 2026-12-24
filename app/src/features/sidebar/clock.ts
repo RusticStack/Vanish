@@ -1,5 +1,6 @@
 // Times as rows show them. A clock runs only while something on screen reads it.
 import { cleanup, signal, type Signal } from "nsh";
+import { setting } from "../../shell/api";
 
 interface Clock {
   now: Signal<number>;
@@ -27,6 +28,12 @@ export function useClock(period: number): () => number {
 }
 
 export const MINUTE = 60_000;
+
+/** Whether times are written as 13:00 and not as 1:00 PM. */
+export function hour24(): boolean {
+  const format = setting("timestampFormat");
+  return format === "locale" ? /13/.test(new Date(2000, 0, 1, 13).toLocaleTimeString()) : format === "24-hour";
+}
 
 /** "now", "5m", "3h", "2d". */
 export function ago(time: number, now: number): string {

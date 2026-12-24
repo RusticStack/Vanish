@@ -8,7 +8,7 @@ use serde::Deserialize;
 use vanish_rpc::{Acks, CallError};
 
 use crate::core::{Core, Session};
-use crate::mode::{Mode, while_wanted};
+use crate::mode::while_wanted;
 use crate::shell_sync::session_after;
 use crate::{Id, ServerKey};
 
@@ -71,8 +71,8 @@ enum Item {
 
 pub(crate) async fn run(core: Rc<Core>, key: ServerKey) {
     while_wanted(
-        &core.mode,
-        Mode::notifies,
+        &core.attention,
+        |wanted| *wanted,
         || follow_sessions(&core, &key),
         || {},
     )
@@ -85,22 +85,24 @@ async fn follow_sessions(core: &Rc<Core>, key: &ServerKey) {
         return;
     };
     let mut ended = 0;
+    // In front, what happened before is in the lists already.
+    let mut from_now = core.mode.borrow().is_foreground();
     loop {
         let Some(session) = session_after(&mut sessions, ended).await else {
             return;
         };
         ended = session.generation;
         tokio::select! {
-            () = follow_session(core, key, &session) => {}
+            () = follow_session(core, key, &session, &mut from_now) => {}
             changed = sessions.changed() => if changed.is_err() { return },
         }
     }
 }
 
 /// Keeps the stream of one session up.
-async fn follow_session(core: &Rc<Core>, key: &ServerKey, session: &Session) {
+async fn follow_session(core: &Rc<Core>, key: &ServerKey, session: &Session, from_now: &mut bool) {
     let mut failures = 0;
-    while let Some(error) = follow(core, key, session).await {
+    while let Some(error) = follow(core, key, session, from_now).await {
         if matches!(error, CallError::Disconnected(_)) {
             break;
         }
@@ -137,8 +139,15 @@ fn set_error(core: &Core, key: &ServerKey, error: Option<String>) {
 }
 
 /// Reads the stream of one session until it ends; returns why it failed.
-async fn follow(core: &Rc<Core>, key: &ServerKey, session: &Session) -> Option<CallError> {
-    let cursor = core.with(|state| state.servers.get(key)?.attention_cursor);
+async fn follow(
+    core: &Rc<Core>,
+    key: &ServerKey,
+    session: &Session,
+    from_now: &mut bool,
+) -> Option<CallError> {
+    let cursor = core
+        .with(|state| state.servers.get(key)?.attention_cursor)
+        .filter(|_| !*from_now);
     let mut input = serde_json::json!({});
     if let Some(cursor) = cursor {
         input["afterSequence"] = cursor.into();
@@ -156,6 +165,7 @@ async fn follow(core: &Rc<Core>, key: &ServerKey, session: &Session) -> Option<C
             Ok(chunk) => chunk,
             Err(error) => return Some(error),
         };
+        *from_now = false;
         set_error(core, key, None);
         core.with(|state| {
             let Some(server) = state.servers.get_mut(key) else {

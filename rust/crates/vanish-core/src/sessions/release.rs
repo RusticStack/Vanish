@@ -193,7 +193,7 @@ fn request_events(tx: &mut Tx<'_>, ingest: &Ingest, released: &Released) -> Resu
             continue;
         }
         let node_id = request.node_id.clone();
-        request.status = status.clone();
+        request.status = status;
         request.response_capability = OrchestrationV2RuntimeRequestResponseCapability::NotResumable(
             OrchestrationV2RuntimeRequestResponseCapabilityNotResumable {
                 r#type: lit::NotResumable,

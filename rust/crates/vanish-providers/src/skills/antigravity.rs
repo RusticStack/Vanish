@@ -409,7 +409,7 @@ fn choices(config: &Value) -> Option<HashMap<String, Option<bool>>> {
 /// Name and description of the head of a skill file.
 fn described(contents: &str, stem: &str) -> Option<(String, Option<String>)> {
     let head = contents.split_once("---")?.1.split_once("---")?.0.trim();
-    let fields = fields(head).or_else(|()| fields(&quote_colons(head))).ok()?.unwrap_or_default();
+    let fields = fields(head, false).or_else(|()| fields(&quote_colons(head), false)).ok()?.unwrap_or_default();
     let written = |name: &str| fields.get(name).map_or(Ok(None), |field| field.written());
     let (name, description) = (written("name").ok()?, written("description").ok()?);
     let name = name.filter(|name| !name.is_empty()).unwrap_or(stem);

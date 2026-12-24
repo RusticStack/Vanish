@@ -1,0 +1,331 @@
+//! Finds the server of a data folder, or starts one that outlives the app.
+//!
+//! The server holds a lock in its data folder for as long as it runs and writes where it listens
+//! beside it, so there is never a second one for a folder, whoever starts them at the same time.
+//! Everything here blocks: call it off the UI thread.
+
+use std::fs::{File, TryLockError};
+use std::io::{self, Read as _, Write as _};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+
+/// Where clients on other devices look for a server.
+pub const PORT: u16 = 8264;
+/// A cold start on a busy disk; the usual one takes well under a second.
+const READY_WITHIN: Duration = Duration::from_secs(60);
+/// It gives its background work two seconds and then closes the database.
+const ENDED_WITHIN: Duration = Duration::from_secs(10);
+const LOOK_EVERY: Duration = Duration::from_millis(40);
+
+#[derive(Debug, thiserror::Error)]
+pub enum LaunchError {
+    #[error("The Vanish server is missing: {0}")]
+    Missing(PathBuf),
+    #[error("The Vanish server could not be started: {0}")]
+    Start(io::Error),
+    #[error("The data folder {folder} cannot be used: {source}")]
+    Folder { folder: PathBuf, source: io::Error },
+    /// What the server said before it ended.
+    #[error("{0}")]
+    Ended(String),
+    #[error("The Vanish server did not answer within {} seconds.", READY_WITHIN.as_secs())]
+    Silent,
+}
+
+/// A running server, as it describes itself.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Running {
+    pub pid: u32,
+    /// `http://127.0.0.1:<port>`
+    pub origin: String,
+    #[serde(default)]
+    pub server_version: Option<String>,
+}
+
+impl Running {
+    /// The address a client connects to.
+    #[must_use]
+    pub fn url(&self) -> String {
+        self.origin.replacen("http", "ws", 1)
+    }
+}
+
+/// The server program and the data folder it serves.
+#[derive(Debug, Clone)]
+pub struct Launch {
+    pub program: PathBuf,
+    /// `VANISH_HOME`, or `.vanish` in the home folder.
+    pub base_dir: PathBuf,
+    /// Any free port is taken when another program has this one.
+    pub port: u16,
+}
+
+impl Launch {
+    fn state_dir(&self) -> PathBuf {
+        self.base_dir.join("userdata")
+    }
+
+    /// The server of this folder, if one runs and is ready.
+    #[must_use]
+    pub fn running(&self) -> Option<Running> {
+        if !held(&self.state_dir()).unwrap_or(false) {
+            return None;
+        }
+        let text = std::fs::read_to_string(self.state_dir().join("server-runtime.json")).ok()?;
+        serde_json::from_str(&text).ok()
+    }
+
+    /// The running server, or a new one once it is ready. The process is given back too, for
+    /// whoever has to notice that it ended.
+    ///
+    /// # Errors
+    /// If there is no server and none can be started.
+    pub fn ensure(&self) -> Result<(Running, Option<Child>), LaunchError> {
+        let deadline = Instant::now() + READY_WITHIN;
+        let mut port = self.port;
+        let mut child: Option<Child> = None;
+        loop {
+            if let Some(running) = self.running() {
+                // The one started here lost to another that was started at the same moment.
+                let own = child.filter(|child| child.id() == running.pid);
+                return Ok((running, own));
+            }
+            if Instant::now() > deadline {
+                return Err(LaunchError::Silent);
+            }
+            let ended = match &mut child {
+                Some(child) => child.try_wait().map_err(LaunchError::Start)?.is_some(),
+                None => false,
+            };
+            let state = self.state_dir();
+            let taken = held(&state).map_err(|source| LaunchError::Folder {
+                folder: self.base_dir.clone(),
+                source,
+            })?;
+            // While another process holds the folder it is starting or ending.
+            if !taken && ended {
+                if port == 0 || TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok() {
+                    return Err(LaunchError::Ended(self.last_words()));
+                }
+                port = 0;
+                child = None;
+            }
+            if !taken && child.is_none() {
+                child = Some(self.spawn(port)?);
+            }
+            std::thread::sleep(LOOK_EVERY);
+        }
+    }
+
+    /// Ends the server in order, as Ctrl+C would, and waits until the folder is free. True when
+    /// no server runs any more; false when it does not know the request or takes too long.
+    #[must_use]
+    pub fn stop(&self) -> bool {
+        let state = self.state_dir();
+        let free = || !held(&state).unwrap_or(true);
+        if let Some(running) = self.running()
+            && ask_to_stop(&running).is_err()
+        {
+            return free();
+        }
+        let deadline = Instant::now() + ENDED_WITHIN;
+        while !free() {
+            if Instant::now() > deadline {
+                return false;
+            }
+            std::thread::sleep(LOOK_EVERY);
+        }
+        true
+    }
+
+    fn words_path(&self) -> PathBuf {
+        self.state_dir().join("logs").join("start.log")
+    }
+
+    fn last_words(&self) -> String {
+        let text = std::fs::read(self.words_path()).unwrap_or_default();
+        let text = String::from_utf8_lossy(&text);
+        match text.trim() {
+            "" => "The Vanish server ended as it started and did not say why.".to_owned(),
+            text => text.chars().take(600).collect(),
+        }
+    }
+
+    fn spawn(&self, port: u16) -> Result<Child, LaunchError> {
+        if !self.program.is_file() {
+            return Err(LaunchError::Missing(self.program.clone()));
+        }
+        let folder = |source| LaunchError::Folder {
+            folder: self.base_dir.clone(),
+            source,
+        };
+        let words = self.words_path();
+        std::fs::create_dir_all(words.parent().unwrap_or(&self.base_dir)).map_err(folder)?;
+        // A file and not a pipe: writing to a pipe whose reader is gone would end the server.
+        let words = File::create(words).map_err(folder)?;
+        let mut command = Command::new(&self.program);
+        command
+            .args(["serve", "--port", &port.to_string(), "--base-dir"])
+            .arg(&self.base_dir)
+            // Not the app's folder, which an update has to replace.
+            .current_dir(&self.base_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(words);
+        apart(&mut command);
+        command.spawn().map_err(LaunchError::Start)
+    }
+}
+
+fn ask_to_stop(server: &Running) -> io::Result<()> {
+    let refused = || io::Error::other("the server does not stop on request");
+    let address = server.origin.strip_prefix("http://").ok_or_else(refused)?;
+    let mut stream = TcpStream::connect(address)?;
+    stream.set_read_timeout(Some(ENDED_WITHIN))?;
+    let request = format!(
+        "POST /api/shutdown HTTP/1.1\r\nhost: {address}\r\nx-vanish-app: desktop\r\n\
+         content-length: 0\r\nconnection: close\r\n\r\n"
+    );
+    stream.write_all(request.as_bytes())?;
+    let mut answer = [0; 12];
+    stream.read_exact(&mut answer)?;
+    if answer == *b"HTTP/1.1 202" {
+        Ok(())
+    } else {
+        Err(refused())
+    }
+}
+
+/// Lets the server outlive the app and the terminal the app was started from.
+#[cfg(windows)]
+fn apart(command: &mut Command) {
+    use std::os::windows::process::CommandExt as _;
+
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    // A console without a window: programs the server starts share it and open none either.
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
+}
+
+#[cfg(unix)]
+fn apart(command: &mut Command) {
+    use std::os::unix::process::CommandExt as _;
+
+    command.process_group(0);
+}
+
+/// Whether a server holds the folder: `OwnerLock::is_held` of vanish-db, without its database.
+fn held(state_dir: &Path) -> io::Result<bool> {
+    let path = if cfg!(windows) {
+        state_dir.join("server-owner.lock")
+    } else {
+        state_dir.to_path_buf()
+    };
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    match file.try_lock_shared() {
+        Ok(()) => Ok(false),
+        Err(TryLockError::WouldBlock) => Ok(true),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    fn launch(program: &str) -> (tempfile::TempDir, Launch) {
+        let folder = tempfile::tempdir().unwrap();
+        let launch = Launch {
+            program: program.into(),
+            base_dir: folder.path().join("data"),
+            port: 0,
+        };
+        (folder, launch)
+    }
+
+    #[test]
+    fn a_record_without_a_lock_is_a_server_that_is_gone() {
+        let (_folder, launch) = launch("none");
+        let state = launch.state_dir();
+        std::fs::create_dir_all(&state).unwrap();
+        let record =
+            r#"{"version":1,"pid":4,"port":9,"origin":"http://127.0.0.1:9","startedAt":""}"#;
+        std::fs::write(state.join("server-runtime.json"), record).unwrap();
+        std::fs::write(state.join("server-owner.lock"), "").unwrap();
+        assert_eq!(launch.running(), None);
+        let lock = if cfg!(windows) {
+            File::open(state.join("server-owner.lock")).unwrap()
+        } else {
+            File::open(&state).unwrap()
+        };
+        lock.try_lock().unwrap();
+        assert_eq!(launch.running().unwrap().url(), "ws://127.0.0.1:9");
+    }
+
+    #[test]
+    fn a_missing_program_is_said() {
+        let (_folder, launch) = launch("nowhere/vanish");
+        assert!(matches!(launch.ensure(), Err(LaunchError::Missing(_))));
+    }
+
+    /// Ends what a test started, whatever happened to the test.
+    struct Ends(Option<Child>);
+
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            if let Some(child) = &mut self.0 {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
+    /// With the real server:
+    /// `VANISH_REPLAY=1 VANISH_SERVER_BIN=…/vanish cargo test -p vanish-launch -- --ignored`.
+    #[test]
+    #[ignore = "needs a built server"]
+    fn two_at_once_find_the_same_server() {
+        let replay = std::env::var("VANISH_REPLAY");
+        assert_eq!(
+            replay.as_deref(),
+            Ok("1"),
+            "without it the server uses the accounts of whoever runs this"
+        );
+        let program = std::env::var("VANISH_SERVER_BIN").unwrap();
+        let (_folder, launch) = launch(&program);
+        let started = Instant::now();
+        let ensure = || {
+            launch
+                .ensure()
+                .map(|(running, child)| (running, Ends(child)))
+        };
+        let (one, two) = std::thread::scope(|scope| {
+            let other = scope.spawn(ensure);
+            (ensure(), other.join().unwrap())
+        });
+        println!("ready after {:?}", started.elapsed());
+        let ((one, first), (two, second)) = (one.unwrap(), two.unwrap());
+        assert_eq!(one, two);
+        assert!(
+            first.0.is_some() != second.0.is_some(),
+            "one of them started it"
+        );
+        let (again, child) = launch.ensure().unwrap();
+        assert_eq!(again, one);
+        assert!(child.is_none(), "found, not started");
+        let asked = Instant::now();
+        assert!(launch.stop(), "ends when asked");
+        println!("ended after {:?}", asked.elapsed());
+        assert_eq!(launch.running(), None);
+    }
+}

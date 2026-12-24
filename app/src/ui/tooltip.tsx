@@ -15,7 +15,7 @@ export function tooltip(label: string, keys?: string, placement: "top" | "bottom
       endingClass="opacity-0"
     >
       <Text class="max-w-70 text-xs text-popover-foreground">{label}</Text>
-      {keys ? <Kbd keys={keys} /> : null}
+      <If when={keys}>{(keys) => <Kbd keys={keys()} />}</If>
     </Base>
   );
 }

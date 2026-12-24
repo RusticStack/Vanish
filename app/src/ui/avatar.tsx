@@ -62,10 +62,13 @@ const markColors: Record<string, { text: string; tint: string; back: string }> =
 /** The colors a project's mark can have, in the order they are offered. */
 export const projectColors = Object.keys(markColors);
 
+/** The quiet color behind a mark, for what belongs to it. */
+export const markBackground = (mark: ProjectMark | null | undefined) => markColors[mark?.color ?? ""]?.back;
+
 const isIcon = (name: string): name is IconName => name in icons;
 
 /** A project's mark: its own picture or icon, else its letters on a color of its name. */
-export function ProjectIcon(props: { name: string; src?: string | ImageAsset; mark?: ProjectMark | null; icon?: IconName; size?: keyof typeof sizes; class?: string }) {
+export function ProjectIcon(props: { name: string; src?: string | ImageAsset; mark?: ProjectMark | null; icon?: IconName; size?: keyof typeof sizes; class?: string; onFailed?: () => void }) {
   const size = () => props.size ?? "sm";
   const color = () => (props.mark && props.mark.kind !== "emoji" ? markColors[props.mark.color ?? ""] : undefined);
   /** A symbol this app does not have shows the letters in its color. */
@@ -75,21 +78,27 @@ export function ProjectIcon(props: { name: string; src?: string | ImageAsset; ma
     for (let index = 0; index < props.name.length; index++) sum = (sum * 31 + props.name.charCodeAt(index)) >>> 0;
     return hues[sum % hues.length]!;
   };
+  const letterMark = () => (
+    <View class={cx("shrink-0 items-center justify-center rounded", sizes[size()], color()?.back ?? (props.mark?.kind === "emoji" ? "" : hue()), props.class)} accessibilityElementsHidden>
+      <If
+        when={symbol()}
+        else={<Text class={cx("font-semibold", color()?.text ?? "text-foreground", letters[size()])}>{props.mark && props.mark.kind !== "lucide" ? props.mark.value : monogram(props.name)}</Text>}
+      >
+        <Icon name={symbol()!} size={size() === "lg" || size() === "xl" ? "md" : "xs"} tone="foreground" class={color()?.tint} />
+      </If>
+    </View>
+  );
   return (
-    <If
-      when={props.src}
-      else={
-        <View class={cx("shrink-0 items-center justify-center rounded", sizes[size()], color()?.back ?? (props.mark?.kind === "emoji" ? "" : hue()), props.class)} accessibilityElementsHidden>
-          <If
-            when={symbol()}
-            else={<Text class={cx("font-semibold", color()?.text ?? "text-foreground", letters[size()])}>{props.mark && props.mark.kind !== "lucide" ? props.mark.value : monogram(props.name)}</Text>}
-          >
-            <Icon name={symbol()!} size={size() === "lg" || size() === "xl" ? "md" : "xs"} tone="foreground" class={color()?.tint} />
-          </If>
-        </View>
-      }
-    >
-      <Base src={props.src} name={props.name} class={cx("shrink-0 overflow-hidden rounded", sizes[size()], props.class)} />
+    <If when={props.src} else={letterMark()}>
+      <Base
+        src={props.src}
+        name={props.name}
+        accessibilityLabel=""
+        class={cx("shrink-0", sizes[size()], props.class)}
+        imageClass="rounded object-contain"
+        fallback={letterMark()}
+        onStatusChange={(event) => event.status === "error" && props.onFailed?.()}
+      />
     </If>
   );
 }

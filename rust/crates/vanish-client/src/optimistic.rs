@@ -27,6 +27,10 @@ pub(crate) enum ShellEdit {
     ReorderActive(String),
     ModelSelection(ModelSelection),
     Rename(String),
+    Workspace {
+        branch: Option<String>,
+        worktree_path: Option<String>,
+    },
     MarkUnread,
     Group(Option<ThreadGroup>),
     Archive,
@@ -174,6 +178,13 @@ fn edited(
         }
         ShellEdit::ModelSelection(selection) => next.model_selection = selection.clone(),
         ShellEdit::Rename(title) => next.title.clone_from(title),
+        ShellEdit::Workspace {
+            branch,
+            worktree_path,
+        } => {
+            next.branch.clone_from(branch);
+            next.worktree_path.clone_from(worktree_path);
+        }
         ShellEdit::MarkUnread => {
             row.last_visited_at?;
             let completed = row.latest_run_completed_at.flatten()?;
