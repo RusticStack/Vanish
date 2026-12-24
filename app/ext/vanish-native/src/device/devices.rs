@@ -6,10 +6,10 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use vanish_client::contracts::{
-    self, ClientServerSettingsPatch, DeviceAction, DeviceActionInput, DeviceAppearance, DeviceCloseInput, DeviceDetail,
-    DeviceElements, DeviceError, DeviceOpenInput, DeviceOrientation, DevicePermission,
-    DevicePermissionDecision, DeviceServiceState, DeviceSummary, DeviceTargetInput, DeviceTextSize,
-    Empty, ThreadId, methods,
+    self, ClientServerSettingsPatch, DeviceAction, DeviceActionInput, DeviceAppearance,
+    DeviceCloseInput, DeviceDetail, DeviceElements, DeviceError, DeviceOpenInput,
+    DeviceOrientation, DevicePermission, DevicePermissionDecision, DeviceServiceState,
+    DeviceSummary, DeviceTargetInput, DeviceTextSize, Empty, ThreadId, methods,
 };
 use vanish_client::device::{Opened, Sessions};
 use vanish_client::{Client, Feed, FeedEvent, Pending, ServerKey};
@@ -285,7 +285,9 @@ impl From<DeviceChange> for Vec<DeviceAction> {
             text,
             turn,
             still.map(|value| DeviceAction::SetReduceMotion { value }),
-            change.network.map(|value| DeviceAction::SetNetwork { value }),
+            change
+                .network
+                .map(|value| DeviceAction::SetNetwork { value }),
             place,
             grant,
             change.url.map(|url| DeviceAction::OpenUrl { url }),
@@ -324,7 +326,10 @@ pub struct DeviceParts {
 
 impl From<DeviceElements> for DeviceParts {
     fn from(screen: DeviceElements) -> Self {
-        let (across, down) = (f64::from(screen.width.max(1)), f64::from(screen.height.max(1)));
+        let (across, down) = (
+            f64::from(screen.width.max(1)),
+            f64::from(screen.height.max(1)),
+        );
         let part = |element: contracts::DeviceElement| {
             let [left, top, width, height] = element.bounds.map(f64::from);
             DevicePart {
@@ -611,8 +616,8 @@ impl Shared {
             });
             return;
         };
-        let feed = client
-            .watch::<methods::SubscribeDeviceState>(self.server.clone(), &Empty::default());
+        let feed =
+            client.watch::<methods::SubscribeDeviceState>(self.server.clone(), &Empty::default());
         let feed: RefCell<Feed<_>> = RefCell::new(feed);
         self.following.replace(Some(live::listen(move |_, changes| {
             let Some(me) = me.upgrade() else {

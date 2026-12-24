@@ -270,8 +270,12 @@ fn kept_and_foldable(conn: &Connection, id: &ThreadId) -> Result<(i64, i64, i64)
     let count = |sql: &str| conn.query_row(sql, [id.as_str()], |row| row.get(0));
     Ok((
         count("SELECT count(*) FROM messages WHERE thread_id = ?1")?,
-        count(&format!("SELECT count(*) FROM items WHERE thread_id = ?1 AND NOT ({steps})"))?,
-        count(&format!("SELECT count(*) FROM items WHERE thread_id = ?1 AND {steps}"))?,
+        count(&format!(
+            "SELECT count(*) FROM items WHERE thread_id = ?1 AND NOT ({steps})"
+        ))?,
+        count(&format!(
+            "SELECT count(*) FROM items WHERE thread_id = ?1 AND {steps}"
+        ))?,
     ))
 }
 
@@ -294,14 +298,21 @@ async fn the_steps_of_idle_threads_go_and_what_was_said_stays() {
         assert_eq!(idle(long_ago).await.unwrap(), [], "case {index}");
         for id in idle(later).await.unwrap() {
             let thread = id.clone();
-            let before = store.read(move |conn| kept_and_foldable(conn, &thread)).await.unwrap();
+            let before = store
+                .read(move |conn| kept_and_foldable(conn, &thread))
+                .await
+                .unwrap();
             let thread = id.clone();
-            let early = store.transact(move |tx| tx.prune_steps(&thread, long_ago)).await;
+            let early = store
+                .transact(move |tx| tx.prune_steps(&thread, long_ago))
+                .await;
             assert_eq!(early.unwrap(), 0, "case {index} {id}: used since");
             let mut removed = 0;
             loop {
                 let thread = id.clone();
-                let batch = store.transact(move |tx| tx.prune_steps(&thread, later)).await;
+                let batch = store
+                    .transact(move |tx| tx.prune_steps(&thread, later))
+                    .await;
                 let batch = batch.unwrap();
                 removed += i64::try_from(batch).unwrap();
                 if batch < STEPS_AT_ONCE {
@@ -321,9 +332,16 @@ async fn the_steps_of_idle_threads_go_and_what_was_said_stays() {
                 })
                 .await
                 .unwrap();
-            assert_eq!(after, (before.0, before.1, before.2 - removed), "case {index} {id}");
+            assert_eq!(
+                after,
+                (before.0, before.1, before.2 - removed),
+                "case {index} {id}"
+            );
             // The row leaves out what was rewound.
-            assert!(shown <= after.1 + after.2, "case {index} {id}: {shown} of {after:?}");
+            assert!(
+                shown <= after.1 + after.2,
+                "case {index} {id}: {shown} of {after:?}"
+            );
             assert!(after.2 == 0 || removed > 0, "case {index} {id}: {after:?}");
             gone += removed;
         }

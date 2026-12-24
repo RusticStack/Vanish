@@ -19,8 +19,8 @@ use vanish_db::rusqlite::{Connection, OptionalExtension as _, Row, params};
 use super::outbox;
 use super::rows::{self, many, one};
 use crate::model::{
-    ClaimOptions, CommandReceipt, Effect, EffectLane, Error, ImportOrigin, ImportedChat, ProjectRecord,
-    ReceiptStatus, SessionBinding, StoredEvent,
+    ClaimOptions, CommandReceipt, Effect, EffectLane, Error, ImportOrigin, ImportedChat,
+    ProjectRecord, ReceiptStatus, SessionBinding, StoredEvent,
 };
 
 pub fn thread(
@@ -825,7 +825,10 @@ pub fn unsettled_steer_ids(
 }
 
 /// The work of a thread that still waits or runs.
-pub(super) fn open_effect_ids(conn: &Connection, thread_id: &ThreadId) -> Result<Vec<String>, Error> {
+pub(super) fn open_effect_ids(
+    conn: &Connection,
+    thread_id: &ThreadId,
+) -> Result<Vec<String>, Error> {
     ids(
         conn,
         "SELECT id FROM outbox WHERE thread_id = ?1 AND status IN ('pending', 'running')",

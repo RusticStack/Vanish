@@ -358,7 +358,10 @@ impl View {
     /// Every finger of a touch screen is one on the device.
     fn touched(&self, event: &TouchEvent) {
         let of_finger = |kind| kind != PointerType::Mouse;
-        let mut points = event.points.iter().filter(|point| of_finger(point.pointer_type));
+        let mut points = event
+            .points
+            .iter()
+            .filter(|point| of_finger(point.pointer_type));
         if event.phase == TouchPhase::Start {
             self.touch.set(points.clone().next().is_some());
         }

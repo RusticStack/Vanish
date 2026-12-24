@@ -13,10 +13,9 @@ use serde_json::Value;
 use vanish_contracts::ExternalLauncherNoDesktopSessionError;
 use vanish_contracts::{
     EditorId, ExternalLauncherBrowserSpawnError, ExternalLauncherCommandNotFoundError,
-    ExternalLauncherEditorSpawnError,
-    ExternalLauncherRevealTargetMissingError, ExternalLauncherUnsupportedEditorError,
-    ExternalLauncherUnsupportedTargetError, FileManagerRevealKind, LaunchEditorInput,
-    ShellOpenInEditorError as Error,
+    ExternalLauncherEditorSpawnError, ExternalLauncherRevealTargetMissingError,
+    ExternalLauncherUnsupportedEditorError, ExternalLauncherUnsupportedTargetError,
+    FileManagerRevealKind, LaunchEditorInput, ShellOpenInEditorError as Error,
 };
 
 use crate::cached::Cached;

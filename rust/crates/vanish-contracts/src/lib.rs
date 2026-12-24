@@ -5,6 +5,7 @@
 #[macro_use]
 mod macros;
 
+mod background_service;
 pub mod check;
 mod custom;
 pub mod de;
@@ -12,7 +13,6 @@ mod device;
 mod digest;
 mod generated;
 mod hand;
-mod background_service;
 pub mod json;
 mod messages;
 mod orca;
@@ -27,6 +27,7 @@ mod wire;
 
 pub(crate) use vanish_contracts_derive::Read;
 
+pub use background_service::*;
 pub use device::*;
 pub use digest::canonical_json_digest;
 pub use generated::*;
@@ -34,7 +35,6 @@ pub use hand::*;
 pub use orca::*;
 pub use peers::*;
 pub use quit::*;
-pub use background_service::*;
 pub use rpc::{Rpc, RpcKind};
 pub use sparse::server_settings_defaults_digest;
 pub use types::{DateTimeUtc, DurationMillis, EffectOption, Empty, JsonText, Never, Redacted};
