@@ -153,7 +153,10 @@ fn parse_href(href: &str) -> Option<AssistantCitation> {
         }
     }
     fields.insert("version".into(), json!(1));
-    fields.insert("environmentId".into(), percent_decode(environment, true)?.into());
+    fields.insert(
+        "environmentId".into(),
+        percent_decode(environment, true)?.into(),
+    );
     fields.insert("threadId".into(), percent_decode(thread, true)?.into());
     fields.insert("messageId".into(), percent_decode(message, true)?.into());
     serde_json::from_value(Value::Object(fields)).ok()

@@ -5,6 +5,9 @@
 //! it concerns to read its snapshot again; only what differs is posted to TSX. Nothing runs
 //! while nothing changes, and a part no screen listens to is not even read.
 
+// The lint fires on Android although the values that can be `const` are.
+#![cfg_attr(target_os = "android", allow(clippy::missing_const_for_thread_local))]
+
 use std::cell::{Cell, RefCell};
 use std::pin::Pin;
 use std::rc::{Rc, Weak};
@@ -19,7 +22,7 @@ use vanish_client::{
 };
 
 thread_local! {
-    static CLIENT: RefCell<Option<Rc<Client>>> = const { RefCell::new(None) };
+    static CLIENT: RefCell<Option<Arc<Client>>> = const { RefCell::new(None) };
     static PARTS: RefCell<Vec<Weak<dyn Part>>> = const { RefCell::new(Vec::new()) };
     static WOKEN: Arc<Notify> = Arc::new(Notify::new());
     /// Handed over and not taken up yet.
@@ -35,22 +38,37 @@ trait Part {
 }
 
 /// Starts the client, once. Fails only when the system gives no thread.
-pub fn start(options: Options) -> Result<Rc<Client>, String> {
+pub fn start(options: Options) -> Result<Arc<Client>, String> {
     if let Some(client) = client() {
         return Ok(client);
     }
     let woken = WOKEN.with(Arc::clone);
-    let client = Client::start(Options {
-        on_changes: Box::new(move || woken.notify_one()),
-        ..options
-    })
-    .map_err(|error| error.to_string())?;
-    let client = Rc::new(client);
+    let client = new_client(options, move || woken.notify_one())?;
     CLIENT.with(|slot| slot.replace(Some(client.clone())));
     Ok(client)
 }
 
-/// Saves the cache and closes every connection.
+#[cfg(not(target_os = "android"))]
+fn new_client(
+    options: Options,
+    wake: impl Fn() + Send + Sync + 'static,
+) -> Result<Arc<Client>, String> {
+    let options = Options {
+        on_changes: Box::new(wake),
+        ..options
+    };
+    Client::start(options)
+        .map(Arc::new)
+        .map_err(|error| error.to_string())
+}
+
+/// A phone's process has one client, which also outlives the screen (`android.rs`).
+#[cfg(target_os = "android")]
+fn new_client(_: Options, wake: impl Fn() + Send + 'static) -> Result<Arc<Client>, String> {
+    crate::android::on_screen(wake).ok_or_else(|| "The system gave no thread.".to_owned())
+}
+
+/// Saves the cache and closes every connection. A phone keeps them for its service.
 pub fn stop() {
     // Taken out first: the drop joins the client's thread.
     let client = CLIENT.with(RefCell::take);
@@ -59,7 +77,7 @@ pub fn stop() {
 
 /// The running client; none while the app shows invented data.
 #[must_use]
-pub fn client() -> Option<Rc<Client>> {
+pub fn client() -> Option<Arc<Client>> {
     CLIENT.with(|slot| slot.borrow().clone())
 }
 
@@ -153,7 +171,10 @@ fn deliver() {
     let Some(client) = client() else {
         return;
     };
+    #[cfg(not(target_os = "android"))]
     let changes = client.take_changes();
+    #[cfg(target_os = "android")]
+    let changes = crate::android::changes(&client);
     if changes.is_empty() {
         return;
     }

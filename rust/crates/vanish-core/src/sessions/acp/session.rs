@@ -504,7 +504,10 @@ impl ProviderSession for AcpSession {
             self.rewind().await.map_err(|fault| {
                 failed(
                     ProviderErrorKind::RollbackThread,
-                    format!("Failed to roll back {} provider thread {id}.", self.driver()),
+                    format!(
+                        "Failed to roll back {} provider thread {id}.",
+                        self.driver()
+                    ),
                     &fault,
                 )
             })
@@ -549,6 +552,10 @@ impl ProviderSession for AcpSession {
                 .await
                 .unwrap_or(false)
         })
+    }
+
+    fn has_running_detached_command(&self) -> BoxFuture<'_, Option<bool>> {
+        Box::pin(async move { self.with(|state| state.has_detached_command()).await.ok() })
     }
 
     fn background_tasks_end_with_process(&self) -> bool {

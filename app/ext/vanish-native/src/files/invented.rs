@@ -61,6 +61,9 @@ struct Scopes {
     working_tree: Vec<Change>,
 }
 
+/// By this name `Deserialize` does not see a borrowed field.
+type Included = &'static [u8];
+
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Content {
@@ -70,7 +73,7 @@ enum Content {
     #[serde(skip)]
     Binary,
     #[serde(skip)]
-    Bytes(&'static [u8]),
+    Bytes(Included),
 }
 
 #[derive(Deserialize)]

@@ -26,4 +26,5 @@ pub use retained::{is_interim, is_substantive};
 pub use row::*;
 pub use state::{BackgroundKind, BackgroundTask, RepositoryChanges, TaskList, TurnDiff, Working};
 pub use time::format_duration;
-pub use timeline::{FoldRef, Timeline, TimelineError, Update};
+pub use timeline::{Batch, FoldRef, Timeline, TimelineError, Update};
+pub use tool::command::display_text as command_text;

@@ -14,7 +14,6 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { acpPerTurnPromptUsage } from "@t3tools/provider-acp/server/adapter";
 import {
   acpContentBlockDisplayText,
   mergeToolCallState,
@@ -112,16 +111,6 @@ const sessionMeta = cases.sessionMeta.map(
   (c: any) => Support.antigravitySessionMeta(c.initialize, c.append, c.eager) ?? null,
 );
 
-const usage = cases.usage.map((sample: any) => {
-  const turn: any = acpPerTurnPromptUsage(sample, false, "completed", true);
-  return {
-    inputTokens: turn.inputTokens,
-    outputTokens: turn.outputTokens,
-    cachedInputTokens: turn.cachedInputTokens ?? null,
-    reasoningOutputTokens: turn.reasoningTokens ?? null,
-  };
-});
-
 const links = await Promise.all(
   cases.login.links.map(async (link: string) =>
     Exit.isSuccess(await Effect.runPromiseExit(Auth.parseAntigravityAuthorizationUrl(link, "code"))),
@@ -134,18 +123,9 @@ const responses = cases.login.responses.map(
   (response: string) => Auth.antigravityLoginResponse(pending, response) ?? null,
 );
 
-const updates = cases.updates.map((update: any) => {
-  if (update.sessionUpdate === "agent_message_chunk") {
-    return { text: acpContentBlockDisplayText(update.content) };
-  }
-  const [event]: any = parseSessionUpdateEvent({ sessionId: "s", update } as never).events;
-  return {
-    steps: event.payload.plan.map((entry: any) => ({
-      text: entry.step,
-      status: entry.status === "inProgress" ? "running" : entry.status,
-    })),
-  };
-});
+const updates = cases.updates.map((update: any) => ({
+  text: acpContentBlockDisplayText(update.content),
+}));
 
 const toolRuns = cases.toolRuns.map((c: any) => {
   let state: any;
@@ -159,7 +139,6 @@ const toolRuns = cases.toolRuns.map((c: any) => {
     kind: call.kind ?? null,
     status: call.status ?? null,
     command: call.command ?? null,
-    cwd: call.data.item?.cwd ?? call.data.cwd ?? null,
     exitCode: call.data.item?.exitCode ?? null,
   };
 });
@@ -224,7 +203,6 @@ const expected = {
   dispositions,
   modes,
   sessionMeta,
-  usage,
   login: { links, responses },
   updates,
   toolRuns,

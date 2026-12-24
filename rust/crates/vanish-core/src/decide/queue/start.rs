@@ -7,24 +7,25 @@ use std::collections::HashSet;
 use vanish_contracts::{
     CommandId, DateTimeUtc, MonitorNotificationSource,
     MonitorNotificationSourcePullRequestSectionOutcome as Outcome,
-    OrchestrationV2ContextHandoffStrategy as Strategy,
-    OrchestrationV2Notification, OrchestrationV2ProviderFailureClass as FailureClass,
-    OrchestrationV2ThreadLaunchWorkspaceStrategy as Workspace,
-    OrchestrationV2ContextSourcePoint, OrchestrationV2ContextTransfer as Transfer,
-    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent,
+    OrchestrationV2ContextHandoffStrategy as Strategy, OrchestrationV2ContextSourcePoint,
+    OrchestrationV2ContextTransfer as Transfer,
     OrchestrationV2ContextTransferResolution as Resolution,
     OrchestrationV2ContextTransferResolutionMember1 as PortableResolution,
     OrchestrationV2ContextTransferResolutionMember2 as DeltaResolution,
     OrchestrationV2ContextTransferStatus as TransferStatus,
-    OrchestrationV2ContextTransferType as TransferType, OrchestrationV2ConversationMessage as Message,
-    OrchestrationV2ExecutionNode, OrchestrationV2ExecutionNodeStatus as NodeStatus,
-    OrchestrationV2NotificationSource, OrchestrationV2ProviderSessionDetached,
-    OrchestrationV2ProviderSessionStatus as SessionStatus, OrchestrationV2ProviderThread,
-    OrchestrationV2ProviderThreadStatus as ProviderThreadStatus, OrchestrationV2Run,
-    OrchestrationV2RunAttempt, OrchestrationV2RunAttemptStatus as AttemptStatus,
-    OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem, OrchestrationV2TurnItemError,
-    OrchestrationV2TurnItemHandoff, OrchestrationV2TurnItemStatus as ItemStatus,
-    OrchestrationV2UserMessageInputIntent as Intent, ProviderInstanceId, RunId, ThreadId, lit,
+    OrchestrationV2ContextTransferType as TransferType,
+    OrchestrationV2ConversationMessage as Message,
+    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ExecutionNode,
+    OrchestrationV2ExecutionNodeStatus as NodeStatus, OrchestrationV2Notification,
+    OrchestrationV2NotificationSource, OrchestrationV2ProviderFailureClass as FailureClass,
+    OrchestrationV2ProviderSessionDetached, OrchestrationV2ProviderSessionStatus as SessionStatus,
+    OrchestrationV2ProviderThread, OrchestrationV2ProviderThreadStatus as ProviderThreadStatus,
+    OrchestrationV2Run, OrchestrationV2RunAttempt,
+    OrchestrationV2RunAttemptStatus as AttemptStatus, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2ThreadLaunchWorkspaceStrategy as Workspace, OrchestrationV2TurnItem,
+    OrchestrationV2TurnItemError, OrchestrationV2TurnItemHandoff,
+    OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2UserMessageInputIntent as Intent,
+    ProviderInstanceId, RunId, ThreadId, lit,
 };
 
 use super::commands::{disabled_for_project, model_selection};
@@ -36,9 +37,7 @@ use crate::decide::{
     provider_switch, pull_requests, runs, thread_state,
 };
 use crate::ids;
-use crate::model::{
-    EffectRequest, EffectStatus, Error, EventBody, IdRequest, PendingEffect, Plan,
-};
+use crate::model::{EffectRequest, EffectStatus, Error, EventBody, IdRequest, PendingEffect, Plan};
 use crate::sessions::bridge::{Failure, provider_failure};
 use vanish_github::watch::{Wake, combine};
 
@@ -97,11 +96,7 @@ struct Queue {
 }
 
 impl Queue {
-    fn read(
-        decision: &Decision<'_>,
-        thread_id: &ThreadId,
-        keep: &[&RunId],
-    ) -> Result<Self, Error> {
+    fn read(decision: &Decision<'_>, thread_id: &ThreadId, keep: &[&RunId]) -> Result<Self, Error> {
         let view = decision.view;
         let runs = view.run_window(thread_id, keep)?;
         let mut messages = Vec::new();
@@ -151,10 +146,14 @@ pub(crate) fn step(
     {
         return nothing();
     }
-    let keep: Vec<&RunId> = [&start.failed_run_id, &start.ended_run_id, &start.queued_run_id]
-        .into_iter()
-        .flatten()
-        .collect();
+    let keep: Vec<&RunId> = [
+        &start.failed_run_id,
+        &start.ended_run_id,
+        &start.queued_run_id,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let queue = Queue::read(decision, thread_id, &keep)?;
     if queue.runs.iter().any(is_active) {
         return nothing();
@@ -297,9 +296,18 @@ pub(crate) fn step(
         &instance,
     )?;
 
-    let unavailable =
-        || policy::refused(&command_id, COMMAND, format!("Provider instance {instance} is not available."));
-    let facts = decision.facts.providers.get(&instance).ok_or_else(unavailable)?;
+    let unavailable = || {
+        policy::refused(
+            &command_id,
+            COMMAND,
+            format!("Provider instance {instance} is not available."),
+        )
+    };
+    let facts = decision
+        .facts
+        .providers
+        .get(&instance)
+        .ok_or_else(unavailable)?;
     let driver = facts.driver.clone().ok_or_else(unavailable)?;
     let capabilities = facts.capabilities.clone().ok_or_else(unavailable)?;
 
@@ -334,7 +342,10 @@ pub(crate) fn step(
     // Read at delivery: another instance may have compacted since this run reserved its session.
     let retired = messages::retired_by_compaction(view, thread_id, &provider_threads, &lineage)?;
     let predates = |thread: &OrchestrationV2ProviderThread| {
-        boundary > 0 && thread.first_run_ordinal.is_none_or(|first| first < boundary)
+        boundary > 0
+            && thread
+                .first_run_ordinal
+                .is_none_or(|first| first < boundary)
     };
     // A run queued before a fresh run started is bound to the conversation that run left behind.
     let follows_latest = !fresh
@@ -414,12 +425,7 @@ pub(crate) fn step(
     if changes_thread && let Some(request) = &thread.rollback_request_id {
         let pending = crate::store::reads::effects_by_command(view.conn(), request)?
             .into_iter()
-            .find(|effect| {
-                matches!(
-                    effect.status,
-                    EffectStatus::Pending | EffectStatus::Running
-                )
-            });
+            .find(|effect| matches!(effect.status, EffectStatus::Pending | EffectStatus::Running));
         if let Some(effect) = pending {
             return Ok(QueueStep::AwaitEffect {
                 effect_id: effect.id,
@@ -456,25 +462,28 @@ pub(crate) fn step(
     };
     // Another provider is handed what ran since it last saw the thread, so a switch reads the
     // whole history.
-    let all_runs: Vec<OrchestrationV2Run> = if differs
-        || (selection_changed && thread.model_selection.instance_id != instance)
-    {
-        view.command_runs(thread_id)?.to_vec()
-    } else {
-        queue.runs.clone()
-    };
+    let all_runs: Vec<OrchestrationV2Run> =
+        if differs || (selection_changed && thread.model_selection.instance_id != instance) {
+            view.command_runs(thread_id)?.to_vec()
+        } else {
+            queue.runs.clone()
+        };
     let sessions = view.provider_sessions(thread_id)?;
     let mut releasable: Vec<_> = sessions
         .iter()
         .filter(|session| {
-            if matches!(session.status, SessionStatus::Stopped | SessionStatus::Error) {
+            if matches!(
+                session.status,
+                SessionStatus::Stopped | SessionStatus::Error
+            ) {
                 return false;
             }
             let released = switch
                 .as_ref()
                 .is_some_and(|s| s.release_provider_session_ids.contains(&session.id));
             let left = fresh
-                && active.as_ref().and_then(|a| a.provider_session_id.as_ref()) == Some(&session.id)
+                && active.as_ref().and_then(|a| a.provider_session_id.as_ref())
+                    == Some(&session.id)
                 && !session
                     .capabilities
                     .sessions
@@ -494,7 +503,11 @@ pub(crate) fn step(
     // Nobody waits on a queued start to refuse it. A handoff runs in its own session; a restart
     // would resume the busy session's native thread, so wait.
     if !busy.is_empty() && !fresh && restarts {
-        for run in queue.runs.iter().filter(|run| run.status == RunStatus::Queued) {
+        for run in queue
+            .runs
+            .iter()
+            .filter(|run| run.status == RunStatus::Queued)
+        {
             hold(&mut plan, run)?;
         }
         return Ok(QueueStep::Done(plan.finish()));
@@ -523,8 +536,7 @@ pub(crate) fn step(
     // A schedule's private run can be the latest here while the conversation is elsewhere.
     let needs_cover = !fresh
         && !can_resume
-        && latest_handoff
-            .is_some_and(|latest| differs || latest.provider_instance_id != instance);
+        && latest_handoff.is_some_and(|latest| differs || latest.provider_instance_id != instance);
     let turns = if needs_cover {
         view.provider_turns(thread_id)?.to_vec()
     } else {
@@ -532,7 +544,11 @@ pub(crate) fn step(
     };
     let target_last = needs_cover
         .then(|| {
-            thread_state::last_delivered_run_for_provider_thread(&all_runs, &turns, &queued_thread.id)
+            thread_state::last_delivered_run_for_provider_thread(
+                &all_runs,
+                &turns,
+                &queued_thread.id,
+            )
         })
         .flatten();
     let covered: Vec<&OrchestrationV2Run> = match latest_handoff {
@@ -560,7 +576,9 @@ pub(crate) fn step(
         Vec::new()
     };
     let from_instance = if covered.is_empty() {
-        active.as_ref().map(|active| active.provider_instance_id.clone())
+        active
+            .as_ref()
+            .map(|active| active.provider_instance_id.clone())
     } else {
         latest_handoff.map(|run| run.provider_instance_id.clone())
     };
@@ -596,7 +614,10 @@ pub(crate) fn step(
             if covered.is_empty() {
                 from_threads.extend(active.as_ref().map(|active| active.id.clone()));
             } else {
-                for id in covered.iter().filter_map(|run| run.provider_thread_id.as_ref()) {
+                for id in covered
+                    .iter()
+                    .filter_map(|run| run.provider_thread_id.as_ref())
+                {
                     if !from_threads.contains(id) {
                         from_threads.push(id.clone());
                     }
@@ -654,15 +675,12 @@ pub(crate) fn step(
         ),
     };
     let scope_id = scope.id.clone();
-    let kept_session = queued_thread
-        .provider_session_id
-        .clone()
-        .filter(|id| {
-            !can_resume
-                && !switch
-                    .as_ref()
-                    .is_some_and(|s| s.release_provider_session_ids.contains(id))
-        });
+    let kept_session = queued_thread.provider_session_id.clone().filter(|id| {
+        !can_resume
+            && !switch
+                .as_ref()
+                .is_some_and(|s| s.release_provider_session_ids.contains(id))
+    });
     let session_id = match kept_session {
         Some(id) => id,
         None => messages::provider_session_id(&mut plan, &instance, thread_id)?,
@@ -896,7 +914,10 @@ pub(crate) fn step(
             .meta(&superseded.target_thread_id.clone())?
             .run(&queued.id)
             .instance(&instance);
-        plan.push(meta, EventBody::ContextTransferUpdated(Box::new(superseded)));
+        plan.push(
+            meta,
+            EventBody::ContextTransferUpdated(Box::new(superseded)),
+        );
     }
     let in_run = |plan: &mut PlanBuilder<'_>| -> Result<_, Error> {
         Ok(plan
@@ -928,10 +949,7 @@ pub(crate) fn step(
             })),
         );
     }
-    if !reused
-        || stored_thread.id != queued_thread.id
-        || attempt.provider_instance_id != instance
-    {
+    if !reused || stored_thread.id != queued_thread.id || attempt.provider_instance_id != instance {
         let mut scope = scope.clone();
         scope.provider_thread_id = Some(queued_thread.id.clone());
         let meta = in_run(&mut plan)?;
@@ -1000,7 +1018,10 @@ pub(crate) fn step(
 fn hold(plan: &mut PlanBuilder<'_>, run: &OrchestrationV2Run) -> Result<(), Error> {
     let mut held = run.clone();
     held.queue_held = Some(true);
-    let meta = plan.meta(&run.thread_id)?.run(&run.id).instance(&run.provider_instance_id);
+    let meta = plan
+        .meta(&run.thread_id)?
+        .run(&run.id)
+        .instance(&run.provider_instance_id);
     plan.push(meta, EventBody::RunUpdated(Box::new(held)));
     Ok(())
 }
@@ -1013,7 +1034,11 @@ fn stale_question_wakes(
 ) -> Result<Option<Plan>, Error> {
     let mut plan = PlanBuilder::new(decision);
     let mut any = false;
-    for run in queue.runs.iter().filter(|run| run.status == RunStatus::Queued) {
+    for run in queue
+        .runs
+        .iter()
+        .filter(|run| run.status == RunStatus::Queued)
+    {
         let Some(message) = queue.message_of(run) else {
             continue;
         };
@@ -1135,11 +1160,13 @@ fn usage_limit_holds(
     let Some(now) = now else {
         return Ok(false);
     };
-    Ok(thread_state::latest_root_provider_failure(&executed, &items)
-        .and_then(|failure| failure.reset_at.as_ref())
-        .and_then(Option::as_deref)
-        .and_then(DateTimeUtc::parse)
-        .is_some_and(|reset| reset > now))
+    Ok(
+        thread_state::latest_root_provider_failure(&executed, &items)
+            .and_then(|failure| failure.reset_at.as_ref())
+            .and_then(Option::as_deref)
+            .and_then(DateTimeUtc::parse)
+            .is_some_and(|reset| reset > now),
+    )
 }
 
 enum Held {
@@ -1221,10 +1248,9 @@ fn hold_after_failure(
                             message.creation_source,
                             message.notification.as_ref(),
                             message.delegated_completion.is_some(),
-                        )
-                            || (run.fresh_context == Some(true)
-                                && failed_task.is_some()
-                                && message.scheduled_task_id == failed_task)
+                        ) || (run.fresh_context == Some(true)
+                            && failed_task.is_some()
+                            && message.scheduled_task_id == failed_task)
                     })
             })
             .map(|run| &run.id)
