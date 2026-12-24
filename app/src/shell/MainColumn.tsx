@@ -1,5 +1,5 @@
 // The main area: its top bar, the page or chat, and the terminal drawer under it.
-import { Text, View, windowSize, type JSX } from "nsh";
+import { computed, Text, View, windowSize, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
 import { Composer } from "../features/composer";
@@ -9,7 +9,7 @@ import { ThreadPanel } from "../features/thread-panel";
 import { UsagePage } from "../features/usage";
 import { WorkflowsPage } from "../features/workflows";
 import { Button, ContextMenu, ProjectIcon, Split, SplitPanel } from "../ui";
-import { client, findProject, findThread } from "./client";
+import { client, findProject, findThread, sameChat, type ChatRef } from "./client";
 import { runCommand } from "./commands";
 import { GalleryPage } from "./GalleryPage";
 import { shortcutFor } from "./keys/engine";
@@ -24,15 +24,16 @@ import { settingsLabel } from "./settings-nav";
 import { BrandCorner } from "./SidebarFrame";
 import { Slot } from "./Slot";
 
-/** What a chat or draft route shows: the draft of `home` is in the first project. */
-function chatTarget() {
+/** What a chat or draft route shows: the draft of `home` is in the first project. It changes
+ *  only with what it names, not with every change of the thread. */
+const chatTarget = computed<{ chat: ChatRef | null; server: string; projectId: string | null } | null>(() => {
   const at = route();
   if (at.name === "chat") return { chat: at.chat, server: at.chat.server, projectId: findThread(at.chat)?.projectId ?? null };
   if (at.name === "draft") return { chat: null, server: at.server, projectId: at.projectId };
   if (at.name !== "home") return null;
   const project = client().projects()[0];
   return { chat: null, server: project?.server ?? client().connections()[0]?.server ?? "local", projectId: project?.id ?? null };
-}
+}, { equals: (a, b) => a === b || (a !== null && b !== null && sameChat(a.chat, b.chat) && a.server === b.server && a.projectId === b.projectId) });
 
 const pageTitles = { workflows: "Workflows", usage: "Usage", gallery: "Control gallery" } as const;
 
@@ -65,13 +66,17 @@ function Title() {
       items={menu()}
       trigger={
         <View class="min-w-0 shrink flex-row items-center gap-2">
-          {lead() ? (
-            <View class="shrink-0 flex-row items-center gap-2">
-              {at().name !== "settings" ? <ProjectIcon name={lead()!} size="xs" /> : null}
-              <Text class="text-sm text-muted-foreground">{lead()!}</Text>
-              <Text class="text-sm text-muted-foreground">/</Text>
-            </View>
-          ) : null}
+          <If when={lead()}>
+            {(name) => (
+              <View class="shrink-0 flex-row items-center gap-2">
+                <If when={at().name !== "settings"}>
+                  <ProjectIcon name={name()} size="xs" />
+                </If>
+                <Text class="text-sm text-muted-foreground">{name()}</Text>
+                <Text class="text-sm text-muted-foreground">/</Text>
+              </View>
+            )}
+          </If>
           <Text class="min-w-0 shrink truncate text-sm font-semibold text-foreground" role="header">
             {name()}
           </Text>
@@ -88,6 +93,8 @@ function TopBar(props: { rightmost: boolean }) {
     return at.name === "settings" ? at.page : null;
   };
   const openThread = () => (currentChat() ? findThread(currentChat()!) : undefined);
+  const panelButton = computed(() => currentChat() !== null && !panel().open);
+  const edgeButtons = computed(() => chatTarget() !== null && props.rightmost);
   return (
     <View
       class="flex-row items-center gap-2"
@@ -96,14 +103,16 @@ function TopBar(props: { rightmost: boolean }) {
     >
       {setting("sidebarOpen") ? null : <BrandCorner />}
       <Title />
-      {openThread()?.pullRequest ? (
-        <View>
-          <PullRequestBadge pullRequest={openThread()!.pullRequest!} />
-        </View>
-      ) : null}
+      <If when={openThread()?.pullRequest}>
+        {(pullRequest) => (
+          <View>
+            <PullRequestBadge pullRequest={pullRequest()} />
+          </View>
+        )}
+      </If>
       <View class="flex-1" />
       <If when={settingsPage()}>{(page) => <SettingsActions page={page()} />}</If>
-      {currentChat() && !panel().open ? (
+      {panelButton() ? (
         <Button
           variant="ghost"
           size="icon-sm"
@@ -115,7 +124,7 @@ function TopBar(props: { rightmost: boolean }) {
           onPress={() => runCommand("threadPanel.toggle")}
         />
       ) : null}
-      {chatTarget() && props.rightmost ? (
+      {edgeButtons() ? (
         <View class="flex-row items-center gap-1">
           <Button variant="ghost" size="icon-sm" icon="panel-bottom" accessibilityLabel="Toggle terminal" hint="Toggle terminal" keys={shortcutFor("terminal.toggle")} selected={panel().terminal} onPress={() => runCommand("terminal.toggle")} />
           <Button variant="ghost" size="icon-sm" icon="panel-right" accessibilityLabel="Toggle right panel" hint="Toggle right panel" keys={shortcutFor("rightPanel.toggle")} selected={panel().open} onPress={() => runCommand("rightPanel.toggle")} />
@@ -153,15 +162,16 @@ function Page(): JSX.Element {
 const THREAD_PANEL = 280;
 
 function Body() {
-  const card = () => Boolean(chatTarget()?.chat) && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100;
+  const open = computed(() => Boolean(chatTarget()?.chat));
+  const card = computed(() => open() && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100);
   // Nothing to write to yet; a chat without a project has a route of its own.
-  const bare = () => route().name === "home" && hasNoProjects();
+  const bare = computed(() => route().name === "home" && hasNoProjects());
   return (
     <If when={bare() ? null : chatTarget()} else={bare() ? <NoProjects /> : <Page />}>
       {(target) => (
         // The chat and composer move over, so the card covers neither.
         <View class="min-h-0 flex-1" style={{ paddingRight: card() ? THREAD_PANEL + 16 : 0 }}>
-          {target().chat ? (
+          {open() ? (
             <Slot name="Chat">
               <Chat chat={target().chat} server={target().server} projectId={target().projectId} />
             </Slot>
@@ -176,7 +186,7 @@ function Body() {
             <Composer chat={target().chat} server={target().server} projectId={target().projectId} />
           </Slot>
           {/* A new chat keeps its question and composer in the middle. */}
-          {target().chat ? null : <View class="flex-1" />}
+          {open() ? null : <View class="flex-1" />}
           {card() ? (
             <View class="absolute right-3 top-2">
               <Slot name="Thread panel">

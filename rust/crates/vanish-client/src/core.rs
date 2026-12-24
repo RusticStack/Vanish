@@ -1,6 +1,6 @@
 //! Everything the client thread owns, and how it reaches the screen.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
