@@ -88,7 +88,7 @@ try {
     if (asked.includes("disk")) writeFileSync(`${agent}/src/a.ts`, "// another program was here\n" + readFileSync(`${agent}/src/a.ts`, "utf8"));
   });
   console.log(`server ${server.url}, process ${server.pid}`);
-  result = await test("FilesLive.test.tsx", server.url, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
+  result = await test("FilesLive.test.tsx", server, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
   unwatchFile(signal);
 
   const read = (...path) => (existsSync(at("work", ...path)) ? readFileSync(at("work", ...path), "utf8") : null);
