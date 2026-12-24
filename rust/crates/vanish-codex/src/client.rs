@@ -66,7 +66,17 @@ struct LoadedThread {
 /// The answer to `turn/start`.
 #[derive(Deserialize)]
 struct Started {
-    turn: Id,
+    turn: StartedTurn,
+}
+
+/// The turn Codex accepted.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartedTurn {
+    pub id: String,
+    /// Unix seconds; `None` while the turn waits behind another.
+    #[serde(default)]
+    pub started_at: Option<i64>,
 }
 
 struct State {
@@ -786,6 +796,15 @@ impl Codex {
     ///
     /// Fails like every request: the server rejects it, stays silent or is gone.
     pub async fn start_turn(&self, turn: TurnOptions) -> Result<String, Error> {
+        Ok(self.start_turn_reported(turn).await?.id)
+    }
+
+    /// [`Codex::start_turn`], with what Codex said about the turn.
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Codex::start_turn`].
+    pub async fn start_turn_reported(&self, turn: TurnOptions) -> Result<StartedTurn, Error> {
         let mut params = Map::new();
         params.insert("threadId".to_owned(), turn.thread_id.clone().into());
         let input: Vec<Value> = turn.input.into_iter().map(Input::into_wire).collect();
@@ -829,7 +848,7 @@ impl Codex {
             .state
             .session()
             .open_turn(&turn.thread_id, &answer.turn.id);
-        Ok(answer.turn.id)
+        Ok(answer.turn)
     }
 
     /// Adds a message to a running turn.
@@ -1323,7 +1342,9 @@ impl Events {
         self.queue
             .extend(out.events.into_iter().map(Received::Event));
         self.replies.extend(out.replies);
+        // A caller that reads the server's messages follows its commands itself.
         if let Some((thread_id, turn_id)) = out.settle
+            && !self.tap
             && let Some(client) = self.client.upgrade()
         {
             let client = Codex(client);

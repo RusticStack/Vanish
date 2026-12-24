@@ -17,11 +17,13 @@ pub struct McpSession {
     pub endpoint: String,
     /// The `Authorization` header.
     pub authorization: Redacted<String>,
+    /// Further headers every request to the server needs.
+    pub headers: Vec<(String, String)>,
     /// The user lets the agent use the shared browser (`preview_*`).
     pub browser_tools: bool,
     /// The session holds the `device` capability.
     pub device_tools: bool,
-    /// The server offers `t3_widget_set`.
+    /// The server offers `vanish_widget_set`.
     pub home_widgets: bool,
     /// Variables the device shim needs; `PATH` is put in front of the process's own.
     pub device_environment: BTreeMap<String, Redacted<String>>,
@@ -38,6 +40,7 @@ impl Default for McpSession {
         Self {
             endpoint: String::new(),
             authorization: Redacted::new(String::new()),
+            headers: Vec::new(),
             browser_tools: false,
             device_tools: false,
             home_widgets: false,

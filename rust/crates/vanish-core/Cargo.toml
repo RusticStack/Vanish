@@ -36,7 +36,7 @@ vanish-rpc = { path = "../vanish-rpc" }
 
 [dev-dependencies]
 tempfile = "3.27.0"
-tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "test-util"] }
+tokio = { version = "1.55.0", features = ["io-util", "macros", "rt-multi-thread", "test-util"] }
 # Integration tests use `vanish_core::testing`.
 vanish-core = { path = ".", features = ["testing"] }
 
