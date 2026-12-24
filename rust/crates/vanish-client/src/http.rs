@@ -6,6 +6,7 @@ use hyper::Request;
 use hyper::body::{Body, Incoming};
 use hyper::http::header::RANGE;
 use hyper::http::request::Builder;
+use hyper::upgrade::Upgraded;
 use hyper_util::rt::TokioIo;
 
 use crate::ServerTarget;
@@ -81,6 +82,17 @@ impl Answer {
     }
 }
 
+/// The request with what every one carries, and where it goes.
+fn addressed(server: &ServerTarget, request: Builder) -> Result<(&str, Builder), HttpError> {
+    let authority = authority(&server.url).ok_or(HttpError::Address)?;
+    let (name, value) = crate::connection::APP_HEADER;
+    let mut request = request.header("host", authority).header(name, value);
+    for (name, value) in server.credential_headers() {
+        request = request.header(name, value);
+    }
+    Ok((authority, request))
+}
+
 /// Every request has a connection of its own: they are few, and long ones must not wait.
 async fn ask<B>(server: &ServerTarget, request: Builder, body: B) -> Result<Answer, HttpError>
 where
@@ -88,12 +100,7 @@ where
     B::Data: Send,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
-    let authority = authority(&server.url).ok_or(HttpError::Address)?;
-    let (name, value) = crate::connection::APP_HEADER;
-    let mut request = request.header("host", authority).header(name, value);
-    for (name, value) in server.credential_headers() {
-        request = request.header(name, value);
-    }
+    let (authority, request) = addressed(server, request)?;
     let stream = crate::reach::connect(authority, server.reach).await?;
     let (mut sender, connection) =
         hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
@@ -144,6 +151,29 @@ pub(crate) async fn get(
         .await
         .map(|body| body.to_bytes())
         .map_err(|_| HttpError::Body)
+}
+
+/// A connection that carries the bytes of `protocol` from here on.
+pub(crate) async fn upgrade(
+    server: &ServerTarget,
+    path: &str,
+    protocol: &str,
+) -> Result<Upgraded, HttpError> {
+    let request = Request::get(path)
+        .header("connection", "upgrade")
+        .header("upgrade", protocol);
+    let (authority, request) = addressed(server, request)?;
+    let stream = crate::reach::connect(authority, server.reach).await?;
+    let (mut sender, connection) =
+        hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
+    let _driver = Driver(tokio::task::spawn_local(connection.with_upgrades()));
+    let mut response = sender
+        .send_request(request.body(Empty::<Bytes>::new())?)
+        .await?;
+    if response.status() != hyper::StatusCode::SWITCHING_PROTOCOLS {
+        return Err(HttpError::Status(response.status().as_u16()));
+    }
+    Ok(hyper::upgrade::on(&mut response).await?)
 }
 
 /// Asks the server itself, with what every request to it carries.

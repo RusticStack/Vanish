@@ -1,4 +1,4 @@
-//! What a comparison with the original cannot show: cancellation, timeouts and concurrency.
+//! What recordings cannot show: cancellation, timeouts and concurrency.
 
 #![allow(
     clippy::unwrap_used,

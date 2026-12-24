@@ -1,5 +1,4 @@
-//! The accounts of the settings, how each is doing, and who hears about it. Replaces
-//! `ProviderRegistry.ts`, `ProviderInstanceRegistry.ts` and `managedProvider.ts`.
+//! The accounts of the settings, how each is doing, and who hears about it.
 //!
 //! Nothing runs by itself: an account is checked when it appears, when the user asks, after
 //! something about it changed, and when the server's clock says so.
@@ -14,8 +13,8 @@ use std::time::Duration;
 use indexmap::IndexMap;
 use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
 use vanish_contracts::{
-    ProviderConsumeResetCreditOutcome, ProviderConsumeResetCreditResult, ProviderInstanceId,
-    ProviderSetupError, RuntimeMode, ServerProvider, ServerProviderAuth,
+    McpStartupFailure, ProviderConsumeResetCreditOutcome, ProviderConsumeResetCreditResult,
+    ProviderInstanceId, ProviderSetupError, RuntimeMode, ServerProvider, ServerProviderAuth,
     ServerProviderAuthStatus as Auth, ServerProviderContinuation, ServerProviderSkill,
     ServerProviderState as State, ServerProviderUpdateState, ServerProviderUpdateStatus,
     ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailableReason as UsageMissing,
@@ -408,6 +407,8 @@ struct Shown {
     accounts: IndexMap<ProviderInstanceId, Arc<Account>>,
     providers: Vec<ServerProvider>,
     updates: HashMap<ProviderInstanceId, Update>,
+    /// The MCP servers that did not start in the accounts' agents.
+    mcp_failures: HashMap<ProviderInstanceId, Vec<McpStartupFailure>>,
     /// Folders being read: the account, the folder, and a channel that closes at the end.
     scans: Vec<(Arc<Account>, String, watch::Receiver<()>)>,
     checks_for_updates: bool,
@@ -592,6 +593,17 @@ impl Providers {
             .provider(id)
             .and_then(|provider| provider.supported_runtime_modes.clone())
             .unwrap_or_default()
+    }
+
+    /// Shows the MCP servers that did not start in the agents of the accounts.
+    pub fn show_mcp_failures(&self, failures: HashMap<ProviderInstanceId, Vec<McpStartupFailure>>) {
+        self.change(|shown| {
+            for provider in &mut shown.providers {
+                provider.mcp_startup_failures = failures.get(&provider.instance_id).cloned();
+            }
+            shown.mcp_failures = failures;
+            Vec::new()
+        });
     }
 
     pub(crate) fn program(&self, driver: Driver) -> Option<&Arc<RwLock<()>>> {
@@ -1585,6 +1597,7 @@ impl Shown {
             .updates
             .get(&provider.instance_id)
             .map(|update| update.state.clone());
+        provider.mcp_startup_failures = self.mcp_failures.get(&provider.instance_id).cloned();
         match self
             .providers
             .iter_mut()

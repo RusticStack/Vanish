@@ -1,4 +1,4 @@
-//! String arithmetic as the TypeScript server does it: its limits count UTF-16 units.
+//! String arithmetic in UTF-16 units: the limits clients know count those.
 
 use std::fmt::Write as _;
 use std::sync::LazyLock;

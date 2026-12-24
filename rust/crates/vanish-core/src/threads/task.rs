@@ -739,6 +739,19 @@ impl Threads {
             .await?)
     }
 
+    /// The model the provider reports for `run`.
+    pub async fn executed_model(&self, run: &OrchestrationV2Run) -> Result<Option<String>, Error> {
+        let (thread_id, attempt) = (run.thread_id.clone(), run.active_attempt_id.clone());
+        self.env
+            .store
+            .read(move |conn| {
+                let turns = View::new(conn).provider_turns(&thread_id)?;
+                let turn = latest_provider_turn_for_attempt(&turns, attempt.as_ref());
+                Ok(turn.and_then(|turn| turn.model.clone()))
+            })
+            .await
+    }
+
     /// The place of the result the task's parent was sent, `None` while there is none.
     pub async fn task_report(
         &self,
@@ -751,6 +764,38 @@ impl Threads {
             .store
             .read(move |conn| report(conn, &parent, &task_id))
             .await?)
+    }
+
+    /// Waits until a task that runs on another computer has its result here. Tells whether the
+    /// time ran out first.
+    pub async fn wait_remote_task(
+        &self,
+        task_id: &NodeId,
+        timeout: Duration,
+    ) -> Result<bool, ThreadError> {
+        let deadline = Instant::now() + timeout;
+        let mut published = self.env.store.subscribe();
+        loop {
+            let id = task_id.clone();
+            let task = self
+                .env
+                .store
+                .read(move |conn| View::new(conn).subagent(&id))
+                .await?;
+            if task.is_none_or(|task| task.result.is_some()) {
+                return Ok(false);
+            }
+            let changed = next_change(&mut published, |publication| {
+                publication.events.iter().any(|stored| {
+                    matches!(&stored.event, DomainEvent::SubagentUpdated(event)
+                        if event.payload.id == *task_id)
+                })
+            });
+            tokio::select! {
+                changed = changed => changed?,
+                () = tokio::time::sleep_until(deadline) => return Ok(true),
+            }
+        }
     }
 
     /// Waits until the task has a result or needs its parent. The flag tells whether the time ran

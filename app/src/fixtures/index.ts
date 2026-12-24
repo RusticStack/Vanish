@@ -1,7 +1,7 @@
 // Invented projects, chats and settings behind the client's interface, for tests, pictures and
 // `VANISH_FIXTURES=1`.
 import { signal, type Signal } from "nsh";
-import type { Alert, LocalServerStatus } from "vanish-native";
+import type { Alert, LocalServerStatus, QuitEffects } from "vanish-native";
 import { chatKey, type ChatRef, type Client, type Connection, type KeyRule, type Project, type PullRequestState, type Row, type Thread } from "../shell/client";
 import { fixtureList } from "./list";
 

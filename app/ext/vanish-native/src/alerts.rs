@@ -27,6 +27,8 @@ pub struct Alert {
     pub kind: AlertKind,
     /// Plain text, at most a few lines; may be empty.
     pub text: String,
+    /// The server the chat is on, when `server` only passes this on and cannot open the chat.
+    pub origin: Option<String>,
 }
 
 impl From<&Notification> for Alert {
@@ -44,6 +46,7 @@ impl From<&Notification> for Alert {
                 Attention::Cleared => AlertKind::Cleared,
             },
             text: from.text.clone(),
+            origin: from.origin.clone(),
         }
     }
 }
@@ -53,7 +56,7 @@ fn is_told(client: &Client, from: &Notification) -> bool {
     from.attention == Attention::Cleared
         || !client
             .server(&from.server)
-            .is_some_and(|server| sidebar::is_hidden(&server, from.thread.as_str()))
+            .is_some_and(|server| sidebar::is_hidden(&server, &from.thread))
 }
 
 /// What chats of every server tell the user.

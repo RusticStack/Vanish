@@ -1,6 +1,6 @@
-//! Linux: records of the provider processes each server started, so that the next server ends
-//! the ones a crashed server left behind. Mirrors `process/providerProcesses.ts`.
-//! Only a recorded PID with the same start time is ever signalled.
+//! Linux: records of the provider processes each server started, so that the next server ends the
+//! ones a crashed server left behind. Only a recorded PID with the same start time is ever
+//! signalled.
 
 use std::fs;
 use std::io;

@@ -61,6 +61,14 @@ pub(crate) fn project_settings<'a>(
     settings.project_settings_overrides.get(project)
 }
 
+pub(crate) fn submodule_mode(setting: WorktreeSubmodules) -> SubmoduleMode {
+    match setting {
+        WorktreeSubmodules::Recursive => SubmoduleMode::Recursive,
+        WorktreeSubmodules::TopLevel => SubmoduleMode::TopLevel,
+        WorktreeSubmodules::None => SubmoduleMode::None,
+    }
+}
+
 impl Records {
     pub(crate) async fn projects(&self) -> Result<Vec<ProjectRecord>, Error> {
         let projects = self.store.read(reads::projects).await?;
@@ -134,11 +142,7 @@ impl Records {
             .and_then(|own| own.worktree_submodules);
         CreateWorktreeOptions {
             worktrees_directory: settings.worktrees_directory.clone(),
-            submodules: own.or(settings.worktree_submodules).map(|mode| match mode {
-                WorktreeSubmodules::Recursive => SubmoduleMode::Recursive,
-                WorktreeSubmodules::TopLevel => SubmoduleMode::TopLevel,
-                WorktreeSubmodules::None => SubmoduleMode::None,
-            }),
+            submodules: own.or(settings.worktree_submodules).map(submodule_mode),
             ..CreateWorktreeOptions::default()
         }
     }

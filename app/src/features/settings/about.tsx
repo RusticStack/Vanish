@@ -35,13 +35,16 @@ export function AboutPage() {
       <SettingsGroup title="App">
         <SettingsRow
           title="Version"
-          description={onPhone() ? "The version of Vanish on this phone." : "The version of Vanish on this computer."}
+          description={`The version of Vanish on this ${onPhone() ? "phone" : "computer"}.`}
           mark={<Text class="font-mono text-xs text-muted-foreground select-text">{`${version ?? "unknown"}${build ? ` (${build})` : ""}`}</Text>}
         />
         <UpdateRow />
-        <SettingsRow title="First steps" description="See your agents, bring things over from Orca and add a project, as after the first start.">
-          <Button variant="outline" size="sm" label="Open" accessibilityLabel="Open the first steps" onPress={() => setSetting("firstRunPending", true)} />
-        </SettingsRow>
+        {/* A phone's first steps end with its computer. */}
+        {onPhone() ? null : (
+          <SettingsRow title="First steps" description="See your agents, bring things over from Orca and add a project, as after the first start.">
+            <Button variant="outline" size="sm" label="Open" accessibilityLabel="Open the first steps" onPress={() => setSetting("firstRunPending", true)} />
+          </SettingsRow>
+        )}
       </SettingsGroup>
       <SettingsGroup title="Legal">
         <SettingsRow title="Open source licenses" description="Notices of the programs, fonts and libraries that Vanish is built from.">
