@@ -295,3 +295,34 @@ pub(super) async fn show(
         }
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use sha2::{Digest as _, Sha256};
+
+    use super::*;
+
+    /// 20 pictures of a scrolled list as an Android device encodes them, each with its length
+    /// before it. ffmpeg decodes the last one to the bytes with this hash.
+    #[test]
+    fn video_is_decoded_to_the_bit() {
+        let mut rest: &[u8] = include_bytes!("../../tests/fake/screen.h264");
+        let mut decoder = Decoder::new();
+        let mut last = None;
+        while let Some((length, after)) = rest.split_first_chunk() {
+            let (unit, after) = after.split_at(u32::from_le_bytes(*length) as usize);
+            last = decoder.decode(unit).unwrap().or(last);
+            rest = after;
+        }
+        let last = last.unwrap();
+        assert_eq!((last.width, last.height), (144, 320));
+        let hash = Sha256::new()
+            .chain_update(&last.y)
+            .chain_update(&last.u)
+            .chain_update(&last.v)
+            .finalize();
+        let hash: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(hash, "1adade8004bb4545c92fcf1f47c4b219732499e41548e59464ac95eff3e63f75");
+    }
+}

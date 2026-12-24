@@ -2,21 +2,12 @@
 // panel's tabs keep in step with them.
 import { cleanup, effect, signal, untracked, type Accessor } from "nsh";
 import { BrowserTabs, type BrowserAdjustment, type BrowserNews, type BrowserSize, type BrowserStart, type BrowserTab, type BrowserTabList } from "vanish-native";
-import { activateSurface, attempt, firstBrowserProfile, INCOGNITO_PROFILE, openSurface, panel, panelKey, setPanelOpen, setting, syncSurfaces, type ChatRef } from "../../shell/api";
+import * as shell from "../../shell/api";
+import { attempt, firstBrowserProfile, INCOGNITO_PROFILE, openSurface, panel, panelKey, setting, syncSurfaces, type ChatHome } from "../../shell/api";
 import { visited } from "./history";
 
-/** Whose browser: a chat's, or that of the new chat of a project. */
-export interface Home {
-  /** The panels it belongs to. */
-  key: string;
-  chat: ChatRef | null;
-  server: string;
-  thread: string;
-  project: string | null;
-}
-
 export interface Session {
-  home: Home;
+  home: ChatHome;
   /** The project its pages are remembered for. */
   history: string;
   list: Accessor<BrowserTabList>;
@@ -29,38 +20,16 @@ export interface Session {
   close(tab: string): void;
 }
 
-/** The floating player of a chat. */
-export interface Float {
-  tab: string;
-  width: number | null;
-  at: { x: number; y: number } | null;
-}
-
-const KIND = "preview";
+export const KIND = "preview";
 export const surfaceId = (tab: string) => `${KIND}:${tab}`;
 
 const sessions = signal<readonly Session[]>([]);
 /** The browser of the chat on screen. */
 export const session = () => sessions().find((item) => item.home.key === panelKey()) ?? null;
 
-const floats = signal<ReadonlyMap<string, Float>>(new Map());
-export const floating = (home: Home) => floats().get(home.key) ?? null;
-
-export function changeFloat(home: Home, change: Partial<Float>) {
-  const now = untracked(floats).get(home.key);
-  if (now) floats.set(new Map(untracked(floats)).set(home.key, { ...now, ...change }));
-}
-
-/** Shows a tab over the chat, where the player was. */
-export function float(home: Home, tab: string) {
-  const now = untracked(floats).get(home.key);
-  floats.set(new Map(untracked(floats)).set(home.key, { width: now?.width ?? null, at: now?.at ?? null, tab }));
-}
-
-export function endFloat(home: Home) {
-  const next = new Map(untracked(floats));
-  if (next.delete(home.key)) floats.set(next);
-}
+/** The tab that floats over a chat. */
+export const floating = (home: ChatHome) => shell.floating(home, KIND);
+export const float = (home: ChatHome, tab: string) => shell.float(home, KIND, tab);
 
 /** What a closed tab showed, for "Reopen closed surface". */
 const closed = new Map<string, Partial<BrowserStart>>();
@@ -72,13 +41,10 @@ export const titleOf = (tab: BrowserTab) => tab.title || (tab.phase === "empty" 
 export const like = (tab: BrowserTab): Partial<BrowserStart> => ({ url: tab.url || undefined, size: tab.size, zoom: tab.zoom, appearance: tab.appearance, profile: tab.profile });
 
 /** Shows a tab in the panel. */
-export function showInPanel(home: Home, tab: string, title: string, replaces?: string) {
-  openSurface(KIND, { resource: tab, title, replaces });
-  endFloat(home);
-}
+export const showInPanel = (home: ChatHome, tab: string, title: string, replaces?: string) => shell.showInPanel(home, KIND, tab, title, replaces);
 
 /** Follows the tabs of a chat while it is on screen. */
-export function startSession(home: Home): Session {
+export function startSession(home: ChatHome): Session {
   const tabs = new BrowserTabs(home.server, home.thread);
   const list = signal(tabs.now());
   const history = `${home.server}/${home.project ?? ""}`;
@@ -117,12 +83,7 @@ export function startSession(home: Home): Session {
 
   const reveal = (news: BrowserNews) => {
     for (const { tab, force } of news.revealed) {
-      if (!setting("browserAutoShowFloatingPreview") && !force) continue;
-      const known = surfaces().some((surface) => surface.resource === tab);
-      if (known && force) {
-        activateSurface(surfaceId(tab));
-        setPanelOpen(true);
-      } else if (!known || !panel().open) float(home, tab);
+      if (setting("browserAutoShowFloatingPreview") || force) shell.reveal(home, KIND, tab, force);
     }
   };
 
@@ -147,10 +108,10 @@ export function startSession(home: Home): Session {
     const openers = new Map(news.closed.flatMap(({ tab, opener }) => (opener ? [[tab, opener] as const] : [])));
     syncSurfaces(KIND, now.tabs.filter((tab) => !tab.quiet).map((tab) => ({ resource: tab.id, title: titleOf(tab) })), openers);
     const shown = floating(home);
-    if (shown && !now.tabs.some((tab) => tab.id === shown.tab)) {
-      const opener = openers.get(shown.tab);
+    if (shown !== null && !now.tabs.some((tab) => tab.id === shown)) {
+      const opener = openers.get(shown);
       if (opener) float(home, opener);
-      else endFloat(home);
+      else shell.endFloat(home, KIND);
     }
     remember(now);
     counting = true;
@@ -183,27 +144,7 @@ export function startSession(home: Home): Session {
     });
   });
 
-  // The panel and the player do not show one tab twice; the page of a panel that closes floats.
-  let before: string | null = null;
-  effect(() => {
-    if (!here()) {
-      before = null;
-      return;
-    }
-    const now = panel();
-    const active = now.surfaces.find((surface) => surface.id === now.active);
-    const tab = active?.kind === KIND ? (active.resource ?? null) : null;
-    untracked(() => {
-      if (now.open) {
-        if (tab !== null && floating(home)?.tab === tab) endFloat(home);
-        before = tab;
-        return;
-      }
-      const page = before !== null && before === tab ? find(before) : undefined;
-      before = null;
-      if (page && page.phase !== "empty" && setting("browserAutoShowFloatingPreview")) float(home, page.id);
-    });
-  });
+  shell.floatFromPanel(home, KIND, (tab) => (find(tab)?.phase ?? "empty") !== "empty");
 
   sessions.set([...untracked(sessions), session]);
   cleanup(() => sessions.set(untracked(sessions).filter((item) => item !== session)));

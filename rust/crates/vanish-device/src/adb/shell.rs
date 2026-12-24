@@ -1,12 +1,11 @@
 //! The second version of adb's shell: output, errors and the exit code apart, bytes unchanged.
 //! Every Android since 7 has it.
 
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::io::{AsyncReadExt as _, BufReader};
 use tokio::net::TcpStream;
 
 use super::AdbError;
 
-const STDIN: u8 = 0;
 const STDOUT: u8 = 1;
 const STDERR: u8 = 2;
 const EXIT: u8 = 3;
@@ -75,15 +74,6 @@ impl Shell {
                 _ => {}
             }
         }
-    }
-
-    pub(crate) async fn write(&mut self, input: &[u8]) -> Result<(), AdbError> {
-        let length = u32::try_from(input.len()).map_err(|_| AdbError::Protocol)?;
-        let mut packet = Vec::with_capacity(input.len() + 5);
-        packet.push(STDIN);
-        packet.extend_from_slice(&length.to_le_bytes());
-        packet.extend_from_slice(input);
-        Ok(self.0.get_mut().write_all(&packet).await?)
     }
 
     pub(super) async fn output(mut self, largest: usize) -> Result<Output, AdbError> {

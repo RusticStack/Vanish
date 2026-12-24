@@ -2,10 +2,9 @@
 // styles to try are written here. The note waits in the composer with a picture of its marks.
 import { signal, Text, View } from "nsh";
 import type { BrowserNote, BrowserNoteMarks, BrowserNoteTool } from "vanish-native";
-import { contextId, contextLimits, draftKey, offerFiles, putContext } from "../../shell/api";
+import { contextId, contextLimits, draftKey, offerFiles, putContext, type ChatHome } from "../../shell/api";
 import { Button, focusKeys, Input, ScrollArea, type IconName } from "../../ui";
 import type { Page } from "./stage";
-import type { Home } from "./state";
 
 const tools: readonly { tool: BrowserNoteTool; icon: IconName; label: string; keys: string }[] = [
   { tool: "select", icon: "mouse-pointer-2", label: "Select elements", keys: "v" },
@@ -34,7 +33,7 @@ const styles: readonly { property: string; label: string; px?: boolean }[] = [
 ];
 
 /** Gives a finished note to the draft of its chat. */
-export function keepNote(home: Home, note: BrowserNote, words: string) {
+export function keepNote(home: ChatHome, note: BrowserNote, words: string) {
   const key = draftKey({ chat: home.chat, server: home.server, projectId: home.project });
   const comment = words.trim().slice(0, contextLimits.pageNote);
   const label = (comment || note.pageTitle || "Note on a page").replace(/\s+/g, " ").slice(0, contextLimits.label);

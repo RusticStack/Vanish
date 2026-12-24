@@ -1,11 +1,11 @@
 // The browser: pages of a browser that runs on the server, in the right panel and floating over the chat.
-import { computed, untracked, View } from "nsh";
-import { provideKeyContext, registerCommands, activateSurface, openSurface, panel, panelKey, setPanelOpen, type ChatProps, type PanelProps } from "../../shell/api";
+import { untracked, View } from "nsh";
+import { provideKeyContext, registerCommands, activateSurface, chatHomes, homeKey, openSurface, panel, setPanelOpen, type ChatHome, type ChatProps, type PanelProps } from "../../shell/api";
 import { Spinner } from "../../ui";
 import { Panel } from "./panel";
 import { Players } from "./player";
 import { reportProfiles } from "./profiles";
-import { floating, session, showInPanel, startSession, type Home, type Session } from "./state";
+import { session, showInPanel, startSession, type Session } from "./state";
 
 export function PreviewPanel(props: PanelProps) {
   return (
@@ -33,27 +33,19 @@ function toggle() {
   setPanelOpen(true);
 }
 
-function Host(props: { home: Home }) {
+function Host(props: { home: ChatHome }) {
   const session = startSession(untracked(() => props.home));
   provideKeyContext("previewOpen", () => panel().open && panel().surfaces.some((surface) => surface.id === panel().active && surface.kind === "preview"));
   registerCommands([{ id: "preview.toggle", title: "Toggle browser", icon: "globe", run: toggle }]);
-  return (
-    <If when={floating(session.home)}>
-      <Players session={session} float={floating(session.home)} />
-    </If>
-  );
+  return <Players session={session} />;
 }
 
 /** The browser of the chat on screen, for as long as it is: follows its tabs and lets one float over it. */
 export function BrowserHost(props: ChatProps) {
   reportProfiles();
-  const home = computed((): Home | null => {
-    const key = panelKey();
-    const { chat, server, projectId } = props;
-    return key === null ? null : { key, chat, server, project: projectId, thread: chat?.thread ?? `new-${projectId ?? "chat"}` };
-  });
+  const homes = chatHomes(props);
   return (
-    <Each of={home() ? [home()!] : []} key={(home: Home) => `${home.key}/${home.thread}/${home.project}`}>
+    <Each of={homes()} key={homeKey}>
       {(home) => <Host home={home()} />}
     </Each>
   );

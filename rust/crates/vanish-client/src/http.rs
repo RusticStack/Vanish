@@ -76,6 +76,15 @@ impl Answer {
     pub fn body_mut(&mut self) -> &mut Incoming {
         self.response.body_mut()
     }
+
+    /// The whole body, which must not be larger than `most`.
+    pub async fn read(mut self, most: usize) -> Result<Bytes, HttpError> {
+        Limited::new(self.body_mut(), most)
+            .collect()
+            .await
+            .map(|body| body.to_bytes())
+            .map_err(|_| HttpError::Body)
+    }
 }
 
 /// Every request has a connection of its own: they are few, and long ones must not wait.
@@ -107,15 +116,11 @@ pub(crate) async fn get(
     for (name, value) in headers {
         request = request.header(name, value);
     }
-    let mut answer = send(authority, request, Empty::<Bytes>::new()).await?;
+    let answer = send(authority, request, Empty::<Bytes>::new()).await?;
     if !answer.status().is_success() {
         return Err(HttpError::Status(answer.status().as_u16()));
     }
-    Limited::new(answer.body_mut(), MAX_BODY)
-        .collect()
-        .await
-        .map(|body| body.to_bytes())
-        .map_err(|_| HttpError::Body)
+    answer.read(MAX_BODY).await
 }
 
 /// Asks the server itself, with what every request to it carries.

@@ -1,5 +1,5 @@
 import { expect, open, test, type OpenOptions } from "nsh/test";
-import { placed, resized, sized } from "./float";
+import { placed, resized, sized } from "../../shell/float";
 import { problem } from "./problems";
 import { drawn } from "./sizes";
 

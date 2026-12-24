@@ -2,6 +2,7 @@
 import { computed, Text, untracked, View, windowSize, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
+import { DeviceHost } from "../features/device";
 import { BrowserHost } from "../features/preview";
 import { SettingsActions, SettingsContent } from "../features/settings";
 import { TerminalDrawer } from "../features/terminal";
@@ -221,6 +222,9 @@ function Body() {
           </If>
           <Slot name="Browser">
             <BrowserHost chat={target().chat} server={target().server} projectId={target().projectId} />
+          </Slot>
+          <Slot name="Device">
+            <DeviceHost chat={target().chat} server={target().server} projectId={target().projectId} />
           </Slot>
         </View>
       )}

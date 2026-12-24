@@ -39,8 +39,10 @@ fn main() -> ExitCode {
             $(if wanted.is_none_or(|wanted| stringify!($name).contains(wanted.as_str())) {
                 let started = Instant::now();
                 println!("test {} ...", stringify!($name));
-                let test = tokio::time::timeout(Duration::from_secs(60), $name());
-                runtime.block_on(test).unwrap();
+                runtime.block_on(async {
+                    let limit = Duration::from_secs(60);
+                    tokio::time::timeout(limit, $name()).await.unwrap();
+                });
                 println!("test {} ... ok ({:?})", stringify!($name), started.elapsed());
             })*
         }};
@@ -65,7 +67,7 @@ fn main() -> ExitCode {
 // ---- helpers ----
 
 fn chat(id: &str) -> ThreadId {
-    ThreadId::from(id.to_owned())
+    ThreadId::new(id).unwrap()
 }
 
 async fn on() -> (Android, Devices) {
@@ -79,11 +81,14 @@ async fn until(
     states: &mut watch::Receiver<Arc<DeviceServiceState>>,
     what: impl Fn(&DeviceServiceState) -> bool,
 ) -> Arc<DeviceServiceState> {
-    let found = tokio::time::timeout(Duration::from_secs(20), states.wait_for(|now| what(now)));
-    match found.await {
-        Ok(state) => state.unwrap().clone(),
-        Err(_) => panic!("never came to it: {:#?}", states.borrow()),
+    let limit = Duration::from_secs(20);
+    let found = tokio::time::timeout(limit, async {
+        states.wait_for(|now| what(now)).await.unwrap().clone()
+    });
+    if let Ok(state) = found.await {
+        return state;
     }
+    panic!("never came to it: {:#?}", states.borrow());
 }
 
 fn is(state: &DeviceServiceState, id: &str, wanted: DeviceState) -> bool {
