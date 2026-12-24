@@ -133,9 +133,13 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
         if request.restart_continuation_run_id.is_some() {
             options.load_permissions = Some(permissions(policy));
         }
-        codex
-            .resume_thread(native, &options)
-            .await
+        // Another program may have the imported thread open: go on in a copy.
+        let loaded = if request.fork_native_session {
+            codex.fork_thread(native, None, &options).await
+        } else {
+            codex.resume_thread(native, &options).await
+        };
+        loaded
             .map_err(|error| {
                 let text = error.to_string();
                 if text.contains("already has an active writer") {

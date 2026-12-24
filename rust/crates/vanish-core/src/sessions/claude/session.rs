@@ -196,6 +196,8 @@ pub(super) struct Actor {
     stopping: Option<(Vec<Answer<()>>, Instant)>,
     subagent_stops: Vec<(String, Answer<Option<StoppedOutcome>>, Instant)>,
     bypass_noticed: bool,
+    /// The running turn is one the program began itself.
+    continuing: bool,
     /// The running turn's prompt, until the program says it has read it.
     gate: Option<Gate>,
     /// Until the next turn end, what arrives belongs to a turn of the program's own.
@@ -281,6 +283,7 @@ impl Actor {
             stopping: None,
             subagent_stops: Vec::new(),
             bypass_noticed: false,
+            continuing: false,
             gate: None,
             diverting: false,
             sent_notes: IndexMap::new(),
@@ -489,7 +492,9 @@ impl Actor {
             turn.max_tokens = query.model.context_window;
         }
         self.goal.turn_started();
+        self.continuing = continuation;
         if !continuation {
+            self.background.prompted();
             self.prompt(&input).await?;
         }
         let downgraded = self
@@ -841,6 +846,10 @@ impl Actor {
         };
         // These are about the account and the process, whatever turn they arrive in.
         match &event {
+            Event::Unknown { kind } => {
+                tracing::debug!("skipped a Claude message of type {kind}");
+                return;
+            }
             Event::RateLimit(limit) => self.shared.app.usage_limit(limit),
             Event::Started => {
                 if let Some(cwd) = self.query.as_ref().and_then(|q| q.launch.cwd.as_deref()) {
@@ -1082,13 +1091,13 @@ impl Actor {
                     self.finish(status, failure).await;
                 }
             }
-            Event::Unknown { kind } => tracing::debug!("skipped a Claude message of type {kind}"),
             Event::Closed { error } => {
                 self.outbox.extend(std::mem::take(&mut out));
                 self.process_gone(error).await;
             }
             // Handled as they arrive; see `event`.
-            Event::OtherTurn | Event::Started => {}
+            Event::OtherTurn | Event::Started | Event::Unknown { .. } => {}
+            Event::StopHookGaveUp => self.goal.unchecked(),
         }
         self.outbox.extend(out);
         self.settle_stops();
@@ -1439,6 +1448,14 @@ impl Actor {
             .query
             .as_ref()
             .and_then(|q| usage::reported_window(&result["modelUsage"], &q.model.api_model));
+        // Claude told of its background work inside our turn: no notice is owed for it.
+        if self.turn.is_some()
+            && !self.continuing
+            && result["origin"]["kind"] == "task-notification"
+            && result["num_turns"] != 0
+        {
+            self.background.reports_seen();
+        }
         if let Some(turn) = &mut self.turn {
             turn.result(result, window, now, out);
         }
@@ -1582,8 +1599,14 @@ impl Actor {
         self.outbox.extend(out);
 
         let completed = status == Status::Completed;
+        // A turn cut short, such as by its limit of steps, has checked no goal.
+        let ran_out = turn.results.last().is_some_and(|result| {
+            result["terminal_reason"]
+                .as_str()
+                .is_some_and(|reason| reason != "completed")
+        });
         self.goal.turn_ended(
-            completed,
+            completed && !ran_out,
             !self.background.is_empty() || self.subagents.has_running(),
         );
         if completed || turn.cursor.is_some() {

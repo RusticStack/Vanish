@@ -144,9 +144,10 @@ export function TerminalView(props: {
   accessibilityLabel: string;
   onState?: (state: TerminalState) => void;
   onLink?: (link: TerminalLink) => void;
-  onSelection?: (selected: boolean) => void;
+  onSelection?: (event: { selected: boolean }) => void;
   onFind?: (found: TerminalFind) => void;
   onFindRequest?: () => void;
+  onFailure?: (event: { title: string; message: string }) => void;
 }) {
   const shell = () => (changed(), open(props.server, props.thread, props.terminal));
   const focused = signal(false);
@@ -161,7 +162,7 @@ export function TerminalView(props: {
   });
   const select = (on: boolean) => {
     all.set(on);
-    props.onSelection?.(on);
+    props.onSelection?.({ selected: on });
   };
   untracked(() => props.ref)?.({
     focus: () => box?.focus(),

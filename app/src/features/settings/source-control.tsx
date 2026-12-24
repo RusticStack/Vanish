@@ -42,7 +42,7 @@ function WritingStyleRow(props: { entry: Entry }) {
 
 const rows: CustomRows = {
   "source-control-writing-style": (entry) => <WritingStyleRow entry={entry} />,
-  "source-control-writer-model": (entry) => <ModelRow entry={entry} none="Text generation model" />,
+  "source-control-writer-model": (entry) => <ModelRow entry={entry} none="Text generation model" writes />,
 };
 
 export const SourceControlPage = () => <CataloguePage page="source-control" scoped="projects" custom={rows} before={<Target id="github"><GitHubSection /></Target>} />;

@@ -2,9 +2,9 @@
 import { computed, effect, signal, Text, untracked, View, type ViewRef } from "nsh";
 import { DiffView, type DiffDecoration, type DiffFile, type DiffLineRange, type DiffSeparator, type DiffViewRef } from "nsh/base";
 import type { ComparisonState, DiffHeader, Quote } from "vanish-native";
-import { Button, CommentCard, CommentForm, cx, emptyQuery, FindBar, focusRing, Icon, tooltip, type FindQuery, type IconName, type IconTone } from "../../ui";
+import { Button, CommentCard, CommentForm, ContextMenu, cx, emptyQuery, FindBar, focusRing, Icon, tooltip, type FindQuery, type IconName, type IconTone } from "../../ui";
 import { attempt, codeFont, contextId, diffColors, DiffStat, draftContexts, draftKey, putContext, focusRegion, removeContext, setting, type ChatRef, type ReviewComment } from "../../shell/api";
-import { openFile } from "../../shell/files";
+import { fileMenu, openFile } from "../../shell/files";
 import type { Shown } from "./comparison";
 import { CopyPath } from "./copy-path";
 
@@ -31,6 +31,8 @@ export function Code(props: {
   /** What the comments say they are about. */
   section: { id: string; title: string };
   windows: boolean;
+  /** Another repository than the chat's folder: the paths are from there. */
+  root: string | null;
   control: (control: CodeControl) => void;
 }) {
   const rust = props.shown.rust;
@@ -186,6 +188,11 @@ export function Code(props: {
 
   props.control({ reveal, find });
 
+  const whole = (path: string) => (props.root ? `${props.root}/${path}` : path);
+  const show = (path: string) => void openFile(props.chat, whole(path), { in: "panel", preview: true });
+  // The name under the pointer: only its menu is made.
+  const pointed = signal("");
+
   // Drawing
 
   let again: string | null = null;
@@ -224,19 +231,27 @@ export function Code(props: {
               <View accessible accessibilityLabel={status().label} tooltip={tooltip(status().label)}>
                 <Icon name={status().icon} size="sm" tone={status().tone} />
               </View>
-              <View
-                class={cx("min-w-0 shrink flex-row items-center rounded-sm px-1", focusRing)}
-                role="link"
-                focusable
-                accessible
-                accessibilityLabel={`Open ${now().path}`}
-                onPress={() => openFile(props.chat, now().path, { in: "panel", preview: true })}
-              >
-                <If when={now().previous}>
-                  <Text class="min-w-0 shrink truncate font-sans text-xs text-muted-foreground">{`${now().previous} → `}</Text>
-                </If>
-                <Text class="min-w-0 shrink truncate font-sans text-xs text-foreground hover:underline">{now().path}</Text>
-              </View>
+              <ContextMenu
+                class="min-w-0 shrink"
+                items={pointed() === now().path ? fileMenu(props.chat, whole(now().path)) : []}
+                trigger={
+                  <View
+                    class={cx("min-w-0 shrink flex-row items-center rounded-sm px-1", focusRing)}
+                    role="link"
+                    focusable
+                    accessible
+                    accessibilityLabel={`Open ${now().path}`}
+                    onMouseEnter={() => pointed.set(now().path)}
+                    onFocus={() => pointed.set(now().path)}
+                    onPress={() => show(now().path)}
+                  >
+                    <If when={now().previous}>
+                      <Text class="min-w-0 shrink truncate font-sans text-xs text-muted-foreground">{`${now().previous} → `}</Text>
+                    </If>
+                    <Text class="min-w-0 shrink truncate font-sans text-xs text-foreground hover:underline">{now().path}</Text>
+                  </View>
+                }
+              />
               <CopyPath path={now().path} windows={props.windows} />
               <If when={now().failure}>
                 <Button variant="ghost-destructive" size="icon-micro" icon="rotate-cw" accessibilityLabel="Retry loading diff" hint="Retry loading diff" onPress={() => rust.retry(header.index)} />
@@ -295,7 +310,10 @@ export function Code(props: {
         <If when={row()?.opens && !row()!.steps}>
           <Button variant="ghost-muted" size="icon-micro" icon="chevrons-up-down" accessibilityLabel={`Show ${label()}`} hint="Show these lines" onPress={() => open("all")} />
         </If>
-        <Text class="min-w-0 flex-1 truncate font-sans text-2xs text-muted-foreground">{label()}</Text>
+        <Text class={cx("min-w-0 truncate font-sans text-2xs text-muted-foreground", !row()?.image && "flex-1")}>{label()}</Text>
+        <If when={row()?.image}>
+          <Button variant="ghost-muted" size="micro" icon="image" label="Show image" onPress={() => show(rust.header(row()!.file)!.path)} />
+        </If>
       </View>
     );
   };
@@ -358,6 +376,9 @@ export function Code(props: {
         onVisibleRangeChange={(event) => {
           const { old, new: fresh } = event.visibleRange;
           visible.set({ old, new: fresh });
+          const first = old[0]?.path ?? fresh[0]?.path;
+          const near = first && rust.indexOf(first);
+          if (typeof near === "number") rust.setNear(near);
           const above = ([["old", old[0]], ["new", fresh[0]]] as const).flatMap(([side, run]) => (run?.path ? (rust.passed(run.path, side, run.start) ?? []) : []));
           top.set(above.length > 0 ? Math.min(...above) : null);
         }}

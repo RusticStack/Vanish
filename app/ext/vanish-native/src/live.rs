@@ -147,7 +147,7 @@ fn attach(part: Weak<dyn Part>) {
 }
 
 /// The TSX functions that hear about one part.
-struct Listeners<T> {
+pub(crate) struct Listeners<T> {
     next: Cell<u64>,
     all: RefCell<Vec<(u64, Callback<T>)>>,
 }
@@ -162,22 +162,22 @@ impl<T> Default for Listeners<T> {
 }
 
 impl<T: JsValue + Clone + 'static> Listeners<T> {
-    fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.all.borrow().is_empty()
     }
 
-    fn add(&self, listener: Callback<T>) -> u64 {
+    pub(crate) fn add(&self, listener: Callback<T>) -> u64 {
         let id = self.next.get();
         self.next.set(id + 1);
         self.all.borrow_mut().push((id, listener));
         id
     }
 
-    fn remove(&self, id: u64) {
+    pub(crate) fn remove(&self, id: u64) {
         self.all.borrow_mut().retain(|(held, _)| *held != id);
     }
 
-    fn post(&self, value: &T) {
+    pub(crate) fn post(&self, value: &T) {
         for (_, listener) in self.all.borrow().iter() {
             listener.post(value.clone());
         }
@@ -233,6 +233,14 @@ impl<T: JsValue + Clone + PartialEq + Default + 'static> LiveValue<T> {
         part.held.borrow().clone().unwrap_or_default()
     }
 
+    /// Reads the value again because something besides the client's state changed.
+    pub fn refresh(&self) {
+        let asked_for = self.0.held.borrow().is_some();
+        if let (Some(client), true) = (client(), asked_for) {
+            self.0.reread(&client);
+        }
+    }
+
     /// Calls `listener` with each later value until the returned function is called.
     pub fn on_change(&self, listener: Callback<T>) -> Stop {
         // Later values are compared with this one.
@@ -249,9 +257,14 @@ impl<T: JsValue + Clone + PartialEq + Default + 'static> LiveValue<T> {
 
 impl<T: JsValue + Clone + PartialEq + 'static> Part for Value<T> {
     fn changed(&self, client: &Client, changes: &Changes) {
-        if !(self.touches)(changes) {
-            return;
+        if (self.touches)(changes) {
+            self.reread(client);
         }
+    }
+}
+
+impl<T: JsValue + Clone + PartialEq + 'static> Value<T> {
+    fn reread(&self, client: &Client) {
         if self.listeners.is_empty() {
             self.stale.set(true);
             return;
@@ -345,7 +358,8 @@ impl<R: Clone + PartialEq + 'static> LiveList<R> {
     /// Reads the rows again because something besides the client's state changed: a filter, a
     /// folded section. TSX hears the difference like any other.
     pub fn refresh(&self) {
-        if let (Some(client), true) = (client(), self.0.held.borrow().is_some()) {
+        let asked_for = self.0.held.borrow().is_some();
+        if let (Some(client), true) = (client(), asked_for) {
             self.0.reread(&client);
         }
     }
@@ -407,7 +421,7 @@ impl<T> PartialEq for Same<T> {
     }
 }
 
-fn difference<R: PartialEq>(old: &Rows<R>, new: &Rows<R>) -> ListChange {
+pub(crate) fn difference<R: PartialEq>(old: &Rows<R>, new: &Rows<R>) -> ListChange {
     let key = |rows: &Rows<R>, index: usize| rows.get_index(index).map(|(key, _)| key.clone());
     let same = |a: usize, b: usize| {
         old.get_index(a).map(|(key, _)| key) == new.get_index(b).map(|(key, _)| key)

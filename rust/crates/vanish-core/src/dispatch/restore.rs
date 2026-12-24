@@ -60,7 +60,7 @@ pub(super) fn shares_workspace(view: &View<'_>, command: &Command) -> Result<boo
 
 /// The path with every part that exists resolved. Storage cleanup may have removed the worktree;
 /// a rewind makes it again.
-fn resolve(target: &str) -> PathBuf {
+pub(super) fn resolve(target: &str) -> PathBuf {
     let absolute = std::path::absolute(target).unwrap_or_else(|_| PathBuf::from(target));
     let mut cursor: &Path = &absolute;
     let mut trailing: Vec<OsString> = Vec::new();

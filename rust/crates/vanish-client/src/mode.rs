@@ -65,22 +65,22 @@ impl Mode {
     }
 }
 
-/// Runs `work` only while the mode wants it. Leaving such a mode drops the work, and with it
-/// every timer and subscription it holds; returning starts it over.
-pub(crate) async fn while_wanted<W: Future<Output = ()>>(
-    mode: &watch::Sender<Mode>,
-    wanted: fn(&Mode) -> bool,
+/// Runs `work` only while the state, such as the mode, wants it. Otherwise the work is dropped,
+/// and with it every timer and subscription it holds; it starts over when it is wanted again.
+pub(crate) async fn while_wanted<T, W: Future<Output = ()>>(
+    state: &watch::Sender<T>,
+    wanted: fn(&T) -> bool,
     mut work: impl FnMut() -> W,
     mut paused: impl FnMut(),
 ) {
-    let mut mode = mode.subscribe();
+    let mut state = state.subscribe();
     loop {
-        if mode.wait_for(wanted).await.is_err() {
+        if state.wait_for(wanted).await.is_err() {
             return;
         }
         tokio::select! {
             () = work() => return,
-            changed = mode.wait_for(|mode| !wanted(mode)) => {
+            changed = state.wait_for(|state| !wanted(state)) => {
                 if changed.is_err() {
                     return;
                 }

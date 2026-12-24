@@ -49,6 +49,8 @@ struct File {
     open: bool,
     /// Shown although tests are hidden: someone asked for it.
     asked_for: bool,
+    /// The answer to a group left it out: it is read by itself.
+    alone: bool,
 }
 
 /// What the header of a file shows.
@@ -65,6 +67,8 @@ pub struct Header {
     pub failure: Option<String>,
     /// More than the changes is shown.
     pub whole: bool,
+    /// The lines around its changes can be shown.
+    pub expandable: bool,
 }
 
 /// A read to send: files to ask for together.
@@ -97,7 +101,7 @@ pub struct Query {
 
 impl Query {
     /// Fails with what is wrong in the expression.
-    fn compile(&self) -> Result<Regex, String> {
+    pub fn compile(&self) -> Result<Regex, String> {
         let text = if self.regex {
             self.text.clone()
         } else {
@@ -124,6 +128,9 @@ pub struct Hit {
     /// The file among the shown ones.
     pub file: usize,
     pub place: Place,
+    /// The numbers of the line, on each side it is part of.
+    pub old: Option<u32>,
+    pub new: Option<u32>,
     pub start: usize,
     pub end: usize,
 }
@@ -286,6 +293,13 @@ impl Diff {
                 Reading::Idle | Reading::UnderWay => None,
             },
             whole: file.diff.as_ref().is_some_and(|diff| diff.is_whole()),
+            expandable: self.expandable
+                && !file.cut
+                && !matches!(file.listed.status, Status::Added | Status::Deleted)
+                && file
+                    .diff
+                    .as_ref()
+                    .is_some_and(|diff| !diff.lines().is_empty()),
         })
     }
 
@@ -396,11 +410,15 @@ impl Diff {
             // Git takes much longer for a renamed file: the others do not wait for one.
             let renamed = self.files[wanted[0]].listed.previous.is_some();
             let mut lines = 0;
+            let alone = self.files[wanted[0]].alone;
             let mut group = Vec::new();
             wanted.retain(|at| {
-                let listed = &self.files[*at].listed;
+                let File {
+                    listed, alone: own, ..
+                } = &self.files[*at];
                 let more = lines + listed.added + listed.deleted;
-                let fits = group.is_empty() || (group.len() < GROUP_FILES && more <= GROUP_LINES);
+                let room = group.len() < GROUP_FILES && more <= GROUP_LINES;
+                let fits = group.is_empty() || (room && !alone && !own);
                 if listed.previous.is_some() != renamed || !fits {
                     return true;
                 }
@@ -432,7 +450,8 @@ impl Diff {
         self.files.len() <= GROUP_FILES && lines <= GROUP_LINES
     }
 
-    /// Takes the answer to a group. A file it has nothing about has no lines to show.
+    /// Takes the answer to a group. The server leaves a file out when the answer gets too long:
+    /// that one is read by itself. What has no answer then either is gone.
     pub fn answered(&mut self, group: &Group, answers: Vec<Answer>) {
         let mut answers = answers;
         for asked in group {
@@ -443,6 +462,15 @@ impl Diff {
             let Some(file) = self.asked(asked) else {
                 continue;
             };
+            if answer.is_none() && asked.added + asked.deleted > 0 {
+                file.reading = if group.len() > 1 {
+                    file.alone = true;
+                    Reading::Idle
+                } else {
+                    Reading::Failed(GONE.to_owned())
+                };
+                continue;
+            }
             let (diff, cut) = answer.map_or_else(
                 || (without_lines(asked), false),
                 |answer| (answer.diff, answer.cut),
@@ -526,18 +554,34 @@ impl Diff {
         Some(self.drawing.above(place.side, file)? + self.lines(file)?.index(place)?)
     }
 
+    /// The shown file `path` when line `line` of `side`, or any above it, is among its lines.
+    #[must_use]
+    pub fn passed(&self, path: &str, side: Side, line: u32) -> Option<usize> {
+        let index = self.index_of(path)?;
+        let first = self.lines(index)?.place(side, 0)?;
+        (first.line <= line).then_some(index)
+    }
+
     /// The lines of a shown file, once they were read.
     #[must_use]
     pub fn lines(&self, index: usize) -> Option<&FileDiff> {
         self.file(index)?.diff.as_deref()
     }
 
-    /// Opens lines at row `index`.
-    pub fn open_gap(&mut self, index: usize, open: Open) -> Opened {
-        let Some(Row::Gap { file, gap }) = self.drawing.row(index) else {
+    /// Which hidden lines row `index` stands for: the file, and the line below them.
+    #[must_use]
+    pub fn gap(&self, index: usize) -> Option<(String, usize)> {
+        let Row::Gap { file, gap } = self.drawing.row(index)? else {
+            return None;
+        };
+        Some((self.file(*file)?.listed.path.clone(), gap.before))
+    }
+
+    /// Opens lines above line `before` of a file.
+    pub fn open_gap(&mut self, path: &str, before: usize, open: Open) -> Opened {
+        let Some(file) = self.index_of(path) else {
             return Opened::Nothing;
         };
-        let (file, before) = (*file, gap.before);
         self.with_whole(file, |diff| diff.open(before, open))
     }
 
@@ -629,6 +673,8 @@ impl Diff {
                             side,
                             line: line.number(side).unwrap_or_default(),
                         },
+                        old: line.number(Side::Old),
+                        new: line.number(Side::New),
                         start,
                         end: start + found.as_str().encode_utf16().count(),
                     });
@@ -644,6 +690,8 @@ impl Diff {
         parts(self.files.iter().map(|file| &file.listed))
     }
 }
+
+const GONE: &str = "Diff no longer available. Refresh the comparison.";
 
 /// Stands in for lines that are on their way.
 pub const LOADING: &str = "Loading diff…";
@@ -754,6 +802,23 @@ mod tests {
     }
 
     #[test]
+    fn a_file_the_answer_left_out_is_read_by_itself() {
+        let mut diff = Diff::new(true, true, false);
+        diff.list(vec![listed("a", 1), listed("b", 1), listed("c", 1)]);
+        let groups = diff.reads(0);
+        diff.answered(&groups[0], vec![answer("a", "x")]);
+        let groups = diff.reads(0);
+        assert_eq!(groups, [vec![listed("b", 1)], vec![listed("c", 1)]]);
+        diff.answered(&groups[0], vec![answer("b", "y")]);
+        diff.answered(&groups[1], Vec::new());
+        assert_eq!(diff.header(1).unwrap().failure, None);
+        assert_eq!(diff.header(2).unwrap().failure.as_deref(), Some(GONE));
+        assert!(diff.reads(0).is_empty());
+        assert_eq!(diff.passed("b", Side::New, 5), Some(1));
+        assert_eq!(diff.passed("b", Side::New, 4), None);
+    }
+
+    #[test]
     fn a_new_list_keeps_what_did_not_change() {
         let mut diff = Diff::new(true, true, false);
         diff.list(vec![listed("a", 1), listed("b", 1)]);
@@ -806,8 +871,10 @@ mod tests {
         let mut diff = Diff::new(true, true, false);
         diff.whole(vec![one("a", "x")]);
         diff.draw();
+        let (path, before) = diff.gap(0).unwrap();
+        assert_eq!((path.as_str(), before), ("a", 0));
         assert_eq!(
-            diff.open_gap(0, Open::All),
+            diff.open_gap("a", 0, Open::All),
             Opened::Needs(Listed {
                 version: None,
                 ..listed("a", 1)
@@ -815,7 +882,7 @@ mod tests {
         );
         assert!(diff.complete("a", "1\n2\n3\n4\nother\n").is_err());
         diff.complete("a", "1\n2\n3\n4\na\nx\nb\nc\n9\n").unwrap();
-        assert_eq!(diff.open_gap(0, Open::All), Opened::Done);
+        assert_eq!(diff.open_gap("a", 0, Open::All), Opened::Done);
         assert!(diff.draw().contains("@@ -1,7 +1,8 @@\n 1\n"));
         assert!(diff.draw().contains(" 1 unmodified line\n"));
         assert_eq!(diff.show_whole(0, false), Opened::Done);

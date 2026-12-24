@@ -6,7 +6,7 @@ import { SnoozeRow } from "./snooze-row";
 const custom: CustomRows = {
   "default-model": (entry) => <ModelRow entry={entry} none="Automatic" />,
   "fallback-model": (entry) => <ModelRow entry={entry} none="None" />,
-  "text-generation-model": (entry) => <ModelRow entry={entry} />,
+  "text-generation-model": (entry) => <ModelRow entry={entry} writes />,
   "snooze-options": (entry) => <SnoozeRow entry={entry} />,
 };
 

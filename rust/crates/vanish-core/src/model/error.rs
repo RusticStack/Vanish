@@ -132,7 +132,7 @@ pub enum Error {
         project_id: ProjectId,
     },
     /// `ProjectionStoreThreadNotFoundError`.
-    #[error("Orchestration V2 thread {thread_id} was not found.")]
+    #[error("No orchestration projection exists for thread {thread_id}.")]
     ThreadNotFound { thread_id: ThreadId },
     #[error("Failed to write {event_count} orchestration V2 event(s).")]
     EventSinkWrite {

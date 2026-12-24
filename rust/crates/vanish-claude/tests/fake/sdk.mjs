@@ -21,9 +21,9 @@ async function* replay(input, options) {
   let permission;
   for (const entry of entries.slice(at + 1)) {
     const { frame } = entry;
-    if (entry.type === "runtime_exit") return;
+    if (entry.type === "runtime_exit") break;
     if (entry.type === "expect_outbound") {
-      if (frame.type === "query.open") return;
+      if (frame.type === "query.open") break;
       // The adapter finding the subagent's earlier thread among its own records.
       if (frame.type === "subagent.lookup") continue;
       if (frame.type === "prompt.offer") {
@@ -51,6 +51,8 @@ async function* replay(input, options) {
       yield frame;
     }
   }
+  // Tells a test that nothing more follows, so it need not wait to find out.
+  yield marker("replay_done");
 }
 
 // Each prompt is a command; see tests/host.rs.
@@ -58,10 +60,15 @@ async function* scripted(input, options) {
   for (;;) {
     const { value, done } = await input.next();
     if (done) return;
-    const [command, ...rest] = value.message.content.split(" ");
+    const { content } = value.message;
+    const [command, ...rest] = (typeof content === "string" ? content : content.at(-1).text).split(" ");
     const argument = rest.join(" ");
     if (command === "env") {
       yield result(options.env[argument] ?? "<unset>");
+    } else if (command === "started-as") {
+      // How this query was asked to begin.
+      const { sessionId, resume, forkSession, cwd } = options;
+      yield result(JSON.stringify({ sessionId, resume, forkSession, cwd, configDir: options.env.CLAUDE_CONFIG_DIR }));
     } else if (command === "pid") {
       yield result(String(process.pid));
     } else if (command === "crash") {

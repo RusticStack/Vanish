@@ -41,6 +41,31 @@ pub(crate) async fn run<M: Rpc>(
     while_wanted(&core.mode, Mode::is_foreground, work, || {}).await;
 }
 
+/// A stream that changes something: asked for once, on the connection there is now. It goes on
+/// while the window is minimised, and a lost connection ends it instead of starting it again.
+pub(crate) async fn once<M: Rpc>(
+    core: Rc<Core>,
+    key: ServerKey,
+    id: u64,
+    input: Value,
+    out: mpsc::Sender<FeedEvent<M::Output>>,
+) where
+    M::Output: DeserializeOwned,
+{
+    let error = match crate::commands::current_session(&core, &key) {
+        Err(error) => error,
+        Ok(session) => {
+            let new = Cell::new(false);
+            if read::<M>(&core, id, &session, &input, &out, &new).await {
+                return;
+            }
+            CommandError::ConnectionLost
+        }
+    };
+    let _ = out.send(FeedEvent::Failed(error)).await;
+    notify(&core, id);
+}
+
 async fn follow<M: Rpc>(
     core: &Core,
     key: &ServerKey,
