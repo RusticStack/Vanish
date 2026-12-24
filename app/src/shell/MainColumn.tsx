@@ -1,0 +1,213 @@
+// The main area: its top bar, the page or chat, and the terminal drawer under it.
+import { Text, View, windowSize, type JSX } from "nsh";
+import { titleBar } from "nsh/desktop";
+import { Chat } from "../features/chat";
+import { Composer } from "../features/composer";
+import { SettingsActions, SettingsContent } from "../features/settings";
+import { TerminalDrawer } from "../features/terminal";
+import { ThreadPanel } from "../features/thread-panel";
+import { UsagePage } from "../features/usage";
+import { WorkflowsPage } from "../features/workflows";
+import { Button, ContextMenu, ProjectIcon, Split, SplitPanel } from "../ui";
+import { client, findProject, findThread } from "./client";
+import { runCommand } from "./commands";
+import { GalleryPage } from "./GalleryPage";
+import { shortcutFor } from "./keys/engine";
+import { PullRequestBadge } from "./PullRequestBadge";
+import { commandEntry } from "./menu";
+import { currentChat, route } from "./navigation";
+import { panel } from "./panels";
+import { hasNoProjects, NewThreadHero, NoProjects } from "./projects";
+import { setSetting, setting } from "./settings";
+import { settingsLabel } from "./settings-nav";
+import { BrandCorner } from "./SidebarFrame";
+import { Slot } from "./Slot";
+
+/** What a chat or draft route shows: the draft of `home` is in the first project. */
+function chatTarget() {
+  const at = route();
+  if (at.name === "chat") return { chat: at.chat, server: at.chat.server, projectId: findThread(at.chat)?.projectId ?? null };
+  if (at.name === "draft") return { chat: null, server: at.server, projectId: at.projectId };
+  if (at.name !== "home") return null;
+  const project = client().projects()[0];
+  return { chat: null, server: project?.server ?? client().connections()[0]?.server ?? "local", projectId: project?.id ?? null };
+}
+
+const pageTitles = { workflows: "Workflows", usage: "Usage", gallery: "Control gallery" } as const;
+
+function Title() {
+  const at = () => route();
+  const target = chatTarget;
+  const project = () => {
+    const to = target();
+    return to ? findProject(to.server, to.projectId) : undefined;
+  };
+  const name = () => {
+    const current = at();
+    if (current.name === "settings") return settingsLabel(current.page);
+    if (current.name === "chat") return findThread(current.chat)?.title ?? "Chat";
+    if (current.name === "draft" || current.name === "home") return "New thread";
+    return pageTitles[current.name];
+  };
+  const lead = () => (at().name === "settings" ? "Settings" : project()?.title);
+  const menu = () => [
+    commandEntry("thread.rename"),
+    commandEntry("thread.pin"),
+    commandEntry("thread.settle"),
+    commandEntry("thread.popout"),
+    "separator" as const,
+    commandEntry("thread.delete"),
+  ];
+  return (
+    <ContextMenu
+      disabled={at().name !== "chat"}
+      items={menu()}
+      trigger={
+        <View class="min-w-0 shrink flex-row items-center gap-2">
+          {lead() ? (
+            <View class="shrink-0 flex-row items-center gap-2">
+              {at().name !== "settings" ? <ProjectIcon name={lead()!} size="xs" /> : null}
+              <Text class="text-sm text-muted-foreground">{lead()!}</Text>
+              <Text class="text-sm text-muted-foreground">/</Text>
+            </View>
+          ) : null}
+          <Text class="min-w-0 shrink truncate text-sm font-semibold text-foreground" role="header">
+            {name()}
+          </Text>
+        </View>
+      }
+    />
+  );
+}
+
+/** `rightmost`: no panel beside it, so this bar keeps clear of the window's buttons. */
+function TopBar(props: { rightmost: boolean }) {
+  const settingsPage = () => {
+    const at = route();
+    return at.name === "settings" ? at.page : null;
+  };
+  const openThread = () => (currentChat() ? findThread(currentChat()!) : undefined);
+  return (
+    <View
+      class="flex-row items-center gap-2"
+      desktop={{ windowDrag: true }}
+      style={{ height: titleBar().height || 40, paddingLeft: setting("sidebarOpen") ? 20 : 8, paddingRight: props.rightmost ? titleBar().right + 8 : 8 }}
+    >
+      {setting("sidebarOpen") ? null : <BrandCorner />}
+      <Title />
+      {openThread()?.pullRequest ? (
+        <View>
+          <PullRequestBadge pullRequest={openThread()!.pullRequest!} />
+        </View>
+      ) : null}
+      <View class="flex-1" />
+      <If when={settingsPage()}>{(page) => <SettingsActions page={page()} />}</If>
+      {currentChat() && !panel().open ? (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          icon="panels-top-left"
+          accessibilityLabel="Toggle thread panel"
+          hint="Toggle thread panel"
+          keys={shortcutFor("threadPanel.toggle")}
+          selected={setting("threadPanelOpen")}
+          onPress={() => runCommand("threadPanel.toggle")}
+        />
+      ) : null}
+      {chatTarget() && props.rightmost ? (
+        <View class="flex-row items-center gap-1">
+          <Button variant="ghost" size="icon-sm" icon="panel-bottom" accessibilityLabel="Toggle terminal" hint="Toggle terminal" keys={shortcutFor("terminal.toggle")} selected={panel().terminal} onPress={() => runCommand("terminal.toggle")} />
+          <Button variant="ghost" size="icon-sm" icon="panel-right" accessibilityLabel="Toggle right panel" hint="Toggle right panel" keys={shortcutFor("rightPanel.toggle")} selected={panel().open} onPress={() => runCommand("rightPanel.toggle")} />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function Page(): JSX.Element {
+  const at = () => route();
+  const page = () => (at().name === "settings" ? (at() as { page: string }).page : at().name);
+  return (
+    <Each of={[page()]} key={(value) => value}>
+      {() => {
+        const current = route();
+        switch (current.name) {
+          case "workflows":
+            return <Slot name="Workflows"><WorkflowsPage /></Slot>;
+          case "usage":
+            return <Slot name="Usage"><UsagePage /></Slot>;
+          case "settings":
+            return <Slot name="Settings"><SettingsContent page={current.page} /></Slot>;
+          case "gallery":
+            return <GalleryPage />;
+          default:
+            return null;
+        }
+      }}
+    </Each>
+  );
+}
+
+// The thread panel is a card of this width beside the chat.
+const THREAD_PANEL = 280;
+
+function Body() {
+  const card = () => Boolean(chatTarget()?.chat) && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100;
+  // Nothing to write to yet; a chat without a project has a route of its own.
+  const bare = () => route().name === "home" && hasNoProjects();
+  return (
+    <If when={bare() ? null : chatTarget()} else={bare() ? <NoProjects /> : <Page />}>
+      {(target) => (
+        // The chat and composer move over, so the card covers neither.
+        <View class="min-h-0 flex-1" style={{ paddingRight: card() ? THREAD_PANEL + 16 : 0 }}>
+          {target().chat ? (
+            <Slot name="Chat">
+              <Chat chat={target().chat} server={target().server} projectId={target().projectId} />
+            </Slot>
+          ) : (
+            <Slot name="New thread">
+              <View class="flex-1 justify-end">
+                <NewThreadHero server={target().server} projectId={target().projectId} />
+              </View>
+            </Slot>
+          )}
+          <Slot name="Composer">
+            <Composer chat={target().chat} server={target().server} projectId={target().projectId} />
+          </Slot>
+          {/* A new chat keeps its question and composer in the middle. */}
+          {target().chat ? null : <View class="flex-1" />}
+          {card() ? (
+            <View class="absolute right-3 top-2">
+              <Slot name="Thread panel">
+                <ThreadPanel chat={target().chat!} />
+              </Slot>
+            </View>
+          ) : null}
+        </View>
+      )}
+    </If>
+  );
+}
+
+export function MainColumn(props: { rightmost: boolean }) {
+  const terminal = () => panel().terminal && chatTarget() !== null;
+  return (
+    <View class="h-full min-w-0 flex-1 bg-background">
+      <TopBar rightmost={props.rightmost} />
+      <Split axis="vertical">
+        <SplitPanel minSize={200}>
+          <Body />
+        </SplitPanel>
+        <SplitPanel size={setting("terminalHeight")} minSize={180} fixed visible={terminal()} onResize={(event) => setSetting("terminalHeight", event.size)}>
+          {terminal() ? (
+            <View class="min-h-0 flex-1 border-t border-border" role="region" accessibilityLabel="Terminal drawer">
+              <Slot name="Terminal">
+                <TerminalDrawer chat={currentChat()} />
+              </Slot>
+            </View>
+          ) : null}
+        </SplitPanel>
+      </Split>
+    </View>
+  );
+}

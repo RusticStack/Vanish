@@ -44,6 +44,11 @@ pub(crate) fn grapheme_prefix(text: &str, limit: usize) -> &str {
     if end > 0 { &text[..end] } else { &text[..cut] }
 }
 
+/// Whether a monogram has at most two characters as a reader counts them.
+pub(crate) fn is_monogram(text: &str) -> bool {
+    text.graphemes(true).nth(2).is_none()
+}
+
 /// Every run of white space as one space, none at the ends.
 pub(crate) fn collapse_whitespace(text: &str) -> String {
     text.split(|c: char| c.is_whitespace() || c == '\u{feff}')

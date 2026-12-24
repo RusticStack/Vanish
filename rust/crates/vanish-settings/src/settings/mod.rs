@@ -460,17 +460,15 @@ impl Settings {
     }
 }
 
-const PROJECT_SELECTIONS: [&str; 4] = [
+const PROJECT_SELECTIONS: [&str; 3] = [
     "defaultModelSelection",
     "textGenerationModelSelection",
     "sourceControlWriterModelSelection",
-    "reviewGuideModelSelection",
 ];
-const NULLABLE_SELECTIONS: [&str; 4] = [
+const NULLABLE_SELECTIONS: [&str; 3] = [
     "defaultModelSelection",
     "fallbackModelSelection",
     "sourceControlWriterModelSelection",
-    "reviewGuideModelSelection",
 ];
 
 fn mutate_instance(settings: &mut Value, mutation: &Value, id: &str) {

@@ -282,7 +282,7 @@ TrackedChanges = "tracked-changes",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSettingsFullWire {
     #[serde(default)]
@@ -333,11 +333,6 @@ pub struct ServerSettingsFullWire {
     )]
     pub enable_agent_browser_access: bool,
     #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub enable_preview_tunnel: bool,
-    #[serde(
         default,
         deserialize_with = "de_null_default_index_map_project_id_bool"
     )]
@@ -381,8 +376,6 @@ pub struct ServerSettingsFullWire {
     pub device_onboarding_completed: bool,
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub github_star_prompt_dismissed: bool,
-    #[serde(default, deserialize_with = "de_vec_ssh_device_host_config")]
-    pub device_hosts: Vec<SshDeviceHostConfig>,
     #[serde(default, deserialize_with = "de_vec_eas_device_host_config")]
     pub eas_device_hosts: Vec<EasDeviceHostConfig>,
     #[serde(default, deserialize_with = "de_vec_simlock_device_host_config")]
@@ -528,8 +521,6 @@ pub struct ServerSettingsFullWire {
     pub branch_name_prefix: String,
     #[serde(default, deserialize_with = "de_string")]
     pub branch_name_instructions: String,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub remove_agent_credits_on_merge: bool,
     #[serde(
         default = "default_server_settings_full_wire_source_control_writing_style",
         deserialize_with = "de_null_default_source_control_writing_style_settings"
@@ -537,14 +528,6 @@ pub struct ServerSettingsFullWire {
     pub source_control_writing_style: SourceControlWritingStyleSettings,
     #[serde(default)]
     pub source_control_writer_model_selection: Option<ModelSelection>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub review_guides_enabled: bool,
-    #[serde(default)]
-    pub review_guide_model_selection: Option<ModelSelection>,
-    #[serde(default, deserialize_with = "de_string")]
-    pub review_guide_instructions: String,
-    #[serde(default)]
-    pub pull_request_merge_method: Option<PullRequestMergeMethod>,
     #[serde(
         default,
         deserialize_with = "de_null_default_index_map_provider_instance_id_provider_"
@@ -631,7 +614,6 @@ impl Default for ServerSettingsFullWire {
             continue_threads_after_server_update: true,
             keep_awake_while_agents_work: true,
             enable_agent_browser_access: true,
-            enable_preview_tunnel: true,
             project_agent_browser_access_overrides: IndexMap::new(),
             default_auto_pull: false,
             default_project_scripts: Vec::new(),
@@ -646,7 +628,6 @@ impl Default for ServerSettingsFullWire {
             enable_device_support: false,
             device_onboarding_completed: false,
             github_star_prompt_dismissed: false,
-            device_hosts: Vec::new(),
             eas_device_hosts: Vec::new(),
             simlock_device_hosts: Vec::new(),
             simlock_device_hosts_enabled: false,
@@ -736,17 +717,12 @@ impl Default for ServerSettingsFullWire {
             branch_naming_mode: BranchNamingMode::Static,
             branch_name_prefix: "t3".to_owned(),
             branch_name_instructions: String::new(),
-            remove_agent_credits_on_merge: false,
             source_control_writing_style: SourceControlWritingStyleSettings {
                 mode: SourceControlWritingStyleMode::RepoConventions,
                 custom_instructions: String::new(),
                 follow_change_request_templates: true,
             },
             source_control_writer_model_selection: None,
-            review_guides_enabled: false,
-            review_guide_model_selection: None,
-            review_guide_instructions: String::new(),
-            pull_request_merge_method: None,
             provider_instances: IndexMap::new(),
             observability: ObservabilitySettings {
                 otlp_traces_url: String::new(),
@@ -771,7 +747,7 @@ impl Default for ServerSettingsFullWire {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelFavorite {
     pub provider: ProviderInstanceId,
@@ -779,7 +755,7 @@ pub struct ModelFavorite {
     pub model: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSettingsFullWireProviderModelPreferencesValue {
     #[serde(default, deserialize_with = "de_null_default_vec_string_2")]
@@ -795,20 +771,20 @@ Custom(ServerSettingsFullWireWorktreeCleanupCustom) = Some("custom"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSettingsFullWireWorktreeCleanupOff {
     pub mode: lit::Off,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSettingsFullWireWorktreeCleanupCustom {
     pub mode: lit::Custom,
     pub rules: WorktreeCleanupRules,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeCleanupRules {
     #[serde(
@@ -825,7 +801,7 @@ pub struct WorktreeCleanupRules {
     pub worktree_unchanged: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageCleanupSettings {
     #[serde(
@@ -949,25 +925,7 @@ pub struct ServerSettingsFullWireProjectSettingsOverridesValue {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub review_guide_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub review_guide_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub source_control_writing_style: Option<SourceControlWritingStyleSettings>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub remove_agent_credits_on_merge: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -986,12 +944,6 @@ pub struct ServerSettingsFullWireProjectSettingsOverridesValue {
         deserialize_with = "de_option_string"
     )]
     pub branch_name_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pull_request_merge_method: Option<Option<PullRequestMergeMethod>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -1046,7 +998,7 @@ pub struct ServerSettingsFullWireProjectSettingsOverridesValue {
     pub extra: IndexMap<String, Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlWritingStyleSettings {
     #[serde(
@@ -1072,7 +1024,7 @@ impl Default for SourceControlWritingStyleSettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectProviderInstanceOverride {
     #[serde(
@@ -1097,7 +1049,7 @@ At(SnoozePresetSettingAt) = Some("at"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SnoozePresetSettingAfter {
     pub kind: lit::After,
@@ -1105,7 +1057,7 @@ pub struct SnoozePresetSettingAfter {
     pub minutes: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SnoozePresetSettingAt {
     pub kind: lit::At,
@@ -1114,7 +1066,7 @@ pub struct SnoozePresetSettingAt {
     pub time: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundActivitySettings {
     #[serde(
@@ -1159,7 +1111,7 @@ impl Default for BackgroundActivitySettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundActivityOverrides {
     #[serde(
@@ -1212,7 +1164,7 @@ pub struct BackgroundActivityOverrides {
     pub pause_when_on_battery: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ObservabilitySettings {
     #[serde(default, deserialize_with = "de_string")]
@@ -1223,7 +1175,7 @@ pub struct ObservabilitySettings {
     pub otlp_logs_url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageLimitSourceConfig {
     pub kind: lit::Http,
@@ -1247,7 +1199,7 @@ pub struct UsageLimitSourceConfig {
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TextGeneratorConfig {
     pub kind: TextGeneratorKind,
@@ -1271,7 +1223,7 @@ pub struct TextGeneratorConfig {
     pub enabled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SecretProviderConfig {
     pub kind: SecretProviderKind,
@@ -1303,7 +1255,7 @@ pub enum ServerSettingsFullWireUsageHistoryRetentionDays {
     Member1(lit::Unlimited),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageModelPriceOverride {
     #[serde(deserialize_with = "de_f64", serialize_with = "json::numbers")]
@@ -1326,7 +1278,7 @@ pub struct UsageModelPriceOverride {
     pub cache_write_cost_per_million_tokens: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexMcpToolApproval {
     pub project_id: ProjectId,
@@ -1343,7 +1295,7 @@ T3CodeDirect = "t3-code-direct",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSettingsWirePatch {
     pub set: IndexMap<String, Value>,
@@ -1355,7 +1307,7 @@ pub struct ServerSettingsWirePatch {
     pub reset: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AntigravitySettings {
     #[serde(default, deserialize_with = "de_null_default_bool")]
@@ -1393,7 +1345,7 @@ impl Default for AntigravitySettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaudeSettings {
     #[serde(
@@ -1443,7 +1395,7 @@ Off = "off",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatch {
     #[serde(
@@ -1560,12 +1512,6 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub enable_preview_tunnel: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub project_agent_browser_access_overrides: Option<IndexMap<ProjectId, Option<bool>>>,
     #[serde(
         default,
@@ -1640,12 +1586,6 @@ pub struct ClientServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub github_star_prompt_dismissed: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_ssh_device_host_config"
-    )]
-    pub device_hosts: Option<Vec<SshDeviceHostConfig>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -1893,12 +1833,6 @@ pub struct ClientServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub remove_agent_credits_on_merge: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub source_control_writing_style: Option<ClientServerSettingsPatchSourceControlWritingStyle>,
     #[serde(
         default,
@@ -1906,30 +1840,6 @@ pub struct ClientServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub source_control_writer_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub review_guides_enabled: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub review_guide_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub review_guide_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pull_request_merge_method: Option<Option<PullRequestMergeMethod>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -2012,7 +1922,7 @@ pub struct ClientServerSettingsPatch {
     pub disabled_skills: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchSetModelFavoritesItem {
     pub provider: ProviderInstanceId,
@@ -2021,7 +1931,7 @@ pub struct ClientServerSettingsPatchSetModelFavoritesItem {
     pub favorite: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchSetModelsHiddenItem {
     pub provider: ProviderInstanceId,
@@ -2030,7 +1940,7 @@ pub struct ClientServerSettingsPatchSetModelsHiddenItem {
     pub hidden: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchSetProviderModelOrder {
     pub provider: ProviderInstanceId,
@@ -2038,7 +1948,7 @@ pub struct ClientServerSettingsPatchSetProviderModelOrder {
     pub model_order: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchMigrateModelPreferences {
     #[serde(
@@ -2063,20 +1973,16 @@ Custom(ClientServerSettingsPatchWorktreeCleanupCustom) = Some("custom"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ClientServerSettingsPatchWorktreeCleanupOff {
-    pub mode: lit::Off,
-}
+pub type ClientServerSettingsPatchWorktreeCleanupOff = ServerSettingsFullWireWorktreeCleanupOff;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchWorktreeCleanupCustom {
     pub mode: lit::Custom,
     pub rules: ClientServerSettingsPatchWorktreeCleanupCustomRules,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchWorktreeCleanupCustomRules {
     #[serde(
@@ -2117,7 +2023,7 @@ pub struct ClientServerSettingsPatchWorktreeCleanupCustomRules {
     pub worktree_unchanged: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchStorageCleanup {
     #[serde(
@@ -2170,204 +2076,24 @@ pub struct ClientServerSettingsPatchStorageCleanup {
     pub logs_after_days: Option<Option<u64>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ClientServerSettingsPatchProjectSettingsOverridesValue {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub worktree_cleanup: Option<Option<ServerSettingsFullWireWorktreeCleanup>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub default_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub default_runtime_mode: Option<RuntimeMode>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub default_thread_env_mode: Option<ThreadEnvMode>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub new_worktrees_start_from_origin: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_lenient_option_worktree_submodules"
-    )]
-    pub worktree_submodules: Option<WorktreeSubmodules>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub default_auto_pull: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub default_project_scripts: Option<Vec<ProjectScript>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub enable_agent_browser_access: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub enable_agent_device_access: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub text_generation_model_selection: Option<ModelSelection>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub thread_title_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub source_control_writer_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub review_guide_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub review_guide_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub source_control_writing_style: Option<SourceControlWritingStyleSettings>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub remove_agent_credits_on_merge: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub branch_naming_mode: Option<BranchNamingMode>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub branch_name_prefix: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub branch_name_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pull_request_merge_method: Option<Option<PullRequestMergeMethod>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub sidebar_auto_settle_on_merge: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_option_f64",
-        serialize_with = "json::numbers"
-    )]
-    pub sidebar_auto_settle_after_days: Option<Option<f64>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub sidebar_auto_settle_keep_pull_requests: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub continue_threads_after_server_update: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub response_streaming_mode: Option<ResponseStreamingMode>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub provider_instances: Option<IndexMap<ProviderInstanceId, ProjectProviderInstanceOverride>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_lenient_option_index_map_string_mcp_server_proje"
-    )]
-    pub mcp_servers: Option<IndexMap<String, McpServerProjectOverride>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_lenient_option_index_map_string_bool"
-    )]
-    pub disabled_skills: Option<IndexMap<String, bool>>,
-    /// Keys this build does not know, kept so a whole-entry write does not drop them.
-    #[serde(flatten)]
-    pub extra: IndexMap<String, Value>,
-}
+pub type ClientServerSettingsPatchProjectSettingsOverridesValue =
+    ServerSettingsFullWireProjectSettingsOverridesValue;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchSetMcpServerEager {
     pub name: String,
     pub eager: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchSetAgentMcpServerOff {
     pub name: String,
     pub off: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchBackgroundActivity {
     #[serde(
@@ -2396,7 +2122,7 @@ pub struct ClientServerSettingsPatchBackgroundActivity {
     pub overrides: Option<BackgroundActivityOverrides>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchTextGenerationModelSelection {
     #[serde(
@@ -2419,7 +2145,7 @@ pub struct ClientServerSettingsPatchTextGenerationModelSelection {
     pub options: Option<ProviderOptionSelections>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchSourceControlWritingStyle {
     #[serde(
@@ -2442,7 +2168,7 @@ pub struct ClientServerSettingsPatchSourceControlWritingStyle {
     pub follow_change_request_templates: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchObservability {
     #[serde(
@@ -2472,13 +2198,13 @@ pub enum ClientServerSettingsPatchTextGeneratorsValue {
     TextGeneratorUpdate(TextGeneratorUpdate),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TextGeneratorUpdate {
     pub update: TextGeneratorConfig,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchSecretProvidersValue {
     pub kind: SecretProviderKind,
@@ -2492,7 +2218,7 @@ pub struct ClientServerSettingsPatchSecretProvidersValue {
     pub config: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientServerSettingsPatchRemoveProjectMcpServer {
     pub project_id: ProjectId,
@@ -2500,7 +2226,7 @@ pub struct ClientServerSettingsPatchRemoveProjectMcpServer {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ClientSettingsSchema {
     #[serde(
@@ -2695,16 +2421,6 @@ pub struct ClientSettingsSchema {
     pub provider_model_preferences:
         IndexMap<ProviderInstanceId, ServerSettingsFullWireProviderModelPreferencesValue>,
     #[serde(
-        default,
-        deserialize_with = "de_index_map_string_pull_request_merge_meth"
-    )]
-    pub pull_request_merge_method_overrides: IndexMap<String, PullRequestMergeMethod>,
-    #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub pull_request_links_open_in_app: bool,
-    #[serde(
         default = "default_server_settings_full_wire_enable_provider_update_checks",
         deserialize_with = "de_null_default_bool_2"
     )]
@@ -2897,8 +2613,6 @@ impl Default for ClientSettingsSchema {
             shared_panel_width: false,
             favorites: Vec::new(),
             provider_model_preferences: IndexMap::new(),
-            pull_request_merge_method_overrides: IndexMap::new(),
-            pull_request_links_open_in_app: true,
             composer_rich_text_enabled: true,
             send_shortcut: ClientSettingsSchemaSendShortcut::Enter,
             follow_up_behavior: ClientSettingsSchemaFollowUpBehavior::Steer,
@@ -2970,20 +2684,20 @@ pub enum SnapShotShortcut {
     SnapShotKeyChord(SnapShotKeyChord),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapShotShortcutMember0 {
     pub kind: lit::BothShiftKeys,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SnapShotShortcutModifier {
     pub kind: lit::ModifierPair,
     pub modifier: SnapShotModifier,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct SnapShotKeyChord {
@@ -2997,7 +2711,7 @@ pub struct SnapShotKeyChord {
 }
 checked!(SnapShotKeyChord, check_snap_shot_key_chord);
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct CodexSettings {
     #[serde(
@@ -3046,7 +2760,7 @@ Existing = "existing",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DatabaseReclaimError {
     #[serde(rename = "_tag")]
@@ -3054,7 +2768,7 @@ pub struct DatabaseReclaimError {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct DatabaseStorageStatus {
     #[serde(serialize_with = "json::numbers")]
@@ -3077,7 +2791,7 @@ pub struct DatabaseStorageStatus {
     pub reclaim_failure: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ListTextGeneratorModelsInput {
     pub id: ProviderInstanceId,
@@ -3095,7 +2809,7 @@ pub struct ListTextGeneratorModelsInput {
     pub model: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ListTextGeneratorModelsResult {
     pub models: Vec<TextGeneratorModel>,
@@ -3107,7 +2821,7 @@ pub struct ListTextGeneratorModelsResult {
     pub tested_model: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TextGeneratorModel {
     #[serde(deserialize_with = "de_string_4_2")]
@@ -3116,7 +2830,7 @@ pub struct TextGeneratorModel {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSettingsOverrides {
     #[serde(
@@ -3202,25 +2916,7 @@ pub struct ProjectSettingsOverrides {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub review_guide_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub review_guide_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub source_control_writing_style: Option<SourceControlWritingStyleSettings>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub remove_agent_credits_on_merge: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -3239,12 +2935,6 @@ pub struct ProjectSettingsOverrides {
         deserialize_with = "de_option_string"
     )]
     pub branch_name_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pull_request_merge_method: Option<Option<PullRequestMergeMethod>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -3296,7 +2986,7 @@ pub struct ProjectSettingsOverrides {
     pub disabled_skills: Option<IndexMap<String, bool>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSettings {
     #[serde(default)]
@@ -3347,11 +3037,6 @@ pub struct ServerSettings {
     )]
     pub enable_agent_browser_access: bool,
     #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub enable_preview_tunnel: bool,
-    #[serde(
         default,
         deserialize_with = "de_null_default_index_map_project_id_bool"
     )]
@@ -3395,8 +3080,6 @@ pub struct ServerSettings {
     pub device_onboarding_completed: bool,
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub github_star_prompt_dismissed: bool,
-    #[serde(default, deserialize_with = "de_vec_ssh_device_host_config")]
-    pub device_hosts: Vec<SshDeviceHostConfig>,
     #[serde(default, deserialize_with = "de_vec_eas_device_host_config")]
     pub eas_device_hosts: Vec<EasDeviceHostConfig>,
     #[serde(default, deserialize_with = "de_vec_simlock_device_host_config")]
@@ -3545,8 +3228,6 @@ pub struct ServerSettings {
     pub branch_name_prefix: String,
     #[serde(default, deserialize_with = "de_string")]
     pub branch_name_instructions: String,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub remove_agent_credits_on_merge: bool,
     #[serde(
         default = "default_server_settings_full_wire_source_control_writing_style",
         deserialize_with = "de_null_default_source_control_writing_style_settings"
@@ -3554,14 +3235,6 @@ pub struct ServerSettings {
     pub source_control_writing_style: SourceControlWritingStyleSettings,
     #[serde(default)]
     pub source_control_writer_model_selection: Option<ModelSelection>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub review_guides_enabled: bool,
-    #[serde(default)]
-    pub review_guide_model_selection: Option<ModelSelection>,
-    #[serde(default, deserialize_with = "de_string")]
-    pub review_guide_instructions: String,
-    #[serde(default)]
-    pub pull_request_merge_method: Option<PullRequestMergeMethod>,
     #[serde(
         default,
         deserialize_with = "de_null_default_index_map_provider_instance_id_provider_"
@@ -3648,7 +3321,6 @@ impl Default for ServerSettings {
             continue_threads_after_server_update: true,
             keep_awake_while_agents_work: true,
             enable_agent_browser_access: true,
-            enable_preview_tunnel: true,
             project_agent_browser_access_overrides: IndexMap::new(),
             default_auto_pull: false,
             default_project_scripts: Vec::new(),
@@ -3663,7 +3335,6 @@ impl Default for ServerSettings {
             enable_device_support: false,
             device_onboarding_completed: false,
             github_star_prompt_dismissed: false,
-            device_hosts: Vec::new(),
             eas_device_hosts: Vec::new(),
             simlock_device_hosts: Vec::new(),
             simlock_device_hosts_enabled: false,
@@ -3753,17 +3424,12 @@ impl Default for ServerSettings {
             branch_naming_mode: BranchNamingMode::Static,
             branch_name_prefix: "t3".to_owned(),
             branch_name_instructions: String::new(),
-            remove_agent_credits_on_merge: false,
             source_control_writing_style: SourceControlWritingStyleSettings {
                 mode: SourceControlWritingStyleMode::RepoConventions,
                 custom_instructions: String::new(),
                 follow_change_request_templates: true,
             },
             source_control_writer_model_selection: None,
-            review_guides_enabled: false,
-            review_guide_model_selection: None,
-            review_guide_instructions: String::new(),
-            pull_request_merge_method: None,
             provider_instances: IndexMap::new(),
             observability: ObservabilitySettings {
                 otlp_traces_url: String::new(),
@@ -3788,7 +3454,7 @@ impl Default for ServerSettings {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSettingsError {
     #[serde(rename = "_tag")]
@@ -3813,7 +3479,7 @@ pub struct ServerSettingsError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSettingsPatch {
     #[serde(
@@ -3936,12 +3602,6 @@ pub struct ServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub enable_preview_tunnel: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub project_agent_browser_access_overrides: Option<IndexMap<ProjectId, Option<bool>>>,
     #[serde(
         default,
@@ -4016,12 +3676,6 @@ pub struct ServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub github_star_prompt_dismissed: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_ssh_device_host_config"
-    )]
-    pub device_hosts: Option<Vec<SshDeviceHostConfig>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -4305,12 +3959,6 @@ pub struct ServerSettingsPatch {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub remove_agent_credits_on_merge: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub source_control_writing_style: Option<ClientServerSettingsPatchSourceControlWritingStyle>,
     #[serde(
         default,
@@ -4318,30 +3966,6 @@ pub struct ServerSettingsPatch {
         deserialize_with = "de::some"
     )]
     pub source_control_writer_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub review_guides_enabled: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub review_guide_model_selection: Option<Option<ModelSelection>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub review_guide_instructions: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pull_request_merge_method: Option<Option<PullRequestMergeMethod>>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -4424,7 +4048,7 @@ pub struct ServerSettingsPatch {
     pub disabled_skills: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct ServerSettingsUpdateResult {
@@ -4476,11 +4100,6 @@ pub struct ServerSettingsUpdateResult {
     )]
     pub enable_agent_browser_access: bool,
     #[serde(
-        default = "default_server_settings_full_wire_enable_provider_update_checks",
-        deserialize_with = "de_null_default_bool_2"
-    )]
-    pub enable_preview_tunnel: bool,
-    #[serde(
         default,
         deserialize_with = "de_null_default_index_map_project_id_bool"
     )]
@@ -4524,8 +4143,6 @@ pub struct ServerSettingsUpdateResult {
     pub device_onboarding_completed: bool,
     #[serde(default, deserialize_with = "de_null_default_bool")]
     pub github_star_prompt_dismissed: bool,
-    #[serde(default, deserialize_with = "de_vec_ssh_device_host_config")]
-    pub device_hosts: Vec<SshDeviceHostConfig>,
     #[serde(default, deserialize_with = "de_vec_eas_device_host_config")]
     pub eas_device_hosts: Vec<EasDeviceHostConfig>,
     #[serde(default, deserialize_with = "de_vec_simlock_device_host_config")]
@@ -4671,8 +4288,6 @@ pub struct ServerSettingsUpdateResult {
     pub branch_name_prefix: String,
     #[serde(default, deserialize_with = "de_string")]
     pub branch_name_instructions: String,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub remove_agent_credits_on_merge: bool,
     #[serde(
         default = "default_server_settings_full_wire_source_control_writing_style",
         deserialize_with = "de_null_default_source_control_writing_style_settings"
@@ -4680,14 +4295,6 @@ pub struct ServerSettingsUpdateResult {
     pub source_control_writing_style: SourceControlWritingStyleSettings,
     #[serde(default)]
     pub source_control_writer_model_selection: Option<ModelSelection>,
-    #[serde(default, deserialize_with = "de_null_default_bool")]
-    pub review_guides_enabled: bool,
-    #[serde(default)]
-    pub review_guide_model_selection: Option<ModelSelection>,
-    #[serde(default, deserialize_with = "de_string")]
-    pub review_guide_instructions: String,
-    #[serde(default)]
-    pub pull_request_merge_method: Option<PullRequestMergeMethod>,
     #[serde(
         default,
         deserialize_with = "de_null_default_index_map_provider_instance_id_provider_"
@@ -4784,7 +4391,6 @@ impl Default for ServerSettingsUpdateResult {
             continue_threads_after_server_update: true,
             keep_awake_while_agents_work: true,
             enable_agent_browser_access: true,
-            enable_preview_tunnel: true,
             project_agent_browser_access_overrides: IndexMap::new(),
             default_auto_pull: false,
             default_project_scripts: Vec::new(),
@@ -4799,7 +4405,6 @@ impl Default for ServerSettingsUpdateResult {
             enable_device_support: false,
             device_onboarding_completed: false,
             github_star_prompt_dismissed: false,
-            device_hosts: Vec::new(),
             eas_device_hosts: Vec::new(),
             simlock_device_hosts: Vec::new(),
             simlock_device_hosts_enabled: false,
@@ -4889,17 +4494,12 @@ impl Default for ServerSettingsUpdateResult {
             branch_naming_mode: BranchNamingMode::Static,
             branch_name_prefix: "t3".to_owned(),
             branch_name_instructions: String::new(),
-            remove_agent_credits_on_merge: false,
             source_control_writing_style: SourceControlWritingStyleSettings {
                 mode: SourceControlWritingStyleMode::RepoConventions,
                 custom_instructions: String::new(),
                 follow_change_request_templates: true,
             },
             source_control_writer_model_selection: None,
-            review_guides_enabled: false,
-            review_guide_model_selection: None,
-            review_guide_instructions: String::new(),
-            pull_request_merge_method: None,
             provider_instances: IndexMap::new(),
             observability: ObservabilitySettings {
                 otlp_traces_url: String::new(),
@@ -4925,7 +4525,7 @@ impl Default for ServerSettingsUpdateResult {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageCleanupReport {
     pub trigger: StorageCleanupReportTrigger,
@@ -4950,7 +4550,7 @@ Manual = "manual",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageCleanupReportEntry {
     pub kind: StorageCleanupReportEntryKind,
@@ -4986,7 +4586,7 @@ Failed = "failed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageCleanupReportCounts {
     #[serde(serialize_with = "json::numbers")]
@@ -4997,7 +4597,7 @@ pub struct StorageCleanupReportCounts {
     pub failed: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct TextGeneratorError {
     #[serde(rename = "_tag")]
@@ -5142,19 +4742,6 @@ fn de_null_default_index_map_project_id_server_settings_ful<'de, D: Deserializer
     d: D,
 ) -> Result<IndexMap<ProjectId, ServerSettingsFullWireProjectSettingsOverridesValue>, D::Error> {
     Ok(Option::deserialize(d)?.unwrap_or_default())
-}
-
-fn check_vec_ssh_device_host_config(v: &mut [SshDeviceHostConfig]) -> check::Checked {
-    custom::unique_ids(v.iter().map(|h| h.id.as_str()))?;
-    Ok(())
-}
-
-fn de_vec_ssh_device_host_config<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Vec<SshDeviceHostConfig>, D::Error> {
-    let mut value: Vec<_> = Option::deserialize(d)?.unwrap_or_default();
-    check_vec_ssh_device_host_config(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
 }
 
 fn check_vec_eas_device_host_config(v: &mut [EasDeviceHostConfig]) -> check::Checked {
@@ -5931,23 +5518,6 @@ fn de_null_default_claude_settings_idle_compaction<'de, D: Deserializer<'de>>(
     Ok(Option::deserialize(d)?.unwrap_or_else(default_claude_settings_idle_compaction))
 }
 
-fn check_option_vec_ssh_device_host_config(
-    v: &mut Option<Vec<SshDeviceHostConfig>>,
-) -> check::Checked {
-    if let Some(x0) = v.as_mut() {
-        custom::unique_ids(x0.iter().map(|h| h.id.as_str()))?;
-    }
-    Ok(())
-}
-
-fn de_option_vec_ssh_device_host_config<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Vec<SshDeviceHostConfig>>, D::Error> {
-    let mut value = de::some(d)?;
-    check_option_vec_ssh_device_host_config(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
-}
-
 fn check_option_vec_eas_device_host_config(
     v: &mut Option<Vec<EasDeviceHostConfig>>,
 ) -> check::Checked {
@@ -6524,21 +6094,6 @@ fn de_null_default_index_map_provider_instance_id_server_se<'de, D: Deserializer
     D::Error,
 > {
     Ok(Option::deserialize(d)?.unwrap_or_default())
-}
-
-fn check_index_map_string_pull_request_merge_meth(
-    v: &mut IndexMap<String, PullRequestMergeMethod>,
-) -> check::Checked {
-    check::map_keys(v, &[Rule::Trim, Rule::NonBlank])?;
-    Ok(())
-}
-
-fn de_index_map_string_pull_request_merge_meth<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<IndexMap<String, PullRequestMergeMethod>, D::Error> {
-    let mut value = Option::deserialize(d)?.unwrap_or_default();
-    check_index_map_string_pull_request_merge_meth(&mut value).map_err(D::Error::custom)?;
-    Ok(value)
 }
 
 fn default_client_settings_schema_send_shortcut() -> ClientSettingsSchemaSendShortcut {

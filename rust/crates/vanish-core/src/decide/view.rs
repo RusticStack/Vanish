@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use serde::de::DeserializeOwned;
 use vanish_contracts::{
-    MessageId, NodeId, OrchestrationV2AppThread, OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2ExecutionNode, OrchestrationV2Subagent, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2RuntimeRequest, OrchestrationV2ConversationMessage, OrchestrationV2PlanArtifact, OrchestrationV2CheckpointScope, OrchestrationV2Checkpoint, OrchestrationV2ContextHandoff, OrchestrationV2ContextTransfer,
+    MessageId, NodeId, OrchestrationV2AppThread, ProviderInstanceId, OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2ExecutionNode, OrchestrationV2Subagent, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2RuntimeRequest, OrchestrationV2ConversationMessage, OrchestrationV2PlanArtifact, OrchestrationV2CheckpointScope, OrchestrationV2Checkpoint, OrchestrationV2ContextHandoff, OrchestrationV2ContextTransfer,
     OrchestrationV2RunStatus, OrchestrationV2TurnItem, ProjectId, RunId, ThreadId, TurnItemId,
 };
 use vanish_db::rusqlite::{Connection, Params};
@@ -268,6 +268,17 @@ impl<'c> View<'c> {
         Ok(runs)
     }
 
+    /// The run with the highest ordinal, queued ones too.
+    pub fn newest_run(&self, thread_id: &ThreadId) -> Result<Option<OrchestrationV2Run>, Error> {
+        Ok(self
+            .bodies(
+                "runs",
+                "SELECT body FROM runs WHERE thread_id = ?1 ORDER BY ordinal DESC LIMIT 1",
+                [thread_id.as_str()],
+            )?
+            .pop())
+    }
+
     /// The thread's records of one kind that belong to a run.
     pub fn run_records<T: DeserializeOwned>(
         &self,
@@ -514,6 +525,143 @@ impl<'c> View<'c> {
         thread_id: &ThreadId,
     ) -> Result<Vec<OrchestrationV2TurnItem>, Error> {
         reads::open_turn_items(self.conn, thread_id)
+    }
+
+    /// The latest run of `instance` that left the queue and was not dropped before it started.
+    pub fn latest_executed_run_of(
+        &self,
+        thread_id: &ThreadId,
+        instance: &ProviderInstanceId,
+    ) -> Result<Option<OrchestrationV2Run>, Error> {
+        Ok(self
+            .bodies(
+                "runs",
+                "SELECT body FROM runs WHERE thread_id = ?1 AND status <> 'queued'
+                   AND NOT (status = 'cancelled' AND json_extract(body, '$.startedAt') IS NULL)
+                   AND json_extract(body, '$.providerInstanceId') = ?2
+                 ORDER BY completed_at IS NULL DESC, completed_at DESC, ordinal DESC LIMIT 1",
+                [thread_id.as_str(), instance.as_str()],
+            )?
+            .pop())
+    }
+
+    /// Whether a run that left the queue after `ordinal` has a prompt in the transcript.
+    pub fn has_prompted_run_after(
+        &self,
+        thread_id: &ThreadId,
+        ordinal: u64,
+    ) -> Result<bool, Error> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT 1 FROM runs AS run WHERE run.thread_id = ?1 AND run.ordinal > ?2
+               AND run.status <> 'queued' AND EXISTS (SELECT 1 FROM items AS item
+                 WHERE item.run_id = run.id AND item.thread_id = ?1
+                   AND item.type IN ('user_message', 'notification'))
+             LIMIT 1",
+        )?;
+        Ok(statement.exists(vanish_db::rusqlite::params![thread_id.as_str(), ordinal.cast_signed()])?)
+    }
+
+    /// The thread's messages that a monitor sent.
+    pub fn monitor_messages(
+        &self,
+        thread_id: &ThreadId,
+    ) -> Result<Vec<OrchestrationV2ConversationMessage>, Error> {
+        self.bodies(
+            "messages",
+            "SELECT body FROM messages WHERE thread_id = ?1
+               AND json_extract(body, '$.notification.source.kind') = 'monitor'
+             ORDER BY created_at",
+            [thread_id.as_str()],
+        )
+    }
+
+    /// The thread's queued and unfinished runs (the `runs_live` index).
+    pub fn live_runs(&self, thread_id: &ThreadId) -> Result<Vec<OrchestrationV2Run>, Error> {
+        self.bodies(
+            "runs",
+            "SELECT body FROM runs WHERE thread_id = ?1
+               AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+             ORDER BY ordinal",
+            [thread_id.as_str()],
+        )
+    }
+
+    /// The newest run that left the queue.
+    pub fn latest_unqueued_run(
+        &self,
+        thread_id: &ThreadId,
+    ) -> Result<Option<OrchestrationV2Run>, Error> {
+        Ok(self
+            .bodies(
+                "runs",
+                "SELECT body FROM runs WHERE thread_id = ?1 AND status <> 'queued'
+                 ORDER BY ordinal DESC LIMIT 1",
+                [thread_id.as_str()],
+            )?
+            .pop())
+    }
+
+    /// The runs that still owe a delegated completion (the `runs_owing` index).
+    pub fn owing_runs(&self, thread_id: &ThreadId) -> Result<Vec<OrchestrationV2Run>, Error> {
+        self.bodies(
+            "runs",
+            "SELECT body FROM runs WHERE thread_id = ?1 AND owes = 1 ORDER BY ordinal",
+            [thread_id.as_str()],
+        )
+    }
+
+    /// The thread's tasks that are pending, running or waiting (the `subagents_open` index).
+    pub fn active_subagents(
+        &self,
+        thread_id: &ThreadId,
+    ) -> Result<Vec<OrchestrationV2Subagent>, Error> {
+        self.bodies(
+            "subagents",
+            "SELECT body FROM subagents WHERE thread_id = ?1
+               AND status IN ('pending', 'running', 'waiting') ORDER BY rowid",
+            [thread_id.as_str()],
+        )
+    }
+
+    /// Whether the thread delegated a task that has a thread of its own, here or remote.
+    pub fn has_delegated_child(&self, thread_id: &ThreadId) -> Result<bool, Error> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT 1 FROM subagents WHERE thread_id = ?1
+               AND (child_thread_id IS NOT NULL OR remote = 1)
+               AND json_extract(body, '$.origin') = 'app_owned' LIMIT 1",
+        )?;
+        Ok(statement.exists([thread_id.as_str()])?)
+    }
+
+    /// The runs a restart still has to continue from (`effect:restart-continuation:{run}`).
+    pub fn pending_restart_continuations(
+        &self,
+        thread_id: &ThreadId,
+    ) -> Result<Vec<String>, Error> {
+        let mut statement = self.conn.prepare_cached(
+            "SELECT substr(id, 29) FROM outbox WHERE thread_id = ?1
+               AND status IN ('pending', 'running') AND id LIKE 'effect:restart-continuation:%'",
+        )?;
+        let ids = statement
+            .query_map([thread_id.as_str()], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(ids)
+    }
+
+    /// The turn with the highest ordinal of a provider thread.
+    pub fn latest_provider_turn(
+        &self,
+        thread_id: &ThreadId,
+        provider_thread_id: &vanish_contracts::ProviderThreadId,
+    ) -> Result<Option<OrchestrationV2ProviderTurn>, Error> {
+        Ok(self
+            .bodies(
+                "records",
+                "SELECT body FROM records WHERE owner_id = ?1 AND kind = 'provider_turn'
+                   AND thread_id = ?2 ORDER BY json_extract(body, '$.ordinal') DESC LIMIT 1",
+                [provider_thread_id.as_str(), thread_id.as_str()],
+            )?
+            .pop())
     }
 
     /// Records from the JSON `body` column of a query.

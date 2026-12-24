@@ -1,0 +1,177 @@
+//! The stored shell rows.
+
+use indexmap::IndexSet;
+use serde_json::{Map, Value};
+use vanish_contracts::{OrchestrationV2AppThread, OrchestrationV2ThreadShell, ThreadId};
+use vanish_db::rusqlite::{Connection, OptionalExtension as _, params};
+
+use super::{search, shell};
+use crate::model::Error;
+use crate::store::reads;
+
+pub(super) fn threads_of_session(
+    conn: &Connection,
+    session: &str,
+) -> Result<Vec<ThreadId>, Error> {
+    let mut statement =
+        conn.prepare_cached("SELECT thread_id FROM session_threads WHERE session_id = ?1")?;
+    let ids = statement
+        .query_map([session], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(ids.into_iter().filter_map(|id| ThreadId::new(id).ok()).collect())
+}
+
+fn forks_of(conn: &Connection, source: &str) -> Result<Vec<ThreadId>, Error> {
+    let mut statement = conn.prepare_cached("SELECT thread_id FROM shell WHERE source = ?1")?;
+    let ids = statement
+        .query_map([source], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(ids.into_iter().filter_map(|id| ThreadId::new(id).ok()).collect())
+}
+
+pub(super) fn refresh(conn: &Connection, mut threads: IndexSet<ThreadId>) -> Result<(), Error> {
+    let mut at = 0;
+    while let Some(thread_id) = threads.get_index(at).cloned() {
+        at += 1;
+        let previous: Option<(u64, bool)> = conn
+            .prepare_cached("SELECT items, searched FROM shell WHERE thread_id = ?1")?
+            .query_row([thread_id.as_str()], |row| {
+                let items: i64 = row.get(0)?;
+                Ok((u64::try_from(items).unwrap_or(0), row.get(1)?))
+            })
+            .optional()?;
+        let Some(thread) = reads::thread(conn, &thread_id)? else {
+            conn.prepare_cached("DELETE FROM shell WHERE thread_id = ?1")?
+                .execute([thread_id.as_str()])?;
+            continue;
+        };
+        let row = shell::derive(conn, &thread)?;
+        let searched = search::searchable(&thread);
+        if previous.map_or(searched, |(_, was)| was != searched) {
+            search::index_thread(conn, &thread_id, searched)?;
+        }
+        write(conn, &thread, &row, searched)?;
+        // A fork that shows these items counts them.
+        if previous.is_some_and(|(items, _)| items != row.item_count) {
+            threads.extend(forks_of(conn, thread_id.as_str())?);
+        }
+    }
+    Ok(())
+}
+
+fn source_of(thread: &OrchestrationV2AppThread) -> Option<&str> {
+    match &thread.forked_from {
+        Some(vanish_contracts::OrchestrationV2AppThreadForkedFrom::Run(fork))
+            if thread.lineage.side_chat != Some(true) =>
+        {
+            Some(fork.thread_id.as_str())
+        }
+        _ => None,
+    }
+}
+
+fn write(
+    conn: &Connection,
+    thread: &OrchestrationV2AppThread,
+    row: &OrchestrationV2ThreadShell,
+    searched: bool,
+) -> Result<(), Error> {
+    let body = serde_json::to_string(row).map_err(stored)?;
+    let (wire, slots) = template(serde_json::from_str(&body).map_err(stored)?)?;
+    conn.prepare_cached(
+        "INSERT INTO shell (thread_id, body, wire, slots, source, items, searched)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT (thread_id) DO UPDATE SET
+           body = ?2, wire = ?3, slots = ?4, source = ?5, items = ?6, searched = ?7",
+    )?
+    .execute(params![
+        thread.id.as_str(),
+        body,
+        wire,
+        slots,
+        source_of(thread),
+        i64::try_from(row.item_count).unwrap_or(i64::MAX),
+        searched,
+    ])?;
+    Ok(())
+}
+
+fn stored(error: serde_json::Error) -> Error {
+    Error::StoredRecord {
+        table: "shell",
+        cause: error.to_string(),
+    }
+}
+
+/// Stands for a slot in a stored wire row. JSON text never holds it: control characters are
+/// escaped.
+pub(crate) const SLOT: char = '\u{1}';
+/// Parts the slots of a row.
+pub(crate) const BETWEEN: char = '\u{1f}';
+
+const INTERNED: [&str; 8] = [
+    "id",
+    "projectId",
+    "providerInstanceId",
+    "branch",
+    "worktreePath",
+    "activeProviderThreadId",
+    "latestRunId",
+    "activeRunId",
+];
+
+fn template(mut row: Map<String, Value>) -> Result<(String, String), Error> {
+    // The contract's own compaction, so that the two cannot drift.
+    vanish_contracts::compact_shell_thread_row(&mut row);
+    slotted(Value::Object(row), &INTERNED, "modelSelection")
+}
+
+/// `row` as compact JSON, with each string a snapshot may intern taken out: those under `keys`,
+/// the model under `selection`, and a thread's lineage and provider history.
+pub(super) fn slotted(
+    mut row: Value,
+    keys: &[&str],
+    selection: &str,
+) -> Result<(String, String), Error> {
+    let mut slots: Vec<String> = Vec::new();
+    let mut take = |value: &mut Value| {
+        if let Value::String(text) = value
+            && text.encode_utf16().nth(1).is_some()
+        {
+            slots.push(Value::String(std::mem::take(text)).to_string());
+            *value = Value::String(SLOT.to_string());
+        }
+    };
+    if let Some(row) = row.as_object_mut() {
+        for (key, value) in row.iter_mut() {
+            match key.as_str() {
+                "lineage" => {
+                    for field in ["parentThreadId", "rootThreadId"] {
+                        if let Some(value) = value.get_mut(field) {
+                            take(value);
+                        }
+                    }
+                }
+                "providerInstanceHistory" => {
+                    value.as_array_mut().into_iter().flatten().for_each(&mut take);
+                }
+                key if key == selection => {
+                    for field in ["instanceId", "model"] {
+                        if let Some(value) = value.get_mut(field) {
+                            take(value);
+                        }
+                    }
+                }
+                key if keys.contains(&key) => take(value),
+                _ => {}
+            }
+        }
+    }
+    let text = serde_json::to_string(&row).map_err(stored)?;
+    // A slot was written as the string holding the marker; it stands bare.
+    let marker = serde_json::to_string(&SLOT.to_string()).map_err(stored)?;
+    Ok((
+        text.replace(&marker, &SLOT.to_string()),
+        slots.join(&BETWEEN.to_string()),
+    ))
+}

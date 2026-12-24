@@ -1,0 +1,262 @@
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::collections::{BTreeMap, HashMap};
+
+use serde_json::Value;
+use vanish_contracts::ThreadId;
+
+use super::*;
+use crate::model::Clock as _;
+use crate::testing::{Fixture, lost_process};
+
+fn case<'a>(fixture: &'a Fixture, name: &str) -> &'a Value {
+    let named = |case: &&Value| case["name"].as_str() == Some(name);
+    fixture.cases.iter().find(named).unwrap()
+}
+
+/// Effects by type and status, and runs by status.
+async fn summary(env: &Env) -> BTreeMap<String, i64> {
+    env.store
+        .read(|conn| {
+            let mut statement = conn.prepare(
+                "SELECT json_extract(body, '$.type') || ' ' || status, count(*) FROM outbox GROUP BY 1
+                 UNION ALL SELECT 'run ' || status, count(*) FROM runs GROUP BY 1",
+            )?;
+            let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        })
+        .await
+        .unwrap()
+}
+
+/// Reconciles the first `count` unfinished threads and stops, as a crash in the middle does.
+async fn cut_recovery(env: &Env, count: usize) {
+    let ids = env
+        .store
+        .read(|conn| reads::thread_ids(conn, reads::UNFINISHED))
+        .await
+        .unwrap();
+    for thread_id in ids.into_iter().take(count) {
+        let env_in = env.clone();
+        env.store
+            .transact(move |tx| {
+                let settings = env_in.settings.settings();
+                let now = env_in.clock.now();
+                reconcile::thread(
+                    tx,
+                    &*env_in.ids,
+                    &settings,
+                    &thread_id,
+                    Trigger::Startup,
+                    &mut HashMap::new(),
+                    now,
+                )
+            })
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_crash_during_recovery_neither_loses_nor_doubles_a_turn() {
+    let fixture = Fixture::load("recovery").unwrap();
+    let ten = case(&fixture, "ten agents at work / crash");
+    for done in [0, 1, 6, 10] {
+        let dir = tempfile::tempdir().unwrap();
+        let (env, clock) = lost_process(dir.path(), ten).await.unwrap();
+        cut_recovery(&env, done).await;
+        clock.advance(1000);
+        at_start(&env).await.unwrap();
+        let expected = [
+            ("provider-runtime.continue pending".to_owned(), 10),
+            ("run cancelled".to_owned(), 10),
+        ];
+        assert_eq!(
+            summary(&env).await,
+            BTreeMap::from(expected),
+            "after {done} threads"
+        );
+    }
+}
+
+/// The start is queued only once every thread is done. A crash before that leaves the run
+/// without a start, which must not look like one that is under way.
+#[tokio::test]
+async fn a_crash_before_the_resends_are_queued_keeps_the_prompts() {
+    let fixture = Fixture::load("recovery").unwrap();
+    let states = [
+        ("starting: a delegated prompt / crash", "run starting", 1),
+        (
+            "starting: the user's first prompt / planned restart",
+            "run queued",
+            0,
+        ),
+    ];
+    for (name, run, starts) in states {
+        let dir = tempfile::tempdir().unwrap();
+        let (env, clock) = lost_process(dir.path(), case(&fixture, name))
+            .await
+            .unwrap();
+        prepare_for_shutdown(&env).await.unwrap();
+        after_shutdown(&env).await.unwrap();
+        clock.advance(1000);
+        cut_recovery(&env, 1).await;
+        clock.advance(1000);
+        at_start(&env).await.unwrap();
+        let summary = summary(&env).await;
+        assert_eq!(summary.get(run), Some(&1), "{name}: {summary:?}");
+        let pending = summary.get("provider-turn.start pending").copied();
+        assert_eq!(pending.unwrap_or(0), starts, "{name}: {summary:?}");
+    }
+}
+
+#[tokio::test]
+async fn one_damaged_thread_does_not_keep_the_others_from_recovering() {
+    let fixture = Fixture::load("recovery").unwrap();
+    let ten = case(&fixture, "ten agents at work / crash");
+    for at_stop in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (env, _) = lost_process(dir.path(), ten).await.unwrap();
+        env.store
+            .transact(|tx| {
+                tx.conn()
+                    .execute("UPDATE runs SET body = '{}' WHERE id = 'run:t4:1'", [])?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let recovered = if at_stop {
+            after_shutdown(&env).await.unwrap()
+        } else {
+            at_start(&env).await.unwrap()
+        };
+        assert_eq!(
+            (
+                recovered.threads,
+                recovered.unreadable,
+                recovered.ended_runs
+            ),
+            (10, 1, 9)
+        );
+    }
+}
+
+/// A start costs what is unfinished, not what is stored.
+#[tokio::test]
+async fn finding_unfinished_work_reads_no_whole_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::testing::empty_store(dir.path(), "plan")
+        .await
+        .unwrap();
+    store
+        .read(|conn| {
+            let names = |sql: &str| -> Vec<String> {
+                let mut statement = conn.prepare(sql).unwrap();
+                let rows = statement.query_map([], |row| row.get(0)).unwrap();
+                rows.collect::<Result<_, _>>().unwrap()
+            };
+            let tables = names("SELECT name FROM sqlite_master WHERE type = 'table'");
+            let partial = names(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE '% WHERE %'",
+            );
+            let lists = [
+                ("unfinished", reads::UNFINISHED),
+                ("continuable", reads::CONTINUABLE),
+            ];
+            for (name, sql) in lists.into_iter().chain(reads::OF_THREAD) {
+                let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                let count = statement.parameter_count();
+                let params = vec!["t"; count];
+                let steps = statement
+                    .query_map(vanish_db::rusqlite::params_from_iter(params), |row| {
+                        row.get::<_, String>(3)
+                    })?
+                    .collect::<Result<Vec<_>, _>>()?;
+                for step in &steps {
+                    let Some(rest) = step.strip_prefix("SCAN ") else {
+                        continue;
+                    };
+                    let words: Vec<&str> = rest.split(' ').collect();
+                    let whole_table = tables.iter().any(|table| table == words[0]);
+                    let narrow = partial.iter().any(|index| words.contains(&index.as_str()));
+                    assert!(
+                        !whole_table || narrow,
+                        "{name}: {step}\n{}",
+                        steps.join("\n")
+                    );
+                }
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_limit_that_still_holds_is_reported_before_the_effects_start() {
+    let fixture = Fixture::load("recovery").unwrap();
+    // A finished thread whose only run failed at a limit.
+    let mut state = case(&fixture, "nothing: a finished thread / crash").clone();
+    for event in state["events"].as_array_mut().unwrap() {
+        if event["type"].as_str().unwrap().starts_with("run.") {
+            event["payload"]["status"] = "failed".into();
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (env, clock) = lost_process(dir.path(), &state).await.unwrap();
+    let now = clock.now();
+    let events = state["events"].as_array().unwrap();
+    let root = events
+        .iter()
+        .find_map(|event| event["payload"]["rootNodeId"].as_str())
+        .unwrap()
+        .to_owned();
+    env.store
+        .transact(move |tx| {
+            let thread_id = ThreadId::new("t").unwrap();
+            let failure = serde_json::from_value(serde_json::json!({
+                "id": "limit", "type": "error", "threadId": "t", "runId": "run:t:1",
+                "nodeId": root, "providerThreadId": null, "providerTurnId": null,
+                "nativeItemRef": null, "parentItemId": null, "ordinal": 9, "status": "failed",
+                "title": null, "startedAt": now, "completedAt": now, "updatedAt": now,
+                "failure": {
+                    "class": "usage_limit", "message": "Limit", "code": null, "retryable": null,
+                    "resetAt": "2026-01-05T12:00:00.000Z",
+                },
+            }))
+            .unwrap();
+            let id = vanish_contracts::EventId::new("limit").unwrap();
+            let meta = crate::model::EventMeta::new(id, thread_id, now);
+            tx.write(crate::model::Write {
+                events: vec![
+                    meta.event(crate::model::EventBody::TurnItemUpdated(Box::new(failure))),
+                ],
+                now: Some(now),
+                ..Default::default()
+            })
+        })
+        .await
+        .unwrap();
+    at_start(&env).await.unwrap();
+    let limits = env
+        .store
+        .read(move |conn| active_usage_limits(conn, now))
+        .await
+        .unwrap();
+    let limits: Vec<_> = limits
+        .iter()
+        .map(|limit| {
+            (
+                limit.provider_instance_id.as_str(),
+                limit.reset_at.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(limits, [("codex", Some("2026-01-05T12:00:00.000Z"))]);
+    let after = DateTimeUtc::parse("2026-01-05T12:00:01.000Z").unwrap();
+    let limits = env
+        .store
+        .read(move |conn| active_usage_limits(conn, after))
+        .await;
+    assert_eq!(limits.unwrap(), []);
+}

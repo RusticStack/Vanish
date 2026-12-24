@@ -1,0 +1,54 @@
+{
+  "name": "Vanish",
+  "id": "dev.rusticstack.vanish",
+  "version": "0.1.0",
+  "build": 1,
+  "appearance": "dark",
+  "theme": "theme.json",
+  "schemes": [
+    "vanish"
+  ],
+  "singleInstance": true,
+  "window": {
+    "title": "Vanish",
+    "defaultSize": {
+      "width": 1100,
+      "height": 780
+    },
+    "minSize": {
+      "width": 640,
+      "height": 480
+    },
+    "titleBar": {
+      "style": "hidden",
+      "height": 40
+    },
+    "restoreBounds": true
+  },
+  "tailwind": {
+    "fontSize": {
+      "2xs": [
+        11,
+        1.4545
+      ],
+      "3xs": [
+        10,
+        1.4
+      ]
+    },
+    "shadow": {
+      "popup": "0 18px 44px -18px rgba(0,0,0,0.8)",
+      "dialog": "0 24px 72px -20px rgba(0,0,0,0.9)"
+    }
+  },
+  "dependencies": {
+    "vanish-native": {
+      "path": "ext/vanish-native",
+      "targets": [
+        "windows",
+        "linux"
+      ]
+    }
+  },
+  "icon": "assets/icon.svg"
+}

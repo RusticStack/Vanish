@@ -1,0 +1,233 @@
+// Sending: every way a message leaves the field, and what happens when it does not arrive.
+import { batch, cleanup, effect, signal, untracked } from "nsh";
+import { toast } from "../../ui";
+import { attempt, clearContexts, draft, draftContexts, navigate, openSurface, putContext, runCommand, setDraft, type DraftContext } from "../../shell/api";
+import { clearWorkspaceChoice, workspaceChoice } from "../../shell/git";
+import type { AgentRequest, Composing, Outgoing, Target } from "./data";
+import { deliveryFor, tooLong } from "./logic";
+import type { QuestionFlow } from "./question";
+import { answerOnce, appendDraft, type ComposerState } from "./state";
+
+/**
+ * How it is sent: `alternate` steers where Enter queues and the reverse, `background` starts
+ * a new chat without opening it, `new` and `next` go on to another chat.
+ */
+export type Intent = "send" | "alternate" | "background" | "new" | "next";
+
+export const editKey = (runId: string) => `edit/${runId}`;
+/** The text on its way. It is back in the field after a crash before the server had it. */
+const copyKey = (key: string) => `sending/${key}`;
+
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export function outbox(options: {
+  target: Target;
+  data: Composing;
+  state: ComposerState;
+  /** The question in front, whose answer the field holds. */
+  question: () => QuestionFlow | null;
+  /** The approvals of this chat on screen. */
+  approvals: () => readonly AgentRequest[];
+}) {
+  const { target, data, state } = options;
+  const { key } = state;
+  /** Waits for attachments. */
+  const held = signal<Intent | null>(null);
+
+  if (!untracked(state.sending)) {
+    const left = untracked(() => draft(copyKey(key)));
+    if (left) {
+      if (!untracked(() => draft(key))) setDraft(key, left);
+      setDraft(copyKey(key), "");
+    }
+  }
+
+  let shown = true;
+  cleanup(() => (shown = false));
+  const compacts = () => data.compaction() !== null && !state.keepHistory() && !state.fresh();
+  const hasContent = () => draft(key).trim() !== "" || data.attachments().length > 0 || draftContexts(key).length > 0;
+  const uploading = () => data.attachments().some((file) => file.state === "preparing" || file.state === "uploading");
+
+  const giveBack = (text: string, contexts: readonly DraftContext[], error: unknown) => {
+    for (const context of contexts) putContext(key, context);
+    if (!untracked(() => draft(key))) {
+      setDraft(key, text);
+      toast({ type: "error", title: "Message not sent", description: errorText(error) });
+      return;
+    }
+    toast({
+      type: "error",
+      title: "Message not sent",
+      description: `${errorText(error)} What you typed since then was kept.`,
+      actions: [{ label: "Put it back", onPress: () => appendDraft(key, text) }],
+    });
+  };
+
+  const goOn = (intent: Intent, chat: { server: string; thread: string }) => {
+    // Somebody who went on to another chat meanwhile stays there.
+    if (intent === "background" || (target.chat === null && !shown)) {
+      toast({ type: "success", title: "Started in background", actions: [{ label: "Open", onPress: () => navigate({ name: "chat", chat }) }] });
+    } else if (target.chat === null) navigate({ name: "chat", chat });
+    if (!shown) return;
+    if (intent === "new") navigate({ name: "draft", server: target.server, projectId: target.projectId });
+    if (intent === "next") runCommand("thread.next");
+  };
+
+  const deliver = async (intent: Intent, text: string) => {
+    const contexts = untracked(() => draftContexts(key));
+    const message: Outgoing = {
+      text,
+      attachments: data.attachments().map((file) => file.id),
+      selection: data.selection(),
+      runtimeMode: data.runtimeMode(),
+      interactionMode: data.interactionMode(),
+      delivery: deliveryFor(data.turn(), data.followUp(), intent === "alternate"),
+      freshContext: state.fresh(),
+      compactFirst: compacts() && !/^\/compact(\s|$)/i.test(text),
+      contexts,
+      workspace: target.chat ? null : workspaceChoice(target.server, target.projectId),
+    };
+    batch(() => {
+      state.sending.set(true);
+      setDraft(copyKey(key), text);
+      setDraft(key, "");
+      clearContexts(key);
+      state.fresh.set(false);
+    });
+    try {
+      const chat = await data.send(message);
+      if (target.chat === null) clearWorkspaceChoice(target.server, target.projectId);
+      goOn(intent, chat);
+    } catch (error) {
+      if (message.freshContext) state.fresh.set(true);
+      giveBack(text, contexts, error);
+    } finally {
+      setDraft(copyKey(key), "");
+      state.sending.set(false);
+    }
+  };
+
+  /** A message while approvals wait answers them: as the reason of a refusal, or in place of it. */
+  const refuse = async (approvals: readonly AgentRequest[], text: string): Promise<boolean> => {
+    const first = approvals[0]!;
+    if (first.approval!.supportsFeedback) {
+      if (await answerOnce(state, first, () => data.decide(first, "decline", text))) setDraft(key, "");
+      return true;
+    }
+    for (const approval of approvals) if (!(await answerOnce(state, approval, () => data.decide(approval, "decline", null)))) return true;
+    return untracked(() => draft(key)).trim() !== text;
+  };
+
+  const sideChat = async (text: string) => {
+    const before = untracked(() => draft(key));
+    setDraft(key, "");
+    try {
+      openSurface("thread", { chat: await data.startSideChat(text) });
+    } catch (error) {
+      if (!untracked(() => draft(key))) setDraft(key, before);
+      toast({ type: "error", title: "Side chat not started", description: errorText(error) });
+    }
+  };
+
+  const fork = async () => {
+    setDraft(key, "");
+    await attempt("Could not fork the chat", data.fork().then((chat) => navigate({ name: "chat", chat })));
+  };
+
+  const saveEdit = async (runId: string, intent: Intent) => {
+    const text = untracked(() => draft(editKey(runId))).trim();
+    if (!text) return;
+    state.sending.set(true);
+    try {
+      await data.editQueued(runId, text);
+      batch(() => {
+        state.editing.set(null);
+        setDraft(editKey(runId), "");
+      });
+      if (intent === "alternate") await data.sendQueued(runId);
+    } catch (error) {
+      toast({ type: "error", title: "Could not save the waiting message", description: errorText(error) });
+    } finally {
+      state.sending.set(false);
+    }
+  };
+
+  const send = (intent: Intent): void =>
+    untracked(() => {
+      held.set(null);
+      const question = options.question();
+      if (question) {
+        question.forward();
+        return;
+      }
+      const editing = state.editing();
+      if (editing) {
+        if (!state.sending()) void saveEdit(editing, intent);
+        return;
+      }
+      const text = draft(key).trim();
+      if (!data.connected()) {
+        toast({ type: "warning", title: "Not connected: message not sent", description: "Your text is kept. Send it again once the server is back." });
+        return;
+      }
+      if (!hasContent()) {
+        const waiting = data.queue().find((message) => message.held === null && !message.saving);
+        if ((intent === "alternate" || intent === "next") && waiting) void attempt("Could not send the message", data.sendQueued(waiting.runId));
+        else if (intent === "send" && data.turn().canResume) void attempt("Could not go on", data.resume());
+        return;
+      }
+      if (data.blocked() !== null || tooLong(text.length) !== null) return;
+      if (state.sending()) {
+        toast({ type: "info", title: "Still sending your previous message", description: "Send again once it is through." });
+        return;
+      }
+      if (data.attachments().some((file) => file.state === "failed")) {
+        toast({ type: "error", title: "An upload failed", description: "Try it again or remove it, then send." });
+        return;
+      }
+      if (uploading()) {
+        held.set(intent);
+        return;
+      }
+      const command = /^\/(side|btw|fork|clear)(?:\s+([\s\S]*))?$/i.exec(text);
+      if (command && target.chat) {
+        const [, name, rest = ""] = command;
+        switch (name!.toLowerCase()) {
+          case "side":
+          case "btw":
+            void sideChat(rest.trim());
+            return;
+          case "fork":
+            if (rest) break;
+            void fork();
+            return;
+          case "clear":
+            if (rest) break;
+            batch(() => {
+              state.fresh.set(true);
+              setDraft(key, "");
+            });
+            return;
+        }
+      }
+      const approvals = options.approvals();
+      if (approvals.length > 0 && text) {
+        void refuse(approvals, text).then((done) => {
+          if (!done) void untracked(() => deliver(intent, text));
+        });
+        return;
+      }
+      void deliver(intent, text);
+    });
+
+  effect(() => {
+    const intent = held();
+    if (intent === null) return;
+    if (data.attachments().some((file) => file.state === "failed")) held.set(null);
+    else if (!uploading()) send(intent);
+  });
+
+  return { send, held, hasContent, fork, compacts };
+}
+
+export type Outbox = ReturnType<typeof outbox>;

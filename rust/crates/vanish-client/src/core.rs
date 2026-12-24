@@ -1,0 +1,238 @@
+//! Everything the client thread owns, and how it reaches the screen.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use tokio::sync::{Notify, mpsc, watch};
+use tokio::task::JoinHandle;
+use tokio::time::Instant;
+use vanish_rpc::PingGroup;
+
+use crate::changes::{Changes, ChatChanges, ServerChanges};
+use crate::chat_sync::ChatEntry;
+use crate::mode::Mode;
+use crate::shell::{ChatList, ShellStore};
+use crate::snapshot::{ChatSnapshot, PendingMessage, ServerSnapshot};
+use crate::{ChatKey, ConnectionStatus, Id, ServerConfig, ServerKey, ServerTarget, Wake};
+
+/// One live, synchronised connection to a server.
+pub(crate) struct Session {
+    pub client: vanish_rpc::Client,
+    pub generation: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Control {
+    Retry,
+    Wake(Wake),
+}
+
+/// Stops its task when dropped.
+pub(crate) struct Task(JoinHandle<()>);
+
+impl Task {
+    pub fn spawn(future: impl Future<Output = ()> + 'static) -> Self {
+        Self(tokio::task::spawn_local(future))
+    }
+}
+
+impl Drop for Task {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+pub(crate) struct Server {
+    pub target: Rc<ServerTarget>,
+    pub connection: ConnectionStatus,
+    pub config: Option<Arc<ServerConfig>>,
+    pub shell: ShellStore,
+    pub session: watch::Sender<Option<Rc<Session>>>,
+    pub control: mpsc::Sender<Control>,
+    pub chats: HashMap<Id, ChatEntry>,
+    /// Messages sent and not yet in the chat, per thread.
+    pub pending: HashMap<Id, Arc<Vec<PendingMessage>>>,
+    /// Threads a launch is still creating.
+    pub launching: HashSet<Id>,
+    /// Commands of one thread go to the server one after another.
+    pub lanes: HashMap<Id, Rc<tokio::sync::Mutex<()>>>,
+    /// The app came to the front: subscriptions start over to be sure nothing was lost.
+    pub resubscribe: Rc<Notify>,
+    /// The list's cache is older than the rows.
+    pub list_unsaved: Rc<Notify>,
+    /// Notifications up to this sequence were seen.
+    pub attention_cursor: Option<u64>,
+    pub notifications_error: Option<String>,
+    pub tasks: Vec<Task>,
+}
+
+#[derive(Default)]
+pub(crate) struct State {
+    pub servers: BTreeMap<ServerKey, Server>,
+    pub feeds: HashMap<u64, (ServerKey, Task)>,
+    /// What changed since the last publication.
+    pub changes: Changes,
+}
+
+impl State {
+    /// The server and the place to note what changes about it.
+    pub fn server(&mut self, key: &ServerKey) -> Option<(&mut Server, &mut ServerChanges)> {
+        let server = self.servers.get_mut(key)?;
+        Some((server, self.changes.server(key)))
+    }
+
+    pub fn chat(&mut self, key: &ChatKey) -> Option<(&mut ChatEntry, &mut ChatChanges)> {
+        let entry = self
+            .servers
+            .get_mut(&key.server)?
+            .chats
+            .get_mut(&key.thread)?;
+        Some((entry, self.changes.chat(key)))
+    }
+}
+
+/// What the screen reads.
+#[derive(Default)]
+pub(crate) struct Published {
+    pub servers: BTreeMap<ServerKey, Arc<ServerSnapshot>>,
+    pub chats: HashMap<ChatKey, Arc<ChatSnapshot>>,
+    pub changes: Changes,
+}
+
+pub(crate) struct Shared {
+    published: Mutex<Published>,
+    wake: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Shared {
+    pub fn new(wake: Box<dyn Fn() + Send + Sync>) -> Self {
+        Self {
+            published: Mutex::new(Published::default()),
+            wake,
+        }
+    }
+
+    pub fn read<R>(&self, read: impl FnOnce(&mut Published) -> R) -> R {
+        read(
+            &mut self
+                .published
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        )
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Settings {
+    pub cache_dir: Option<PathBuf>,
+    pub frame: Duration,
+    pub creation_source: &'static str,
+}
+
+pub(crate) struct Core {
+    state: RefCell<State>,
+    pub shared: Arc<Shared>,
+    dirty: Notify,
+    pub settings: Settings,
+    pub mode: watch::Sender<Mode>,
+    /// The quiet connections ping together, so the radio wakes once for all of them.
+    pub pings: PingGroup,
+}
+
+impl Core {
+    pub fn new(shared: Arc<Shared>, settings: Settings) -> Self {
+        Self {
+            state: RefCell::default(),
+            shared,
+            dirty: Notify::new(),
+            settings,
+            mode: watch::Sender::new(Mode::default()),
+            pings: PingGroup::default(),
+        }
+    }
+
+    /// Reads or changes the state. The closure must not call back into `with`.
+    pub fn with<R>(&self, change: impl FnOnce(&mut State) -> R) -> R {
+        let mut state = self.state.borrow_mut();
+        let result = change(&mut state);
+        if !state.changes.is_empty() {
+            self.dirty.notify_one();
+        }
+        result
+    }
+
+    /// Publishes changes, at most once per frame. Sleeps while nothing changes.
+    pub async fn publish(self: Rc<Self>) {
+        let mut last: Option<Instant> = None;
+        loop {
+            self.dirty.notified().await;
+            if let Some(last) = last {
+                tokio::time::sleep_until(last + self.settings.frame).await;
+            }
+            last = Some(Instant::now());
+            self.flush();
+        }
+    }
+
+    pub fn flush(&self) {
+        let mut state = self.state.borrow_mut();
+        let mut changes = std::mem::take(&mut state.changes);
+        changes.chats.retain(|_, chat| !chat.is_empty());
+        changes
+            .servers
+            .retain(|_, server| *server != ServerChanges::default());
+        if changes.is_empty() {
+            return;
+        }
+        let first = self.shared.read(|published| {
+            for key in changes.servers.keys() {
+                match state.servers.get(key) {
+                    Some(server) => {
+                        published
+                            .servers
+                            .insert(key.clone(), Arc::new(server.snapshot()));
+                    }
+                    None => {
+                        published.servers.remove(key);
+                        published.chats.retain(|chat, _| chat.server != *key);
+                    }
+                }
+            }
+            for key in changes.chats.keys() {
+                let snapshot = state.servers.get(&key.server).and_then(|server| {
+                    let entry = server.chats.get(&key.thread)?;
+                    Some(entry.snapshot(key, server.pending.get(&key.thread)))
+                });
+                match snapshot {
+                    Some(snapshot) => published.chats.insert(key.clone(), Arc::new(snapshot)),
+                    None => published.chats.remove(key),
+                };
+            }
+            let first = published.changes.is_empty();
+            published.changes.merge(changes);
+            first
+        });
+        drop(state);
+        if first {
+            (self.shared.wake)();
+        }
+    }
+}
+
+impl Server {
+    fn snapshot(&self) -> ServerSnapshot {
+        ServerSnapshot {
+            key: self.target.key.clone(),
+            label: self.target.label.clone(),
+            this_machine: self.target.this_machine,
+            connection: self.connection.clone(),
+            config: self.config.clone(),
+            chats: ChatList::clone(&self.shell.view),
+            notifications_error: self.notifications_error.clone(),
+        }
+    }
+}

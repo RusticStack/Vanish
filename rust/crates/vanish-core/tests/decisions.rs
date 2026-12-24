@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use vanish_core::testing::{Fixture, check_decision, decide_case, empty_store};
 
-/// The command types of package C.
+/// The command types of packages C and D.
 const TYPES: &[&str] = &[
     "checkpoint.rollback",
     "checkpoint.rollback.fail",
@@ -33,6 +33,8 @@ const TYPES: &[&str] = &[
     "subagent.stop",
     "thread.active.reorder",
     "thread.archive",
+    "thread.auto-settle",
+    "thread.auto-settle.set",
     "thread.background-work.settle",
     "thread.create",
     "thread.delete",
@@ -52,19 +54,79 @@ const TYPES: &[&str] = &[
     "thread.pull-request.unlink",
     "thread.pull-request.watch",
     "thread.runtime-mode.set",
+    "thread.settle",
+    "thread.snooze",
     "thread.stop",
     "thread.tag.set",
     "thread.title.regeneration.complete",
     "thread.tool-overrides.set",
     "thread.unarchive",
     "thread.unpin",
+    "thread.unsettle",
+    "thread.unsnooze",
     "thread.user-input.dismiss",
     "thread.visit",
     "thread.workspace.move",
+    // Package D.
+    "delegated_task.completion-delivery.acknowledge",
+    "delegated_task.completion-delivery.dispose",
+    "delegated_task.remote.complete",
+    "delegated_task.remote.request",
+    "delegated_task.remote.start",
+    "delegated_task.remote.stop",
+    "delegated_task.request",
+    "delegated_task.wake-policy",
+    "provider.switch",
+    "thread.created.record",
+    "thread.fork",
+    "thread.handoff.update",
+    "thread.link-origin.adopt",
+    "thread.model-selection.set",
 ];
 
 /// Recorded cases whose result differs on purpose: (command id, why).
-const ACCEPTED: &[(&str, &str)] = &[];
+const ACCEPTED: &[(&str, &str)] = &[
+    (
+        "dispatch-with-old-history",
+        "the recording's state has an unreadable row whose ordinal (900) only its column held",
+    ),
+    (
+        "command:shared",
+        "the recorded answer is the receipt of an earlier command with the same id; dispatch answers it, not decide",
+    ),
+    (
+        "switch-instance",
+        "the recording's fake adapter asks for a session restart on a model change; no real driver does",
+    ),
+    (
+        "command:launch:concurrent",
+        "the recorded answer is the receipt of the launch that won; dispatch answers it, not decide",
+    ),
+    (
+        "respond:remember-without-settings-scope",
+        "permission scopes are not part of this server",
+    ),
+    (
+        "respond:approval-feedback",
+        "the recorded request has no node; the replay gives it one, whose end is one event more",
+    ),
+    (
+        "mcp:680eee61-8ce3-4838-9357-91e12d80bfab",
+        "the recorded request has no node; the replay gives it one, whose end is one event more",
+    ),
+    (
+        "command:21",
+        "TypeScript reads move requests only, so it writes over another card with the same id; here it is refused",
+    ),
+    (
+        "close-used-side-chat",
+        "the chat's only message is an unreadable row in the recording and cannot be loaded",
+    ),
+    (
+        "runtime-layer-lifecycle-pr-sync-stale-replacement",
+        "it compares the thread's last event, and the recorded state has no event log",
+    ),
+];
 
 #[derive(Default)]
 struct Tally {
@@ -91,7 +153,7 @@ fn skipped(case: &Value) -> bool {
 
 #[tokio::test]
 async fn recorded_decisions() {
-    let fixture = Fixture::load("decisions").expect("the recording");
+    let fixtures = ["decisions", "commands"].map(|name| Fixture::load(name).expect("the recording"));
     let types = selected();
     let show: usize = std::env::var("DECISIONS_SHOW")
         .ok()
@@ -99,7 +161,8 @@ async fn recorded_decisions() {
         .unwrap_or(2);
     let folder = tempfile::tempdir().expect("a folder");
     let mut tallies: BTreeMap<String, Tally> = BTreeMap::new();
-    for (index, case) in fixture.cases.iter().enumerate() {
+    let cases = fixtures.iter().flat_map(|fixture| fixture.cases.iter().map(move |case| (fixture, case)));
+    for (index, (fixture, case)) in cases.enumerate() {
         let kind = case["command"]["type"].as_str().unwrap_or_default();
         if !types.iter().any(|name| name == kind) {
             continue;

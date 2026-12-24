@@ -1,0 +1,98 @@
+import { Text, View, type JSX } from "nsh";
+import { Dialog as Base } from "nsh/base";
+import { Button, type ButtonVariant } from "./button";
+import { cx } from "./cx";
+
+const widths = { sm: "w-96", md: "w-112", lg: "w-128", xl: "w-160", command: "w-144" };
+
+export interface DialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description?: string;
+  children?: JSX.Element;
+  /** The buttons, Cancel first and the main action last. */
+  footer?: JSX.Element;
+  size?: keyof typeof widths;
+  /** False while leaving would lose work: Escape and the backdrop do nothing. */
+  dismissible?: boolean;
+  testID?: string;
+}
+
+const surface =
+  "max-h-[90%] max-w-[92%] overflow-hidden rounded-2xl border border-border bg-popover text-popover-foreground shadow-dialog";
+
+/** A task that takes over until it is done or dismissed. */
+export function Dialog(props: DialogProps) {
+  return (
+    <Base
+      open={props.open}
+      onOpenChange={(event) => props.onOpenChange(event.open)}
+      animation="fade"
+      accessibilityLabel={props.title}
+      accessibilityDescription={props.description}
+      backdropClass="bg-backdrop"
+      class={cx("m-auto", surface, widths[props.size ?? "md"])}
+      testID={props.testID}
+      closeOnEscape={props.dismissible ?? true}
+      closeOnBackdropPress={props.dismissible ?? true}
+    >
+      <View class="flex-row items-start gap-3 px-6 pt-5">
+        <View class="min-w-0 flex-1 gap-2">
+          <Text class="text-lg font-semibold text-popover-foreground" role="header">
+            {props.title}
+          </Text>
+          {props.description ? <Text class="text-sm text-muted-foreground">{props.description}</Text> : null}
+        </View>
+        {(props.dismissible ?? true) ? (
+          <Button variant="ghost" size="icon-xs" icon="x" accessibilityLabel="Close" onPress={() => props.onOpenChange(false)} />
+        ) : null}
+      </View>
+      <View class="min-h-0 shrink gap-4 px-6 py-4">{props.children}</View>
+      {props.footer ? (
+        <View class="flex-row justify-end gap-2 border-t border-border bg-muted px-6 py-4">{props.footer}</View>
+      ) : null}
+    </Base>
+  );
+}
+
+export interface AlertDialogProps {
+  open: boolean;
+  title: string;
+  description?: string;
+  cancelLabel?: string;
+  confirmLabel: string;
+  confirmVariant?: ButtonVariant;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+/** A question that must be answered: the backdrop does not dismiss it, Escape cancels. */
+export function AlertDialog(props: AlertDialogProps) {
+  return (
+    <Base
+      open={props.open}
+      onOpenChange={(event) => {
+        if (!event.open) props.onCancel();
+      }}
+      animation="fade"
+      role="alertdialog"
+      accessibilityLabel={props.title}
+      accessibilityDescription={props.description}
+      backdropClass="bg-backdrop"
+      closeOnBackdropPress={false}
+      class={cx("m-auto w-128", surface)}
+    >
+      <View class="gap-2 p-6">
+        <Text class="text-lg font-semibold text-popover-foreground" role="header">
+          {props.title}
+        </Text>
+        {props.description ? <Text class="text-sm text-muted-foreground">{props.description}</Text> : null}
+      </View>
+      <View class="flex-row justify-end gap-2 border-t border-border bg-muted px-6 py-4">
+        <Button variant="outline" label={props.cancelLabel ?? "Cancel"} onPress={props.onCancel} />
+        <Button variant={props.confirmVariant ?? "default"} label={props.confirmLabel} onPress={props.onConfirm} />
+      </View>
+    </Base>
+  );
+}

@@ -1,0 +1,607 @@
+//! One opened chat: its subscription, its older history and its release.
+
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::sync::Notify;
+use vanish_contracts::{
+    OrchestrationV2DomainEvent as Event,
+    OrchestrationV2DomainEventThreadArchivedType as ThreadEventType,
+    OrchestrationV2ThreadStreamItem as Item, Rpc, methods,
+};
+use vanish_rpc::{Acks, CallError};
+
+use crate::changes::ChatChanges;
+use crate::chat::apply::{self, Lengths};
+use crate::chat::visibility::{self, Window};
+use crate::chat::{ChatData, TurnItem, history};
+use crate::core::{Core, Session, State, Task};
+use crate::errors::refusal;
+use crate::mode::{Mode, while_wanted};
+use crate::shell_sync::{Sessions, retry_delay, session_after};
+use crate::snapshot::{ChatSnapshot, PendingMessage};
+use crate::{ChatKey, Id, SyncStatus};
+
+const SYNC_ERROR: &str = "Could not synchronize the thread.";
+pub(crate) const HISTORY_ERROR: &str = "Could not load earlier activity.";
+/// How long a chat stays ready to reopen after the last reader left.
+pub(crate) const RELEASE_AFTER: Duration = Duration::from_secs(5 * 60);
+const HISTORY_TIMEOUT: Duration = Duration::from_secs(60);
+const SAVE_EVERY: Duration = Duration::from_secs(2 * 60);
+/// Events kept back while catching up; past this they are applied as they come.
+const MAX_HELD: usize = 4096;
+/// Text deltas are given up after this many mismatches.
+const MAX_DELTA_RESYNCS: u32 = 2;
+const THREAD_PROTOCOL: (&str, &str) = ("x-t3-orchestration-protocol", "2");
+
+#[derive(Default)]
+pub(crate) struct ChatEntry {
+    pub readers: u32,
+    pub status: SyncStatus,
+    pub error: Option<String>,
+    pub data: Option<Arc<ChatData>>,
+    pub has_more_history: bool,
+    pub loading_history: bool,
+    pub history_error: Option<String>,
+    /// Where the next older page starts.
+    pub cursor: Option<String>,
+    pub latest_local_turn_ordinal: Option<u64>,
+    /// Older pages were loaded, so the chat is not the plain window a cache restores.
+    pub expanded: bool,
+    pub sequence: u64,
+    /// Counts snapshots; a history page for an older one is dropped.
+    pub snapshot: u64,
+    pub lengths: Lengths,
+    pub delta_resyncs: u32,
+    pub unsaved: bool,
+    /// Tells the saver there is something to save.
+    pub changed: Rc<Notify>,
+    pub wake: Rc<Notify>,
+    pub task: Option<Task>,
+    pub release: Option<Task>,
+    pub history: Option<Task>,
+}
+
+impl ChatEntry {
+    pub fn snapshot(
+        &self,
+        key: &ChatKey,
+        pending: Option<&Arc<Vec<PendingMessage>>>,
+    ) -> ChatSnapshot {
+        ChatSnapshot {
+            key: key.clone(),
+            status: self.status,
+            error: self.error.clone(),
+            data: self.data.clone(),
+            has_more_history: self.has_more_history,
+            loading_history: self.loading_history,
+            history_error: self.history_error.clone(),
+            pending: pending.cloned().unwrap_or_default(),
+        }
+    }
+
+    pub fn window(&self) -> Window {
+        Window {
+            partial: self.has_more_history || self.cursor.is_some(),
+            latest_local_turn_ordinal: self.latest_local_turn_ordinal,
+        }
+    }
+
+    fn set_status(&mut self, status: SyncStatus, changes: &mut ChatChanges) {
+        if self.status != status {
+            self.status = status;
+            changes.status = true;
+        }
+    }
+
+    fn set_error(&mut self, error: Option<String>, changes: &mut ChatChanges) {
+        if self.error != error {
+            self.error = error;
+            changes.status = true;
+        }
+    }
+
+    /// Whether the chat can be kept on disk as it is.
+    pub fn saveable(&self) -> bool {
+        !self.expanded
+            && self.data.as_ref().is_some_and(|data| {
+                !data.runs.values().any(|run| {
+                    use vanish_contracts::OrchestrationV2RunStatus as Status;
+                    matches!(
+                        run.status,
+                        Status::Preparing | Status::Starting | Status::Running
+                    )
+                })
+            })
+    }
+}
+
+/// Drops the messages the chat now shows from those waiting to appear.
+pub(crate) fn prune_pending(state: &mut State, key: &ChatKey) {
+    let Some(server) = state.servers.get_mut(&key.server) else {
+        return;
+    };
+    let Some(data) = server
+        .chats
+        .get(&key.thread)
+        .and_then(|entry| entry.data.clone())
+    else {
+        return;
+    };
+    let Some(pending) = server.pending.get_mut(&key.thread) else {
+        return;
+    };
+    if pending
+        .iter()
+        .any(|message| data.messages.contains_key(&*message.message_id))
+    {
+        Arc::make_mut(pending).retain(|message| !data.messages.contains_key(&*message.message_id));
+        if pending.is_empty() {
+            server.pending.remove(&key.thread);
+        }
+        state.changes.chat(key).status = true;
+    }
+}
+
+enum Outcome {
+    Resubscribe,
+    /// What is held does not fit the stream; ask for the whole chat.
+    Resync,
+    SessionEnded,
+    Failed(String),
+    Deleted,
+}
+
+enum Flow {
+    Continue,
+    Resync,
+    Deleted,
+}
+
+pub(crate) async fn run(core: Rc<Core>, key: ChatKey) {
+    crate::cache::restore_chat(&core, &key).await;
+    let Some((sessions, wake, resubscribe, changed)) = core.with(|state| {
+        let server = state.servers.get(&key.server)?;
+        let entry = server.chats.get(&key.thread)?;
+        Some((
+            server.session.subscribe(),
+            entry.wake.clone(),
+            server.resubscribe.clone(),
+            entry.changed.clone(),
+        ))
+    }) else {
+        return;
+    };
+    let work = || {
+        let mut sessions = sessions.clone();
+        let (core, key, wake) = (&core, &key, &wake);
+        let (resubscribe, changed) = (&resubscribe, &changed);
+        async move {
+            tokio::select! {
+                () = follow_sessions(core, key, &mut sessions, wake, resubscribe) => {}
+                () = save_after_changes(core, key, changed) => {}
+            }
+        }
+    };
+    while_wanted(&core.mode, Mode::is_foreground, work, || {
+        not_live(&core, &key)
+    })
+    .await;
+}
+
+/// The records stay on screen, no longer confirmed.
+fn not_live(core: &Core, key: &ChatKey) {
+    core.with(|state| {
+        if let Some((entry, changes)) = state.chat(key)
+            && entry.status != SyncStatus::Deleted
+        {
+            let status = if entry.data.is_some() {
+                SyncStatus::Cached
+            } else {
+                SyncStatus::Empty
+            };
+            entry.set_status(status, changes);
+        }
+    });
+}
+
+async fn save_after_changes(core: &Rc<Core>, key: &ChatKey, changed: &Notify) {
+    if core.settings.cache_dir.is_none() {
+        return std::future::pending().await;
+    }
+    loop {
+        changed.notified().await;
+        tokio::time::sleep(SAVE_EVERY).await;
+        crate::cache::save_chat(core, key).await;
+    }
+}
+
+async fn follow_sessions(
+    core: &Rc<Core>,
+    key: &ChatKey,
+    sessions: &mut Sessions,
+    wake: &Notify,
+    resubscribe: &Notify,
+) {
+    let mut ended = 0;
+    let mut failures = 0;
+    let mut whole = false;
+    loop {
+        // A chat being launched does not exist on the server yet.
+        while core.with(|state| {
+            state
+                .servers
+                .get(&key.server)
+                .is_some_and(|server| server.launching.contains(&key.thread))
+        }) {
+            wake.notified().await;
+        }
+        let Some(session) = session_after(sessions, ended).await else {
+            return;
+        };
+        let woken = resubscribe.notified();
+        tokio::pin!(woken);
+        woken.as_mut().enable();
+        let outcome = tokio::select! {
+            outcome = follow(core, key, &session, whole) => outcome,
+            () = &mut woken => Outcome::Resubscribe,
+            changed = sessions.changed() => {
+                if changed.is_err() {
+                    return;
+                }
+                Outcome::SessionEnded
+            }
+        };
+        match outcome {
+            Outcome::Resubscribe => {}
+            Outcome::Resync => {
+                whole = true;
+                let resyncs = core.with(|state| {
+                    let (entry, _) = state.chat(key)?;
+                    entry.delta_resyncs += 1;
+                    Some(entry.delta_resyncs)
+                });
+                if let Some(resyncs) = resyncs
+                    && resyncs > MAX_DELTA_RESYNCS
+                {
+                    tokio::time::sleep(retry_delay(resyncs - MAX_DELTA_RESYNCS)).await;
+                }
+                continue;
+            }
+            Outcome::SessionEnded => {
+                ended = session.generation;
+                not_live(core, key);
+            }
+            Outcome::Failed(message) => {
+                core.with(|state| {
+                    if let Some((entry, changes)) = state.chat(key) {
+                        entry.set_error(Some(message), changes);
+                    }
+                });
+                tokio::select! {
+                    () = tokio::time::sleep(retry_delay(failures)) => {}
+                    () = resubscribe.notified() => {}
+                    () = wake.notified() => {}
+                }
+                failures += 1;
+                continue;
+            }
+            Outcome::Deleted => {
+                core.with(|state| {
+                    if let Some((entry, changes)) = state.chat(key) {
+                        entry.data = None;
+                        entry.has_more_history = false;
+                        entry.cursor = None;
+                        entry.set_status(SyncStatus::Deleted, changes);
+                        changes.reset = true;
+                    }
+                });
+                crate::cache::remove_chat(core, key).await;
+                return;
+            }
+        }
+        failures = 0;
+        whole = false;
+    }
+}
+
+async fn follow(core: &Rc<Core>, key: &ChatKey, session: &Session, whole: bool) -> Outcome {
+    let Some((after, deltas)) = core.with(|state| {
+        let (entry, changes) = state.chat(key)?;
+        if entry.status != SyncStatus::Live {
+            entry.set_status(SyncStatus::Synchronizing, changes);
+        }
+        let after = (entry.data.is_some() && !whole).then_some(entry.sequence);
+        Some((after, entry.delta_resyncs < MAX_DELTA_RESYNCS))
+    }) else {
+        return Outcome::SessionEnded;
+    };
+    let mut input = serde_json::json!({
+        "threadId": &*key.thread,
+        "requestCompletionMarker": true,
+        "acceptBoundedSnapshot": true,
+        "acceptCompactIds": true,
+        "acceptPrunedOffWindowMessages": true,
+    });
+    if deltas {
+        input["acceptTextDeltas"] = true.into();
+    }
+    if let Some(after) = after {
+        input["afterSequence"] = after.into();
+    }
+    let subscribed = session
+        .client
+        .subscribe(
+            methods::SubscribeThread::METHOD.name(),
+            &input,
+            Acks::Batched,
+        )
+        .await;
+    let mut items = match subscribed {
+        Ok(items) => items,
+        Err(error) => return failed(&error, after.is_some()),
+    };
+    // Catching up is applied in one piece, so the screen does not replay it.
+    let mut held: Option<Vec<Item>> = after.map(|_| Vec::new());
+    loop {
+        let chunk = match items.next_chunk().await {
+            Some(Ok(chunk)) => chunk,
+            Some(Err(error)) => return failed(&error, after.is_some()),
+            None => return Outcome::Failed(SYNC_ERROR.to_owned()),
+        };
+        let mut batch = Vec::with_capacity(chunk.len());
+        for raw in chunk {
+            let Ok(item) = vanish_contracts::json::from_str::<Item>(raw.get()) else {
+                return Outcome::Failed(SYNC_ERROR.to_owned());
+            };
+            match item {
+                Item::Synchronized(_) => {
+                    batch.append(&mut held.take().unwrap_or_default());
+                    batch.push(item);
+                }
+                Item::Snapshot(_) => {
+                    // A new snapshot replaces everything kept back.
+                    held = None;
+                    batch.clear();
+                    batch.push(item);
+                }
+                item => match &mut held {
+                    Some(held) if held.len() < MAX_HELD => held.push(item),
+                    Some(full) => {
+                        batch.append(full);
+                        batch.push(item);
+                        held = None;
+                    }
+                    None => batch.push(item),
+                },
+            }
+        }
+        if batch.is_empty() {
+            continue;
+        }
+        let flow = core.with(|state| {
+            let flow = apply_batch(state, key, batch);
+            prune_pending(state, key);
+            flow
+        });
+        match flow {
+            None => return Outcome::SessionEnded,
+            Some(Flow::Continue) => {}
+            Some(Flow::Resync) => return Outcome::Resync,
+            Some(Flow::Deleted) => return Outcome::Deleted,
+        }
+    }
+}
+
+fn failed(error: &CallError, resuming: bool) -> Outcome {
+    match error {
+        CallError::Disconnected(_) => Outcome::SessionEnded,
+        // A defect while resuming may be the resume itself; the whole chat avoids it.
+        CallError::Failed(causes)
+            if resuming
+                && causes
+                    .iter()
+                    .any(|cause| matches!(cause, vanish_rpc::Cause::Die { .. })) =>
+        {
+            Outcome::Resync
+        }
+        other => Outcome::Failed(
+            refusal::<methods::SubscribeThread>(other)
+                .map_or_else(|| SYNC_ERROR.to_owned(), |refusal| refusal.message),
+        ),
+    }
+}
+
+fn deletes(event: &Event) -> bool {
+    matches!(event, Event::ThreadArchived(event) if event.r#type == ThreadEventType::ThreadDeleted)
+}
+
+/// Applies a run of stream items; `None` once the chat is gone.
+fn apply_batch(state: &mut State, key: &ChatKey, batch: Vec<Item>) -> Option<Flow> {
+    let (entry, changes) = state.chat(key)?;
+    for item in batch {
+        match apply_item(entry, item, changes) {
+            Flow::Continue => {}
+            flow => return Some(flow),
+        }
+    }
+    Some(Flow::Continue)
+}
+
+fn apply_item(entry: &mut ChatEntry, item: Item, changes: &mut ChatChanges) -> Flow {
+    let window = entry.window();
+    let sequence = match &item {
+        Item::Synchronized(_) => {
+            entry.set_status(SyncStatus::Live, changes);
+            entry.set_error(None, changes);
+            return Flow::Continue;
+        }
+        Item::Snapshot(_) => None,
+        Item::Event(event) => Some(event.sequence),
+        Item::TextDelta(delta) => Some(delta.sequence),
+        Item::TextDelta2(delta) => Some(delta.sequence),
+        Item::TextDelta3(delta) => Some(delta.sequence),
+        Item::UnknownEvent(event) => Some(event.sequence),
+    };
+    if let Some(sequence) = sequence {
+        // Each event applies once, however often the stream repeats it.
+        if entry.data.is_none() || sequence <= entry.sequence {
+            return Flow::Continue;
+        }
+        entry.sequence = sequence;
+    }
+    entry.unsaved = true;
+    entry.changed.notify_one();
+    match item {
+        Item::Snapshot(snapshot) => {
+            if snapshot.projection.thread.deleted_at.is_some() {
+                return Flow::Deleted;
+            }
+            entry.sequence = snapshot.snapshot_sequence;
+            entry.snapshot += 1;
+            entry.cursor = snapshot.history_cursor.flatten();
+            entry.has_more_history = snapshot.has_more_history.unwrap_or(false);
+            entry.latest_local_turn_ordinal = snapshot.latest_local_turn_ordinal.flatten();
+            entry.expanded = false;
+            entry.loading_history = false;
+            entry.history = None;
+            entry.history_error = None;
+            entry.lengths.clear();
+            entry.data = Some(Arc::new(ChatData::from_projection(snapshot.projection)));
+            *changes = ChatChanges::reset();
+            Flow::Continue
+        }
+        Item::Event(event) => {
+            if deletes(&event.event) {
+                return Flow::Deleted;
+            }
+            if let Some(data) = &mut entry.data {
+                apply::event(Arc::make_mut(data), event.event, window, changes);
+            }
+            Flow::Continue
+        }
+        item @ (Item::TextDelta(_) | Item::TextDelta2(_) | Item::TextDelta3(_)) => {
+            let Some(data) = &mut entry.data else {
+                return Flow::Continue;
+            };
+            match apply::delta(
+                Arc::make_mut(data),
+                &item,
+                &mut entry.lengths,
+                window,
+                changes,
+            ) {
+                Ok(()) => Flow::Continue,
+                Err(apply::Mismatch) => Flow::Resync,
+            }
+        }
+        Item::Synchronized(_) | Item::UnknownEvent(_) => Flow::Continue,
+    }
+}
+
+/// Takes the chat from disk: records as they were, with rows recomputed.
+pub(crate) fn restored(data: &mut ChatData) {
+    visibility::recompute(data, Some(None));
+}
+
+/// Whether a cached chat cannot be resumed from where it was.
+pub(crate) fn needs_snapshot(data: &ChatData) -> bool {
+    use vanish_contracts::OrchestrationV2TurnItemStatus as Status;
+    data.subagents.values().any(|agent| {
+        matches!(
+            agent.status,
+            Status::Pending | Status::Running | Status::Waiting
+        )
+    }) || data.runtime_requests.values().any(|request| {
+        use vanish_contracts::OrchestrationV2PendingRuntimeRequestSummaryKind as Kind;
+        use vanish_contracts::OrchestrationV2RuntimeRequestStatus as Request;
+        request.kind == Kind::UserInput
+            && request.status == Request::Pending
+            && !data.turn_items.values().any(|item| {
+                matches!(&**item, TurnItem::UserInputRequest(card) if card.request_id == request.id)
+            })
+    })
+}
+
+pub(crate) fn load_earlier(core: &Rc<Core>, key: &ChatKey) {
+    let request = core.with(|state| {
+        let target = state.servers.get(&key.server)?.target.clone();
+        let (entry, changes) = state.chat(key)?;
+        if entry.loading_history || !entry.has_more_history || entry.data.is_none() {
+            return None;
+        }
+        let cursor = entry.cursor.clone()?;
+        entry.loading_history = true;
+        entry.history_error = None;
+        changes.status = true;
+        Some((target, cursor, entry.snapshot))
+    });
+    let Some((target, cursor, snapshot)) = request else {
+        return;
+    };
+    let task = {
+        let core = core.clone();
+        let key = key.clone();
+        async move {
+            let page = fetch_page(&target, &key.thread, &cursor).await;
+            core.with(|state| {
+                let Some((entry, changes)) = state.chat(&key) else {
+                    return;
+                };
+                if entry.snapshot != snapshot || entry.cursor.as_ref() != Some(&cursor) {
+                    return;
+                }
+                entry.loading_history = false;
+                changes.status = true;
+                match (page, &mut entry.data) {
+                    (Some(page), Some(data)) => {
+                        entry.has_more_history = page.has_more_history;
+                        entry.cursor = page.next_cursor.clone().filter(|_| page.has_more_history);
+                        entry.expanded = true;
+                        history::merge(Arc::make_mut(data), page);
+                        changes.timeline = true;
+                        changes.activity = true;
+                    }
+                    _ => entry.history_error = Some(HISTORY_ERROR.to_owned()),
+                }
+                prune_pending(state, &key);
+            });
+        }
+    };
+    let task = Task::spawn(task);
+    core.with(|state| {
+        if let Some((entry, _)) = state.chat(key) {
+            entry.history = Some(task);
+        }
+    });
+}
+
+async fn fetch_page(
+    target: &crate::ServerTarget,
+    thread: &Id,
+    cursor: &str,
+) -> Option<vanish_contracts::OrchestrationV2ThreadHistoryPage> {
+    let authority = crate::http::authority(&target.url)?;
+    let path = format!(
+        "/api/orchestration/threads/{}/history?cursor={}",
+        crate::http::encode(thread),
+        crate::http::encode(cursor)
+    );
+    let mut headers = vec![
+        (
+            crate::connection::APP_HEADER.0.to_owned(),
+            crate::connection::APP_HEADER.1.to_owned(),
+        ),
+        (THREAD_PROTOCOL.0.to_owned(), THREAD_PROTOCOL.1.to_owned()),
+    ];
+    headers.extend(target.credential_headers());
+    let body = tokio::time::timeout(
+        HISTORY_TIMEOUT,
+        crate::http::get(authority, &path, &headers),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    vanish_contracts::json::from_str(std::str::from_utf8(&body).ok()?).ok()
+}

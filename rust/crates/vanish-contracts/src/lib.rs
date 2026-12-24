@@ -14,11 +14,14 @@ mod generated;
 mod hand;
 pub mod json;
 mod messages;
+mod read;
 mod rpc;
 mod server_config;
 mod sparse;
 pub mod types;
 mod wire;
+
+pub(crate) use vanish_contracts_derive::Read;
 
 pub use digest::canonical_json_digest;
 pub use generated::*;
@@ -26,3 +29,4 @@ pub use hand::*;
 pub use rpc::{Rpc, RpcKind};
 pub use sparse::server_settings_defaults_digest;
 pub use types::{DateTimeUtc, DurationMillis, EffectOption, Empty, JsonText, Never, Redacted};
+pub use wire::shell::{compact_shell_project_row, compact_shell_thread_row};

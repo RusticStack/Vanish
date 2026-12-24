@@ -17,20 +17,20 @@ ProjectDirectory(ThreadWorkspaceDestinationProjectDirectory) = Some("project-dir
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadWorkspaceDestinationProject {
     pub r#type: lit::Project,
     pub project_id: ProjectId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadWorkspaceDestinationScratch {
     pub r#type: lit::Scratch,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadWorkspaceDestinationDirectory {
     pub r#type: lit::Directory,
@@ -38,7 +38,7 @@ pub struct ThreadWorkspaceDestinationDirectory {
     pub path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadWorkspaceDestinationProjectDirectory {
     pub r#type: lit::ProjectDirectory,
@@ -46,14 +46,7 @@ pub struct ThreadWorkspaceDestinationProjectDirectory {
     pub path: String,
 }
 
-tagged_union! {
-pub enum IssuesListError: "_tag" {
-IssueUnavailableError(IssueUnavailableError) = Some("IssueUnavailableError"),
-IssueOperationError(IssueOperationError) = Some("IssueOperationError"),
-}
-}
-
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProbeOutput {
     #[serde(
@@ -71,7 +64,7 @@ ServerSettingsError(Box<ServerSettingsError>) = Some("ServerSettingsError"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerRefreshProvidersInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -111,7 +104,7 @@ ServerSettingsError(Box<ServerSettingsError>) = Some("ServerSettingsError"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerUpdateSettingsInput {
     pub patch: ClientServerSettingsPatch,
@@ -135,25 +128,15 @@ pub struct ServerUpdateSettingsInput {
     pub settings_defaults_digest: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PeerLinksListOutput {
-    pub links: Vec<PeerLinkSummary>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PeerLinksNamesOutput {
     pub links: Vec<PeerLinkName>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadHandoffOptionsInput {
-    pub thread_id: ThreadId,
-}
+pub type ThreadHandoffOptionsInput = OrchestrationV2GetNativeChildWorkInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadHandoffOptionsOutput {
     pub options: Vec<ThreadHandoffOptionsOutputOptionsItem>,
@@ -165,7 +148,7 @@ pub struct ThreadHandoffOptionsOutput {
     pub scratch: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadHandoffOptionsOutputOptionsItem {
     pub environment_id: EnvironmentId,
@@ -188,7 +171,7 @@ pub struct ThreadHandoffOptionsOutputOptionsItem {
     pub project_choices: Option<Vec<ThreadHandoffOptionsOutputOptionsItemProjectChoicesItem>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadHandoffOptionsOutputOptionsItemProjectChoicesItem {
     pub id: ProjectId,
@@ -198,7 +181,7 @@ pub struct ThreadHandoffOptionsOutputOptionsItemProjectChoicesItem {
     pub workspace_root: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadHandoffStartInput {
     pub thread_id: ThreadId,
@@ -209,7 +192,7 @@ pub struct ThreadHandoffStartInput {
     pub turn_item_id: Option<TurnItemId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadHandoffCancelInput {
     pub thread_id: ThreadId,
@@ -223,23 +206,12 @@ pub struct ThreadHandoffCancelInput {
     pub handoff_id: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ThreadHandoffAdoptInput {
-    pub thread_id: ThreadId,
-}
+pub type ThreadHandoffAdoptInput = OrchestrationV2GetNativeChildWorkInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerCheckSecretSourceInput {
     pub source: SecretReference,
-}
-
-tagged_union! {
-pub enum PullRequestsListError: "_tag" {
-PullRequestUnavailableError(Box<PullRequestUnavailableError>) = Some("PullRequestUnavailableError"),
-PullRequestOperationError(Box<PullRequestOperationError>) = Some("PullRequestOperationError"),
-}
 }
 
 tagged_union! {
@@ -249,14 +221,14 @@ OrchestrationDispatchCommandError(OrchestrationDispatchCommandError) = Some("Orc
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadsMoveWorkspaceInput {
     pub thread_id: ThreadId,
     pub target: ThreadWorkspaceDestination,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadsMoveWorkspaceOutput {
     pub project_id: ProjectId,
@@ -314,7 +286,7 @@ TextGenerationError(TextGenerationError) = Some("TextGenerationError"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsRefreshStatusInput {
     #[serde(deserialize_with = "de_string_2")]
@@ -325,7 +297,7 @@ pub struct VcsRefreshStatusInput {
     pub omit_result: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsCreateWorktreeInput2 {
     #[serde(deserialize_with = "de_string_2")]
@@ -402,14 +374,14 @@ PreviewControlRequiredError(PreviewControlRequiredError) = Some("PreviewControlR
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SubscribeHtmlPreviewThemeInput {
     pub thread_id: ThreadId,
     pub theme: HtmlPreviewTheme,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SubscribeDiscoveredLocalServersInput {
     #[serde(
@@ -431,7 +403,7 @@ DeviceActionUnavailableError(DeviceActionUnavailableError) = Some("DeviceActionU
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SubscribeServerConfigInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]

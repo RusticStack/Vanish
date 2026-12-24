@@ -1,6 +1,7 @@
 //! A message that waits in the queue behind the run that holds the thread.
 
 use vanish_contracts::{
+    OrchestrationV2ThreadReference,
     MessageId, OrchestrationV2ContextHandoffStrategy, OrchestrationV2ConversationMessage as Message,
     OrchestrationV2ExecutionNodeStatus as NodeStatus, OrchestrationV2ProviderThread,
     OrchestrationV2ProviderThreadStatus as ProviderThreadStatus, OrchestrationV2Run,
@@ -352,7 +353,33 @@ pub(super) fn queue_run(
         );
     }
     match queued.stop {
-        Some(stop) => stop::stop_for_queued_command(plan, command, &run_id, &stop.run_id, stop.reason),
+        Some(stop) => stop::stop_for_queued_command(
+            plan,
+            &stop::QueuedStop {
+                command_id: &command.command_id,
+                thread_id,
+                queued_run_id: &run_id,
+                target_run_id: Some(&stop.run_id),
+                reason: stop.reason,
+                stopped_by: command
+                    .linked_sender
+                    .as_ref()
+                    .map(|sender| OrchestrationV2ThreadReference {
+                        thread_id: sender.thread_id.clone(),
+                        environment_id: Some(sender.environment_id.clone()),
+                        title: Some(sender.title.clone()),
+                    })
+                    .or_else(|| {
+                        command.sender_thread_id.as_ref().map(|thread_id| {
+                            OrchestrationV2ThreadReference {
+                                thread_id: thread_id.clone(),
+                                environment_id: None,
+                                title: None,
+                            }
+                        })
+                    }),
+            },
+        ),
         None => Ok(()),
     }
 }

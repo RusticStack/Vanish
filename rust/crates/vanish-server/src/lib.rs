@@ -1,0 +1,22 @@
+//! The server program: puts the other crates together into one running server.
+
+pub mod cli;
+mod background;
+mod disk;
+mod environment;
+mod host;
+mod ids;
+mod lifecycle;
+mod logs;
+mod methods;
+mod routes;
+mod rpc;
+mod server;
+#[cfg(windows)]
+mod session_end;
+mod signals;
+
+pub use server::{Options, Running, StartError, start};
+
+/// The version of the server program.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

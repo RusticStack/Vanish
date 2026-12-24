@@ -22,6 +22,7 @@ pub mod plan;
 pub mod policy;
 pub mod project;
 pub mod provider_switch;
+pub(crate) mod reactions;
 pub mod pull_requests;
 pub mod queue;
 pub mod requests;
@@ -29,9 +30,11 @@ pub mod restart_note;
 pub mod runs;
 pub mod settlement;
 pub mod stop;
+pub(crate) mod task_result;
 pub(crate) mod text;
 pub mod background;
 pub(crate) mod limit_recovery;
+mod thread_change;
 pub mod thread_state;
 pub mod view;
 
@@ -40,7 +43,9 @@ use vanish_contracts::{DateTimeUtc, OrchestrationV2Command};
 pub use plan::PlanBuilder;
 pub use view::View;
 
-use crate::model::{Command, DecideContext, Error, Facts, IdSource, Plan, ServerCommand};
+use crate::model::{
+    Command, DecideContext, Error, EventBody, Facts, IdSource, Plan, ServerCommand,
+};
 
 /// Everything one decision reads.
 pub struct Decision<'a> {
@@ -55,6 +60,11 @@ pub struct Decision<'a> {
 pub fn decide(command: &Command, decision: &Decision<'_>) -> Result<Plan, Error> {
     let mut plan = PlanBuilder::new(decision);
     route(command)(&mut plan, command)?;
+    if let Some(task) = &decision.context.cancelled_task {
+        let mut meta = plan.meta(&task.thread_id)?.node(&task.id);
+        meta.occurred_at = task.updated_at;
+        plan.push(meta, EventBody::SubagentUpdated(task.clone()));
+    }
     Ok(plan.finish())
 }
 
@@ -83,8 +93,6 @@ fn route(command: &Command) -> Planner {
             | C::ThreadPullRequestLink(_)
             | C::ThreadPullRequestUnlink(_)
             | C::ThreadPullRequestLinkSync(_)
-            | C::ThreadIssueLink(_)
-            | C::ThreadIssueUnlink(_)
             | C::ThreadPullRequestWatch(_)
             | C::ThreadPullRequestSync(_)
             | C::ThreadTitleRegenerationComplete(_)
@@ -136,7 +144,11 @@ fn route(command: &Command) -> Planner {
             | S::DelegatedTaskRemoteRequest { .. }
             | S::DelegatedTaskRemoteStart { .. }
             | S::DelegatedTaskRemoteComplete { .. }
-            | S::DelegatedTaskRemoteStop { .. } => delegation::decide,
+            | S::DelegatedTaskRemoteStop { .. }
+            | S::DelegatedTaskFinalize { .. }
+            | S::DelegatedTaskDeliverySettle { .. }
+            | S::DelegatedTaskDeliveryReopen { .. } => delegation::decide,
+            S::ThreadHoldsRelease { .. } | S::RestartContinuationRetry { .. } => reactions::decide,
             S::ThreadHandoffUpdate { .. } => handoff::decide,
         },
     }
