@@ -18,7 +18,7 @@ const MAX_IMAGES: usize = 8;
 const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 const MAX_IMAGE_BASE64: usize = MAX_IMAGE_BYTES.div_ceil(3) * 4;
 const MIN_IMAGE_BODY: usize = 64;
-const MCP_APP_KEY: &str = "t3McpApp";
+const MCP_APP_KEY: &str = "vanishMcpApp";
 
 pub(crate) fn trim_for_storage(item: &mut OrchestrationV2TurnItem) {
     match item {

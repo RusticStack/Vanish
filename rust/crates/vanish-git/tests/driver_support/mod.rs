@@ -196,10 +196,11 @@ fn registrations(root: &Path, directory: &Path, out: &mut String) {
                     "info/sparse-checkout",
                 ] {
                     if let Ok(content) = std::fs::read_to_string(admin.join(file)) {
+                        let content = vanish_recordings::renamed(&content);
                         let content = match file {
                             // Each side makes its own lock identity.
-                            "locked" if content.starts_with("t3-create-") => {
-                                "t3-create-*".to_owned()
+                            "locked" if content.starts_with("vanish-create-") => {
+                                "vanish-create-*".to_owned()
                             }
                             _ => content,
                         };

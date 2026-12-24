@@ -122,7 +122,7 @@ pub(crate) async fn look(
     let mut target = ServerTarget::new(ServerKey::new(""), "", url);
     target.reach = reach;
     let asked = async {
-        let body = http::get(&target, "/.well-known/t3/environment", &[]).await?;
+        let body = http::get(&target, "/.well-known/vanish/environment", &[]).await?;
         serde_json::from_slice(&body).map_err(|_| HttpError::Body)
     };
     Ok(match tokio::time::timeout(PATIENCE, asked).await {

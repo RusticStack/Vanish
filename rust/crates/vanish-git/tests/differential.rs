@@ -603,7 +603,7 @@ fn locked_index(root: &Path) -> Held {
 fn locked_ref(root: &Path) -> Held {
     lock(
         root,
-        "refs/t3/orchestration-v2/checkpoints/thread/turn/2.lock",
+        "refs/vanish/orchestration-v2/checkpoints/thread/turn/2.lock",
     )
 }
 
@@ -1171,7 +1171,7 @@ struct Comparison<'a> {
 }
 
 fn checkpoint(turn: usize) -> String {
-    format!("refs/t3/orchestration-v2/checkpoints/thread/turn/{turn}")
+    format!("refs/vanish/orchestration-v2/checkpoints/thread/turn/{turn}")
 }
 
 fn first_difference(left: &str, right: &str) -> String {
@@ -1445,7 +1445,7 @@ impl Comparison<'_> {
         for side in [&self.ts, &self.port] {
             let folder = side
                 .root
-                .join("repo/.git/refs/t3/orchestration-v2/checkpoints/thread/turn");
+                .join("repo/.git/refs/vanish/orchestration-v2/checkpoints/thread/turn");
             if folder.is_dir() {
                 std::fs::write(folder.join("8"), format!("{}\n", "1".repeat(40))).unwrap();
             }

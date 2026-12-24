@@ -373,7 +373,7 @@ impl Status {
         }
 
         let directory = tempfile::Builder::new()
-            .prefix(&format!("t3code-review-index-{}-", std::process::id()))
+            .prefix(&format!("vanish-review-index-{}-", std::process::id()))
             .tempdir()
             .map_err(|_| prepare_error())?;
         let temporary = directory.path().join("index");

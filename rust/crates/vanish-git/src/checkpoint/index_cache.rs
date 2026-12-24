@@ -18,7 +18,7 @@ use crate::error::VcsError;
 use crate::git::{CHECKPOINT_CAPTURE_OPERATION as OPERATION, EnvChanges, GitCommand};
 use crate::paths;
 
-const DIRECTORY: &str = "t3-checkpoint-indexes";
+const DIRECTORY: &str = "vanish-checkpoint-indexes";
 /// Archived threads stop capturing; their indexes age out instead of waiting for a delete.
 const IDLE: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 const MAX_INDEXES: usize = 32;

@@ -74,7 +74,7 @@ impl From<rusqlite::Error> for Error {
 
 /// Where the workflow files are and what runs them.
 pub struct Config {
-    /// The `workflows` folder of the home, or what `T3CODE_WORKFLOWS` names: a folder or one file.
+    /// The `workflows` folder of the home, or what `VANISH_WORKFLOWS` names: a folder or one file.
     pub directory: PathBuf,
 }
 

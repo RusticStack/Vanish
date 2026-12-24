@@ -147,7 +147,7 @@ fn of_runs(
            AND CASE WHEN COALESCE((SELECT ordinal FROM runs WHERE id = items.run_id), -1)
                     BETWEEN ?2 AND ?3
              THEN CASE
-               WHEN inline_output = 1 THEN body LIKE '%htmlRender%' OR body LIKE '%t3McpApp%'
+               WHEN inline_output = 1 THEN body LIKE '%htmlRender%' OR body LIKE '%vanishMcpApp%'
                  OR body LIKE '%preview_recording_stop%'
                WHEN octet_length(body) <= 65536 THEN body LIKE '%preview_recording_stop%'
                ELSE 0 END

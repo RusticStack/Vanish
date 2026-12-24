@@ -1,4 +1,4 @@
-//! The parts of a repository's `t3.json` that shape a new worktree.
+//! The parts of a repository's `vanish.json` that shape a new worktree.
 
 use std::borrow::Cow;
 
@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::driver::{Pattern, pattern};
 use crate::worktree::SubmoduleMode;
 
-pub(crate) const PROJECT_FILE_NAME: &str = "t3.json";
+pub(crate) const PROJECT_FILE_NAME: &str = "vanish.json";
 
 const PATH_MAX_LENGTH: usize = 512;
 const COMMAND_MAX_LENGTH: usize = 4_096;

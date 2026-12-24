@@ -193,7 +193,7 @@ impl CommitDriver {
         }
 
         let directory = tempfile::Builder::new()
-            .prefix(&format!("t3code-review-index-{}-", std::process::id()))
+            .prefix(&format!("vanish-review-index-{}-", std::process::id()))
             .tempdir()
             .map_err(failed)?;
         // Holding only the added paths, an isolated index diffs the same under the pathspec as a

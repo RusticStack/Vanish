@@ -15,7 +15,7 @@ use crate::utf8::Utf8Decoder;
 
 /// Queued chunks are joined up to this size, so a burst costs few events.
 const MAX_JOINED_OUTPUT: usize = 64 * 1024;
-const SHELL_OVERRIDE: &str = "T3CODE_TERMINAL_SHELL";
+const SHELL_OVERRIDE: &str = "VANISH_TERMINAL_SHELL";
 const PTY_NAME: &str = if cfg!(windows) { "conpty" } else { "pty" };
 
 struct Start {
