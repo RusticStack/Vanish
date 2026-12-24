@@ -17,12 +17,15 @@ const base: ChatState = {
   hasEarlier: false,
   loadingEarlier: false,
   working: false,
+  names: 0,
+  queued: 0,
 };
 
 const cases: Record<string, Partial<ChatState>> = {
   needs: {
     needs: {
       title: "2 subagents need you",
+      agents: true,
       chats: [
         { thread: "a", title: "Check the limits", question: false },
         { thread: "b", title: "Read the routes", question: true },

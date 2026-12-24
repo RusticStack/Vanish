@@ -97,6 +97,7 @@ import icon_folder_input from "./icons/folder-input.svg";
 import icon_folder_open from "./icons/folder-open.svg";
 import icon_folder_plus from "./icons/folder-plus.svg";
 import icon_folder_tree from "./icons/folder-tree.svg";
+import icon_folder_x from "./icons/folder-x.svg";
 import icon_gamepad_2 from "./icons/gamepad-2.svg";
 import icon_gauge from "./icons/gauge.svg";
 import icon_gift from "./icons/gift.svg";
@@ -344,6 +345,7 @@ export const icons = {
   "folder-open": icon_folder_open,
   "folder-plus": icon_folder_plus,
   "folder-tree": icon_folder_tree,
+  "folder-x": icon_folder_x,
   "gamepad-2": icon_gamepad_2,
   "gauge": icon_gauge,
   "gift": icon_gift,

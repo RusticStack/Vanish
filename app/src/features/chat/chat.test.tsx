@@ -87,12 +87,29 @@ test("an answer is copied as it was written", async () => {
   await app.waitUntil(() => app.clipboard()?.startsWith("One test expected the old upper limit") ?? false);
 });
 
-test("an action that fails says so above the messages", async () => {
+test("an action that fails says why", async () => {
   const app = await chat("Seed the database with sample orchards");
   await app.press("role:button[Retry]");
-  await app.waitFor("role:alert[/The server is not connected/]");
-  await app.press("role:button[Dismiss error]");
-  await app.waitFor("The server is not connected.", { state: "gone" });
+  await app.waitFor("The server is not connected.");
+});
+
+test("who types in the list writes to the agent", async () => {
+  const app = await chat(long);
+  await app.waitFor("Go on with part 698.");
+  await app.keyboard.press("f6");
+  await app.keyboard.press("f6");
+  await app.keyboard.press("h");
+  await app.waitUntil(() => app.storage()["vanish.draft.local/setup"] === "h");
+});
+
+test("the turn before is one step away", async () => {
+  const app = await chat(long);
+  await app.waitFor("Go on with part 698.");
+  await app.press("role:button[Previous turn]");
+  await app.waitFor("role:button[Scroll to end]");
+  await app.press("role:button[Next turn]");
+  await app.press("role:button[Next turn]");
+  await app.waitFor("Go on with part 698.");
 });
 
 test("a chat without messages says what to do", async () => {

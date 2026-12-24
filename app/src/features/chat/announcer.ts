@@ -30,39 +30,71 @@ function stepOf(view: ChatView): string | null {
     const body = view.rows.find(key)?.body;
     if (body?.kind === "thinking") return "Thinking";
     if (body?.kind !== "live" || !body.data.active) continue;
-    const label = body.data.label;
+    const label = body.data.spoken;
     return label.length > LONGEST_STEP ? `${label.slice(0, LONGEST_STEP)}…` : label;
   }
   return null;
 }
 
+/** The messages an agent writes on the way, as they are read out. */
+function messageOf(view: ChatView, id: string): string | null {
+  const text = view.feed.text(id) ?? "";
+  const plain = TextView.plainText(TextView.parse(text.slice(0, LONGEST))).trim();
+  return plain ? `Vanish: ${plain}${text.length > LONGEST ? " More in the thread." : ""}` : null;
+}
+
 /** What changes after the chat opened is said; how it stood then is not. */
 export function announceTo(view: ChatView) {
-  let turn = once(() => view.state().turn ?? null);
-  effect(() => {
-    const now = view.state().turn ?? null;
-    if (now === turn) return;
-    turn = now;
-    if (now) announce(words[now]);
-  });
   let quietUntil = 0;
-  let answer = once(() => view.state().lastAnswer ?? null);
+  let before: { turn: ChatState["turn"]; of: ChatState["turnOf"]; said: ChatState["lastSaid"] } | null = null;
+  // A turn goes on; its end is said once. The run is null until it is known.
+  let underway = false;
+  let run: string | null = null;
+
+  /** The word for how the turn stands, when that is news. */
+  const news = (turn: ChatState["turn"], of: ChatState["turnOf"], same: boolean): string | null => {
+    if (turn === "needsApproval" || turn === "needsInput") {
+      underway = true;
+      return same ? null : words[turn];
+    }
+    const started = !underway || (run !== null && of !== run);
+    const ended = underway;
+    underway = turn === "working";
+    run = underway ? (of ?? null) : null;
+    if (turn === "working") return started ? words.working : null;
+    return turn && ended ? words[turn] : null;
+  };
+
   effect(() => {
-    const now = view.state().lastAnswer ?? null;
-    if (now === answer) return;
-    answer = now;
-    if (!now || once(() => setting("screenReaderAnnouncements")) === "status") return;
-    const text = TextView.plainText(TextView.parse(view.feed.text(now) ?? "")).trim();
-    if (text) quietUntil = Date.now() + Math.min(MOST, Math.max(PAUSE, text.length * PER_CHARACTER));
-    if (text) announce(`Vanish: ${text.length > LONGEST ? `${text.slice(0, LONGEST)} More in the thread.` : text}`);
+    const { loaded, live, turn, turnOf, lastSaid } = view.state();
+    // A copy from the last time is behind: what it lacks already happened.
+    if (!loaded || !live) return;
+    const was = before;
+    before = { turn, of: turnOf, said: lastSaid };
+    const word = news(turn, turnOf, was?.turn === turn && was?.of === turnOf);
+    if (!was) return;
+    const message = underway && lastSaid && lastSaid !== was.said && once(() => setting("screenReaderAnnouncements")) !== "status" ? once(() => messageOf(view, lastSaid)) : null;
+    if (message) {
+      // In one go, or the second would be read before the first.
+      const text = !word ? message : /[.!?:…]$/.test(message) ? `${message} ${word}` : `${message}. ${word}`;
+      quietUntil = Date.now() + Math.min(MOST, Math.max(PAUSE, text.length * PER_CHARACTER));
+      announce(text);
+    } else if (word) {
+      quietUntil = Math.max(quietUntil, Date.now() + PAUSE);
+      announce(word);
+    }
   });
+
   const step = computed(() => (setting("screenReaderAnnouncements") === "everything" ? stepOf(view) : null));
   let said = once(step);
   let timer: number | null = null;
   effect(() => {
     const now = step();
-    if (now === null || now === said) return;
     if (timer !== null) clearTimeout(timer);
+    timer = null;
+    // After a pause the same step is said again.
+    if (now === null) said = null;
+    if (now === null || now === said) return;
     timer = setTimeout(() => {
       said = now;
       quietUntil = Date.now() + PAUSE;

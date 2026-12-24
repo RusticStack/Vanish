@@ -17,6 +17,8 @@ mod secrets;
 mod storage;
 mod tasks;
 
+pub use area::save;
+
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
