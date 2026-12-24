@@ -3,7 +3,7 @@
 import { signal, untracked, type Signal } from "nsh";
 import type { Provider } from "../../../shell/api";
 import type {
-  Account, AccountModel, AccountsData, AccountsState, AuthInteraction, AuthMethod, AuthState, InstallState, ProviderPreferences, UsageLimits, UsageWindow,
+  Account, AccountModel, AccountsData, AccountsState, AuthInteraction, AuthMethod, AuthState, InstallState, UsageLimits, UsageWindow,
 } from "./data";
 
 export type AccountsScenario = "content" | "loading" | "failed" | "fresh" | "installed";
@@ -51,6 +51,7 @@ const account = (id: string, provider: Provider, name: string, rest: Partial<Acc
   builtIn: false,
   changed: false,
   installed: true,
+  canInstall: true,
   version: { claude: "2.4.19", codex: "0.161.0", antigravity: "2026-12-02" }[provider],
   status: "ready",
   auth: { status: "authenticated", email: null, label: null },
@@ -107,15 +108,7 @@ const bare = (installed: boolean) => (item: Account): Account => ({
   models: [], environment: [], limits: null, update: null, message: null, defaultModel: null,
 });
 
-const idle: AuthState = { phase: "idle", message: null, interaction: null };
-const documentation: Record<Provider, string> = {
-  claude: "https://code.claude.com/docs/en/setup",
-  codex: "https://developers.openai.com/codex/cli",
-  antigravity: "https://antigravity.google/docs",
-};
-const installed = (provider: Provider): InstallState => ({
-  phase: "installed", downloadedBytes: 0, totalBytes: null, message: null, canRemove: provider === "antigravity", documentationUrl: documentation[provider],
-});
+const quiet: InstallState = { phase: "idle", operation: null, downloadedBytes: 0, totalBytes: null, message: null };
 
 const authMethods: Record<Provider, readonly AuthMethod[]> = {
   claude: [
@@ -154,17 +147,19 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
     checkedAt: scenario === "loading" || scenario === "failed" ? null : now - MINUTE,
     checking: false,
   });
-  const preferences = signal<ProviderPreferences>({ autoUpdate: false, checkMinutes: 5, idleCompaction: "onReturn" });
   const auth = new Map<string, Signal<AuthState>>();
   const authOf = (id: string) => {
     let found = auth.get(id);
-    if (!found) auth.set(id, (found = signal(idle)));
+    if (!found) auth.set(id, (found = signal<AuthState>({ phase: "idle", flow: null, message: null, methods: authMethods[find(id).provider], interaction: null })));
     return found;
   };
+  const step = (id: string, phase: AuthState["phase"], rest: Partial<AuthState> = {}) =>
+    authOf(id).update((value) => ({ ...value, phase, flow: "flow", message: null, interaction: null, ...rest }));
   const programs = new Map<Provider, Signal<InstallState>>();
-  const program = (provider: Provider) => {
+  const program = (id: string) => {
+    const { provider } = find(id);
     let found = programs.get(provider);
-    if (!found) programs.set(provider, (found = signal<InstallState>(scenario === "fresh" ? { ...installed(provider), phase: "missing", canRemove: false } : installed(provider))));
+    if (!found) programs.set(provider, (found = signal(quiet)));
     return found;
   };
   const find = (id: string) => untracked(list).find((item) => item.id === id)!;
@@ -176,7 +171,7 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
   const finish = (id: string) => {
     const item = find(id);
     const known = all.find((candidate) => candidate.provider === item.provider)!;
-    authOf(id).set({ phase: "succeeded", message: "Signed in.", interaction: null });
+    step(id, "succeeded", { message: "Signed in." });
     patch(id, {
       status: "ready", message: null, models: known.models, limits: known.limits,
       auth: { status: "authenticated", email: "grace@orchard.example", label: known.auth.label },
@@ -186,10 +181,8 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
   return {
     state: () => state(),
     accounts: () => list(),
-    preferences: () => preferences(),
-    auth: (_server, id) => authOf(id)(),
-    methods: (_server, id) => authMethods[find(id).provider],
-    install: (_server, provider) => program(provider)(),
+    signIn: (_server, id) => untracked(() => authOf(id)),
+    install: (_server, id) => untracked(() => program(id)),
 
     refresh: async () => {
       state.update((value) => ({ ...value, checking: true }));
@@ -254,60 +247,56 @@ export function fixtureAccounts(scenario: AccountsScenario = "content"): Account
     },
     reset: async (_server, id) => {
       // The sign-in is the vendor's and stays.
-      patch(id, { name: { claude: "Claude", codex: "Codex", antigravity: "Antigravity" }[find(id).provider], color: null, enabled: false, changed: false, config: {}, environment: [] });
+      const { provider } = find(id);
+      patch(id, { name: { claude: "Claude", codex: "Codex", antigravity: "Antigravity" }[provider], color: null, enabled: provider !== "antigravity", changed: false, config: {}, environment: [] });
     },
     remove: async (_server, id) => {
       list.update((items) => items.filter((item) => item.id !== id));
     },
-    changePreferences: async (_server, change) => preferences.update((value) => ({ ...value, ...change })),
 
     startSignIn: async (_server, id, method) => {
-      authOf(id).set({ phase: "starting", message: null, interaction: null });
+      step(id, "starting");
       await wait(2 * STEP);
-      if (untracked(authOf(id)).phase !== "starting") return;
-      authOf(id).set({ phase: "waiting", message: null, interaction: interaction(find(id).provider, method) });
+      if (untracked(authOf(id)).phase === "starting") step(id, "waiting", { interaction: interaction(find(id).provider, method) });
     },
-    answerSignIn: async (_server, id, _interaction, values) => {
-      const text = Object.values(values).join("");
-      authOf(id).set({ phase: "verifying", message: null, interaction: null });
+    finishSignIn: async (_server, id, _flow, pasted) => {
+      step(id, "verifying");
       await wait(3 * STEP);
-      if (text === "wrong") authOf(id).set({ phase: "failed", message: "The code was not accepted. Start the sign-in again to get a new one.", interaction: null });
+      if (pasted === "wrong") step(id, "failed", { message: "The code was not accepted. Start the sign-in again to get a new one." });
       else finish(id);
     },
-    cancelSignIn: async (_server, id) => authOf(id).set({ phase: "cancelled", message: null, interaction: null }),
+    answerSignIn: async (_server, id) => {
+      step(id, "verifying");
+      await wait(3 * STEP);
+      finish(id);
+    },
+    cancelSignIn: async (_server, id) => step(id, "cancelled"),
     signOut: async (_server, id) => {
       await wait(STEP);
-      authOf(id).set(idle);
+      step(id, "idle", { flow: null });
       patch(id, { status: "error", auth: signedOut, models: [], limits: null, message: null });
     },
 
-    startInstall: async (_server, provider) => {
-      const state = program(provider);
+    startInstall: async (_server, id) => {
+      const state = program(id);
+      const { provider } = find(id);
       const total = { claude: 212_000_000, codex: 96_000_000, antigravity: 340_000_000 }[provider];
-      const set = (change: Partial<InstallState>) => state.update((value) => ({ ...value, ...change }));
-      set({ phase: "resolving", message: null, downloadedBytes: 0, totalBytes: total });
-      await wait(STEP);
-      for (let part = 1; part <= 4; part++) {
-        if (untracked(state).phase === "missing") return;
-        set({ phase: "downloading", downloadedBytes: (total * part) / 4 });
+      for (let part = 0; part <= 4; part++) {
+        if (part > 0 && untracked(state).phase === "idle") return;
+        state.set({ ...quiet, phase: "downloading", operation: "install", downloadedBytes: (total * part) / 4, totalBytes: total });
         await wait(2 * STEP);
       }
-      for (const phase of ["extracting", "verifying"] as const) {
-        if (untracked(state).phase === "missing") return;
-        set({ phase });
-        await wait(STEP);
-      }
-      set({ phase: "installed", canRemove: true });
+      if (untracked(state).phase === "idle") return;
+      state.set({ ...quiet, phase: "verifying", operation: "install" });
+      await wait(STEP);
+      state.set(quiet);
       patchProvider(provider, () => ({ installed: true, version: { claude: "2.4.19", codex: "0.163.0", antigravity: "2026-12-02" }[provider], status: "error", auth: signedOut, message: null }));
     },
-    cancelInstall: async (_server, provider) => program(provider).update((value) => ({ ...value, phase: "missing", downloadedBytes: 0 })),
-    removeProgram: async (_server, provider) => {
-      program(provider).update((value) => ({ ...value, phase: "missing", canRemove: false }));
-      patchProvider(provider, () => ({ installed: false, version: null, status: "warning", update: null }));
-    },
-    updateProgram: async (_server, provider) => {
-      const step = (phase: "running" | "failed", message: string | null) => patchProvider(provider, (item) => ({ update: item.update && { ...item.update, phase, message } }));
-      step("running", null);
+    cancelInstall: async (_server, id) => program(id).set(quiet),
+    updateProgram: async (_server, id) => {
+      const { provider } = find(id);
+      const progress = (phase: "running" | "failed", message: string | null) => patchProvider(provider, (item) => ({ update: item.update && { ...item.update, phase, message } }));
+      progress("running", null);
       await wait(4 * STEP);
       patchProvider(provider, (item) => ({ version: item.update?.latestVersion ?? item.version, update: null }));
     },
