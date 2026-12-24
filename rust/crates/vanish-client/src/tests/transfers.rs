@@ -17,7 +17,7 @@ pub(super) fn answer(tag: &str) -> Option<Exit> {
 }
 
 pub(super) async fn is_plain(stream: &TcpStream) -> bool {
-    let mut start = [0; 12];
+    let mut start = [0; 28];
     while stream
         .peek(&mut start)
         .await
@@ -25,7 +25,10 @@ pub(super) async fn is_plain(stream: &TcpStream) -> bool {
     {
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
-    start.starts_with(b"GET /api/ass")
+    let start = String::from_utf8_lossy(&start);
+    ["GET /api/assets/", "GET /api/preview-stream/down", "POST /api/"]
+        .iter()
+        .any(|plain| start.starts_with(plain))
 }
 
 pub(super) async fn serve(mut stream: TcpStream) {
@@ -35,6 +38,9 @@ pub(super) async fn serve(mut stream: TcpStream) {
     }
     let head = String::from_utf8(head).unwrap();
     assert!(head.contains("x-vanish-app: "), "every client names itself");
+    if head.contains(" /api/preview-stream/") {
+        return preview::serve_files(stream, &head).await;
+    }
     let head = format!(
         "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
         REPORT.len()

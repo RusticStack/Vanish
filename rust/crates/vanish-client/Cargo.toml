@@ -27,7 +27,11 @@ thiserror = "2"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 unicode-width = "0.2"
 vanish-contracts = { path = "../vanish-contracts" }
+vanish-preview-wire = { path = "../vanish-preview-wire" }
 vanish-rpc = { path = "../vanish-rpc" }
+# Of `image` too; used by itself because it writes into memory that is there already.
+zune-core = "0.5"
+zune-jpeg = "0.5"
 
 [dev-dependencies]
 # The fake server of the tests runs beside the client on its own runtime.

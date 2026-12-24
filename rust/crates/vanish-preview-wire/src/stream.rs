@@ -83,6 +83,38 @@ impl Open {
     }
 }
 
+/// Path and query of a file the page downloaded.
+#[must_use]
+pub fn download_path(thread: &str, tab: &str, id: &str) -> String {
+    format!("{PATH}/download?{}", query(thread, tab, "id", id))
+}
+
+/// Path and query that take the files for a page's file chooser ([`crate::upload`]).
+#[must_use]
+pub fn upload_path(thread: &str, tab: &str, chooser: &str) -> String {
+    format!("{PATH}/upload?{}", query(thread, tab, "chooser", chooser))
+}
+
+fn query(thread: &str, tab: &str, name: &str, value: &str) -> String {
+    format!(
+        "threadId={}&tabId={}&{name}={}",
+        encode_component(thread),
+        encode_component(tab),
+        encode_component(value)
+    )
+}
+
+/// The thread, the tab and the `name` of [`download_path`] or [`upload_path`].
+#[must_use]
+pub fn parse_query(query: &str, name: &str) -> Option<(String, String, String)> {
+    let find = |wanted: &str| {
+        url::form_urlencoded::parse(query.as_bytes())
+            .find_map(|(key, value)| (key == wanted).then(|| value.into_owned()))
+            .filter(|value| !value.is_empty())
+    };
+    Some((find("threadId")?, find("tabId")?, find(name)?))
+}
+
 /// Who may use the page now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -367,6 +399,17 @@ mod tests {
             (odd.max_width, odd.max_height, odd.quality),
             (MAX_FRAME_WIDTH, 800, 70)
         );
+    }
+
+    #[test]
+    fn a_download_is_asked_for_by_its_three_names() {
+        let path = download_path("a&b", "tab 1", "x/y");
+        let query = path.strip_prefix("/api/preview-stream/download?").unwrap();
+        assert_eq!(
+            parse_query(query, "id"),
+            Some(("a&b".to_owned(), "tab 1".to_owned(), "x/y".to_owned()))
+        );
+        assert_eq!(parse_query(query, "chooser"), None);
     }
 
     #[test]

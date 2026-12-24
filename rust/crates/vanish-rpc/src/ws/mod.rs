@@ -10,8 +10,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, Wr
 
 use deflate::{Compressor, Decompressor, InflateError, Params};
 
-pub(crate) use handshake::connect;
-pub use handshake::{HandshakeError, Upgrade, UpgradeRequest, accept};
+pub use handshake::{HandshakeError, Upgrade, UpgradeRequest, accept, connect};
 
 /// The largest message a server accepts, the default of the `ws` package.
 pub const MAX_MESSAGE_BYTES: usize = 100 * 1024 * 1024;
