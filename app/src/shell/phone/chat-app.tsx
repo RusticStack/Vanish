@@ -4,7 +4,10 @@ import "../start";
 import "./sample-computer";
 import "../../ui/fonts";
 import "../provide";
-import { mount } from "nsh";
+import { host, mount } from "nsh";
+import { receive } from "../../features/phone/shared";
 import { Phone } from "./Phone";
 
+// What another app shares comes from Android; a test sends it here.
+host.on("shared", (data) => receive(data as Parameters<typeof receive>[0]));
 mount(Phone);

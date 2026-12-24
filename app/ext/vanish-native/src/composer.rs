@@ -46,7 +46,21 @@ thread_local! {
 }
 
 pub fn register(registry: &mut Registry) {
-    registry.class::<Composer>();
+    registry.class::<Composer>().module::<NewChats>();
+}
+
+/// New chats before their first message.
+#[module]
+pub struct NewChats;
+
+#[module]
+impl NewChats {
+    /// The id that the next new chat of a project gets. What is opened beside the unsent chat
+    /// belongs to it.
+    pub fn id(server: String, project: Option<String>) -> String {
+        let project = project.map(|project| Id::from(project.as_str()));
+        state::next_chat(&ServerKey::new(server), project.as_ref()).to_string()
+    }
 }
 
 /// Everything the composer of one target needs. All instances of a target share what the user

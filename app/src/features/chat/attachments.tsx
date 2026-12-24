@@ -2,8 +2,9 @@
 import { Image, Scroll, signal, Text, View } from "nsh";
 import type { ChatFile, ChatPrompt, ChatShot } from "vanish-native";
 import { attempt } from "../../shell/api";
+import { openAttachment } from "../../shell/files";
 import { Button, ContextMenu, cx, fileIcon, Icon, Popover, tooltip } from "../../ui";
-import { loading, mediaMenu, openOutside, save, type Asset } from "./assets";
+import { loading, mediaMenu, save, type Asset } from "./assets";
 import { Picture, Playable, show } from "./images";
 import { TextButton } from "./parts";
 import { once, type ChatView } from "./view";
@@ -157,7 +158,7 @@ export function AnswerFiles(props: { view: ChatView; files: readonly ChatFile[] 
 }
 
 function openFileOf(view: ChatView, file: ChatFile) {
-  if (file.kind === "file") void attempt(`Could not open ${file.name}`, openOutside(view, assetOf(file)));
+  if (file.kind === "file") openAttachment(file.id, file.name);
   else show(view, assetOf(file));
 }
 

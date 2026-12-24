@@ -1,27 +1,23 @@
 // Stands in place of the composer in a subagent that its provider runs by itself.
-import { announce, cleanup, computed, effect, Scroll, signal, Text, View } from "nsh";
+import { announce, cleanup, computed, effect, Scroll, signal, Text, untracked, View } from "nsh";
 import { ChatAlone, type ChatChild, type ChatLone } from "vanish-native";
 import { navigate, type ChatRef } from "../../shell/api";
+import { instanceState } from "../../shell/instance";
 import { Button, cx, Dialog, Icon, ProviderIcon } from "../../ui";
 
 /** The chat's own state while nobody can write to it, else null. */
 export function aloneChat(chat: () => ChatRef | null) {
-  const alone = signal<ChatLone | null>(null);
-  effect(() => {
+  const lone = computed(() => {
     const now = chat();
-    if (!now) {
-      alone.set(null);
-      return;
-    }
+    if (!now) return null;
     const source = new ChatAlone(now.server, now.thread);
-    alone.set(source.now());
-    const stop = source.onChange(() => alone.set(source.now()));
-    return () => {
-      stop();
-      source.dispose();
-    };
+    return untracked(() => instanceState(source, () => source.now()));
   });
-  return alone;
+  effect(() => {
+    const followed = lone();
+    if (followed) cleanup(followed.end);
+  });
+  return computed(() => lone()?.state() ?? null);
 }
 
 /** Whether messages can be written to a chat. */

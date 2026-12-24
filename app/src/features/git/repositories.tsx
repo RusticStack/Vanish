@@ -4,7 +4,7 @@ import { signal, Text, untracked, View } from "nsh";
 import { Button as Press } from "nsh/base";
 import { Checkout, ChatRepositories, type ChatRepository, type GitPlace, type WorkspaceState } from "vanish-native";
 import { DiffStat } from "../../shell/api";
-import { Button, Checkbox, cx, focusRing, Icon, Input, Menu, type MenuEntry, PanelRow, phone, Popover, ScrollArea, SearchInput, Spinner, toast } from "../../ui";
+import { Button, Checkbox, cx, focusRing, Icon, Input, Menu, type MenuEntry, onPhone, PanelRow, phone, Popover, ScrollArea, SearchInput, Spinner, toast } from "../../ui";
 import { errorText, follow } from "./data";
 import { GitActions } from "./section";
 import { chosenRepositories, chooseRepositories, repositoriesBranch, setRepositoriesBranch } from "./workspace";
@@ -54,7 +54,7 @@ export function RepositoryChoice(props: { server: string; projectId: string | nu
         />
       }
     >
-      <View class="w-80">
+      <View class={onPhone() ? "w-full" : "w-80"}>
         <If when={all().length > FILTERED}>
           <View class="border-b border-border p-1.5">
             <SearchInput bare autoFocus size="sm" accessibilityLabel="Filter repositories" placeholder="Filter repositories" value={query()} onChange={query.set} />

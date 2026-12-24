@@ -1,11 +1,10 @@
 // Where the pictures and files of a chat are loaded from.
 import { Clipboard, computed, effect, openUrl, signal } from "nsh";
-import { FileDialog } from "nsh/desktop";
 import { ChatFeed, type ChatAddress, type ChatAssetKind } from "vanish-native";
-import { attempt, chatKey } from "../../shell/api";
+import { attempt, chatKey, saveAs, shareAs } from "../../shell/api";
 import { copyReference } from "../../shell/copy";
 import { fullPath, openFile, relativePath } from "../../shell/files";
-import { toast, type MenuEntry } from "../../ui";
+import { onPhone, toast, type MenuEntry } from "../../ui";
 import { once, type ChatView } from "./view";
 import { openWeb } from "./web";
 
@@ -128,13 +127,11 @@ async function load(asset: Asset) {
   return new Uint8Array(await answer.arrayBuffer());
 }
 
+const copyTo = (view: ChatView, asset: Asset) => async (path: string) =>
+  asset.kind === "web" ? ChatFeed.saveBytes(await load(asset), path) : view.feed.saveAsset(asset.kind, asset.at, asset.index ?? null, path);
+
 /** Asks where to, and saves a copy there. */
-export async function save(view: ChatView, asset: Asset) {
-  const path = await FileDialog.saveFile({ fileName: fileName(asset) });
-  if (!path) return;
-  if (asset.kind === "web") await ChatFeed.saveBytes(await load(asset), path);
-  else await view.feed.saveAsset(asset.kind, asset.at, asset.index ?? null, path);
-}
+export const save = (view: ChatView, asset: Asset) => saveAs(fileName(asset), copyTo(view, asset));
 
 /** Attaches it to the message that is written in the chat. */
 export async function addToChat(view: ChatView, asset: Asset) {
@@ -160,6 +157,7 @@ export function mediaMenu(view: ChatView, asset: Asset): MenuEntry[] {
     asset.kind === "file" && { label: "Open in file viewer", icon: "panel-right-open", onSelect: () => void openFile(view.chat, asset.at, { in: "panel" }) },
     asset.kind === "web" && isWebPage.test(asset.at) && { label: "Open original", icon: "external-link", onSelect: () => void openWeb(asset.at) },
     { label: `Save ${what}`, icon: "download", onSelect: () => void attempt(`Could not save ${what}`, save(view, asset)) },
+    onPhone() && { label: `Share ${what}`, icon: "share-2", onSelect: () => void attempt(`Could not share ${what}`, shareAs(fileName(asset), copyTo(view, asset))) },
     !asset.media && { label: "Copy image", icon: "image", onSelect: () => void attempt("Could not copy image", copyPicture(view, asset)) },
   ];
 }
