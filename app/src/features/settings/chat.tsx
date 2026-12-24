@@ -1,6 +1,4 @@
-// The "chat" settings page. A placeholder: whoever builds the page owns this file.
-import { Placeholder } from "../../shell/api";
+// The composer, follow-ups, and what a chat shows.
+import { CataloguePage } from "./page";
 
-export function ChatPage() {
-  return <Placeholder name="Settings: chat" icon="settings" />;
-}
+export const ChatPage = () => <CataloguePage page="chat" />;

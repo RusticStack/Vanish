@@ -3,22 +3,23 @@ import { page } from "./scenario";
 
 test("an account is added with its own name and signs in with the code of the vendor's page", async () => {
   const app = await page("providers");
+  const code = "role:dialog[Sign in to “Night shift”] >> label:Code";
   await app.press("role:button[Add account]");
   await app.waitFor("role:dialog[Add account]");
-  await app.type("label:Name", "Night shift");
+  await app.type("role:dialog[Add account] >> label:Name", "Night shift");
   await app.press("role:dialog[Add account] >> role:button[Add account]");
   await app.waitFor("role:dialog[Sign in to “Night shift”]");
   await app.press("role:dialog[Sign in to “Night shift”] >> role:button[Sign in]");
-  await app.waitFor("label:Code");
-  await app.press("role:button[Open browser]");
+  await app.waitFor(code);
+  await app.press("role:dialog[Sign in to “Night shift”] >> role:button[Open browser]");
   await app.waitUntil(() => app.openedUrls().some((url) => url.startsWith("https://claude.ai/")));
-  await app.type("label:Code", "wrong");
-  await app.submit("label:Code");
+  await app.type(code, "wrong");
+  await app.submit(code);
   await app.waitFor("The code was not accepted. Start the sign-in again to get a new one.");
-  await app.press("role:button[Try again]");
-  await app.waitFor("label:Code");
-  await app.type("label:Code", "abc#123");
-  await app.submit("label:Code");
+  await app.press("role:dialog[Sign in to “Night shift”] >> role:button[Try again]");
+  await app.waitFor(code);
+  await app.type(code, "abc#123");
+  await app.submit(code);
   await app.waitFor("Ready. It can be chosen in every new chat.");
   await app.press("role:button[Done]");
   await app.waitFor("role:button[Night shift, Signed in]");
@@ -26,15 +27,17 @@ test("an account is added with its own name and signs in with the code of the ve
 
 test("a name that is taken and a refused save keep what was typed", async () => {
   const app = await page("providers");
+  const name = "role:dialog[Add account] >> label:Name";
   await app.press("role:button[Add account]");
-  await app.type("label:Name", "Studio");
-  await app.submit("label:Name");
+  await app.waitFor(name);
+  await app.type(name, "Studio");
+  await app.submit(name);
   await app.waitFor("Another account has this name.");
-  await app.clear("label:Name");
-  await app.type("label:Name", "Refused");
-  await app.submit("label:Name");
+  await app.clear(name);
+  await app.type(name, "Refused");
+  await app.submit(name);
   await app.waitFor("Could not add the account");
-  expect(app.value("label:Name")).toBe("Refused");
+  expect(app.value(name)).toBe("Refused");
 });
 
 test("signing out asks first and leaves the account in the list", async () => {
@@ -50,21 +53,33 @@ test("signing out asks first and leaves the account in the list", async () => {
   await app.waitFor("role:button[Claude Work, Not signed in]");
 });
 
-test("the owner chooses the default account and turns one off", async () => {
+test("one account starts all new chats, also in place of another provider's, and the choice can be taken back", async () => {
   const app = await page("providers");
-  await app.press("role:button[Claude Work, Signed in]");
-  await app.press("role:button[Make default]");
-  await app.waitFor("New chats with Claude Code start with this account.");
-  await app.press("role:switch[Use Claude Work]");
-  await app.waitFor("role:button[Claude Work, Off]");
-  await app.waitFor("It is off. Turn it on, or make another account the default.");
+  await app.press("role:button[Codex, Signed in]");
+  await app.waitFor("They start with “Claude” now.");
+  await app.press("role:button[Use for new chats]");
+  await app.waitFor("They start with this account and GPT-6.1 Codex, unless a project has its own choice.");
+  await app.press("role:button[Claude, Signed in]");
+  await app.waitFor("They start with “Codex” now.");
+  await app.press("role:button[Codex, Signed in]");
+  await app.press("role:button[Let Vanish choose]");
+  await app.waitFor("Vanish chooses the account now.");
+});
+
+test("an account that is signed out or off cannot start new chats, and the page says why", async () => {
+  const app = await page("providers");
+  await app.press("role:button[Studio, Not signed in]");
+  await app.waitFor("Sign in first to start new chats with this account.");
+  await app.press("role:button[Claude, Signed in]");
+  await app.press("role:switch[Use Claude]");
+  await app.waitFor("They should start with this account, but it is off. Turn it on, or let Vanish choose.");
 });
 
 test("limits say how much is used and when they start over", async () => {
   const app = await page("providers", {}, { clock: { time: new Date(2026, 11, 23, 14, 0) } });
   await app.press("role:button[Claude, Signed in]");
   await app.waitFor("63% used");
-  await app.waitFor("Resets in 2h 15m, today 16:14");
+  await app.waitFor("Resets in 2h 14m, today 16:14");
   await app.waitFor("92% used");
 });
 
