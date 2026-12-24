@@ -1,6 +1,6 @@
 // Choosing a model and what it lets one choose, for the rows that name one.
 import { signal, effect, Text, View } from "nsh";
-import { ModelChoices, type ModelChoice } from "vanish-native";
+import type { ModelChoice } from "vanish-native";
 import { client } from "../../shell/api";
 import { Button, Combobox, Popover, Select, type Option } from "../../ui";
 import type { Bound } from "./bound";
@@ -8,6 +8,7 @@ import type { Entry } from "./catalogue/types";
 import { bind } from "./bound";
 import { SettingRow } from "./row";
 import { scope } from "./scope";
+import { settingsData } from "./source";
 
 interface Selection {
   instanceId: string;
@@ -21,7 +22,10 @@ function useModels() {
   effect(() => {
     const server = scope().server ?? client().connections().find((connection) => connection.connected)?.server;
     if (server === undefined) models.set([]);
-    else ModelChoices.onChange(server, models.set);
+    else {
+      models.set(settingsData().ModelChoices.now(server));
+      settingsData().ModelChoices.onChange(server, models.set);
+    }
   });
   return models;
 }
