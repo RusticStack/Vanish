@@ -1,5 +1,5 @@
 //! Plays every recorded Claude transcript through the bridge (worker and fake SDK of
-//! `vanish-claude`) and compares the records with what the TypeScript adapter made of the same
+//! `vanish-claude`) and compares the records with what the original's adapter made of the same
 //! transcript (`vanish-claude/tests/fixtures/adapter`).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -205,7 +205,7 @@ async fn env(dir: &std::path::Path) -> Env {
     }
 }
 
-/// The policy each scenario runs under (`testkit/fixtures/shared.ts`).
+/// The policy each scenario runs under.
 fn policy(name: &str, cwd: &str) -> Value {
     let read_only = json!({ "type": "readOnly", "access": { "type": "fullAccess" } });
     let workspace = json!({ "type": "workspaceWrite", "writableRoots": [] });

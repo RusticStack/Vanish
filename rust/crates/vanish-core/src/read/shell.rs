@@ -1,5 +1,5 @@
-//! The shell row of a thread (`ProjectionStore.ts`, `threadShellFromProjection`), derived from
-//! narrow indexed reads so that a long chat costs what a short one does.
+//! The shell row of a thread, derived from narrow indexed reads so that a long chat costs what a
+//! short one does.
 
 use serde_json::{Map, Value, json};
 use vanish_contracts::{
@@ -720,8 +720,7 @@ fn watch_tasks(pull_requests: &[Value]) -> Vec<Map<String, Value>> {
         .collect()
 }
 
-/// What a thread's background work looks like once its run has ended
-/// (`orchestrationV2PendingBackgroundWork.ts`).
+/// What a thread's background work looks like once its run has ended.
 #[expect(
     clippy::too_many_lines,
     reason = "one derivation, in the order of the original"

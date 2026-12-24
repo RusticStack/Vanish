@@ -1,5 +1,5 @@
-//! The tables (DESIGN.md section 2). Every record keeps its contract JSON in `body`; a column
-//! exists only where SQL filters, joins or sorts on it. Times are integer milliseconds.
+//! The tables. Every record keeps its contract JSON in `body`; a column exists only where SQL
+//! filters, joins or sorts on it. Times are integer milliseconds.
 
 use vanish_db::Schema;
 

@@ -1,6 +1,5 @@
-//! Checkpoints of the folders a thread works in: the baseline before a turn, and the capture
-//! after it (`CheckpointService.ts`, `CheckpointCaptureService.ts`, `RunFinalizationService.ts`).
-//! The git work is `vanish_git`.
+//! Checkpoints of the folders a thread works in: the baseline before a turn, and the capture after
+//! it. The git work is `vanish_git`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};

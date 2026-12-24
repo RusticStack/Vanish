@@ -12,7 +12,7 @@ Vanish uses [Tailscale](https://tailscale.com) to reach your other PCs. There is
 2. Start Vanish on the other computer.
 3. It shows under **Your other computers**. Turn its switch on.
 
-The other computer is reachable for as long as Vanish's server runs there. When you quit the app there while it is connected, Vanish asks whether the server goes on. **Let them go on** in **Settings → General → Quitting while something runs** answers that for good.
+The other computer is reachable for as long as Vanish's server runs there. When you quit the app there while it is connected, Vanish asks whether the server goes on. **Let them go on** in **Settings → General → Quitting while something runs** answers that for good. The server can also [start with that computer](command-line.md#start-with-the-computer), before anybody opens the app.
 
 Only devices that are signed in to Tailscale as you can connect. Computers with a Tailscale tag are not shown.
 

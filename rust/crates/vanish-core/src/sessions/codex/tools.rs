@@ -1,5 +1,4 @@
-//! What a Codex tool item looks like on screen (`CodexToolPresentation.ts` and the dynamic
-//! tool, patch and search helpers of `CodexAdapter.ts`).
+//! What a Codex tool item looks like on screen.
 
 use std::sync::LazyLock;
 

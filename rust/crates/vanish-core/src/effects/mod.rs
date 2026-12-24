@@ -1,6 +1,4 @@
-//! The outbox workers and what they run (`EffectWorker.ts`, the claim rules of
-//! `EffectOutbox.ts`, `ProviderTurnStartService.ts`, `ProviderTurnControlService.ts`,
-//! `Checkpoint*Service.ts`, cleanup).
+//! The outbox workers and what they run.
 
 mod checkpoint;
 mod cleanup;
@@ -48,8 +46,8 @@ pub fn checkpoint_refs_of(scope_id: &vanish_contracts::CheckpointScopeId) -> Str
     checkpoint::scope_ref(scope_id, "ordinal/")
 }
 
-/// The lane's limits: at most `running` effects at once, `hard_cap` including those that
-/// wait for a slot, which give up their place after `slot_wait` (DESIGN.md section 3).
+/// The lane's limits: at most `running` effects at once, `hard_cap` including those that wait for a
+/// slot, which give up their place after `slot_wait`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LaneLimits {
     pub running: usize,

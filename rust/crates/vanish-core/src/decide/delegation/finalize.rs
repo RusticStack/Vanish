@@ -1,7 +1,5 @@
-//! The reactions that bring a delegated task's result back to its parent
-//! (`finalizeAppOwnedSubagent`, `finalizeDelegatedCompletionDelivery` and
-//! `reopenUnreadDelegatedSteers` in `Orchestrator.ts`). Each is a server command the reactions
-//! send, so it reads and writes under the parent's lock. Package D.
+//! The reactions that bring a delegated task's result back to its parent. Each is a server command
+//! the reactions send, so it reads and writes under the parent's lock.
 
 use std::collections::{BTreeMap, BTreeSet};
 

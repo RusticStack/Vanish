@@ -1020,8 +1020,8 @@ fn without_ids(mut events: Vec<Value>) -> Value {
     Value::Array(events)
 }
 
-/// Every run ending the TypeScript code wrote in its replays: the provider reports the same end
-/// of turn on the same state, and the store gets the same events.
+/// Every run ending the original wrote in its replays: the provider reports the same end of turn on
+/// the same state, and the store gets the same events.
 #[tokio::test]
 async fn recorded_run_endings_are_written_as_today() -> Outcome {
     let fixture = Fixture::load("writes")?;
@@ -1149,8 +1149,8 @@ fn recorded_session(events: &[Value]) -> Option<(&'static str, Vec<String>, Valu
     Some((kind, threads, first["payload"].clone()))
 }
 
-/// What the TypeScript code wrote when a session opened, reported itself or ended: the same on
-/// our session, from the same state, writes the same events.
+/// What the original wrote when a session opened, reported itself or ended: the same on our
+/// session, from the same state, writes the same events.
 #[tokio::test]
 async fn recorded_session_writes_are_written_as_today() -> Outcome {
     let fixture = Fixture::load("writes")?;
@@ -1165,7 +1165,7 @@ async fn recorded_session_writes_are_written_as_today() -> Outcome {
             continue;
         };
         checked += 1;
-        // With a real clock the TypeScript code reads it twice for one release.
+        // With a real clock the original reads it twice for one release.
         if payload["status"] != "ready" {
             for event in &mut expected {
                 if event["type"] == kind {

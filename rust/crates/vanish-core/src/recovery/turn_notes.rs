@@ -1,5 +1,5 @@
-//! What a turn that starts now has to be told about work that a restart, a server failure or a
-//! Stop ended (the context part of `ProviderTurnStartService.ts`).
+//! What a turn that starts now has to be told about work that a restart, a server failure or a Stop
+//! ended.
 
 use std::collections::BTreeSet;
 
