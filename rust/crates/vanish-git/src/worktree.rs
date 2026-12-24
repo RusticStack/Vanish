@@ -21,7 +21,7 @@ use crate::error::{GitCommandError, OutputStream};
 use crate::git::{GitOutput, chomp, split_nul};
 use crate::paths;
 use crate::refs::repository_cwd;
-use crate::t3_project::{PROJECT_FILE_NAME, parse_project_file};
+use crate::vanish_project::{PROJECT_FILE_NAME, parse_project_file};
 
 /// Git's own removal and the checks that mirror it share one bound.
 const REMOVE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
