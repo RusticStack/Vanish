@@ -437,6 +437,7 @@ async fn play(
                         .await
                         .expect("send");
                 }
+                Event::Unknown { kind } if kind == "replay_done" => {}
                 Event::Unknown { kind } if kind == "replay_interrupt" => {
                     session.interrupt().await.expect("interrupt");
                 }
