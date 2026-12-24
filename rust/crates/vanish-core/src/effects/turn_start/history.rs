@@ -107,8 +107,12 @@ impl Effects {
                     let Some(source) = by_id.get(&attempt.run_id) else {
                         continue;
                     };
-                    if !loaded.is_slash_run(source) {
-                        last_prompt = last_prompt.max(source.ordinal);
+                    if source.ordinal <= last_prompt {
+                        continue;
+                    }
+                    let request = reads::message(conn, &source.user_message_id)?;
+                    if !request.is_some_and(|request| start_context::is_slash_request(&request)) {
+                        last_prompt = source.ordinal;
                     }
                 }
                 let attachments = start_context::request_attachments(

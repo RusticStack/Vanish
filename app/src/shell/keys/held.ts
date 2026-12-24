@@ -5,9 +5,10 @@ import { effect, lifecycle, linkedSignal, type KeyEvent } from "nsh";
 // A shortcut is over before this; only a key that rests shows the hints.
 const REST = 200;
 
-// A window that loses the focus hears no release, so both start anew with it.
+// A window that loses the focus hears no release, so all start anew with it.
 const held = linkedSignal(() => (lifecycle(), false));
 const shift = linkedSignal(() => (lifecycle(), false));
+const control = linkedSignal(() => (lifecycle(), false));
 let timer: number | null = null;
 
 function forget() {
@@ -23,6 +24,7 @@ function release() {
 export const modHeld = () => held();
 /** For presses, which do not say which keys were down. */
 export const shiftHeld = () => shift();
+export const controlHeld = () => control();
 
 /** Drops a rest that has begun when the window loses the focus. */
 export function useHeldKeys() {
@@ -35,12 +37,15 @@ export function useHeldKeys() {
 export const heldKeys = {
   onKeyDown: (event: KeyEvent) => {
     if (event.key === "Shift") shift.set(true);
+    if (event.key === "Control") control.set(true);
     if (event.key !== "Control") return release();
     if (event.repeat || timer !== null) return;
     timer = setTimeout(() => held.set(true), REST);
   },
   onKeyUp: (event: KeyEvent) => {
     if (event.key === "Shift") shift.set(false);
-    if (event.key === "Control") release();
+    if (event.key !== "Control") return;
+    control.set(false);
+    release();
   },
 };
