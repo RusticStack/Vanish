@@ -3,7 +3,7 @@
 import { View } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { SettingsNav } from "../features/settings/Nav";
-import { AgentNewsNotice, MachineWarningButton, Sidebar, UndoNotice } from "../features/sidebar";
+import { AgentNewsNotice, lastUndo, MachineWarningButton, Sidebar, UndoNotice } from "../features/sidebar";
 import { Button } from "../ui";
 import { Brand } from "./brand/Brand";
 import { runCommand } from "./commands";
@@ -49,7 +49,8 @@ function Footer() {
         <Button variant="ghost" size="sm" icon="arrow-left" label="Back" onPress={leaveUtility} />
       </If>
       <View class="min-w-0 flex-1 flex-row"><UndoNotice /></View>
-      <UpdateNotice />
+      {/* The way back is offered for seconds, and both do not fit. */}
+      <If when={!lastUndo()}><UpdateNotice /></If>
       <MachineWarningButton />
     </View>
   );

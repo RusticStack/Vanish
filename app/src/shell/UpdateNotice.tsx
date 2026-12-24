@@ -1,6 +1,6 @@
 // A newer version of Vanish: what is new in it, how far an update is, and the quiet notice.
 import { openUrl, signal, Text, View } from "nsh";
-import { Button, Icon, ListRow, Popover, Progress, ScrollArea } from "../ui";
+import { Button, cx, Icon, ListRow, Popover, Progress, ScrollArea } from "../ui";
 import { onPhone } from "../ui/form";
 import { navigate } from "./navigation";
 import { announcedVersion, cancelUpdate, hideUpdate, newVersion, update, updateProgress, updateStep, updateTrouble } from "./updates";
@@ -9,6 +9,7 @@ const RELEASES = "https://github.com/RusticStack/Vanish/releases/latest";
 
 /** The notes of a release: headings, and lines that start with a dash. */
 export function ReleaseNotes(props: { notes: string }) {
+  const size = onPhone() ? "text-sm" : "text-xs";
   const lines = () => props.notes.split("\n").map((line) => line.trim()).filter(Boolean);
   return (
     <View class="gap-1" role="group" accessibilityLabel="What is new">
@@ -16,11 +17,11 @@ export function ReleaseNotes(props: { notes: string }) {
         {(line) => (
           <If
             when={line().startsWith("- ")}
-            else={<Text class="pt-1 text-xs font-medium text-foreground">{line().replace(/^#+ /, "")}</Text>}
+            else={<Text class={cx("pt-1 font-medium text-foreground", size)}>{line().replace(/^#+ /, "")}</Text>}
           >
             <View class="flex-row gap-2">
-              <View class="mt-1.5 size-1 rounded-full bg-muted-foreground" />
-              <Text class="min-w-0 flex-1 text-xs text-muted-foreground select-text">{line().slice(2)}</Text>
+              <View class={cx("size-1 rounded-full bg-muted-foreground", onPhone() ? "mt-2" : "mt-1.5")} />
+              <Text class={cx("min-w-0 flex-1 text-muted-foreground select-text", size)}>{line().slice(2)}</Text>
             </View>
           </If>
         )}
