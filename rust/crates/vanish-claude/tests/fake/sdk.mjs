@@ -131,6 +131,33 @@ async function* scripted(input, options) {
       // A request that is never answered.
       yield { type: "system", subtype: "status", status: "requesting" };
       await new Promise(() => {});
+    } else if (command === "suggest") {
+      yield result("done");
+      // Predicted after the result, where the session was started to ask for it.
+      if (options.promptSuggestions) yield { type: "prompt_suggestion", suggestion: "Run the tests" };
+    } else if (command === "switch") {
+      yield { type: "system", subtype: "model_refusal_fallback", uuid: "f1", level: "warning", content: "Switched model.", original_model: "claude-sonnet-4-6", fallback_model: "claude-haiku-4-5" };
+      yield result("done");
+    } else if (command === "plan") {
+      // Enters plan mode by itself and stays there.
+      input.mode = "plan";
+      yield { type: "system", subtype: "status", status: null, permissionMode: "plan" };
+      yield result("planned");
+    } else if (command === "mode") {
+      yield result(input.mode ?? options.permissionMode);
+    } else if (command === "held") {
+      yield result("done");
+      yield { type: "system", subtype: "peer_message_hold", hold_id: "h1", state: "held", cause: "mode-mismatch", from_name: "reviewer" };
+    } else if (command === "pane") {
+      // A mod holds the turn until the user acts in its pane.
+      yield { type: "system", subtype: "ui_panes", focus_requested_id: "p1", panes: [{ id: "p1", plugin: "gatekeeper" }] };
+      await new Promise(() => {});
+    } else if (command === "dropped") {
+      // A prompt reported done without ever being started on.
+      yield { type: "command_lifecycle", command_uuid: value.uuid, state: "completed" };
+    } else if (command === "as-root") {
+      options.stderr("--dangerously-skip-permissions cannot be used with root/sudo privileges for security reasons\n");
+      throw new Error("Claude Code process exited with code 1");
     } else if (command === "init") {
       yield { type: "system", subtype: "init", session_id: "s1", permissionMode: "default" };
       yield result("started");
@@ -192,6 +219,7 @@ export function query({ prompt, options }) {
     return true;
   };
   run.setModel = async (model) => ({ model });
+  run.setPermissionMode = async (mode) => (input.mode = mode);
   run.initializationResult = async () => ({
     commands: [{ name: "init", description: "Set up", argumentHint: "" }],
     models: [],

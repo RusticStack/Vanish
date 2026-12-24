@@ -1,4 +1,4 @@
-// Pulling, how commits and pull requests are written, and the GitHub program.
+// Pulling, how commit messages are written, and the GitHub program.
 import { computed } from "nsh";
 import { serverBound, bind } from "./bound";
 import type { Entry } from "./catalogue/types";
@@ -28,8 +28,8 @@ function WritingStyleRow(props: { entry: Entry }) {
           <TextControl
             class="w-full"
             lines
-            label="Custom commit and pull request instructions"
-            placeholder="Keep commit subjects under 60 characters. Keep pull request descriptions short and plain."
+            label="Custom instructions for commit messages"
+            placeholder="Keep the subject under 60 characters. Say why, not what."
             bound={instructions}
           />
         ) : null

@@ -8,8 +8,7 @@ use super::PageError;
 use super::tags::{decoded, pattern};
 
 /// The attributes of a start tag, where a quoted value may hold a `>`.
-const ATTRIBUTES: &str =
-    r#"(?:=[\t\n\x0c\r ]*(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s>]*)|[^>])*"#;
+const ATTRIBUTES: &str = r#"(?:=[\t\n\x0c\r ]*(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s>]*)|[^>])*"#;
 /// `vmin` stays: the width of the frame caps it.
 const LENGTH: &str = r"[+-]?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:e[+-]?[0-9]+)?[sld]?v(?:h|b|max)";
 
@@ -49,8 +48,8 @@ fn length<'a>(text: &'a str, lengths: &Regex, joins: &[char]) -> Option<&'a str>
         let length = found.get(1)?;
         let before = text.get(..length.start())?.chars().next_back();
         let after = text.get(length.end()..)?.chars().next();
-        let part = before.is_some_and(|c| is_word(c) || joins.contains(&c))
-            || after.is_some_and(is_word);
+        let part =
+            before.is_some_and(|c| is_word(c) || joins.contains(&c)) || after.is_some_and(is_word);
         (!part).then_some(length.as_str())
     })
 }

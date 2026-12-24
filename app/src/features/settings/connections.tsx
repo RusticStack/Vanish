@@ -1,5 +1,5 @@
-// The computers this app works with. Nobody signs in here: this computer, the owner's others over
-// Tailscale, and servers over ssh.
+// The computers this app works with. Nobody signs in here: this computer and its WSL distributions,
+// the owner's others over Tailscale, and servers over ssh.
 import { computed, signal, Text, View } from "nsh";
 import { confirm, prompt } from "../../shell/api";
 import { Button, EmptyState, Icon, Menu, Select, SettingsGroup, SettingsRow, Skeleton, Switch } from "../../ui";
@@ -146,6 +146,13 @@ export function ConnectionsPage() {
       ) : (
         <View class="gap-6">
           <If when={of("local")[0]}>{(machine) => <ThisComputer machine={machine()} />}</If>
+          <If when={of("wsl").length > 0}>
+            <SettingsGroup title="Linux on this computer" description="WSL distributions. Switch one on to run projects and agents in it.">
+              <Each of={of("wsl")} key={(machine) => machine.id}>
+                {(machine) => <MachineRow machine={machine()} />}
+              </Each>
+            </SettingsGroup>
+          </If>
           <If when={data.tailscale().phase === "on"}>
             <SettingsGroup title="Your other computers" description="Found in your Tailscale network. No sign-in needed.">
               <If when={of("tailscale").length === 0}>

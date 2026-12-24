@@ -83,7 +83,6 @@ export function nativeComposing(target: Target): Composing {
 
     setFavorite: (model, on) => rust.setFavorite(model, on),
     leastBusy: () => rust.leastBusy(),
-    moveTo: async (to) => rust.moveTo(to.server, to.projectId),
     history: (before) => rust.history(before),
     modeLimits: () => rust.modeLimits(),
     filesOf,

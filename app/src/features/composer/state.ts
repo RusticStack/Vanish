@@ -3,8 +3,25 @@
 import { batch, cleanup, signal, untracked, type Signal } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { draft, setDraft } from "../../shell/api";
-import type { AgentRequest, Composing, ModelSelection, Question, QueuedEdit } from "./data";
+import { newChat } from "../../shell/new-chat";
+import type { AgentRequest, Composing, ModelSelection, Question, QueuedEdit, Target } from "./data";
 import { EMPTY_ANSWER, TYPING_PAUSE, type AnswerDraft } from "./logic";
+
+/** By the chat that the unsent one will be, so they go with it when it is set aside. */
+const several = signal<ReadonlyMap<string, readonly ModelSelection[]>>(new Map());
+
+/** The models that all get the first message of a new chat. None means the chosen one. */
+export const severalModels = (target: Target) => (target.chat || target.projectId === null ? [] : (several().get(newChat(target).thread) ?? []));
+
+export function setSeveralModels(target: Target, models: readonly ModelSelection[]) {
+  const id = untracked(() => newChat(target).thread);
+  several.update((now) => {
+    const next = new Map(now);
+    if (models.length > 0) next.set(id, models);
+    else next.delete(id);
+    return next;
+  });
+}
 
 export interface Editing {
   runId: string;
@@ -30,8 +47,6 @@ export interface ComposerState {
   expanded: Signal<boolean>;
   /** The queued message whose text is in the field. */
   editing: Signal<Editing | null>;
-  /** Of a new chat: every one of these gets the first message. None means the chosen model. */
-  models: Signal<readonly ModelSelection[]>;
   /** The request folded away. */
   folded: Signal<string | null>;
   /** The next message starts the agent without the earlier ones. */
@@ -84,7 +99,6 @@ export function composerState(key: string): ComposerState {
       selected: signal<ReadonlyMap<string, readonly string[]>>(new Map()),
       expanded: signal(false),
       editing: signal<Editing | null>(null),
-      models: signal<readonly ModelSelection[]>([]),
       folded: signal<string | null>(null),
       fresh: signal(false),
       keepHistory: signal(false),

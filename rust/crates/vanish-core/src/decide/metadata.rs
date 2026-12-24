@@ -20,6 +20,7 @@ use vanish_contracts::{
 };
 
 pub(crate) use cascade::cascade;
+pub(crate) use create::new_thread;
 pub(super) use pull_requests::end_watches;
 
 use super::PlanBuilder;

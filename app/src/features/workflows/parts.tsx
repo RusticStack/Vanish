@@ -2,7 +2,7 @@
 import { Text, View, type JSX } from "nsh";
 import { Button as Press } from "nsh/base";
 import type { WorkflowFact, WorkflowLink, WorkflowReference, WorkflowReferenceMark, WorkflowTone } from "vanish-native";
-import { Button, cx, focusRing, Icon, type IconName, type IconTone, Kbd, phone } from "../../ui";
+import { Button, cx, focusRing, Icon, type IconName, type IconTone, Kbd, onPhone, phone } from "../../ui";
 import { canOpen, openReference, openWeb } from "./open";
 import { chip } from "./words";
 
@@ -62,7 +62,8 @@ export function ReferenceChip(props: { server: string; reference: WorkflowRefere
   const title = () => (props.small ? "" : props.reference.title);
   return (
     <Press
-      class={cx("min-w-0 max-w-72 flex-row items-center gap-1.5 rounded-full border border-border bg-card", focusRing, props.small ? "min-h-5 px-1.5" : "min-h-6 px-2", canOpen(props.reference) && "hover:bg-accent")}
+      class={cx("min-w-0 max-w-72 flex-row items-center gap-1.5 rounded-full border border-border bg-card", focusRing, props.small ? "min-h-5 px-1.5" : cx("min-h-6 px-2", phone("min-h-9 px-3")), canOpen(props.reference) && "hover:bg-accent")}
+      hitSlop={onPhone() ? (props.small ? 12 : 4) : undefined}
       disabled={!canOpen(props.reference)}
       accessibilityLabel={props.reference.title ? `${props.reference.label} ${props.reference.title}` : props.reference.label}
       onPress={() => openReference(props.server, props.reference)}
@@ -77,12 +78,12 @@ export function ReferenceChip(props: { server: string; reference: WorkflowRefere
 }
 
 /** A page a question names: opens it in the browser. */
-export function PageLink(props: { link: WorkflowLink }) {
+export function PageLink(props: { server: string; link: WorkflowLink }) {
   return (
     <Press
       class={cx("min-h-6 flex-row items-center gap-1 rounded-sm px-1 text-muted-foreground hover:text-foreground", phone("min-h-12"), focusRing)}
       accessibilityLabel={`Open ${props.link.label}`}
-      onPress={() => void openWeb(props.link.url)}
+      onPress={() => void openWeb(props.link.url, props.server)}
     >
       <Text class="text-xs">{props.link.label}</Text>
       <Icon name="external-link" size="xs" />

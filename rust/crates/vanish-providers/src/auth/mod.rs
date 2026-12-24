@@ -1,6 +1,5 @@
 //! Signing in and out through a provider's own program: one flow per account, shown to every
-//! client, answered by the client that started it. Replaces `ProviderAuthService.ts`,
-//! `providerAuthFlow.ts` and the controllers of `AntigravityAuth.ts`.
+//! client, answered by the client that started it.
 //!
 //! A code or key passes from the client to the program and is kept nowhere.
 

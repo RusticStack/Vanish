@@ -4,6 +4,8 @@
 use std::collections::HashMap;
 use std::fs::{read, read_to_string};
 
+use super::stop::{Member, own_command};
+
 /// Set by the crates that start agents and terminals.
 const THREAD_ENV: &str = "VANISH_THREAD_ID";
 /// Set next to it on a tool server that an agent starts outside its own process group.
@@ -40,6 +42,14 @@ impl AgentServers {
     pub(super) fn clear(&mut self) {
         self.0.clear();
     }
+}
+
+/// The command of an agent that leads the group `leader`. A parent that cannot be read leaves it
+/// unknown, since the name may come from there.
+pub(super) fn command(leader: u32, table: &[Member], name: &str) -> Option<String> {
+    let parent = table.iter().find(|member| member.pid == leader)?.parent;
+    let environ = |pid: u32| read(format!("/proc/{pid}/environ")).ok();
+    own_command(&environ(leader)?, &environ(parent)?, name)
 }
 
 fn variable(environ: &[u8], name: &str) -> Option<String> {

@@ -335,6 +335,8 @@ const running: Turn = { phase: "running", runId: "run-1", canSteer: true, stopTi
 /** One target's data as signals a test can set. */
 export interface FixtureComposing extends Composing {
   target: Target;
+  /** What the shell does with the files of a new chat that goes to another project. */
+  moveTo(target: Target): void;
   set: {
     connected: Signal<boolean>;
     server: Signal<Reach>;
@@ -537,7 +539,7 @@ function create(target: Target): FixtureComposing {
           projectId: connection.server === target.server ? target.projectId : (elsewhere.get(`${connection.server}/${target.projectId}`) ?? null),
         })),
     leastBusy: async () => leastBusy.server,
-    moveTo: async (to) => {
+    moveTo: (to) => {
       const files = untracked(set.attachments);
       fixtureComposing(to).set.attachments.update((list) => [...list, ...files]);
       set.attachments.set([]);

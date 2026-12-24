@@ -39,7 +39,7 @@ export const ProgramInstall = missing as unknown as typeof Followed<InstallState
 // Stands in for ext/vanish-native/src/machines.rs in the same way.
 export interface MachineDiagnosis { headline: string; hops: { label: string; result: "ok" | "failed" | "unchecked" }[]; steps: string[]; facts: { label: string; value: string }[] }
 export interface Machine {
-  id: string; kind: "local" | "tailscale" | "ssh"; label: string; os: string; address: string; enabled: boolean; pinned: boolean;
+  id: string; kind: "local" | "tailscale" | "ssh" | "wsl"; label: string; os: string; address: string; enabled: boolean; pinned: boolean;
   phase: "off" | "connecting" | "connected" | "reconnecting" | "failed" | "offline"; activity?: string | null; attempt: number; retryAt?: number | null; diagnosis?: MachineDiagnosis | null;
   version?: string | null; updateAvailable: boolean; managed: boolean; hint?: string | null; weight: number; icon?: string | null; seenAs?: string | null;
 }
@@ -69,7 +69,8 @@ export interface OrcaFinding {
 export interface OrcaPicks { items: { key: string; choice: "take" | "copy" | "skip" }[]; hiddenProjects: boolean; historyOnly: boolean; copyOpenChats: boolean }
 export interface OrcaMoveState { done: number; total: number; finished: boolean; failure?: string | null }
 export interface OrcaMoved { kind: "account" | "server" | "project" | "chat"; key: string; outcome: "added" | "refreshed" | "alreadyThere" | "skipped" | "failed"; detail?: string | null }
-export const Orca = new Proxy({}, { get: () => { throw new Error("Orca is not in the stand-in"); } }) as { scan(): Promise<OrcaFinding | null> };
-declare class Moving { constructor(picks: OrcaPicks); now(): OrcaMoveState; onChange(listener: (state: OrcaMoveState) => void): () => void; items(): OrcaMoved[]; dispose(): void }
+export const Orca = new Proxy({}, { get: () => { throw new Error("Orca is not in the stand-in"); } }) as { scan(): Promise<OrcaFinding | null>; scanPrograms(): Promise<OrcaFinding | null> };
+export type OrcaSource = "orca" | "programs";
+declare class Moving { constructor(from: OrcaSource, picks: OrcaPicks); now(): OrcaMoveState; onChange(listener: (state: OrcaMoveState) => void): () => void; items(): OrcaMoved[]; dispose(): void }
 export const OrcaMove = missing as unknown as typeof Moving;
 export type OrcaMove = Moving;

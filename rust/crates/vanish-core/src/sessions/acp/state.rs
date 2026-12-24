@@ -1,6 +1,7 @@
 //! Everything known about one session, owned by [`super::process`].
 
 use std::collections::{HashMap, VecDeque};
+use std::ffi::OsStr;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -22,6 +23,7 @@ use vanish_contracts::{
 
 use super::Shared;
 use super::background::Background;
+use super::failure::{self, Aftermath};
 use super::input::{Memory, Message};
 use super::late::{self, Late, MAX_REQUESTS};
 use super::plans::Plans;
@@ -29,6 +31,7 @@ use super::reads::Reads;
 use super::records::{Records, read};
 use super::requests::{Asked, Place, cancelled, selected};
 use super::settings;
+use super::swarm;
 use super::turns::{Around, End, Expired, Sent, Turn};
 use super::usage;
 use crate::model::{
@@ -44,6 +47,11 @@ pub(super) type Task = Pin<Box<dyn Future<Output = Job> + Send>>;
 /// The agent's answer to a request.
 pub(super) type Answer = oneshot::Receiver<Result<Value, RpcError>>;
 
+/// The code `agy` ends with when it cannot write its session, among other reasons.
+const WRITE_FAILED: i32 = 2;
+/// With less than this left, the disk is why.
+const DISK_FULL: u64 = 32 * 1024 * 1024;
+
 const METHOD_NOT_FOUND: i64 = -32601;
 const AUTH_REQUIRED: i64 = -32000;
 
@@ -55,6 +63,7 @@ macro_rules! around {
         Around {
             now: $state.shared.env.clock.now(),
             cwd: &$state.cwd,
+            host: $state.shared.host.as_ref(),
             ids: $state.shared.env.ids.as_ref(),
             plans: &mut $state.plans,
             used_tokens: $state
@@ -123,6 +132,8 @@ pub(super) struct State {
     quarantined: bool,
     /// The agent goes with the turn that is being stopped, and its background work with it.
     stop_after_turn: bool,
+    /// The last turn failed for a reason nobody told.
+    failed_unexplained: bool,
     /// Processes that are being ended, and who waits for that.
     ending: u32,
     ended: Vec<oneshot::Sender<()>>,
@@ -175,6 +186,7 @@ impl State {
             calls: HashMap::new(),
             quarantined: false,
             stop_after_turn: false,
+            failed_unexplained: false,
             ending: 0,
             ended: Vec::new(),
             commands_waiters: Vec::new(),
@@ -273,16 +285,22 @@ impl State {
         self.calls.clear();
         self.end_background(OrchestrationV2TurnItemStatus::Failed);
         self.ending += 1;
+        let home = self.shared.config.launch.env.get(OsStr::new("GEMINI_HOME"));
+        let home = home.map(PathBuf::from);
         self.spawn(async move {
             let code = agent.stop().await;
+            let full = match home.filter(|_| code == Some(WRITE_FAILED)) {
+                Some(home) => is_disk_full(home).await,
+                None => false,
+            };
             Box::new(move |state: &mut State| {
-                state.agent_exited(code, reason.as_deref());
+                state.agent_exited(code, full, reason.as_deref());
                 state.agent_ended();
             }) as Job
         });
     }
 
-    fn agent_exited(&mut self, code: Option<i32>, reason: Option<&str>) {
+    fn agent_exited(&mut self, code: Option<i32>, disk_full: bool, reason: Option<&str>) {
         tracing::warn!(?code, reason, "the ACP agent has ended");
         self.late.requests.clear();
         let Some(turn) = &mut self.turn else { return };
@@ -296,6 +314,10 @@ impl State {
             return;
         }
         turn.fail_calls(false, &mut around!(self));
+        if disk_full {
+            self.finish(End::cut(failure::storage_full()));
+            return;
+        }
         let exit = code.map_or_else(String::new, |code| format!(" with code {code}"));
         let message = format!(
             "The provider process exited{exit}. Check the server logs for the provider's output, \
@@ -382,13 +404,21 @@ impl State {
             Err(_) if turn.interrupted => Some(End::of(TerminalStatus::Interrupted)),
             Err(error) => {
                 tracing::warn!(code = error.code, message = %error.message, "ACP prompt failed");
+                let now = self.shared.env.clock.now();
+                let known = failure::of_error(&error.message, turn.has_worked(), now)
+                    .filter(|_| error.code != AUTH_REQUIRED);
                 turn.fail_calls(true, &mut around!(self));
-                Some(End::failed(&Failure {
-                    class: Some(OrchestrationV2ProviderFailureClass::ProviderError),
-                    // The agent's own text may hold anything; only what is known is shown.
-                    message: (error.code == AUTH_REQUIRED).then_some(SIGN_IN),
-                    ..Failure::default()
-                }))
+                Some(known.map_or_else(
+                    || {
+                        End::failed(&Failure {
+                            class: Some(OrchestrationV2ProviderFailureClass::ProviderError),
+                            // The agent's own text may hold anything; only what is known is shown.
+                            message: (error.code == AUTH_REQUIRED).then_some(SIGN_IN),
+                            ..Failure::default()
+                        })
+                    },
+                    End::cut,
+                ))
             }
         };
         if let Some(end) = end {
@@ -650,6 +680,7 @@ impl State {
             .as_str()
             .filter(|command| !command.trim().is_empty())
             .map(str::to_owned)
+            .or_else(|| swarm::title(&known))
             .or_else(|| known.approval_prompt(&kind));
         let native_session = self.info.session_id.clone();
         self.ask(rpc.clone(), move |turn, ids, session_id, now| {
@@ -982,11 +1013,21 @@ impl State {
 
     fn finish(&mut self, end: End) {
         let Some(turn) = &mut self.turn else { return };
-        let end = if turn.interrupted {
+        let mut end = if turn.interrupted {
             End::of(TerminalStatus::Interrupted)
         } else {
             end
         };
+        if end.aftermath == Aftermath::Unknown {
+            // Something in the history may fail every prompt, which only a second try can tell.
+            if std::mem::replace(&mut self.failed_unexplained, true) {
+                end = End::cut(failure::repeated());
+            }
+        } else {
+            self.failed_unexplained = false;
+        }
+        let broken = end.aftermath == Aftermath::Broken;
+        self.stop_after_turn |= broken;
         let status = end.status;
         let now = self.shared.env.clock.now();
         for (rpc, answer) in turn.withdraw(now) {
@@ -1015,6 +1056,9 @@ impl State {
         thread.pending_background_tasks = self.background.tasks();
         thread.last_run_ordinal = Some(ordinal);
         thread.first_run_ordinal.get_or_insert(ordinal);
+        if broken {
+            thread.status = OrchestrationV2ProviderThreadStatus::Error;
+        }
         thread.updated_at = now;
         self.published_at = now;
         let update = self.thread_update(false);
@@ -1194,6 +1238,11 @@ impl State {
     pub(super) fn take_agent(&mut self) -> Option<Agent> {
         self.agent.take()
     }
+}
+
+async fn is_disk_full(folder: PathBuf) -> bool {
+    let left = tokio::task::spawn_blocking(move || fs4::available_space(folder));
+    matches!(left.await, Ok(Ok(left)) if left < DISK_FULL)
 }
 
 const GONE: &str = "The agent's process has ended.";

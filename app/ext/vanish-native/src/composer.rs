@@ -29,10 +29,10 @@ use self::types::{
     ComposerAnswerFiles, ComposerApprovalDecision, ComposerAttachment, ComposerChat,
     ComposerChoice, ComposerContextUse, ComposerDelivery, ComposerFile, ComposerGoal,
     ComposerGoalAction, ComposerGroup, ComposerInteractionMode, ComposerMachine, ComposerMessage,
-    ComposerModeLimit, ComposerModelSelection, ComposerNotice, ComposerPastedKey, ComposerProvider,
-    ComposerQueuedEdit, ComposerQueuedMessage, ComposerRequest, ComposerRuntimeMode,
-    ComposerStashed, ComposerStatus, ComposerSuggestion, ComposerSuggestionMarker, ComposerTurn,
-    ComposerWorkspaceMode,
+    ComposerModeLimit, ComposerModelSelection, ComposerNotice, ComposerPastedKey, ComposerPlace,
+    ComposerProvider, ComposerQueuedEdit, ComposerQueuedMessage, ComposerRequest,
+    ComposerRuntimeMode, ComposerStashed, ComposerStatus, ComposerSuggestion,
+    ComposerSuggestionMarker, ComposerTurn, ComposerWorkspaceMode,
 };
 use crate::{live, machines};
 
@@ -68,6 +68,12 @@ impl NewChats {
     pub fn id(server: String, project: Option<String>) -> String {
         let project = project.map(|project| Id::from(project.as_str()));
         state::next_chat(&ServerKey::new(server), project.as_ref()).to_string()
+    }
+
+    /// The unsent chat of one project goes to another, with all that belongs to its id.
+    pub fn hand_over(server: String, from: Option<String>, to: Option<String>) {
+        let id = |project: Option<String>| project.map(|project| Id::from(project.as_str()));
+        state::hand_over_next(&ServerKey::new(server), id(from).as_ref(), id(to).as_ref());
     }
 }
 
@@ -215,6 +221,18 @@ fn start(client: &Client) {
             Err(error) => eprintln!("vanish: {error}"),
         }
     });
+}
+
+fn shared_at(place: ComposerPlace) -> Rc<Shared> {
+    let shared = Shared::of(Target {
+        server: ServerKey::new(place.server),
+        thread: place.thread.map(|thread| thread.as_str().into()),
+        project: place.project.map(|project| project.as_str().into()),
+    });
+    if let Some(client) = live::client() {
+        start(&client);
+    }
+    shared
 }
 
 impl Composer {
@@ -416,14 +434,11 @@ fn workspace(choice: Option<types::ComposerWorkspace>) -> Workspace {
 impl Composer {
     /// The composer of a chat, or without one of the new chat of a project.
     pub fn new(server: String, thread: Option<String>, project: Option<String>) -> Self {
-        let shared = Shared::of(Target {
-            server: ServerKey::new(server),
-            thread: thread.map(|thread| thread.as_str().into()),
-            project: project.map(|project| project.as_str().into()),
+        let shared = shared_at(ComposerPlace {
+            server,
+            thread,
+            project,
         });
-        if let Some(client) = live::client() {
-            start(&client);
-        }
         shared.enter();
         Self {
             shared,
@@ -434,6 +449,16 @@ impl Composer {
     /// A chat as a part of a message to another one, as picking it after @ puts it there.
     pub fn chat_link(thread: String, title: String) -> String {
         logic::thread_link(&thread, &title)
+    }
+
+    /// What was attached at one place goes to another, with what was chosen for a new chat.
+    pub fn hand_over(from: ComposerPlace, to: ComposerPlace) {
+        shared_at(from).hand_over(&shared_at(to));
+    }
+
+    /// Throws away what was attached at a place.
+    pub fn drop_files(place: ComposerPlace) {
+        shared_at(place).drop_files();
     }
 
     /// The screen goes away. What the user attached and chose stays for the next one.
@@ -712,22 +737,6 @@ impl Composer {
             Some(asked) => Ok(told(asked.await)?.map(|server| server.to_string())),
             None => Ok(None),
         }
-    }
-
-    /// Before the new chat goes to another machine or project: files and modes go along.
-    pub fn move_to(&self, server: String, project: Option<String>) {
-        let to = Shared::of(Target {
-            server: ServerKey::new(server),
-            thread: None,
-            project: project.map(|project| project.as_str().into()),
-        });
-        if Rc::ptr_eq(&to, &self.shared) {
-            return;
-        }
-        let choice = self.shared.parts.choice.now();
-        to.choose_runtime_mode(choice.runtime_mode.into());
-        to.choose_interaction_mode(choice.interaction_mode.into());
-        self.shared.move_files(&to);
     }
 
     /// What the user wrote in this chat, 0 for the newest. Older messages are loaded for it.

@@ -3,6 +3,7 @@
 // fields are those of `composer_context.rs` in vanish-contracts.
 import { signal, Storage, untracked, type Signal } from "nsh";
 import { chatKey, type ChatRef } from "./client";
+import { draftCarries } from "./drafts";
 
 interface Base {
   id: string;
@@ -103,6 +104,7 @@ function change(key: string, next: (list: readonly DraftContext[]) => readonly D
   const after = next(before);
   if (after === before) return;
   list.set(after);
+  draftCarries(key, "contexts", after.length);
   void reads
     .get(key)!
     .then(() => {
@@ -114,6 +116,13 @@ function change(key: string, next: (list: readonly DraftContext[]) => readonly D
 
 /** What the draft carries, in the order it was added. Reactive. */
 export const draftContexts = (key: string) => entry(key)();
+
+/** The same, also for a draft that nothing has shown since the start. */
+export async function readContexts(key: string) {
+  const list = entry(key);
+  await reads.get(key);
+  return untracked(list);
+}
 
 let serial = 0;
 /** An id of the form the server takes. */
@@ -143,23 +152,29 @@ export function moveContexts(from: string, to: string) {
 /** A file made in the app, such as the picture of a page note, or one another app of the phone shared. */
 export type DraftFile = { name: string; bytes: Uint8Array } | { path: string };
 
-const offered = signal<ReadonlyMap<string, readonly DraftFile[]>>(new Map());
-
-/** Attaches files to a draft as soon as its composer is there. */
-export function offerFiles(key: string, files: readonly DraftFile[]) {
-  const now = untracked(offered);
-  offered.set(new Map(now).set(key, [...(now.get(key) ?? []), ...files]));
+interface Offer {
+  files: readonly DraftFile[];
+  /** The message goes out with them. */
+  send: boolean;
 }
 
-/** For the composer: the files offered to its draft, once. Reactive. */
-export function takeOfferedFiles(key: string): readonly DraftFile[] {
-  const files = offered().get(key) ?? [];
-  if (files.length > 0) {
-    const rest = new Map(untracked(offered));
-    rest.delete(key);
-    offered.set(rest);
-  }
-  return files;
+const offered = signal<ReadonlyMap<string, Offer>>(new Map());
+
+/** Attaches files to a draft as soon as its composer is there, which then sends it if asked to. */
+export function offerFiles(key: string, files: readonly DraftFile[], send = false) {
+  const now = untracked(offered);
+  const before = now.get(key);
+  offered.set(new Map(now).set(key, { files: [...(before?.files ?? []), ...files], send: send || before?.send === true }));
+}
+
+/** For the composer: what was offered to its draft, once. Reactive. */
+export function takeOfferedFiles(key: string): Offer | null {
+  const offer = offered().get(key);
+  if (!offer) return null;
+  const rest = new Map(untracked(offered));
+  rest.delete(key);
+  offered.set(rest);
+  return offer;
 }
 
 /** After the message was sent. */

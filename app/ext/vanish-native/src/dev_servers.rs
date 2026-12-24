@@ -95,6 +95,27 @@ impl DevServers {
         self.0.on_change(listener)
     }
 
+    /// Opens the port of one that runs on another computer here, and gives the address by which a
+    /// browser of this computer finds it. It stays open until [`Self::close_here`], or until the
+    /// app ends.
+    pub async fn open_here(server: String, url: String) -> Result<String, String> {
+        let (scheme, rest) = url.split_once("://").ok_or("This is no address of a server.")?;
+        let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let (authority, path) = rest.split_at(end);
+        let usual = if scheme.eq_ignore_ascii_case("https") { 443 } else { 80 };
+        let port = authority.rsplit_once(':').and_then(|(_, port)| port.parse().ok());
+        let port = port.unwrap_or(usual);
+        let opened = live::command(|client| client.open_port(ServerKey::new(server), port)).await?;
+        Ok(format!("{scheme}://localhost:{}{path}", opened.local_port))
+    }
+
+    /// Closes the port that [`Self::open_here`] opened.
+    pub fn close_here(server: String, port: u32) {
+        if let (Some(client), Ok(port)) = (live::client(), u16::try_from(port)) {
+            client.close_port(ServerKey::new(server), port);
+        }
+    }
+
     /// Stops one of them, with everything it started.
     pub async fn stop(server: String, pid: f64, port: u32) -> Result<(), String> {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

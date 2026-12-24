@@ -1,4 +1,4 @@
-//! Attachments: uploads of this chat, and a message that carries some (`toolkits/attachment`).
+//! Attachments: uploads of this chat, and a message that carries some.
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -229,6 +229,7 @@ impl Call<'_> {
                 output_schema: None,
                 scheduled_task_id: None,
                 sender_thread_id: self.own_id().cloned(),
+                linked_sender: self.visitor_thread(),
                 created_by: Actor::Agent,
                 creation_source: Source::Mcp,
             })

@@ -1,5 +1,5 @@
-//! The browser tools against what the TypeScript server answered on the same invented pages
-//! (`tests/record` made the recording).
+//! The browser tools against what the original answered on the same invented pages
+//! (`fixtures/scenarios.json`, `fixtures/tools.json`).
 //!
 //! `VANISH_TEST_BROWSER=<chrome-headless-shell> cargo test -p vanish-preview --test tools -- --ignored`
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -156,7 +156,7 @@ fn differences(at: &str, ours: &Value, theirs: &Value, out: &mut Vec<String>) {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs VANISH_TEST_BROWSER"]
 async fn the_tools_answer_as_the_typescript_server() {
-    let pages = read("tests/record/scenarios.json")["pages"].clone();
+    let pages = read("tests/fixtures/scenarios.json")["pages"].clone();
     let recorded = read("tests/fixtures/tools.json");
     let only = std::env::var("VANISH_ONLY").ok();
     let mut found = Vec::new();

@@ -17,6 +17,7 @@ mod store;
 mod token;
 
 use std::io;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -478,6 +479,22 @@ impl Assets {
         self.store.find(id)
     }
 
+    /// Stores files the server made for a thread, all or nothing, and returns their ids.
+    ///
+    /// # Errors
+    /// When a file cannot be written.
+    pub async fn store(
+        &self,
+        thread_id: &ThreadId,
+        files: Vec<(&'static str, Vec<u8>)>,
+    ) -> io::Result<Vec<String>> {
+        let store = Arc::clone(&self.store);
+        let thread_id = thread_id.clone();
+        tokio::task::spawn_blocking(move || store::store(&store, thread_id.as_str(), &files))
+            .await
+            .map_err(io::Error::other)?
+    }
+
     /// Takes a message's pending uploads into its thread, before the message is sent. The copies
     /// get new ids; the other attachments are returned as they are.
     pub async fn claim(
@@ -489,6 +506,23 @@ impl Assets {
         tokio::task::spawn_blocking(move || store::claim(&store, &thread_id, &attachments))
             .await
             .unwrap_or_else(|error| Err(ClaimError::from(error)))
+    }
+
+    /// Stores a file that came along with a chat from another computer, and returns the attachment
+    /// under its id here; `None` for a kind this server does not know. Safe to do again.
+    ///
+    /// # Errors
+    /// If the file cannot be copied.
+    pub async fn receive(
+        &self,
+        thread_id: &ThreadId,
+        attachment: ChatAttachment,
+        from: PathBuf,
+    ) -> io::Result<Option<ChatAttachment>> {
+        let (store, thread_id) = (Arc::clone(&self.store), thread_id.as_str().to_owned());
+        tokio::task::spawn_blocking(move || store::receive(&store, &thread_id, &attachment, &from))
+            .await
+            .map_err(io::Error::other)?
     }
 
     /// Removes what [`Self::claim`] copied, for a message that was not taken.

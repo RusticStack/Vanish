@@ -1,4 +1,4 @@
-//! What a chat may start: nothing with more rights than it has (`delegatedTaskModes.ts`).
+//! What a chat may start: nothing with more rights than it has.
 
 use vanish_contracts::{
     OrchestratorMcpFailureCode as Code, OrchestratorMcpInteractionMode, OrchestratorMcpRuntimeMode,

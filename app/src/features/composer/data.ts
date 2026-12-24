@@ -394,8 +394,6 @@ export interface Composing extends Files {
   machines(): readonly Machine[];
   /** The machine of its project with the most room, when the user lets Vanish choose it. */
   leastBusy(): Promise<string | null>;
-  /** Before a new chat goes to another machine: its attachments go along. */
-  moveTo(target: Target): Promise<void>;
   /** The chat has begun: its provider stays, unless the session can be handed over. */
   started(): boolean;
   /** A new chat starts with the model and mode of this chat, unless its project has its own or

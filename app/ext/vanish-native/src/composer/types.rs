@@ -1066,6 +1066,14 @@ impl From<logic::Machine> for ComposerMachine {
     }
 }
 
+/// Where something is written: a chat, or the new chat of a project.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ComposerPlace {
+    pub server: String,
+    pub thread: Option<String>,
+    pub project: Option<String>,
+}
+
 /// A file to attach: one of this computer by its path, or bytes under a name.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ComposerFile {

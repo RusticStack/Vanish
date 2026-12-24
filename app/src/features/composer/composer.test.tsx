@@ -288,7 +288,7 @@ test("a new chat goes on in the mode of the open one", async () => {
   await openChat(app, "Refactor the event queue");
   await app.press("label:Mode: build");
   await app.waitFor("label:Mode: plan");
-  await app.keyboard.press("ctrl+n");
+  await app.keyboard.press("ctrl+shift+n");
   await app.waitFor("What should we build in");
   await app.waitFor("label:Mode: plan");
 });

@@ -1,6 +1,6 @@
-//! When a schedule is next due, by the rules of `scheduledTasks/Schedule.ts`. Times of day are
-//! on the server's clock: a time that does not exist on the day clocks jump forward runs that much
-//! later, and a time that happens twice runs once, the first time.
+//! When a schedule is next due. Times of day are on the server's clock: a time that does not exist
+//! on the day clocks jump forward runs that much later, and a time that happens twice runs once,
+//! the first time.
 
 use jiff::{Span, Timestamp, ZonedDateTime, civil};
 use vanish_contracts as wire;

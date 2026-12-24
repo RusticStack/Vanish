@@ -9,7 +9,7 @@ import type { AgentRequest, Attachment, Composing, ModelSelection, Outgoing, Tar
 import { sendLater } from "./later";
 import { deliveryFor, tooLong } from "./logic";
 import type { QuestionFlow } from "./question";
-import { answerOnce, appendDraft, type ComposerState, type Editing } from "./state";
+import { answerOnce, appendDraft, setSeveralModels, severalModels, type ComposerState, type Editing } from "./state";
 
 /**
  * How it is sent: `alternate` steers where Enter queues and the reverse, `background` starts
@@ -112,7 +112,7 @@ export function outbox(options: {
     const left = models.filter((_, index) => problems[index] !== null);
     const started = models.length - left.length;
     batch(() => {
-      state.models.set(left);
+      setSeveralModels(target, left);
       if (left.length > 0) return;
       clearWorkspaceChoice(target.server, target.projectId);
       setDraftGroup(key, null);
@@ -126,7 +126,7 @@ export function outbox(options: {
     const written = () => untracked(() => draft(key)).trim();
     const text = written();
     const { projectId } = target;
-    const models = target.chat ? [] : untracked(state.models);
+    const models = untracked(() => severalModels(target));
     if (!target.chat && projectId !== null && (models.length > 0 || workspaceChoice(target.server, projectId).mode === "worktree")) {
       // A project's own commands for new worktrees run only after the user agreed to them.
       if (asking) return;

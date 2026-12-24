@@ -673,6 +673,21 @@ pub fn projects(
         .collect()
 }
 
+/// The entry one project belongs to, with all its checkouts, also when it is archived.
+#[must_use]
+pub fn entry_of(
+    servers: &[ServerSnapshot],
+    grouping: &ProjectGrouping,
+    server: &ServerKey,
+    project: &str,
+) -> Option<ProjectEntry> {
+    let at = servers.iter().position(|known| known.key == *server)?;
+    let place = (at, servers[at].chats.projects.get_index_of(project)?);
+    let directory = Directory::new(servers, &BTreeSet::new(), grouping);
+    let group = directory.group_at(place)?;
+    Some(entry(servers, &directory.groups[group]))
+}
+
 fn entry(servers: &[ServerSnapshot], group: &Group) -> ProjectEntry {
     // The lead first: its icon and folder come before those of the others.
     let is_lead = |project: &ProjectShell| std::ptr::eq(project, group.lead);
@@ -719,7 +734,38 @@ fn entry(servers: &[ServerSnapshot], group: &Group) -> ProjectEntry {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
+    use super::super::sample::{home, with_projects};
     use super::*;
+
+    #[test]
+    fn a_checkout_with_a_rule_of_its_own_leaves_its_repository() {
+        let known = json!({ "repositoryIdentity": {
+            "canonicalKey": "github.com/acme/harbor",
+            "locator": { "source": "git-remote", "remoteName": "origin", "remoteUrl": "https://github.com/acme/harbor" },
+        } });
+        let here = with_projects(home(&[]), &[("harbor", known.clone())]);
+        let mut there = with_projects(home(&[]), &[("copy", known)]);
+        there.key = ServerKey::new("studio");
+        there.this_machine = false;
+        let servers = [here, there];
+        let members = |grouping: &ProjectGrouping| -> Vec<Arc<str>> {
+            let entry = entry_of(&servers, grouping, &ServerKey::new("studio"), "copy").unwrap();
+            entry
+                .members
+                .into_iter()
+                .map(|one| one.override_key)
+                .collect()
+        };
+        let mut grouping = ProjectGrouping::default();
+        let together = members(&grouping);
+        assert_eq!(together.len(), 2);
+
+        let rule = (together[1].clone(), GroupingMode::Separate);
+        grouping.overrides = [rule].into();
+        assert_eq!(members(&grouping), together[1..]);
+    }
 
     #[test]
     fn paths_compare_as_their_system_does() {

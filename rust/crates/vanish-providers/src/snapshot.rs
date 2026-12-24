@@ -1,6 +1,4 @@
 //! What the app shows about an account, and how a new check is merged with what was known.
-//! Replaces `snapshotProbe.ts`, `unavailableProviderSnapshot.ts`, `providerStatusCache.ts` and the
-//! merging in `ProviderRegistry.ts`.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -449,6 +447,7 @@ pub fn read_cache(folder: &Path, id: &ProviderInstanceId) -> Option<ServerProvid
 pub fn write_cache(folder: &Path, provider: &ServerProvider) -> io::Result<()> {
     let mut provider = provider.clone();
     provider.update_state = None;
+    provider.mcp_startup_failures = None;
     provider.workspace_snapshots = None;
     provider.workspace_rescanned_at = None;
     let mut text = serde_json::to_string_pretty(&provider)?;

@@ -15,7 +15,9 @@ use vanish_contracts::{
     TurnTokenUsage,
 };
 
+use super::AcpHost;
 use super::background::Detached;
+use super::failure::{self, Aftermath, Cut};
 use super::input::{Delivery, is_compaction};
 use super::plans::{self, Change, Plans};
 use super::records::{Records, read};
@@ -25,7 +27,9 @@ use super::text::{Ink, Kind, Texts};
 use super::tools::{self, COMPACTION, Call, Waits};
 use super::usage::TurnUsage;
 use crate::ids;
-use crate::model::{IdSource, SteerStatus, TerminalStatus, TurnInput, TurnTerminal, Update};
+use crate::model::{
+    IdSource, SteerStatus, TerminalStatus, ThreadDisposition, TurnInput, TurnTerminal, Update,
+};
 use crate::sessions::bridge::{
     Failure, ItemPositions, TurnScope, item_update, provider_failure, terminal, turn_item,
 };
@@ -60,6 +64,7 @@ macro_rules! ink {
 pub(super) struct Around<'a> {
     pub now: DateTimeUtc,
     pub cwd: &'a Path,
+    pub host: &'a dyn AcpHost,
     pub ids: &'a dyn IdSource,
     /// Plans with an id, which outlive the turn.
     pub plans: &'a mut Plans,
@@ -85,6 +90,8 @@ pub(super) struct Delivered {
 pub(super) struct End {
     pub status: TerminalStatus,
     pub failure: Option<OrchestrationV2ProviderFailure>,
+    /// What is left of the conversation.
+    pub aftermath: Aftermath,
 }
 
 impl End {
@@ -92,6 +99,7 @@ impl End {
         Self {
             status,
             failure: None,
+            aftermath: Aftermath::Reusable,
         }
     }
 
@@ -99,6 +107,15 @@ impl End {
         Self {
             status: TerminalStatus::Failed,
             failure: Some(provider_failure(failure)),
+            aftermath: Aftermath::Reusable,
+        }
+    }
+
+    pub(super) fn cut(cut: Cut) -> Self {
+        Self {
+            status: TerminalStatus::Failed,
+            failure: Some(cut.failure),
+            aftermath: cut.aftermath,
         }
     }
 }
@@ -306,15 +323,28 @@ impl Turn {
         if self.interrupted {
             return (delivered, Some(End::of(TerminalStatus::Interrupted)));
         }
-        if let Some(message) = unfinished(reason) {
+        let failed = match reason {
+            // The only reason `agy` refuses a prompt for.
+            "refusal" => Some(End::cut(failure::quota(
+                self.texts.last_words(),
+                around.now,
+            ))),
+            "end_turn" => {
+                failure::of_message(self.texts.last_words(), self.has_worked(), around.now)
+                    .map(End::cut)
+            }
+            _ => unfinished(reason).map(|message| {
+                End::failed(&Failure {
+                    class: Some(OrchestrationV2ProviderFailureClass::ProviderError),
+                    message: Some(message),
+                    code: Some(reason),
+                    ..Failure::default()
+                })
+            }),
+        };
+        if failed.is_some() {
             self.end_calls(Status::Failed, false, around);
-            let end = End::failed(&Failure {
-                class: Some(OrchestrationV2ProviderFailureClass::ProviderError),
-                message: Some(message),
-                code: Some(reason),
-                ..Failure::default()
-            });
-            return (delivered, Some(end));
+            return (delivered, failed);
         }
         if reason == "cancelled" {
             self.settled = Some(TerminalStatus::Cancelled);
@@ -599,7 +629,10 @@ impl Turn {
         }
         let call = self.calls.entry(id.to_owned()).or_insert_with(Call::new);
         call.stopped = self.interrupted;
-        if call.update(update) {
+        let shown = call.update(update);
+        let thread = &self.records.scope.thread_id;
+        call.complete(|tool, same| around.host.own_result(thread, tool, same));
+        if shown {
             self.show(id, around);
         }
     }
@@ -820,6 +853,11 @@ impl Turn {
         self.positions.get(key, now).ordinal
     }
 
+    /// The model used a tool, so it is there and may answer again.
+    pub(super) fn has_worked(&self) -> bool {
+        !self.calls.is_empty()
+    }
+
     /// The id of the next form.
     pub(super) fn next_elicitation(&mut self) -> String {
         let id = format!("{}:elicitation:{}", self.native_id, self.elicitations);
@@ -949,6 +987,9 @@ impl Turn {
         });
         let scope = &self.records.scope;
         let mut terminal = terminal(scope, self.input.run_ordinal, end.status, failure);
+        if end.aftermath == Aftermath::Broken {
+            terminal.thread_disposition = ThreadDisposition::Broken;
+        }
         if failed {
             let key = format!("terminal-failure:{}", scope.provider_turn_id.as_str());
             terminal.failure_item_ordinal = Some(self.positions.get(&key, now).ordinal);
@@ -980,10 +1021,6 @@ pub(super) enum Expired {
 /// Why a turn is not complete although the agent answered.
 fn unfinished(stop_reason: &str) -> Option<&'static str> {
     Some(match stop_reason {
-        "refusal" => {
-            "The agent refused this request. The agent's next turn won't include this message or \
-             its reply."
-        }
         "max_tokens" => "The agent stopped because its reply reached the output token limit.",
         "max_turn_requests" => {
             "The agent stopped because it reached its request limit for this turn."

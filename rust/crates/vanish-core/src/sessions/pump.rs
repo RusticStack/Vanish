@@ -437,6 +437,9 @@ impl Pump {
         })
         .await;
         self.stall.track(&mut update, Instant::now());
+        if let Update::TurnTerminal(terminal) = &mut update {
+            self.name_memory_kill(terminal).await;
+        }
         if session_scoped(&update) {
             self.store(update.clone()).await;
         } else {
@@ -455,6 +458,19 @@ impl Pump {
             self.ended(terminal);
         } else {
             self.provider_activity();
+        }
+    }
+
+    /// A program without memory just ends; its own words say nothing of why.
+    async fn name_memory_kill(&self, terminal: &mut TurnTerminal) {
+        if terminal.status != TerminalStatus::Failed {
+            return;
+        }
+        if let (Some(failure), Some(machine)) = (&mut terminal.failure, self.shared.machine.get())
+            && machine.out_of_memory(&self.key.1).await
+        {
+            failure.message = "Killed: out of memory.".to_owned();
+            failure.code = Some("oom_kill".to_owned());
         }
     }
 

@@ -1,5 +1,5 @@
 // Where the user writes to the agents, and where the agents' requests are answered.
-import { computed, cleanup, effect, Keyboard, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
+import { computed, cleanup, effect, Keyboard, keyboardFrame, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { Live } from "vanish-native";
 import { Button, cx, editableFocus, Icon, onPhone, phone, toast } from "../../ui";
@@ -9,6 +9,7 @@ import {
   contextId,
   currentChat,
   draft,
+  draftCarries,
   draftContexts,
   draftKey,
   navigate,
@@ -26,10 +27,12 @@ import {
   type ChatRef,
 } from "../../shell/api";
 import { scrollChat } from "../../shell/chat-scroll";
-import { chatLink, draggedChat, draggedFile } from "../../shell/composer";
+import { chatLink, draggedChats, draggedFile } from "../../shell/composer";
+import { clearContexts, moveContexts } from "../../shell/contexts";
+import { pathOf } from "../../shell/file-uri";
 import { setNextModel } from "../../shell/next-model";
 import { openAccounts } from "../../shell/project-settings";
-import { clearContexts, moveContexts } from "../../shell/contexts";
+import { provideDraftFiles } from "../../shell/unsent";
 import { BranchNotice } from "../../shell/git";
 import { AddSecretDialog, type PastedKey } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
@@ -37,21 +40,23 @@ import { composing, provideComposing, type Files, type ModelSelection, type NewF
 import { Field, type FieldHandle, type OpenTrigger } from "./field";
 import { fixtureComposing } from "./fixture";
 import { AttachButton, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
+import { forgetLater, isSentLater } from "./later";
 import { deliveryFor, LARGE_PASTE, tokenText, tooLong } from "./logic";
 import { ModelPicker } from "./model-picker";
 import { nativeComposing } from "./native";
 import { editKey, outbox, sideChatStarted, type Intent } from "./outbox";
-import { forgetLater, isSentLater } from "./later";
 import { PictureDialog } from "./picture";
+import { usePromptLinks } from "./prompt-link";
 import { questionFlow } from "./question";
 import { GoalLine, Notices, Queue } from "./queue";
 import { Requests } from "./requests";
 import { StashButton } from "./stash";
-import { appendDraft, composerState, frontRequest, hasKeys, takeKeys, typingGate } from "./state";
+import { appendDraft, composerState, frontRequest, hasKeys, setSeveralModels, severalModels, takeKeys, typingGate } from "./state";
 import { Strip } from "./strip";
 import { SuggestionList, suggestions } from "./suggestions";
 
 provideComposing(Live.fixtures() ? fixtureComposing : nativeComposing);
+if (Live.fixtures()) provideDraftFiles({ move: (from, to) => fixtureComposing(from).moveTo(to), drop: (at) => fixtureComposing(at).set.attachments.set([]) });
 
 /** A lost connection is mentioned after this long: most come back sooner. */
 const OFFLINE_AFTER = 2_000;
@@ -85,6 +90,13 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   const gate = typingGate();
   gate.reset(untracked(data.requests));
   effect(() => gate.arrived(data.requests()));
+  // The list of chats marks what is not sent. Files of an earlier run come a little later.
+  let attached = 0;
+  effect(() => {
+    const now = data.attachments().length;
+    if (now !== attached) draftCarries(key, "files", now);
+    attached = now;
+  });
   const waiting = computed(() => data.requests().filter((request) => !gate.held().has(request.id)));
   const front = computed(() => frontRequest(state, waiting()));
   const question = computed(() => {
@@ -176,17 +188,20 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     else backToField();
   });
 
-  const attach = (added: readonly NewFile[]) => {
+  const attach = async (added: readonly NewFile[]) => {
     const to = untracked(files);
     if (!to) {
       toast({ type: "info", title: "This question takes one of its options only" });
-      return;
+      return false;
     }
-    void attempt("Could not attach the file", to.attach(added).then((links) => links && field?.insert(`${links} `)));
+    return attempt("Could not attach the file", to.attach(added).then((links) => links && field?.insert(`${links} `)));
   };
   effect(() => {
-    const files = takeOfferedFiles(key);
-    if (files.length > 0) untracked(() => attach(files));
+    const offer = takeOfferedFiles(key);
+    if (offer)
+      untracked(async () => {
+        if ((offer.files.length === 0 || (await attach(offer.files))) && offer.send && !question()) send("send");
+      });
   });
   /** Keys within a longer text: private files take their places. */
   const secure = async (pasted: string) => {
@@ -205,7 +220,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     const added: NewFile[] = [...paste.uris.map((uri) => ({ path: pathOf(uri) })), ...paste.files.map((file) => ({ file }))];
     // A program that copies a picture and its text means the text.
     if (added.length > 0 && !(paste.text && paste.uris.length === 0)) {
-      attach(added);
+      void attach(added);
       return true;
     }
     if (!question() && data.hasKey(paste.text)) {
@@ -220,7 +235,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       return true;
     }
     if (paste.text.length < LARGE_PASTE || !files()) return false;
-    attach([{ name: "pasted-text.txt", text: paste.text }]);
+    void attach([{ name: "pasted-text.txt", text: paste.text }]);
     return true;
   };
 
@@ -457,10 +472,13 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     { id: "composer.stash", title: "Put the prompt aside", icon: "bookmark", enabled: () => canStash() || (!question() && !state.editing() && data.stashed().length > 0), run: () => void (canStash() ? stash() : unstash(data.stashed()[0]!)) },
     { id: "composer.focus", title: "Write a message", icon: "square-pen", run: focusField },
   ], mine);
+  usePromptLinks({ key, target, data, text, mine });
   // A side chat has none of its own.
   if (target.chat && !beside)
     registerCommands([{ id: "composer.sideChat", title: "Start a side chat", icon: "messages-square", enabled: data.started, run: () => void out.sideChat("") }]);
 
+  // A phone without a keyboard on the screen has a real one, whose Enter sends as on a computer.
+  const newLineOnEnter = () => (onPhone() ? keyboardFrame().height > 0 : mustModify());
   const onEnter = () => {
     if (untracked(holds)) return;
     send("send");
@@ -468,9 +486,8 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
 
   // Its agent reads a dropped chat by the link, which reaches only chats of its own server.
   const droppable = (value: unknown) => {
-    const dropped = draggedChat(value);
-    if (!dropped || dropped.chat.server !== target.server || dropped.chat.thread === target.chat?.thread) return null;
-    return untracked(() => question()?.question().allowCustomAnswer ?? true) ? dropped : null;
+    const dropped = draggedChats(value).filter(({ chat }) => chat.server === target.server && chat.thread !== target.chat?.thread);
+    return dropped.length > 0 && untracked(() => question()?.question().allowCustomAnswer ?? true) ? dropped : null;
   };
   /** A row of the file tree, for a message and not for an answer. */
   const droppedFile = (value: unknown) => (untracked(question) ? null : draggedFile(value));
@@ -481,7 +498,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       class={cx("items-center px-3", onPhone() ? "pb-2" : "pb-4", !props.embedded && "sm:px-12")}
       onFileDrop={(event) => {
         const files: NewFile[] = event.uris.map((uri) => ({ path: pathOf(uri) }));
-        if (files.length > 0) attach(files);
+        if (files.length > 0) void attach(files);
         else if (event.links.length > 0) field?.insert(event.links.join(" "));
         focusField();
       }}
@@ -492,7 +509,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
         carriedOver.set(false);
         const dropped = droppable(event.value);
         const path = droppedFile(event.value);
-        if (dropped) field?.insertWord(chatLink(dropped.chat, dropped.title));
+        if (dropped) field?.insertWord(dropped.map(({ chat, title }) => chatLink(chat, title)).join(" "));
         else if (path) putContext(untracked(textKey), { id: contextId(), kind: "mention", label: path.split("/").at(-1) || path, path });
         focusField();
       }}
@@ -537,7 +554,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
                 placeholder={question()?.placeholder() ?? hint()}
                 accessibilityLabel={question() ? "Your answer" : "Message"}
                 readOnly={question() !== null && !question()!.question().allowCustomAnswer}
-                requiresModifier={onPhone() || mustModify()}
+                requiresModifier={newLineOnEnter()}
                 rich={setting("composerRichTextEnabled")}
                 offered={state.editing() || asking() ? null : data.nextPrompt()}
                 onDismissOffered={data.dismissNextPrompt}
@@ -584,7 +601,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
               <AttachButton data={data} ref={(view) => (afterField = view)} disabled={false} onFiles={attach} onSecret={question() ? null : () => addingSecret.set("new")} onClosed={backToField} />
             </If>
             <If when={!question()}>
-              <If when={state.models().length === 0}><PlanSwitch data={data} disabled={false} /></If>
+              <If when={severalModels(target).length === 0}><PlanSwitch data={data} disabled={false} /></If>
               <StashButton data={data} onTake={(entry) => void unstash(entry)} onDrop={(entry) => clearContexts(stashKey(entry.id))} onClosed={backToField} />
             </If>
             <If when={(question()?.index() ?? 0) > 0}>
@@ -594,7 +611,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
             <If when={!question()}>
               <UsageMeter data={data} />
               <View class="min-w-0 shrink">
-                <ModelPicker data={data} message={state.editing() ? editedModel : null} several={target.chat === null && target.projectId !== null ? { models: state.models, set: state.models.set } : null} disabled={false} onClosed={backToField} />
+                <ModelPicker data={data} message={state.editing() ? editedModel : null} several={target.chat === null && target.projectId !== null ? { models: () => severalModels(target), set: (models) => setSeveralModels(target, models) } : null} disabled={false} onClosed={backToField} />
               </View>
               {target.chat ? <PermissionMenu data={data} size="sm" disabled={false} onClosed={backToField} /> : null}
             </If>
@@ -650,7 +667,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
           </View>
         </View>
         <If when={target.chat === null || (setting("persistComposerContextStrip") && !props.embedded)}>
-          <Strip target={target} data={data} several={state.models().length > 0} onClosed={backToField} />
+          <Strip target={target} data={data} several={severalModels(target).length > 0} onClosed={backToField} />
         </If>
       </View>
       <PictureDialog
@@ -674,10 +691,4 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       <SuggestionList suggestions={menu} anchor={box()} width={width()} onChoose={choose} />
     </View>
   );
-}
-
-/** The path a `file:` address names. */
-function pathOf(uri: string): string {
-  const path = decodeURIComponent(uri.replace(/^file:\/\//, ""));
-  return /^\/[A-Za-z]:/.test(path) ? path.slice(1) : path;
 }

@@ -1,6 +1,5 @@
 //! Models and their options: the list shipped with Vanish, the user's own entries, and what the
-//! programs list themselves. Replaces `ModelManifest.ts` (without the download), `ModelCatalog.ts`
-//! and `codexModelCatalog.ts`.
+//! programs list themselves.
 
 pub mod claude;
 pub mod options;
