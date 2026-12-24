@@ -1,7 +1,8 @@
 // The Git of a chat's folder, kept in Rust: see ext/vanish-native/src/git.rs.
-import { cleanup, computed, effect, linkedSignal, untracked, type Accessor } from "nsh";
+import { cleanup, computed, effect, untracked, type Accessor } from "nsh";
 import { ChatRepositories, Live, type ChatRepository, type GitPlace } from "vanish-native";
 import type { ChatRef } from "../../shell/api";
+import { instanceState } from "../../shell/instance";
 import { startGitFixture } from "./fixture";
 import { chosenWorktree } from "./workspace";
 
@@ -24,7 +25,7 @@ export function placeFor(props: { chat: ChatRef | null; server: string; projectI
 
 interface Source<T> {
   now(): T;
-  onChange(listener: (value: T) => void): () => void;
+  onChange(listener: () => void): () => void;
   dispose(): void;
 }
 
@@ -34,18 +35,13 @@ export function follow<K, T>(place: () => K, make: (place: K) => Source<T>): Acc
   const key = computed(() => JSON.stringify(place()));
   const source = computed(() => {
     key();
-    return make(untracked(place));
-  });
-  const value = linkedSignal(() => source().now());
-  effect(() => {
-    const at = source();
-    const stop = at.onChange(value.set);
-    cleanup(() => {
-      stop();
-      at.dispose();
+    return untracked(() => {
+      const rust = make(place());
+      return instanceState(rust, () => rust.now());
     });
   });
-  return value;
+  effect(() => cleanup(source().end));
+  return () => source().state();
 }
 
 /** The repositories a chat works in beside its own folder. */

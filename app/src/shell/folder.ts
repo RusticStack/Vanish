@@ -2,7 +2,7 @@
 import { cleanup, computed, effect, untracked, type Accessor } from "nsh";
 import { ChatFolder, type ChatFolderState } from "vanish-native";
 import type { ChatRef } from "./client";
-import { follow } from "./instance";
+import { instanceState } from "./instance";
 
 export type { ChatFolderState };
 
@@ -13,7 +13,7 @@ export function chatFolder(chat: Accessor<ChatRef | null>, project: Accessor<str
     const [on, thread, of] = JSON.parse(target()) as [string, string | null, string | null];
     return untracked(() => {
       const rust = new ChatFolder(on, thread, of);
-      return follow(rust, () => rust.now());
+      return instanceState(rust, () => rust.now());
     });
   });
   effect(() => {

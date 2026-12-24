@@ -2,13 +2,11 @@
 import { cleanup, computed, effect, untracked, type Accessor } from "nsh";
 import { focusedWindow } from "nsh/desktop";
 import { Comparison, type ComparisonInput, type ComparisonState } from "vanish-native";
-import { follow } from "../../shell/instance";
+import { instanceState, type InstanceState } from "../../shell/instance";
 
-export interface Shown {
+export interface Shown extends InstanceState<ComparisonState> {
   key: string;
   rust: Comparison;
-  state: Accessor<ComparisonState>;
-  end: () => void;
   /** How far it is scrolled. */
   offset: number;
 }
@@ -23,7 +21,7 @@ function take(key: string, input: ComparisonInput): Shown {
   if (shown) held.delete(key);
   else {
     const rust = new Comparison(input);
-    shown = { key, rust, ...follow(rust, () => rust.state()), offset: 0 };
+    shown = { key, rust, ...instanceState(rust, () => rust.state()), offset: 0 };
     void rust.run();
   }
   held.set(key, shown);

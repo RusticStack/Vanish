@@ -4,7 +4,7 @@ import { cleanup, computed, effect, signal, untracked, type Accessor, type Signa
 import type { EditorSelection } from "nsh/base";
 import { Explorer, OpenFile, type FileState, type TreeState } from "vanish-native";
 import { markUnsaved } from "../../shell/api";
-import { follow } from "../../shell/instance";
+import { instanceState, type InstanceState } from "../../shell/instance";
 import { toast } from "../../ui";
 import type { OpenArchive } from "./archive";
 import type { OpenDatabase } from "./database";
@@ -32,11 +32,9 @@ class Kept<T> {
   }
 }
 
-export interface Folder {
+export interface Folder extends InstanceState<TreeState> {
   key: string;
   rust: Explorer;
-  state: Accessor<TreeState>;
-  end: () => void;
   query: Signal<string>;
   selected: Signal<string | null>;
 }
@@ -56,7 +54,7 @@ export function useFolder(at: Accessor<{ server: string; path: string } | null>)
     return untracked(() =>
       folders.take(now, () => {
         const rust = new Explorer(server, path, [...openFolders(now)]);
-        const { state, end } = follow(rust, () => rust.state());
+        const { state, end } = instanceState(rust, () => rust.state());
         void rust.run();
         return { key: now, rust, state, end, query: signal(""), selected: signal<string | null>(null) };
       }),
@@ -75,14 +73,12 @@ export function useFolder(at: Accessor<{ server: string; path: string } | null>)
   return shown;
 }
 
-export interface Document {
+export interface Document extends InstanceState<FileState> {
   key: string;
   server: string;
   folder: string;
   path: string;
   rust: OpenFile;
-  state: Accessor<FileState>;
-  end: () => void;
   /** How far it is scrolled, and where the carets are. */
   offset: number;
   /** The same for its rendered view. */
@@ -133,7 +129,7 @@ export function useDocument(at: Accessor<{ server: string; folder: string; path:
     return untracked(() =>
       documents.take(now, () => {
         const rust = new OpenFile(server, folder, path);
-        const { state, end } = follow(rust, () => rust.state(), () => made.tell());
+        const { state, end } = instanceState(rust, () => rust.state(), () => made.tell());
         const made: Document = { key: now, server, folder, path, rust, state, end, offset: 0, readOffset: 0, selections: null, shown: 0, tell: () => {} };
         made.tell = tellFailures(made);
         void rust.run();
