@@ -169,9 +169,9 @@ fn count_working(client: &Client) -> u32 {
     let works = |thread: &&Arc<ThreadShell>| {
         thread.active_run_id.is_some() || !thread.pending_background_tasks.is_empty()
     };
-    let count = client
-        .server(&ServerKey::new(LOCAL))
-        .map_or(0, |server| server.chats.threads.values().filter(works).count());
+    let count = client.server(&ServerKey::new(LOCAL)).map_or(0, |server| {
+        server.chats.threads.values().filter(works).count()
+    });
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 

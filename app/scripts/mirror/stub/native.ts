@@ -11,6 +11,10 @@ export interface LocalServerModule {
   retry(): void;
   stop(): Promise<boolean>;
 }
+export type AlertKind = "finished" | "failed" | "approval" | "question" | "cleared";
+export interface Alert { server: string; thread: string; title: string; kind: AlertKind; text: string }
+export interface AlertsModule { listen(listener: (alerts: Alert[]) => void): () => void }
+export const Alerts: AlertsModule = { listen: () => () => {} };
 interface AllThreads extends ThreadsModule {
   working(): number;
   onWorking(listener: (count: number) => void): () => void;

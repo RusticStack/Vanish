@@ -1721,6 +1721,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vanish-launch"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "vanish-native"
 version = "0.1.0"
 dependencies = [
@@ -1732,6 +1741,7 @@ dependencies = [
  "tokio",
  "vanish-ansi",
  "vanish-client",
+ "vanish-launch",
  "vanish-timeline",
 ]
 

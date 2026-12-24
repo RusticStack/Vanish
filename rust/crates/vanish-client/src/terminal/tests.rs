@@ -128,7 +128,11 @@ fn assert_same_lines(ours: &str, expected: &[String], when: &str) {
 fn story(lines: usize) -> Vec<String> {
     (0..lines)
         .map(|n| {
-            let tail = if n % 7 == 3 { "界面 é e\u{301} 🙂 " } else { "word " };
+            let tail = if n % 7 == 3 {
+                "界面 é e\u{301} 🙂 "
+            } else {
+                "word "
+            };
             format!("{n} {}", tail.repeat(n % 41)).trim_end().to_owned()
         })
         .collect()
@@ -149,7 +153,9 @@ fn old_lines_keep_their_text_and_wrap_at_any_width() {
 fn old_text_keeps_its_colors() {
     let mut text = String::new();
     for n in 0..1000 {
-        text.push_str(&format!("plain \x1b[1;31mred {n}\x1b[0m \x1b[48;2;1;2;3mdeep\x1b[0m\r\n"));
+        text.push_str(&format!(
+            "plain \x1b[1;31mred {n}\x1b[0m \x1b[48;2;1;2;3mdeep\x1b[0m\r\n"
+        ));
     }
     let mut screen = screen(80, 10, &text);
     screen.scroll_to(0);
@@ -160,14 +166,23 @@ fn old_text_keeps_its_colors() {
     let runs: Vec<_> = row
         .runs
         .iter()
-        .map(|run| (&row.text[run.start as usize..run.end as usize], run.column, run.look))
+        .map(|run| {
+            (
+                &row.text[run.start as usize..run.end as usize],
+                run.column,
+                run.look,
+            )
+        })
         .collect();
     assert_eq!(runs[0].0.trim_end(), "plain");
     assert_eq!((runs[1].0, runs[1].1), ("red 3", 6));
     assert_eq!(runs[1].2.foreground, theme.palette[1]);
     assert!(runs[1].2.bold);
     let deep = runs.last().unwrap();
-    assert_eq!((deep.0, deep.1, deep.2.background), ("deep", 12, Some(0x01_0203)));
+    assert_eq!(
+        (deep.0, deep.1, deep.2.background),
+        ("deep", 12, Some(0x01_0203))
+    );
 }
 
 #[test]
@@ -250,14 +265,14 @@ fn the_alternate_screen_has_no_history_and_gives_the_old_one_back() {
 fn selections_copy_what_was_printed() {
     let mut screen = screen(10, 4, "first line that wraps   \r\nsecond\r\nthird");
     // "first line" / " that wrap" / "s" is off the screen's four rows: rows shown start at 0.
-    assert_eq!(
-        shown(&mut screen),
-        [" that wrap", "s", "second", "third"]
-    );
+    assert_eq!(shown(&mut screen), [" that wrap", "s", "second", "third"]);
     screen.scroll_by(-1);
     screen.select(0, 6, 6, Grain::Character);
     screen.select_to(3, 2, 3);
-    assert_eq!(screen.selected_text().as_deref(), Some("line that wraps\nsec"));
+    assert_eq!(
+        screen.selected_text().as_deref(),
+        Some("line that wraps\nsec")
+    );
     let mut frame = Frame::default();
     screen.frame(&Theme::default(), &mut frame);
     assert_eq!(frame.rows[0].selected, Some((6, 10)));
@@ -316,7 +331,11 @@ fn search_finds_the_newest_first_and_goes_around() {
 
 #[test]
 fn links_under_a_cell_cover_every_row_they_are_on() {
-    let screen = screen(20, 5, "see https://example.com/long/path end\r\nerror in src/a.ts(3,7)");
+    let screen = screen(
+        20,
+        5,
+        "see https://example.com/long/path end\r\nerror in src/a.ts(3,7)",
+    );
     let hits = screen.links_at(1, 2);
     assert_eq!(hits.len(), 1);
     assert!(hits[0].url);
@@ -377,7 +396,11 @@ fn keys_follow_what_the_program_asked_for() {
         ("ctrl+delete", "\x1b[3;5~", "\x1b[3;5~"),
         ("shift+enter", "\x1b\r", "\x1b\r"),
     ] {
-        assert_eq!(sends(key, Modes::default()).as_deref(), Some(normal), "{key}");
+        assert_eq!(
+            sends(key, Modes::default()).as_deref(),
+            Some(normal),
+            "{key}"
+        );
         assert_eq!(sends(key, application).as_deref(), Some(asked), "{key}");
     }
     let mut names: Vec<_> = keys.iter().map(|(keys, _)| keys).collect();
@@ -447,7 +470,10 @@ fn the_mouse_is_reported_as_asked() {
 #[test]
 fn the_wheel_moves_through_a_pager() {
     let screen = screen(40, 5, "\x1b[?1049h");
-    assert_eq!(wheel_arrows(-2, screen.modes()).as_deref(), Some("\x1b[A\x1b[A"));
+    assert_eq!(
+        wheel_arrows(-2, screen.modes()).as_deref(),
+        Some("\x1b[A\x1b[A")
+    );
     assert_eq!(wheel_arrows(1, Modes::default()), None);
 }
 

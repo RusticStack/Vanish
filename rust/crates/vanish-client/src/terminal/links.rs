@@ -53,9 +53,8 @@ static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| {
     let first = format!(r"[{WORD}.~@$+\-]");
     let token_start = format!(r"(?<![{WORD}.~@$+\-/\\])");
     // Route folders such as `[id]` and `(home)` are part of a path; `a.ts[4]` is not.
-    let route = format!(
-        r"(?:\[{{1,2}}[{WORD}.\-]+\]{{1,2}}(?=[{WORD}./\\\-])|\([{WORD}.\-]+\)(?=[/\\]))"
-    );
+    let route =
+        format!(r"(?:\[{{1,2}}[{WORD}.\-]+\]{{1,2}}(?=[{WORD}./\\\-])|\([{WORD}.\-]+\)(?=[/\\]))");
     let path_char = format!(r"(?:[{WORD}.~@$+\-#=%]|{route})");
     let position = r"(?::[0-9]+){0,2}";
     Patterns {

@@ -316,6 +316,16 @@ impl Client {
         });
     }
 
+    /// Whether the app shows alerts while it is in front too. Without this they come only while
+    /// nobody looks ([`Mode::Minimized`], [`Mode::Background`]). Asked for in front, they start
+    /// from now: what happened before is in the lists.
+    pub fn set_alerts(&self, wanted: bool) {
+        self.run(move |core| {
+            core.alerts.set(wanted);
+            follow_attention(core);
+        });
+    }
+
     /// Says how much to follow: everything, only the lists and notifications (minimised window),
     /// or one quiet connection for notifications (phone in the background). Coming back to
     /// [`Mode::Foreground`] catches up from where each list and chat stopped.
@@ -569,6 +579,12 @@ fn close_chat(core: &Rc<Core>, key: ChatKey) {
     });
 }
 
+fn follow_attention(core: &Core) {
+    let wanted = core.alerts.get() || core.mode.borrow().notifies();
+    core.attention
+        .send_if_modified(|now| std::mem::replace(now, wanted) != wanted);
+}
+
 fn set_mode(core: &Rc<Core>, mode: Mode) {
     let old = core.mode.borrow().clone();
     if old == mode {
@@ -581,7 +597,7 @@ fn set_mode(core: &Rc<Core>, mode: Mode) {
             if old.quiet() != mode.quiet() {
                 server.session.send_replace(None);
             }
-            if old.is_foreground() && server.shell.held {
+            if old.is_foreground() && !core.alerts.get() && server.shell.held {
                 // What was on screen needs no notification.
                 server.attention_cursor = server
                     .attention_cursor
@@ -590,6 +606,7 @@ fn set_mode(core: &Rc<Core>, mode: Mode) {
         }
     });
     core.mode.send_replace(mode);
+    follow_attention(core);
     if old.is_foreground() {
         let core = core.clone();
         tokio::task::spawn_local(async move { save_all(&core).await });

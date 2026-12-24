@@ -59,9 +59,19 @@ fn program() -> Option<PathBuf> {
     if let Some(program) = std::env::var_os("VANISH_SERVER_BIN") {
         return Some(program.into());
     }
-    let name = if cfg!(windows) { "vanish.exe" } else { "vanish" };
+    let name = if cfg!(windows) {
+        "vanish.exe"
+    } else {
+        "vanish"
+    };
     // In a folder of its own: beside the app its name would be the app's on Windows.
-    Some(std::env::current_exe().ok()?.parent()?.join("server").join(name))
+    Some(
+        std::env::current_exe()
+            .ok()?
+            .parent()?
+            .join("server")
+            .join(name),
+    )
 }
 
 fn launch() -> Option<Launch> {
@@ -121,7 +131,11 @@ impl LocalServer {
         let lost = look.clone();
         let _listening = live::listen(move |client, changes| {
             let local = ServerKey::new(LOCAL);
-            if changes.servers.get(&local).is_none_or(|server| !server.connection) {
+            if changes
+                .servers
+                .get(&local)
+                .is_none_or(|server| !server.connection)
+            {
                 return;
             }
             match client.connection(&local).map(|status| status.phase) {

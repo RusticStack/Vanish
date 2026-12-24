@@ -4,6 +4,7 @@
 //!
 //! Live data goes through `live`; README.md shows how an area adds its own module.
 
+mod alerts;
 mod chat;
 mod connections;
 pub mod live;
@@ -28,6 +29,7 @@ fn native(registry: &mut Registry) {
     registry
         .module::<Diagnostics>()
         .module::<Live>()
+        .module::<alerts::Alerts>()
         .module::<connections::Connections>()
         .module::<projects::Projects>()
         .module::<server::LocalServer>()

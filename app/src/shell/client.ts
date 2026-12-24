@@ -1,6 +1,6 @@
 // What the app reads from and asks of its servers: `nativeClient` over the Rust client, or
 // `fixtureClient` with invented data for tests and pictures. The types come from Rust.
-import type { Connection, LocalServerStatus, Project, Thread } from "vanish-native";
+import type { Alert, Connection, LocalServerStatus, Project, Thread } from "vanish-native";
 import type { LiveList } from "./live";
 
 export type { Attention, Connection, Project, Provider, PullRequestState, Thread, ThreadStatus } from "vanish-native";
@@ -53,6 +53,8 @@ export interface Client {
   localServer(): LocalServerStatus;
   /** How many threads on this computer have an agent at work. */
   working(): number;
+  /** What chats tell the user from now on. Servers send nothing while nobody listens. */
+  onAlerts(listener: (alerts: readonly Alert[]) => void): () => void;
 
   renameThread(chat: ChatRef, title: string): Promise<void>;
   setThreadPinned(chat: ChatRef, pinned: boolean): Promise<void>;

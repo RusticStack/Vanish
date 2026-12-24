@@ -141,6 +141,10 @@ pub(crate) struct Core {
     dirty: Notify,
     pub settings: Settings,
     pub mode: watch::Sender<Mode>,
+    /// Whether the app shows alerts in front too.
+    pub alerts: Cell<bool>,
+    /// Whether the attention streams are followed: asked for, or nobody is looking.
+    pub attention: watch::Sender<bool>,
     /// The quiet connections ping together, so the radio wakes once for all of them.
     pub pings: PingGroup,
 }
@@ -153,6 +157,8 @@ impl Core {
             dirty: Notify::new(),
             settings,
             mode: watch::Sender::new(Mode::default()),
+            alerts: Cell::new(false),
+            attention: watch::Sender::new(false),
             pings: PingGroup::default(),
         }
     }

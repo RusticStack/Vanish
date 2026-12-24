@@ -4,14 +4,13 @@ import { currentWindow, Window } from "nsh/desktop";
 import { Chat } from "../features/chat";
 import { Composer } from "../features/composer";
 import { Button } from "../ui";
-import { chatKey, findThread, type ChatRef } from "./client";
+import { findThread, type ChatRef } from "./client";
 import { navigate } from "./navigation";
-import { focusMain } from "./notify";
+import { chatWindowId, focusMain } from "./notify";
 import { Slot } from "./Slot";
 
-const windowId = (chat: ChatRef) => `chat-${chatKey(chat)}`;
 
-export const isPoppedOut = (chat: ChatRef) => Window.get(windowId(chat)) !== null;
+export const isPoppedOut = (chat: ChatRef) => Window.get(chatWindowId(chat)) !== null;
 
 function PopoutContent(props: { chat: ChatRef }) {
   const window = currentWindow();
@@ -38,7 +37,7 @@ function PopoutContent(props: { chat: ChatRef }) {
 
 export function popOut(chat: ChatRef) {
   Window.open(() => <PopoutContent chat={chat} />, {
-    id: windowId(chat),
+    id: chatWindowId(chat),
     title: findThread(chat)?.title ?? "Vanish",
     titleBar: { style: "hidden", height: 40 },
     defaultSize: { width: 1080, height: 800 },

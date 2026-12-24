@@ -404,6 +404,25 @@ fn without_a_network_nothing_runs() {
     until("the network is back", || fake.active() == [ATTENTION]);
 }
 
+#[test]
+fn alerts_can_come_while_the_app_is_in_front() {
+    let fake = Arc::new(Fake::small());
+    let host = host(&fake);
+    let client = Client::start(Options::default()).unwrap();
+    client.add_server(target(host.address));
+    until("the list", || fake.active() == [SHELL, CONFIG]);
+    client.set_alerts(true);
+    until("the alerts", || fake.active().contains(&ATTENTION));
+    fake.push.send(attention(101)).unwrap();
+    let mut notices = Vec::new();
+    until("the alert", || {
+        notices.extend(client.take_changes().notifications);
+        !notices.is_empty()
+    });
+    client.set_alerts(false);
+    until("no more alerts", || fake.active() == [SHELL, CONFIG]);
+}
+
 /// A port that hangs up on everyone, counting them.
 fn refusing() -> (SocketAddr, Arc<AtomicUsize>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
