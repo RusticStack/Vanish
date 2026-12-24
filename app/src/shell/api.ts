@@ -24,6 +24,7 @@ export { chatInFront } from "./front";
 export { focusRegion, registerRegion, type Region } from "./regions";
 export { clockTime, timeAgo } from "./time";
 export { chatWidths, codeFont, promptFont, terminalFont, type TextFont } from "./appearance";
+export { projectGrouping, setGroupingRule } from "./grouping";
 export { settingsDetails, settingsLabel, settingsNav } from "./settings-nav";
 export { deviceDefaults, setSetting, setting, ZOOM, type DeviceSettings } from "./settings";
 

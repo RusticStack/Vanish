@@ -4,6 +4,7 @@ import { Application } from "nsh/desktop";
 import { TurnOpening } from "../features/diff";
 import { FilesOverlays } from "../features/files";
 import { SshPrompts } from "../features/settings/connections/ssh-prompts";
+import { FileNotices } from "../features/settings/file-notices";
 import { FirstRun } from "../features/settings/first-run/first-run";
 import { Split, SplitPanel, Toaster } from "../ui";
 import { Intro, QuickIntro } from "./brand/Intro";
@@ -145,6 +146,7 @@ export function Shell() {
       <Toaster />
       <StartAnimation />
       <SshPrompts />
+      <FileNotices />
     </View>
   );
 }

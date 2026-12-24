@@ -1,5 +1,5 @@
 // Invented answers for the pages, for tests and pictures. Nothing here reads the computer.
-import type { CleanupRun, CleanupState, DatabaseSpace, GitHubState, KeybindingsState, KeyRule, ModelChoice, SampleServer, SecretStore } from "vanish-native";
+import type { CleanupRun, CleanupState, GitHubState, KeybindingsState, KeyRule, ModelChoice, SampleServer, SecretStore, SettingsFileFault } from "vanish-native";
 import { APP_KEYBINDINGS, DEFAULT_KEYBINDINGS } from "../../shell/api";
 import type { SettingsData } from "./source";
 import { fixtureDiagnostics, type DiagnosticsScenario } from "./diagnostics/fixture";
@@ -80,7 +80,7 @@ export interface SettingsScenario {
   cleanupFails?: string;
   /** What a server says to every change of a shortcut. */
   keybindingsFail?: string;
-  database?: DatabaseSpace | null;
+  settingsFile?: SettingsFileFault;
   mcp?: McpScenario;
   tasks?: TasksScenario;
   diagnostics?: DiagnosticsScenario;
@@ -99,7 +99,7 @@ const serverRules = (): KeyRule[] => [
 export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
   const github = [...(scenario.github ?? [signedInGitHub])];
   const cleanup = perServer<CleanupState | null>(() => ({ last: run(Date.now()) }));
-  const database = perServer<DatabaseSpace | null>(() => scenario.database ?? null);
+  const settingsFile = perServer<SettingsFileFault | null>(() => scenario.settingsFile ?? null);
   const keybindings = perServer<KeybindingsState | null>(() => ({ rules: serverRules(), problems: [] }));
   const changeKeys = async (server: string, change: (rules: KeyRule[]) => KeyRule[]) => {
     await wait(20);
@@ -166,6 +166,6 @@ export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
         cleanup.put(server, { last: { finishedAt: Date.now(), removed: 0, kept: 1, failed: 0, bytesFreed: 0, omitted: 0, entries: run(Date.now()).entries.slice(1, 2) } });
       },
     },
-    Database: { ...database, reclaim: () => wait(20) },
+    SettingsFile: { ...settingsFile, open: () => wait(20) },
   };
 }

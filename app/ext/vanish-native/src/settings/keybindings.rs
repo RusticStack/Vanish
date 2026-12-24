@@ -1,7 +1,7 @@
 //! The keyboard shortcuts a server keeps in its file.
 
 use nsh_core::prelude::*;
-use vanish_client::contracts::{EditorId, LaunchEditorInput, methods};
+use vanish_client::contracts::methods;
 use vanish_client::settings::keys::{self, Rule};
 use vanish_client::{Client, ServerKey};
 
@@ -133,18 +133,9 @@ impl Keybindings {
 
     /// Opens the file in an editor of the server's computer.
     pub async fn open(server: String) -> Result<(), String> {
-        let server = ServerKey::new(server);
-        let config = area::config(&server)?;
-        let mut editors = config.available_editors.iter().copied();
-        let editor = editors.find(|editor| *editor != EditorId::FileManager);
-        let input = LaunchEditorInput {
-            cwd: config.keybindings_config_path.clone(),
-            editor: editor.unwrap_or(EditorId::FileManager),
-            position: None,
-            project_root: None,
-            // The file manager shows the file in its folder.
-            reveal: editor.is_none().then_some(true),
-        };
-        live::command(|client| client.call::<methods::ShellOpenInEditor>(server, &input)).await
+        area::open_file(ServerKey::new(server), |config| {
+            Some(config.keybindings_config_path.clone())
+        })
+        .await
     }
 }

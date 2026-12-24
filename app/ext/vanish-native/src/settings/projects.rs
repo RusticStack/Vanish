@@ -13,11 +13,15 @@ use vanish_client::contracts::{
     WorktreeLayoutCommand, WorktreeLayoutCommandKind, methods,
 };
 use vanish_client::settings::projects::{self, Mark};
-use vanish_client::{Client, CommandError, ProjectShell, ServerChanges, ServerKey, ThreadShell};
+use vanish_client::sidebar::{self, ProjectGrouping, ProjectMember};
+use vanish_client::{
+    Client, CommandError, ProjectShell, ServerChanges, ServerKey, ServerSnapshot, ThreadShell,
+};
 
 use super::area::{self, Area, At};
 use crate::live;
 use crate::pictures::{self, Place};
+use crate::sidebar::{SidebarGrouping, SidebarGroupingRule, project_grouping};
 
 /// How many pictures a search shows.
 const PICTURES: u64 = 200;
@@ -97,6 +101,34 @@ pub struct ProjectInfo {
     pub archived: bool,
     /// How many threads it has, without archived ones.
     pub threads: u32,
+}
+
+/// One of the folders a project is in. The same repository can be a project on several servers.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ProjectCheckout {
+    /// The server it is on.
+    pub server: String,
+    /// Its id on that server.
+    pub project: String,
+    /// Its folder on that server.
+    pub path: String,
+    /// What a grouping rule names it by.
+    pub checkout: String,
+    /// How many threads it has, without archived ones.
+    pub threads: u32,
+}
+
+/// A project as the sidebar shows it: one entry for all its checkouts.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ProjectGroup {
+    /// The name they share.
+    pub title: String,
+    /// Kept at the top.
+    pub pinned: bool,
+    /// All of them are put away.
+    pub archived: bool,
+    /// The one that stands for them comes first.
+    pub checkouts: Vec<ProjectCheckout>,
 }
 
 /// Whether a folder has a repository.
@@ -250,10 +282,43 @@ pub fn picture(
     known.url
 }
 
+fn thread_count(server: &ServerSnapshot, project: &str) -> u32 {
+    let count = threads(server.chats.threads.values(), project).count();
+    u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+fn group(
+    servers: &[ServerSnapshot],
+    grouping: &ProjectGrouping,
+    server: &ServerKey,
+    project: &str,
+) -> Option<ProjectGroup> {
+    let entry = sidebar::entry_of(servers, grouping, server, project)?;
+    let count = |member: &ProjectMember| {
+        let known = servers.iter().find(|known| known.key == member.server);
+        known.map_or(0, |known| thread_count(known, &member.project))
+    };
+    Some(ProjectGroup {
+        title: entry.title.to_string(),
+        pinned: entry.pinned,
+        archived: entry.archived,
+        checkouts: entry
+            .members
+            .iter()
+            .map(|member| ProjectCheckout {
+                server: member.server.to_string(),
+                project: member.project.to_string(),
+                path: member.path.clone(),
+                checkout: member.override_key.to_string(),
+                threads: count(member),
+            })
+            .collect(),
+    })
+}
+
 fn read(client: &Client, at: &At, _: &()) -> Option<ProjectInfo> {
     let project = shell(client, at)?;
     let server = client.server(&at.server)?;
-    let count = threads(server.chats.threads.values(), project.id.as_str()).count();
     let icon = project.project_icon.as_ref().and_then(Option::as_ref);
     let mark = icon.and_then(|icon| icon.0.as_ref()).map(ChosenMark::from);
     let file = project.favicon_path.clone().flatten();
@@ -276,7 +341,7 @@ fn read(client: &Client, at: &At, _: &()) -> Option<ProjectInfo> {
         picture,
         pinned: project.pinned_at.as_ref().is_some_and(Option::is_some),
         archived: project.archived_at.as_ref().is_some_and(Option::is_some),
-        threads: u32::try_from(count).unwrap_or(u32::MAX),
+        threads: thread_count(&server, project.id.as_str()),
     })
 }
 
@@ -356,6 +421,22 @@ impl ProjectDetails {
         #[args(details)] listener: Callback<Option<ProjectInfo>>,
     ) -> Stop {
         area::on_change(&DETAILS, At::new(server, Some(project)), listener)
+    }
+
+    /// The project with all its checkouts, by the grouping of the sidebar.
+    pub fn group(
+        server: String,
+        project: String,
+        all: SidebarGrouping,
+        rules: Vec<SidebarGroupingRule>,
+    ) -> Option<ProjectGroup> {
+        let servers: Vec<ServerSnapshot> = live::client()?
+            .servers()
+            .iter()
+            .map(|server| ServerSnapshot::clone(server))
+            .collect();
+        let grouping = project_grouping(all, &rules);
+        group(&servers, &grouping, &ServerKey::new(server), &project)
     }
 
     /// Gives the project another name.

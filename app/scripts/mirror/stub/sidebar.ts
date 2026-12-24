@@ -272,6 +272,14 @@ export interface SidebarUnsent {
   createdAt: number;
 }
 
+/** What holds for one checkout in place of the choice for all. */
+export interface SidebarGroupingRule {
+  /** The checkout, as `ProjectDetails.group` names it. */
+  checkout: string;
+  /** Which others it is one project with. */
+  grouping: SidebarGrouping;
+}
+
 /** The choices the list follows. They are this device's, not the server's. */
 export interface SidebarOptions {
   /** The chat on screen. */
@@ -308,6 +316,8 @@ export interface SidebarOptions {
   workingShelf: boolean;
   /** Which checkouts are one project. */
   grouping: SidebarGrouping;
+  /** The checkouts it does not hold for. */
+  groupingRules: (SidebarGroupingRule)[];
   /** Unsent new chats. */
   drafts: (SidebarUnsent)[];
 }

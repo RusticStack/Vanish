@@ -1,10 +1,11 @@
 // Every command with its shortcuts, and changing them. They are kept by the servers, in keybindings.json.
-import { computed, keymap, List, signal, Text, untracked, View, type ViewRef } from "nsh";
+import { cleanup, computed, keymap, List, signal, Text, untracked, View, type ViewRef } from "nsh";
 import type { KeyRule } from "vanish-native";
 import { attempt, client } from "../../shell/api";
 import { Badge, Button, Combobox, cx, EmptyState, Icon, Kbd, Menu, Popover, SearchInput, SettingsGroup, SettingsRow, ShortcutInput } from "../../ui";
 import { errorText } from "./asked";
 import { assignable, clashes, isUnassigned, keyGroups, keyRows, matching, type KeyRow } from "./keybindings/rows";
+import { keybindingSearch } from "./keybindings/search";
 import { WhenEditor } from "./keybindings/when-editor";
 import { PageColumn } from "./page";
 import { ScopeBar } from "./ScopeBar";
@@ -283,7 +284,8 @@ interface Line {
 }
 
 export function KeybindingsPage() {
-  const query = signal("");
+  const query = keybindingSearch;
+  cleanup(() => query.set(""));
   const adding = signal(false);
   const shown = () => (writable()[0] ?? serversInView()[0]?.server ?? "");
   const state = serverValue(settingsData().Keybindings, shown);
