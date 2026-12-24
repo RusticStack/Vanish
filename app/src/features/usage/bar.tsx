@@ -1,6 +1,6 @@
 // What the bar above the Usage page shows: whose usage, how long, and which side of it.
 import { signal, Text, View } from "nsh";
-import { Button, Checkbox, Popover, ProviderIcon, providerLabels, Tabs, type IconName } from "../../ui";
+import { Button, Checkbox, onPhone, Popover, ProviderIcon, providerLabels, Tabs, type IconName } from "../../ui";
 import type { UsageServer } from "./data";
 import { allProviders, hidden, metric, servers, setHidden, setMetric, source, type Metric } from "./state";
 
@@ -86,6 +86,18 @@ function Providers(props: { small: boolean }) {
 // Below this width the filters are icons.
 const ROOMY = 600;
 
+export function MetricTabs() {
+  return (
+    <Tabs
+      variant="segmented"
+      accessibilityLabel="What to show"
+      tabs={[{ value: "cost", label: "Cost" }, { value: "tokens", label: "Tokens" }, { value: "limits", label: "Limits" }]}
+      value={metric()}
+      onChange={(next) => setMetric(next as Metric)}
+    />
+  );
+}
+
 export function UsageBar() {
   const width = signal(ROOMY);
   const small = () => width() < ROOMY;
@@ -94,7 +106,7 @@ export function UsageBar() {
   const refresh = () => (limits() ? "Refresh limits" : "Refresh usage");
   return (
     <View class="min-w-0 flex-1 flex-row items-center gap-2" onLayout={(event) => width.set(event.bounds.size.width)}>
-      <Text class="shrink-0 text-sm font-semibold text-foreground" role="header">
+      <Text class={onPhone() ? "min-w-0 flex-1 text-lg font-semibold text-foreground" : "shrink-0 text-sm font-semibold text-foreground"} role="header">
         Usage
       </Text>
       <If when={!small()}>
@@ -105,14 +117,11 @@ export function UsageBar() {
         <Slash />
       </If>
       <Providers small={small()} />
-      <View class="flex-1" />
-      <Tabs
-        variant="segmented"
-        accessibilityLabel="What to show"
-        tabs={[{ value: "cost", label: "Cost" }, { value: "tokens", label: "Tokens" }, { value: "limits", label: "Limits" }]}
-        value={metric()}
-        onChange={(next) => setMetric(next as Metric)}
-      />
+      {/* A phone shows the tabs in a line of their own under this one. */}
+      <If when={!onPhone()}>
+        <View class="flex-1" />
+        <MetricTabs />
+      </If>
       <Button size="icon-sm" variant="ghost" icon="refresh-cw" accessibilityLabel={refresh()} hint={refresh()} loading={busy()} onPress={() => source()?.refresh()} />
     </View>
   );

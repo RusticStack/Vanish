@@ -6,8 +6,17 @@ The store every other part of the server keeps its data in.
   `synchronous=NORMAL`, foreign keys, 5 s busy timeout, 128 MiB journal limit, incremental
   auto-vacuum on new files, temporary tables in memory. A damaged file fails with the message that
   says how to recover.
-- `migrate(Schema { owner, steps })`: each crate creates its own tables. Steps run once, in order,
-  in one transaction. A file with more steps than the build knows is refused.
+- `update(&[Schema { owner, steps }, ..])`: brings the file to the version of the program. The server
+  calls it once with the schemas of all crates; `migrate(schema)` does the same for one of them and
+  is for tests and other users of a single crate. Each step runs once, in order, in a transaction of
+  its own. `user_version` is the number of all applied steps.
+- Before a file that has data gets a step, it is copied to `<file>.v<version>`; only the last copy
+  stays. A file with more steps than the program knows is refused.
+- The text of each applied step is remembered as a hash (line ends and indentation do not count). A
+  file made with another text is refused: a development build says "delete this folder".
+
+**Changing tables.** Until the first version the owner uses, change step 1 of the crate and delete
+your data folders. From then on, only append steps, and pin the hash of the shipped ones in a test.
 - `write(|tx| ..)`: one writing connection, one transaction per call, rollback on error or panic.
   Calls run in order and finish even if the caller is cancelled.
 - `read(|connection| ..)`: up to four read-only connections, each call on one snapshot.

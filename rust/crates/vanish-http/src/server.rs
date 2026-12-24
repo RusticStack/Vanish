@@ -24,8 +24,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, watch};
 use crate::tailscale::{Tailnet, Tailscale};
 use crate::watch::{Phase, Watched};
 use crate::{
-    APP_HEADER, ASSETS, App, Body, Limits, ORCHESTRATION_PROTOCOL, closing, empty, json_response,
-    socket,
+    APP_HEADER, ASSETS, App, Body, HOOKS, Limits, ORCHESTRATION_PROTOCOL, closing, empty,
+    json_response, socket,
 };
 
 pub(crate) const BACKLOG: i32 = 511;
@@ -444,7 +444,7 @@ fn check(
     headers: &HeaderMap,
     host: &str,
     names: &[String],
-    signed: bool,
+    addressed: bool,
 ) -> Result<(), Response<Body>> {
     let named = host.parse::<http::uri::Authority>().is_ok_and(|authority| {
         !host.contains('@')
@@ -466,7 +466,7 @@ fn check(
             "Web pages cannot use this server.",
         ));
     }
-    if !signed && !headers.contains_key(APP_HEADER) {
+    if !addressed && !headers.contains_key(APP_HEADER) {
         return Err(refused(
             "app_header_missing",
             "This request does not come from the Vanish app: it has no x-vanish-app header.",
@@ -485,6 +485,22 @@ fn by_signed_address(request: &Request<Incoming>) -> bool {
                 && !rest.is_empty()
                 && !rest.split('/').any(|part| part == "." || part == "..")
         })
+}
+
+/// Whether this calls a webhook by its secret address. Whoever calls one, a build server or a
+/// script, knows nothing of the app header, and the app behind the door checks the secret.
+fn by_secret_address(request: &Request<Incoming>) -> bool {
+    *request.method() == Method::POST
+        && request
+            .uri()
+            .path()
+            .strip_prefix(HOOKS)
+            .is_some_and(|rest| {
+                rest.split_once('/').is_some_and(|(id, secret)| {
+                    let part = |part: &str| !part.is_empty() && part != "." && part != "..";
+                    part(id) && part(secret) && !secret.contains('/')
+                })
+            })
 }
 
 async fn handle<A: App>(
@@ -513,8 +529,8 @@ async fn handle<A: App>(
         }
         Side::Tailnet => &own.names[..],
     };
-    let signed = by_signed_address(&request);
-    if let Err(response) = check(request.headers(), host, names, signed) {
+    let addressed = by_signed_address(&request) || by_secret_address(&request);
+    if let Err(response) = check(request.headers(), host, names, addressed) {
         return response;
     }
     match (request.method(), request.uri().path()) {
@@ -524,6 +540,9 @@ async fn handle<A: App>(
             if local {
                 request.extensions_mut().insert(crate::FromThisPc);
             }
+            request
+                .extensions_mut()
+                .insert(crate::PeerAddress(from.peer));
             state.app.route(request).await
         }
     }

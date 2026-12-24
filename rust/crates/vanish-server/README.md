@@ -22,7 +22,7 @@ the Windows session and `POST /api/shutdown` from this PC end it.
 | `core`, `disk`, `replay`, `login` | puts together the core and the projects on disk; which accounts are used; the environment of the login shell |
 | `environment`, `lifecycle`, `methods/config` | who this server is and what it can do, that it is ready, its config and settings |
 | `methods/*`, `rpc` | the method table and what answers each method |
-| `routes`, `preview` | the HTTP paths besides the socket: webhooks, `/mcp`, assets, uploads, the browser's streams |
+| `routes`, `wrong_tokens`, `preview` | the HTTP paths besides the socket: webhooks, `/mcp`, assets, uploads, the browser's streams; what a caller with a wrong token waits for |
 | `host/*` | each file implements the host trait of one crate over storage |
 | `host/secret_requests` | secrets a person gives an agent |
 | `diffs` | what the turns of a chat changed |
@@ -37,6 +37,9 @@ Start: folders, owner lock, log, database, settings, hosts, tasks and workflows,
 Stop: the published address goes, the door closes, workflows close, background work, terminals, the
 log, the database, the lock. Whoever started the server can wait for the lock.
 
+`server.getQuitEffects` tells the app what would stop with the server when
+its last window closes. A server started with `--service` answers that it goes on.
+
 While nobody is connected and no chat works, only file watches and the next due task are waited for.
 
 ## Which accounts it uses
@@ -50,10 +53,10 @@ A development build does not use Tailscale either: it listens on 127.0.0.1 only 
 the tailnet, unless `VANISH_TAILNET=1` is set, which is for the owner of the tailnet to decide.
 
 `VANISH_FAKE_PROGRAMS=<absolute folder>` lets a development build run fakes of the vendors' programs:
-`codex`, `claude` and `agy` directly in the folder, and `claude-worker/worker.mjs` in place of
+`codex`, `claude`, `agy` and `gh` directly in the folder, and `claude-worker/worker.mjs` in place of
 Claude's worker. `<folder>/home` is the home folder of the server and of every account. Of its own
 variables it hands on none that could name a program, a folder or a key; an account that leads
-outside of the folder is refused; nothing is fetched by itself. `tests/orca.rs` shows how to use it.
+outside of the folder is refused; nothing is fetched by itself. `tests/orca.rs` shows how to use it, `tests/pull_requests.rs` with `gh`.
 
 With the replay agent alone the server does not follow the pull requests of chats either, so it leaves
 the GitHub account of its user alone.

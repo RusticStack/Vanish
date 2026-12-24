@@ -1,7 +1,7 @@
 // What travels with the message: files, pictures, comments on code and terminal excerpts.
 import { Image, Text, View } from "nsh";
 import { Button as Press } from "nsh/base";
-import { Button, cx, focusRing, Icon, Popover, Progress, ScrollArea, tooltip, type IconName } from "../../ui";
+import { Button, cx, focusRing, Icon, type IconName, phone, Popover, Progress, ScrollArea, tooltip } from "../../ui";
 import type { DraftContext } from "../../shell/api";
 import type { Attachment } from "./data";
 import { sizeText } from "./logic";
@@ -97,7 +97,7 @@ function ContextChip(props: { context: DraftContext; onRemove: () => void }) {
         width="lg"
         padding="compact"
         trigger={
-          <Press class={cx("h-6 min-w-0 shrink flex-row items-center gap-1.5 rounded-md pl-2 pr-1", focusRing)} accessibilityLabel={props.context.label} tooltip={tooltip(props.context.label)}>
+          <Press class={cx("h-6 min-w-0 shrink flex-row items-center gap-1.5 rounded-md pl-2 pr-1", phone("h-12"), focusRing)} accessibilityLabel={props.context.label} tooltip={tooltip(props.context.label)}>
             <Icon name={contextIcons[props.context.kind]} size="sm" tone="info" />
             <Text class="truncate text-xs font-medium text-foreground">{props.context.label}</Text>
           </Press>

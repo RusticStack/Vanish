@@ -6,7 +6,6 @@ use hyper::Request;
 use hyper::body::{Body, Incoming};
 use hyper::http::request::Builder;
 use hyper_util::rt::TokioIo;
-use tokio::net::TcpStream;
 
 use crate::ServerTarget;
 
@@ -79,13 +78,16 @@ impl Answer {
 }
 
 /// Every request has a connection of its own: they are few, and long ones must not wait.
-async fn send<B>(authority: &str, request: Builder, body: B) -> Result<Answer, HttpError>
+async fn ask<B>(server: &ServerTarget, request: Builder, body: B) -> Result<Answer, HttpError>
 where
     B: Body + 'static,
     B::Data: Send,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
-    let stream = TcpStream::connect(authority).await?;
+    let authority = authority(&server.url).ok_or(HttpError::Address)?;
+    let (name, value) = crate::connection::APP_HEADER;
+    let request = request.header("host", authority).header(name, value);
+    let stream = crate::reach::connect(authority, server.reach).await?;
     let (mut sender, connection) =
         hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
     let driver = Driver(tokio::task::spawn_local(connection));
@@ -96,16 +98,17 @@ where
     })
 }
 
+/// The whole answer, asked for with `headers` beside what every request carries.
 pub(crate) async fn get(
-    authority: &str,
-    target: &str,
+    server: &ServerTarget,
+    path: &str,
     headers: &[(String, String)],
 ) -> Result<Bytes, HttpError> {
-    let mut request = Request::get(target).header("host", authority);
+    let mut request = Request::get(path);
     for (name, value) in headers {
         request = request.header(name, value);
     }
-    let mut answer = send(authority, request, Empty::<Bytes>::new()).await?;
+    let mut answer = ask(server, request, Empty::<Bytes>::new()).await?;
     if !answer.status().is_success() {
         return Err(HttpError::Status(answer.status().as_u16()));
     }
@@ -129,18 +132,6 @@ where
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     ask(server, Request::post(path), body).await
-}
-
-async fn ask<B>(server: &ServerTarget, request: Builder, body: B) -> Result<Answer, HttpError>
-where
-    B: Body + 'static,
-    B::Data: Send,
-    B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
-{
-    let authority = authority(&server.url).ok_or(HttpError::Address)?;
-    let (name, value) = crate::connection::APP_HEADER;
-    let request = request.header("host", authority).header(name, value);
-    send(authority, request, body).await
 }
 
 #[cfg(test)]

@@ -38,6 +38,8 @@ pub const APP_HEADER: &str = "x-vanish-app";
 /// Files read by a signed, expiring address. Whoever answers these paths must check the
 /// signature: the door lets them in without [`APP_HEADER`].
 pub const ASSETS: &str = "/api/assets/";
+/// Where webhooks are called: `/api/hooks/<id>/<secret>`.
+pub const HOOKS: &str = "/api/hooks/";
 
 /// The orchestration protocol a socket must ask for.
 pub const ORCHESTRATION_PROTOCOL: u32 = 2;
@@ -64,6 +66,10 @@ pub trait App: Send + Sync + 'static {
 /// Among the extensions of a request that a program on this PC sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FromThisPc;
+
+/// Among the extensions of every request: who sent it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeerAddress(pub std::net::IpAddr);
 
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {

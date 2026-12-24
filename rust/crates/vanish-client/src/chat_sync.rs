@@ -623,7 +623,6 @@ async fn fetch_page(
     cursor: &str,
     until: &History,
 ) -> Option<vanish_contracts::OrchestrationV2ThreadHistoryPage> {
-    let authority = crate::http::authority(&target.url)?;
     let mut path = format!(
         "/api/orchestration/threads/{}/history?cursor={}",
         crate::http::encode(thread),
@@ -633,19 +632,10 @@ async fn fetch_page(
         path.push_str("&throughEntryId=");
         path.push_str(&crate::http::encode(id));
     }
-    let headers = vec![
-        (
-            crate::connection::APP_HEADER.0.to_owned(),
-            crate::connection::APP_HEADER.1.to_owned(),
-        ),
-        (THREAD_PROTOCOL.0.to_owned(), THREAD_PROTOCOL.1.to_owned()),
-    ];
-    let body = tokio::time::timeout(
-        HISTORY_TIMEOUT,
-        crate::http::get(authority, &path, &headers),
-    )
-    .await
-    .ok()?
-    .ok()?;
+    let headers = [(THREAD_PROTOCOL.0.to_owned(), THREAD_PROTOCOL.1.to_owned())];
+    let body = tokio::time::timeout(HISTORY_TIMEOUT, crate::http::get(target, &path, &headers))
+        .await
+        .ok()?
+        .ok()?;
     vanish_contracts::json::from_str(std::str::from_utf8(&body).ok()?).ok()
 }

@@ -15,6 +15,7 @@ use vanish_db::{Database, rusqlite};
 use wire::ScheduledTaskSchedule as Schedule;
 use wire::ScheduledTaskThreadMode as ThreadMode;
 
+pub use store::SCHEMA;
 pub use webhook::{Delivered, HookCall};
 
 use crate::host::Host;

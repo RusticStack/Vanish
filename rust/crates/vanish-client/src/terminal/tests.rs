@@ -64,7 +64,7 @@ const DIFFERENT: &[(&str, &str)] = &[
     ("vttest_origin_mode_1", "the same"),
     (
         "zerowidth",
-        "the web app's copy leaves out accents on a blank",
+        "the recorded copy leaves out accents on a blank",
     ),
 ];
 
