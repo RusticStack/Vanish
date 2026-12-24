@@ -396,9 +396,9 @@ pub fn normalized(root: &Path, value: &Value) -> Value {
             .iter()
             .map(|(key, item)| {
                 let item = match key.as_str() {
-                    "stdoutLength" | "stderrLength" | "outputLength" => {
-                        item.as_u64().map_or(Value::Null, |length| (length > 0).into())
-                    }
+                    "stdoutLength" | "stderrLength" | "outputLength" => item
+                        .as_u64()
+                        .map_or(Value::Null, |length| (length > 0).into()),
                     _ => normalized(root, item),
                 };
                 (key.clone(), item)

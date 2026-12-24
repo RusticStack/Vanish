@@ -363,7 +363,10 @@ fn feature_branch_names_as_recorded() {
     for subject in subjects {
         for existing in [&existing[..], &[], &["feature"]] {
             let name = unused_feature_branch_name(existing.iter().copied(), subject);
-            names.answer(&format!("{subject:?} beside {}", existing.len()), &json!(name));
+            names.answer(
+                &format!("{subject:?} beside {}", existing.len()),
+                &json!(name),
+            );
         }
     }
 }
@@ -371,69 +374,75 @@ fn feature_branch_names_as_recorded() {
 #[tokio::test]
 async fn commits_as_recorded() {
     let long = format!("Subject {}\r\n\r\nBody line\r\n", "x".repeat(90));
-    act_all("stacked_commits", vec![
-        (
-            "typed commit",
-            edited,
-            json!({ "action": "commit", "commitMessage": long }),
-        ),
-        ("generated commit", edited, json!({ "action": "commit" })),
-        (
-            "selected files",
-            edited,
-            json!({ "action": "commit", "filePaths": ["a.txt", "c.txt"] }),
-        ),
-        (
-            "nothing to commit",
-            published,
-            json!({ "action": "commit" }),
-        ),
-        (
-            "nothing to commit, typed",
-            published,
-            json!({ "action": "commit", "commitMessage": "x" }),
-        ),
-        ("commit detached", detached, json!({ "action": "commit" })),
-        (
-            "the branch moved",
-            edited,
-            json!({ "action": "commit", "expectedBranch": "other" }),
-        ),
-    ])
+    act_all(
+        "stacked_commits",
+        vec![
+            (
+                "typed commit",
+                edited,
+                json!({ "action": "commit", "commitMessage": long }),
+            ),
+            ("generated commit", edited, json!({ "action": "commit" })),
+            (
+                "selected files",
+                edited,
+                json!({ "action": "commit", "filePaths": ["a.txt", "c.txt"] }),
+            ),
+            (
+                "nothing to commit",
+                published,
+                json!({ "action": "commit" }),
+            ),
+            (
+                "nothing to commit, typed",
+                published,
+                json!({ "action": "commit", "commitMessage": "x" }),
+            ),
+            ("commit detached", detached, json!({ "action": "commit" })),
+            (
+                "the branch moved",
+                edited,
+                json!({ "action": "commit", "expectedBranch": "other" }),
+            ),
+        ],
+    )
     .await;
 }
 
 #[tokio::test]
 async fn pushes_as_recorded() {
-    act_all("stacked_pushes", vec![
-        (
-            "commit and push",
-            edited,
-            json!({ "action": "commit_push" }),
-        ),
-        (
-            "commit and push a topic",
-            topic,
-            json!({ "action": "commit_push" }),
-        ),
-        ("push", ahead, json!({ "action": "push" })),
-        ("push up to date", published, json!({ "action": "push" })),
-        (
-            "push detached",
-            detached,
-            json!({ "action": "commit_push" }),
-        ),
-        (
-            "the expected branch",
-            edited,
-            json!({ "action": "commit_push", "expectedBranch": "main" }),
-        ),
-        (
-            "rejected push",
-            rejecting_remote,
-            json!({ "action": "push" }),
-        ),
-    ])
+    act_all(
+        "stacked_pushes",
+        vec![
+            (
+                "commit and push",
+                edited,
+                json!({ "action": "commit_push" }),
+            ),
+            (
+                "commit and push a topic",
+                topic,
+                json!({ "action": "commit_push" }),
+            ),
+            ("push", ahead, json!({ "action": "push" })),
+            ("push up to date", published, json!({ "action": "push" })),
+            (
+                "push detached",
+                detached,
+                json!({ "action": "commit_push" }),
+            ),
+            (
+                "the expected branch",
+                edited,
+                json!({ "action": "commit_push", "expectedBranch": "main" }),
+            ),
+            (
+                "rejected push",
+                rejecting_remote,
+                json!({ "action": "push" }),
+            ),
+        ],
+    )
     .await;
 }
 
@@ -481,15 +490,18 @@ async fn feature_branches_as_recorded() {
 
 #[tokio::test]
 async fn hooks_as_recorded() {
-    let reported = act_all("stacked_hooks", vec![
-        ("hook output", talking_hook, json!({ "action": "commit" })),
-        ("hook failure", failing_hook, json!({ "action": "commit" })),
-        (
-            "hook failure on a new branch",
-            failing_hook,
-            json!({ "action": "commit", "featureBranch": true }),
-        ),
-    ])
+    let reported = act_all(
+        "stacked_hooks",
+        vec![
+            ("hook output", talking_hook, json!({ "action": "commit" })),
+            ("hook failure", failing_hook, json!({ "action": "commit" })),
+            (
+                "hook failure on a new branch",
+                failing_hook,
+                json!({ "action": "commit", "featureBranch": true }),
+            ),
+        ],
+    )
     .await;
     // Git runs hooks with their output on stderr, so every such line belongs to `pre-commit`.
     for event in &reported {

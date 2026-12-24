@@ -215,11 +215,7 @@ async fn previews_as_recorded() {
                 "includeFileFingerprints": fingerprints,
             });
             session
-                .preview(
-                    &format!("file {path} {kind} {fingerprints}"),
-                    request,
-                    None,
-                )
+                .preview(&format!("file {path} {kind} {fingerprints}"), request, None)
                 .await;
         }
     }
@@ -486,10 +482,10 @@ async fn places_without_history_as_recorded() {
     unborn.commits("unborn commits", json!({})).await;
     unborn.finish();
 
-    let mut plain = Session::new(recording, "plain directory", |root| write(&root.join("work"), "file.txt", "no repository\n"));
-    plain
-        .preview("not a repository", json!({}), None)
-        .await;
+    let mut plain = Session::new(recording, "plain directory", |root| {
+        write(&root.join("work"), "file.txt", "no repository\n")
+    });
+    plain.preview("not a repository", json!({}), None).await;
     plain.commits("no commits", json!({})).await;
     plain.finish();
 

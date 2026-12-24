@@ -530,6 +530,12 @@ async fn status_reads_as_recorded() {
             .filter(|(ok, _)| *ok)
             .map(|(_, out)| out.trim().to_owned());
         for (op, options) in reads(branch.as_deref()) {
+            if op == "statusDetails" {
+                // A read waits five seconds for its fetch, which a busy computer does not keep.
+                status
+                    .refresh_upstream(&cwd, true, &CancellationToken::new())
+                    .await;
+            }
             let answer = read(&status, op, &cwd, &options).await;
             recorded.answer(&format!("{op} {options}"), &normalized(&root, &answer));
         }

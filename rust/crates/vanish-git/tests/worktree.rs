@@ -600,7 +600,13 @@ async fn honors_project_files_and_hooks_as_recorded() {
         commit_all(&root.join("repo"), "sparse");
         run(&root.join("repo"), &["config", "checkout.workers", "2"]);
     };
-    let answers = compare(recording, "sparse", &sparse, &[creation(input(), json!({}))]).await;
+    let answers = compare(
+        recording,
+        "sparse",
+        &sparse,
+        &[creation(input(), json!({}))],
+    )
+    .await;
     assert!(succeeded(&answers[0]), "{}", answers[0]);
 
     for (name, project) in [

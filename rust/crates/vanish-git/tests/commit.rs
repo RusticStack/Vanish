@@ -162,7 +162,15 @@ async fn a_commit_is_prepared_as_recorded() {
         full,
     )
     .await;
-    check_prepare(recording, "force-added ignored, all", forced, "", None, full).await;
+    check_prepare(
+        recording,
+        "force-added ignored, all",
+        forced,
+        "",
+        None,
+        full,
+    )
+    .await;
     check_prepare(
         recording,
         "selected ignored file that is not staged",
@@ -228,7 +236,15 @@ async fn a_commit_is_prepared_as_recorded() {
         full,
     )
     .await;
-    check_prepare(recording, "conflict markers", merge_conflict, "", None, full).await;
+    check_prepare(
+        recording,
+        "conflict markers",
+        merge_conflict,
+        "",
+        None,
+        full,
+    )
+    .await;
 }
 
 fn merge_conflict(root: &Path) {
@@ -536,12 +552,7 @@ struct Push<'a> {
     approve: Option<bool>,
 }
 
-async fn check_push(
-    recording: &Recording,
-    context: &str,
-    setup: impl Fn(&Path),
-    push: Push<'_>,
-) {
+async fn check_push(recording: &Recording, context: &str, setup: impl Fn(&Path), push: Push<'_>) {
     let mut case = Case::new(recording, context, setup);
     let cancel = CancellationToken::new();
     let driver = driver(&case.state);

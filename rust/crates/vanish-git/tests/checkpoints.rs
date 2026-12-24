@@ -1234,8 +1234,18 @@ impl Case<'_> {
         for (step, format, max_output_bytes, file_paths) in [
             ("patch cut off", DiffFormat::Patch, Some(120), None),
             ("numstat cut off", DiffFormat::Numstat, Some(12), None),
-            ("patch of some", DiffFormat::Patch, None, Some(some.to_vec())),
-            ("numstat of none", DiffFormat::Numstat, None, Some(Vec::new())),
+            (
+                "patch of some",
+                DiffFormat::Patch,
+                None,
+                Some(some.to_vec()),
+            ),
+            (
+                "numstat of none",
+                DiffFormat::Numstat,
+                None,
+                Some(Vec::new()),
+            ),
         ] {
             let diff = DiffInput {
                 fallback_from_to_head: true,
