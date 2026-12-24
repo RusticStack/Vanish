@@ -1,100 +1,12 @@
 // Choosing what a project shows: a symbol, an emoji, letters, or a picture out of its folder.
-import { computed, List, signal, Text, untracked, View, type JSX } from "nsh";
+import { List, signal, Text, untracked, View } from "nsh";
 import { Button as Press } from "nsh/base";
-import type { ChosenMark, MarkKind, PictureFile, ProjectInfo } from "vanish-native";
-import { Button, cx, Dialog, Field, focusRing, Icon, Input, ProjectIcon, projectColors, ScrollArea, SearchInput, Tabs } from "../../../ui";
+import type { PictureFile, ProjectInfo } from "vanish-native";
+import { Button, cx, Dialog, firstMark, focusRing, Icon, MarkPicker, SearchInput, type ProjectMark } from "../../../ui";
 import { errorText } from "../asked";
 import { FailedRow, LoadingRows } from "../servers";
 import { settingsData } from "../source";
-import { emojis, symbols } from "./symbols";
 import type { At } from "./use";
-
-type Way = MarkKind | "picture";
-const ways: readonly { value: Way; label: string }[] = [
-  { value: "lucide", label: "Symbol" },
-  { value: "emoji", label: "Emoji" },
-  { value: "monogram", label: "Letters" },
-  { value: "picture", label: "Picture" },
-];
-
-const words = (name: string) => name.replace(/-\d$/, "").split("-").join(" ");
-const swatches: Record<string, string> = Object.fromEntries(projectColors.map((color) => [color, `bg-${color}-400`]));
-
-function Tile(props: { label: string; on: boolean; onPress: () => void; children: JSX.Element }) {
-  return (
-    <Press class={cx("size-9 items-center justify-center rounded-md hover:bg-accent", props.on && "bg-accent", focusRing)} accessibilityLabel={props.label} selected={props.on} onPress={props.onPress}>
-      {props.children}
-    </Press>
-  );
-}
-
-function Symbols(props: { value: string; onChange: (name: string) => void }) {
-  const query = signal("");
-  const found = computed(() => {
-    const parts = query().toLowerCase().split(/\s+/).filter(Boolean);
-    return symbols.map((group) => ({ ...group, names: group.names.filter((name) => parts.every((part) => `${name} ${group.title.toLowerCase()}`.includes(part))) })).filter((group) => group.names.length > 0);
-  });
-  return (
-    <View class="gap-2">
-      <SearchInput accessibilityLabel="Search symbols" placeholder="Search symbols" value={query()} onChange={query.set} />
-      <ScrollArea class="h-56" contentClass="gap-2 pb-1">
-        <If when={found().length === 0}><Text class="py-6 text-center text-sm text-muted-foreground">No symbol has this name.</Text></If>
-        <Each of={found()} key={(group) => group.title}>
-          {(group) => (
-            <View class="gap-1" role="group" accessibilityLabel={group().title}>
-              <Text class="px-1 text-xs text-muted-foreground">{group().title}</Text>
-              <View class="flex-row flex-wrap gap-0.5">
-                <Each of={group().names}>
-                  {(name) => (
-                    <Tile label={words(name())} on={props.value === name()} onPress={() => props.onChange(name())}>
-                      <Icon name={name()} size="md" tone={props.value === name() ? "foreground" : "muted"} />
-                    </Tile>
-                  )}
-                </Each>
-              </View>
-            </View>
-          )}
-        </Each>
-      </ScrollArea>
-    </View>
-  );
-}
-
-function Emojis(props: { value: string; problem: string | null; onChange: (emoji: string) => void }) {
-  return (
-    <View class="gap-3">
-      <ScrollArea class="h-44" contentClass="gap-2 pb-1">
-        {emojis.map((group) => (
-          <View class="gap-1" role="group" accessibilityLabel={group.title}>
-            <Text class="px-1 text-xs text-muted-foreground">{group.title}</Text>
-            <View class="flex-row flex-wrap gap-0.5">
-              {group.entries.map((entry) => (
-                <Tile label={entry.name} on={props.value === entry.emoji} onPress={() => props.onChange(entry.emoji)}>
-                  <Text class="text-lg">{entry.emoji}</Text>
-                </Tile>
-              ))}
-            </View>
-          </View>
-        ))}
-      </ScrollArea>
-      <Field label="Or any other emoji" error={props.problem ?? undefined}>
-        <Input class="w-32" accessibilityLabel="Emoji" value={props.value} invalid={props.problem !== null} onChange={props.onChange} />
-      </Field>
-    </View>
-  );
-}
-
-function Colors(props: { value: string | null | undefined; onChange: (color: string) => void }) {
-  return (
-    <View class="flex-row flex-wrap gap-1" role="group" accessibilityLabel="Color">
-      {projectColors.map((color) => (
-        <Press class={cx("size-7 items-center justify-center rounded-full", props.value === color ? "bg-accent" : "hover:bg-accent", focusRing)} accessibilityLabel={color} selected={props.value === color} onPress={() => props.onChange(color)}>
-          <View class={cx("size-4 rounded-full", swatches[color])} />
-        </Press>
-      ))}
-    </View>
-  );
-}
 
 function Pictures(props: { at: At; value: string | null; onChange: (path: string) => void }) {
   const query = signal("");
@@ -149,22 +61,16 @@ function Pictures(props: { at: At; value: string | null; onChange: (path: string
 export function IconDialog(props: { at: At; details: ProjectInfo; onClose: () => void }) {
   const data = settingsData().ProjectDetails;
   const now = props.details.mark ?? null;
-  const way = signal<Way>(now?.kind ?? (props.details.file ? "picture" : "lucide"));
-  const color = signal(now?.color ?? "blue");
-  const chosen = signal<Record<Way, string>>({ lucide: "folder-code", emoji: "💻", monogram: props.details.title.slice(0, 2).toUpperCase(), picture: props.details.file ?? "", ...(now ? { [now.kind]: now.value } : {}) });
+  const picture = signal(props.details.file ?? "");
+  /** Null while a picture is chosen. */
+  const mark = signal<ProjectMark | null>(now ?? (props.details.file ? null : firstMark));
   const saving = signal(false);
   const failure = signal<string | null>(null);
-  const value = () => chosen()[way()];
-  const put = (text: string) => chosen.set({ ...chosen(), [way()]: text });
-  const mark = (): ChosenMark | null => {
-    const kind = way();
-    return kind === "picture" ? null : { kind, value: value().trim(), color: kind === "emoji" ? null : color() };
-  };
   const problem = () => {
-    const kind = way();
-    return kind === "picture" ? null : data.markProblem(kind, value());
+    const chosen = mark();
+    return chosen && data.markProblem(chosen.kind, chosen.value);
   };
-  const ready = () => value().trim() !== "" && problem() === null;
+  const ready = () => (mark() ? mark()!.value.trim() !== "" && problem() === null : picture() !== "");
   const run = async (work: () => Promise<void>) => {
     if (untracked(saving)) return;
     saving.set(true);
@@ -179,7 +85,8 @@ export function IconDialog(props: { at: At; details: ProjectInfo; onClose: () =>
   };
   const save = () => {
     const next = mark();
-    return run(() => (next ? data.setMark(props.at.server, props.at.project, next) : data.setPicture(props.at.server, props.at.project, value())));
+    const { server, project } = props.at;
+    return run(() => (next ? data.setMark(server, project, { ...next, value: next.value.trim() }) : data.setPicture(server, project, picture())));
   };
   return (
     <Dialog
@@ -200,19 +107,7 @@ export function IconDialog(props: { at: At; details: ProjectInfo; onClose: () =>
       }
     >
       <View class="gap-4">
-        <View class="flex-row items-center gap-3">
-          <ProjectIcon name={props.details.title} mark={mark()} size="lg" />
-          <Tabs variant="segmented" accessibilityLabel="Kind of icon" tabs={ways} value={way()} onChange={(next) => way.set(next as Way)} />
-        </View>
-        <If when={way() === "lucide"}><Symbols value={value()} onChange={put} /></If>
-        <If when={way() === "emoji"}><Emojis value={value()} problem={problem()} onChange={put} /></If>
-        <If when={way() === "monogram"}>
-          <Field label="One or two letters" error={problem() ?? undefined}>
-            <Input class="w-32" accessibilityLabel="Letters" value={value()} invalid={problem() !== null} onChange={put} />
-          </Field>
-        </If>
-        <If when={way() === "picture"}><Pictures at={props.at} value={value()} onChange={put} /></If>
-        <If when={way() === "lucide" || way() === "monogram"}><Colors value={color()} onChange={color.set} /></If>
+        <MarkPicker name={props.details.title} value={mark()} problem={problem()} onChange={mark.set} more={{ label: "Picture", content: () => <Pictures at={props.at} value={picture()} onChange={picture.set} /> }} />
         <If when={failure()}><Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="polite">{`Not saved: ${failure()}`}</Text></If>
       </View>
     </Dialog>

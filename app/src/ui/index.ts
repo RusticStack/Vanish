@@ -21,6 +21,7 @@ export * from "./hover-card";
 export * from "./icon";
 export * from "./input";
 export * from "./kbd";
+export * from "./mark-picker";
 export * from "./marked";
 export * from "./menu";
 export * from "./palette";
