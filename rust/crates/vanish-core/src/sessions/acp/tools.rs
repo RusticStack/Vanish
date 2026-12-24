@@ -714,3 +714,45 @@ fn cited(mut url: &str) -> &str {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As the adapter's tests "html_render pages" have it, whose recording lacks what the tool gave.
+    #[test]
+    fn what_our_tools_show_comes_from_us() {
+        let page = "<p>x</p>".repeat(20_000);
+        let sent = json!({ "html": page, "title": "Costs" });
+        let shown = json!({ "htmlRender": { "attachmentId": "a" } });
+        let answer = |tool: &str, same: &dyn Fn(&Value) -> bool| {
+            (tool == "html_render" && same(&sent)).then(|| shown.clone())
+        };
+        let call = |input: Value, status: &str, output: Value| {
+            let mut call = Call::new();
+            call.update(&json!({
+                "sessionUpdate": "tool_call", "toolCallId": "1", "kind": "other",
+                "title": "Run mcp_vanish_tool_call", "status": "in_progress",
+                "rawInput": { "name": "html_render", "arguments": input },
+            }));
+            call.update(&json!({
+                "sessionUpdate": "tool_call_update", "toolCallId": "1", "status": status,
+                "rawOutput": output,
+            }));
+            call.complete(answer);
+            call.result
+        };
+        let summary = || json!("Summary of the page");
+        assert_eq!(
+            call(sent.clone(), "completed", summary()),
+            Some(shown.clone())
+        );
+        assert_eq!(call(sent.clone(), "failed", summary()), None);
+        assert_eq!(
+            call(json!({ "html": "<p>y</p>" }), "completed", summary()),
+            None
+        );
+        let refused = json!({ "isError": true, "content": [] });
+        assert_eq!(call(sent.clone(), "completed", refused), None);
+    }
+}
