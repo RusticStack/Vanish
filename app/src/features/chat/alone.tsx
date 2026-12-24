@@ -15,7 +15,7 @@ export function aloneChat(chat: () => ChatRef | null) {
     }
     const source = new ChatAlone(now.server, now.thread);
     alone.set(source.now());
-    const stop = source.onChange((member) => alone.set(member));
+    const stop = source.onChange(() => alone.set(source.now()));
     return () => {
       stop();
       source.dispose();
