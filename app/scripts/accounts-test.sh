@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs Accounts.test.tsx against the real server with invented vendor programs and an invented Orca:
 #   VANISH_SERVER_BIN=<vanish> scripts/accounts-test.sh
-# NSH names the nsh program; CARGO_TARGET_DIR is used by its build. The server gets a home folder of
-# its own, so nothing of the person running this is read, and nobody is signed in anywhere.
+# NSH names the nsh program; CARGO_TARGET_DIR is used by its build. The server and the app get a home
+# folder of their own, so nothing of the person running this is read, and nobody is signed in anywhere.
+# KEEP=1 leaves that folder, ONLY_SERVER=<seconds> starts the server alone.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 program=${VANISH_SERVER_BIN:?set VANISH_SERVER_BIN}
@@ -34,8 +35,14 @@ opener=$$
 OPEN_IN=$opener node scripts/invented-orca.mjs "$(windows "$folder")" "${CHATS:-6}" > /dev/null
 
 home=$(windows "$folder/home")
+path="$(dirname "$(command -v node)"):${SYSTEMROOT:+$(cygpath "$SYSTEMROOT")/System32:}/usr/bin:/bin"
+# The server asks the `orca` program it finds, and a real one would answer with this person's accounts.
+if (PATH=$path; command -v orca orca.exe orca.cmd orca-ide > /dev/null); then
+  echo "an orca program is in the PATH of the test: $path" >&2
+  exit 1
+fi
 clean() {
-  env -i PATH="$(dirname "$(command -v node)"):${SYSTEMROOT:+$(cygpath "$SYSTEMROOT")/System32:}/usr/bin:/bin" \
+  env -i PATH="$path" \
     HOME="$home" USERPROFILE="$home" APPDATA="$home/AppData/Roaming" LOCALAPPDATA="$home/AppData/Local" \
     TMP="$(windows "$folder/tmp")" TEMP="$(windows "$folder/tmp")" \
     ${SYSTEMROOT:+SystemRoot="$SYSTEMROOT" ComSpec="$COMSPEC" PATHEXT="$PATHEXT"} \
@@ -46,4 +53,23 @@ clean "$program" serve --base-dir "$(windows "$folder/data")" --port "$port" > "
 trap 'curl -s -X POST -H "x-vanish-app: 1" "http://127.0.0.1:$port/api/shutdown" > /dev/null || true; wait; [ -n "${KEEP:-}" ] && echo "kept: $folder" || rm -rf "$folder"' EXIT
 for _ in $(seq 100); do curl -s -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.1; done
 [ -n "${ONLY_SERVER:-}" ] && { sleep "$ONLY_SERVER"; cat "$folder/server.log"; exit; }
-VANISH_SERVER="ws://127.0.0.1:$port" VANISH_FIXTURES=0 "${NSH:-nsh}" test Accounts.test.tsx "$@" || { tail -40 "$folder/server.log"; exit 1; }
+
+# The app reads ~/.ssh/config, asks Tailscale and saves its list of computers: all in the invented
+# home. It finds the running server in the data folder and has no program to start another one.
+mkdir -p "$folder/home/.ssh" "$folder/programs"
+printf 'Host lab\n  HostName lab.harbor.example\n  User ada\n' > "$folder/home/.ssh/config"
+without=
+IFS=: read -ra parts <<< "$PATH"
+real() { (PATH=$1; command -v orca orca.exe orca.cmd orca-ide tailscale tailscale.exe > /dev/null); }
+for part in "${parts[@]}"; do
+  real "$part" || without+="${without:+:}$part"
+done
+if real "$without"; then
+  echo "an orca or tailscale program is in the PATH of the test: $without" >&2
+  exit 1
+fi
+env -u VANISH_SERVER PATH="$without" HOME="$home" USERPROFILE="$home" APPDATA="$home/AppData/Roaming" \
+  XDG_CONFIG_HOME="$home/.config" PROGRAMFILES="$(windows "$folder/programs")" \
+  VANISH_HOME="$(windows "$folder/data")" VANISH_SERVER_BIN="$(windows "$folder/none")" \
+  VANISH_FIXTURES=0 VANISH_REPLAY=1 VANISH_INVENTED_HOME=1 \
+  "${NSH:-nsh}" test Accounts.test.tsx "$@" || { tail -40 "$folder/server.log"; exit 1; }
