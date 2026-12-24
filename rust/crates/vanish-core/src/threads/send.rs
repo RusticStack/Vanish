@@ -10,9 +10,9 @@ use vanish_contracts::{
     OrchestrationV2CommandMessageDispatchDispatchModeStartImmediately as StartImmediately,
     OrchestrationV2CommandMessageDispatchDispatchModeSteerActive as SteerActive,
     OrchestrationV2CommandQueuedMessagePromoteToSteer, OrchestrationV2ConversationMessage,
-    OrchestrationV2CreationSource, OrchestrationV2ProviderTurn,
-    OrchestrationV2ProviderTurnStatus, OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemUserMessage,
+    OrchestrationV2CreationSource, OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus,
+    OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem,
+    OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemUserMessage,
     OrchestrationV2UserMessageInputIntent as InputIntent, RunId, ScheduledTaskId, ThreadId, lit,
 };
 use vanish_db::rusqlite::Connection;
@@ -105,15 +105,13 @@ fn steerable_run(
         return Ok(None);
     }
     let turns: Vec<OrchestrationV2ProviderTurn> = view.open_records(thread_id, "provider_turn")?;
-    Ok(runs
-        .into_iter()
-        .find(|run| {
-            run.active_attempt_id.is_some()
-                && turns.iter().any(|turn| {
-                    turn.run_attempt_id == run.active_attempt_id
-                        && turn.status == OrchestrationV2ProviderTurnStatus::Running
-                })
-        }))
+    Ok(runs.into_iter().find(|run| {
+        run.active_attempt_id.is_some()
+            && turns.iter().any(|turn| {
+                turn.run_attempt_id == run.active_attempt_id
+                    && turn.status == OrchestrationV2ProviderTurnStatus::Running
+            })
+    }))
 }
 
 /// The newest running turn a queued message may join by itself. Only a first look: the

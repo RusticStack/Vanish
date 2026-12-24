@@ -19,7 +19,9 @@ use vanish_client::{
     ChatKey, Client, CommandError, Id, ServerKey, ServerSnapshot, ThreadCommand, Workspace,
 };
 
-use self::attachments::{files_folder, folder};
+pub use self::attachments::{files_folder, give_back, has_room};
+
+use self::attachments::folder;
 use self::part::Part;
 use self::state::{Shared, Stale, Target, keep_running, now};
 use self::types::{
@@ -262,6 +264,7 @@ fn workspace(choice: Option<types::ComposerWorkspace>) -> Workspace {
                 branch: None,
                 start_from_origin: Some(choice.start_from_origin),
                 repositories: choice.repositories,
+                repositories_branch: choice.repositories_branch,
             },
             (ComposerWorkspaceMode::Local, Some(path)) => Workspace::ExistingWorktree {
                 path,

@@ -140,6 +140,28 @@ fn check(model: &Model, timeline: &Timeline, before: &[Arc<Row>], update: &Updat
         assert_eq!(row, expected, "{what}");
     }
     assert_eq!(timeline.working(), fresh.working(), "{what}");
+    assert_eq!(timeline.item_count(), model.items.len(), "{what}");
+    for recorded in &model.items {
+        let held = timeline.item(recorded.item.source_item_id.as_str());
+        assert_eq!(held.map(|source| &**source), Some(&recorded.item), "{what}");
+    }
+    // Every message that offers to go back has a checkpoint of the chat to go back to.
+    for row in rows {
+        if let RowKind::Message(message) = &row.kind
+            && let Some(turn) = message.revert_turn_count
+        {
+            let target = timeline.rewind_target(u64::from(turn)).unwrap();
+            let checkpoints = &model.context.checkpoints;
+            let found = checkpoints
+                .iter()
+                .find(|checkpoint| checkpoint.id.as_str() == target.checkpoint);
+            assert_eq!(
+                found.map(|checkpoint| checkpoint.scope_id.as_str()),
+                Some(&*target.scope),
+                "{what}"
+            );
+        }
+    }
 }
 
 /// The context while the items up to here have arrived: the newest run works.
@@ -411,6 +433,47 @@ fn replay(projection: &Value, seed: u64, name: &str) -> usize {
                 t.set_view(view.clone())
             });
         }
+        // What a server sends at once goes in with one pass: text before and after a change that
+        // needs the pass, and an item that goes.
+        if random.chance(15) && model.items.len() > 1 {
+            let texts: Vec<String> = model
+                .items
+                .iter_mut()
+                .rev()
+                .filter(|r| r.value["item"]["type"] == "assistant_message")
+                .take(2)
+                .map(|recorded| {
+                    let mut value = recorded.value.take();
+                    let grown = format!("{} more", value["item"]["text"].as_str().unwrap());
+                    value["item"]["text"] = grown.into();
+                    *recorded = Recorded::new(value);
+                    recorded.item.source_item_id.as_str().to_owned()
+                })
+                .collect();
+            model.client.sending = !model.client.sending;
+            let client = model.client.clone();
+            let gone = random
+                .chance(50)
+                .then(|| model.items.remove(random.below(model.items.len())).value);
+            let gone_id = gone
+                .as_ref()
+                .map(|gone| gone["sourceItemId"].as_str().unwrap().to_owned());
+            removed.extend(gone);
+            step(&model, &mut timeline, "batch", &mut |t| {
+                let batch = t.begin();
+                if let Some(first) = texts.first() {
+                    assert!(t.append_text(first, " more").is_empty());
+                }
+                assert!(t.set_client(client.clone()).is_empty());
+                if let Some(second) = texts.get(1) {
+                    t.append_text(second, " more");
+                }
+                if let Some(gone) = &gone_id {
+                    t.remove_item(gone);
+                }
+                t.finish(batch)
+            });
+        }
         if random.chance(6) {
             model.client.sending = !model.client.sending;
             let client = model.client.clone();
@@ -505,4 +568,34 @@ fn long_chats_match_from_scratch() {
         steps += replay(&common::join(&chosen), seed, "joined");
     }
     println!("{steps} updates checked");
+}
+
+/// The server's find names a message by its message id, everything else by its item's.
+#[test]
+fn a_message_is_found_by_its_own_id_also_inside_a_fold() {
+    let mut folded = 0;
+    for (name, projection) in recordings() {
+        let projection: Projection = serde_json::from_value(projection).unwrap();
+        let mut timeline = Timeline::new(Settings::default()).unwrap();
+        timeline.load_projection(&projection);
+        for item in &projection.visible_turn_items {
+            let message = match &item.item {
+                vanish_contracts::OrchestrationV2TurnItem::UserMessage(v) => v.message_id.as_str(),
+                vanish_contracts::OrchestrationV2TurnItem::AssistantMessage(v) => {
+                    v.message_id.as_str()
+                }
+                _ => continue,
+            };
+            let id = item.source_item_id.as_str();
+            if message == id {
+                continue;
+            }
+            let found = timeline.entry(message).unwrap();
+            assert_eq!(found.source_item_id.as_str(), id, "{name}");
+            let fold = timeline.fold_containing(message);
+            assert_eq!(fold, timeline.fold_containing(id), "{name}: {message}");
+            folded += usize::from(fold.is_some());
+        }
+    }
+    assert!(folded > 0, "no recording folds a message");
 }

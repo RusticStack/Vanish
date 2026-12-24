@@ -325,6 +325,16 @@ test("dropped files are attached and Tab leaves the field", async () => {
   expect(text(app)).toBe("");
 });
 
+test("a chat dragged from the list onto the message is named in it, its own is not", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "Compare with");
+  await app.drag("role:button[Refactor the event queue]", message);
+  expect(text(app)).toBe("Compare with");
+  await app.drag("role:button[Seed the database with sample orchards]", message);
+  await app.waitUntil(() => /^Compare with \[Seed the database with sample orchards\]\(\S+\) $/.test(text(app)!));
+});
+
 test("a digit in another field or a menu answers nothing", async () => {
   const app = await start();
   await openChat(app, "Add rate limits to the public routes");

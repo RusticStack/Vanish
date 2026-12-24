@@ -1,8 +1,6 @@
 //! The message search index (`messageSearchIndex.ts`).
 
-use vanish_contracts::{
-    OrchestrationV2AppThread, OrchestrationV2ConversationMessage, ThreadId,
-};
+use vanish_contracts::{OrchestrationV2AppThread, OrchestrationV2ConversationMessage, ThreadId};
 use vanish_db::rusqlite::{Connection, params};
 
 use super::text::{cjk_pairs, fold_apostrophes, is_placeholder, readable_text};
@@ -29,8 +27,9 @@ pub(super) fn searchable(thread: &OrchestrationV2AppThread) -> bool {
 }
 
 fn is_departed(handoff: &vanish_contracts::OrchestrationV2ThreadHandoff) -> bool {
-    serde_json::to_value(handoff)
-        .is_ok_and(|handoff| handoff.get("state").and_then(|state| state.as_str()) == Some("departed"))
+    serde_json::to_value(handoff).is_ok_and(|handoff| {
+        handoff.get("state").and_then(|state| state.as_str()) == Some("departed")
+    })
 }
 
 pub(super) fn is_searchable(conn: &Connection, thread_id: &ThreadId) -> Result<bool, Error> {
@@ -44,12 +43,18 @@ fn row_of(conn: &Connection, message: &str) -> Result<Option<i64>, Error> {
 }
 
 fn remove(conn: &Connection, row: i64) -> Result<(), Error> {
-    conn.prepare_cached("DELETE FROM search WHERE rowid = ?1")?.execute([row])?;
-    conn.prepare_cached("DELETE FROM search_cjk WHERE rowid = ?1")?.execute([row])?;
+    conn.prepare_cached("DELETE FROM search WHERE rowid = ?1")?
+        .execute([row])?;
+    conn.prepare_cached("DELETE FROM search_cjk WHERE rowid = ?1")?
+        .execute([row])?;
     Ok(())
 }
 
-fn add(conn: &Connection, row: i64, message: &OrchestrationV2ConversationMessage) -> Result<(), Error> {
+fn add(
+    conn: &Connection,
+    row: i64,
+    message: &OrchestrationV2ConversationMessage,
+) -> Result<(), Error> {
     let role = message.role.as_str();
     let written = role == "assistant"
         || (role == "user" && message.created_by == vanish_contracts::OrchestrationV2Actor::User);
@@ -83,7 +88,11 @@ pub(super) fn index_message(
 }
 
 /// Indexes every message of a thread again, or takes them all out.
-pub(super) fn index_thread(conn: &Connection, thread_id: &ThreadId, searched: bool) -> Result<(), Error> {
+pub(super) fn index_thread(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    searched: bool,
+) -> Result<(), Error> {
     let mut statement = conn.prepare_cached("SELECT row FROM messages WHERE thread_id = ?1")?;
     let rows = statement
         .query_map([thread_id.as_str()], |row| row.get::<_, i64>(0))?

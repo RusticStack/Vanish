@@ -1,5 +1,5 @@
 import { Switch as Base } from "nsh/base";
-import { cx, focusRing } from "./cx";
+import { cx, focusRingApart } from "./cx";
 
 /** An on/off setting that takes effect at once. */
 export function Switch(props: {
@@ -18,7 +18,7 @@ export function Switch(props: {
       disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
-      class={cx("shrink-0 rounded-full disabled:opacity-64", focusRing, props.class)}
+      class={cx("shrink-0 rounded-full disabled:opacity-64", focusRingApart, props.class)}
       trackClass={cx(
         "flex-row items-center rounded-full bg-input p-0.5 transition-colors duration-150 checked:bg-primary",
         small() ? "h-4 w-6.5" : "h-4.5 w-7.5",

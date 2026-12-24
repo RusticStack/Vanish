@@ -21,7 +21,7 @@ pub enum Section {
 }
 
 /// The look and what the list is asked to leave out. It changes with the user, not the server.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ListOptions {
     pub now: Millis,
     /// The chat on screen. It stays listed where a closed shelf would hide it.

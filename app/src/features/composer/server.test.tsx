@@ -15,7 +15,7 @@ const logFile = "label:pasted-text.txt, 86 KB";
 const queued = (text: string) => `role:group[${text}]`;
 const top = (app: App, selector: string) => app.layout(selector)!.y;
 
-/** A new chat with one of the replay agent's models: Reply, Slow reply, Fail. */
+/** A new chat with one of the replay agent's models, such as Reply, which repeats the message, or Long stream. */
 async function newChat(app: App, model: string) {
   await app.waitFor(message);
   await app.keyboard.press("mod+n");
@@ -40,22 +40,24 @@ real("a first message makes the chat and is answered; the choices stay with the 
   await newChat(app, "Reply");
   await app.press("role:button[Permissions: Full access]");
   await app.press("role:radio[Supervised]");
-  await send(app, "Hello from the composer");
-  await app.waitFor("role:header[Hello from the composer]");
-  await app.waitFor("You wrote: Hello from the composer");
+  const hello = `Hello at ${Date.now()}`;
+  await send(app, hello);
+  await app.waitFor(`role:header[${hello}]`);
+  await app.waitFor(`You wrote: ${hello}`);
   expect(app.value(message)).toBe("");
   await app.waitUntil(() => !app.shows(stop));
   await app.waitFor("role:button[Permissions: Supervised]");
-  await pickModel(app, "Slow reply");
+  await pickModel(app, "Long stream");
   const again = await start({ storage: app.storage() });
-  await again.press("role:button[Hello from the composer]");
-  await again.waitFor("role:button[Slow reply]");
+  await again.waitFor(`role:button[${hello}]`);
+  await again.press(`role:button[${hello}]`);
+  await again.waitFor("role:button[Long stream]");
   await again.waitFor("role:button[Permissions: Supervised]");
 });
 
 real("waiting messages are edited, moved, removed and sent in order", async () => {
   const app = await start();
-  await newChat(app, "Slow reply");
+  await newChat(app, "Long stream");
   await send(app, "Take your time");
   await app.waitFor(stop);
   for (const text of ["queued one", "queued two", "queued three"]) {
@@ -71,13 +73,22 @@ real("waiting messages are edited, moved, removed and sent in order", async () =
   await app.type(message, ", edited");
   await app.keyboard.press("enter");
   await app.waitFor(queued("queued one, edited"));
+  // What waits stays after a stop until the user goes on.
   await app.press(stop);
-  await app.waitFor("You wrote: queued one, edited");
+  await app.press("role:button[Resume]");
+  await app.waitUntil(() => !app.shows(queued("queued one, edited")));
+  expect(app.shows(queued("queued three"))).toBe(true);
+  await app.waitFor(stop);
+  await app.press(stop);
+  await app.press("role:button[Resume]");
+  await app.waitUntil(() => !app.shows(queued("queued three")));
+  await app.waitFor(stop);
+  await app.press(stop);
 });
 
 real("Stop ends the turn, and a message steers a running one", async () => {
   const app = await start();
-  await newChat(app, "Slow reply");
+  await newChat(app, "Long stream");
   await send(app, "Count slowly");
   await app.waitFor(stop);
   await send(app, "Go left instead", "mod+enter");
@@ -85,6 +96,31 @@ real("Stop ends the turn, and a message steers a running one", async () => {
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows(stop));
   expect(app.value(message)).toBe("");
+});
+
+real("an approval is answered with one key, and what was typed stays", async () => {
+  const app = await start();
+  await newChat(app, "Write approval");
+  await send(app, "Write the file");
+  await app.waitFor("Write probe file");
+  await app.type(message, "and then");
+  // For a moment after the last key a digit answers nothing.
+  await app.wait(1_600);
+  await app.keyboard.press("alt+1");
+  await app.waitFor("Created the requested probe file.");
+  await app.waitUntil(() => !app.shows("role:button[Allow once]") && !app.shows(stop));
+  expect(app.value(message)).toBe("and then");
+});
+
+real("a question is answered and the agent goes on", async () => {
+  const app = await start();
+  await newChat(app, "Question");
+  await send(app, "Ask me something");
+  await app.waitFor("Should this fixture prefer strict schemas or UI flexibility?");
+  await app.wait(1_600);
+  await app.press("UI flexibility");
+  await app.waitFor("plan questions fixture complete");
+  await app.waitUntil(() => !app.shows("Should this fixture prefer strict schemas or UI flexibility?") && !app.shows(stop));
 });
 
 real("files, threads and commands come from the server", async () => {
@@ -136,5 +172,8 @@ real("a side chat answers beside its chat", async () => {
   await app.waitFor("You wrote: The main thing");
   await app.waitUntil(() => !app.shows(stop));
   await send(app, "/side What did I ask?");
-  await app.waitFor("You wrote: What did I ask?");
+  await app.waitUntil(() => app.count(message) === 2);
+  await app.waitFor("What did I ask?");
+  // The answer of the replay agent, in both chats.
+  await app.waitUntil(() => app.count("with bold words") === 2);
 });

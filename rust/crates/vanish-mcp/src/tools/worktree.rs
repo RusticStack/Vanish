@@ -269,7 +269,7 @@ impl Call<'_> {
         super::answer(listed.map_err(|error| Failure::internal(&error))?)
     }
 
-    fn starts_from_origin(&self, project: &ProjectId) -> Result<bool, ToolError> {
+    pub(super) fn starts_from_origin(&self, project: &ProjectId) -> Result<bool, ToolError> {
         let settings = self.mcp.settings.get();
         let settings = settings.map_err(|error| failed("Unable to read server settings", error))?;
         let own = settings.project_settings_overrides.get(project);

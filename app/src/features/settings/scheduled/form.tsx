@@ -2,6 +2,7 @@
 import { computed, signal, Text, untracked, View } from "nsh";
 import type { ScheduleKind, TaskDraft, TaskField, TaskPlace, TaskThread, WebhookFilter } from "vanish-native";
 import { attempt, client, confirm } from "../../../shell/api";
+import { BaseBranchPicker } from "../../../shell/git";
 import { Button, Calendar, Checkbox, Combobox, Dialog, Field, Input, Popover, ScrollArea, Select, Switch, Tabs } from "../../../ui";
 import { useCopy } from "../accounts/parts";
 import { errorText } from "../asked";
@@ -294,7 +295,12 @@ export function TaskForm(props: { server: string; draft: TaskDraft; servers: rea
         {place() === "worktree" ? (
           <Field label="Base branch">
             <View class="flex-row flex-wrap items-center gap-3">
-              <Input class="min-w-40 flex-1" accessibilityLabel="Base branch" placeholder="The project's default branch" value={draft().branch} onChange={(branch) => change({ branch })} />
+              <Each of={draft().project ? [draft().project] : []} key={(project) => project}>
+                {(project) => <BaseBranchPicker server={props.server} projectId={project()} value={draft().branch || null} onChange={(branch) => change({ branch })} />}
+              </Each>
+              <If when={draft().branch}>
+                <Button size="sm" variant="ghost-muted" label="Use the default" hint="Start from the project's default branch" onPress={() => change({ branch: "" })} />
+              </If>
               <Checkbox label="Start from the newest on origin" checked={draft().fromOrigin} onChange={(fromOrigin) => change({ fromOrigin })} />
             </View>
           </Field>

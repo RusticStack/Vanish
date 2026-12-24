@@ -1,5 +1,5 @@
 // Prompts that agents run on a schedule, or when another program calls an address.
-import { signal, Text, View } from "nsh";
+import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import type { TaskDraft, TaskRow, TaskRunState } from "vanish-native";
 import { attempt, client, confirm, navigate } from "../../shell/api";
 import { Badge, Button, Card, EmptyState, Icon, Menu, SettingsGroup, SettingsRow, Switch, type BadgeVariant, type IconName } from "../../ui";
@@ -10,7 +10,8 @@ import { ScopeBar } from "./ScopeBar";
 import { scope, serverName } from "./scope";
 import { Deliveries } from "./scheduled/deliveries";
 import { TaskForm } from "./scheduled/form";
-import { AwayRow, FailedRow, LoadingRows, serversInView, serverValue } from "./servers";
+import { runSchedule, schedules, setSchedulePaused, wanted } from "./scheduled/open";
+import { AwayRow, FailedRow, LoadingRows, serversInView } from "./servers";
 import { settingsData } from "./source";
 
 const states: Record<Exclude<TaskRunState, "never">, { label: string; variant: BadgeVariant }> = {
@@ -54,17 +55,16 @@ interface Editing {
 }
 
 function Task(props: { server: string; task: TaskRow; onEdit: () => void; onRequests: () => void }) {
-  const tasks = settingsData().Tasks;
   const now = useNow();
   const busy = signal(false);
-  const act = async (failure: string, work: () => Promise<void>) => {
+  const act = async (work: Promise<unknown>) => {
     busy.set(true);
-    await attempt(failure, work());
+    await work;
     busy.set(false);
   };
   const remove = async () => {
     if (!(await confirm({ title: `Delete ${props.task.title}?`, description: "This cannot be undone. Threads it made stay.", confirmLabel: "Delete", destructive: true }))) return;
-    void act("Could not delete the task", () => tasks.remove(props.server, props.task.id));
+    void act(attempt("Could not delete the task", settingsData().Tasks.remove(props.server, props.task.id)));
   };
   const next = () =>
     !props.task.enabled ? "Paused" : props.task.webhook ? "Listening" : props.task.next ? `Next run ${untilText(props.task.next, now())}` : "Not scheduled";
@@ -91,7 +91,7 @@ function Task(props: { server: string; task: TaskRow; onEdit: () => void; onRequ
       }
     >
       <View class="flex-row items-center gap-1.5">
-        <Switch checked={props.task.enabled} disabled={busy()} accessibilityLabel={`Run ${props.task.title}`} onChange={(enabled) => void act("Could not change the task", () => tasks.setEnabled(props.server, props.task.id, enabled))} />
+        <Switch checked={props.task.enabled} disabled={busy()} accessibilityLabel={`Run ${props.task.title}`} onChange={(enabled) => void act(setSchedulePaused(props.server, props.task.id, !enabled))} />
         <Menu
           align="end"
           trigger={<Button size="icon-sm" variant="ghost" icon="ellipsis" disabled={busy()} accessibilityLabel={`Actions for ${props.task.title}`} />}
@@ -99,7 +99,7 @@ function Task(props: { server: string; task: TaskRow; onEdit: () => void; onRequ
             { label: "Edit", icon: "pencil", onSelect: props.onEdit },
             props.task.webhook
               ? { label: "Requests", icon: "inbox", onSelect: props.onRequests }
-              : { label: "Run now", icon: "play", onSelect: () => void act("Could not start the task", () => tasks.run(props.server, props.task.id)) },
+              : { label: "Run now", icon: "play", onSelect: () => void act(runSchedule(props.server, props.task.id)) },
             "separator",
             { label: "Delete", icon: "trash-2", destructive: true, onSelect: () => void remove() },
           ]}
@@ -162,7 +162,16 @@ function Start(props: { onUse: (draft: Partial<TaskDraft>) => void }) {
 }
 
 function ServerTasks(props: { server: string; onEdit: (id: string) => void; onRequests: (task: TaskRow) => void; onUse: (draft: Partial<TaskDraft>) => void }) {
-  const list = serverValue(settingsData().Tasks, () => props.server);
+  const list = schedules(() => props.server);
+  effect(() => {
+    const open = wanted();
+    const tasks = list()?.tasks;
+    if (open?.server !== props.server || !tasks) return;
+    untracked(() => {
+      wanted.set(null);
+      if (tasks.some((task) => task.id === open.id)) props.onEdit(open.id);
+    });
+  });
   const shown = () => (list()?.tasks ?? []).filter((task) => !scope().project || task.project === scope().project);
   const several = () => client().connections().length > 1;
   // The examples stand below a list once, so only one empty server shows them.
@@ -192,6 +201,7 @@ function ServerTasks(props: { server: string; onEdit: (id: string) => void; onRe
 export function ScheduledPage() {
   const editing = signal<Editing | null>(null);
   const requests = signal<{ server: string; task: TaskRow } | null>(null);
+  cleanup(() => wanted.set(null));
   const connected = () => serversInView().filter((server) => server.connected).map((server) => server.server);
   const edit = (server: string, id: string | null, more: Partial<TaskDraft> = {}) => {
     const project = scope().project ?? client().projects().find((entry) => entry.server === server)?.id ?? null;

@@ -1,19 +1,26 @@
 // The chat: one conversation with an agent.
-import { cleanup, computed, effect, signal, Text, View, type ViewRef } from "nsh";
+import { cleanup, computed, effect, keymap, signal, Text, View, type ViewRef } from "nsh";
 import { ChatFeed, Live, type ChatClock } from "vanish-native";
-import { chatKey, registerCommands, registerRegion, setting, type ChatProps, type ChatRef } from "../../shell/api";
+import { chatKey, client, currentChat, focusRegion, focusWithin, navigate, registerCommands, registerRegion, replace, sameChat, setting, type ChatProps, type ChatRef, type Command } from "../../shell/api";
+import { askedToFind } from "../../shell/find";
 import { Button, cx, EmptyState, Icon } from "../../ui";
 import { announceTo } from "./announcer";
 import { Find } from "./find";
-import { GalleryDialog } from "./images";
+import { GalleryDialog } from "./gallery";
+import { jumps } from "./jump";
 import { ErrorBanner, Minimap, ToEnd } from "./overlays";
 import { RewindDialog } from "./rewind";
+import { selection, SelectionBar } from "./select";
 import { sampleOf } from "./samples";
 import { Timeline, type Position } from "./Timeline";
+import { turnsOf } from "./turns";
 import { once, openView, type ChatView } from "./view";
 import { widths } from "./widths";
 
 const clocks: Record<string, ChatClock> = { locale: "system", "12-hour": "12-hour", "24-hour": "24-hour" };
+
+/** What the column keeps free on each side. */
+const EDGE = 16;
 
 // A chat that is here sooner shows no word about loading.
 const PATIENCE = 400;
@@ -22,31 +29,41 @@ function Notice(props: { view: ChatView }) {
   const late = signal(false);
   const timer = setTimeout(() => late.set(true), PATIENCE);
   cleanup(() => clearTimeout(timer));
+  const strange = computed(() => props.view.chat !== null && !client().connections().some((one) => one.server === props.view.chat!.server));
+  const error = () => (strange() ? null : props.view.state().error);
+  // Without a connection the message field says so.
+  const offline = computed(() => client().connections().some((one) => one.server === props.view.chat?.server && !one.connected));
   return (
-    <If
-      when={props.view.state().error}
-      else={
-        late() ? (
-          <View class={cx("mx-auto w-full select-none flex-row items-center gap-1.5 px-4 pt-6", widths[setting("chatWidth")])} role="status">
-            <Icon name="refresh-cw" size="sm" />
-            <Text class="text-xs text-muted-foreground">Loading messages...</Text>
-          </View>
-        ) : null
-      }
-    >
-      {(error) => (
+    <If when={!props.view.state().deleted} else={<EmptyState icon="message-square" title="Thread unavailable" description="This thread is no longer available." />}>
+      <If when={strange()}>
         <EmptyState
-          title="Could not load this thread"
-          description={error()}
-          icon="circle-alert"
-          actions={<Button variant="outline" size="sm" icon="rotate-ccw" label="Try again" onPress={() => props.view.feed.reload()} />}
+          icon="message-square"
+          title="Thread unavailable"
+          description="This thread is on an environment this app is not connected to."
+          actions={<Button variant="outline" size="sm" label="Open Environments" onPress={() => navigate({ name: "settings", page: "connections" })} />}
         />
-      )}
+      </If>
+      <If when={error()}>
+        {(error) => (
+          <EmptyState
+            title="Could not load this thread"
+            description={error()}
+            icon="circle-alert"
+            actions={<Button variant="outline" size="sm" icon="rotate-ccw" label="Try again" onPress={() => props.view.feed.reload()} />}
+          />
+        )}
+      </If>
+      <If when={late() && !error() && !strange() && !offline()}>
+        <View class={cx("mx-auto w-full select-none flex-row items-center gap-1.5 px-4 pt-6", widths[setting("chatWidth")])} role="status">
+          <Icon name="refresh-cw" size="sm" />
+          <Text class="text-xs text-muted-foreground">Loading messages...</Text>
+        </View>
+      </If>
     </If>
   );
 }
 
-function Open(props: { chat: ChatRef; embedded: boolean }) {
+function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
   const chat = once(() => props.chat);
   const feed = Live.fixtures() ? ChatFeed.sample(sampleOf(chat)) : new ChatFeed(chat.server, chat.thread);
   cleanup(() => feed.dispose());
@@ -54,51 +71,91 @@ function Open(props: { chat: ChatRef; embedded: boolean }) {
   effect(() => feed.configure(clocks[setting("timestampFormat")]!, setting("toolCallVisibility")));
 
   announceTo(view);
+  jumps(view);
 
   const position = signal<Position | null>(null);
-  const finding = signal(false);
+  const turns = turnsOf(view, position);
+  const finding = view.finding;
   const width = signal(0);
   const column = () => ({ comfortable: 736, wide: 1152, full: Infinity })[setting("chatWidth")];
+  const height = signal(0);
   let area: ViewRef | null = null;
+  const selected = selection(view, () => area);
   if (!view.embedded) registerRegion("chat", () => area?.focus());
+  const inside = focusWithin();
+  const scrollKeys = { pageup: () => position()?.page(-1), pagedown: () => position()?.page(1), home: () => position()?.toStart(), end: () => position()?.toEnd() };
+  effect(() => {
+    if (inside.focused()) cleanup(keymap.bind(scrollKeys, { when: "always", overFocused: true, repeat: true }));
+  });
 
-  const turn = (step: -1 | 1) => {
-    const marks = view.marks();
-    const order = view.rows.keys();
-    const at = order.indexOf(position()?.first() ?? "");
-    const found = step < 0 ? marks.filter((mark) => order.indexOf(mark.key) < at).at(-1) : marks.find((mark) => order.indexOf(mark.key) > at + 1);
-    if (found) view.goTo(found.key);
-  };
-  registerCommands([
+  const commands: Command[] = [
     { id: "chat.find", title: "Find in current thread", icon: "text-search", run: () => (finding() ? view.refind.update((times) => times + 1) : finding.set(true)) },
     { id: "chat.toEnd", title: "Scroll to end", icon: "chevron-down", enabled: () => position()?.away() ?? false, run: () => position()?.toEnd() },
-    { id: "thread.previousTurn", title: "Previous turn", icon: "chevron-up", enabled: () => view.marks().length > 1, run: () => turn(-1) },
-    { id: "thread.nextTurn", title: "Next turn", icon: "chevron-down", enabled: () => view.marks().length > 1, run: () => turn(1) },
-  ]);
+    { id: "thread.previousTurn", title: "Previous turn", icon: "chevron-up", enabled: () => turns.previous() !== null, run: () => turns.go(turns.previous()!) },
+    { id: "thread.nextTurn", title: "Next turn", icon: "chevron-down", enabled: () => turns.next() !== null, run: () => turns.go(turns.next()!) },
+    selected.command,
+  ];
+  // A chat in the panel takes the shortcuts of the main one only while it has the focus.
+  if (!view.embedded) registerCommands(commands);
+  else
+    effect(() => {
+      if (props.focused) registerCommands(commands);
+    });
+  effect(() => {
+    if (sameChat(askedToFind()?.chat, chat)) finding.set(true);
+  });
+  // Someone deleted it, here or elsewhere.
+  effect(() => {
+    if (view.state().deleted && !view.embedded && sameChat(once(currentChat), chat)) replace({ name: "home" });
+  });
 
-  const filled = computed(() => view.rows.keys().length > 0 || view.state().hasEarlier || view.state().working || view.state().parent != null);
+  const filled = computed(() => {
+    const now = view.state();
+    return view.rows.keys().length > 0 || now.hasEarlier || now.working || now.origin != null || now.needs != null || now.waiting != null || now.yours != null || now.rest != null;
+  });
+  // The keyboard is on the list itself, not on something in it.
+  const own = signal(false);
   return (
     <View
-      ref={(node: ViewRef) => (area = node)}
-      class="min-h-0 flex-1 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-      focusable
-      selectable
-      onLayout={(event) => width.set(event.bounds.size.width)}
+      class="min-h-0 flex-1"
+      onLayout={(event) => {
+        width.set(event.bounds.size.width);
+        view.wide.set(Math.min(event.bounds.size.width - 2 * EDGE, column()) >= 592);
+        height.set(event.bounds.size.height);
+      }}
     >
-      <If when={view.state().loaded} else={<Notice view={view} />}>
-        <If when={filled()} else={<EmptyState icon="message-square" title="No messages yet" description="Send a message to start the conversation." />}>
-          <Timeline view={view} onReady={position.set} />
+      <View
+        ref={(node: ViewRef) => (area = node)}
+        {...inside.handlers}
+        class="min-h-0 flex-1 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        focusable
+        selectable
+        onFocus={() => own.set(true)}
+        onBlur={() => own.set(false)}
+        onKeyDown={(event) => {
+          // Whoever types here writes to the agent.
+          const { control, alt, platform, altGraph } = event.modifiers;
+          const types = event.key.length === 1 && !platform && (altGraph || (!control && !alt)) && !event.isComposing;
+          if (types && own() && !view.embedded) focusRegion("composer", event.key);
+        }}
+        onSelectionChange={(event) => selected.selected.set(event.text ? event : null)}
+      >
+        <If when={view.state().loaded && !view.state().deleted} else={<Notice view={view} />}>
+          <If when={filled()} else={<EmptyState icon="message-square" title="No messages yet" description="Send a message to start the conversation." />}>
+            <Timeline view={view} onReady={position.set} />
+          </If>
         </If>
-      </If>
+      </View>
       <If when={position()}>
         {(at) => (
           <>
-            <Minimap view={view} position={at()} room={(width() - column()) / 2} />
-            {finding() ? null : <ToEnd position={at()} />}
+            <Minimap view={view} turns={turns} room={(width() - column()) / 2} />
+            {finding() ? null : <ToEnd view={view} position={at()} />}
           </>
         )}
       </If>
-      {finding() ? <Find view={view} onClose={() => finding.set(false)} /> : null}
+      {finding() ? <Find view={view} first={() => position()?.first() ?? null} onClose={() => finding.set(false)} /> : null}
+      <SelectionBar of={selected} width={width()} height={height()} />
       <ErrorBanner view={view} />
       <GalleryDialog view={view} />
       <RewindDialog view={view} />
@@ -109,7 +166,7 @@ function Open(props: { chat: ChatRef; embedded: boolean }) {
 export function Chat(props: ChatProps) {
   return (
     <Each of={props.chat ? [props.chat] : []} key={chatKey}>
-      {(chat) => <Open chat={chat()} embedded={props.embedded ?? false} />}
+      {(chat) => <Open chat={chat()} embedded={props.embedded ?? false} focused={props.focused ?? false} />}
     </Each>
   );
 }

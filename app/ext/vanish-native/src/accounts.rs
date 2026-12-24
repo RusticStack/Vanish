@@ -155,6 +155,8 @@ pub struct Account {
     /// "#rrggbb".
     pub color: Option<String>,
     pub enabled: bool,
+    /// The projects that do without it.
+    pub off_in: Vec<String>,
     /// The model new chats start with, when they start with this account.
     pub default_model: Option<String>,
     /// The vendor's first account: reset and not removed.
@@ -269,6 +271,7 @@ fn account(config: &ServerConfig, found: &ServerProvider) -> Option<Account> {
         name: found.display_name.clone(),
         color: found.accent_color.clone(),
         enabled: found.enabled,
+        off_in: rules::off_in(config, id),
         default_model: rules::default_model(config, id),
         built_in: rules::is_built_in(found),
         changed: rules::is_changed(config, id),
@@ -504,6 +507,19 @@ impl Accounts {
     /// Removes an added account, or resets a vendor's first one. The program's folder stays.
     pub async fn remove(server: String, id: String) -> Result<(), String> {
         save(server, |config| Ok(((), rules::remove(config, &id)?))).await
+    }
+
+    /// Lets a project use the account like all others, or do without it.
+    pub async fn use_in_project(
+        server: String,
+        id: String,
+        project: String,
+        used: bool,
+    ) -> Result<(), String> {
+        save(server, |config| {
+            Ok(((), rules::use_in_project(config, &id, &project, used)?))
+        })
+        .await
     }
 
     /// Starts every new chat of the server with this account; null lets Vanish choose.
@@ -834,6 +850,7 @@ pub struct SignIn(LiveFeed<SignInState>);
 
 #[class]
 impl SignIn {
+    /// Follows the sign-in of this account.
     pub fn new(server: String, id: String) -> Result<SignIn, String> {
         let input = ProviderSetupInput {
             instance_id: instance(id)?,
@@ -913,6 +930,7 @@ pub struct ProgramInstall(LiveFeed<InstallState>);
 
 #[class]
 impl ProgramInstall {
+    /// Follows the installation of this account's program.
     pub fn new(server: String, id: String) -> Result<ProgramInstall, String> {
         let input = ProviderSetupInput {
             instance_id: instance(id)?,

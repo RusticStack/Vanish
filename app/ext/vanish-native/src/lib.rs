@@ -12,25 +12,28 @@ mod ask;
 mod chat;
 mod composer;
 mod connections;
+mod dev_servers;
 mod editors;
+mod family;
 mod files;
 mod git;
 pub mod live;
 mod log;
 mod machines;
 mod new_project;
-pub mod pictures;
 mod orca;
+pub mod pictures;
 mod projects;
 mod pull_request;
 mod server;
+mod settings;
 mod sidebar;
 mod terminal;
 mod thread_panel;
 mod threads;
 mod usage;
-mod workflows;
 mod work;
+mod workflows;
 
 #[cfg(not(target_os = "android"))]
 use std::cell::Cell;
@@ -63,6 +66,10 @@ fn native(registry: &mut Registry) {
         .class::<new_project::ProjectClones>()
         .module::<sidebar::Sidebar>()
         .class::<thread_panel::ThreadPanelFeed>()
+        .class::<dev_servers::DevServers>()
+        .class::<family::FamilyFeed>()
+        .class::<family::AgentsFeed>()
+        .class::<family::SideThreadFeed>()
         .module::<server::LocalServer>()
         .module::<threads::Threads>();
     accounts::register(registry);
@@ -71,11 +78,10 @@ fn native(registry: &mut Registry) {
     composer::register(registry);
     files::register(registry);
     git::register(registry);
+    settings::register(registry);
     terminal::register(registry);
     usage::register(registry);
     workflows::register(registry);
-    #[cfg(target_os = "android")]
-    registry.module::<android::Background>();
     #[cfg(target_os = "android")]
     registry.module::<android::Background>();
 }

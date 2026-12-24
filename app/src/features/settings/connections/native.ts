@@ -3,6 +3,7 @@ import { computed, signal, untracked } from "nsh";
 import { Machines, type MachineDiagnosis, type Machine as NativeMachine } from "vanish-native";
 import { liveValue } from "../../../shell/live";
 import type { ConnectionsData, Diagnosis, Machine } from "./data";
+import { isMachineIcon } from "./machine-icon";
 
 const diagnosis = ({ headline, hops, steps, facts }: MachineDiagnosis): Diagnosis => ({ headline, hops, steps, facts });
 
@@ -15,6 +16,8 @@ function machine({ weight: _, ...value }: NativeMachine): Machine {
     diagnosis: value.diagnosis ? diagnosis(value.diagnosis) : null,
     version: value.version ?? null,
     hint: value.hint ?? null,
+    icon: isMachineIcon(value.icon) ? value.icon : null,
+    seenAs: isMachineIcon(value.seenAs) ? value.seenAs : null,
   };
 }
 
@@ -28,7 +31,9 @@ export function nativeConnections(): ConnectionsData {
     message,
     machines,
     tailscale: () => ({ phase: list().tailscale ?? "unknown", name: list().tailscaleName ?? null }),
-    mcpUrl: () => list().mcpUrl ?? null,
+    // Hidden while the server refuses agents it did not start itself. Worker M lets them in with the
+    // header x-vanish-app; then this is `list().mcpUrl ?? null`.
+    mcpUrl: () => null,
     loadBalancing: () => ({ enabled: list().loadBalancing, weights: Object.fromEntries(list().machines.map((item) => [item.id, item.weight])) }),
     prompts: () => list().prompts,
 
@@ -50,7 +55,8 @@ export function nativeConnections(): ConnectionsData {
     cancelProbe: () => Machines.cancelProbe(),
     setEnabled: (id, enabled) => Machines.setEnabled(id, enabled),
     setPinned: (id, pinned) => Machines.setPinned(id, pinned),
-    rename: (id, label) => Machines.rename(id, label),
+    rename: (id, label) => (untracked(machines).find((item) => item.id === id)?.kind === "local" ? Machines.renameThis(label) : Machines.rename(id, label)),
+    setIcon: (id, icon) => Machines.setIcon(id, icon),
     retry: (id) => Machines.retry(id),
     update: (id) => Machines.update(id),
     stop: (id) => Machines.stop(id),

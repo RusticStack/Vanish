@@ -3,7 +3,14 @@
 import { open, test, type OpenOptions } from "nsh/test";
 import { Live } from "vanish-native";
 
-const real = Live.fixtures() ? test.skip : test;
+const real = (() => {
+  try {
+    return Live.fixtures() ? test.skip : test;
+  } catch {
+    // Under --target only the app has the module, and only the script runs this file that way.
+    return test;
+  }
+})();
 const start = (options: OpenOptions = {}) =>
   open("./App.tsx", {
     platform: "windows",
@@ -24,6 +31,8 @@ real(
     await app.type("id:message", "How are the tests?");
     await app.keyboard.press("enter");
     await app.waitFor("You wrote: How are the tests?");
+    // "Done" in the list means unread, and this chat is on screen.
+    await app.waitUntil(() => !app.shows("Done"));
   },
   120_000,
 );

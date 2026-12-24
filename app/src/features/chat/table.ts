@@ -1,5 +1,6 @@
 // A table of a message, copied in the forms other programs read.
 import { TextView, type TextViewInline, type TextViewTable } from "nsh/base";
+import { sourceOf } from "./chip-text";
 
 type Cells = readonly string[];
 
@@ -12,11 +13,55 @@ function grid(table: TextViewTable): { head: Cells; rows: Cells[] } {
   };
 }
 
+const marks: Partial<Record<TextViewInline["type"], string>> = { strong: "**", emphasis: "*", strikethrough: "~~" };
+
+/** A cell as Markdown. A chip gives what it was made from. */
+const written = (content: TextViewInline[]): string =>
+  content
+    .map((part) => {
+      if (part.type === "code") return `\`${part.code}\``;
+      if (part.type === "link") return `[${written(part.content)}](${part.url})`;
+      if (part.type === "image") return `![${part.alt ?? ""}](${part.src})`;
+      if (part.type === "break") return "<br>";
+      if (part.type === "math") return `$${part.tex}$`;
+      if (part.type === "custom") return sourceOf(part);
+      if (!("content" in part) || !part.content) return plain([part]);
+      const mark = marks[part.type] ?? "";
+      return mark + written(part.content) + mark;
+    })
+    .join("");
+
 export function asMarkdown(table: TextViewTable): string {
-  const { head, rows } = grid(table);
-  const line = (cells: Cells) => `| ${cells.map((cell) => cell.replaceAll("|", "\\|").replaceAll("\n", " ")).join(" | ")} |`;
-  const rule = head.map((_, at) => ({ left: ":---", center: ":---:", right: "---:", none: "---" })[table.align?.[at] ?? "none"]);
-  return [line(head), line(rule), ...rows.map(line)].join("\n");
+  const line = (cells: Cells) => `| ${cells.map((cell) => cell.trim().replaceAll("|", "\\|").replaceAll("\n", " ")).join(" | ")} |`;
+  const row = (cells: TextViewTable["head"]) => line(cells.map((cell) => written(cell.content)));
+  const rule = table.head.map((_, at) => ({ left: ":---", center: ":---:", right: "---:", none: "---" })[table.align?.[at] ?? "none"]);
+  return [row(table.head), line(rule), ...(table.rows ?? []).map(row)].join("\n");
+}
+
+const escaped = (text: string) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const tags: Partial<Record<TextViewInline["type"], string>> = { strong: "strong", emphasis: "em", strikethrough: "s", superscript: "sup", subscript: "sub" };
+
+const markup = (content: TextViewInline[]): string =>
+  content
+    .map((part) => {
+      if (part.type === "code") return `<code>${escaped(part.code)}</code>`;
+      if (part.type === "link") return `<a href="${escaped(part.url)}">${markup(part.content)}</a>`;
+      if (part.type === "break") return "<br>";
+      if (!("content" in part) || !part.content) return escaped(plain([part]));
+      const tag = tags[part.type];
+      return tag ? `<${tag}>${markup(part.content)}</${tag}>` : markup(part.content);
+    })
+    .join("");
+
+/** For programs that paste tables, in the colors of a page. */
+export function asHtml(table: TextViewTable): string {
+  const cell = (tag: "th" | "td", content: TextViewInline[], at: number) => {
+    const align = table.align?.[at] ?? "none";
+    const look = `border:1px solid #d0d7de;padding:6px 12px;color:#1f2328${tag === "th" ? ";background:#f6f8fa;font-weight:600" : ""}${align === "none" ? "" : `;text-align:${align}`}`;
+    return `<${tag} style="${look}">${markup(content)}</${tag}>`;
+  };
+  const row = (tag: "th" | "td", cells: TextViewTable["head"]) => `<tr>${cells.map((one, at) => cell(tag, one.content, at)).join("")}</tr>`;
+  return `<table style="border-collapse:collapse"><thead>${row("th", table.head)}</thead><tbody>${(table.rows ?? []).map((cells) => row("td", cells)).join("")}</tbody></table>`;
 }
 
 export function asCsv(table: TextViewTable): string {

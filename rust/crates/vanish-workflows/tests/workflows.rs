@@ -379,7 +379,7 @@ result: ${{ steps.review.output.ok }}
                 format!("{base}/correct/2")
             ]
         );
-        assert!(seen.agents[1].brief.contains("t3_submit_output"));
+        assert!(seen.agents[1].brief.contains("vanish_submit_output"));
         assert_eq!(
             seen.agents[1].thread_id,
             Some(vanish_contracts::ThreadId::new("thread-1").unwrap())

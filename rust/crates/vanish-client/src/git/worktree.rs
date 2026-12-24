@@ -36,6 +36,18 @@ pub fn within(folder: &str, path: &str) -> bool {
     folder.1 == path.1 && path.0.starts_with(&folder.0)
 }
 
+/// Where `path` lies below `folder`, with slashes. None: it is the folder itself, or elsewhere.
+#[must_use]
+pub fn below(folder: &str, path: &str) -> Option<String> {
+    let windows = parts(path).1;
+    let rest: Vec<&str> = path
+        .split(|c| c == '/' || (windows && c == '\\'))
+        .filter(|part| !part.is_empty() && *part != ".")
+        .skip(parts(folder).0.len())
+        .collect();
+    (within(folder, path) && !rest.is_empty()).then(|| rest.join("/"))
+}
+
 /// The folder's own name.
 #[must_use]
 pub fn name(path: &str) -> &str {
@@ -113,6 +125,10 @@ mod tests {
         assert!(!within("C:/work", "C:/workshop"));
         assert_eq!(name("C:\\work\\harbor\\"), "harbor");
         assert_eq!(name("/work/odd\\name"), "odd\\name");
+        let inside = below("c:/work/Harbor/", "C:\\Work\\harbor\\Libs\\ui");
+        assert_eq!(inside.as_deref(), Some("Libs/ui"));
+        assert_eq!(below("/work/a", "/work/a/"), None);
+        assert_eq!(below("/work/a", "/work/ab/c"), None);
     }
 
     #[test]

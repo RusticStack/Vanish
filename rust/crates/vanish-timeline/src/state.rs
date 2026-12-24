@@ -14,7 +14,7 @@ use vanish_contracts::{
 use crate::entry::{Entry, Kind};
 use crate::folds::LatestRun;
 use crate::input::{ChatContext, ClientState};
-use crate::item::{head, is_active};
+use crate::item::{each, head, is_active};
 use crate::row::{Role, Source};
 use crate::text::wire;
 
@@ -170,7 +170,7 @@ pub(crate) fn run_state(context: &ChatContext, client: &ClientState, items: &[So
         "idle".to_owned()
     } else {
         live.or(presented)
-            .map_or_else(|| "idle".to_owned(), |run| wire(&run.status))
+            .map_or_else(|| "idle".to_owned(), |run| wire(&run.status).into())
     };
     let busy = matches!(
         phase.as_str(),
@@ -197,7 +197,7 @@ pub(crate) fn run_state(context: &ChatContext, client: &ClientState, items: &[So
     RunState {
         latest: latest.map(|run| LatestRun {
             id: run.id.as_str().to_owned(),
-            status: wire(&run.status),
+            status: wire(&run.status).into(),
             started_at: run.started_at.map(|at| at.epoch_millis()),
             completed_at: run.completed_at.map(|at| at.epoch_millis()),
             turn_ended: is_activity(run) && turn_ended(context, run),
@@ -440,6 +440,13 @@ pub struct BackgroundTask {
     pub provider_instance_id: Option<String>,
     /// The thread waits for it before it counts as done.
     pub awaited: bool,
+    /// Only the user can finish it, such as unlocking a phone.
+    pub needs_user: bool,
+    /// The turn item it runs as, when the server names it.
+    pub item_id: Option<String>,
+    pub command: Option<String>,
+    /// The chat that started it, when that is another one.
+    pub source_thread_id: Option<String>,
 }
 
 fn holds_completion(tasks: &[BackgroundTask]) -> bool {
@@ -482,6 +489,10 @@ fn pull_request_watches(links: &[ThreadPullRequestLink]) -> Vec<BackgroundTask> 
                 child_thread_id: None,
                 provider_instance_id: None,
                 awaited: !passive,
+                needs_user: false,
+                item_id: None,
+                command: None,
+                source_thread_id: None,
             })
         })
         .collect()
@@ -511,6 +522,10 @@ fn reported_task(value: &Value) -> Option<BackgroundTask> {
         child_thread_id: text_field(value, "childThreadId"),
         provider_instance_id: text_field(value, "providerInstanceId"),
         awaited: value.get("awaited") == Some(&Value::Bool(true)),
+        needs_user: value.get("needsUserAction") == Some(&Value::Bool(true)),
+        item_id: text_field(value, "itemId"),
+        command: text_field(value, "command"),
+        source_thread_id: text_field(value, "sourceThreadId"),
     })
 }
 
@@ -577,7 +592,26 @@ fn pending_item_task(item: &TurnItem) -> Option<BackgroundTask> {
         },
         provider_instance_id: None,
         awaited: false,
+        needs_user: false,
+        item_id: Some(head.id.to_owned()),
+        command: None,
+        source_thread_id: None,
     })
+}
+
+/// Whether a background task runs as this item. The agent's own id names it when the server does
+/// not name the item.
+pub(crate) fn runs_as(task: &BackgroundTask, item: &TurnItem) -> bool {
+    let head = head(item);
+    if let Some(id) = &task.item_id {
+        return head.id == id;
+    }
+    let key = task.native_item_id.as_deref().unwrap_or(&task.task_id);
+    head.id == key
+        || each!(item, v => v.native_item_ref.as_ref())
+            .is_some_and(|native| native.native_id.as_deref() == Some(key))
+        || matches!(item, TurnItem::Subagent(v)
+            if task.kind == BackgroundKind::Subagent && v.subagent_id.as_str() == task.task_id)
 }
 
 fn background_of(
@@ -942,7 +976,7 @@ pub(crate) fn turn_diffs(context: &ChatContext, items: &[Source]) -> Vec<TurnDif
                 run_id: run.to_owned(),
                 turn_count,
                 checkpoint_ref: checkpoint.r#ref.as_str().to_owned(),
-                status,
+                status: status.into(),
                 files: checkpoint.files.clone(),
                 files_total: checkpoint.files_total.clone(),
                 repositories: repositories.get(run).cloned().unwrap_or_default(),

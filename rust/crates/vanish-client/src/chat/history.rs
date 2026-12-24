@@ -166,7 +166,7 @@ fn interleave(current: &[Row], page: Vec<Row>, held: &HashMap<Key, usize>) -> Ve
     merged
 }
 
-fn message_id(item: &TurnItem) -> Option<&str> {
+pub(crate) fn message_id(item: &TurnItem) -> Option<&str> {
     match item {
         TurnItem::UserMessage(item) => Some(item.message_id.as_str()),
         TurnItem::AssistantMessage(item) => Some(item.message_id.as_str()),

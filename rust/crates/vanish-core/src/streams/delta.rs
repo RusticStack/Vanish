@@ -139,7 +139,9 @@ fn item_growth(previous: &Held<TurnItem>, next: &TurnItem) -> Option<(Grown, boo
 
 fn open_plan(plan: &Plan) -> Option<&ProposedPlan> {
     match plan {
-        Plan::ProposedPlan(plan) if matches!(plan.status.as_str(), "draft" | "active") => Some(plan),
+        Plan::ProposedPlan(plan) if matches!(plan.status.as_str(), "draft" | "active") => {
+            Some(plan)
+        }
         _ => None,
     }
 }
@@ -256,7 +258,9 @@ impl Deltas {
                 continue;
             };
             let EventItem {
-                sequence, event: ref domain, ..
+                sequence,
+                event: ref domain,
+                ..
             } = event;
             if domain.event_type() == "thread.deleted" {
                 self.clear();
@@ -323,7 +327,8 @@ impl Deltas {
                 }
                 DomainEvent::PlanUpdated(update) => {
                     let plan = &update.payload;
-                    let (Some(growth), Some(open)) = (self.plan_growth(plan), open_plan(plan)) else {
+                    let (Some(growth), Some(open)) = (self.plan_growth(plan), open_plan(plan))
+                    else {
                         self.record_plan(plan, None);
                         out.push(Item::Event(event));
                         continue;

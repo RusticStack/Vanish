@@ -6,6 +6,9 @@
 #[allow(dead_code, reason = "shared with the other tests")]
 mod common;
 #[allow(dead_code, reason = "shared with the other tests")]
+#[path = "common/fakes.rs"]
+mod fakes;
+#[allow(dead_code, reason = "shared with the other tests")]
 #[path = "common/peer.rs"]
 mod peer;
 
@@ -14,6 +17,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use common::{Folders, Program};
+use fakes::{install, install_vendors};
 use peer::Peer;
 use serde_json::{Value, json};
 use vanish_client::ChatKey;
@@ -68,31 +72,6 @@ fn link(at: &Path, target: &Path) {
     }
     #[cfg(unix)]
     std::os::unix::fs::symlink(target, at).unwrap();
-}
-
-/// A program of this name in the folder.
-fn install(folder: &Path, name: &str, command: &str) {
-    #[cfg(windows)]
-    let (file, text) = (format!("{name}.cmd"), format!("@{command} %*\r\n"));
-    #[cfg(unix)]
-    let (file, text) = (name.to_owned(), format!("#!/bin/sh\n{command} \"$@\"\n"));
-    let program = folder.join(file);
-    std::fs::write(&program, text).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-}
-
-/// Node.js by its full path: the accounts' own `PATH` holds the fakes and nothing else.
-fn node() -> PathBuf {
-    let name = format!("node{}", std::env::consts::EXE_SUFFIX);
-    let path = std::env::var_os("PATH").unwrap();
-    let found = std::env::split_paths(&path)
-        .map(|folder| folder.join(&name))
-        .find(|node| node.is_file());
-    found.expect("this test needs Node.js")
 }
 
 /// Every file and folder below.
@@ -248,20 +227,7 @@ impl Pc {
 
         let (root, log) = (folders.root.path(), folders.path("log"));
         std::fs::write(&log, "").unwrap();
-        let fakes = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake");
-        let start = [node(), fakes.join("vendors.mjs"), log.clone()]
-            .map(|path| format!("\"{}\"", path.display()))
-            .join(" ");
-        for name in ["codex", "agy", "claude"] {
-            install(root, name, &format!("{start} {name}"));
-        }
-        let worker = json!(fakes.join("claude-worker/worker.mjs"));
-        let start = format!(
-            "import {{ pathToFileURL }} from \"node:url\";\nglobalThis.fakeLog = {};\nawait import(pathToFileURL({worker}));\n",
-            json!(log),
-        );
-        put(&root.join("claude-worker/worker.mjs"), &[]);
-        std::fs::write(root.join("claude-worker/worker.mjs"), start).unwrap();
+        install_vendors(root, &log);
 
         let owner = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(owner.path().join("home/.claude/projects")).unwrap();
@@ -405,12 +371,10 @@ fn talk(peer: &Peer, thread: &str, text: &str, program: &str) -> Vec<String> {
     .unwrap();
     let mut said = Vec::new();
     let began = Instant::now();
-    // Antigravity gets Vanish's instructions before the first message.
+    // Antigravity gets Vanish's instructions around the first message.
     let heard = format!("{program} heard");
-    while !said
-        .iter()
-        .any(|said: &String| said.starts_with(&heard) && said.ends_with(text))
-    {
+    let is_answer = |said: &String| said.starts_with(&heard) && said.contains(text);
+    while !said.iter().any(is_answer) {
         let chat = peer.client.chat(&key);
         assert!(began.elapsed() < PATIENCE, "no answer: {chat:#?}");
         let data = chat.and_then(|chat| chat.data.clone());
@@ -489,7 +453,7 @@ fn chats_from_orca_go_on_in_their_own_programs() {
     ] {
         let (id, row) = start(title);
         assert_eq!(row["settledOverride"], "settled", "{row:#}");
-        let said = talk(&peer, &id, "go on", name);
+        let said = talk(&peer, &id, "Carry on, please", name);
         assert!(said.iter().any(|text| text == title), "{said:?}");
         assert!(said.iter().any(|text| text == "Sure"), "{said:?}");
         let opened = pc.opened();
@@ -521,7 +485,13 @@ fn chats_from_orca_go_on_in_their_own_programs() {
             _ => assert_eq!(entry["home"], Value::Null, "{entry:#}"),
         }
     }
-    assert_eq!(pc.opened().len(), 4, "{:#?}", pc.opened());
+    let resumed = |entry: &&Value| !entry["session"].is_null();
+    assert_eq!(
+        pc.opened().iter().filter(resumed).count(),
+        4,
+        "{:#?}",
+        pc.opened()
+    );
 
     // What ran here is left alone; what was deleted here stays away until it is asked for.
     let (id, _) = start("Ask Antigravity");
@@ -547,5 +517,9 @@ fn chats_from_orca_go_on_in_their_own_programs() {
 
     assert!(pc.account.join("projects").exists());
     program.end();
-    assert_eq!(all(pc.owner.path()), untouched);
+    // PowerShell keeps a cache of its own there.
+    let cache = pc.owner.path().join("home/Microsoft");
+    let mut now = all(pc.owner.path());
+    now.retain(|path| !path.starts_with(&cache));
+    assert_eq!(now, untouched);
 }

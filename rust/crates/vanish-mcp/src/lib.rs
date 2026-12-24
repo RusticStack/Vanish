@@ -5,6 +5,7 @@
 //! tools need besides the core comes through [`host::Host`].
 
 mod arguments;
+pub mod bridge;
 mod caller;
 pub mod catalog;
 mod chains;
@@ -17,10 +18,12 @@ mod modes;
 mod pins;
 pub mod protocol;
 mod providers;
+pub mod sessions;
 mod spawn;
 mod text;
 pub mod token;
 mod tools;
+pub mod user_tools;
 
 use std::sync::Arc;
 

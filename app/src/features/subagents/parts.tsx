@@ -66,7 +66,7 @@ export function Elapsed(props: { row: FamilyRow; full?: boolean; class?: string 
 
 export const timed = (row: FamilyRow) => row.cached || row.started != null;
 
-const inks: Record<FamilyTone, string> = { busy: "text-info-foreground", failed: "text-destructive-foreground", done: "text-success-foreground", quiet: "text-muted-foreground" };
+export const inks: Record<FamilyTone, string> = { busy: "text-info-foreground", failed: "text-destructive-foreground", done: "text-success-foreground", quiet: "text-muted-foreground" };
 const marks: Record<FamilyTone, IconName> = { busy: "circle-dashed", failed: "circle-x", done: "check", quiet: "circle-dashed" };
 const tints = { busy: "info", failed: "destructive", done: "success", quiet: "muted" } as const;
 
@@ -80,7 +80,7 @@ function Fact(props: { icon: IconName; label?: string; text: string }) {
 }
 
 /** What an agent runs with, how it is doing and what it did last. */
-function AgentCard(props: { row: FamilyRow }) {
+export function AgentCard(props: { row: FamilyRow }) {
   const runs = () => [props.row.model, props.row.effort].filter(Boolean).join(" · ");
   return (
     <View class="w-72 gap-2">
