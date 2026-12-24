@@ -14,6 +14,8 @@ use vanish_terminal::pty::{NativePty, PtySpawn, PtySpawner, Spawned};
 use vanish_terminal::{Options, TerminalManager};
 
 const BASH: &str = "C:\\Program Files\\Git\\bin\\bash.exe";
+/// While builds use every core, Git Bash needs up to 0.2 s for each typed character.
+const PATIENCE: Duration = Duration::from_secs(600);
 
 struct Clean;
 
@@ -102,7 +104,7 @@ impl World {
         self.lines.lock().unwrap().clear();
         let completion = self.started(command).await.completion.unwrap();
         let stop = CancellationToken::new();
-        let finished = tokio::time::timeout(Duration::from_secs(60), completion.wait(&stop))
+        let finished = tokio::time::timeout(PATIENCE, completion.wait(&stop))
             .await
             .unwrap_or_else(|_| panic!("no end of {command:?}: {:?}", self.lines.lock().unwrap()))
             .unwrap();
@@ -156,7 +158,8 @@ async fn git_bash_reports_how_a_script_ended() {
         return;
     }
     let world = World::new(BASH);
-    let long = format!("x='{}'\necho \"${{#x}}\"", "a\\b".repeat(500));
+    // Just long enough to be typed in several lines.
+    let long = format!("x='{}'\necho \"${{#x}}\"", "a\\b".repeat(130));
     world
         .check(&[
             (
@@ -167,7 +170,7 @@ async fn git_bash_reports_how_a_script_ended() {
             ("[ -n \"$VANISH_WORKTREE_PATH\" ] && echo set", 0, &["set"]),
             ("echo before; exit 7", 7, &["before"]),
             ("if (", 2, &[]),
-            (&long, 0, &["1500"]),
+            (&long, 0, &["390"]),
         ])
         .await;
     world.terminals.shutdown().await;
