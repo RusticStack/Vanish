@@ -93,15 +93,19 @@ fn scaled(picture: &DynamicImage, scale: f64) -> DynamicImage {
     picture.resize(edge, edge, FilterType::CatmullRom)
 }
 
-/// The picture as it is sent, or `None` when it can go as it is.
+/// The picture as it is sent, or `None` when it can go as it is. Without `resize` that is any one
+/// that a message can take.
 pub(crate) fn fit(
     bytes: &[u8],
     format: ImageFormat,
+    resize: bool,
 ) -> Result<Option<(Vec<u8>, ImageFormat)>, PictureError> {
     let picture = decode(bytes, format).ok_or(PictureError::Unreadable)?;
     let small = bytes.len() <= MAX_PICTURE;
     // Scaling would stop an animation.
-    let fits = picture.width().max(picture.height()) <= LONGEST_EDGE || format == ImageFormat::Gif;
+    let fits = !resize
+        || picture.width().max(picture.height()) <= LONGEST_EDGE
+        || format == ImageFormat::Gif;
     if small && fits {
         return Ok(None);
     }
@@ -147,22 +151,23 @@ mod tests {
     fn a_large_picture_is_scaled_and_keeps_its_transparency() {
         let opaque = png(DynamicImage::new_rgb8(3_000, 1_500));
         assert_eq!(kind(&opaque), Some(ImageFormat::Png));
-        let (bytes, format) = fit(&opaque, ImageFormat::Png).unwrap().unwrap();
+        let (bytes, format) = fit(&opaque, ImageFormat::Png, true).unwrap().unwrap();
+        assert_eq!(fit(&opaque, ImageFormat::Png, false), Ok(None));
         assert_eq!(format, ImageFormat::Jpeg);
         let sent = decode(&bytes, format).unwrap();
         assert_eq!((sent.width(), sent.height()), (2_000, 1_000));
 
         let clear = png(DynamicImage::new_rgba8(2_500, 10));
-        let (_, format) = fit(&clear, ImageFormat::Png).unwrap().unwrap();
+        let (_, format) = fit(&clear, ImageFormat::Png, true).unwrap().unwrap();
         assert_eq!(format, ImageFormat::Png);
     }
 
     #[test]
     fn a_small_picture_stays_and_a_broken_one_is_told() {
         let small = png(DynamicImage::new_rgb8(20, 10));
-        assert_eq!(fit(&small, ImageFormat::Png), Ok(None));
+        assert_eq!(fit(&small, ImageFormat::Png, true), Ok(None));
         assert_eq!(
-            fit(&small[..small.len() / 2], ImageFormat::Png),
+            fit(&small[..small.len() / 2], ImageFormat::Png, true),
             Err(PictureError::Unreadable)
         );
         assert_eq!(kind(b"%PDF-1.7"), None);

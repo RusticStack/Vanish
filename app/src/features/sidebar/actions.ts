@@ -1,7 +1,7 @@
 // What a click, a menu line, a shortcut or a drop does to threads, with its question before
 // and its way back after.
 import { signal, untracked } from "nsh";
-import { chatKey, client, confirm, currentChat, findThread, navigate, setting, type ChatRef } from "../../shell/api";
+import { chatKey, client, confirm, currentChat, findProject, findThread, navigate, setting, type ChatRef } from "../../shell/api";
 import { askedToFind } from "../../shell/find";
 import { askAboutWorktree } from "../../shell/git";
 import { openPalette } from "../../shell/Palette";
@@ -131,7 +131,7 @@ export function newThread() {
   const from = open ? untracked(() => findThread(open)) : undefined;
   const member = only.length === 1 ? only[0]!.members[0] : null;
   if (member) return navigate({ name: "draft", server: member.server, projectId: member.id });
-  if (from) return navigate({ name: "draft", server: from.server, projectId: from.projectId ?? null });
+  if (from) return navigate({ name: "draft", server: from.server, projectId: findProject(from.server, from.projectId ?? null)?.id ?? null });
   if (onePage()) {
     const first = untracked(() => client().projects()[0]);
     return navigate({ name: "draft", server: first?.server ?? untracked(() => client().connections()[0]?.server) ?? "local", projectId: first?.id ?? null });

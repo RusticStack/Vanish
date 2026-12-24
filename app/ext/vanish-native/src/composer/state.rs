@@ -16,6 +16,7 @@ use vanish_client::{
 };
 
 use super::attachments::Item;
+use super::next_prompt::NextPrompt;
 use super::part::Part;
 use super::types::{
     ComposerAttachment, ComposerChoice, ComposerContextUse, ComposerGoal, ComposerMachine,
@@ -110,6 +111,7 @@ pub struct Local {
     timer: Option<(i64, Kept<()>)>,
     /// The newest question for suggestions.
     pub asked: u64,
+    pub next_prompt: NextPrompt,
     /// Screens that show this composer, and what is followed for them.
     screens: usize,
     listening: Vec<Listening>,
@@ -163,6 +165,8 @@ pub struct Parts {
     pub switchable: Rc<Part<Vec<String>>>,
     pub machines: Rc<Part<Vec<ComposerMachine>>>,
     pub attachments: Rc<Part<Vec<ComposerAttachment>>>,
+    /// What the user may want to write next.
+    pub next_prompt: Rc<Part<Option<String>>>,
 }
 
 pub struct Shared {
@@ -307,6 +311,7 @@ impl Shared {
         let listening = std::mem::take(&mut local.listening);
         let children = std::mem::take(&mut local.children);
         let timer = local.timer.take();
+        local.next_prompt.stop();
         // Outside the borrow: closing a chat can call back.
         drop(local);
         if let Some((_, timer)) = timer {
@@ -338,6 +343,7 @@ impl Shared {
                     stale.chat = true;
                 }
             }
+            stale.chat |= shared.local.borrow_mut().next_prompt.hear(changes);
             shared.read(client, stale);
         })];
         if let Some(chat) = self.chat() {
@@ -454,6 +460,8 @@ impl Shared {
         if stale.chat || stale.config {
             self.read_choice(&server, chat.as_deref());
             self.read_chat(client, &server, chat.as_deref());
+            let data = chat.as_ref().and_then(|chat| chat.data.as_deref());
+            self.read_next_prompt(client, &server, data);
         }
         // The chosen model is listed although it is hidden or gone.
         if stale.config || self.selection() != selection {
@@ -468,13 +476,26 @@ impl Shared {
         let data = chat.and_then(|chat| chat.data.as_deref());
         let blocked = if self.target.thread.is_some() {
             logic::blocked(chat.map_or(SyncStatus::Empty, |chat| chat.status), data)
-        } else if self.target.project.is_none() {
-            Some("Choose a project first".to_owned())
         } else {
-            None
+            let config = server.config.as_deref();
+            let refused = self.target.project.is_none()
+                && config.is_some_and(|config| config.scratch_workspace_root.is_none());
+            refused.then(|| {
+                "Choose a project first: this server starts no chats without one".to_owned()
+            })
         };
+        let connection = &server.connection;
         ComposerStatus {
-            connected: server.connection.phase == Phase::Connected,
+            connected: connection.phase == Phase::Connected,
+            server: server.label.clone(),
+            given_up: !matches!(
+                connection.phase,
+                Phase::Connected | Phase::Connecting | Phase::Reconnecting
+            ),
+            reason: connection
+                .failure
+                .as_ref()
+                .map(|failure| failure.message.clone()),
             blocked,
             started: data.is_some_and(|data| !data.runs.is_empty()),
         }
@@ -520,7 +541,7 @@ impl Shared {
                 return None;
             }
             let threads = &server.chats.threads;
-            logic::default_selection(config?, project.map(AsRef::as_ref), threads, now())
+            logic::default_selection(config?, project.map(AsRef::as_ref), threads)
         });
         let runtime_mode = local
             .runtime_mode

@@ -3,6 +3,7 @@
 //! and how the way and the connection stand becomes one row for the settings.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -276,6 +277,14 @@ pub async fn run() {
 
 fn all() -> Option<Rc<machines::Machines>> {
     MACHINES.with(|slot| slot.borrow().clone())
+}
+
+/// How much of the new chats each computer gets, while Vanish chooses it; `None` when the user does.
+pub fn shares() -> Option<HashMap<String, u8>> {
+    let list = all()?.snapshot();
+    let share = |machine: &machines::Machine| (machine.id.clone(), machine.weight);
+    list.load_balancing
+        .then(|| list.machines.iter().map(share).collect())
 }
 
 /// Makes the client's servers those that there is a way to.

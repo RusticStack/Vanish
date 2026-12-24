@@ -61,6 +61,20 @@ impl From<ComposerRuntimeMode> for contracts::RuntimeMode {
     }
 }
 
+/// A permission mode that the user's own settings of the agent turn off.
+#[derive(Debug, Clone, Default, PartialEq, JsObject)]
+pub struct ComposerModeLimit {
+    pub mode: ComposerRuntimeMode,
+    pub why: String,
+}
+
+/// A key the user pasted. It goes nowhere but into the dialog that names it.
+#[derive(Clone, Default, PartialEq, JsObject)]
+pub struct ComposerPastedKey {
+    pub name: String,
+    pub value: String,
+}
+
 /// Whether the agent works or only plans.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PropEnum)]
 pub enum ComposerInteractionMode {
@@ -98,6 +112,12 @@ pub struct ComposerChat {
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ComposerStatus {
     pub connected: bool,
+    /// The name of the server.
+    pub server: String,
+    /// Not connected, and it stays so until the user tries again.
+    pub given_up: bool,
+    /// Why it cannot be reached.
+    pub reason: Option<String>,
     /// Why nothing can be sent now.
     pub blocked: Option<String>,
     pub started: bool,
@@ -410,6 +430,7 @@ pub struct ComposerQueuedMessage {
     pub text: String,
     pub attachments: Vec<ComposerAttachment>,
     pub from: Option<String>,
+    pub automation: Option<String>,
     pub held: Option<String>,
     pub saving: bool,
 }
@@ -421,6 +442,7 @@ impl From<logic::QueuedMessage> for ComposerQueuedMessage {
             text: message.text,
             attachments: message.attachments.into_iter().filter_map(stored).collect(),
             from: message.from,
+            automation: message.automation.map(|task| task.to_string()),
             held: message.held,
             saving: message.saving,
         }
@@ -861,6 +883,7 @@ pub enum ComposerSuggestionKind {
     File,
     Folder,
     Thread,
+    Model,
     Skill,
     Command,
     App,
@@ -874,6 +897,7 @@ pub enum ComposerSuggestionAction {
     Fork,
     Clear,
     Secret,
+    Limits,
 }
 
 /// Something that can be put into the text.
@@ -897,6 +921,7 @@ impl From<logic::Suggestion> for ComposerSuggestion {
                 logic::SuggestionKind::File => ComposerSuggestionKind::File,
                 logic::SuggestionKind::Folder => ComposerSuggestionKind::Folder,
                 logic::SuggestionKind::Thread => ComposerSuggestionKind::Thread,
+                logic::SuggestionKind::Model => ComposerSuggestionKind::Model,
                 logic::SuggestionKind::Skill => ComposerSuggestionKind::Skill,
                 logic::SuggestionKind::Command => ComposerSuggestionKind::Command,
                 logic::SuggestionKind::App => ComposerSuggestionKind::App,
@@ -911,6 +936,7 @@ impl From<logic::Suggestion> for ComposerSuggestion {
                 logic::AppAction::Fork => ComposerSuggestionAction::Fork,
                 logic::AppAction::Clear => ComposerSuggestionAction::Clear,
                 logic::AppAction::Secret => ComposerSuggestionAction::Secret,
+                logic::AppAction::Limits => ComposerSuggestionAction::Limits,
             }),
             disabled: suggestion.disabled.map(str::to_owned),
         }
