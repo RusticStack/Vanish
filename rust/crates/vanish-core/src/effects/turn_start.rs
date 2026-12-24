@@ -160,7 +160,8 @@ impl Effects {
 
     pub(super) async fn write_events(&self, events: Vec<DomainEvent>) -> Result<(), Error> {
         if let Some(event) = events.first() {
-            self.inner.sessions.barrier(event.event_thread_id()).await;
+            let thread_id = crate::model::EventExt::event_thread_id(event);
+            self.inner.sessions.barrier(thread_id).await;
         }
         let write = Write {
             events,
