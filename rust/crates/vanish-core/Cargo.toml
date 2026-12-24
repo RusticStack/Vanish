@@ -37,6 +37,7 @@ vanish-git = { path = "../vanish-git" }
 vanish-github = { path = "../vanish-github" }
 vanish-workspace = { path = "../vanish-workspace" }
 vanish-rpc = { path = "../vanish-rpc" }
+vanish-timeline = { path = "../vanish-timeline" }
 
 [dev-dependencies]
 # The query plan tests record the statements the reads run.

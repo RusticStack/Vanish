@@ -2,6 +2,7 @@
 //! `RunExecutionService.ts`, `ProviderEventIngestor.ts`, `ProviderCommitBatch.ts`), and the
 //! bridges to the provider crates. Package F.
 
+pub mod acp;
 pub mod attachments;
 pub mod bridge;
 pub mod claude;
@@ -33,7 +34,6 @@ use vanish_contracts::{
 use vanish_git::driver::GitDriver;
 
 // The bridges use these crates.
-use vanish_acp as _;
 use vanish_claude as _;
 use vanish_codex as _;
 
