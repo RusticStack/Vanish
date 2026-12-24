@@ -839,6 +839,17 @@ impl Actor {
             self.process_gone(None).await;
             return;
         };
+        // These are about the account and the process, whatever turn they arrive in.
+        match &event {
+            Event::RateLimit(limit) => self.shared.app.usage_limit(limit),
+            Event::Started => {
+                if let Some(cwd) = self.query.as_ref().and_then(|q| q.launch.cwd.as_deref()) {
+                    self.shared.app.session_started(cwd);
+                }
+                return;
+            }
+            _ => {}
+        }
         if self.diverting {
             self.diverting = !matches!(event, Event::TurnEnd { .. });
             self.hold(event);
@@ -1076,8 +1087,8 @@ impl Actor {
                 self.outbox.extend(std::mem::take(&mut out));
                 self.process_gone(error).await;
             }
-            // Said before the result of another turn; see `event`.
-            Event::OtherTurn => {}
+            // Handled as they arrive; see `event`.
+            Event::OtherTurn | Event::Started => {}
         }
         self.outbox.extend(out);
         self.settle_stops();
@@ -1124,13 +1135,14 @@ impl Actor {
         status: Status,
         out: &mut Vec<Update>,
     ) {
-        if self.synthetic && channel == Channel::Text {
-            if let Some(changed) = self.goal.reply(text) {
-                if changed {
-                    self.thread_update(None);
-                }
-                return;
+        if self.synthetic
+            && channel == Channel::Text
+            && let Some(changed) = self.goal.reply(text)
+        {
+            if changed {
+                self.thread_update(None);
             }
+            return;
         }
         let now = self.now();
         if let Some(turn) = &mut self.turn {
@@ -1451,7 +1463,7 @@ impl Actor {
             let Some(name) = status["name"].as_str() else {
                 continue;
             };
-            if status["scope"] == "claudeai" || name == "t3-code" {
+            if status["scope"] == "claudeai" || name == "vanish" {
                 continue;
             }
             let failure = match status["status"].as_str() {
@@ -1540,7 +1552,7 @@ impl Actor {
             .results
             .iter()
             .filter_map(|r| usage::ledger(&r["modelUsage"]))
-            .last();
+            .next_back();
         let growth = usage::ledger_growth(self.ledger.as_ref(), ledger.as_ref());
         if ledger.is_some() {
             self.ledger = ledger;
