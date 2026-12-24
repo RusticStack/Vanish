@@ -59,6 +59,10 @@ impl Peer {
 
     /// In the project of [`Self::create_project`], with the replay agent.
     pub fn create_chat(&self, model: &str) -> ChatKey {
+        self.create_chat_with(&json!({ "instanceId": "devReplay", "model": model }))
+    }
+
+    pub fn create_chat_with(&self, selection: &Value) -> ChatKey {
         self.call::<m::DispatchCommand>(json!({
             "type": "thread.create",
             "commandId": "command:thread",
@@ -67,7 +71,7 @@ impl Peer {
             "threadId": "thread-one",
             "projectId": "project-one",
             "title": "A chat",
-            "modelSelection": { "instanceId": "devReplay", "model": model },
+            "modelSelection": selection,
             "runtimeMode": "full-access",
             "interactionMode": "default",
             "branch": null,
