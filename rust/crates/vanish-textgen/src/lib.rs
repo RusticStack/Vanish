@@ -5,6 +5,7 @@
 //! timeouts are those of the TypeScript server, since every run costs the user's allowance. A
 //! failure is an [`Error`]; the caller falls back to its plain text.
 
+mod accounts;
 mod antigravity;
 mod choose;
 mod claude;
@@ -37,6 +38,7 @@ use vanish_git::branch_name::{
 use vanish_git::text::js_trim;
 use vanish_github::GitHub;
 
+pub use accounts::ServerAccounts;
 pub use antigravity::Antigravity;
 use choose::Chooser;
 pub use claude::Claude;

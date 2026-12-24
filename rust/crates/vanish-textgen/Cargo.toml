@@ -27,6 +27,8 @@ vanish-codex = { path = "../vanish-codex" }
 vanish-contracts = { path = "../vanish-contracts" }
 vanish-git = { path = "../vanish-git" }
 vanish-github = { path = "../vanish-github" }
+vanish-providers = { path = "../vanish-providers" }
+vanish-settings = { path = "../vanish-settings" }
 
 [dev-dependencies]
 flate2 = "1"

@@ -12,6 +12,7 @@ use vanish_contracts::{
     ServerSettingsFullWireProjectSettingsOverridesValue as Overrides,
     SourceControlWritingStyleSettings,
 };
+use vanish_providers::instances::is_enabled;
 
 const CLAUDE: &str = "claudeAgent";
 const CODEX: &str = "codex";
@@ -48,19 +49,7 @@ impl Chooser<'_> {
         in_project.unwrap_or_else(|| {
             self.settings.provider_instances.get(id).map_or_else(
                 || id.as_str() != ANTIGRAVITY,
-                |config| {
-                    let inner = config
-                        .config
-                        .as_ref()
-                        .and_then(|inner| inner.get("enabled")?.as_bool());
-                    // A saved "off" wins wherever it stands.
-                    config.enabled != Some(false)
-                        && inner != Some(false)
-                        && config
-                            .enabled
-                            .or(inner)
-                            .unwrap_or(config.driver.as_str() != ANTIGRAVITY)
-                },
+                is_enabled,
             )
         })
     }

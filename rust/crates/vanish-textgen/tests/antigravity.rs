@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use common::{Scene, account, script, selection, settings};
 use serde_json::{Value, json};
+use vanish_acp::Home;
 use vanish_textgen::{Antigravity, BranchSubject, Error, Origin, Program, TitleSubject};
 
 const SESSION: &str = "11111111-2222-4333-8444-555555555555";
@@ -56,9 +57,14 @@ fn scene_with(plan: &Value, model: &str, saved: &Value, default_model: Option<&s
     Scene::new(&plan, settings, accounts, |folder| {
         let mut env: Vec<_> = std::env::vars_os().collect();
         env.push(("VANISH_FAKE".into(), folder.into()));
+        let settings = folder.join("profile");
+        let home = Home::Shared {
+            gemini_dir: &settings,
+            app_data_dir: "antigravity-acp",
+        };
         Program::Antigravity(Antigravity {
-            launch: vanish_acp::launch(script(folder, "agy", "agy.mjs"), env, None),
-            settings: folder.join("profile"),
+            launch: vanish_acp::launch(script(folder, "agy", "agy.mjs"), env, home),
+            settings,
             data: folder.join("profile/antigravity-acp"),
             default_model: default_model.map(str::to_owned),
         })
