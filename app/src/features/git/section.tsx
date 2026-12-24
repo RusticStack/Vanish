@@ -31,16 +31,27 @@ function Elapsed(props: { since: number }) {
 function Report(props: { leading: "running" | "done"; title: string; below?: string | null; since?: number | null; onCancel?: () => void }) {
   return (
     <View class={cx("min-h-7 flex-row items-center gap-2 rounded-md px-2", props.leading === "running" && "bg-muted")} accessible role="status" accessibilityLabel={[props.title, props.below].filter(Boolean).join(". ")}>
-      {props.leading === "running" ? <Spinner size="sm" /> : <Icon name="check" size="sm" tone="success" />}
+      <If when={props.leading === "running"} else={<Icon name="check" size="sm" tone="success" />}>
+        <Spinner size="sm" />
+      </If>
       <View class="min-w-0 flex-1 py-1">
         <Text class="truncate text-sm text-foreground">{props.title}</Text>
-        {props.below ? (
-          <View tooltip={tooltip(props.below)}>
-            <Text class="truncate text-2xs text-muted-foreground">{props.below}</Text>
-          </View>
-        ) : null}
+        <If when={props.below}>
+          {(below) => (
+            <View tooltip={tooltip(below())}>
+              <Text class="truncate text-2xs text-muted-foreground">{below()}</Text>
+            </View>
+          )}
+        </If>
       </View>
-      {props.onCancel ? <Button variant="ghost-destructive" size="xs" label="Cancel" onPress={() => props.onCancel!()} /> : props.since ? <Elapsed since={props.since} /> : null}
+      <If
+        when={!!props.onCancel}
+        else={
+          <If when={props.since}>{(since) => <Elapsed since={since()} />}</If>
+        }
+      >
+        <Button variant="ghost-destructive" size="xs" label="Cancel" onPress={() => props.onCancel?.()} />
+      </If>
     </View>
   );
 }
@@ -61,17 +72,13 @@ export function GitActions(props: { place: GitPlace; state: CheckoutState }) {
   ];
   return (
     <View role="group" accessible={false} accessibilityLabel={state().name ? `Git actions for ${state().name}` : "Git actions"} testID="git-actions">
-      {state().running ? (
-        <Report
-          leading="running"
-          title={state().running!.text}
-          below={state().running!.output}
-          since={state().running!.startedAt}
-          onCancel={state().running!.cancellable ? () => Git.cancel(props.place) : undefined}
-        />
-      ) : state().done ? (
-        <Report leading="done" title={state().done!.title} below={state().done!.description} />
-      ) : (
+      <If when={state().running}>
+        {(running) => (
+          <Report leading="running" title={running().text} below={running().output} since={running().startedAt} onCancel={running().cancellable ? () => Git.cancel(props.place) : undefined} />
+        )}
+      </If>
+      <If when={state().running ? null : state().done}>{(done) => <Report leading="done" title={done().title} below={done().description} />}</If>
+      <If when={!state().running && !state().done}>
         <View class="flex-row items-center gap-0.5">
           <PanelRow
             icon={icons[state().action.kind]}
@@ -90,7 +97,7 @@ export function GitActions(props: { place: GitPlace; state: CheckoutState }) {
             trigger={<PanelChevron label="Git action options" disabled={empty()} testID="git-menu" />}
           />
         </View>
-      )}
+      </If>
     </View>
   );
 }
@@ -142,20 +149,25 @@ export function ChangesRow(props: { chat: ChatRef; state: CheckoutState }) {
           accessibilityLabel={changes() ? `Changes, ${changes()!.label}, ${changes()!.insertions} additions, ${changes()!.deletions} deletions` : "Changes"}
           testID="changes"
           trailing={
-            changes() ? (
-              <DiffStat size="xs" added={changes()!.insertions} deleted={changes()!.deletions} />
-            ) : props.state.error ? null : (
-              <View class="flex-row gap-1.5" accessible accessibilityLabel="Loading totals">
-                <Skeleton class="h-3 w-5 rounded-full" />
-                <Skeleton class="h-3 w-5 rounded-full" />
-              </View>
-            )
+            <If
+              when={changes()}
+              else={
+                <If when={!props.state.error}>
+                  <View class="flex-row gap-1.5" accessible accessibilityLabel="Loading totals">
+                    <Skeleton class="h-3 w-5 rounded-full" />
+                    <Skeleton class="h-3 w-5 rounded-full" />
+                  </View>
+                </If>
+              }
+            >
+              {(sum) => <DiffStat size="xs" added={sum().insertions} deleted={sum().deletions} />}
+            </If>
           }
           onPress={() => openDiff(props.chat, { scope: { kind: "changes" } })}
         />
       }
     >
-      {changes() ? <Breakdown changes={changes()!} /> : <View />}
+      <If when={changes()}>{(sum) => <Breakdown changes={sum()} />}</If>
     </HoverCard>
   );
 }
@@ -168,10 +180,16 @@ export function GitSection(props: { chat: ChatRef }) {
     <If when={state().folder}>
       <View class="gap-0.5" role="group" accessible={false} accessibilityLabel="Version Control" testID="git">
         <View class="mx-2 my-1 h-px bg-border" />
-        {state().repository ? <BranchPicker chat={props.chat} server={props.chat.server} projectId={findThread(props.chat)?.projectId ?? null} layout="panel" /> : null}
-        {!state().repository && !state().holdsRepositories ? <InitRow place={place()} state={state()} /> : null}
-        {shown() ? <GitActions place={place()} state={state()} /> : null}
-        {shown() ? <ChangesRow chat={props.chat} state={state()} /> : null}
+        <If when={state().repository}>
+          <BranchPicker chat={props.chat} server={props.chat.server} projectId={findThread(props.chat)?.projectId ?? null} layout="panel" />
+        </If>
+        <If when={!state().repository && !state().holdsRepositories}>
+          <InitRow place={place()} state={state()} />
+        </If>
+        <If when={shown()}>
+          <GitActions place={place()} state={state()} />
+          <ChangesRow chat={props.chat} state={state()} />
+        </If>
         <Repositories chat={props.chat} />
       </View>
     </If>

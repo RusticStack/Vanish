@@ -50,6 +50,10 @@ impl Entry {
         self.kind == "user_message" && self.by_user
     }
 
+    pub(crate) fn run(&self) -> Option<&str> {
+        self.run.as_deref()
+    }
+
     fn input(&self) -> bool {
         matches!(self.kind.as_str(), "user_message" | "notification")
     }

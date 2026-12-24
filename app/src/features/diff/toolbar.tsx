@@ -87,6 +87,8 @@ export function Toolbar(props: ToolbarProps) {
 
   const refs = () => ({ head: props.state?.head ?? props.folder.branch ?? "HEAD", base: props.state?.base ?? "" });
   const files = () => props.state?.files ?? 0;
+  const tests = () => props.state?.tests ?? 0;
+  const anyOpen = () => props.state?.anyOpen ?? false;
   const narrow = () => width() > 0 && width() < 480;
 
   return (
@@ -94,7 +96,7 @@ export function Toolbar(props: ToolbarProps) {
       class="flex-row items-center gap-2 px-2 pb-2 pt-1.5"
       role="toolbar"
       accessibilityLabel="Diff"
-      onLayout={(event) => width.set(event.width)}
+      onLayout={(event) => width.set(event.bounds.size.width)}
     >
       <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
         <Menu
@@ -105,7 +107,7 @@ export function Toolbar(props: ToolbarProps) {
           }
         />
         {props.scope.kind === "commit" ? <Text class="font-mono text-xs text-muted-foreground">{sha7(props.scope.sha)}</Text> : null}
-        {props.scope.kind === "changes" && props.folder.repository ? (
+        <If when={props.scope.kind === "changes" && props.folder.repository}>
           <View class="min-w-0 shrink flex-row items-center gap-1.5" accessibilityLabel={`Comparing ${refs().head} against ${refs().base || "the default branch"}`}>
             <View class="min-w-0 shrink flex-row items-center gap-1.5" tooltip={tooltip(`${refs().head} → ${refs().base || "automatic"}`)}>
               {narrow() ? (
@@ -125,11 +127,13 @@ export function Toolbar(props: ToolbarProps) {
               onChoose={(base) => choose(props.chat, { base })}
             />
           </View>
-        ) : null}
+        </If>
       </View>
       <View class="shrink-0 flex-row items-center gap-0.5">
-        {files() > 0 ? <DiffStat class="mr-1" added={props.state!.added} deleted={props.state!.deleted} /> : null}
-        {git() && props.folder.repository ? (
+        <If when={files() > 0}>
+          <DiffStat class="mr-1" added={props.state?.added ?? 0} deleted={props.state?.deleted ?? 0} />
+        </If>
+        <If when={git() && props.folder.repository}>
           <Button
             variant="ghost"
             size="icon-xs"
@@ -139,17 +143,17 @@ export function Toolbar(props: ToolbarProps) {
             hint={props.state?.refreshing ? "Refreshing diff…" : "Refresh diff"}
             onPress={() => props.onRefresh()}
           />
-        ) : null}
-        {files() > 0 ? (
+        </If>
+        <If when={files() > 0}>
           <Button
             variant="ghost"
             size="icon-xs"
-            icon={props.state!.anyOpen ? "chevrons-down-up" : "chevrons-up-down"}
-            accessibilityLabel={props.state!.anyOpen ? "Collapse all files" : "Expand all files"}
-            hint={props.state!.anyOpen ? "Collapse all files" : "Expand all files"}
-            onPress={() => props.onFoldAll(!props.state!.anyOpen)}
+            icon={anyOpen() ? "chevrons-down-up" : "chevrons-up-down"}
+            accessibilityLabel={anyOpen() ? "Collapse all files" : "Expand all files"}
+            hint={anyOpen() ? "Collapse all files" : "Expand all files"}
+            onPress={() => props.onFoldAll(!anyOpen())}
           />
-        ) : null}
+        </If>
         <View class="flex-row gap-0.5 rounded-lg bg-input/40 p-0.5" role="group" accessibilityLabel="Diff layout">
           <Button variant="ghost" size="icon-micro" icon="rows-3" selected={setting("diffLayout") === "stacked"} accessibilityLabel="Stacked diff view" hint="Stacked" onPress={() => setSetting("diffLayout", "stacked")} />
           <Button variant="ghost" size="icon-micro" icon="columns-2" selected={setting("diffLayout") === "split"} accessibilityLabel="Split diff view" hint="Side by side" onPress={() => setSetting("diffLayout", "split")} />
@@ -172,18 +176,18 @@ export function Toolbar(props: ToolbarProps) {
           hint={props.whitespaceHidden ? "Show whitespace changes" : "Hide whitespace changes"}
           onPress={() => props.onWhitespace(!props.whitespaceHidden)}
         />
-        {props.state && props.state.tests > 0 ? (
+        <If when={tests() > 0}>
           <Button
             variant="ghost"
             size="icon-xs"
             icon="flask-conical-off"
             selected={hideTests()}
             accessibilityLabel="Hide test files"
-            hint={hideTests() ? `Show ${props.state.tests} hidden test ${props.state.tests === 1 ? "file" : "files"}` : "Hide test files"}
+            hint={hideTests() ? `Show ${tests()} hidden test ${tests() === 1 ? "file" : "files"}` : "Hide test files"}
             onPress={() => setHideTests(!hideTests())}
           />
-        ) : null}
-        {files() > 0 ? (
+        </If>
+        <If when={files() > 0}>
           <Button
             variant="ghost"
             size="icon-xs"
@@ -193,7 +197,7 @@ export function Toolbar(props: ToolbarProps) {
             hint={treeOpen() ? "Hide file tree" : "Show file tree"}
             onPress={() => setTreeOpen(!treeOpen())}
           />
-        ) : null}
+        </If>
       </View>
     </View>
   );

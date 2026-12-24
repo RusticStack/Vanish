@@ -59,7 +59,7 @@ export function FileTree(props: { shown: Shown; onOpen: (path: string) => void }
         items={items() as never}
         expanded={expanded()}
         selected={selected()}
-        itemClass="group min-h-6 flex-row items-center rounded-md px-1.5 hover:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        itemClass="group min-h-6 w-full flex-row items-center rounded-md px-1.5 hover:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
         renderItem={(entry) => {
           const status = entry.folder ? null : (header(entry.id)?.status ?? "modified");
           return (

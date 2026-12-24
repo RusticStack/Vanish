@@ -38,6 +38,7 @@ export function CommitDialog(props: { place: GitPlace; folder: string | null; on
     void runNow(place, { action: "commit", message: message || null, newBranch, chosenFiles: true }, key);
   };
   const some = () => state().chosen > 0;
+  const part = () => (state().error ? "error" : state().loading ? "loading" : state().total === 0 ? "none" : "files");
   const chat = place.thread ? { server: place.server, thread: place.thread } : null;
   const press = (file: CommitFile) => {
     if (untracked(editing)) files.toggle(file.path);
@@ -70,31 +71,39 @@ export function CommitDialog(props: { place: GitPlace; folder: string | null; on
         <View class="flex-row items-center gap-3">
           <Text class="w-14 text-sm text-muted-foreground">Branch</Text>
           <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{state().branch ?? "(detached HEAD)"}</Text>
-          {state().isDefault ? <Text class="shrink-0 text-xs text-warning-foreground">Default branch</Text> : null}
+          <If when={state().isDefault}>
+            <Text class="shrink-0 text-xs text-warning-foreground">Default branch</Text>
+          </If>
         </View>
         <View class="gap-1.5">
           <View class="min-h-6 flex-row items-center gap-2">
-            {editing() && state().total > 0 ? (
+            <If when={editing() && state().total > 0}>
               <Checkbox accessibilityLabel="Include all files" checked={state().chosen === state().total} indeterminate={state().chosen > 0 && state().chosen < state().total} onChange={() => files.toggleAll()} />
-            ) : null}
+            </If>
             <Text class="text-sm text-muted-foreground">Files</Text>
-            {!editing() && state().chosen < state().total ? <Text class="text-xs text-muted-foreground">{`(${state().chosen} of ${state().total})`}</Text> : null}
+            <If when={!editing() && state().chosen < state().total}>
+              <Text class="text-xs text-muted-foreground">{`(${state().chosen} of ${state().total})`}</Text>
+            </If>
             <View class="flex-1" />
-            {state().total > 0 ? <Button variant="ghost" size="xs" label={editing() ? "Done" : "Edit"} onPress={() => editing.update((on) => !on)} /> : null}
+            <If when={state().total > 0}>
+              <Button variant="ghost" size="xs" label={editing() ? "Done" : "Edit"} onPress={() => editing.update((on) => !on)} />
+            </If>
           </View>
-          {state().error ? (
+          <If when={part() === "error"}>
             <View class="flex-row items-center gap-3 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2">
-              <Text class="min-w-0 flex-1 text-xs text-destructive-foreground">{state().error!}</Text>
+              <Text class="min-w-0 flex-1 text-xs text-destructive-foreground">{state().error ?? ""}</Text>
               <Button variant="outline" size="xs" label="Retry" onPress={() => files.retry()} />
             </View>
-          ) : state().loading ? (
+          </If>
+          <If when={part() === "loading"}>
             <View class="py-2" accessible role="status" accessibilityLabel="Loading files">
               <Spinner size="sm" />
             </View>
-          ) : state().total === 0 ? (
+          </If>
+          <If when={part() === "none"}>
             <Text class="text-sm text-muted-foreground">none</Text>
-          ) : (
-            <>
+          </If>
+          <If when={part() === "files"}>
               <List each={rows.keys()} keyExtractor={(path) => path} estimatedItemSize={ROW} style={{ height: Math.min(176, state().total * ROW + 8) }} class="rounded-lg border border-border bg-card" contentClass="p-1" accessibilityLabel="Files">
                 {(path) => (
                   <Press
@@ -104,24 +113,23 @@ export function CommitDialog(props: { place: GitPlace; folder: string | null; on
                     accessibilityLabel={editing() ? `Include ${path()}` : `Open ${path()}`}
                     onPress={() => press(rows.row(path()))}
                   >
-                    {editing() ? <CheckMark checked={rows.row(path()).chosen} /> : null}
+                    <If when={editing()}>
+                      <CheckMark checked={rows.row(path()).chosen} />
+                    </If>
                     <View class="min-w-0 flex-1 flex-row">
                       <Text class="min-w-0 shrink truncate font-mono text-xs text-muted-foreground">{path().slice(0, nameAt(path()))}</Text>
                       <Text class={cx("shrink-0 font-mono text-xs", rows.row(path()).chosen ? "text-foreground" : "text-muted-foreground")}>{path().slice(nameAt(path()))}</Text>
                     </View>
-                    {rows.row(path()).chosen ? (
+                    <If when={rows.row(path()).chosen} else={<Text class="shrink-0 text-xs text-muted-foreground">Excluded</Text>}>
                       <Lines insertions={rows.row(path()).insertions} deletions={rows.row(path()).deletions} />
-                    ) : (
-                      <Text class="shrink-0 text-xs text-muted-foreground">Excluded</Text>
-                    )}
+                    </If>
                   </Press>
                 )}
               </List>
               <View class="flex-row justify-end">
                 <Lines insertions={state().insertions} deletions={state().deletions} />
               </View>
-            </>
-          )}
+          </If>
         </View>
       </View>
       <Field label="Commit message (optional)">

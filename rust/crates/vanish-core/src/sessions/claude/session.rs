@@ -138,6 +138,23 @@ impl Limits {
     }
 }
 
+struct Gate {
+    prompt: String,
+    /// Root output that may be another turn's.
+    held: Vec<Event>,
+}
+
+/// Whether an event is the main conversation's output.
+fn answers(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Delta { parent: None, .. }
+            | Event::Block { parent: None, .. }
+            | Event::AssistantMessage { .. }
+            | Event::Usage { .. }
+    ) || matches!(event, Event::Tool(call) if call.parent.is_none())
+}
+
 pub(super) struct Actor {
     shared: Arc<Shared>,
     driver: ProviderDriverKind,
@@ -179,6 +196,10 @@ pub(super) struct Actor {
     stopping: Option<(Vec<Answer<()>>, Instant)>,
     subagent_stops: Vec<(String, Answer<Option<StoppedOutcome>>, Instant)>,
     bypass_noticed: bool,
+    /// The running turn's prompt, until the program says it has read it.
+    gate: Option<Gate>,
+    /// Until the next turn end, what arrives belongs to a turn of the program's own.
+    diverting: bool,
     /// The app context sent with the running turn, kept once it completes.
     sent_notes: IndexMap<String, String>,
     closed: bool,
@@ -260,6 +281,8 @@ impl Actor {
             stopping: None,
             subagent_stops: Vec::new(),
             bypass_noticed: false,
+            gate: None,
+            diverting: false,
             sent_notes: IndexMap::new(),
             closed: false,
         }
@@ -302,7 +325,9 @@ impl Actor {
                     if deadline.is_some() => self.expire(),
             }
             self.pending_work.store(
-                !self.background.is_empty() || self.subagents.has_running(),
+                !self.background.is_empty()
+                    || self.subagents.has_running()
+                    || !self.wake.is_empty(),
                 Ordering::Relaxed,
             );
         }
@@ -485,7 +510,7 @@ impl Actor {
             if !continuation && matches!(event, Event::TurnEnd { .. } | Event::ResultMessage(_)) {
                 continue;
             }
-            self.event(Some(event)).await;
+            self.apply(event).await;
         }
         Ok(())
     }
@@ -588,20 +613,33 @@ impl Actor {
         }
     }
 
+    fn message_uuid(&self) -> ProviderResult<String> {
+        match self.shared.app.message_uuid() {
+            Some(uuid) => Ok(uuid),
+            None => uuid_v4(),
+        }
+    }
+
     async fn prompt(&mut self, input: &TurnInput) -> ProviderResult<()> {
-        let config = &self.shared.config;
+        let shared = self.shared.clone();
+        let uuid = self.message_uuid()?;
+        let config = &shared.config;
         let Some(query) = &mut self.query else {
             return Err(error(
                 ProviderErrorKind::TurnStart,
                 "The Claude process ended before the turn started.",
             ));
         };
+        self.gate = (!input.resume).then(|| Gate {
+            prompt: uuid.clone(),
+            held: Vec::new(),
+        });
         let value = if input.resume {
             json!({
                 "type": "user",
                 "message": { "role": "user", "content": [{ "type": "text", "text": RESUME_PROMPT }] },
                 "parent_tool_use_id": null,
-                "uuid": uuid_v4()?,
+                "uuid": uuid,
             })
         } else {
             let message = &input.message;
@@ -636,7 +674,7 @@ impl Actor {
                     attachments_dir: &config.attachments_dir,
                     skills: skills.as_ref(),
                     notes: &notes,
-                    uuid: Some(uuid_v4()?),
+                    uuid: Some(uuid),
                     priority: None,
                 },
                 &mut query.session.attachments,
@@ -679,7 +717,10 @@ impl Actor {
             return Err(ended());
         };
         let message = &input.message;
-        let uuid = uuid_v4()?;
+        let uuid = match self.shared.app.message_uuid() {
+            Some(uuid) => uuid,
+            None => uuid_v4()?,
+        };
         let text = query.model.prompt(&message.text);
         let skills = if message::mentions_skill(&message.text) {
             let cwd = query.launch.cwd.clone();
@@ -791,11 +832,70 @@ impl Actor {
 
     // The process
 
+    /// Takes what the program said, keeping apart what belongs to a turn it began by itself
+    /// while a prompt of ours still waits to be read.
     async fn event(&mut self, event: Option<Event>) {
         let Some(event) = event else {
             self.process_gone(None).await;
             return;
         };
+        // These are about the account and the process, whatever turn they arrive in.
+        match &event {
+            Event::RateLimit(limit) => self.shared.app.usage_limit(limit),
+            Event::Started => {
+                if let Some(cwd) = self.query.as_ref().and_then(|q| q.launch.cwd.as_deref()) {
+                    self.shared.app.session_started(cwd);
+                }
+                return;
+            }
+            _ => {}
+        }
+        if self.diverting {
+            self.diverting = !matches!(event, Event::TurnEnd { .. });
+            self.hold(event);
+            return;
+        }
+        if let Some(gate) = &mut self.gate {
+            match &event {
+                Event::OtherTurn => {
+                    for held in std::mem::take(&mut gate.held) {
+                        self.hold(held);
+                    }
+                    self.diverting = true;
+                    return;
+                }
+                Event::PromptState {
+                    uuid, read: true, ..
+                } if *uuid == gate.prompt => {
+                    self.release().await;
+                }
+                Event::ResultMessage(_) | Event::Closed { .. } => self.release().await,
+                event if answers(event) => {
+                    let early = self
+                        .query
+                        .as_ref()
+                        .is_some_and(|q| q.session.echoes_prompts_early());
+                    if early {
+                        gate.held.push(event.clone());
+                        return;
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.apply(event).await;
+    }
+
+    /// The prompt has been read: what was held is its answer.
+    async fn release(&mut self) {
+        if let Some(gate) = self.gate.take() {
+            for held in gate.held {
+                self.apply(held).await;
+            }
+        }
+    }
+
+    async fn apply(&mut self, event: Event) {
         let mut out = Vec::new();
         let now = self.now();
         if self.turn.is_none() && self.holds(&event) {
@@ -987,6 +1087,8 @@ impl Actor {
                 self.outbox.extend(std::mem::take(&mut out));
                 self.process_gone(error).await;
             }
+            // Handled as they arrive; see `event`.
+            Event::OtherTurn | Event::Started => {}
         }
         self.outbox.extend(out);
         self.settle_stops();
@@ -995,7 +1097,8 @@ impl Actor {
     /// Whether an event between turns is the program going on by itself.
     fn holds(&self, event: &Event) -> bool {
         if !self.wake.is_empty() {
-            return !matches!(event, Event::Closed { .. } | Event::Subagent(_));
+            // Everything after it keeps its order.
+            return !matches!(event, Event::Closed { .. });
         }
         matches!(
             event,
@@ -1032,13 +1135,14 @@ impl Actor {
         status: Status,
         out: &mut Vec<Update>,
     ) {
-        if self.synthetic && channel == Channel::Text {
-            if let Some(changed) = self.goal.reply(text) {
-                if changed {
-                    self.thread_update(None);
-                }
-                return;
+        if self.synthetic
+            && channel == Channel::Text
+            && let Some(changed) = self.goal.reply(text)
+        {
+            if changed {
+                self.thread_update(None);
             }
+            return;
         }
         let now = self.now();
         if let Some(turn) = &mut self.turn {
@@ -1171,7 +1275,8 @@ impl Actor {
             .subagents
             .outcome(&subagent.task_id)
             .is_some_and(|(status, ..)| status == Status::Running);
-        let parent = match (&mut self.turn, &self.app_thread) {
+        // A subagent's own subagent can start after the turn that started the first.
+        let parent = match (self.turn.as_mut().or(self.last.as_mut()), &self.app_thread) {
             (Some(turn), Some(app_thread)) => Some(Parent {
                 scope: &turn.scope,
                 positions: &mut turn.positions,
@@ -1358,7 +1463,7 @@ impl Actor {
             let Some(name) = status["name"].as_str() else {
                 continue;
             };
-            if status["scope"] == "claudeai" || name == "t3-code" {
+            if status["scope"] == "claudeai" || name == "vanish" {
                 continue;
             }
             let failure = match status["status"].as_str() {
@@ -1412,6 +1517,7 @@ impl Actor {
         let Some(mut turn) = self.turn.take() else {
             return;
         };
+        self.gate = None;
         let now = self.now();
         let mut out = Vec::new();
         if status != Status::Completed {
@@ -1446,7 +1552,7 @@ impl Actor {
             .results
             .iter()
             .filter_map(|r| usage::ledger(&r["modelUsage"]))
-            .last();
+            .next_back();
         let growth = usage::ledger_growth(self.ledger.as_ref(), ledger.as_ref());
         if ledger.is_some() {
             self.ledger = ledger;
@@ -1523,6 +1629,7 @@ impl Actor {
         }
         let now = self.now();
         let asked = self.stopping.is_some();
+        let cause_text = cause.clone();
         if self.turn.is_some() {
             let status = if asked {
                 Status::Interrupted
@@ -1561,8 +1668,15 @@ impl Actor {
             }
             self.thread_update(Some(false));
         }
-        self.wake.clear();
-        self.wake_requested = false;
+        if asked {
+            self.wake.clear();
+            self.wake_requested = false;
+        } else if !self.wake.is_empty()
+            && !self.wake.iter().any(|e| matches!(e, Event::TurnEnd { .. }))
+        {
+            // What it wrote before it ended is still shown; the run then ends the same way.
+            self.wake.push(Event::Closed { error: cause_text });
+        }
         if let Some((waiting, _)) = self.stopping.take() {
             for answer in waiting {
                 let _ = answer.send(Ok(()));

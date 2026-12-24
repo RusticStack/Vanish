@@ -137,7 +137,7 @@ pub(super) fn start_run(
         sessions_to_detach.push(session.clone());
     }
     let delegated_task_id = message.continued_task.clone();
-    let work_started_at = wake_work_started_at(plan, command)?;
+    let work_started_at = command_work_started_at(plan, command)?;
 
     if pending_fork_context.is_some() || pending_merge_back || (is_switch && !message.fresh_context) {
         let start = ContextStart {

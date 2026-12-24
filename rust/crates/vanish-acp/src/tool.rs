@@ -17,6 +17,9 @@ const TEXT_LIMIT: usize = 8_000;
 const TEXT_BUDGET: usize = 64_000;
 const NODE_BUDGET: usize = 512;
 const MAX_DEPTH: usize = 12;
+const MAX_IMAGES: usize = 8;
+/// 10 MiB of image as base64.
+const MAX_IMAGE_BASE64: usize = (10 * 1024 * 1024_usize).div_ceil(3) * 4;
 const TRUNCATED: &str = "[Earlier output truncated]\n\n";
 const COMMAND_TRUNCATED: &str = "\n\n[Command truncated]";
 
@@ -69,6 +72,20 @@ fn keep_head(text: &str, limit: usize) -> String {
 struct Budget {
     nodes: usize,
     text: usize,
+    images: usize,
+}
+
+/// Image bytes within what a timeline may carry.
+fn is_kept_image(data: &Value) -> bool {
+    data.as_str().is_some_and(|data| {
+        let body = data.trim_end_matches('=');
+        (1..=MAX_IMAGE_BASE64).contains(&data.len())
+            && data.len().is_multiple_of(4)
+            && data.len() - body.len() <= 2
+            && body
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/'))
+    })
 }
 
 fn bounded_value(value: &Value, budget: &mut Budget, depth: usize, field: &str) -> Option<Value> {
@@ -103,7 +120,17 @@ fn bounded_value(value: &Value, budget: &mut Budget, depth: usize, field: &str) 
             let image = object.get("type").is_some_and(|kind| kind == "image");
             let mut kept = Map::new();
             for (key, entry) in object {
-                if image && (key == "data" || key == "blob") {
+                if image && key == "data" && budget.images > 0 && is_kept_image(entry) {
+                    budget.images -= 1;
+                    kept.insert(key.clone(), entry.clone());
+                    continue;
+                }
+                let image_blob = key == "blob"
+                    && object
+                        .get("mimeType")
+                        .and_then(Value::as_str)
+                        .is_some_and(|mime| mime.starts_with("image/"));
+                if image && (key == "data" || key == "blob") || image_blob {
                     continue;
                 }
                 if let Some(entry) = bounded_value(entry, budget, depth + 1, key) {
@@ -116,16 +143,21 @@ fn bounded_value(value: &Value, budget: &mut Budget, depth: usize, field: &str) 
     }
 }
 
-/// A copy of a tool payload that is safe to keep and send on: long text and images are cut.
-pub(crate) fn bounded(value: &Value) -> Value {
+/// A copy of a tool payload that is safe to keep and send on: long text is cut, and all but the
+/// first few images are dropped.
+#[must_use]
+pub fn bounded(value: &Value) -> Value {
     let mut budget = Budget {
         nodes: NODE_BUDGET,
         text: TEXT_BUDGET,
+        images: MAX_IMAGES,
     };
     bounded_value(value, &mut budget, 0, "").unwrap_or(Value::Null)
 }
 
-fn first_text<'a>(record: Option<&'a Value>, keys: &[&str]) -> Option<&'a str> {
+/// The first of `keys` in `record` that holds text, as the agent sent it.
+#[must_use]
+pub fn first_text<'a>(record: Option<&'a Value>, keys: &[&str]) -> Option<&'a str> {
     let record = record?.as_object()?;
     keys.iter()
         .filter_map(|key| record.get(*key)?.as_str())
@@ -133,7 +165,8 @@ fn first_text<'a>(record: Option<&'a Value>, keys: &[&str]) -> Option<&'a str> {
 }
 
 /// The readable text of a tool's output, whatever shape the agent gave it.
-pub(crate) fn output_text(value: &Value) -> Option<String> {
+#[must_use]
+pub fn output_text(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),
         Value::Array(entries) => {
@@ -184,9 +217,51 @@ pub(crate) fn output_text(value: &Value) -> Option<String> {
     }
 }
 
+/// The files an update names: its locations, then its diffs and the path keys of its input and
+/// output. `None` leaves what is known.
+fn locations(update: &Map<String, Value>) -> Option<Value> {
+    let given = update.get("locations").filter(|given| !given.is_null());
+    if given
+        .and_then(Value::as_array)
+        .is_some_and(|given| given.is_empty())
+    {
+        return Some(json!([]));
+    }
+    let mut found: Vec<Value> = Vec::new();
+    let mut add = |path: Option<&Value>, whole: Option<&Value>| {
+        let Some(path) = path
+            .and_then(Value::as_str)
+            .filter(|path| !path.trim().is_empty())
+        else {
+            return;
+        };
+        if !found.iter().any(|known| known["path"] == path) {
+            found.push(whole.cloned().unwrap_or_else(|| json!({"path": path})));
+        }
+    };
+    for location in given.and_then(Value::as_array).into_iter().flatten() {
+        add(location.get("path"), Some(location));
+    }
+    for entry in update
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry["type"] == "diff")
+    {
+        add(entry.get("path"), None);
+    }
+    for field in ["rawInput", "rawOutput"] {
+        for key in ["path", "filePath", "file_path"] {
+            add(update.get(field).and_then(|record| record.get(key)), None);
+        }
+    }
+    (!found.is_empty()).then(|| found.into())
+}
+
 /// How far a tool call is, as the agent reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Progress {
+pub enum Progress {
     Pending,
     Running,
     Completed,
@@ -195,21 +270,31 @@ pub(crate) enum Progress {
 
 /// Everything known about one tool call. Updates replace what they name; `null` clears.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct ToolState {
+pub struct ToolState {
     pub(crate) fields: Map<String, Value>,
-    pub(crate) changed: ChangedPaths,
+    /// Every file the call names, for approvals.
+    pub changed: ChangedPaths,
     /// The command as sent, kept whole for approval prompts while the call is open.
     command_as_sent: Option<String>,
 }
 
 impl ToolState {
     /// Merges a `tool_call`, `tool_call_update` or permission request tool call.
-    pub(crate) fn apply(&mut self, update: &Value) {
+    pub fn apply(&mut self, update: &Value) {
         let Some(update) = update.as_object() else {
             return;
         };
         let changed = ChangedPaths::of_tool_call(&Value::Object(update.clone()));
         self.changed = std::mem::take(&mut self.changed).merge(changed);
+        match locations(update) {
+            Some(locations) => {
+                self.fields.insert("locations".into(), bounded(&locations));
+            }
+            None if update.get("locations").is_some_and(Value::is_null) => {
+                self.fields.remove("locations");
+            }
+            None => {}
+        }
         for key in [
             "title",
             "kind",
@@ -217,11 +302,15 @@ impl ToolState {
             "rawInput",
             "rawOutput",
             "content",
-            "locations",
             "_meta",
         ] {
             match update.get(key) {
                 None => {}
+                // Later updates often resend an empty object.
+                Some(Value::Object(input))
+                    if key == "rawInput"
+                        && input.is_empty()
+                        && self.fields.contains_key("rawInput") => {}
                 Some(Value::Null) => {
                     self.fields.remove(key);
                 }
@@ -249,22 +338,74 @@ impl ToolState {
         }
     }
 
-    pub(crate) fn text_field(&self, key: &str) -> Option<&str> {
+    /// The call as one object, as far as it is kept.
+    #[must_use]
+    pub fn merged(&self) -> Value {
+        Value::Object(self.fields.clone())
+    }
+
+    /// Adds a piece of output the agent sent by itself.
+    pub fn append_text(&mut self, text: &str) {
+        let key = if self.fields.contains_key("rawOutput") {
+            "rawOutput"
+        } else {
+            "content"
+        };
+        let before = self.fields.get(key).and_then(output_text);
+        let whole = format!("{}{text}", before.unwrap_or_default());
+        let whole = if key == "content" {
+            json!([{"type": "content", "content": {"type": "text", "text": whole}}])
+        } else {
+            whole.into()
+        };
+        self.fields.insert(key.to_owned(), bounded(&whole));
+    }
+
+    /// The trimmed text of `title`, `kind` or `status` as reported.
+    #[must_use]
+    pub fn text_field(&self, key: &str) -> Option<&str> {
         let text = self.fields.get(key)?.as_str()?.trim();
         (!text.is_empty()).then_some(text)
     }
 
-    fn input(&self) -> Option<&Value> {
+    #[must_use]
+    pub fn input(&self) -> Option<&Value> {
         self.fields.get("rawInput")
     }
 
-    pub(crate) fn kind(&self) -> Option<&str> {
+    /// What the tool returned, or else its content blocks.
+    #[must_use]
+    pub fn output(&self) -> Option<&Value> {
+        self.fields
+            .get("rawOutput")
+            .or_else(|| self.fields.get("content"))
+    }
+
+    #[must_use]
+    pub fn content(&self) -> Option<&Value> {
+        self.fields.get("content")
+    }
+
+    #[must_use]
+    pub fn meta(&self) -> Option<&Value> {
+        self.fields.get("_meta")
+    }
+
+    #[must_use]
+    pub fn locations(&self) -> Option<&Value> {
+        self.fields.get("locations")
+    }
+
+    /// The ACP kind; a call with a command and no kind is `execute`.
+    #[must_use]
+    pub fn kind(&self) -> Option<&str> {
         self.text_field("kind")
             .or_else(|| self.command().is_some().then_some("execute"))
     }
 
     /// The command this call runs, when it runs one.
-    pub(crate) fn command(&self) -> Option<String> {
+    #[must_use]
+    pub fn command(&self) -> Option<String> {
         let native = first_text(self.input(), &COMMAND_INPUT_KEYS)
             .or_else(|| first_text(self.fields.get("rawOutput"), &COMMAND_OUTPUT_KEYS));
         if let Some(command) = native {
@@ -307,7 +448,8 @@ impl ToolState {
         (!command.trim().is_empty()).then(|| command.trim().to_owned())
     }
 
-    fn exit_code(&self) -> Option<i64> {
+    #[must_use]
+    pub fn exit_code(&self) -> Option<i64> {
         let output = self.fields.get("rawOutput")?;
         ["exitCode", "exit_code", "code"]
             .iter()
@@ -315,7 +457,8 @@ impl ToolState {
     }
 
     /// The reported progress; a command that exited non-zero failed even if `agy` says otherwise.
-    pub(crate) fn progress(&self) -> Option<Progress> {
+    #[must_use]
+    pub fn progress(&self) -> Option<Progress> {
         let progress = match self.fields.get("status")?.as_str()? {
             "pending" => Progress::Pending,
             "in_progress" | "inProgress" => Progress::Running,
@@ -340,7 +483,9 @@ impl ToolState {
             .is_some_and(|flag| flag == true)
     }
 
-    fn path(&self) -> Option<String> {
+    /// The first file the call names.
+    #[must_use]
+    pub fn path(&self) -> Option<String> {
         let location = self
             .fields
             .get("locations")
@@ -354,7 +499,8 @@ impl ToolState {
     }
 
     /// The server and tool of an MCP call, which `agy` reports in two shapes.
-    fn mcp(&self) -> Option<(String, String, Value)> {
+    #[must_use]
+    pub fn mcp(&self) -> Option<(String, String, Value)> {
         let input = self.input()?;
         let named = |server: &str, tool: &str| {
             Some((
@@ -376,7 +522,9 @@ impl ToolState {
         Some((server, tool, arguments))
     }
 
-    fn diffs(&self) -> Vec<&Value> {
+    /// The `diff` entries of the content.
+    #[must_use]
+    pub fn diffs(&self) -> Vec<&Value> {
         self.fields
             .get("content")
             .and_then(Value::as_array)
@@ -560,7 +708,8 @@ impl ToolState {
     }
 
     /// What an approval card shows for this call: the command, the paths or the title.
-    pub(crate) fn approval_prompt(&self, request_kind: &str) -> Option<String> {
+    #[must_use]
+    pub fn approval_prompt(&self, request_kind: &str) -> Option<String> {
         if request_kind == "execute" || first_text(self.input(), &COMMAND_INPUT_KEYS).is_some() {
             let sent = first_text(self.input(), &COMMAND_INPUT_KEYS);
             let whole = self.command_as_sent.as_deref().filter(|whole| {
@@ -612,7 +761,8 @@ fn content_text(content: &Value) -> Option<String> {
 }
 
 /// The hunks that turn `old` into `new`.
-fn unified(old: &str, new: &str) -> String {
+#[must_use]
+pub fn unified(old: &str, new: &str) -> String {
     similar::TextDiff::from_lines(old, new)
         .unified_diff()
         .context_radius(3)
@@ -621,7 +771,8 @@ fn unified(old: &str, new: &str) -> String {
 
 /// `agy` forwards a child conversation's tool calls onto the root session as
 /// `<child conversation id>:<call id>`; the child's own work is not the parent's.
-pub(crate) fn is_forwarded_child_call(tool_call_id: &str, session_id: &str) -> bool {
+#[must_use]
+pub fn is_forwarded_child_call(tool_call_id: &str, session_id: &str) -> bool {
     let Some((prefix, rest)) = tool_call_id.split_once(':') else {
         return false;
     };

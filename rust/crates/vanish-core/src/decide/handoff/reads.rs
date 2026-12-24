@@ -22,7 +22,9 @@ pub(crate) enum HistoryItem {
         ordinal: u64,
     },
     /// A row of a type a provider switch does not hand over.
-    Skipped { id: TurnItemId },
+    Skipped {
+        id: TurnItemId,
+    },
 }
 
 impl HistoryItem {
@@ -63,8 +65,12 @@ const HANDOFF_ITEM_TYPES: [&str; 9] = [
     "proposed_plan",
 ];
 
-const HANDOFF_TOOL_TYPES: [&str; 4] =
-    ["command_execution", "dynamic_tool", "web_search", "file_change"];
+const HANDOFF_TOOL_TYPES: [&str; 4] = [
+    "command_execution",
+    "dynamic_tool",
+    "web_search",
+    "file_change",
+];
 
 // A handoff holds at most 64 KB and a message's ids and labels alone cost over 250 bytes, so the
 // newest rows of one type can fill it.
@@ -245,7 +251,10 @@ fn past_handoff(keys: &[Key]) -> BTreeSet<usize> {
 
 fn limit_input(text: &mut String) {
     if utf16_len(text) > HANDOFF_COMMAND_INPUT_CHARS {
-        *text = format!("{}\n[truncated]", utf16_prefix(text, HANDOFF_COMMAND_INPUT_CHARS));
+        *text = format!(
+            "{}\n[truncated]",
+            utf16_prefix(text, HANDOFF_COMMAND_INPUT_CHARS)
+        );
     }
 }
 

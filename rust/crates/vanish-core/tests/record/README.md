@@ -15,6 +15,10 @@ empty folder. From `apps/server`:
 3. `VANISH_SCENARIOS=<scenarios.jsonl> VANISH_FIXTURES=<fixtures> vp test run --config <this folder>/replay.config.ts core.replay`
 4. `node coverage.mjs ../fixtures <contracts>/orchestrationV2.ts <core>/EffectOutbox.ts`
 
+`projects.jsonl.gz`: `node projects.mjs <TypeScript checkout> ../fixtures`. `commands.jsonl.gz`: step 1 with
+`commands.config.mts` and `commands.record`, then step 2 into an empty folder, and its `decisions.jsonl.gz`
+is the file.
+
 ## Format
 
 Each file is gzip JSON lines. `{"k":"row","id","table","row"}` lines hold repeated values once;
@@ -24,6 +28,8 @@ Table names are today's without the `orchestration_v2_projection_` prefix.
 | File | Cases | A case holds |
 |---|---|---|
 | `decisions` | 1224 | `command`, `now`, `state` (rows before), `settings`, `managedPolicy`, `ids` (in the order handed out, with kind and input), `asked` (answers from outside the store), `out` (`receipt`, `events`, `effects`, `cancelEffects`, `error`, and `rewritten`: events the commit changed). `replay: true` marks a repeated command id |
+| `commands` | 71 | the same, for commands no test of the server sends: handoff requests, undelivered answers, pin order, and the small thread commands |
+| `projects` | 57 | project commands: `command`, `projects`, `now`, `out` (`event` or `error`) |
 | `writes` | 264 | writes no command asked for (reactions, turn start, finalization, recovery): `from`, `method`, `state`, `guard`, `events`, `effects`, `rewritten`, `committedCount` |
 | `ingest` | 505 | one provider event: `state`, `input`, `now`, `ids`, `out.stored` or `out.error` |
 | `execute` | 177 | one effect run: `effect`, `willRetry`, `now`, `outcome`, `commands` it sent |
@@ -33,10 +39,9 @@ Table names are today's without the `orchestration_v2_projection_` prefix.
 
 ## Not covered
 
-- Commands in no case: `thread.unpin`, `thread.pin.reorder`, `notification.delivery.accept`,
-  `subagent.stop`, `queued-run.reorder`, `thread.merge_back`, `runtime-request.delivery.fail`,
-  `thread.interrupt.unresponsive`, `handoff_request.record` (67 of 76 are covered by `decisions`).
-- Event in no case: `thread.pin-reordered` (48 of 49). Effect in none: `provider-session.apply-model-selection` (17 of 18).
+- Commands in no case: `notification.delivery.accept`, `subagent.stop`, `queued-run.reorder`,
+  `thread.merge_back`, `thread.interrupt.unresponsive`.
+- Effect in none: `provider-session.apply-model-selection` (17 of 18).
 - Per file, `coverage.mjs` prints the full lists. `decisions` misses events that only reactions or
   providers write (`checkpoint.captured`, `provider-session.*`); `writes` and `projections` have them.
 - Several commands have only one or two cases (`thread.mark-unread`, `thread.unsnooze`,

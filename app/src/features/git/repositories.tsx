@@ -55,11 +55,11 @@ export function RepositoryChoice(props: { server: string; projectId: string | nu
       }
     >
       <View class="w-80">
-        {all().length > FILTERED ? (
+        <If when={all().length > FILTERED}>
           <View class="border-b border-border p-1.5">
             <SearchInput bare autoFocus size="sm" accessibilityLabel="Filter repositories" placeholder="Filter repositories" value={query()} onChange={query.set} />
           </View>
-        ) : null}
+        </If>
         <Text class="px-3 pb-1 pt-2 text-xs text-muted-foreground">
           {chosen() === null ? "Choose the repositories this thread works on" : "Each gets its own worktree on the thread's branch"}
         </Text>
@@ -72,7 +72,9 @@ export function RepositoryChoice(props: { server: string; projectId: string | nu
               </View>
             )}
           </Each>
-          {found().length === 0 ? <Text class="px-2 py-1.5 text-xs text-muted-foreground">No repositories match</Text> : null}
+          <If when={found().length === 0}>
+            <Text class="px-2 py-1.5 text-xs text-muted-foreground">No repositories match</Text>
+          </If>
         </ScrollArea>
         <View class="flex-row gap-1 border-t border-border p-1.5">
           <Button variant="ghost" size="xs" label="Select all" onPress={() => choose(untracked(all).map((item) => item.path))} />
@@ -95,9 +97,13 @@ function RepositoryRow(props: { chat: ChatRef; repository: ChatRepository; open:
         <Icon name={props.open ? "chevron-down" : "chevron-right"} size="xs" />
         <Text class="max-w-[66%] shrink-0 truncate text-sm text-foreground">{props.repository.name}</Text>
         <Text class={cx("min-w-0 flex-1 truncate text-xs", props.repository.failed ? "text-destructive-foreground" : "text-muted-foreground")}>{props.repository.detail}</Text>
-        {props.repository.insertions + props.repository.deletions > 0 ? <DiffStat size="xs" added={props.repository.insertions} deleted={props.repository.deletions} /> : null}
+        <If when={props.repository.insertions + props.repository.deletions > 0}>
+          <DiffStat size="xs" added={props.repository.insertions} deleted={props.repository.deletions} />
+        </If>
       </Press>
-      {props.open ? <OpenRepository chat={props.chat} repository={props.repository} onRemove={props.onRemove} /> : null}
+      <If when={props.open}>
+        <OpenRepository chat={props.chat} repository={props.repository} onRemove={props.onRemove} />
+      </If>
     </View>
   );
 }
@@ -107,8 +113,12 @@ function OpenRepository(props: { chat: ChatRef; repository: ChatRepository; onRe
   const state = follow(place, (at) => new Checkout(at));
   return (
     <View class="gap-0.5 pl-4">
-      {state().repository ? <GitActions place={place()} state={state()} /> : null}
-      {props.repository.pinned ? <PanelRow muted icon="pin-off" label="Remove from this thread" onPress={() => props.onRemove()} /> : null}
+      <If when={state().repository}>
+        <GitActions place={place()} state={state()} />
+      </If>
+      <If when={props.repository.pinned}>
+        <PanelRow muted icon="pin-off" label="Remove from this thread" onPress={() => props.onRemove()} />
+      </If>
     </View>
   );
 }
@@ -139,11 +149,11 @@ export function Repositories(props: { chat: ChatRef }) {
     <If when={state().offered}>
       <View class="gap-0.5" role="group" accessible={false} accessibilityLabel="Repositories" testID="chat-repositories">
         <View class="mx-2 my-1 h-px bg-border" />
-        {state().shown.length === 0 ? (
+        <If when={state().shown.length === 0}>
           <Text class="px-2 py-1.5 text-xs text-muted-foreground">
             {state().ownFolder ? "This thread has no repository worktrees yet." : "Repositories appear here once this thread changes them."}
           </Text>
-        ) : null}
+        </If>
         <Each of={shown()} key={(item) => item.path}>
           {(item) => (
             <RepositoryRow
@@ -155,15 +165,15 @@ export function Repositories(props: { chat: ChatRef }) {
             />
           )}
         </Each>
-        {state().shown.length > FIRST ? <PanelRow muted label={every() ? "Show fewer" : `Show ${state().shown.length - FIRST} more`} onPress={() => every.update((on) => !on)} /> : null}
-        {state().adding ? (
+        <If when={state().shown.length > FIRST}>
+          <PanelRow muted label={every() ? "Show fewer" : `Show ${state().shown.length - FIRST} more`} onPress={() => every.update((on) => !on)} />
+        </If>
+        <If when={state().adding} else={<Menu align="start" class="w-66" items={others()} trigger={<PanelRow muted icon="plus" label="Other repositories..." />} />}>
           <View class="min-h-7 flex-row items-center gap-2 px-2" role="status" accessible accessibilityLabel={`Adding a worktree of ${state().adding}`}>
             <Spinner size="sm" />
             <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{`Adding a worktree of ${state().adding}...`}</Text>
           </View>
-        ) : (
-          <Menu align="start" class="w-66" items={others()} trigger={<PanelRow muted icon="plus" label="Other repositories..." />} />
-        )}
+        </If>
       </View>
     </If>
   );

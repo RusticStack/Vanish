@@ -54,6 +54,8 @@ pub(super) struct Subagents {
     /// Turns that started before their thread was known to be a child.
     pending: HashMap<String, Vec<(String, DateTimeUtc)>>,
     selections: HashMap<String, Selection>,
+    /// Threads Codex moved to another model than the one their settings name.
+    pub(super) rerouted: HashSet<String>,
 }
 
 /// Turn starts kept for threads not yet known as children.
@@ -470,6 +472,17 @@ impl State {
         self.emit(token, update);
     }
 
+    /// A resume applies new settings without a `thread/settings/updated`.
+    pub(super) fn thread_resumed(&mut self, thread: &vanish_codex::Thread) {
+        self.subagents.rerouted.remove(&thread.id);
+        self.update_subagent_selection(
+            &thread.id,
+            Some(&thread.model),
+            Some(thread.reasoning_effort.as_deref()),
+            None,
+        );
+    }
+
     fn register_child(&mut self, turn_id: &str, spawn: Spawn) {
         let thread_id = spawn.native_thread_id.clone();
         if spawn.model.is_some() && !self.subagents.selections.contains_key(&thread_id) {
@@ -834,11 +847,6 @@ impl State {
             started_at,
         );
         turn.subagent = Some(thread_id.to_owned());
-        turn.subagent_model = self
-            .subagents
-            .selections
-            .get(thread_id)
-            .map(|selection| selection.model.clone());
         let mut provider_thread = turn.provider_thread.clone();
         provider_thread.status = vanish_contracts::OrchestrationV2ProviderThreadStatus::Active;
         provider_thread.updated_at = self.shared.env.clock.now();

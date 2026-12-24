@@ -41,7 +41,9 @@ function DefaultRow(props: { server: string; account: Account; starting: string 
         ? `They start with this account and ${props.account.defaultModel}, unless a project has its own choice.`
         : "They should start with this account, but it is off. Turn it on, or let Vanish choose.";
     }
-    if (!usable()) return props.account.enabled ? "Sign in first to start new chats with this account." : "Turn this account on first to start new chats with it.";
+    if (!props.account.enabled) return "Turn this account on first to start new chats with it.";
+    if (!props.account.installed) return `Install ${programNames[props.account.provider]} first to start new chats with it.`;
+    if (!usable()) return "Sign in first to start new chats with this account.";
     return props.starting ? `They start with “${props.starting}” now.` : "Vanish chooses the account now.";
   };
   const set = (id: string | null) => void attempt("Could not change the account for new chats", () => data.setDefault(props.server, id));

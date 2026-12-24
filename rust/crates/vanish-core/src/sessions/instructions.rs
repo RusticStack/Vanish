@@ -31,7 +31,7 @@ Never do those with `xcrun simctl`, `idb`, `adb`, ssh, or scripts that wrap them
 /// Claude Code loads MCP tools through ToolSearch, so its copy says how.
 pub const DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH: &str = r#"## T3 Code devices
 
-For an iOS Simulator or Android Emulator (local or SSH host like a remote Mac), use device tools so the user can watch in the Device panel. Load them with ToolSearch `select:mcp__t3-code__device_list,mcp__t3-code__device_open,mcp__t3-code__device_screenshot,mcp__t3-code__device_close`.
+For an iOS Simulator or Android Emulator (local or SSH host like a remote Mac), use device tools so the user can watch in the Device panel. Load them with ToolSearch `select:mcp__vanish__device_list,mcp__vanish__device_open,mcp__vanish__device_screenshot,mcp__vanish__device_close`.
 1. Call `device_list` unless you have `hostId` and `deviceId`.
 2. Call `device_open` with both; it returns a bound `agent-device` command (call again if lost). Run it for every app launch/relaunch, deep link, tap, text entry, alert, setting, screenshot and recording; snapshots, screenshots and input need `open <app>` first (`help <command>` lists options).
 3. Call `device_screenshot` to look at the screen.
@@ -67,25 +67,25 @@ const NO_NATIVE_SUBAGENTS: &str = r#"Use `delegate_task` for subagents, includin
 const SUBAGENTS_TAIL: &str = r#". Workflow only when asked.
 - Call `orchestrator_capabilities` once per thread, before the first `delegate_task`. Again only after an error or a user-named provider change. Settings go in `target.options`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in `task`.
 - Start a new `delegate_task` by default for reviews and re-checks. Include the original brief, prior findings and objections.
-- User wants to keep working with a reviewer: `t3_thread_send` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.
+- User wants to keep working with a reviewer: `vanish_thread_send` to the delegate's thread even after it ends. Native: the provider's follow-up tool, if any.
 - Give reviewers in separate worktrees a reachable commit or patch. Remote review of unpushed work: paste the complete local `git diff --binary` against their base into the task or follow-up, with relevant new files and uncommitted edits.
 - Fix small findings yourself. Asked for fewer delegates or none: `task_cancel` the extras, no replacements.
-- Follow a running delegate's `next`. Don't poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with `task_cancel`, never `t3_thread_interrupt` on a `childThreadId`.
+- Follow a running delegate's `next`. Don't poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with `task_cancel`, never `vanish_thread_interrupt` on a `childThreadId`.
 - As a subagent or child, do the work yourself. Start no subagents unless your task says to."#;
-const THREADS_HEAD: &str = r#"- `t3_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.
-- Given a thread id, `t3_thread_read` it before you answer about it. To look back past a compaction, `t3_thread_read` this thread (id: `t3_thread_list`), never a transcript file, even if the summary names it. Asked to settle a thread, this one too: `t3_thread_organize`.
-- Another machine: `t3_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to T3 tools. Continuing this thread there: `t3_thread_handoff`, not a delegate.
-- Unlinked ("delegate this to my vps"): `t3_environment_link` with a `hint` from the user's words, never a pairing code in chat.
+const THREADS_HEAD: &str = r#"- `vanish_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. "Subagent", "delegate", and "parallel" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.
+- Given a thread id, `vanish_thread_read` it before you answer about it. To look back past a compaction, `vanish_thread_read` this thread (id: `vanish_thread_list`), never a transcript file, even if the summary names it. Asked to settle a thread, this one too: `vanish_thread_organize`.
+- Another machine: `vanish_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to T3 tools. Continuing this thread there: `vanish_thread_handoff`, not a delegate.
+- Unlinked ("delegate this to my vps"): `vanish_environment_link` with a `hint` from the user's words, never a pairing code in chat.
 - In your reply, mention a thread by its `link`, verbatim, never a plain title or bare id.
 - A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. If `sudo -n` needs a password, reuse this thread's valid sudo file (<24h, same user@host), else `delivery: "file"`. `sudo -S -p '' <cmd> < "$file"` (other input: file arg). Asked only to schedule: `schedule_task` without running its prompt.
-- Adding or changing an MCP server for T3 Code's agents: `t3_mcp_server_update`, never settings.json.
+- Adding or changing an MCP server for T3 Code's agents: `vanish_mcp_server_update`, never settings.json.
 "#;
-const WIDGET_ROUTING: &str = r#"- A widget for the user's own phone Home Screen: `t3_widget_set`, never widget code. Code only for a widget their project's app ships.
+const WIDGET_ROUTING: &str = r#"- A widget for the user's own phone Home Screen: `vanish_widget_set`, never widget code. Code only for a widget their project's app ships.
 "#;
-const THEME_ROUTING: &str = r#"- A user who asks by name to restyle T3 Code itself means the app they run: `t3_theme_read`, then `t3_theme_set`. One who says they are working on T3 Code's source, or on a project's own styles, wants a file edit.
+const THEME_ROUTING: &str = r#"- A user who asks by name to restyle T3 Code itself means the app they run: `vanish_theme_read`, then `vanish_theme_set`. One who says they are working on T3 Code's source, or on a project's own styles, wants a file edit.
 "#;
-const SIDEBAR_THEMED: &str = r#"- Asked by name to change what T3 Code's own sidebar thread rows show: `t3_theme_set` does that too"#;
-const SIDEBAR: &str = r#"- `t3_theme_set` also arranges T3 Code's own sidebar thread rows. Asked by name to change what they show: use it"#;
+const SIDEBAR_THEMED: &str = r#"- Asked by name to change what T3 Code's own sidebar thread rows show: `vanish_theme_set` does that too"#;
+const SIDEBAR: &str = r#"- `vanish_theme_set` also arranges T3 Code's own sidebar thread rows. Asked by name to change what they show: use it"#;
 const THREADS_TAIL: &str = r#", never settings.json, and T3's source only when asked to edit it. Any other sidebar is the project's: edit its files.
 - T3 tools may load late. Try the name once before calling it absent."#;
 const VISUALS: &str = r#"### Visuals and preview

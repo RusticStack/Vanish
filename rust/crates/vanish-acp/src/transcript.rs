@@ -93,7 +93,8 @@ fn read_target(state: &ToolState) -> Option<&str> {
 }
 
 /// The text shown for a content block; anything but text is named, not inlined.
-pub(crate) fn display_text(content: &Value) -> Option<String> {
+#[must_use]
+pub fn display_text(content: &Value) -> Option<String> {
     let field = |value: &Value, max: usize| -> String {
         value
             .as_str()
@@ -181,7 +182,8 @@ pub(crate) fn display_text(content: &Value) -> Option<String> {
 
 /// Whether text without a message id stops inside a code block or span, where a tool call must
 /// not split it.
-pub(crate) fn ends_inside_code(text: &str) -> bool {
+#[must_use]
+pub fn ends_inside_code(text: &str) -> bool {
     let mut fence: Option<(char, usize)> = None;
     let mut ticks = 0;
     for line in text.split('\n') {

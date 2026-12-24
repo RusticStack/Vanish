@@ -5,7 +5,7 @@
 //! [`History`], which costs a twentieth. Rows are numbered from the first one ever printed, so a
 //! number stays valid while output arrives and only a new width changes it.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
@@ -14,13 +14,13 @@ use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape as Shape, Processor, Rgb as VteRgb};
-use memchr::memmem::Finder;
 use parking_lot::Mutex;
 
 use super::find::{self, Found, Matches};
 use super::frame::{Cursor, CursorShape, Frame, Palette, Theme, paint_row};
 use super::history::{History, truncate};
 use super::links::{self, LinkHit};
+use super::program::Program;
 use super::row::Row;
 
 /// Rows of history the emulator keeps, and how many may gather before the rest moves on.
@@ -39,8 +39,15 @@ const FIND_AGAIN: Duration = Duration::from_millis(200);
 /// What ends a word, as in other terminals.
 const WORD_ENDS: &str = ",│`|:\"' ()[]{}<>\t";
 
-static CLEARS_HISTORY: LazyLock<[Finder<'static>; 2]> =
-    LazyLock::new(|| [Finder::new("\x1b[3J"), Finder::new("\x1bc")]);
+/// Cuts text into parts of at most `most` bytes, only between characters: vte 0.15 loses the
+/// character behind one that it was given in two parts.
+pub(super) fn pieces(mut text: &str, most: usize) -> impl Iterator<Item = &str> {
+    std::iter::from_fn(move || {
+        let (piece, rest) = text.split_at(text.floor_char_boundary(most));
+        text = rest;
+        (!piece.is_empty()).then_some(piece)
+    })
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Size {
@@ -200,12 +207,9 @@ impl Screen {
     }
 
     /// Prints what a program wrote.
-    pub fn feed(&mut self, bytes: &[u8]) {
-        for piece in bytes.chunks(PIECE) {
-            let alternate = self.is_alternate();
-            let hot = self.hot();
-            self.parser.advance(&mut self.term, piece);
-            self.after(alternate, hot, piece);
+    pub fn feed(&mut self, text: &str) {
+        for piece in pieces(text, PIECE) {
+            self.run(|parser, program| parser.advance(program, piece.as_bytes()));
         }
     }
 
@@ -217,21 +221,23 @@ impl Screen {
 
     /// Shows held output whose time is up.
     pub fn release(&mut self) {
-        let alternate = self.is_alternate();
-        let hot = self.hot();
-        self.parser.stop_sync(&mut self.term);
-        self.after(alternate, hot, &[]);
+        self.run(|parser, program| parser.stop_sync(program));
     }
 
-    fn after(&mut self, was_alternate: bool, hot: usize, piece: &[u8]) {
+    fn run(&mut self, print: impl FnOnce(&mut Processor, &mut Program<'_, Outbox>)) {
+        let was_alternate = self.is_alternate();
+        let mut program = Program {
+            term: &mut self.term,
+            cleared: false,
+        };
+        print(&mut self.parser, &mut program);
+        let cleared = program.cleared;
         let alternate = self.is_alternate();
         if alternate != was_alternate {
             self.view = None;
             self.selection = None;
         }
         if !alternate {
-            let cleared = (!was_alternate && self.hot() < hot)
-                || CLEARS_HISTORY.iter().any(|clear| clear.find(piece).is_some());
             if cleared {
                 self.base += self.history.rows() as u64;
                 self.history.clear();

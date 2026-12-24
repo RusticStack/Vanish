@@ -6,10 +6,9 @@ use std::collections::BTreeSet;
 
 use vanish_contracts::{
     MessageId, OrchestrationV2Actor, OrchestrationV2ConversationMessage,
-    OrchestrationV2NotificationSource,
-    OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn, OrchestrationV2Run,
-    OrchestrationV2RunStatus as RunStatus, OrchestrationV2Subagent, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemStatus as ItemStatus, RunId, TurnItemId,
+    OrchestrationV2NotificationSource, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
+    OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2Subagent,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as ItemStatus, RunId, TurnItemId,
 };
 
 use super::background::{holds_completion_tasks, subagent_holds_completion};
@@ -69,8 +68,10 @@ where
         .iter()
         .filter(|message| {
             message.notification.as_ref().is_some_and(|notification| {
-                matches!(notification.source, OrchestrationV2NotificationSource::Monitor(_))
-                    && notification.outcome.as_str() == "updated"
+                matches!(
+                    notification.source,
+                    OrchestrationV2NotificationSource::Monitor(_)
+                ) && notification.outcome.as_str() == "updated"
             })
         })
         .filter_map(|message| message.run_id.as_ref())
@@ -135,7 +136,7 @@ pub(crate) struct TaskResult {
 }
 
 /// The message of the notice carrying a provider's stop reason for a run.
-fn stop_notice<'a>(output: &ChildOutput<'a>, run: &OrchestrationV2Run) -> Option<&'a str> {
+pub(crate) fn stop_notice<'a>(output: &ChildOutput<'a>, run: &OrchestrationV2Run) -> Option<&'a str> {
     let ids = [
         ids::run_signal_turn_item(&run.id, PROVIDER_STOP_REASON_SIGNAL),
         ids::run_signal_turn_item(&run.id, "interrupt-result"),
@@ -256,11 +257,9 @@ fn result_of_run(output: &ChildOutput<'_>, run: &OrchestrationV2Run) -> TaskResu
             }
         }
     };
-    let executed = latest_provider_turn_for_attempt(
-        output.provider_turns,
-        run.active_attempt_id.as_ref(),
-    )
-    .and_then(|turn| turn.model.as_deref());
+    let executed =
+        latest_provider_turn_for_attempt(output.provider_turns, run.active_attempt_id.as_ref())
+            .and_then(|turn| turn.model.as_deref());
     TaskResult {
         text: with_executed_model_note(text, &run.model_selection.model, executed),
         message_id: if failure.is_none() {
@@ -335,9 +334,8 @@ pub(crate) fn delegated_task_progress<'a>(
         .copied()
         .filter(|run| !monitor.contains(&run.id) && run.status != RunStatus::RolledBack)
         .collect();
-    let held = |run: &OrchestrationV2Run| {
-        run.status == RunStatus::Queued && run.queue_held == Some(true)
-    };
+    let held =
+        |run: &OrchestrationV2Run| run.status == RunStatus::Queued && run.queue_held == Some(true);
     let active = work
         .iter()
         .any(|run| !is_terminal_run(run.status) && !held(run));
@@ -359,9 +357,7 @@ pub(crate) fn delegated_task_progress<'a>(
     let mut finished: Vec<&OrchestrationV2Run> = work
         .iter()
         .copied()
-        .filter(|run| {
-            is_terminal_run(run.status) && (run.started_at.is_some() || run.ordinal == 1)
-        })
+        .filter(|run| is_terminal_run(run.status) && (run.started_at.is_some() || run.ordinal == 1))
         .collect();
     finished.sort_by(|left, right| newest_first(left, right));
     let result_run = finished.first().copied();

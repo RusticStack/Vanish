@@ -10,7 +10,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationGetFullThreadDiffError {
     #[serde(rename = "_tag")]
@@ -25,7 +25,7 @@ pub struct OrchestrationGetFullThreadDiffError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationGetFullThreadDiffInput {
     pub thread_id: ThreadId,
@@ -39,7 +39,7 @@ pub struct OrchestrationGetFullThreadDiffInput {
     pub ignore_whitespace: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationGetFullThreadDiffResult {
@@ -61,7 +61,7 @@ checked!(
     check_orchestration_get_full_thread_diff_result
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadTurnRepositoryDiff {
     #[serde(deserialize_with = "de_string")]
@@ -72,7 +72,7 @@ pub struct ThreadTurnRepositoryDiff {
     pub diff: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationGetTurnDiffError {
     #[serde(rename = "_tag")]
@@ -87,7 +87,7 @@ pub struct OrchestrationGetTurnDiffError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationGetTurnDiffInput {
@@ -108,7 +108,7 @@ checked!(
     check_orchestration_get_turn_diff_input
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct TurnCountRange {

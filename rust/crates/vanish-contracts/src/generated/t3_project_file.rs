@@ -7,7 +7,7 @@ use crate::*;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct T3ProjectFile {
     #[serde(
@@ -61,7 +61,7 @@ pub struct T3ProjectFile {
     pub scripts: Option<Vec<T3ProjectFileScript>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct T3ProjectFileWorktreeLayout {
     #[serde(deserialize_with = "de_string")]
@@ -74,7 +74,7 @@ pub struct T3ProjectFileWorktreeLayout {
     pub remove: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct T3ProjectFileScript {
     #[serde(deserialize_with = "de_string_2")]

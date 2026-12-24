@@ -18,21 +18,24 @@ const marks: Record<Exclude<SetupStepState, "running">, { icon: IconName; tone: 
 
 function Step(props: { step: SetupStep; now: number }) {
   const waiting = () => props.step.state === "waiting" || props.step.state === "skipped";
+  const mark = () => marks[props.step.state === "running" ? "waiting" : props.step.state];
   return (
     <View class="gap-1" accessible accessibilityLabel={[props.step.label, props.step.note, props.step.state].filter(Boolean).join(", ")}>
       <View class="min-h-6 flex-row items-center gap-2">
-        {props.step.state === "running" ? <Spinner size="sm" /> : <Icon name={marks[props.step.state].icon} tone={marks[props.step.state].tone} size="sm" />}
+        <If when={props.step.state === "running"} else={<Icon name={mark().icon} tone={mark().tone} size="sm" />}>
+          <Spinner size="sm" />
+        </If>
         <Text class={cx("shrink-0 text-sm", waiting() ? "text-muted-foreground" : "text-foreground")}>{props.step.label}</Text>
         <Text class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{props.step.note ?? ""}</Text>
-        {props.step.startedAt ? <Text class="shrink-0 text-xs tabular-nums text-muted-foreground">{lasting(props.step.startedAt, props.step.endedAt ?? props.now)}</Text> : null}
+        <If when={props.step.startedAt}>{(from) => <Text class="shrink-0 text-xs tabular-nums text-muted-foreground">{lasting(from(), props.step.endedAt ?? props.now)}</Text>}</If>
       </View>
-      {props.step.output.length > 0 ? (
+      <If when={props.step.output.length > 0}>
         <View class={cx("ml-6 rounded-md px-2 py-1.5", props.step.state === "failed" ? "bg-destructive/8" : "bg-muted")}>
           <Each of={props.step.output} key={(_, index) => index}>
             {(line) => <Text class="truncate font-mono text-2xs text-muted-foreground">{line()}</Text>}
           </Each>
         </View>
-      ) : null}
+      </If>
     </View>
   );
 }
@@ -66,22 +69,26 @@ export function WorktreeSetupCard(props: {
     <If when={state()}>
       {(setup) => (
         <View class="gap-1 rounded-xl border border-border bg-card p-3" role="group" accessible={false} accessibilityLabel="Worktree setup" testID="worktree-setup">
-          {setup().finished ? (
+          <If
+            when={setup().finished}
+            else={
+              <If when={setup().title}>
+                {(title) => <Text class={cx("text-sm font-medium", setup().failed ? "text-destructive-foreground" : "text-foreground")} role="header">{title()}</Text>}
+              </If>
+            }
+          >
             <Press class={cx("min-h-6 flex-row items-center gap-2 rounded-md", focusRing)} expanded={open()} accessibilityLabel={setup().summary} onPress={() => open.update((on) => !on)}>
               <Icon name={setup().failed ? "circle-alert" : "check"} tone={setup().failed ? "warning" : "success"} size="sm" />
               <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{setup().summary}</Text>
               <Icon name={open() ? "chevron-down" : "chevron-right"} size="xs" />
             </Press>
-          ) : setup().title ? (
-            <Text class={cx("text-sm font-medium", setup().failed ? "text-destructive-foreground" : "text-foreground")} role="header">{setup().title!}</Text>
-          ) : null}
-          {folded() ? null : (
-            <>
+          </If>
+          <If when={!folded()}>
               <Each of={setup().steps} key={(step) => step.id}>
                 {(step) => <Step step={step()} now={now()} />}
               </Each>
-              {setup().error ? <Text class="text-xs text-destructive-foreground">{setup().error!}</Text> : null}
-              {details() ? (
+              <If when={setup().error}>{(error) => <Text class="text-xs text-destructive-foreground">{error()}</Text>}</If>
+              <If when={details()}>
                 <View class="gap-1 rounded-lg bg-muted px-3 py-2">
                   <Each of={setup().facts} key={(fact) => fact.label}>
                     {(fact) => (
@@ -94,15 +101,20 @@ export function WorktreeSetupCard(props: {
                     )}
                   </Each>
                 </View>
-              ) : null}
+              </If>
               <View class="flex-row flex-wrap gap-1">
                 <Button variant="ghost-muted" size="xs" icon={details() ? "chevron-down" : "chevron-right"} label="Details" expanded={details()} onPress={() => details.update((on) => !on)} />
-                {setup().terminal ? <Button variant="ghost-muted" size="xs" icon="square-terminal" label="Open terminal" onPress={() => setTerminalOpen(true)} /> : null}
-                {props.onWorkLocally && setup().begun && !setup().finished ? <Button variant="ghost-muted" size="xs" icon="laptop" label="Work locally" onPress={locally} /> : null}
-                {setup().running && setup().begun ? <Button variant="ghost-muted" size="xs" icon="x" label="Cancel" onPress={() => void attempt("Could not cancel the setup", source.cancel())} /> : null}
+                <If when={!!setup().terminal}>
+                  <Button variant="ghost-muted" size="xs" icon="square-terminal" label="Open terminal" onPress={() => setTerminalOpen(true)} />
+                </If>
+                <If when={!!props.onWorkLocally && setup().begun && !setup().finished}>
+                  <Button variant="ghost-muted" size="xs" icon="laptop" label="Work locally" onPress={locally} />
+                </If>
+                <If when={setup().running && setup().begun}>
+                  <Button variant="ghost-muted" size="xs" icon="x" label="Cancel" onPress={() => void attempt("Could not cancel the setup", source.cancel())} />
+                </If>
               </View>
-            </>
-          )}
+          </If>
         </View>
       )}
     </If>

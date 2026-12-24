@@ -72,7 +72,7 @@ export function WorkspacePicker(props: GitPickerProps) {
         />
       }
     >
-      {state().offered ? (
+      <If when={state().offered}>
         <Menu
           items={items()}
           placement={panel() ? "bottom" : "top"}
@@ -100,8 +100,10 @@ export function WorkspacePicker(props: GitPickerProps) {
             )
           }
         />
-      ) : null}
-      {!panel() && fresh() && state().repositories.length > 0 ? <RepositoryChoice server={props.server} projectId={props.projectId} state={state()} onClose={props.onClose} /> : null}
+      </If>
+      <If when={!panel() && fresh() && state().repositories.length > 0}>
+        <RepositoryChoice server={props.server} projectId={props.projectId} state={state()} onClose={props.onClose} />
+      </If>
     </If>
   );
 }

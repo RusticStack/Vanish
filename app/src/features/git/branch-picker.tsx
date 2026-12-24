@@ -78,7 +78,11 @@ export function BranchPopup(props: BranchPopupProps) {
           accessibilityLabel="Search refs"
           placeholder="Search refs..."
           value={query()}
-          trailing={state().loading ? <Spinner size="sm" /> : undefined}
+          trailing={
+            <If when={state().loading}>
+              <Spinner size="sm" />
+            </If>
+          }
           onChange={(value) =>
             batch(() => {
               query.set(value);
@@ -89,7 +93,7 @@ export function BranchPopup(props: BranchPopupProps) {
           onSubmit={() => pick(untracked(lines)[untracked(at)])}
         />
       </View>
-      {lines().length > 0 ? (
+      <If when={lines().length > 0}>
         <List
           ref={(made: ListRef) => (list = made)}
           each={lines()}
@@ -121,33 +125,40 @@ export function BranchPopup(props: BranchPopupProps) {
                       search?.focus();
                     }}
                   >
-                    {branch() ? null : <Icon name="plus" size="sm" />}
+                    <If when={!branch()}>
+                      <Icon name="plus" size="sm" />
+                    </If>
                     <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{label()}</Text>
-                    {props.base && branch() && branch()!.name === props.chosen ? <Icon name="check" size="sm" tone="foreground" /> : null}
-                    {branch() && badge(branch()!) ? <Text class="shrink-0 text-3xs text-muted-foreground">{badge(branch()!)!}</Text> : null}
+                    <If when={props.base && !!branch() && branch()!.name === props.chosen}>
+                      <Icon name="check" size="sm" tone="foreground" />
+                    </If>
+                    <If when={branch() && badge(branch()!)}>{(text) => <Text class="shrink-0 text-3xs text-muted-foreground">{text()}</Text>}</If>
                   </Press>
                 }
               />
             );
           }}
         </List>
-      ) : null}
-      {state().error ? (
-        <View class="flex-row items-center gap-2 px-3 py-2">
-          <Text class="min-w-0 flex-1 text-xs text-destructive-foreground">{state().error!}</Text>
-          <Button variant="outline" size="xs" label="Retry" onPress={() => branches.retry()} />
-        </View>
-      ) : state().line ? (
-        <Text class="px-3 py-1.5 text-xs text-muted-foreground" role="status">{state().line!}</Text>
-      ) : null}
-      {state().held ? <Text class="border-t border-border px-3 py-2 text-xs text-warning-foreground">Stop the current turn to switch worktrees.</Text> : null}
-      {props.base && props.onFromRemote ? (
+      </If>
+      <If when={state().error}>
+        {(error) => (
+          <View class="flex-row items-center gap-2 px-3 py-2">
+            <Text class="min-w-0 flex-1 text-xs text-destructive-foreground">{error()}</Text>
+            <Button variant="outline" size="xs" label="Retry" onPress={() => branches.retry()} />
+          </View>
+        )}
+      </If>
+      <If when={!state().error && state().line}>{(line) => <Text class="px-3 py-1.5 text-xs text-muted-foreground" role="status">{line()}</Text>}</If>
+      <If when={state().held}>
+        <Text class="border-t border-border px-3 py-2 text-xs text-warning-foreground">Stop the current turn to switch worktrees.</Text>
+      </If>
+      <If when={props.base && !!props.onFromRemote}>
         <View class="flex-row items-center gap-2 border-t border-border px-3 py-2" tooltip={tooltip(FROM_REMOTE, undefined, "top")}>
           <Icon name="refresh-cw" size="sm" />
           <Text class="min-w-0 flex-1 text-xs text-popover-foreground">Start from remote</Text>
           <Switch accessibilityLabel="Start worktree from remote" checked={props.fromRemote ?? false} onChange={(on) => props.onFromRemote!(on)} />
         </View>
-      ) : null}
+      </If>
     </View>
   );
 }
@@ -214,9 +225,9 @@ export function BranchPicker(props: GitPickerProps) {
     <If
       when={checkout().repository}
       else={
-        base() && workspace().repositories.length > 0 ? (
+        <If when={base() && workspace().repositories.length > 0}>
           <Text class="shrink truncate px-1.5 text-xs text-muted-foreground">Each repository starts from its own default branch</Text>
-        ) : undefined
+        </If>
       }
     >
       <ContextMenu
@@ -238,7 +249,11 @@ export function BranchPicker(props: GitPickerProps) {
                     accessibilityLabel={`Branch: ${label()}`}
                     disabled={busy()}
                     expanded={open()}
-                    trailing={checkout().switching ? <Spinner size="xs" /> : <Icon name="chevron-down" size="xs" />}
+                    trailing={
+                      <If when={checkout().switching} else={<Icon name="chevron-down" size="xs" />}>
+                        <Spinner size="xs" />
+                      </If>
+                    }
                     testID="branch-row"
                   />
                 ) : (

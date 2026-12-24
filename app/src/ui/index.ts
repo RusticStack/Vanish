@@ -33,6 +33,7 @@ export * from "./section";
 export * from "./select";
 export * from "./settings";
 export * from "./sheet";
+export * from "./shortcut-input";
 export * from "./skeleton";
 export * from "./slider";
 export * from "./spinner";

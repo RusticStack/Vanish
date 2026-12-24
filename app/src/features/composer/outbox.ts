@@ -1,5 +1,5 @@
 // Sending: every way a message leaves the field, and what happens when it does not arrive.
-import { batch, effect, signal, untracked } from "nsh";
+import { batch, cleanup, effect, signal, untracked } from "nsh";
 import { toast } from "../../ui";
 import { attempt, clearContexts, draft, draftContexts, navigate, openSurface, putContext, runCommand, setDraft, type DraftContext } from "../../shell/api";
 import { clearWorkspaceChoice, workspaceChoice } from "../../shell/git";
@@ -42,6 +42,9 @@ export function outbox(options: {
     }
   }
 
+  let shown = true;
+  cleanup(() => (shown = false));
+  const compacts = () => data.compaction() !== null && !state.keepHistory() && !state.fresh();
   const hasContent = () => draft(key).trim() !== "" || data.attachments().length > 0 || draftContexts(key).length > 0;
   const uploading = () => data.attachments().some((file) => file.state === "preparing" || file.state === "uploading");
 
@@ -61,9 +64,11 @@ export function outbox(options: {
   };
 
   const goOn = (intent: Intent, chat: { server: string; thread: string }) => {
-    if (intent === "background") {
+    // Somebody who went on to another chat meanwhile stays there.
+    if (intent === "background" || (target.chat === null && !shown)) {
       toast({ type: "success", title: "Started in background", actions: [{ label: "Open", onPress: () => navigate({ name: "chat", chat }) }] });
     } else if (target.chat === null) navigate({ name: "chat", chat });
+    if (!shown) return;
     if (intent === "new") navigate({ name: "draft", server: target.server, projectId: target.projectId });
     if (intent === "next") runCommand("thread.next");
   };
@@ -78,6 +83,7 @@ export function outbox(options: {
       interactionMode: data.interactionMode(),
       delivery: deliveryFor(data.turn(), data.followUp(), intent === "alternate"),
       freshContext: state.fresh(),
+      compactFirst: compacts() && !/^\/compact(\s|$)/i.test(text),
       contexts,
       workspace: target.chat ? null : workspaceChoice(target.server, target.projectId),
     };
@@ -183,7 +189,7 @@ export function outbox(options: {
         held.set(intent);
         return;
       }
-      const command = /^\/(side|btw|fork|clear|model)(?:\s+([\s\S]*))?$/i.exec(text);
+      const command = /^\/(side|btw|fork|clear)(?:\s+([\s\S]*))?$/i.exec(text);
       if (command && target.chat) {
         const [, name, rest = ""] = command;
         switch (name!.toLowerCase()) {
@@ -221,7 +227,7 @@ export function outbox(options: {
     else if (!uploading()) send(intent);
   });
 
-  return { send, held, hasContent, fork };
+  return { send, held, hasContent, fork, compacts };
 }
 
 export type Outbox = ReturnType<typeof outbox>;

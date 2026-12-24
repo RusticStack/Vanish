@@ -49,7 +49,7 @@ export function FindBar(props: {
     { repeat: true },
   );
   return (
-    <View class={`absolute right-4 top-2 z-10 w-90 max-w-full gap-1 p-1 ${popupSurface}`} role="search" accessibilityLabel="Find" {...keys}>
+    <View class={`absolute right-4 top-2 z-10 w-90 max-w-full gap-1 p-1 ${popupSurface}`} role="search" accessibilityLabel="Find in this panel" {...keys}>
       <View class="flex-row items-center gap-1">
         <Input
           ref={props.ref}

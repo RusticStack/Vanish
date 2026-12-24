@@ -44,7 +44,8 @@ pub fn model_selections_equal(left: &ModelSelection, right: &ModelSelection) -> 
 /// Held queues can run out of ordinal order; unfinished runs count as latest.
 #[must_use]
 pub fn run_ran_after(run: &OrchestrationV2Run, other: &OrchestrationV2Run) -> bool {
-    let end = |run: &OrchestrationV2Run| run.completed_at.map_or(i64::MAX, DateTimeUtc::epoch_millis);
+    let end =
+        |run: &OrchestrationV2Run| run.completed_at.map_or(i64::MAX, DateTimeUtc::epoch_millis);
     if end(run) == end(other) {
         run.ordinal > other.ordinal
     } else {
@@ -60,7 +61,13 @@ pub fn latest_executed_run(runs: &[OrchestrationV2Run]) -> Option<&Orchestration
             run.status != OrchestrationV2RunStatus::Queued
                 && !(run.status == OrchestrationV2RunStatus::Cancelled && run.started_at.is_none())
         })
-        .reduce(|latest, run| if run_ran_after(run, latest) { run } else { latest })
+        .reduce(|latest, run| {
+            if run_ran_after(run, latest) {
+                run
+            } else {
+                latest
+            }
+        })
 }
 
 /// Work started now would run in the project checkout, not the worktree the thread asked for.
@@ -127,7 +134,8 @@ pub fn usage_limit_blocked_run<'a>(
     let failure = latest_root_provider_failure(executed, items)?;
     // A newer session error replaces the run's failure.
     let current = session_error.is_none_or(|error| error == failure.message);
-    (current && failure.class == OrchestrationV2ProviderFailureClass::UsageLimit).then_some(executed)
+    (current && failure.class == OrchestrationV2ProviderFailureClass::UsageLimit)
+        .then_some(executed)
 }
 
 const REFUSED_CONTINUATION_BACKOFF_MINUTES: [i64; 3] = [2, 5, 15];
@@ -295,9 +303,13 @@ pub fn pending_fork_transfer<'a>(
     transfers: &'a [OrchestrationV2ContextTransfer],
     thread_id: &ThreadId,
 ) -> Option<&'a OrchestrationV2ContextTransfer> {
-    transfers
-        .iter()
-        .find(|transfer| is_pending_into(transfer, OrchestrationV2ContextTransferType::Fork, thread_id))
+    transfers.iter().find(|transfer| {
+        is_pending_into(
+            transfer,
+            OrchestrationV2ContextTransferType::Fork,
+            thread_id,
+        )
+    })
 }
 
 #[must_use]
@@ -308,7 +320,11 @@ pub fn pending_merge_back_transfers<'a>(
     transfers
         .iter()
         .filter(|transfer| {
-            is_pending_into(transfer, OrchestrationV2ContextTransferType::MergeBack, thread_id)
+            is_pending_into(
+                transfer,
+                OrchestrationV2ContextTransferType::MergeBack,
+                thread_id,
+            )
         })
         .collect()
 }
@@ -328,7 +344,10 @@ fn is_pending_into(
 pub fn latest_context_transfer<'a>(
     transfers: &[&'a OrchestrationV2ContextTransfer],
 ) -> Option<&'a OrchestrationV2ContextTransfer> {
-    transfers.iter().copied().max_by_key(|transfer| transfer.updated_at)
+    transfers
+        .iter()
+        .copied()
+        .max_by_key(|transfer| transfer.updated_at)
 }
 
 /// A run whose messages reached a provider, so a handoff can carry it.
@@ -466,10 +485,30 @@ fn starts_with_command(text: &str) -> bool {
         Some('/') => true,
         // Unicode currency symbols (`\p{Sc}`).
         Some(
-            '$' | '\u{a2}'..='\u{a5}' | '\u{58f}' | '\u{60b}' | '\u{7fe}' | '\u{7ff}' | '\u{9f2}'
-            | '\u{9f3}' | '\u{9fb}' | '\u{af1}' | '\u{bf9}' | '\u{e3f}' | '\u{17db}'
-            | '\u{20a0}'..='\u{20c0}' | '\u{a838}' | '\u{fdfc}' | '\u{fe69}' | '\u{ff04}' | '\u{ffe0}'
-            | '\u{ffe1}' | '\u{ffe5}' | '\u{ffe6}' | '\u{11fdd}'..='\u{11fe0}' | '\u{1e2ff}'
+            '$'
+            | '\u{a2}'..='\u{a5}'
+            | '\u{58f}'
+            | '\u{60b}'
+            | '\u{7fe}'
+            | '\u{7ff}'
+            | '\u{9f2}'
+            | '\u{9f3}'
+            | '\u{9fb}'
+            | '\u{af1}'
+            | '\u{bf9}'
+            | '\u{e3f}'
+            | '\u{17db}'
+            | '\u{20a0}'..='\u{20c0}'
+            | '\u{a838}'
+            | '\u{fdfc}'
+            | '\u{fe69}'
+            | '\u{ff04}'
+            | '\u{ffe0}'
+            | '\u{ffe1}'
+            | '\u{ffe5}'
+            | '\u{ffe6}'
+            | '\u{11fdd}'..='\u{11fe0}'
+            | '\u{1e2ff}'
             | '\u{1ecb0}',
         ) => chars
             .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '_' | '-'))
@@ -579,7 +618,10 @@ pub fn is_scheduled_fresh_run(run: &OrchestrationV2Run, items: &[OrchestrationV2
 #[must_use]
 pub fn is_active_run(run: &OrchestrationV2Run) -> bool {
     use OrchestrationV2RunStatus as S;
-    matches!(run.status, S::Preparing | S::Starting | S::Running | S::Waiting)
+    matches!(
+        run.status,
+        S::Preparing | S::Starting | S::Running | S::Waiting
+    )
 }
 
 /// The ordinal of the latest fresh-context run that counts: runs before it never reach a provider
@@ -640,7 +682,9 @@ pub fn provider_threads_retired_by_compaction(
 ) -> HashSet<ProviderThreadId> {
     let roots: Vec<&OrchestrationV2ProviderThread> = provider_threads
         .iter()
-        .filter(|thread| thread.app_thread_id.as_ref() == Some(thread_id) && thread.owner_node_id.is_none())
+        .filter(|thread| {
+            thread.app_thread_id.as_ref() == Some(thread_id) && thread.owner_node_id.is_none()
+        })
         .collect();
     // A fresh-session schedule run compacts its own side conversation, not the thread's.
     let prompts = Prompts::of(items);

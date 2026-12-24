@@ -130,15 +130,17 @@ function Providers(props: { row: ThreadRow }) {
   );
 }
 
+/** The server it runs on, and whether it has a checkout of its own. The branch is in the hover card. */
 function Place(props: { row: ThreadRow }) {
   return (
-    <View class="min-w-0 flex-1 flex-row items-center gap-1">
-      {props.row.serverLabel ? (
-        <Icon name={props.row.thisMachine ? "laptop" : "server"} size="xs" tone="sidebar-muted" />
-      ) : props.row.branch ? (
-        <Icon name={props.row.inWorktree ? "folder-git-2" : "git-branch"} size="xs" tone="sidebar-muted" />
+    <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
+      <Icon name={props.row.thisMachine ? "laptop" : "server"} size="xs" tone="sidebar-muted" />
+      <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.serverLabel}</Text>
+      {props.row.inWorktree ? (
+        <View accessible accessibilityLabel="In its own worktree">
+          <Icon name="folder-git-2" size="xs" tone="sidebar-muted" />
+        </View>
       ) : null}
-      <Text class="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">{props.row.serverLabel ?? props.row.branch ?? ""}</Text>
     </View>
   );
 }

@@ -13,7 +13,7 @@ Incognito = "incognito",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct BrowserProfile {
     #[serde(deserialize_with = "de_string")]

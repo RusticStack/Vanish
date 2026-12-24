@@ -34,7 +34,8 @@ use vanish_contracts::{
 
 use super::items::TurnItemExt as _;
 use super::plan::invalid_id;
-use super::thread_change::{Change, queued_message};
+use super::queue::disabled_for_project;
+use super::thread_change::{Change, missing_thread, queued_message};
 use super::{PlanBuilder, delegation, messages, policy, thread_state};
 use crate::ids;
 use crate::model::{Command, EffectRequest, Error, EventBody, EventMeta, ServerCommand};
@@ -72,7 +73,7 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
                 thread_id,
                 request_id,
                 ..
-            } => record_delivery_failure(plan, thread_id, request_id),
+            } => record_delivery_failure(plan, command, thread_id, request_id),
             ServerCommand::SecretRequestRecord { .. } => record_secret(plan, command, server),
             ServerCommand::LinkRequestRecord { .. } => record_link(plan, command, server),
             ServerCommand::HandoffRequestRecord { .. } => record_handoff(plan, command, server),
@@ -427,11 +428,12 @@ fn message_answer_model(
     let instance = model
         .as_ref()
         .map_or(&change.thread.provider_instance_id, |model| &model.instance_id);
-    if decision
-        .facts
-        .providers
-        .get(instance)
-        .is_some_and(|provider| !provider.enabled)
+    let facts = decision.facts;
+    // Without settings of its own an instance is on or off as its driver is by default.
+    let off_by_default = !facts.settings.provider_instances.contains_key(instance)
+        && facts.providers.get(instance).is_some_and(|provider| !provider.enabled);
+    if off_by_default
+        || disabled_for_project(&facts.settings, &change.thread.project_id, instance)
     {
         return Err(change.refuse("The provider for this project is disabled."));
     }
@@ -845,12 +847,13 @@ fn unsnooze(plan: &mut PlanBuilder<'_>, thread_id: &ThreadId) -> Result<(), Erro
 /// failure instead of a run that waits with no question.
 fn record_delivery_failure(
     plan: &mut PlanBuilder<'_>,
+    command: &Command,
     thread_id: &ThreadId,
     request_id: &RuntimeRequestId,
 ) -> Result<(), Error> {
     let thread = plan
         .thread(thread_id)?
-        .ok_or_else(|| super::thread_change::missing_thread(thread_id))?;
+        .ok_or_else(|| refuse(command, policy::thread_not_found(thread_id).to_string()))?;
     if thread.deleted_at.is_some() {
         return Ok(());
     }
@@ -1106,6 +1109,9 @@ fn record_handoff(
     else {
         return Ok(());
     };
+    if plan.thread(thread_id)?.is_none() {
+        return Err(missing_thread(thread_id));
+    }
     let view = plan.decision().view;
     let existing = view.turn_item(turn_item_id)?;
     let status = match &existing {

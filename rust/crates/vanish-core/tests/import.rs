@@ -124,6 +124,16 @@ async fn history(store: &Store) -> (usize, usize) {
         .unwrap()
 }
 
+/// Rows of the message search index.
+async fn indexed(store: &Store) -> i64 {
+    store
+        .read(|conn| {
+            Ok(conn.query_row("SELECT COUNT(*) FROM search", [], |row| row.get(0))?)
+        })
+        .await
+        .unwrap()
+}
+
 async fn write_events(store: &Store, events: Vec<Value>) {
     let events: Vec<DomainEvent> = events
         .iter()
@@ -180,6 +190,8 @@ async fn a_chat_is_imported_once_and_then_brought_up_to_date() {
     assert_eq!((id, created), (thread_id(), false));
     assert_eq!(thread(&store).await.title, "Second");
     assert_eq!(history(&store).await, (3, 2));
+    // The replaced messages left the search index with their rows.
+    assert!(indexed(&store).await <= 3);
     // The project is not made twice.
     publications.try_recv().unwrap();
     assert!(publications.try_recv().is_err());
@@ -193,7 +205,11 @@ async fn what_the_user_changed_here_stays() {
     let mut renamed = json!(thread(&store).await);
     renamed["title"] = json!("Mine");
     renamed["pinnedAt"] = json!("2026-02-01T00:00:00.000Z");
-    write_events(&store, vec![event("e1", "thread.metadata-updated", renamed)]).await;
+    write_events(
+        &store,
+        vec![event("e1", "thread.metadata-updated", renamed)],
+    )
+    .await;
 
     let mut next = chat("Second", "2026-01-02T00:00:00.000Z");
     next.records.messages.truncate(1);
@@ -269,12 +285,7 @@ async fn event_types(store: &Store) -> Vec<String> {
         .read(|conn| {
             Ok(reads::events_after(conn, Some(&thread_id()), 0, None, 100)?
                 .iter()
-                .map(|stored| {
-                    json!(stored.event)["type"]
-                        .as_str()
-                        .unwrap()
-                        .to_owned()
-                })
+                .map(|stored| json!(stored.event)["type"].as_str().unwrap().to_owned())
                 .collect())
         })
         .await
@@ -299,9 +310,13 @@ async fn a_deleted_thread_keeps_only_that_it_was_deleted() {
     assert_eq!(waiting().await.unwrap(), [thread_id()]);
     assert!(store.purge_deleted_thread(&thread_id()).await.unwrap() > 0);
     assert_eq!(history(&store).await, (0, 0));
+    assert_eq!(indexed(&store).await, 0);
     assert_eq!(thread(&store).await.title, "Deleted thread");
     assert_eq!(waiting().await.unwrap(), []);
-    assert_eq!(event_types(&store).await, ["thread.created", "thread.deleted"]);
+    assert_eq!(
+        event_types(&store).await,
+        ["thread.created", "thread.deleted"]
+    );
     let text = store
         .read(|conn| {
             Ok(json!(

@@ -17,6 +17,7 @@ mod parking;
 mod pins;
 mod projects;
 mod pull_requests;
+pub mod search;
 mod sections;
 pub mod snooze;
 mod sort;

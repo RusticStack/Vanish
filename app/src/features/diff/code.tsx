@@ -3,13 +3,13 @@ import { computed, effect, signal, Text, untracked, View } from "nsh";
 import { DiffView, type DiffDecoration, type DiffFile, type DiffLineRange, type DiffSeparator, type DiffViewRef } from "nsh/base";
 import type { ComparisonState, DiffHeader, Quote } from "vanish-native";
 import { Button, CommentCard, CommentForm, cx, emptyQuery, FindBar, focusRing, Icon, tooltip, type FindQuery, type IconName, type IconTone } from "../../ui";
-import { attempt, contextId, diffColors, DiffStat, draftContexts, draftKey, putContext, removeContext, setting, type ChatRef, type ReviewComment } from "../../shell/api";
+import { attempt, codeFont, contextId, diffColors, DiffStat, draftContexts, draftKey, putContext, removeContext, setting, type ChatRef, type ReviewComment } from "../../shell/api";
 import { openFile } from "../../shell/files";
 import type { Shown } from "./comparison";
 import { CopyPath } from "./copy-path";
 
 /** A row of code and of a file's name. */
-const lineHeight = () => Math.round(setting("fontSizeCode") * 1.55);
+const lineHeight = () => Math.round(codeFont().fontSize * 1.55);
 
 const statusIcons: Record<DiffHeader["status"], { icon: IconName; tone: IconTone; label: string }> = {
   added: { icon: "square-plus", tone: "success", label: "Added" },
@@ -39,7 +39,8 @@ export function Code(props: {
   const text = computed(() => (drawing(), rust.text()));
   const lines = signal<DiffLineRange | null>(null);
   const writing = signal<Quote | null>(null);
-  const top = signal<string | null>(null);
+  // The file whose name has scrolled away above its lines.
+  const top = signal<number | null>(null);
   let view: DiffViewRef | undefined;
 
   // Files
@@ -48,7 +49,7 @@ export function Code(props: {
     const header = rust.header(index);
     rust.setOpen(index, open);
     // The lines above the pointer are gone: stay at the file.
-    if (!open && header && untracked(top) === header.path) view?.scrollToFile(header.path);
+    if (!open && header && untracked(top) === index) requestAnimationFrame(() => view?.scrollToFile(header.path));
   };
   const reveal = (path: string) => {
     if (rust.reveal(path) !== null) requestAnimationFrame(() => view?.scrollToFile(path));
@@ -186,68 +187,67 @@ export function Code(props: {
 
   const Header = (header: { index: number; sticky?: boolean }) => {
     const file = computed(() => (drawing(), rust.header(header.index)));
-    const row = (now: DiffHeader) => {
-      const status = statusIcons[now.status];
-      const toggle = () => fold(header.index, !now.open);
-      return (
-        <View
-          class={cx("group h-full w-full flex-row items-center gap-1 bg-card pl-1 pr-3 hover:bg-message-surface", header.sticky && "border-b border-border")}
-          onPress={toggle}
-          accessibilityElementsHidden={header.sticky}
-        >
-          <Button
-            variant="ghost-muted"
-            size="icon-micro"
-            icon={now.open ? "chevron-down" : "chevron-right"}
-            expanded={now.open}
-            accessibilityLabel={`${now.open ? "Collapse" : "Expand"} ${now.path}`}
-            hint={now.open ? "Collapse diff" : "Expand diff"}
-            onPress={toggle}
-          />
-          <View accessible accessibilityLabel={status.label} tooltip={tooltip(status.label)}>
-            <Icon name={status.icon} size="sm" tone={status.tone} />
-          </View>
-          <View
-            class={cx("min-w-0 shrink flex-row items-center rounded-sm px-1", focusRing)}
-            role="link"
-            focusable
-            accessible
-            accessibilityLabel={`Open ${now.path}`}
-            onPress={() => openFile(props.chat, now.path, { in: "panel", preview: true })}
-          >
-            {now.previous ? <Text class="min-w-0 shrink truncate text-xs text-muted-foreground">{`${now.previous} → `}</Text> : null}
-            <Text class="min-w-0 shrink truncate text-xs text-foreground hover:underline">{now.path}</Text>
-          </View>
-          <CopyPath path={now.path} windows={props.windows} />
-          {now.failure ? (
-            <Button variant="ghost-destructive" size="icon-micro" icon="rotate-cw" accessibilityLabel="Retry loading diff" hint="Retry loading diff" onPress={() => rust.retry(header.index)} />
-          ) : null}
-          {now.cut ? (
-            <View accessible accessibilityLabel="Partial diff preview" tooltip={tooltip("This file is too large to show in full. Counts include all changes.")}>
-              <Icon name="info" size="xs" />
-            </View>
-          ) : null}
-          <View class="flex-1" />
-          {now.open && now.expandable ? (
-            <Button
-              variant="ghost-muted"
-              size="micro"
-              icon={now.whole ? "minimize-2" : "maximize-2"}
-              label={now.whole ? "Changes only" : "Whole file"}
-              class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-              onPress={() => void attempt("Could not show the whole file", rust.showWhole(header.index, !now.whole))}
-            />
-          ) : null}
-          <DiffStat added={now.added} deleted={now.deleted} />
-        </View>
-      );
-    };
     return (
-      <View class="h-full w-full">
-        <Each of={file() ? [file()!] : []} key={(now) => JSON.stringify(now)}>
-          {(now) => row(now())}
-        </Each>
-      </View>
+      <If when={file()}>
+        {(now) => {
+          const status = () => statusIcons[now().status];
+          const toggle = () => fold(header.index, !now().open);
+          return (
+            <View
+              class={cx("group h-full w-full flex-row items-center gap-1 bg-card pl-1 pr-3 font-sans hover:bg-message-surface", header.sticky && "border-b border-border")}
+              onPress={toggle}
+              accessibilityElementsHidden={header.sticky}
+            >
+              <Button
+                variant="ghost-muted"
+                size="icon-micro"
+                icon={now().open ? "chevron-down" : "chevron-right"}
+                expanded={now().open}
+                accessibilityLabel={`${now().open ? "Collapse" : "Expand"} ${now().path}`}
+                hint={now().open ? "Collapse diff" : "Expand diff"}
+                onPress={toggle}
+              />
+              <View accessible accessibilityLabel={status().label} tooltip={tooltip(status().label)}>
+                <Icon name={status().icon} size="sm" tone={status().tone} />
+              </View>
+              <View
+                class={cx("min-w-0 shrink flex-row items-center rounded-sm px-1", focusRing)}
+                role="link"
+                focusable
+                accessible
+                accessibilityLabel={`Open ${now().path}`}
+                onPress={() => openFile(props.chat, now().path, { in: "panel", preview: true })}
+              >
+                <If when={now().previous}>
+                  <Text class="min-w-0 shrink truncate font-sans text-xs text-muted-foreground">{`${now().previous} → `}</Text>
+                </If>
+                <Text class="min-w-0 shrink truncate font-sans text-xs text-foreground hover:underline">{now().path}</Text>
+              </View>
+              <CopyPath path={now().path} windows={props.windows} />
+              <If when={now().failure}>
+                <Button variant="ghost-destructive" size="icon-micro" icon="rotate-cw" accessibilityLabel="Retry loading diff" hint="Retry loading diff" onPress={() => rust.retry(header.index)} />
+              </If>
+              <If when={now().cut}>
+                <View accessible accessibilityLabel="Partial diff preview" tooltip={tooltip("This file is too large to show in full. Counts include all changes.")}>
+                  <Icon name="info" size="xs" />
+                </View>
+              </If>
+              <View class="flex-1" />
+              <If when={now().open && now().expandable}>
+                <Button
+                  variant="ghost-muted"
+                  size="micro"
+                  icon={now().whole ? "minimize-2" : "maximize-2"}
+                  label={now().whole ? "Changes only" : "Whole file"}
+                  class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  onPress={() => void attempt("Could not show the whole file", rust.showWhole(header.index, !now().whole))}
+                />
+              </If>
+              <DiffStat added={now().added} deleted={now().deleted} />
+            </View>
+          );
+        }}
+      </If>
     );
   };
 
@@ -262,7 +262,7 @@ export function Code(props: {
       return now.lines === 0 ? "" : `${now.lines} unmodified ${now.lines === 1 ? "line" : "lines"}`;
     };
     return (
-      <View class={cx("h-full w-full flex-row items-center gap-1 px-2", row()?.note ? "" : "bg-card/70")}>
+      <View class={cx("h-full w-full flex-row items-center gap-1 px-2 font-sans", row()?.note ? "" : "bg-card/70")}>
         {row()?.opens ? (
           row()!.steps ? (
             <>
@@ -278,7 +278,7 @@ export function Code(props: {
             <Button variant="ghost-muted" size="icon-micro" icon="chevrons-up-down" accessibilityLabel={`Show ${label()}`} hint="Show these lines" onPress={() => open("all")} />
           )
         ) : null}
-        <Text class="min-w-0 flex-1 truncate text-2xs text-muted-foreground">{label()}</Text>
+        <Text class="min-w-0 flex-1 truncate font-sans text-2xs text-muted-foreground">{label()}</Text>
       </View>
     );
   };
@@ -318,8 +318,8 @@ export function Code(props: {
         indicators="bars"
         inline="none"
         lineHeight={lineHeight()}
-        fontSize={setting("fontSizeCode")}
-        fontFamily={setting("fontFamilyCode") || null}
+        fontSize={codeFont().fontSize}
+        fontFamily={codeFont().fontFamily ?? null}
         classes={classes()}
         contentInset={{ bottom: 24 }}
         annotations={annotations()}
@@ -341,21 +341,33 @@ export function Code(props: {
           props.shown.offset = event.offset.y;
         }}
         onVisibleRangeChange={(event) => {
-          visible.set(event.visibleRange as never);
+          const { old, new: fresh } = event.visibleRange;
+          visible.set({ old, new: fresh });
+          const above = ([["old", old[0]], ["new", fresh[0]]] as const).flatMap(([side, run]) => (run?.path ? (rust.passed(run.path, side, run.start) ?? []) : []));
+          top.set(above.length > 0 ? Math.min(...above) : null);
         }}
       />
-      {query() ? (
+      <Each of={top() === null ? [] : [top()!]} key={(index) => index}>
+        {(index) => (
+          <View class="absolute left-0 right-0 top-0" style={{ height: lineHeight() }}>
+            <Header index={index()} sticky />
+          </View>
+        )}
+      </Each>
+      <If when={query()}>
+        {(now) => (
         <FindBar
           ref={(input) => (field = input)}
-          query={query()!}
+          query={now()}
           result={result()}
-          invalid={hits().failure !== null || (query()!.text !== "" && hits().count === 0)}
+          invalid={hits().failure !== null || (now().text !== "" && hits().count === 0)}
           onChange={search}
           onNext={() => goTo(untracked(current) + 1)}
           onPrevious={() => goTo(untracked(current) < 0 ? -1 : untracked(current) - 1)}
           onClose={() => query.set(null)}
         />
-      ) : null}
+        )}
+      </If>
     </View>
   );
 }

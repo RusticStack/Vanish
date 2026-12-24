@@ -28,6 +28,7 @@ mod usage;
 mod vault;
 
 pub use chatgpt::{ChatGptAccount, ChatGptSignIn, SignInAttempt, SignInError, use_chatgpt_plan};
+pub use client::StartedTurn;
 pub use client::{
     Codex, Config, Events, Input, Login, LoginFlow, Mode, Received, Thread, ThreadOptions, Trigger,
     TurnOptions,
@@ -43,7 +44,7 @@ pub use home::{HomeError, HomeLayout};
 pub use items::{
     error_code, failure_class, http_status, needs_evidence, retry_progress, usage_limit,
 };
-pub use launch::Launch;
+pub use launch::{Launch, tokenize};
 pub use models::{Capabilities, Choice, Model, OptionDescriptor};
 pub use permissions::{Access, Permissions};
 pub use usage::{

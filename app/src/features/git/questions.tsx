@@ -30,7 +30,7 @@ export function DefaultBranchQuestion(props: { ask: Extract<GitDialog, { kind: "
         </>
       }
     >
-      {question().noBranch ? <Text class="text-xs text-muted-foreground">{question().noBranch!}</Text> : null}
+      <If when={question().noBranch}>{(why) => <Text class="text-xs text-muted-foreground">{why()}</Text>}</If>
     </Dialog>
   );
 }
@@ -51,7 +51,7 @@ export function ApprovalQuestion(props: { ask: Extract<GitDialog, { kind: "appro
       open
       size="xl"
       title="Let this project run its worktree commands?"
-      description={`${props.ask.name} sets up worktree threads with its own commands from t3.json. They run on this environment's machine with your permissions, outside any agent sandbox. You are asked again whenever their text changes.`}
+      description={`${props.ask.name} sets up worktree threads with its own commands from its project file. They run on this environment's machine with your permissions, outside any agent sandbox. You are asked again whenever their text changes.`}
       onOpenChange={(open) => {
         if (!open) answer(false);
       }}

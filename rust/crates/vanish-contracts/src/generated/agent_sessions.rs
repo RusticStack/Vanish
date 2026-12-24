@@ -17,7 +17,7 @@ Codex = "codex",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSessionImportInput {
     pub project_id: ProjectId,
@@ -29,7 +29,7 @@ pub struct AgentSessionImportInput {
     pub expected_workspace_root: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSessionImportProjectChangedError {
     #[serde(rename = "_tag")]
@@ -37,7 +37,7 @@ pub struct AgentSessionImportProjectChangedError {
     pub project_id: ProjectId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSessionImportProjectNotFoundError {
     #[serde(rename = "_tag")]
@@ -45,7 +45,7 @@ pub struct AgentSessionImportProjectNotFoundError {
     pub project_id: ProjectId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSessionImportResult {
     #[serde(deserialize_with = "de_u64")]
@@ -54,7 +54,7 @@ pub struct AgentSessionImportResult {
     pub skipped_count: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSessionImportSource {
     pub provider: AgentSessionSource,
@@ -82,7 +82,7 @@ pub enum AgentSessionImportSourceInode {
     Number(#[serde(serialize_with = "json::numbers")] f64),
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSessionProjectCandidate {
     #[serde(deserialize_with = "de_string")]
@@ -105,7 +105,7 @@ pub struct AgentSessionProjectCandidate {
     pub git: Option<Option<AgentSessionProjectGit>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSessionProjectGit {
     #[serde(deserialize_with = "de::required")]
@@ -114,7 +114,7 @@ pub struct AgentSessionProjectGit {
     pub repository: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSessionScanError {
     #[serde(rename = "_tag")]
@@ -130,10 +130,10 @@ ReadProjects = "read-projects",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 pub struct AgentSessionScanInput {}
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentSessionScanResult {
     pub candidates: Vec<AgentSessionProjectCandidate>,

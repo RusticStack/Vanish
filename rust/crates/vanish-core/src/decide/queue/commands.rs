@@ -94,7 +94,7 @@ fn attachment_id(attachment: &ChatAttachment) -> &str {
 }
 
 /// What a queued run starts on: the thread's current pick when its message carries none.
-fn model_selection(
+pub(super) fn model_selection(
     message: Option<&Message>,
     thread_selection: &ModelSelection,
     run: &OrchestrationV2Run,
@@ -107,7 +107,7 @@ fn model_selection(
 }
 
 /// The provider instance is turned off for the project (`instanceDisabledForProject`).
-fn disabled_for_project(
+pub(in crate::decide) fn disabled_for_project(
     settings: &ServerSettings,
     project_id: &ProjectId,
     instance: &ProviderInstanceId,
