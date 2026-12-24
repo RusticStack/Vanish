@@ -14,6 +14,8 @@ export interface DeviceSettings {
   introSeen: boolean;
   /** The steps after the first intro are not finished. */
   firstRunPending: boolean;
+  /** Quitting while agents work on this computer: ask, keep them working, or stop them. */
+  agentsOnQuit: "ask" | "keep" | "stop";
 
   // The pages of `features/settings` show these; the screen that a setting changes reads it.
   notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
@@ -81,6 +83,7 @@ export const deviceDefaults: DeviceSettings = {
   composerRequiresModifier: false,
   introSeen: false,
   firstRunPending: false,
+  agentsOnQuit: "ask",
 
   notificationMode: "off",
   notificationsOnlyWhenNeeded: false,

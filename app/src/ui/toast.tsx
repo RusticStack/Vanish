@@ -101,15 +101,19 @@ export function Toaster() {
                 role={options()?.type === "error" ? "alert" : "status"}
                 onDismissRequest={() => dismissedByUser(item().entry.id)}
               >
-                {mark() ? <Icon name={mark()!.icon} tone={mark()!.tone} class="mt-0.5" /> : null}
+                <If when={mark()}>
+                  <Icon name={mark()!.icon} tone={mark()!.tone} class="mt-0.5" />
+                </If>
                 <View class="min-w-0 flex-1 gap-1">
                   <Text class="text-sm font-medium text-popover-foreground">{options()?.title ?? ""}</Text>
-                  {options()?.description ? (
-                    <Text class="text-sm text-muted-foreground line-clamp-4">
-                      {options()!.description}
-                    </Text>
-                  ) : null}
-                  {options()?.actions?.length ? (
+                  <If when={options()?.description}>
+                    {(description) => (
+                      <Text class="text-sm text-muted-foreground line-clamp-4">
+                        {description()}
+                      </Text>
+                    )}
+                  </If>
+                  <If when={options()?.actions?.length}>
                     <View class="mt-1 flex-row gap-2">
                       <Each of={options()!.actions!} key={(action) => action.label}>
                         {(action) => (
@@ -126,7 +130,7 @@ export function Toaster() {
                         )}
                       </Each>
                     </View>
-                  ) : null}
+                  </If>
                 </View>
                 <Button variant="ghost" size="icon-micro" icon="x" accessibilityLabel="Dismiss" onPress={() => dismissedByUser(item().entry.id)} />
               </Base>

@@ -34,7 +34,7 @@ export function Checkbox(props: {
       }
       onChange={(event) => props.onChange?.(event.checked)}
     >
-      {props.label ? <Text class="text-sm text-foreground">{props.label}</Text> : null}
+      <If when={props.label}>{(label) => <Text class="text-sm text-foreground">{label()}</Text>}</If>
     </Base>
   );
 }

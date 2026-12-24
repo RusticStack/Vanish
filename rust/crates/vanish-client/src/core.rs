@@ -1,6 +1,6 @@
 //! Everything the client thread owns, and how it reaches the screen.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -28,6 +28,8 @@ pub(crate) struct Session {
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Control {
     Retry,
+    /// The target has another address.
+    Moved,
     Wake(Wake),
 }
 
@@ -139,6 +141,10 @@ pub(crate) struct Core {
     dirty: Notify,
     pub settings: Settings,
     pub mode: watch::Sender<Mode>,
+    /// Whether the app shows alerts in front too.
+    pub alerts: Cell<bool>,
+    /// Whether the attention streams are followed: asked for, or nobody is looking.
+    pub attention: watch::Sender<bool>,
     /// The quiet connections ping together, so the radio wakes once for all of them.
     pub pings: PingGroup,
 }
@@ -151,6 +157,8 @@ impl Core {
             dirty: Notify::new(),
             settings,
             mode: watch::Sender::new(Mode::default()),
+            alerts: Cell::new(false),
+            attention: watch::Sender::new(false),
             pings: PingGroup::default(),
         }
     }
@@ -229,6 +237,7 @@ impl Server {
             key: self.target.key.clone(),
             label: self.target.label.clone(),
             this_machine: self.target.this_machine,
+            url: self.target.url.clone(),
             connection: self.connection.clone(),
             config: self.config.clone(),
             chats: ChatList::clone(&self.shell.view),

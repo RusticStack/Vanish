@@ -4,22 +4,28 @@
 //!
 //! Live data goes through `live`; README.md shows how an area adds its own module.
 
+mod accounts;
+mod alerts;
 mod chat;
 mod connections;
 mod editors;
 pub mod live;
 mod log;
+mod machines;
 mod new_project;
 mod projects;
 mod pull_request;
+mod server;
 mod sidebar;
 mod thread_panel;
 mod threads;
 
+use std::cell::Cell;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 use nsh_core::prelude::*;
-use vanish_client::{Options, ServerKey, ServerTarget};
+use vanish_client::{Mode, Options, Quiet, Wake};
 
 /// How many log lines TSX is given.
 const RECENT: usize = 100;
@@ -32,7 +38,9 @@ fn native(registry: &mut Registry) {
     registry
         .module::<Diagnostics>()
         .module::<Live>()
+        .module::<alerts::Alerts>()
         .module::<connections::Connections>()
+        .module::<machines::Machines>()
         .module::<projects::Projects>()
         .module::<editors::Editors>()
         .module::<new_project::NewProjects>()
@@ -40,8 +48,14 @@ fn native(registry: &mut Registry) {
         .class::<new_project::ProjectClones>()
         .module::<sidebar::Sidebar>()
         .class::<thread_panel::ThreadPanelFeed>()
+        .module::<server::LocalServer>()
         .module::<threads::Threads>();
+    accounts::register(registry);
     chat::register(registry);
+}
+
+thread_local! {
+    static ONLINE: Cell<bool> = const { Cell::new(true) };
 }
 
 /// The client behind the app: starting it, running it, ending it.
@@ -50,6 +64,11 @@ pub struct Live;
 
 fn asked(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+/// Where the app keeps its own files: beside the server's when `VANISH_HOME` moves those.
+fn folder(usual: Option<PathBuf>) -> Option<PathBuf> {
+    asked("VANISH_HOME").map_or(usual, |home| Some(PathBuf::from(home).join("app")))
 }
 
 #[module]
@@ -70,24 +89,58 @@ impl Live {
             return Ok(());
         }
         let client = live::start(Options {
-            cache_dir: nsh_core::cache_dir().map(|dir| dir.join("client")),
+            cache_dir: folder(nsh_core::cache_dir()).map(|dir| dir.join("client")),
             ..Options::default()
         })?;
-        if let Some(url) = asked("VANISH_SERVER") {
-            let mut target = ServerTarget::new(ServerKey::new("local"), "This computer", url);
-            target.this_machine = true;
-            client.add_server(target);
+        let named = asked("VANISH_SERVER");
+        if named.is_none() {
+            machines::start(folder(nsh_core::data_dir()));
+        } else {
+            machines::do_without();
         }
+        server::add(&client, named);
         Ok(())
     }
 
     /// Delivers changes for as long as the app runs. Call it once and do not wait for it.
     pub async fn run() {
-        live::run().await;
+        tokio::join!(live::run(), machines::run());
+    }
+
+    /// Whether any window can be seen. While none can, less is followed.
+    pub fn set_visible(visible: bool) {
+        let mode = if visible {
+            Mode::Foreground
+        } else if cfg!(any(target_os = "android", target_os = "ios")) {
+            Mode::Background(Quiet::default())
+        } else {
+            Mode::Minimized
+        };
+        if let Some(client) = live::client() {
+            client.set_mode(mode);
+        }
+    }
+
+    /// The computer slept, which connections do not outlive.
+    pub fn woke() {
+        machines::resumed();
+        if let Some(client) = live::client() {
+            client.wake(Wake::Resumed);
+        }
+    }
+
+    /// Whether there is a network at all.
+    pub fn set_online(online: bool) {
+        if let Some(client) = live::client()
+            && ONLINE.replace(online) != online
+        {
+            client.wake(if online { Wake::Online } else { Wake::Offline });
+        }
     }
 
     /// Saves what the next start shows first and closes the connections.
     pub fn stop() {
+        machines::stop();
         live::stop();
     }
 }

@@ -32,7 +32,7 @@ export function ChoiceCards(props: { options: readonly Choice[]; value: string; 
             {option().leading}
             <View class="min-w-0 flex-1">
               <Text class="text-sm font-medium text-foreground truncate">{option().label}</Text>
-              {option().description ? <Text class="text-xs text-muted-foreground truncate">{option().description}</Text> : null}
+              <If when={option().description}>{(description) => <Text class="text-xs text-muted-foreground truncate">{description()}</Text>}</If>
             </View>
             <Icon name="check" size="sm" tone="foreground" class={props.value === option().value ? "" : "opacity-0"} />
           </Base>

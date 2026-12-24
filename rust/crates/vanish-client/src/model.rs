@@ -50,7 +50,7 @@ pub struct ServerTarget {
     pub key: ServerKey,
     /// The name shown in messages such as "{label} disconnected.".
     pub label: String,
-    /// `ws://host:port`.
+    /// `ws://host:port`; empty until `Client::move_server` gives one.
     pub url: String,
     /// True for the server on this computer: it is tried even without a network.
     pub this_machine: bool,
