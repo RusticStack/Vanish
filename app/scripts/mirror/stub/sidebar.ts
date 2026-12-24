@@ -1043,6 +1043,8 @@ export class DevServers {
   now(): DevServer[] { return []; }
   onChange(_listener: (servers: DevServer[]) => void): () => void { return () => {}; }
   dispose() {}
+  static openHere(_server: string, _url: string): Promise<string> { return no(); }
+  static closeHere(_server: string, _port: number) {}
   static stop(_server: string, _pid: number, _port: number): Promise<void> { return no(); }
   static openHere(_server: string, url: string): Promise<string> { return Promise.resolve(url); }
   static closeHere(_server: string, _port: number) {}
