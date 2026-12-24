@@ -31,6 +31,7 @@ xcap = "0.11"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { version = "0.14", default-features = false, features = ["screenshot", "tokio"] }
+url = "2"
 
 # The connection that outlives the screen (src/android.rs).
 [target.'cfg(target_os = "android")'.dependencies]
