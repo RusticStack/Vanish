@@ -42,8 +42,8 @@ function EntryRow(props: { entry: CleanupEntry }) {
       <View class="min-w-0 flex-1 gap-0.5">
         <Text class="text-sm text-foreground truncate">{props.entry.name}</Text>
         <Text class="text-xs text-muted-foreground">{`${outcome().label}. ${props.entry.reason}`}</Text>
-        {props.entry.path ? <Text class="text-xs text-muted-foreground truncate">{props.entry.path}</Text> : null}
-        {props.entry.thread ? <Text class="text-xs text-muted-foreground truncate">{`Thread: ${props.entry.thread}`}</Text> : null}
+        <If when={props.entry.path}><Text class="text-xs text-muted-foreground truncate">{props.entry.path}</Text></If>
+        <If when={props.entry.thread}><Text class="text-xs text-muted-foreground truncate">{`Thread: ${props.entry.thread}`}</Text></If>
       </View>
       <Text class="text-xs text-muted-foreground">{size()}</Text>
     </View>
@@ -73,7 +73,7 @@ function LastRun(props: { server: string; run: CleanupRun }) {
               <List each={props.run.entries} viewport="parent" keyExtractor={(entry) => entry.key} accessibilityLabel="What the last run did">
                 {(entry) => <EntryRow entry={entry()} />}
               </List>
-              {props.run.omitted > 0 ? <Text class="border-t border-border px-4 py-2 text-xs text-muted-foreground">{`And ${props.run.omitted} more.`}</Text> : null}
+              <If when={props.run.omitted > 0}><Text class="border-t border-border px-4 py-2 text-xs text-muted-foreground">{`And ${props.run.omitted} more.`}</Text></If>
             </View>
           }
         >

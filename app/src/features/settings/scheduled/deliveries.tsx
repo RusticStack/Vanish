@@ -6,7 +6,7 @@ import { Badge, Button, cx, Dialog, focusRing, ScrollArea } from "../../../ui";
 import { useNow } from "../accounts/parts";
 import { ago } from "../accounts/words";
 import { ask } from "../asked";
-import { FailedRow, LoadingRows } from "../servers";
+import { Unanswered } from "../servers";
 import { settingsData } from "../source";
 
 const Block = (props: { title: string; text: string }) => (
@@ -22,20 +22,20 @@ function Detail(props: { server: string; task: string; delivery: Delivery }) {
   return (
     <If
       when={detail.value()}
-      else={detail.error() ? <FailedRow title="Could not read the request" error={detail.error()!} onRetry={() => void detail.again()} /> : <LoadingRows rows={2} />}
+      else={<Unanswered title="Could not read the request" error={detail.error()} rows={2} onRetry={() => void detail.again()} />}
     >
       {(shown) => (
         <View class="gap-4">
           <View class="flex-row flex-wrap items-center gap-2">
             <Badge variant={shown().tone} label={shown().label} />
             <Text class="text-xs text-muted-foreground">{`${shown().method} · ${ago(shown().at, now())}`}</Text>
-            {shown().verified ? <Text class="text-xs text-success-foreground">Signature verified</Text> : null}
+            <If when={shown().verified}><Text class="text-xs text-success-foreground">Signature verified</Text></If>
           </View>
-          {shown().error ? <Text class="text-sm text-destructive-foreground">{shown().error}</Text> : null}
+          <If when={shown().error}><Text class="text-sm text-destructive-foreground">{shown().error}</Text></If>
           <Block title={shown().promptTitle} text={shown().prompt} />
-          {shown().missing ? <Text class="text-xs text-muted-foreground">{`The request held nothing for: ${shown().missing}`}</Text> : null}
+          <If when={shown().missing}><Text class="text-xs text-muted-foreground">{`The request held nothing for: ${shown().missing}`}</Text></If>
           <Block title="Headers" text={shown().headers || "(none)"} />
-          {shown().query ? <Block title="Query" text={shown().query} /> : null}
+          <If when={shown().query}><Block title="Query" text={shown().query} /></If>
           <Block title={shown().bodyCut ? "Body, cut short" : "Body"} text={shown().body || "(empty)"} />
         </View>
       )}
@@ -69,7 +69,7 @@ export function Deliveries(props: { server: string; task: TaskRow; onClose: () =
           else={
             <If
               when={list.value()}
-              else={list.error() ? <FailedRow title="Could not read the requests" error={list.error()!} onRetry={() => void list.again()} /> : <LoadingRows rows={3} />}
+              else={<Unanswered title="Could not read the requests" error={list.error()} rows={3} onRetry={() => void list.again()} />}
             >
               {(deliveries) =>
                 <If when={deliveries().length > 0} else={<Text class="py-6 text-center text-sm text-muted-foreground">No requests yet.</Text>}>

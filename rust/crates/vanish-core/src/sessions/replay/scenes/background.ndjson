@@ -1,0 +1,8 @@
+{"prompt":true}
+{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"I will run the tests in the background and tell you when they are done."}}}
+{"update":{"sessionUpdate":"tool_call","toolCallId":"background-test","kind":"execute","title":"cargo test","status":"in_progress","rawInput":{"CommandLine":"cargo test","Cwd":"<workspace>"}}}
+{"update":{"sessionUpdate":"usage_update","used":9000,"size":1048576}}
+{"end":"end_turn"}
+{"update":{"sessionUpdate":"tool_call_update","toolCallId":"background-test","status":"completed","rawOutput":{"output":"test result: ok. 12 passed; 0 failed\n","exit_code":0}},"wait":8000}
+{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"The tests passed: 12 of 12."}}}
+{"update":{"sessionUpdate":"usage_update","used":9400,"size":1048576}}

@@ -126,7 +126,10 @@ export function TextEditor(props: {
             if (untracked(heights)[block.id] !== height) heights.update((now) => ({ ...now, [block.id]: height }));
           }}
         >
-          {block.id === "draft" ? (
+          <If
+            when={block.id === "draft"}
+            else={<CommentCard text={comment()?.text ?? ""} range={comment()?.rangeLabel ?? ""} onDelete={() => removeContext(key, block.id)} />}
+          >
             <CommentForm
               range={draft() ? rangeLabel(draft()!) : ""}
               text={untracked(writing)?.text}
@@ -137,9 +140,7 @@ export function TextEditor(props: {
               onQuote={() => draft() && add(draft()!, "")}
               onSubmit={(text) => draft() && add(draft()!, text)}
             />
-          ) : (
-            <CommentCard text={comment()?.text ?? ""} range={comment()?.rangeLabel ?? ""} onDelete={() => removeContext(key, block.id)} />
-          )}
+          </If>
         </View>
       </View>
     );
@@ -225,6 +226,8 @@ export function TextEditor(props: {
         ref={(ref: EditorRef) => {
           editor = ref;
           const { selections, offset } = props.document;
+          // After the press in the tree that opened it, which takes the keyboard itself.
+          if (untracked(() => props.focus)) requestAnimationFrame(() => ref.focus());
           queueMicrotask(() => {
             if (untracked(() => props.place?.line)) return;
             if (selections) ref.setSelections(selections);
@@ -237,7 +240,6 @@ export function TextEditor(props: {
         defaultValue={rust.text()}
         language={fileName(path)}
         readOnly={readOnly()}
-        autoFocus={props.focus}
         softWrap={props.wrap}
         fontSize={codeFont().fontSize}
         fontFamily={codeFont().fontFamily ?? null}
@@ -251,7 +253,7 @@ export function TextEditor(props: {
         classes={{ gutter: "pl-2 pr-3", lineNumber: "text-muted-foreground/70", activeLineNumber: "text-foreground", activeLine: "bg-foreground/4", selection: "bg-primary/30" }}
         onChange={(event) => {
           rust.edit(event.value);
-          if (untracked(state).unsaved) props.onEdit();
+          if (rust.state().unsaved) props.onEdit();
           if (changed === null && (untracked(comments).length > 0 || untracked(writing))) {
             changed = setTimeout(() => {
               changed = null;

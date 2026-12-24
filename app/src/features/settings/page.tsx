@@ -76,7 +76,7 @@ export function CataloguePage(props: CataloguePageProps) {
   const sections = catalogue.find((entry) => entry.page === props.page)?.sections ?? [];
   return (
     <PageColumn>
-      {props.scoped ? <ScopeBar projects={props.scoped === "projects"} /> : null}
+      <If when={props.scoped}><ScopeBar projects={props.scoped === "projects"} /></If>
       {props.before}
       {sections.map((section) => (
         <CatalogueSection section={section} custom={props.custom} hidden={props.hidden} />
