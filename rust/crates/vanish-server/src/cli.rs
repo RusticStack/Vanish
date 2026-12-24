@@ -1,9 +1,12 @@
-//! The command line: `vanish serve` and `vanish --version`.
+//! The command line: `vanish serve`, `vanish browser setup` and `vanish --version`.
 
 use std::ffi::OsString;
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+use vanish_preview::{host, setup};
+use vanish_settings::paths;
 
 use crate::server::{self, Options};
 use crate::{VERSION, signals};
@@ -16,6 +19,7 @@ Vanish runs coding agents on this computer.
 
 Usage:
   vanish serve [options]   Run the server until it is told to stop
+  vanish browser setup     Let this Linux computer run Vanish's browser
   vanish --version         Print the version
 
 Options of serve:
@@ -23,11 +27,15 @@ Options of serve:
   --port PORT          The port on 127.0.0.1 and the Tailscale address (default: 8264, 0 for any)
   --socket PATH        Listen on this socket file only (Linux)
   --stop-with-parent   Also stop when standard input closes
+
+Options of browser setup:
+  --base-dir FOLDER    The data folder of the server that the browser is for
 ";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
     Serve { options: Options, with_parent: bool },
+    BrowserSetup { base_dir: Option<PathBuf> },
     /// Connects one agent to a server behind a socket file.
     #[cfg(unix)]
     McpBridge,
@@ -58,6 +66,18 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
         #[cfg(unix)]
         Some(crate::login::COMMAND) => return Ok(Command::InSession(args.collect())),
         Some("serve") => {}
+        Some("browser") if args.next().is_some_and(|word| word == "setup") => {
+            let base_dir = match args.next() {
+                None => None,
+                Some(name) if name == "--base-dir" => {
+                    Some(args.next().ok_or("--base-dir needs a value.")?.into())
+                }
+                Some(other) => {
+                    return Err(format!("Unknown option: {}", other.to_string_lossy()));
+                }
+            };
+            return Ok(Command::BrowserSetup { base_dir });
+        }
         _ => return Err(format!("Unknown command: {}", command.to_string_lossy())),
     }
     let mut options = Options::new(DEFAULT_PORT);
@@ -126,9 +146,66 @@ pub fn main() -> ExitCode {
             crate::login::take_environment();
             serve(options, with_parent)
         }
+        Ok(Command::BrowserSetup { base_dir }) => set_browser_up(base_dir),
         Err(message) => {
             eprintln!("{message}\n\n{HELP}");
             ExitCode::from(2)
+        }
+    }
+}
+
+/// The command that sets this computer up for the browser of the server with this data folder.
+pub(crate) fn browser_setup(base: &Path) -> String {
+    let quoted = |path: &Path| {
+        let text = path.to_string_lossy();
+        let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
+        if text.chars().all(plain) {
+            text.into_owned()
+        } else {
+            format!("'{}'", text.replace('\'', r"'\''"))
+        }
+    };
+    let program = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("vanish"));
+    let mut command = format!("sudo {} {}", quoted(&program), host::SETUP_SUBCOMMAND);
+    // sudo resets the environment, so a chosen folder has to be on the command line.
+    let usual = std::env::home_dir().map(|home| home.join(paths::DEFAULT_FOLDER));
+    if usual.as_deref() != Some(base) {
+        command.push_str(" --base-dir ");
+        command.push_str(&quoted(base));
+    }
+    command
+}
+
+fn set_browser_up(base_dir: Option<PathBuf>) -> ExitCode {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
+    let done = runtime
+        .map_err(|error| error.to_string())
+        .and_then(|runtime| {
+            runtime.block_on(async {
+                let base = match base_dir {
+                    Some(base) => base,
+                    None => match setup::base_dir_behind_sudo().await {
+                        Some(base) if std::env::var_os(paths::HOME_ENV).is_none() => base,
+                        _ => {
+                            let home =
+                                std::env::home_dir().ok_or("this account has no home folder")?;
+                            paths::base_dir(None, &home, &|name| std::env::var_os(name))
+                                .map_err(|error| error.to_string())?
+                        }
+                    },
+                };
+                setup::setup(&base, &browser_setup(&base), |line| println!("{line}"))
+                    .await
+                    .map_err(|error| error.to_string())
+            })
+        });
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
         }
     }
 }
@@ -217,7 +294,13 @@ mod tests {
         let Ok(Command::Serve {
             options,
             with_parent,
-        }) = parsed(&["serve", "--port=0", "--base-dir", "D:/data", "--stop-with-parent"])
+        }) = parsed(&[
+            "serve",
+            "--port=0",
+            "--base-dir",
+            "D:/data",
+            "--stop-with-parent",
+        ])
         else {
             panic!("not serve");
         };
@@ -228,9 +311,33 @@ mod tests {
 
     #[test]
     fn says_what_is_wrong() {
-        assert_eq!(parsed(&["serve", "--port"]), Err("--port needs a value.".into()));
-        assert_eq!(parsed(&["serve", "--port", "x"]), Err("x is not a port.".into()));
+        assert_eq!(
+            parsed(&["serve", "--port"]),
+            Err("--port needs a value.".into())
+        );
+        assert_eq!(
+            parsed(&["serve", "--port", "x"]),
+            Err("x is not a port.".into())
+        );
         assert_eq!(parsed(&["up"]), Err("Unknown command: up".into()));
         assert_eq!(parsed(&["--version"]), Ok(Command::Version));
+        assert_eq!(
+            parsed(&["browser", "x"]),
+            Err("Unknown command: browser".into())
+        );
+    }
+
+    #[test]
+    fn the_setup_of_the_browser_names_the_folder_of_the_server() {
+        let command = browser_setup(Path::new("/srv/it's here"));
+        assert!(
+            command.ends_with(r"browser setup --base-dir '/srv/it'\''s here'"),
+            "{command}"
+        );
+        let base_dir = Some(PathBuf::from("/srv/x"));
+        assert_eq!(
+            parsed(&["browser", "setup", "--base-dir", "/srv/x"]),
+            Ok(Command::BrowserSetup { base_dir })
+        );
     }
 }

@@ -23,6 +23,7 @@ mod machines;
 mod new_project;
 mod orca;
 pub mod pictures;
+mod preview;
 mod projects;
 mod pull_request;
 mod server;
@@ -78,6 +79,7 @@ fn native(registry: &mut Registry) {
     composer::register(registry);
     files::register(registry);
     git::register(registry);
+    preview::register(registry);
     settings::register(registry);
     terminal::register(registry);
     usage::register(registry);

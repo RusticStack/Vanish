@@ -1,6 +1,6 @@
 // What the composer reads and asks, by names of packages/contracts. A module of vanish-native
 // fills it in; `fixture.ts` does with invented data for tests and pictures.
-import type { ChatRef, DraftContext, Provider } from "../../shell/api";
+import type { ChatRef, DraftContext, DraftFile, Provider } from "../../shell/api";
 import type { DraftGroup } from "../../shell/draft-group";
 import type { WorkspaceChoice } from "../../shell/git";
 
@@ -417,8 +417,9 @@ export interface Composing {
 
 export type Marker = "@" | "$" | "/";
 
-/** A file of this computer, picked or pasted bytes, or a text too long for the message. */
-export type NewFile = { path: string } | { file: File } | { name: string; text: string };
+/** A file of this computer, picked or pasted bytes, a text too long for the message, or a file made
+ *  in the app. */
+export type NewFile = { path: string } | { file: File } | { name: string; text: string } | DraftFile;
 
 let open: ((target: Target) => Composing) | null = null;
 

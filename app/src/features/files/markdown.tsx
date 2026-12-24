@@ -1,9 +1,10 @@
 // A Markdown file as it reads.
-import { computed, Image, linkedSignal, openUrl, signal, Text, untracked, View, effect, type ScrollRef, Scroll } from "nsh";
+import { computed, Image, linkedSignal, signal, Text, untracked, View, effect, type ScrollRef, Scroll } from "nsh";
 import { TextView, type TextViewClasses, type TextViewRange, type TextViewRef } from "nsh/base";
 import { Files } from "vanish-native";
 import { CodeBlock, emptyQuery, FindBar, focusKeys, Icon, toast, type FindQuery } from "../../ui";
 import { setting } from "../../shell/api";
+import { openWebLink } from "../../shell/browser";
 import type { Document } from "./documents";
 import type { TextControl } from "./editor";
 import type { FilePlace } from "./open";
@@ -119,8 +120,7 @@ export function MarkdownView(props: {
   const open = async (url: string) => {
     if (url.startsWith("#")) return toHeading(decodeURIComponent(url.slice(1)));
     if (web.test(url)) {
-      const { opened } = await openUrl(url).catch(() => ({ opened: false }));
-      if (!opened) toast({ type: "error", title: "Unable to open link in browser", description: url });
+      await openWebLink(url);
       return;
     }
     const { link, place } = placeIn(url);
