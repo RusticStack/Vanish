@@ -30,7 +30,12 @@ fn works(conn: &Connection, thread_id: &ThreadId) -> Result<bool, Error> {
     Ok(live
         || reads::provider_threads(conn, thread_id)?
             .iter()
-            .any(|thread| thread.pending_background_tasks.iter().any(task_holds_completion)))
+            .any(|thread| {
+                thread
+                    .pending_background_tasks
+                    .iter()
+                    .any(task_holds_completion)
+            }))
 }
 
 /// The chats that work now.
@@ -69,7 +74,8 @@ pub(crate) async fn run(
                 Err(error) => tracing::warn!(%error, "could not tell which chats work"),
             }
         }
-        let wanted = (!busy.is_empty() || *checks.borrow_and_update()) && records.settings.settings().keep_awake_while_agents_work;
+        let wanted = (!busy.is_empty() || *checks.borrow_and_update())
+            && records.settings.settings().keep_awake_while_agents_work;
         if !wanted {
             held = None;
         } else if held.is_none() {

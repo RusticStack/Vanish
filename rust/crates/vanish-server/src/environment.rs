@@ -267,9 +267,24 @@ fn machine() -> Option<&'static str> {
 fn machine_kind(vendor_and_product: &str, chassis: &str) -> Option<&'static str> {
     // Virtual machines say so in their names, whatever chassis they claim.
     const VIRTUAL: [&str; 18] = [
-        "qemu", "kvm", "bochs", "vmware", "virtualbox", "innotek", "xen", "parallels",
-        "amazon ec2", "google compute engine", "digitalocean", "hetzner", "linode", "vultr",
-        "scaleway", "openstack", "cloud", "virtual machine",
+        "qemu",
+        "kvm",
+        "bochs",
+        "vmware",
+        "virtualbox",
+        "innotek",
+        "xen",
+        "parallels",
+        "amazon ec2",
+        "google compute engine",
+        "digitalocean",
+        "hetzner",
+        "linode",
+        "vultr",
+        "scaleway",
+        "openstack",
+        "cloud",
+        "virtual machine",
     ];
     let names = vendor_and_product.to_lowercase();
     if VIRTUAL.iter().any(|marker| names.contains(marker)) {
@@ -293,13 +308,19 @@ mod tests {
             pretty_hostname("ICON_NAME=x\nPRETTY_HOSTNAME=\"Kell\\\"s \\$PC\"\n").as_deref(),
             Some("Kell\"s $PC")
         );
-        assert_eq!(pretty_hostname("PRETTY_HOSTNAME='a b'").as_deref(), Some("a b"));
+        assert_eq!(
+            pretty_hostname("PRETTY_HOSTNAME='a b'").as_deref(),
+            Some("a b")
+        );
         assert_eq!(pretty_hostname("PRETTY_HOSTNAME="), None);
     }
 
     #[test]
     fn knows_virtual_machines() {
-        assert_eq!(machine_kind("Microsoft Corporation Virtual Machine", "3"), Some("cloud"));
+        assert_eq!(
+            machine_kind("Microsoft Corporation Virtual Machine", "3"),
+            Some("cloud")
+        );
         assert_eq!(machine_kind("Dell Inc. XPS", "10"), Some("laptop"));
     }
 }

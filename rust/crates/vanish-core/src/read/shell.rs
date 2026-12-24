@@ -6,9 +6,10 @@ use vanish_contracts::{
     DateTimeUtc, OrchestrationV2Actor, OrchestrationV2AppThread,
     OrchestrationV2ConversationMessage, OrchestrationV2CreationSource,
     OrchestrationV2ExecutionNode, OrchestrationV2NotificationSource,
-    OrchestrationV2PendingBackgroundTask, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2Run,
-    OrchestrationV2RuntimeRequest, OrchestrationV2Subagent, OrchestrationV2ThreadShell,
-    OrchestrationV2TurnItem as TurnItem, ThreadId,
+    OrchestrationV2PendingBackgroundTask, OrchestrationV2ProviderSession,
+    OrchestrationV2ProviderThread, OrchestrationV2Run, OrchestrationV2RuntimeRequest,
+    OrchestrationV2Subagent, OrchestrationV2ThreadShell, OrchestrationV2TurnItem as TurnItem,
+    ThreadId,
 };
 use vanish_db::rusqlite::{Connection, Params, params};
 
@@ -317,9 +318,11 @@ fn is_quiet(conn: &Connection, run: &OrchestrationV2Run) -> Result<bool, Error> 
 }
 
 fn is_stopped(conn: &Connection, run: &OrchestrationV2Run) -> Result<bool, Error> {
-    Ok(items_of_run(conn, run.id.as_str(), "run_interrupt_request")?
-        .iter()
-        .any(|item| super::items::any_item!(item, i => i.status.as_str() != "cancelled")))
+    Ok(
+        items_of_run(conn, run.id.as_str(), "run_interrupt_request")?
+            .iter()
+            .any(|item| super::items::any_item!(item, i => i.status.as_str() != "cancelled")),
+    )
 }
 
 /// Whether a completed run is no news: the user stopped it, a scheduled run had nothing to say,
@@ -719,7 +722,10 @@ fn watch_tasks(pull_requests: &[Value]) -> Vec<Map<String, Value>> {
 
 /// What a thread's background work looks like once its run has ended
 /// (`orchestrationV2PendingBackgroundWork.ts`).
-#[expect(clippy::too_many_lines, reason = "one derivation, in the order of the original")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one derivation, in the order of the original"
+)]
 fn background_work(
     conn: &Connection,
     thread: &OrchestrationV2AppThread,
@@ -1238,7 +1244,10 @@ pub(crate) struct Items {
 }
 
 /// The shell row of `thread`. The items are counted when they are not `known`.
-#[expect(clippy::too_many_lines, reason = "one field after another, in contract order")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one field after another, in contract order"
+)]
 pub(crate) fn derive(
     conn: &Connection,
     thread: &OrchestrationV2AppThread,

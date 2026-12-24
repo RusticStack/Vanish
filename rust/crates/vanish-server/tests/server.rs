@@ -31,7 +31,9 @@ fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
     let id = config["environment"]["environmentId"].clone();
     assert!(id.is_string());
 
-    let listed = peer.call::<m::ProjectsListEntries>(json!({ "cwd": cwd })).unwrap();
+    let listed = peer
+        .call::<m::ProjectsListEntries>(json!({ "cwd": cwd }))
+        .unwrap();
     assert_eq!(listed["entries"].as_array().unwrap().len(), 2);
     let read = peer
         .call::<m::ProjectsReadFile>(json!({ "cwd": cwd, "relativePath": "read me.txt" }))
@@ -46,7 +48,10 @@ fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
     let (status, page) = program.http("GET", issued["relativeUrl"].as_str().unwrap(), "");
     assert_eq!(status, 200);
     assert!(page.contains("<h1>hello</h1>"));
-    assert_eq!(program.http("GET", "/api/assets/forged/page.html", "").0, 404);
+    assert_eq!(
+        program.http("GET", "/api/assets/forged/page.html", "").0,
+        404
+    );
 
     peer.call::<m::ServerUpdateSettings>(json!({ "patch": { "environmentName": "Desk" } }))
         .unwrap();
@@ -57,10 +62,17 @@ fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
         json!({ "patch": { "mcpServers": { "notes": { "enabled": true, "transport": transport } } } }),
     )
     .unwrap();
-    let tools = peer.call::<m::ToolsList>(json!({ "projectId": "project-one" })).unwrap();
+    let tools = peer
+        .call::<m::ToolsList>(json!({ "projectId": "project-one" }))
+        .unwrap();
     assert_eq!(tools["mcpServers"][0]["summary"], "notes --all");
-    let unknown = peer.call::<m::ToolsList>(json!({ "threadId": "nobody" })).unwrap_err();
-    assert!(format!("{unknown:?}").contains("Couldn't read thread nobody."), "{unknown:?}");
+    let unknown = peer
+        .call::<m::ToolsList>(json!({ "threadId": "nobody" }))
+        .unwrap_err();
+    assert!(
+        format!("{unknown:?}").contains("Couldn't read thread nobody."),
+        "{unknown:?}"
+    );
 
     // The tools of agents are there, for who has a chat's token.
     let app = "x-vanish-app: agent\r\n";
@@ -127,7 +139,9 @@ fn a_development_build_starts_no_vendor_program_and_no_tailscale_without_being_t
         let path = std::env::join_paths(
             std::iter::once(programs.clone()).chain(std::env::split_paths(&Folders::search_path())),
         );
-        command.env("PATH", path.unwrap()).env_remove("VANISH_REPLAY");
+        command
+            .env("PATH", path.unwrap())
+            .env_remove("VANISH_REPLAY");
     });
     let peer = Peer::connect(&program);
     assert_only_replay(&peer.call::<m::ServerGetConfig>(json!({})).unwrap());
@@ -135,7 +149,11 @@ fn a_development_build_starts_no_vendor_program_and_no_tailscale_without_being_t
     let _ = peer.call::<m::ServerRefreshProviders>(json!({}));
     assert_only_replay(&peer.call::<m::ServerGetConfig>(json!({})).unwrap());
     program.end();
-    assert!(!started.exists(), "{}", std::fs::read_to_string(&started).unwrap());
+    assert!(
+        !started.exists(),
+        "{}",
+        std::fs::read_to_string(&started).unwrap()
+    );
 }
 
 /// What a client is told about an account over the server's own connection. The sign-ins and
@@ -150,12 +168,16 @@ fn the_methods_of_accounts_answer() {
         .unwrap();
     let replay = |answer: &Value| {
         let mut providers = answer["providers"].as_array().unwrap().iter();
-        providers.find(|provider| provider["instanceId"] == "devReplay").cloned().unwrap()
+        providers
+            .find(|provider| provider["instanceId"] == "devReplay")
+            .cloned()
+            .unwrap()
     };
     assert_eq!(replay(&refreshed)["status"], "ready");
     let cwd = folders.path("project");
     let modes = json!({ "instanceId": "devReplay", "cwd": cwd.to_str().unwrap() });
-    peer.call::<m::ServerGetProviderRuntimeModeLimits>(modes).unwrap();
+    peer.call::<m::ServerGetProviderRuntimeModeLimits>(modes)
+        .unwrap();
 
     // Nobody signs in to the replay agent, and the others are not there.
     for instance in ["devReplay", "codex"] {
@@ -163,13 +185,21 @@ fn the_methods_of_accounts_answer() {
         let start = json!({ "instanceId": instance, "methodId": "chatgpt" });
         let refused = [
             peer.call::<m::ProviderAuthStart>(start).unwrap_err(),
-            peer.call::<m::ProviderAuthLogout>(account.clone()).unwrap_err(),
-            peer.call::<m::ProviderInstallStart>(account.clone()).unwrap_err(),
-            peer.call::<m::ProviderInstallRemove>(account.clone()).unwrap_err(),
-            peer.call::<m::ProviderConsumeResetCredit>(account).unwrap_err(),
+            peer.call::<m::ProviderAuthLogout>(account.clone())
+                .unwrap_err(),
+            peer.call::<m::ProviderInstallStart>(account.clone())
+                .unwrap_err(),
+            peer.call::<m::ProviderInstallRemove>(account.clone())
+                .unwrap_err(),
+            peer.call::<m::ProviderConsumeResetCredit>(account)
+                .unwrap_err(),
         ];
         println!("{instance}: {refused:#?}");
-        assert!(refused.iter().all(|error| !format!("{error:?}").contains("not available")));
+        assert!(
+            refused
+                .iter()
+                .all(|error| !format!("{error:?}").contains("not available"))
+        );
     }
 
     // Clients hear of a change of the settings by themselves.
@@ -183,7 +213,10 @@ fn the_methods_of_accounts_answer() {
         Some(replay(&config)["displayName"] == "Rehearsal")
     };
     while shown() != Some(true) {
-        assert!(began.elapsed() < Duration::from_secs(60), "the new name does not arrive");
+        assert!(
+            began.elapsed() < Duration::from_secs(60),
+            "the new name does not arrive"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
     program.end();
@@ -251,7 +284,12 @@ fn the_end_of_a_turn_tells_who_watches_the_status() {
 }
 
 fn git(folder: &std::path::Path, arguments: &[&str]) -> String {
-    let who = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
+    let who = [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+    ];
     let done = std::process::Command::new("git")
         .current_dir(folder)
         .args(who)
@@ -309,7 +347,10 @@ fn a_chat_starts_in_a_worktree_of_its_own() {
         .unwrap()
         .to_owned();
     let folder = std::path::Path::new(&folder);
-    assert_eq!(std::fs::read_to_string(folder.join("read me.txt")).unwrap(), "hello");
+    assert_eq!(
+        std::fs::read_to_string(folder.join("read me.txt")).unwrap(),
+        "hello"
+    );
     assert_ne!(git(folder, &["branch", "--show-current"]), "main");
     assert_eq!(git(&project, &["branch", "--show-current"]), "main");
 
@@ -363,12 +404,18 @@ fn short_texts_come_from_the_users_program() {
     let folder = loop {
         let chat = peer.call::<m::GetThreadProjection>(json!({ "threadId": "thread-one" }));
         let thread = chat.unwrap()["thread"].clone();
-        let named = thread["branch"].as_str().is_some_and(|name| name.ends_with("/fake-branch"));
+        let named = thread["branch"]
+            .as_str()
+            .is_some_and(|name| name.ends_with("/fake-branch"));
         if named && thread["title"] == "Fake title" {
             break thread["worktreePath"].as_str().unwrap().to_owned();
         }
         let patient = began.elapsed() < Duration::from_secs(180);
-        assert!(patient, "{thread:#}\n{}", std::fs::read_to_string(&log).unwrap());
+        assert!(
+            patient,
+            "{thread:#}\n{}",
+            std::fs::read_to_string(&log).unwrap()
+        );
         std::thread::sleep(Duration::from_millis(50));
     };
     let folder = std::path::Path::new(&folder);
@@ -381,19 +428,26 @@ fn short_texts_come_from_the_users_program() {
         "action": "commit",
         "threadId": "thread-one",
     }));
-    let mut feed = peer.client.perform::<m::GitRunStackedAction>(peer.key.clone(), &commit.unwrap());
+    let mut feed = peer
+        .client
+        .perform::<m::GitRunStackedAction>(peer.key.clone(), &commit.unwrap());
     let began = Instant::now();
     loop {
         match feed.try_next() {
             Some(FeedEvent::Value(GitActionProgressEvent::ActionFinished(_))) => break,
-            Some(FeedEvent::Value(GitActionProgressEvent::ActionFailed(failed))) => panic!("{failed:?}"),
+            Some(FeedEvent::Value(GitActionProgressEvent::ActionFailed(failed))) => {
+                panic!("{failed:?}")
+            }
             Some(FeedEvent::Failed(error)) => panic!("{error}"),
             Some(_) => {}
             None => std::thread::sleep(Duration::from_millis(20)),
         }
         assert!(began.elapsed() < Duration::from_secs(180), "no commit");
     }
-    assert_eq!(git(folder, &["log", "-1", "--format=%s%n%n%b"]), "Fake subject\n\nFake body");
+    assert_eq!(
+        git(folder, &["log", "-1", "--format=%s%n%n%b"]),
+        "Fake subject\n\nFake body"
+    );
     program.end();
 
     let log = std::fs::read_to_string(&log).unwrap();
@@ -404,7 +458,11 @@ fn short_texts_come_from_the_users_program() {
         .collect();
     asked.sort_by_key(Value::to_string);
     let title = json!(["title", "needsRefinement"]);
-    assert_eq!(asked, [json!(["branch"]), json!(["subject", "body"]), title], "{log}");
+    assert_eq!(
+        asked,
+        [json!(["branch"]), json!(["subject", "body"]), title],
+        "{log}"
+    );
 }
 
 /// The list comes at once; which repository a project belongs to is asked beside it and told after.
@@ -413,7 +471,15 @@ fn a_started_server_finds_the_repository_of_a_project() {
     let folders = Folders::new();
     let project = folders.path("project");
     git(&project, &["init", "-q", "-b", "main"]);
-    git(&project, &["remote", "add", "origin", "https://github.com/example/one.git"]);
+    git(
+        &project,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/example/one.git",
+        ],
+    );
     let program = folders.start();
     Peer::connect(&program).create_project(&project);
     program.end();
@@ -423,8 +489,16 @@ fn a_started_server_finds_the_repository_of_a_project() {
     let began = Instant::now();
     let found = || {
         let server = peer.client.server(&peer.key)?;
-        let identity = server.chats.projects.values().next()?.repository_identity.clone();
-        identity.flatten().map(|identity| identity.canonical_key.to_string())
+        let identity = server
+            .chats
+            .projects
+            .values()
+            .next()?
+            .repository_identity
+            .clone();
+        identity
+            .flatten()
+            .map(|identity| identity.canonical_key.to_string())
     };
     loop {
         if let Some(key) = found() {

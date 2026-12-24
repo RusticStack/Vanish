@@ -135,7 +135,10 @@ pub(super) async fn change(
         let Some(run) = run.filter(|run| !is_queued && is_ended(run.status)) else {
             continue;
         };
-        if look(message.clone()).await?.is_none_or(|place| place.run_id != now.run_id) {
+        if look(message.clone())
+            .await?
+            .is_none_or(|place| place.run_id != now.run_id)
+        {
             continue;
         }
         let mut unread = false;
