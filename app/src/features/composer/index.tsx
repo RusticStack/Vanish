@@ -149,16 +149,19 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     else backToField();
   });
 
-  const attach = (files: readonly NewFile[]) => {
+  const attach = async (files: readonly NewFile[]) => {
     if (question()) {
       toast({ type: "info", title: "This question takes text only" });
-      return;
+      return false;
     }
-    void attempt("Could not attach the file", data.attach(files).then((links) => links && field?.insert(`${links} `)));
+    return attempt("Could not attach the file", data.attach(files).then((links) => links && field?.insert(`${links} `)));
   };
   effect(() => {
-    const files = takeOfferedFiles(key);
-    if (files.length > 0) untracked(() => attach(files));
+    const offer = takeOfferedFiles(key);
+    if (offer)
+      untracked(async () => {
+        if ((offer.files.length === 0 || (await attach(offer.files))) && offer.send && !question()) send("send");
+      });
   });
   /** A pasted key never stands in the text: a private file does. */
   const secure = async (pasted: string) => {
@@ -176,7 +179,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     const files: NewFile[] = [...paste.uris.map((uri) => ({ path: pathOf(uri) })), ...paste.files.map((file) => ({ file }))];
     // A program that copies a picture and its text means the text.
     if (files.length > 0 && !(paste.text && paste.uris.length === 0)) {
-      attach(files);
+      void attach(files);
       return true;
     }
     if (!question() && data.hasKey(paste.text)) {
@@ -184,7 +187,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       return true;
     }
     if (paste.text.length < LARGE_PASTE || question()) return false;
-    attach([{ name: "pasted-text.txt", text: paste.text }]);
+    void attach([{ name: "pasted-text.txt", text: paste.text }]);
     return true;
   };
 
@@ -362,7 +365,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       class={cx("items-center px-3", onPhone() ? "pb-2" : "pb-4", !props.embedded && "sm:px-12")}
       onFileDrop={(event) => {
         const files: NewFile[] = event.uris.map((uri) => ({ path: pathOf(uri) }));
-        if (files.length > 0) attach(files);
+        if (files.length > 0) void attach(files);
         else if (event.links.length > 0) field?.insert(event.links.join(" "));
         focusField();
       }}

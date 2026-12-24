@@ -21,6 +21,7 @@ use crate::browsers::{Browsers, BrowsersOptions, remove_folder};
 use crate::error::OperationError;
 use crate::manager::{Adjustment, Opening};
 use crate::page::WORLD;
+use crate::shot::{PagePicture, PageShot, PictureError};
 use crate::tabs::Service;
 
 /// Files a viewer may give a page's file picker at once, and their size together.
@@ -73,7 +74,9 @@ impl Preview {
     /// The processes of the browsers that run now.
     #[must_use]
     pub fn processes(&self) -> Vec<u32> {
-        self.0.browsers.processes()
+        let mut processes = self.0.browsers.processes();
+        processes.extend(self.0.shots.pid());
+        processes
     }
 
     // The app's requests ----------------------------------------------------------------------
@@ -209,6 +212,11 @@ impl Preview {
             number: self.0.profiles.client(),
             service: Arc::clone(&self.0),
         }
+    }
+
+    /// Draws a page that an agent wrote. Two are drawn at once.
+    pub async fn picture(&self, shot: &PageShot) -> Result<PagePicture, PictureError> {
+        self.0.shots.picture(&self.0.browsers, shot).await
     }
 
     // Agents ----------------------------------------------------------------------------------

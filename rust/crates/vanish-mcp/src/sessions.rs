@@ -1,6 +1,6 @@
 //! What the bridges of Claude Code, Codex and Antigravity connect a chat's session to.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use serde_json::Value;
 use tokio::sync::SetOnce;
@@ -17,10 +17,13 @@ use vanish_core::store::reads;
 use vanish_db::rusqlite::Connection;
 
 use crate::Mcp;
-use crate::failures::News;
 use crate::token::Origin;
 use crate::tools::browser_for;
 use crate::user_tools::UserTools;
+
+/// Told when one of a chat's MCP servers did not start, or did after all (`None`).
+pub type StartupReport =
+    dyn Fn(&ThreadId, &ProviderInstanceId, &str, Option<McpStartupFailure>) + Send + Sync;
 
 /// The sessions' side of [`Mcp`]. The accounts need it before the tools exist, which need the
 /// accounts; so it starts empty and [`connect`](Self::connect) fills it. Sessions that open
@@ -28,6 +31,7 @@ use crate::user_tools::UserTools;
 #[derive(Default)]
 pub struct ChatSessions {
     mcp: SetOnce<Option<Arc<Mcp>>>,
+    report: OnceLock<Box<StartupReport>>,
 }
 
 /// Whether a task the chat gave away still wakes it with its result.
@@ -70,10 +74,12 @@ fn waits(conn: &Connection, id: &ThreadId) -> Result<bool, model::Error> {
 impl ChatSessions {
     /// Connects the sessions to the tools; with `None` they go without. Only the first call counts.
     pub fn connect(&self, mcp: Option<Arc<Mcp>>) {
-        if let Some(mcp) = &mcp {
-            mcp.follow_failures();
-        }
         let _ = self.mcp.set(mcp);
+    }
+
+    /// Where starts of the user's servers are told. Only the first call counts.
+    pub fn report_to(&self, report: Box<StartupReport>) {
+        let _ = self.report.set(report);
     }
 
     async fn session(&self, thread_id: &ThreadId) -> Option<McpSession> {
@@ -152,13 +158,8 @@ impl McpSessions for ChatSessions {
         server: &str,
         failure: Option<McpStartupFailure>,
     ) {
-        if let Some(Some(mcp)) = self.mcp.get() {
-            mcp.failures.tell(News::Started {
-                thread: thread_id.clone(),
-                instance: instance_id.clone(),
-                server: server.to_owned(),
-                failure,
-            });
+        if let Some(report) = self.report.get() {
+            report(thread_id, instance_id, server, failure);
         }
     }
 

@@ -6,9 +6,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 use vanish_contracts::{
-    EnvironmentId, ExecutionEnvironmentDescriptor, HostPressure, HostResourcesSnapshot,
-    McpStartupFailure, ProjectId, ProviderDriverKind, ProviderInstanceId, ServerProvider, ThreadId,
-    TurnItemId,
+    EnvironmentId, ExecutionEnvironmentDescriptor, HostPressure, HostResourcesSnapshot, ProjectId,
+    ProviderDriverKind, ProviderInstanceId, ServerProvider, ThreadId, TurnItemId,
 };
 use vanish_core::dispatch::launch::LaunchHost;
 use vanish_core::model::BoxFuture;
@@ -168,9 +167,10 @@ pub trait Host: Send + Sync + 'static {
         (Vec::new(), PathBuf::new())
     }
 
-    /// The MCP servers that chats of these accounts go without, each time that changes.
-    fn mcp_failures(&self, failures: Vec<(ProviderInstanceId, McpStartupFailure)>) {
-        let _ = failures;
+    /// The user signed in to one of their MCP servers: what was reported of its failed starts is
+    /// out of date.
+    fn mcp_server_signed_in(&self, server: &str) {
+        let _ = server;
     }
 
     /// This server's id, name, version and platform.

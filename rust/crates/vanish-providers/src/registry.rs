@@ -412,8 +412,6 @@ struct Shown {
     /// Folders being read: the account, the folder, and a channel that closes at the end.
     scans: Vec<(Arc<Account>, String, watch::Receiver<()>)>,
     checks_for_updates: bool,
-    /// The user's MCP servers that chats of an account go without.
-    mcp_failures: Vec<(ProviderInstanceId, McpStartupFailure)>,
 }
 
 impl Shown {
@@ -630,31 +628,13 @@ impl Providers {
         }
     }
 
-    /// Shows with their accounts the MCP servers that did not start: all there are now.
-    pub fn show_mcp_failures(&self, failures: Vec<(ProviderInstanceId, McpStartupFailure)>) {
-        self.change(|shown| {
-            shown.mcp_failures = failures;
-            Vec::new()
-        });
-    }
-
     /// Changes what is shown and tells everyone. `change` says which accounts to keep on disk.
     fn change(&self, change: impl FnOnce(&mut Shown) -> Vec<ProviderInstanceId>) {
         let mut shown = self.shown();
         let kept = change(&mut shown);
         shown.providers.sort_by(snapshot::order);
-        let Shown {
-            providers,
-            mcp_failures,
-            ..
-        } = &mut *shown;
-        for provider in providers {
+        for provider in &mut shown.providers {
             compat::advise(provider);
-            let failures = mcp_failures
-                .iter()
-                .filter(|(id, _)| *id == provider.instance_id);
-            let failures: Vec<_> = failures.map(|(_, failure)| failure.clone()).collect();
-            provider.mcp_startup_failures = (!failures.is_empty()).then_some(failures);
         }
         let changed = **self.0.published.borrow() != *shown.providers;
         if !changed {

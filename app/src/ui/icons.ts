@@ -196,6 +196,7 @@ import icon_rotate_cw from "./icons/rotate-cw.svg";
 import icon_rows_3 from "./icons/rows-3.svg";
 import icon_save from "./icons/save.svg";
 import icon_scan from "./icons/scan.svg";
+import icon_scissors from "./icons/scissors.svg";
 import icon_search from "./icons/search.svg";
 import icon_server from "./icons/server.svg";
 import icon_settings from "./icons/settings.svg";
@@ -448,6 +449,7 @@ export const icons = {
   "rows-3": icon_rows_3,
   "save": icon_save,
   "scan": icon_scan,
+  "scissors": icon_scissors,
   "search": icon_search,
   "server": icon_server,
   "settings": icon_settings,
