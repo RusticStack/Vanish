@@ -100,6 +100,10 @@ impl Host for ToolHost {
         Some(self.origin.clone())
     }
 
+    fn variable(&self, name: &str) -> Option<String> {
+        std::env::var(name).ok()
+    }
+
     fn environment(&self) -> BoxFuture<'_, ExecutionEnvironmentDescriptor> {
         Box::pin(std::future::ready(ExecutionEnvironmentDescriptor {
             label: self.environment.label(),

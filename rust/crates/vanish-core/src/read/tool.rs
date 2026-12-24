@@ -1,5 +1,5 @@
 //! What the read side knows about tool calls and command output (\`toolOutput.ts\`): the compact
-//! form of a T3 tool result, and whether a command failed.
+//! form of a Vanish tool result, and whether a command failed.
 
 use std::sync::LazyLock;
 
@@ -65,15 +65,15 @@ regex!(STATUS_SUFFIX, r"(?i)\s+(?:complete|completed)\s*$");
 regex!(MCP_LABEL, r"(?i)^mcp__(.+?)__(.+)$");
 regex!(
     NAMESPACE_LABEL,
-    r"(?i)^(?:t3[-_]code[-_]direct|t3-code|t3_code|t3code)(?:[.:/]|\s*·\s*)(.+)$"
+    r"(?i)^(?:vanish[-_]direct|vanish)(?:[.:/]|\s*·\s*)(.+)$"
 );
 regex!(
     PREFIXED_LABEL,
-    r"(?i)^(?:mcp[-_]{1,2})?t3[-_ ]?code(?:__|[-_.:/ ])(.+)$"
+    r"(?i)^(?:mcp[-_]{1,2}vanish(?:__|[-_.:/ ])|vanish(?:__|[-.:/ ]))(.+)$"
 );
 
-/// The T3 tool a provider's tool name stands for. The caller compares it with the names it knows.
-pub(crate) fn t3_tool(name: Option<&str>) -> Option<&str> {
+/// The Vanish tool a provider's tool name stands for. The caller compares it with the names it knows.
+pub(crate) fn vanish_tool(name: Option<&str>) -> Option<&str> {
     let mut label = name?;
     if let Some(found) = STATUS_SUFFIX
         .as_ref()
@@ -90,13 +90,7 @@ pub(crate) fn t3_tool(name: Option<&str>) -> Option<&str> {
             .map(|found| found.as_str())
     };
     if let Some(server) = tool(&MCP_LABEL, 1) {
-        let ours = [
-            "t3-code",
-            "t3_code",
-            "t3code",
-            "t3-code-direct",
-            "t3_code_direct",
-        ];
+        let ours = ["vanish", "vanish-direct", "vanish_direct"];
         return ours
             .iter()
             .any(|name| server.eq_ignore_ascii_case(name))
@@ -330,10 +324,10 @@ fn mcp_app(value: Option<&Value>) -> Option<Value> {
     Some(app.into())
 }
 
-/// The part of a T3 tool result clients show; \`None\` when there is nothing of it.
+/// The part of a Vanish tool result clients show; \`None\` when there is nothing of it.
 pub(crate) fn compact_output(value: &Value, tool_name: Option<&str>) -> Option<Map<String, Value>> {
-    let tool = t3_tool(tool_name);
-    let reads_thread = tool == Some("t3_thread_read");
+    let tool = vanish_tool(tool_name);
+    let reads_thread = tool == Some("vanish_thread_read");
     let mut budget = Budget {
         bytes: if reads_thread {
             MAX_THREAD_READ_BYTES
@@ -360,10 +354,10 @@ pub(crate) fn compact_output(value: &Value, tool_name: Option<&str>) -> Option<M
         let acts_on_thread = matches!(
             tool,
             Some(
-                "t3_thread_send"
-                    | "t3_thread_send_attachments"
-                    | "t3_thread_launch"
-                    | "t3_thread_interrupt"
+                "vanish_thread_send"
+                    | "vanish_thread_send_attachments"
+                    | "vanish_thread_launch"
+                    | "vanish_thread_interrupt"
             )
         );
         if acts_on_thread
@@ -508,7 +502,7 @@ fn shrink(mut output: Map<String, Value>, reads_thread: bool) -> Option<Map<Stri
 
 /// Whether the call showed the user a message or a page, which counts as the run's reply.
 pub(crate) fn is_tool_reply(tool_name: Option<&str>, output: Option<&Value>) -> bool {
-    let field = match t3_tool(tool_name) {
+    let field = match vanish_tool(tool_name) {
         Some("send_to_user") => "sentMessage",
         Some("html_render") => "htmlRender",
         _ => return false,

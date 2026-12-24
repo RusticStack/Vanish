@@ -31,8 +31,8 @@ const BATCH: usize = 512;
 const MAX_GAP: u64 = 1000;
 const MAX_REPLAY_BYTES: i64 = 8 * 1024 * 1024;
 const MAX_CHANGED: usize = 50;
-/// How soon an unchanged row may be told again.
-const UNCHANGED_RESEND: Duration = Duration::from_secs(5);
+/// How soon an unchanged row may be told again, so that a resume cursor does not stay behind.
+pub(super) const UNCHANGED_RESEND: Duration = Duration::from_secs(5);
 /// A patch of more fields than this is sent as the whole row.
 const MAX_PATCH_FIELDS: usize = 12;
 /// Rows a subscriber is remembered to hold.
@@ -194,6 +194,8 @@ struct Sent {
 
 /// How one subscriber wants rows.
 struct Wire {
+    /// How soon an unchanged row may be told again.
+    resend: Duration,
     compact: bool,
     deltas: bool,
     sent: IndexMap<ThreadId, Sent>,
@@ -264,7 +266,7 @@ impl Wire {
             .count();
         let lost = kept < before.len();
         let unchanged = !lost && changed.iter().all(|name| *name == updated_at);
-        if !acknowledges && unchanged && previous.at.elapsed() < UNCHANGED_RESEND {
+        if !acknowledges && unchanged && previous.at.elapsed() < self.resend {
             return Ok(None);
         }
         let item = if !self.deltas || lost || changed.len() > MAX_PATCH_FIELDS {
@@ -524,6 +526,7 @@ pub(super) async fn subscribe<O: Outlet>(
     identities: Arc<Identities>,
     mut named: watch::Receiver<()>,
     input: Input,
+    resend: Duration,
     out: &mut O,
 ) -> Result<(), Stop> {
     let mut feed = Feed::new(store.subscribe(), |_: &Entry| 128, pick);
@@ -532,6 +535,7 @@ pub(super) async fn subscribe<O: Outlet>(
     let marker = input.request_completion_marker == Some(true);
     let after = input.after_sequence;
     let mut wire = Wire {
+        resend,
         compact,
         deltas: input.accept_shell_deltas == Some(true),
         sent: IndexMap::new(),
