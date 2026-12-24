@@ -108,24 +108,28 @@ export function CommitDialog(props: { place: GitPlace; folder: string | null; on
           <If when={part() === "files"}>
               <List keyboardShouldPersistTaps="handled" each={rows.keys()} keyExtractor={(path) => path} estimatedItemSize={ROW} style={{ height: Math.min(176, state().total * ROW + 8) }} class="rounded-lg border border-border bg-card" contentClass="p-1" accessibilityLabel="Files">
                 {(path) => (
-                  <Press
-                    class={cx("h-6.5 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent/50", phone("h-12"), focusRing)}
-                    role={editing() ? "checkbox" : "button"}
-                    accessibilityState={editing() ? { checked: rows.row(path()).chosen } : undefined}
-                    accessibilityLabel={editing() ? `Include ${path()}` : `Open ${path()}`}
-                    onPress={() => press(rows.row(path()))}
-                  >
-                    <If when={editing()}>
-                      <CheckMark checked={rows.row(path()).chosen} />
-                    </If>
-                    <View class="min-w-0 flex-1 flex-row">
-                      <Text class="min-w-0 shrink truncate font-mono text-xs text-muted-foreground">{path().slice(0, nameAt(path()))}</Text>
-                      <Text class={cx("shrink-0 font-mono text-xs", rows.row(path()).chosen ? "text-foreground" : "text-muted-foreground")}>{path().slice(nameAt(path()))}</Text>
-                    </View>
-                    <If when={rows.row(path()).chosen} else={<Text class="shrink-0 text-xs text-muted-foreground">Excluded</Text>}>
-                      <Lines insertions={rows.row(path()).insertions} deletions={rows.row(path()).deletions} />
-                    </If>
-                  </Press>
+                  <If when={rows.row(path())}>
+                    {(file) => (
+                      <Press
+                        class={cx("h-6.5 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent/50", phone("h-12"), focusRing)}
+                        role={editing() ? "checkbox" : "button"}
+                        accessibilityState={editing() ? { checked: file().chosen } : undefined}
+                        accessibilityLabel={editing() ? `Include ${path()}` : `Open ${path()}`}
+                        onPress={() => press(file())}
+                      >
+                        <If when={editing()}>
+                          <CheckMark checked={file().chosen} />
+                        </If>
+                        <View class="min-w-0 flex-1 flex-row">
+                          <Text class="min-w-0 shrink truncate font-mono text-xs text-muted-foreground">{path().slice(0, nameAt(path()))}</Text>
+                          <Text class={cx("shrink-0 font-mono text-xs", file().chosen ? "text-foreground" : "text-muted-foreground")}>{path().slice(nameAt(path()))}</Text>
+                        </View>
+                        <If when={file().chosen} else={<Text class="shrink-0 text-xs text-muted-foreground">Excluded</Text>}>
+                          <Lines insertions={file().insertions} deletions={file().deletions} />
+                        </If>
+                      </Press>
+                    )}
+                  </If>
                 )}
               </List>
               <View class="flex-row justify-end">

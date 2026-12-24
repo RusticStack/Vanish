@@ -68,7 +68,7 @@ function Told(props: { chat: ChatRef; own: string }) {
   const agents = openAgents(chat);
   // The row of the workflow, and those below it.
   const rows = computed(() => {
-    const all = agents.rows.keys().map((key) => agents.rows.row(key));
+    const all = agents.rows.keys().flatMap((key) => agents.rows.row(key) ?? []);
     const at = all.findIndex((row) => row.kind === "workflow" && row.thread === props.own);
     if (at < 0) return [];
     const end = all.findIndex((row, index) => index > at && row.depth <= all[at]!.depth);
