@@ -1,6 +1,5 @@
 //! The chats and projects Git works for, from the running client or invented.
 
-use nsh_core::prelude::*;
 use vanish_client::contracts::{OrchestrationV2ShellThreadStatus as Status, ThreadEnvMode};
 use vanish_client::git::repositories::Touched;
 use vanish_client::git::wire;
