@@ -42,12 +42,17 @@ pub(crate) fn find(name: &str, env: &Env) -> PathBuf {
         .filter(|extension| !extension.is_empty())
         .collect();
     let has_one = plain.extension().is_some_and(|extension| {
-        extensions.iter().any(|known| known[1..].eq_ignore_ascii_case(&extension.to_string_lossy()))
+        extensions
+            .iter()
+            .any(|known| known[1..].eq_ignore_ascii_case(&extension.to_string_lossy()))
     });
     let names: Vec<String> = if has_one {
         vec![name.to_owned()]
     } else {
-        extensions.iter().map(|extension| format!("{name}{extension}")).collect()
+        extensions
+            .iter()
+            .map(|extension| format!("{name}{extension}"))
+            .collect()
     };
     let folders: Vec<PathBuf> = if plain.components().count() > 1 {
         vec![PathBuf::new()]
@@ -81,7 +86,11 @@ pub(crate) fn locate(name: &str, env: &Env) -> Option<PathBuf> {
 /// A command of a provider's program with exactly the variables of `env`.
 pub(crate) fn command(program: &Path, arguments: &[&str], env: &Env, folder: &Path) -> Command {
     let mut command = Command::new(program);
-    command.args(arguments).current_dir(folder).env_clear().envs(env);
+    command
+        .args(arguments)
+        .current_dir(folder)
+        .env_clear()
+        .envs(env);
     hide_console(&mut command);
     command
 }
@@ -117,13 +126,21 @@ pub(crate) async fn run(command: Command, limit: Duration) -> Result<Output, Run
     let work = async {
         let (stdout, stderr) = tokio::try_join!(read(stdout), read(stderr))?;
         let code = tree.child.wait().await?.code();
-        Ok(Output { code, stdout, stderr })
+        Ok(Output {
+            code,
+            stdout,
+            stderr,
+        })
     };
-    let output = tokio::time::timeout(limit, work).await.unwrap_or(Err(RunError::Timeout))?;
+    let output = tokio::time::timeout(limit, work)
+        .await
+        .unwrap_or(Err(RunError::Timeout))?;
     // What a launcher script says when the program behind it is gone.
     if cfg!(windows)
         && (output.code == Some(9009)
-            || output.stderr.contains("is not recognized as an internal or external command"))
+            || output
+                .stderr
+                .contains("is not recognized as an internal or external command"))
     {
         return Err(RunError::NotFound);
     }
@@ -157,13 +174,19 @@ impl Tree {
         let (stdout, stderr) = (self.child.stdout.take(), self.child.stderr.take());
         let (stdout, stderr) = tokio::try_join!(tail(stdout, &line), tail(stderr, &line))?;
         let code = self.child.wait().await?.code();
-        Ok(Output { code, stdout, stderr })
+        Ok(Output {
+            code,
+            stdout,
+            stderr,
+        })
     }
 }
 
 /// Reads to the end and keeps the last part.
 async fn tail(stream: Option<impl AsyncRead + Unpin>, line: &impl Fn(&str)) -> io::Result<String> {
-    let Some(mut stream) = stream else { return Ok(String::new()) };
+    let Some(mut stream) = stream else {
+        return Ok(String::new());
+    };
     let mut kept: Vec<u8> = Vec::new();
     let mut open: Vec<u8> = Vec::new();
     let mut buffer = [0; 4096];
@@ -198,7 +221,8 @@ impl Drop for Tree {
         // There is no id any more once the end was waited for.
         let Some(id) = self.child.id() else { return };
         let mut kill = if cfg!(windows) {
-            let root = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+            let root = std::env::var_os("SystemRoot")
+                .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
             let mut kill = std::process::Command::new(root.join("System32").join("taskkill.exe"));
             kill.args(["/T", "/F", "/PID", &id.to_string()]);
             kill
@@ -207,7 +231,9 @@ impl Drop for Tree {
             kill.args(["-KILL", "--", &format!("-{id}")]);
             kill
         };
-        kill.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        kill.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut kill, 0x0800_0000);
         // Waited for, because the children are only found while their parent still runs.

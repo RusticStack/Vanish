@@ -17,14 +17,31 @@ pub(crate) fn tests_folder() -> PathBuf {
 }
 
 pub(crate) fn fake(name: &str) -> String {
-    let file = if cfg!(windows) { format!("{name}.cmd") } else { name.to_owned() };
-    tests_folder().join("fake").join("bin").join(file).display().to_string()
+    let file = if cfg!(windows) {
+        format!("{name}.cmd")
+    } else {
+        name.to_owned()
+    };
+    tests_folder()
+        .join("fake")
+        .join("bin")
+        .join(file)
+        .display()
+        .to_string()
 }
 
 /// An environment without anything of the person running the tests.
 pub(crate) fn environment(home: &Path) -> Env {
     let mut env = Env::new();
-    for name in ["SystemRoot", "ComSpec", "PATHEXT", "TEMP", "TMP", "PATH", "Path"] {
+    for name in [
+        "SystemRoot",
+        "ComSpec",
+        "PATHEXT",
+        "TEMP",
+        "TMP",
+        "PATH",
+        "Path",
+    ] {
         if let Ok(value) = std::env::var(name) {
             env.insert(name.to_uppercase(), value);
         }
@@ -54,7 +71,9 @@ fn plain(value: &mut Value, home: &str) {
     match value {
         Value::String(text) => {
             let quoted = Value::from(home).to_string();
-            *text = text.replace(quoted.trim_matches('"'), "$HOME").replace(home, "$HOME");
+            *text = text
+                .replace(quoted.trim_matches('"'), "$HOME")
+                .replace(home, "$HOME");
             *text = text.replace(r"\\", "/").replace('\\', "/");
         }
         Value::Array(items) => items.iter_mut().for_each(|item| plain(item, home)),
@@ -79,7 +98,9 @@ pub(crate) fn scenarios(driver: &str) -> Vec<Value> {
 
 /// Compares with the recording; what only the registry adds is left out.
 pub(crate) fn differences(driver: &str, answers: Vec<(ServerProvider, String)>) -> Vec<String> {
-    let recorded = std::fs::read_to_string(tests_folder().join(format!("fixtures/{driver}-checks.jsonl"))).unwrap();
+    let recorded =
+        std::fs::read_to_string(tests_folder().join(format!("fixtures/{driver}-checks.jsonl")))
+            .unwrap();
     let recorded: Vec<Value> = recorded
         .replace("T3 Code", "Vanish")
         .lines()
@@ -138,8 +159,16 @@ fn case(folder: &Path, driver: &str, index: usize, case: &Value) -> Case {
         let value = value.to_string().replace("$HOME", quoted.trim_matches('"'));
         config[name] = serde_json::from_str(&value).unwrap();
     }
-    let kind = if driver == "claude" { "claudeAgent" } else { driver };
-    Case { home, env, instance: instance(kind, &config) }
+    let kind = if driver == "claude" {
+        "claudeAgent"
+    } else {
+        driver
+    };
+    Case {
+        home,
+        env,
+        instance: instance(kind, &config),
+    }
 }
 
 async fn compare<F>(driver: &str, check: impl Fn(Case, Value) -> F)
@@ -166,7 +195,12 @@ where
         answers[index] = Some((answer, home));
     }
     let wrong = differences(driver, answers.into_iter().map(Option::unwrap).collect());
-    assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} differ:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
 }
 
 fn scenario_file(home: &Path, scenario: &Value) -> String {
@@ -181,8 +215,12 @@ async fn codex_accounts_look_like_in_the_typescript() {
         let file = scenario_file(&case.home, &scenario["scenario"]);
         case.env.insert("FAKE_CODEX".to_owned(), file);
         async move {
-            let DriverSettings::Codex(settings) = &case.instance.settings else { panic!() };
-            let account = CodexAccount::new(&case.instance, settings, &case.env, &case.home, &case.home).unwrap();
+            let DriverSettings::Codex(settings) = &case.instance.settings else {
+                panic!()
+            };
+            let account =
+                CodexAccount::new(&case.instance, settings, &case.env, &case.home, &case.home)
+                    .unwrap();
             if !case.instance.enabled {
                 return account.disabled(blank(&case.instance));
             }
@@ -196,7 +234,11 @@ async fn codex_accounts_look_like_in_the_typescript() {
 
 /// The worker with the fake Agent SDK.
 pub(crate) fn fake_claude() -> vanish_claude::Claude {
-    let hooks = tests_folder().join("fake/hooks.mjs").display().to_string().replace('\\', "/");
+    let hooks = tests_folder()
+        .join("fake/hooks.mjs")
+        .display()
+        .to_string()
+        .replace('\\', "/");
     let slash = if hooks.starts_with('/') { "" } else { "/" };
     vanish_claude::Claude::new(vanish_claude::WorkerConfig {
         runtime: "node".into(),
@@ -214,8 +256,11 @@ async fn claude_accounts_look_like_in_the_typescript() {
         case.env.insert("FAKE_CLAUDE".to_owned(), file);
         let claude = claude.clone();
         async move {
-            let DriverSettings::Claude(settings) = &case.instance.settings else { panic!() };
-            let account = ClaudeAccount::new(&case.instance, settings, &case.env, claude, &case.home);
+            let DriverSettings::Claude(settings) = &case.instance.settings else {
+                panic!()
+            };
+            let account =
+                ClaudeAccount::new(&case.instance, settings, &case.env, claude, &case.home);
             if !case.instance.enabled {
                 return account.disabled(blank(&case.instance));
             }
