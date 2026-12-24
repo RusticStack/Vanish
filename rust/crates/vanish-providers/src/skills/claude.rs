@@ -15,7 +15,10 @@ use crate::env::{self, Env};
 use crate::{regex, version};
 
 regex!(HEAD, r"(?s)\A---\r?\n(.*?)\r?\n---(?:\r?\n|\z)");
-regex!(ACCOUNT, r"(?i)^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$");
+regex!(
+    ACCOUNT,
+    r"(?i)^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+);
 // What the composer recognizes as a skill after its sign.
 regex!(MENTION, r"^[a-zA-Z0-9][a-zA-Z0-9_-]*(?::[a-zA-Z0-9_-]+)*$");
 regex!(NOT_NAME, r"[^a-zA-Z0-9_-]");
@@ -41,11 +44,21 @@ struct Root {
 
 impl Root {
     fn plain(directory: PathBuf, scope: &'static str) -> Self {
-        Self { directory, scope, prefix: None, synced: false }
+        Self {
+            directory,
+            scope,
+            prefix: None,
+            synced: false,
+        }
     }
 
     fn plugin(directory: PathBuf, scope: &'static str, prefix: &str) -> Self {
-        Self { directory, scope, prefix: Some(prefix.to_owned()), synced: false }
+        Self {
+            directory,
+            scope,
+            prefix: Some(prefix.to_owned()),
+            synced: false,
+        }
     }
 }
 
@@ -62,18 +75,24 @@ struct Rules {
 /// text counts as without any.
 pub(crate) fn variable<'a>(settings: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
     let env = settings.get("env")?.as_object()?;
-    ["ANTHROPIC_BASE_URL", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_PLUGIN_DIRS"]
-        .iter()
-        .all(|name| env.get(*name).is_none_or(Value::is_string))
-        .then(|| env.get(name))
-        .flatten()
+    [
+        "ANTHROPIC_BASE_URL",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_PLUGIN_DIRS",
+    ]
+    .iter()
+    .all(|name| env.get(*name).is_none_or(Value::is_string))
+    .then(|| env.get(name))
+    .flatten()
 }
 
 fn managed_folder(env: &Env) -> Option<PathBuf> {
     if !cfg!(windows) {
         return Some(PathBuf::from("/etc/claude-code"));
     }
-    let programs = env::get(env, "ProgramFiles").map(str::trim).filter(|path| !path.is_empty())?;
+    let programs = env::get(env, "ProgramFiles")
+        .map(str::trim)
+        .filter(|path| !path.is_empty())?;
     Some(Path::new(programs).join("ClaudeCode"))
 }
 
@@ -89,7 +108,9 @@ fn managed_settings(env: &Env) -> Vec<PathBuf> {
 }
 
 fn repository(folder: &Path) -> Option<&Path> {
-    folder.ancestors().find(|folder| folder.join(".git").exists())
+    folder
+        .ancestors()
+        .find(|folder| folder.join(".git").exists())
 }
 
 /// The repository plugin records belong to: linked worktrees share the one of their main folder.
@@ -97,11 +118,16 @@ fn plugin_repository(folder: &Path) -> Option<PathBuf> {
     let root = repository(folder)?;
     let main = || {
         let link = text(&root.join(".git"))?;
-        let target = link.strip_prefix("gitdir: ")?.trim_end_matches(['\r', '\n']);
+        let target = link
+            .strip_prefix("gitdir: ")?
+            .trim_end_matches(['\r', '\n']);
         let git = resolve(root, Some(target).filter(|target| !target.is_empty())?);
         let named = |file: &str| {
             let text = text(&git.join(file))?;
-            Some(resolve(&git, Some(text.trim()).filter(|text| !text.is_empty())?))
+            Some(resolve(
+                &git,
+                Some(text.trim()).filter(|text| !text.is_empty())?,
+            ))
         };
         let (common, back) = (named("commondir")?, named("gitdir")?);
         let same = back.canonicalize().ok()? == root.join(".git").canonicalize().ok()?;
@@ -121,7 +147,9 @@ fn plugin_key(name: &str) -> String {
     name.to_lowercase()
 }
 
-fn read_settings(path: &Path) -> Option<Map<String, Value>> {
+type Settings = Map<String, Value>;
+
+fn read_settings(path: &Path) -> Option<Settings> {
     match parse_lenient(&text(path)?) {
         Ok(Value::Object(settings)) => Some(settings),
         _ => None,
@@ -168,7 +196,9 @@ fn rules(folder: &Path, cwd: Option<&Path>, env: &Env) -> Rules {
     let managed = managed_settings(env);
     let mut rules = Rules::default();
     for path in settings_files(folder, cwd, env) {
-        let Some(settings) = read_settings(&path) else { continue };
+        let Some(settings) = read_settings(&path) else {
+            continue;
+        };
         let Some((overrides, plugins)) = skill_settings(&settings) else {
             tracing::debug!(path = %path.display(), "ignored the skill settings of a file");
             continue;
@@ -219,7 +249,10 @@ pub(crate) fn added_folders(arguments: &[String]) -> Vec<String> {
 fn strings(value: &Value) -> Option<Vec<String>> {
     match value {
         Value::String(one) => Some(vec![one.clone()]),
-        Value::Array(many) => many.iter().map(|one| one.as_str().map(str::to_owned)).collect(),
+        Value::Array(many) => many
+            .iter()
+            .map(|one| one.as_str().map(str::to_owned))
+            .collect(),
         _ => None,
     }
 }
@@ -242,19 +275,27 @@ fn manifest(plugin: &Path) -> Option<Manifest> {
         Some(skills) => Some(strings(skills)?),
     };
     let off_by_default = read.get("defaultEnabled") == Some(&Value::Bool(false));
-    Some(Manifest { name, skills, off_by_default })
+    Some(Manifest {
+        name,
+        skills,
+        off_by_default,
+    })
 }
 
 /// The declared folders that lie inside the plugin, also behind links.
 fn contained(plugin: &Path, declared: &[String]) -> Vec<PathBuf> {
-    let Ok(real) = plugin.canonicalize() else { return Vec::new() };
+    let Ok(real) = plugin.canonicalize() else {
+        return Vec::new();
+    };
     let plugin = tidy(plugin);
     declared
         .iter()
         .map(|folder| resolve(&plugin, folder))
         .filter(|folder| {
             folder.starts_with(&plugin)
-                && folder.canonicalize().is_ok_and(|folder| folder.starts_with(&real))
+                && folder
+                    .canonicalize()
+                    .is_ok_and(|folder| folder.starts_with(&real))
         })
         .collect()
 }
@@ -272,7 +313,13 @@ fn plugin_roots(
     if !listed.is_empty() {
         return listed
             .into_iter()
-            .map(|folder| if folder == tidy(plugin) { usual.clone() } else { folder })
+            .map(|folder| {
+                if folder == tidy(plugin) {
+                    usual.clone()
+                } else {
+                    folder
+                }
+            })
             .map(|folder| Root::plugin(folder, scope, prefix))
             .collect();
     }
@@ -284,7 +331,10 @@ fn plugin_roots(
         roots.push(plugin.to_owned());
     }
     roots.extend(contained(plugin, declared.unwrap_or_default()));
-    roots.into_iter().map(|folder| Root::plugin(folder, scope, prefix)).collect()
+    roots
+        .into_iter()
+        .map(|folder| Root::plugin(folder, scope, prefix))
+        .collect()
 }
 
 /// Names of folders, and of links that may lead to one.
@@ -324,7 +374,9 @@ fn inline_roots(
     home: &Path,
 ) -> (Vec<Root>, HashSet<String>) {
     let (mut roots, mut names, mut seen) = (Vec::new(), HashSet::new(), HashSet::new());
-    let given = from_arguments.iter().filter_map(|folder| in_folder(cwd, folder));
+    let given = from_arguments
+        .iter()
+        .filter_map(|folder| in_folder(cwd, folder));
     let set = from_environment
         .split(if cfg!(windows) { ';' } else { ':' })
         .map(|folder| env::expand_home(folder.trim(), home))
@@ -336,15 +388,27 @@ fn inline_roots(
         }
         let manifest = manifest(&plugin);
         let name = manifest.as_ref().and_then(|manifest| manifest.name.clone());
-        let Some(name) = name.or_else(|| folder_name(&plugin)) else { continue };
+        let Some(name) = name.or_else(|| folder_name(&plugin)) else {
+            continue;
+        };
         let on = rules.plugins.get(&format!("{name}@inline")).copied();
-        let on = on.unwrap_or(!manifest.as_ref().is_some_and(|manifest| manifest.off_by_default));
+        let on = on.unwrap_or(
+            !manifest
+                .as_ref()
+                .is_some_and(|manifest| manifest.off_by_default),
+        );
         // An organization's setting decides about the name, whichever it is.
         if !on || rules.managed_plugins.contains(&plugin_key(&name)) {
             continue;
         }
         names.insert(plugin_key(&name));
-        roots.extend(plugin_roots(&plugin, "user", &name, manifest.as_ref(), None));
+        roots.extend(plugin_roots(
+            &plugin,
+            "user",
+            &name,
+            manifest.as_ref(),
+            None,
+        ));
     }
     (roots, names)
 }
@@ -360,7 +424,9 @@ fn in_folder(cwd: Option<&Path>, folder: &str) -> Option<PathBuf> {
     }
     match cwd {
         Some(cwd) => Some(resolve(cwd, folder)),
-        None => Path::new(folder).is_absolute().then(|| tidy(Path::new(folder))),
+        None => Path::new(folder)
+            .is_absolute()
+            .then(|| tidy(Path::new(folder))),
     }
 }
 
@@ -378,8 +444,14 @@ struct Marketplace {
 }
 
 fn marketplace(known: &Value) -> Marketplace {
-    let empty = Marketplace { folder: None, plugins: HashMap::new() };
-    let Some(place) = known["installLocation"].as_str().filter(|place| !place.is_empty()) else {
+    let empty = Marketplace {
+        folder: None,
+        plugins: HashMap::new(),
+    };
+    let Some(place) = known["installLocation"]
+        .as_str()
+        .filter(|place| !place.is_empty())
+    else {
         return empty;
     };
     let source = known.get("source");
@@ -389,7 +461,12 @@ fn marketplace(known: &Value) -> Marketplace {
     let folder = source.is_some_and(|source| source["source"] == "directory");
     let mut plugins = HashMap::new();
     let listed = json(&Path::new(place).join(".claude-plugin/marketplace.json"));
-    for entry in listed.as_ref().and_then(|l| l["plugins"].as_array()).into_iter().flatten() {
+    for entry in listed
+        .as_ref()
+        .and_then(|l| l["plugins"].as_array())
+        .into_iter()
+        .flatten()
+    {
         let (Some(name), Some(source)) = (entry["name"].as_str(), entry.get("source")) else {
             continue;
         };
@@ -398,10 +475,16 @@ fn marketplace(known: &Value) -> Marketplace {
             Some(skills) => skills,
             None => None,
         };
-        let listed = Listed { source: source.as_str().map(str::to_owned), skills };
+        let listed = Listed {
+            source: source.as_str().map(str::to_owned),
+            skills,
+        };
         plugins.entry(name.to_owned()).or_insert(listed);
     }
-    Marketplace { folder: folder.then(|| PathBuf::from(place)), plugins }
+    Marketplace {
+        folder: folder.then(|| PathBuf::from(place)),
+        plugins,
+    }
 }
 
 struct Install {
@@ -420,7 +503,11 @@ fn install(record: &Value, base: &Path) -> Option<Install> {
         None => None,
         Some(_) => Some(resolve(base, path("projectPath")?)),
     };
-    Some(Install { scope: scope.to_owned(), path: resolve(base, path("installPath")?), project })
+    Some(Install {
+        scope: scope.to_owned(),
+        path: resolve(base, path("installPath")?),
+        project,
+    })
 }
 
 fn installed_roots(
@@ -429,8 +516,12 @@ fn installed_roots(
     rules: &Rules,
     claimed: &mut HashSet<String>,
 ) -> Vec<Root> {
-    let Some(installed) = json(&plugins.join("installed_plugins.json")) else { return Vec::new() };
-    let Some(installed) = installed["plugins"].as_object() else { return Vec::new() };
+    let Some(installed) = json(&plugins.join("installed_plugins.json")) else {
+        return Vec::new();
+    };
+    let Some(installed) = installed["plugins"].as_object() else {
+        return Vec::new();
+    };
     if !installed.values().all(Value::is_array) {
         return Vec::new();
     }
@@ -474,7 +565,11 @@ fn installed_roots(
             continue;
         }
         let install = installs.swap_remove(present.unwrap_or(0));
-        let scope = if matches!(install.scope.as_str(), "user" | "managed") { "user" } else { "project" };
+        let scope = if matches!(install.scope.as_str(), "user" | "managed") {
+            "user"
+        } else {
+            "project"
+        };
         let (mut listed, mut live) = (Listed::default(), None);
         if let Some((name, place)) = key.rsplit_once('@').filter(|(name, _)| !name.is_empty()) {
             let place = marketplaces
@@ -482,16 +577,22 @@ fn installed_roots(
                 .or_insert_with(|| marketplace(&known[place]));
             listed = place.plugins.get(name).cloned().unwrap_or_default();
             // A marketplace that is a folder is read from there, not from the copy.
-            live = place.folder.as_ref().zip(listed.source.as_ref()).and_then(|(folder, source)| {
-                let live = resolve(folder, source);
-                (live.starts_with(tidy(folder)) && live.exists()).then_some(live)
-            });
+            live =
+                place
+                    .folder
+                    .as_ref()
+                    .zip(listed.source.as_ref())
+                    .and_then(|(folder, source)| {
+                        let live = resolve(folder, source);
+                        (live.starts_with(tidy(folder)) && live.exists()).then_some(live)
+                    });
         }
         // Its list of skills counts only for a plugin at the root of the marketplace.
-        let at_root = listed
-            .source
-            .as_ref()
-            .is_some_and(|source| source.split(['/', '\\']).all(|part| matches!(part, "" | ".")));
+        let at_root = listed.source.as_ref().is_some_and(|source| {
+            source
+                .split(['/', '\\'])
+                .all(|part| matches!(part, "" | "."))
+        });
         let path = live.unwrap_or(install.path);
         let manifest = manifest(&path);
         let name = manifest.as_ref().and_then(|manifest| manifest.name.clone());
@@ -516,7 +617,11 @@ fn dunce(path: &Path) -> Option<PathBuf> {
 /// account is signed in next to its sign-in, where Vanish does not look: with several synced
 /// accounts in one folder their skills are left out.
 fn synced_account(synced: &Path, env: &Env) -> Option<String> {
-    let id = |name: &str| env::get(env, name).filter(|id| ACCOUNT.is_match(id)).map(str::to_lowercase);
+    let id = |name: &str| {
+        env::get(env, name)
+            .filter(|id| ACCOUNT.is_match(id))
+            .map(str::to_lowercase)
+    };
     let named = id("CLAUDE_CODE_ORGANIZATION_UUID").map(|organization| {
         let account = id("CLAUDE_CODE_ACCOUNT_UUID").unwrap_or_else(|| "unbound".to_owned());
         format!("{organization}_{account}")
@@ -532,9 +637,16 @@ fn synced_account(synced: &Path, env: &Env) -> Option<String> {
     }
 }
 
-fn synced_roots(folder: &Path, env: &Env, rules: &Rules, claimed: &mut HashSet<String>) -> Vec<Root> {
+fn synced_roots(
+    folder: &Path,
+    env: &Env,
+    rules: &Rules,
+    claimed: &mut HashSet<String>,
+) -> Vec<Root> {
     let synced = folder.join("plugins/synced");
-    let Some(account) = synced_account(&synced, env) else { return Vec::new() };
+    let Some(account) = synced_account(&synced, env) else {
+        return Vec::new();
+    };
     let account = synced.join(account);
     let list = json(&account.join("manifest.json")).unwrap_or_default();
     let mut roots = Vec::new();
@@ -557,21 +669,34 @@ fn synced_roots(folder: &Path, env: &Env, rules: &Rules, claimed: &mut HashSet<S
             None => name.to_owned(),
         });
         let manifest = manifest(&plugin);
-        let name = manifest.as_ref().and_then(|m| m.name.clone()).unwrap_or_else(|| name.to_owned());
+        let name = manifest
+            .as_ref()
+            .and_then(|m| m.name.clone())
+            .unwrap_or_else(|| name.to_owned());
         let off = rules.plugins.iter().any(|(key, on)| {
-            !on && key.strip_suffix("@synced").is_some_and(|key| plugin_key(key) == plugin_key(&name))
+            !on && key
+                .strip_suffix("@synced")
+                .is_some_and(|key| plugin_key(key) == plugin_key(&name))
         });
         // The first plugin of a name has it.
         if off || !claimed.insert(plugin_key(&name)) {
             continue;
         }
-        roots.extend(plugin_roots(&plugin, "user", &name, manifest.as_ref(), None));
+        roots.extend(plugin_roots(
+            &plugin,
+            "user",
+            &name,
+            manifest.as_ref(),
+            None,
+        ));
     }
     roots
 }
 
 fn head(contents: &str) -> Result<Option<Fields>, ()> {
-    let Some(head) = HEAD.captures(contents) else { return Ok(None) };
+    let Some(head) = HEAD.captures(contents) else {
+        return Ok(None);
+    };
     let head = &head[1];
     let read = |head: &str| frontmatter::fields(head, true);
     let fields = read(head).or_else(|()| {
@@ -583,7 +708,11 @@ fn head(contents: &str) -> Result<Option<Fields>, ()> {
 }
 
 fn skill(root: &Root, single: bool, entry: &str, rules: &Rules) -> Option<ServerProviderSkill> {
-    let path = if single { root.directory.join("SKILL.md") } else { root.directory.join(entry).join("SKILL.md") };
+    let path = if single {
+        root.directory.join("SKILL.md")
+    } else {
+        root.directory.join(entry).join("SKILL.md")
+    };
     let fields = head(&text(&path)?).ok()?;
     let field = |name: &str| fields.as_ref().and_then(|fields| fields.get(name));
     let written = |name: &str| {
@@ -599,22 +728,34 @@ fn skill(root: &Root, single: bool, entry: &str, rules: &Rules) -> Option<Server
     if let Some(prefix) = &root.prefix {
         // Skills in folders are called like the folder; only a plugin that is one skill names it.
         let named = written("name").filter(|_| single).map(|name| {
-            name.strip_prefix(&format!("{prefix}:")).map_or(name.clone(), str::to_owned)
+            name.strip_prefix(&format!("{prefix}:"))
+                .map_or(name.clone(), str::to_owned)
         });
-        let bare = named.filter(|name| !name.is_empty()).unwrap_or_else(|| entry.to_owned());
-        let bare = if root.synced { entry.into() } else { NOT_NAME.replace_all(&bare, "-") };
+        let bare = named
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| entry.to_owned());
+        let bare = if root.synced {
+            entry.into()
+        } else {
+            NOT_NAME.replace_all(&bare, "-")
+        };
         name = format!("{prefix}:{bare}");
         // Only names the composer can call are offered.
         if !MENTION.is_match(&name) || !name.contains(|c: char| c.is_ascii_alphabetic()) {
             return None;
         }
         if root.synced {
-            rule = rules.overrides.get(&name).or_else(|| rules.overrides.get(folder));
+            rule = rules
+                .overrides
+                .get(&name)
+                .or_else(|| rules.overrides.get(folder));
         }
     } else {
         // Claude Code keeps this name for synced skills.
         let reserved = |name: &str| {
-            name.to_lowercase().strip_prefix(SYNCED).is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+            name.to_lowercase()
+                .strip_prefix(SYNCED)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
         };
         if reserved(folder) || written("name").is_some_and(|name| reserved(&name)) {
             return None;
@@ -631,7 +772,8 @@ fn skill(root: &Root, single: bool, entry: &str, rules: &Rules) -> Option<Server
         enabled,
         display_name: None,
         short_description: None,
-        user_invocation_only: (only_user || truth("disable-model-invocation") == Some(true)).then_some(true),
+        user_invocation_only: (only_user || truth("disable-model-invocation") == Some(true))
+            .then_some(true),
         user_invocable: (truth("user-invocable") == Some(false)).then_some(false),
     })
 }
@@ -646,7 +788,10 @@ impl Sources {
         if let Some(folder) = &self.folder {
             return tidy(folder);
         }
-        match env::get(&self.env, "CLAUDE_CONFIG_DIR").map(str::trim).filter(|dir| !dir.is_empty()) {
+        match env::get(&self.env, "CLAUDE_CONFIG_DIR")
+            .map(str::trim)
+            .filter(|dir| !dir.is_empty())
+        {
             Some(dir) => resolve(cwd.unwrap_or(Path::new("")), dir),
             None => self.home().join(".claude"),
         }
@@ -654,12 +799,17 @@ impl Sources {
 
     /// Claude Code's settings that hold on the whole machine: the user's own, and those of an
     /// organization, by which the user's are overruled.
-    pub(crate) fn settings(&self) -> (Option<Map<String, Value>>, Vec<Map<String, Value>>) {
+    pub(crate) fn settings(&self) -> (Option<Settings>, Vec<Settings>) {
         let folder = self.config(None);
         // What an organization's account sends, as Claude Code last stored it.
         let sent = read_settings(&folder.join("remote-settings.json"));
-        let managed = managed_settings(&self.env).into_iter().filter_map(|path| read_settings(&path));
-        (read_settings(&folder.join("settings.json")), managed.chain(sent).collect())
+        let managed = managed_settings(&self.env)
+            .into_iter()
+            .filter_map(|path| read_settings(&path));
+        (
+            read_settings(&folder.join("settings.json")),
+            managed.chain(sent).collect(),
+        )
     }
 
     /// What Claude Code takes for a setting in a folder.
@@ -667,7 +817,7 @@ impl Sources {
         settings_files(&self.config(cwd), cwd, &self.env)
             .into_iter()
             .filter_map(|path| read_settings(&path)?.get(name).cloned())
-            .last()
+            .next_back()
     }
 
     /// The plugin folders set in the user's or an organization's settings.
@@ -675,8 +825,14 @@ impl Sources {
         std::iter::once(folder.join("settings.json"))
             .chain(managed_settings(&self.env))
             .filter_map(|path| read_settings(&path))
-            .filter_map(|settings| Some(variable(&settings, "CLAUDE_CODE_PLUGIN_DIRS")?.as_str()?.to_owned()))
-            .last()
+            .filter_map(|settings| {
+                Some(
+                    variable(&settings, "CLAUDE_CODE_PLUGIN_DIRS")?
+                        .as_str()?
+                        .to_owned(),
+                )
+            })
+            .next_back()
     }
 
     /// The skills for a folder, by name. The first of a name wins. Reads the disk.
@@ -692,17 +848,25 @@ impl Sources {
         }
         roots.push(Root::plain(folder.join("skills"), "user"));
         roots.extend(cwd.map(|cwd| Root::plain(cwd.join(".claude/skills"), "project")));
-        for added in added_folders(&arguments).iter().filter_map(|added| in_folder(cwd, added)) {
+        for added in added_folders(&arguments)
+            .iter()
+            .filter_map(|added| in_folder(cwd, added))
+        {
             roots.push(Root::plain(added.join(".claude/skills"), "project"));
         }
         let synced = folder.join("skills/synced");
         if !rules.hides_synced_skills
             && let Some(account) = synced_account(&synced, env)
         {
-            roots.push(Root { synced: true, ..Root::plugin(synced.join(account), "user", SYNCED) });
+            roots.push(Root {
+                synced: true,
+                ..Root::plugin(synced.join(account), "user", SYNCED)
+            });
         }
         let from_env = self.plugin_folders(&folder);
-        let from_env = from_env.as_deref().or_else(|| env::get(env, "CLAUDE_CODE_PLUGIN_DIRS"));
+        let from_env = from_env
+            .as_deref()
+            .or_else(|| env::get(env, "CLAUDE_CODE_PLUGIN_DIRS"));
         let (inline, mut claimed) = inline_roots(
             &launch::values(&arguments, "plugin-dir"),
             from_env.unwrap_or_default(),
@@ -711,10 +875,14 @@ impl Sources {
             &self.home(),
         );
         roots.extend(inline);
-        let plugins = match env::get(env, "CLAUDE_CODE_PLUGIN_CACHE_DIR").filter(|dir| !dir.is_empty()) {
-            Some(dir) => resolve(cwd.unwrap_or(Path::new("")), env::expand_home(dir, &self.home())),
-            None => folder.join("plugins"),
-        };
+        let plugins =
+            match env::get(env, "CLAUDE_CODE_PLUGIN_CACHE_DIR").filter(|dir| !dir.is_empty()) {
+                Some(dir) => resolve(
+                    cwd.unwrap_or(Path::new("")),
+                    env::expand_home(dir, &self.home()),
+                ),
+                None => folder.join("plugins"),
+            };
         roots.extend(installed_roots(&plugins, cwd, &rules, &mut claimed));
         if !rules.hides_synced_plugins {
             roots.extend(synced_roots(&folder, env, &rules, &mut claimed));
@@ -729,7 +897,10 @@ impl Sources {
             } else {
                 folders(&root.directory)
             };
-            for skill in entries.iter().filter_map(|entry| skill(root, single, entry, &rules)) {
+            for skill in entries
+                .iter()
+                .filter_map(|entry| skill(root, single, entry, &rules))
+            {
                 if names.insert(skill.name.clone()) {
                     skills.push(skill);
                 }
