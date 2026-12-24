@@ -340,6 +340,7 @@ pub struct OrcaMove {
 
 #[class]
 impl OrcaMove {
+    /// Starts moving what was chosen, on the server of this computer.
     pub fn new(picks: OrcaPicks) -> OrcaMove {
         let moved = Rc::<RefCell<Moved>>::default();
         let into = Rc::clone(&moved);
