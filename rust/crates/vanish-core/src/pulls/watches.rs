@@ -220,7 +220,6 @@ impl PullRequests {
             }
             covered.insert(target.key());
             let report = watch::evaluate(&target.state(), &detail.reading(), remarks, now);
-            eprintln!("DEBUG report {report:?}");
             let Some(next) = stored(&report.next, &target.watch) else {
                 continue;
             };
@@ -354,7 +353,6 @@ impl PullRequests {
                     &self.send(&[item]).await
                 };
                 if let Err(error) = alone {
-                    eprintln!("DEBUG refused {error}");
                     tracing::info!(thread = %thread_id, pull = %item.target.pull.url(), %error, "a pull request wake was refused");
                     unsent.insert(item.target.pull.clone());
                 }

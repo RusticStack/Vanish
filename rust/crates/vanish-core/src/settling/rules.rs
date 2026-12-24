@@ -584,10 +584,7 @@ mod tests {
         chat["status"] = json!("failed");
         assert_eq!(judge(&chat, Some(&merged), zero), Verdict::Wait);
         chat["latestRunCompletedAt"] = at(-2 * DAYS);
-        assert_eq!(
-            settled(judge(&chat, Some(&merged), zero)),
-            Some(-DAYS - 1)
-        );
+        assert_eq!(settled(judge(&chat, Some(&merged), zero)), Some(-DAYS - 1));
     }
 
     #[test]

@@ -245,7 +245,7 @@ pub(super) fn snapshot(
                     && previous.state == PullRequestState::Open
                     && previous.updated_at.as_deref() == Some(pull.updated_at.as_str())
             })
-            .and_then(|previous| previous.mergeability.clone())
+            .and_then(|previous| previous.mergeability)
             .unwrap_or(PullRequestMergeability::Unknown),
     };
     ThreadPullRequestSnapshot {
@@ -307,8 +307,8 @@ pub(super) fn says_the_same(
         additions: None,
         deletions: None,
         changed_files: None,
-        review_decision: Some(snapshot.review_decision.clone().flatten()),
-        checks_state: Some(snapshot.checks_state.clone().flatten()),
+        review_decision: Some(snapshot.review_decision.flatten()),
+        checks_state: Some(snapshot.checks_state.flatten()),
         rebase_required: None,
         ..snapshot.clone()
     };

@@ -10,8 +10,8 @@ use vanish_contracts::{
 };
 use vanish_core::dispatch::launch::LaunchHost;
 use vanish_core::model::{BoxFuture, ProviderAdapter as _};
+use vanish_core::pulls::PullRequests;
 use vanish_core::sessions::Sessions;
-use vanish_github::GitHub;
 use vanish_github::pull::{PullRef, PullRequest};
 use vanish_mcp::host::{Fresh, Host, Saved, SecretError};
 use vanish_providers::registry::Providers;
@@ -27,7 +27,7 @@ pub(crate) struct ToolHost {
     pub(crate) providers: Providers,
     pub(crate) launch: Arc<dyn LaunchHost>,
     pub(crate) source: Arc<Source>,
-    pub(crate) github: GitHub,
+    pub(crate) pulls: PullRequests,
     pub(crate) machine: Arc<Machine>,
     pub(crate) secrets: Arc<SecretRequests>,
     /// As it was at the start; only the name can change.
@@ -118,11 +118,12 @@ impl Host for ToolHost {
         &'a self,
         pull: &'a PullRef,
     ) -> BoxFuture<'a, Result<PullRequest, vanish_github::Error>> {
-        Box::pin(self.github.pull_request(pull))
+        Box::pin(self.pulls.read(pull))
     }
 
-    /// Nothing follows the pull requests of chats yet.
-    fn refresh_pull_requests(&self, _pulls: Vec<PullRef>) {}
+    fn refresh_pull_requests(&self, pulls: Vec<PullRef>) {
+        self.pulls.refresh(pulls);
+    }
 
     fn saved_secret<'a>(
         &'a self,

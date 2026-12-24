@@ -17,6 +17,7 @@ use vanish_contracts::{
     VcsRefreshStatusInput, VcsRemoveWorktreeInput, VcsStatusInput, VcsStatusSubscriptionInput,
     VcsSwitchRefInput, methods as m,
 };
+use vanish_core::model::SettingsSource as _;
 use vanish_git::branches::{CreateRefInput, CreateRefResult, SwitchRefInput, SwitchRefResult};
 use vanish_git::refs::ListRefsResult;
 use vanish_git::review::{BranchCommitsResult, FileContents, PreviewResult};
@@ -146,7 +147,11 @@ pub(super) async fn report_activity(
     connection: Arc<Connection>,
     input: ClientActivityReportInput,
 ) -> Result<(), Never> {
-    connection.server.background.report(&connection.id, input);
+    let server = &connection.server;
+    server.background.report(&connection.id, input);
+    if server.background.somebody_looks(&server.records.settings.settings()) {
+        server.core.pulls.somebody_looks();
+    }
     Ok(())
 }
 

@@ -367,7 +367,13 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     );
     let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
     let repositories = Arc::new(Repositories::new(Arc::clone(&identities)));
-    let core = Core::new(&records, &disk, Arc::clone(&repositories));
+    let core = Core::new(
+        &records,
+        &disk,
+        Arc::clone(&repositories),
+        github,
+        source.control.clone(),
+    );
     let threads = Threads::new(
         core.env.clone(),
         Arc::clone(&core.dispatcher) as _,
@@ -386,6 +392,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     let host = Arc::new(WorkflowHost {
         records: records.clone(),
         source: Arc::clone(&source.host),
+        pulls: core.pulls.clone(),
         secrets: Arc::clone(&secrets),
         threads: threads.clone(),
         environment_id: environment.id.clone(),
@@ -406,7 +413,6 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         Arc::clone(&wake),
         workflow::Config {
             directory: paths.workflows_dir.clone(),
-            github: github.clone(),
         },
     )
     .await?;
@@ -668,7 +674,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     // Behind a socket file agents have no address to reach their tools at.
     let origin = options.socket.is_none().then(|| address.clone());
     let offer = origin.and_then(|origin| {
-        agents_tools(&server, github, &descriptor, origin)
+        agents_tools(&server, &descriptor, origin)
             .inspect_err(|error| tracing::error!(error, "agents get no tools of Vanish"))
             .ok()
     });
@@ -691,7 +697,6 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
 /// Vanish's own tools, for the agents of its chats.
 fn agents_tools(
     server: &Arc<Server>,
-    github: GitHub,
     descriptor: &Value,
     origin: String,
 ) -> Result<Offer, String> {
@@ -714,7 +719,7 @@ fn agents_tools(
             providers: server.providers.clone(),
             launch: Arc::clone(&server.launch_host),
             source: Arc::clone(&server.source),
-            github,
+            pulls: server.core.pulls.clone(),
             machine: Arc::clone(&server.machine),
             secrets: Arc::clone(&server.secrets),
             descriptor,
@@ -729,8 +734,8 @@ fn agents_tools(
 }
 
 /// What follows from commands, once recovery has run.
-fn start_core(server: &Arc<Server>, replay: bool) -> [JoinHandle<()>; 2] {
-    let replay = replay
+fn start_core(server: &Arc<Server>, is_replay: bool) -> [JoinHandle<()>; 2] {
+    let replay = is_replay
         .then(|| Replay::new(server.core.env.clone()))
         .and_then(|agent| {
             agent
@@ -762,6 +767,15 @@ fn start_core(server: &Arc<Server>, replay: bool) -> [JoinHandle<()>; 2] {
             tracing::error!(%error, "reactions to what agents do have stopped");
         }
     });
+    // A development server leaves the GitHub account of its user alone.
+    if !is_replay {
+        let pulls = server.core.pulls.clone();
+        server.spawn(async move {
+            if let Err(error) = pulls.run().await {
+                tracing::error!(%error, "the pull requests of chats are not followed any more");
+            }
+        });
+    }
     let reactors = Arc::clone(&server.core.reactors);
     let mut changes = server.settings.subscribe();
     let (settings, workflows) = (Arc::clone(&server.records.settings), server.workflows.clone());

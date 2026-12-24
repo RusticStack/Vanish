@@ -9,10 +9,13 @@ use vanish_core::dispatch::{Completions, Dispatcher};
 use vanish_core::effects::{Effects, Host};
 use vanish_core::ids::RandomIds;
 use vanish_core::model::{BoxFuture, Error};
+use vanish_core::pulls::PullRequests;
 use vanish_core::react::Reactors;
 use vanish_core::sessions::Sessions;
 use vanish_core::streams::{CoreStreams, Live};
 use vanish_git::checkpoint::Checkpoints;
+use vanish_github::GitHub;
+use vanish_github::source::SourceControl;
 
 use crate::disk::Disk;
 use crate::host::records::{Clock, Records};
@@ -33,6 +36,7 @@ pub(crate) struct Core {
     pub(crate) dispatcher: Arc<Dispatcher>,
     pub(crate) streams: Arc<CoreStreams>,
     pub(crate) reactors: Arc<Reactors>,
+    pub(crate) pulls: PullRequests,
     /// The dispatcher only borrows it.
     _offers: Arc<Offers>,
 }
@@ -42,6 +46,8 @@ impl Core {
         records: &Records,
         disk: &Disk,
         repositories: Arc<Repositories>,
+        github: GitHub,
+        control: SourceControl,
     ) -> Self {
         let clock = Arc::new(Clock);
         let env = Env {
@@ -66,6 +72,8 @@ impl Core {
         let offers = Arc::new(Offers(Arc::clone(&reactors)));
         let borrowed: Weak<dyn Completions> = Arc::downgrade(&(Arc::clone(&offers) as _));
         dispatcher.use_completions(borrowed);
+        let commands = Arc::clone(&dispatcher) as _;
+        let pulls = PullRequests::new(env.clone(), commands, github, control);
         let opened = {
             let sessions = Arc::clone(&sessions);
             move |thread_id: &ThreadId| sessions.viewed(thread_id)
@@ -73,6 +81,7 @@ impl Core {
         Self {
             dispatcher,
             reactors,
+            pulls,
             _offers: offers,
             streams: Arc::new(
                 CoreStreams::new(env.clone(), live).with_opened(opened).with_repository_identities(move |folder| {

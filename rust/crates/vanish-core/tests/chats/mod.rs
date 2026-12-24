@@ -18,6 +18,7 @@ use vanish_core::ids::RandomIds;
 use vanish_core::model::{Clock as _, DomainEvent, ProjectCommit, SettingsSource, Write};
 use vanish_core::pulls::PullRequests;
 use vanish_core::sessions::Sessions;
+use vanish_core::sessions::replay::{self, ReplayConfig};
 use vanish_core::store::{Store, reads};
 use vanish_core::streams::Live;
 use vanish_core::testing::{StepClock, decode};
@@ -74,7 +75,17 @@ pub async fn start(store: Store, clock: Arc<StepClock>, fake: Fake) -> Server {
         clock: Arc::clone(&clock) as _,
         settings: Arc::clone(&settings) as _,
     };
-    let sessions = Sessions::new(env.clone(), Arc::new(Live::default()), Vec::new());
+    // Lets a message start a run; no effect worker is here to open its session.
+    let codex = replay::adapter(
+        env.clone(),
+        ReplayConfig {
+            instance_id: decode(&json!("codex"), "id").unwrap(),
+            attachments_dir: fake.dir.path().join("attachments"),
+            longest_pause: Some(Duration::ZERO),
+        },
+    );
+    let live = Arc::new(Live::default());
+    let sessions = Sessions::new(env.clone(), live, vec![Arc::new(codex)]);
     let dispatcher = Arc::new(Dispatcher::new(env.clone(), sessions));
     let git = Git::new(GitOptions::default());
     let paths = DriverPaths {
