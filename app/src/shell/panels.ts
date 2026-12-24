@@ -318,9 +318,10 @@ export const setPanelWidth = (width: number) => (setting("sharedPanelWidth") ? s
 
 /** The terminals under the chat; on a phone they are a page like the other panels. */
 export function setTerminalOpen(open: boolean) {
-  if (onPhone()) return open ? openSurface("terminal") : closeSurface("terminal");
   if (open) byHand();
-  here((state) => ({ ...state, terminal: open }));
+  if (!onPhone()) here((state) => ({ ...state, terminal: open }));
+  else if (open) openSurface("terminal");
+  else closeSurface("terminal");
 }
 export const toggleTerminal = () => setTerminalOpen(!untracked(panel).terminal);
 
