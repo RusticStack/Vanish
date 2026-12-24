@@ -10,7 +10,7 @@ mod support;
 
 use serde_json::{Value, json};
 use support::World;
-use vanish_contracts::ThreadId;
+use vanish_contracts::{ProviderInstanceId, ThreadId};
 use vanish_mcp::catalog::Catalog;
 use vanish_mcp::token::Tokens;
 
@@ -55,7 +55,7 @@ async fn only_a_program_without_a_token_is_let_in() {
     let page = format!("http://127.0.0.1:{port}");
     let ended = Tokens::new().unwrap().issue(&vanish_mcp::token::Origin {
         thread_id: ThreadId::new("thread:caller").unwrap(),
-        instance_id: "codex".parse().unwrap(),
+        instance_id: ProviderInstanceId::new("codex").unwrap(),
     });
     let ended = format!("Bearer {ended}");
     let wrong: [&[(&str, &str)]; 5] = [
@@ -172,15 +172,15 @@ async fn it_does_what_the_user_may() {
     assert_eq!(first["threadId"], again["threadId"]);
     assert_eq!(first["modelSelection"], model);
     let id = ThreadId::new(first["threadId"].as_str().unwrap()).unwrap();
-    let shell = world
+    let chat = world
         .env
         .store
-        .read(move |conn| vanish_core::read::thread_shell(conn, &id))
+        .read(move |conn| vanish_core::store::reads::thread(conn, &id))
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(shell.launched_from, None);
-    assert_eq!(shell.runtime_mode.as_str(), "auto-accept-edits");
+    assert_eq!(chat.launched_from, None);
+    assert_eq!(chat.runtime_mode.as_str(), "auto-accept-edits");
     let launches = world.commands().await;
     let launches = launches.iter().filter(|(_, kind)| kind == "thread.create");
     assert_eq!(launches.count(), 1);
