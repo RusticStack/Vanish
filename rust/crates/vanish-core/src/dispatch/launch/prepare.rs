@@ -15,11 +15,10 @@ use vanish_contracts::{
     BranchNamingMode, ChatAttachment, CommandId, ModelSelection, OrchestrationMessageContext,
     OrchestrationV2LinkOrigin, OrchestrationV2ProviderFailureClass as FailureClass,
     OrchestrationV2RunStatus as RunStatus,
-    OrchestrationV2ThreadLaunchWorkspaceStrategyWorktree as Worktree,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as ItemStatus,
-    OrchestrationV2TurnItemSystemNotice, ProjectId, ProviderInteractionMode, RunId, RuntimeMode,
-    ThreadId, WorktreeSetupSnapshotSetupScript, WorktreeSetupStageId as Stage,
-    WorktreeSetupStageStatus as Status, WorktreeSubmodules, lit,
+    OrchestrationV2ThreadLaunchWorkspaceStrategyWorktree as Worktree, OrchestrationV2TurnItem,
+    OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2TurnItemSystemNotice, ProjectId,
+    ProviderInteractionMode, RunId, RuntimeMode, ThreadId, WorktreeSetupSnapshotSetupScript,
+    WorktreeSetupStageId as Stage, WorktreeSetupStageStatus as Status, WorktreeSubmodules, lit,
 };
 use vanish_git::GitFailureReason;
 use vanish_git::branch_name::{Naming, branch_name_from_title, generated_branch_name};
@@ -30,9 +29,7 @@ use vanish_git::worktree::{
 };
 use vanish_github::clone::parse_progress_line;
 use vanish_setup::{Begin, End, WorkspaceHold};
-use vanish_workspace::taskfolders::{
-    Create, Plan, ProjectCommands, Remove, left_out_detail,
-};
+use vanish_workspace::taskfolders::{Create, Plan, ProjectCommands, Remove, left_out_detail};
 use vanish_workspace::types::Cancel;
 
 use super::check::{base_ref_missing, blocking, previous_checkout};
@@ -41,9 +38,7 @@ use super::{
     WorkspaceStrategy, branch,
 };
 use crate::ids;
-use crate::model::{
-    DomainEvent, Error, EventBody, EventMeta, IdRequest, ProjectRecord, Write,
-};
+use crate::model::{DomainEvent, Error, EventBody, EventMeta, IdRequest, ProjectRecord, Write};
 use crate::sessions::bridge::{Failure, provider_failure};
 
 /// Git redraws on every percent; clients get one update a second.
@@ -267,7 +262,7 @@ impl Launches {
                 Ok(publication) => {
                     let stopped = publication.events.iter().any(|stored| {
                         matches!(&stored.event, DomainEvent::RunUpdated(event)
-                            if event.payload.id == run_id && ended(event.payload.status.clone()))
+                            if event.payload.id == run_id && ended(event.payload.status))
                     });
                     if stopped {
                         break;
@@ -357,14 +352,24 @@ impl Launches {
                     _ => None,
                 };
                 let stages = vec![Stage::SetupScript, Stage::Agent];
-                self.setups.begin(thread_id, begin(base_ref, branch, stages));
+                self.setups
+                    .begin(thread_id, begin(base_ref, branch, stages));
                 true
             }
             _ => false,
         };
         let mut attempt = Attempt::default();
         let result = self
-            .steps(preparation, &project, thread_id, run_id, hold, stop, tracked, &mut attempt)
+            .steps(
+                preparation,
+                &project,
+                thread_id,
+                run_id,
+                hold,
+                stop,
+                tracked,
+                &mut attempt,
+            )
             .await;
         match &result {
             Ok(()) => {
@@ -555,7 +560,8 @@ impl Launches {
                         let thread_id = thread_id.clone();
                         let ends = async move {
                             let exit = completion.await?;
-                            launches.script_ended(&thread_id, &cwd, exit, runs_alongside_agent)
+                            launches
+                                .script_ended(&thread_id, &cwd, exit, runs_alongside_agent)
                                 .await
                         };
                         if runs_alongside_agent {
@@ -578,8 +584,7 @@ impl Launches {
         check(stop)?;
         self.setups.mark_uncancellable(thread_id);
         let agent = |status| {
-            self.setups
-                .status(thread_id, Stage::Agent, status, None);
+            self.setups.status(thread_id, Stage::Agent, status, None);
         };
         agent(Status::Running);
         if let Some(run_id) = run_id {
@@ -688,8 +693,8 @@ impl Launches {
         let project = settings.project_settings_overrides.get(project_id);
         (
             project
-                .and_then(|project| project.branch_naming_mode.clone())
-                .unwrap_or_else(|| settings.branch_naming_mode.clone()),
+                .and_then(|project| project.branch_naming_mode)
+                .unwrap_or(settings.branch_naming_mode),
             project
                 .and_then(|project| project.branch_name_prefix.clone())
                 .unwrap_or_else(|| settings.branch_name_prefix.clone()),
@@ -744,7 +749,10 @@ impl Launches {
                 && !request.message.trim_start().starts_with(title)
                 && let Some(name) = branch_name_from_title(&thread.title)
             {
-                return Ok(generated_branch_name(&name, Naming::Static { prefix: &prefix }));
+                return Ok(generated_branch_name(
+                    &name,
+                    Naming::Static { prefix: &prefix },
+                ));
             }
         }
         self.host.generate_branch_name(request).await
@@ -759,9 +767,7 @@ impl Launches {
         preparation: &Preparation,
         thread_id: &ThreadId,
     ) -> ProjectCommands {
-        Asker::of(preparation, thread_id)
-            .permission(self)
-            .await
+        Asker::of(preparation, thread_id).permission(self).await
     }
 
     fn script_request(
@@ -783,9 +789,9 @@ impl Launches {
             worktree_path: worktree_path.to_owned(),
             may_run: Arc::new(move || {
                 let (launches, asker) = (launches.clone(), asker.clone());
-                Box::pin(async move {
-                    asker.permission(&launches).await == ProjectCommands::Permitted
-                })
+                Box::pin(
+                    async move { asker.permission(&launches).await == ProjectCommands::Permitted },
+                )
             }),
             on_output_line: follow.then(|| {
                 Arc::new(move |line: &str| {
@@ -968,19 +974,19 @@ impl Launches {
                         made.clone(),
                     )),
                 };
-                let created = git
-                    .create_worktree(&input, &options, stop)
-                    .await
-                    .map_err(|error| {
-                        let missing = error.command_error().is_some_and(|error| {
-                            error.reason == Some(GitFailureReason::RefNotFound)
-                        });
-                        if missing && !stop.is_cancelled() {
-                            Stopped::Failed(base_ref_missing(project, base_ref))
-                        } else {
-                            git_failed(stop, &error)
-                        }
-                    })?;
+                let created =
+                    git.create_worktree(&input, &options, stop)
+                        .await
+                        .map_err(|error| {
+                            let missing = error.command_error().is_some_and(|error| {
+                                error.reason == Some(GitFailureReason::RefNotFound)
+                            });
+                            if missing && !stop.is_cancelled() {
+                                Stopped::Failed(base_ref_missing(project, base_ref))
+                            } else {
+                                git_failed(stop, &error)
+                            }
+                        })?;
                 (created.worktree.path, created.worktree.ref_name)
             }
             Some(plan) => {
@@ -1252,9 +1258,8 @@ impl Launches {
     ) -> Result<(), Error> {
         let env = self.dispatcher.env.clone();
         let (thread_id, run_id) = (thread_id.clone(), run_id.clone());
-        let message = format!(
-            "Could not rename the worktree branch, so it stays {branch}. {error}"
-        );
+        let message =
+            format!("Could not rename the worktree branch, so it stays {branch}. {error}");
         self.dispatcher
             .env
             .store

@@ -240,13 +240,16 @@ impl ShellText {
     }
 }
 
+/// Thread ids, newest settled first, and how many more settled threads each project has.
+pub type OlderSettled = (Vec<ThreadId>, Vec<(ProjectId, u64)>);
+
 /// The settled threads below a point of the settled list, for a client that was not sent them.
 pub(crate) fn older_settled(
     conn: &Connection,
     before: (DateTimeUtc, Option<&ThreadId>),
     projects: Option<&[ProjectId]>,
     limit: usize,
-) -> Result<(Vec<ThreadId>, Vec<(ProjectId, u64)>), Error> {
+) -> Result<OlderSettled, Error> {
     let mut sql = String::from(
         "SELECT id, project_id FROM threads
          WHERE settled_at IS NOT NULL AND deleted_at IS NULL AND archived_at IS NULL

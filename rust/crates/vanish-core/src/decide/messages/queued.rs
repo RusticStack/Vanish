@@ -1,15 +1,13 @@
 //! A message that waits in the queue behind the run that holds the thread.
 
 use vanish_contracts::{
-    MessageId, OrchestrationV2ContextHandoffStrategy,
-    OrchestrationV2ConversationMessage as Message,
     OrchestrationV2ExecutionNodeStatus as NodeStatus, OrchestrationV2ProviderThread,
     OrchestrationV2ProviderThreadStatus as ProviderThreadStatus, OrchestrationV2Run,
     OrchestrationV2RunAttemptReason as AttemptReason,
     OrchestrationV2RunAttemptStatus as AttemptStatus, OrchestrationV2RunStatus as RunStatus,
     OrchestrationV2ThreadReference, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2TurnItemUserMessage,
-    OrchestrationV2UserMessageInputIntent as Intent, RunId, lit,
+    OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2UserMessageInputIntent as Intent,
+    RunId,
 };
 
 use super::*;
