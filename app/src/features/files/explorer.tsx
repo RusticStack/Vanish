@@ -6,7 +6,7 @@ import { attempt, putContext, contextId, draftKey, focusRegion, type ChatFolderS
 import type { Folder } from "./documents";
 import { copyText, editorEntries, reveal, revealLabel, saveCopy, wantedFolder, type Workspace } from "./open";
 import { fileName, wholePath } from "./paths";
-import { renderMarkdown } from "./state";
+import { setRendered } from "./state";
 
 const isMarkdown = (path: string) => /\.(md|mdx|markdown|mdown|mkd)$/i.test(path);
 
@@ -94,7 +94,7 @@ export function FileExplorer(props: {
           label: "Open preview",
           icon: "eye",
           onSelect: () => {
-            renderMarkdown(false, true);
+            setRendered("markdown", false, true);
             props.onOpen(path, { preview: false, focus: false });
           },
         },
