@@ -1,6 +1,6 @@
 // The sidebar of the real servers: the module `Sidebar` of vanish-native, as signals.
 import { signal, untracked } from "nsh";
-import { Sidebar } from "vanish-native";
+import { Sidebar, type SidebarProject } from "vanish-native";
 import { liveList, liveValue } from "../../shell/api";
 import { hour24 } from "./clock";
 import type { SidebarData } from "./data";
@@ -13,6 +13,9 @@ export function liveSidebar(): SidebarData {
   const list = liveList(Sidebar);
   const summary = liveValue({ now: Sidebar.summary, onChange: Sidebar.onSummary });
   const projects = liveValue({ now: Sidebar.projects, onChange: Sidebar.onProjects });
+  const index = (list: SidebarProject[]) => new Map(list.map((project) => [project.key, project]));
+  const byKey = signal(index(Sidebar.projects()));
+  Sidebar.onProjects((list) => byKey.set(index(list)));
 
   // A thread that wakes, or a grace period that ends, changes the list without any news.
   let waiting: number | null = null;
@@ -49,6 +52,7 @@ export function liveSidebar(): SidebarData {
     row: list.row,
     summary,
     projects,
+    project: (key) => byKey().get(key),
     setOptions: Sidebar.setOptions,
     menu: Sidebar.menu,
     details: ({ server, thread }) => Sidebar.details(server, thread),
@@ -78,5 +82,7 @@ export function liveSidebar(): SidebarData {
     },
     messages,
     setProjectPinned: Sidebar.setProjectPinned,
+    moveToProject: ({ server, thread }, project) => Sidebar.moveToProject(server, thread, project),
+    becomeProject: ({ server, thread }) => Sidebar.becomeProject(server, thread),
   };
 }

@@ -39,21 +39,21 @@ const members: ChatRef[] = [{ server: "local", thread: "g1" }, { server: "local"
 const cards: [string, Row][] = [
   ["draft:1", { kind: "draft", draft: { draft: "new/local/harbor", server: "local", projectId: "harbor", project: "harbor", preview: "Look at why the nightly backup is twice as large since Tuesday", open: false } }],
   ["divider", { kind: "divider" }],
-  ["local/pin", thread("pin", "Refactor the event queue", { section: "pinned", pinned: true, inWorktree: true, pullRequest: pull(42, "open", "passing"), pullRequests: 3 })],
-  ["local/run", thread("run", "Fix the flaky upload test", { status: "working", statusSince: ago(4 * MINUTE), providers: ["codex", "claude"], subagents: 2, pullRequest: pull(41, "draft", "failing"), pullRequests: 1 })],
-  ["local/ask", thread("ask", "Add rate limits to the public routes", { status: "approval", recedes: false })],
-  ["studio/why", thread("why", "Why does the sidebar flicker on resize?", { server: "studio", project: "orchard", status: "input", recedes: false })],
-  ["local/done", thread("done", "Write the setup guide", { project: "lantern", status: "done", recedes: false, unread: true, providers: ["antigravity"], pullRequest: pull(38, "merged"), pullRequests: 1 })],
-  ["group:g", { kind: "group", group: { group: "g", collapseKey: "active:g", section: "active", name: "Release 2.0", icon: { kind: "emoji", value: "\u{1F680}", color: null }, members, partial: false, collapsed: false, active: false, status: "none", pullRequests: 0, wakesAt: null } }],
-  ["local/g1", thread("g1", "Collect the breaking changes", { look: "member", group: "g", status: "failed", recedes: false })],
-  ["local/g2", thread("g2", "Draft the announcement", { look: "member", group: "g", lastInGroup: true, retitling: true })],
-  ["studio/limit", thread("limit", "Seed the database with sample orchards", { server: "studio", project: "orchard", status: "limited", recedes: false })],
-  ["studio/off", thread("off", "Measure the cold start on the small machine", { server: "studio", project: "orchard", status: "reconnecting" })],
-  ["local/woke", thread("woke", "Check the certificate before it expires", { project: null, status: "woke", recedes: false })],
+  ["local:pin", thread("pin", "Refactor the event queue", { section: "pinned", pinned: true, inWorktree: true, pullRequest: pull(42, "open", "passing"), pullRequests: 3 })],
+  ["local:run", thread("run", "Fix the flaky upload test", { status: "working", statusSince: ago(4 * MINUTE), providers: ["codex", "claude"], subagents: 2, pullRequest: pull(41, "draft", "failing"), pullRequests: 1 })],
+  ["local:ask", thread("ask", "Add rate limits to the public routes", { status: "approval", recedes: false })],
+  ["studio:why", thread("why", "Why does the sidebar flicker on resize?", { server: "studio", project: "orchard", status: "input", recedes: false })],
+  ["local:done", thread("done", "Write the setup guide", { project: "lantern", status: "done", recedes: false, unread: true, providers: ["antigravity"], pullRequest: pull(38, "merged"), pullRequests: 1 })],
+  ["group:active:g", { kind: "group", group: { group: "g", collapseKey: "active:g", section: "active", name: "Release 2.0", icon: { kind: "emoji", value: "\u{1F680}", color: null }, members, partial: false, collapsed: false, active: false, status: "none", pullRequests: 0, wakesAt: null } }],
+  ["local:g1", thread("g1", "Collect the breaking changes", { look: "member", group: "g", status: "failed", recedes: false })],
+  ["local:g2", thread("g2", "Draft the announcement", { look: "member", group: "g", lastInGroup: true, retitling: true })],
+  ["studio:limit", thread("limit", "Seed the database with sample orchards", { server: "studio", project: "orchard", status: "limited", recedes: false })],
+  ["studio:off", thread("off", "Measure the cold start on the small machine", { server: "studio", project: "orchard", status: "reconnecting" })],
+  ["local:woke", thread("woke", "Check the certificate before it expires", { project: null, status: "woke", recedes: false })],
   ["shelf:snoozed", { kind: "shelf", shelf: { section: "snoozed", count: 1, open: true, first: true } }],
-  ["local/sleep", thread("sleep", "Ask the vendor about the new tariff", { look: "slim", section: "snoozed", project: "lantern", wakesAt: Date.now() + 20 * HOUR })],
+  ["local:sleep", thread("sleep", "Ask the vendor about the new tariff", { look: "slim", section: "snoozed", project: "lantern", wakesAt: Date.now() + 20 * HOUR })],
   ["shelf:settled", { kind: "shelf", shelf: { section: "settled", count: 34, open: true, first: false } }],
-  ["local/old", thread("old", "Ideas for the release notes", { look: "slim", section: "settled", project: null, time: ago(50 * HOUR) })],
+  ["local:old", thread("old", "Ideas for the release notes", { look: "slim", section: "settled", project: null, time: ago(50 * HOUR) })],
   ["more", { kind: "more", more: { project: null, count: 25, less: false } }],
 ];
 
@@ -92,12 +92,14 @@ export function sampleSidebar(): SidebarData {
     keys: () => [...rows().keys()],
     row: (key) => {
       const found = rows().get(key) ?? { kind: "divider" };
-      const row = key === "local/run" && found.thread ? { ...found, thread: { ...found.thread, subagents: subagents() } } : found;
+      const row = key === "local:run" && found.thread ? { ...found, thread: { ...found.thread, subagents: subagents() } } : found;
       const open = options()?.open;
       return row.thread && open?.server === row.thread.server && open.thread === row.thread.thread ? { ...row, thread: { ...row.thread, open: true } } : row;
     },
     summary: () => ({ empty: null }),
     projects: () => projects,
+    project: (key) => projects.find((project) => project.key === key),
+    searchProjects: (query) => projects.filter((project) => project.title.includes(query.trim().toLowerCase())).map((project) => project.key),
     setOptions: options.set,
     menu: (chats) => ({ ...state, count: chats.length, pinned: chats.filter((chat) => chat.thread === "pin").length }),
     details: () => details,

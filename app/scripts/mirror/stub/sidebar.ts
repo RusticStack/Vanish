@@ -656,6 +656,10 @@ export interface SidebarModule {
   tick(): void;
   /** What a menu over these threads has to know; null when all of them are gone. */
   menu(chats: (SidebarChat)[]): SidebarMenu | null;
+  /** Moves a thread to a project of its server. The conversation goes along, files stay in their folder. */
+  moveToProject(server: string, thread: string, project: string): Promise<void>;
+  /** Makes a project of the folder in which a thread without one works. */
+  becomeProject(server: string, thread: string): Promise<void>;
   /** The hover card of a thread; null when it is gone. */
   details(server: string, thread: string): SidebarDetails | null;
   /** The snooze menu of a server. `utc_offset` is in minutes. */
@@ -759,5 +763,5 @@ export const Sidebar: SidebarModule = {
   keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading" }), onSummary: none, projects: () => [], onProjects: none,
   setOptions() {}, tick() {}, menu: () => null, details: () => null, snoozes: () => [], run: done, undo: done, next: () => null,
   dropTarget: () => null, drop: done, dropProject: () => null, canSnoozeGroup: () => false, runGroup: done, renameGroup: done,
-  search: () => [], recent: () => [], searchProjects: () => [], rank: () => [], searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
+  search: () => [], recent: () => [], searchProjects: () => [], rank: () => [], moveToProject: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
 };

@@ -1,13 +1,14 @@
 // Above the list: search, which projects and servers it shows, and a new thread.
-import { computed, Scroll, signal, Text, View, type InputRef } from "nsh";
-import { client, navigate, shortcutFor } from "../../shell/api";
+import { computed, Scroll, signal, Text, untracked, View, type InputRef } from "nsh";
+import { client, navigate, shiftHeld, shortcutFor } from "../../shell/api";
 import { Button, cx, focusRing, Icon, Input, Popover, ProjectIcon, SearchInput } from "../../ui";
-import { newThread } from "./actions";
+import { newThread, newThreadIn } from "./actions";
 import { Choice } from "./choice";
 import { sidebarData, type ProjectEntry } from "./data";
 import { addProject } from "./add-project";
 import { pinProject } from "./menus";
-import { query, recentSearches, setQuery } from "./search";
+import { findProjects } from "./move-dialog";
+import { query, recentSearches, searchFocus, setQuery } from "./search";
 import { scoped, scopeTo, toggleServer, viewed } from "./state";
 
 function ProjectLine(props: { project: ProjectEntry; close: () => void }) {
@@ -25,7 +26,7 @@ function ProjectLine(props: { project: ProjectEntry; close: () => void }) {
         if (!event.modifiers.shift) props.close();
       }}
     >
-      <ProjectIcon name={props.project.title} size="xs" />
+      <ProjectIcon name={props.project.title} mark={props.project.icon} size="xs" />
       <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.project.title}</Text>
       <View class={props.project.pinned ? "flex" : "hidden group-hover:flex"}>
         <Button
@@ -48,11 +49,8 @@ function ScopeMenu() {
   const open = signal(false);
   const filter = signal("");
   const close = () => open.set(false);
-  const found = computed(() => {
-    const words = filter().trim().toLowerCase();
-    return sidebarData().projects().filter((project) => project.title.toLowerCase().includes(words));
-  });
-  const first = computed(() => scoped()[0]?.title);
+  const found = computed(() => findProjects(filter()));
+  const first = () => scoped()[0];
   const servers = () => client().connections();
   const filtered = () => viewed("hiddenServers").some((key) => servers().some((server) => server.server === key));
   return (
@@ -76,7 +74,7 @@ function ScopeMenu() {
             accessibilityLabel={scoped().length > 0 ? `Shown: ${scoped().map((project) => project.title).join(", ")}` : "Filter threads"}
             hint="Filter by project"
           >
-            {first() ? <ProjectIcon name={first()!} size="xs" /> : undefined}
+            {first() ? <ProjectIcon name={first()!.title} mark={first()!.icon} size="xs" /> : undefined}
           </Button>
       }
     >
@@ -115,9 +113,10 @@ export function Header() {
   const searching = computed(() => query() !== "");
   return (
     <View class="flex-row items-center gap-1 px-2 pb-2">
+      <View class="min-w-0 flex-1" {...searchFocus}>
       <SearchInput
         bare
-        class="min-w-0 flex-1 hover:bg-sidebar-hover focus-within:border-ring/70 focus-within:bg-sidebar-hover"
+        class="hover:bg-sidebar-hover focus-within:border-ring/70 focus-within:bg-sidebar-hover"
         placeholder="Search"
         accessibilityLabel="Search threads"
         ref={(input) => (field = input)}
@@ -127,16 +126,17 @@ export function Header() {
         onSubmit={recentSearches.add}
         trailing={searching() ? <Button size="icon-micro" variant="ghost-muted" icon="x" accessibilityLabel="Clear thread search" onPress={() => setQuery("")} /> : undefined}
       />
+      </View>
       <ScopeMenu />
       <Button
         size="icon-sm"
         variant="ghost"
         icon="square-pen"
         accessibilityLabel="New thread"
-        hint="New thread"
+        hint="New thread, with Shift in this project"
         keys={shortcutFor("chat.new")}
         disabled={none()}
-        onPress={newThread}
+        onPress={() => (untracked(shiftHeld) ? newThread() : newThreadIn())}
       />
     </View>
   );

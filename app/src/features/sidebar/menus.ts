@@ -1,9 +1,11 @@
 // The menus of a thread, a group and a project folder. They read their state when they open.
 import { Clipboard, untracked } from "nsh";
 import { attempt, chatKey, navigate, prompt, setting, shortcutFor, type ChatRef } from "../../shell/api";
+import { popOut } from "../../shell/popout";
 import { toast, type MenuEntry } from "../../ui";
 import { act } from "./actions";
-import { sidebarData, type FolderRow, type GroupRow, type GroupVerb, type ProjectEntry, type ThreadRow } from "./data";
+import { rowKey, sidebarData, type FolderRow, type GroupRow, type GroupVerb, type ProjectEntry, type ThreadRow } from "./data";
+import { askMove } from "./move-dialog";
 import { askSnooze } from "./snooze-dialog";
 import { chosen, renaming, toggleGroup } from "./state";
 
@@ -59,12 +61,16 @@ export function threadEntries(row: ThreadRow): MenuEntry[] {
       : { label: times(settled ? "Un-settle" : "Settle", state.count), icon: settled ? "undo-2" : "circle-check", keys: many ? undefined : shortcutFor("thread.settle"), onSelect: () => void act(chats, { verb: settled ? "unsettle" : "settle" }) },
     state.canMarkUnread > 0 && { label: times("Mark unread", state.count), icon: "mail-open", onSelect: () => void act(chats, { verb: "markUnread" }) },
     "separator",
-    !many && { label: "Rename…", icon: "pencil", keys: shortcutFor("thread.rename"), onSelect: () => renaming.set(chatKey(chat)) },
+    !many && { label: "Rename…", icon: "pencil", keys: shortcutFor("thread.rename"), onSelect: () => renaming.set(rowKey(chat)) },
     { label: state.retitling > 0 ? "Regenerating…" : times("Regenerate title", state.count), icon: "sparkles", disabled: state.retitling > 0, onSelect: () => void act(chats, { verb: "retitle" }) },
     state.groups != null && { label: state.grouped > 0 ? "Move to group" : "Add to group", icon: "folder-input", items: groups },
     state.grouped > 0 && { label: "Remove from group", icon: "ungroup", onSelect: () => void act(chats, { verb: "ungroup" }) },
+    state.canMove && { label: "Move to project…", icon: "folder", disabled: state.running > 0, onSelect: () => askMove(chat) },
+    state.canBecomeProject && { label: "Turn into project", icon: "folder-plus", disabled: state.running > 0, onSelect: () => void attempt("Could not make a project", sidebarData().becomeProject(chat)) },
     "separator",
-    !many && { label: "Copy", icon: "copy", items: [
+    !many && setting("threadPopoutWindowsEnabled") && { label: "Pop out", icon: "app-window", onSelect: () => popOut(chat) },
+    !many && { label: "Copy link", icon: "link", onSelect: () => void copy(`vanish://thread/${chatKey(chat)}`, "Link") },
+    !many && { label: "Copy other", icon: "copy", items: [
       { label: "Thread ID", onSelect: () => void copy(row.thread, "Thread ID") },
       state.branch != null && { label: "Branch", onSelect: () => void copy(state.branch!, "Branch") },
       state.path != null && { label: "Path", onSelect: () => void copy(state.path!, "Path") },
@@ -108,7 +114,7 @@ async function renameGroup(key: string, row: GroupRow) {
 }
 
 export const findEntry = (key: string | null | undefined): ProjectEntry | undefined =>
-  key == null ? undefined : sidebarData().projects().find((project) => project.key === key);
+  key == null ? undefined : sidebarData().project(key);
 
 export function draftIn(project: ProjectEntry) {
   const member = project.members[0];

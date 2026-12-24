@@ -1,7 +1,7 @@
 // What the sidebar remembers on this device: what is folded, filtered and selected.
 import { batch, computed, effect, signal, Storage, untracked } from "nsh";
-import { chatKey, client, currentChat, draftKey, route, setting, unsentChats, type ChatRef } from "../../shell/api";
-import { sidebarData, type Options, type ProjectEntry } from "./data";
+import { client, currentChat, draftKey, route, setting, unsentChats, type ChatRef } from "../../shell/api";
+import { rowKey, sidebarData, type Options, type ProjectEntry } from "./data";
 
 /** Kept between starts. */
 interface View {
@@ -166,7 +166,7 @@ export function toggleSelected(key: string) {
 /** Selects the threads from the last chosen one, else the open one, to `key`. */
 export function selectTo(key: string) {
   const open = untracked(currentChat);
-  const from = anchor ?? (open ? chatKey(open) : key);
+  const from = anchor ?? (open ? rowKey(open) : key);
   const data = sidebarData();
   const threads = untracked(() => data.keys().filter((item) => data.row(item).kind === "thread"));
   const a = threads.indexOf(from);
@@ -179,7 +179,7 @@ export function selectTo(key: string) {
 /** The chats an action on `chat` means: the selection when it is part of it. */
 export function chosen(chat: ChatRef): ChatRef[] {
   const keys = untracked(selected);
-  if (!keys.has(chatKey(chat)) || keys.size < 2) return [chat];
+  if (!keys.has(rowKey(chat)) || keys.size < 2) return [chat];
   const data = sidebarData();
   return untracked(() =>
     data.keys().flatMap((key) => {

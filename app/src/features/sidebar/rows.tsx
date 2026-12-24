@@ -1,24 +1,25 @@
 // The lines between threads: drafts, group and project headings, shelves, "show more".
 import { signal, Text, View } from "nsh";
-import { clearContexts, navigate, setDraft } from "../../shell/api";
-import { Button, ContextMenu, cx, focusRing, Icon, ProjectIcon } from "../../ui";
+import { clearContexts, navigate, setDraft, setting } from "../../shell/api";
+import { Button, ContextMenu, cx, focusRing, Icon, markBackground, ProjectIcon } from "../../ui";
 import { sidebarData, type DraftRow, type FolderRow, type GroupRow, type MoreRow, type ShelfRow } from "./data";
-import { DropLine, folderDrag, rowDrag } from "./drag";
+import { DropLine, folderDrag, rowDrag, takes } from "./drag";
 import { draftIn, findEntry, folderEntries, groupEntries } from "./menus";
+import { ProjectBadge } from "./project-badge";
 import { showMoreSettled, toggleGroup, toggleProjectFolder, toggleProjectRest, toggleShelf } from "./state";
 import { StatusMark, statusWords } from "./status";
 import { ThreadLine } from "./thread-row";
 
 const press = "rounded-md hover:bg-sidebar-hover";
+const tint = (icon: GroupRow["icon"]) => (setting("sidebarThreadGroupTint") ? markBackground(icon) : undefined);
 
 function Group(props: { id: string; row: GroupRow }) {
-  const icon = () => props.row.icon;
   return (
     <ContextMenu
       items={groupEntries(props.id, props.row)}
       trigger={
         <View
-          class={cx("min-h-9 flex-row items-center gap-1.5 px-2.5", press, focusRing, props.row.collapsed && props.row.active && "bg-sidebar-active")}
+          class={cx("min-h-9 flex-row items-center gap-1.5 px-2.5", press, focusRing, tint(props.row.icon), props.row.collapsed && props.row.active && "bg-sidebar-active")}
           role="button"
           focusable
           accessible
@@ -29,8 +30,8 @@ function Group(props: { id: string; row: GroupRow }) {
           {...rowDrag(() => props.id)}
         >
           <Icon name={props.row.collapsed ? "chevron-right" : "chevron-down"} size="xs" tone="sidebar-muted" />
-          <If when={icon()?.kind === "emoji" && icon()?.value} else={<Icon name="folder" size="sm" tone="sidebar-muted" />}>
-            {(emoji) => <Text class="text-sm">{emoji()}</Text>}
+          <If when={props.row.icon} else={<Icon name="folder" size="sm" tone="sidebar-muted" />}>
+            {(mark) => <ProjectIcon name={props.row.name} mark={mark()} size="xs" />}
           </If>
           <Text class="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">{props.row.name}</Text>
           <If when={props.row.wakesAt != null}><Icon name="alarm-clock" size="xs" tone="sidebar-muted" /></If>
@@ -53,7 +54,7 @@ function Folder(props: { id: string; row: FolderRow }) {
       items={folderEntries(props.row)}
       trigger={
         <View
-          class={cx("group min-h-8 flex-row items-center gap-2.5 px-2.5", press, focusRing)}
+          class={cx("group min-h-8 flex-row items-center gap-2.5 px-2.5", press, focusRing, takes(props.id) && "bg-sidebar-active")}
           role="button"
           focusable
           accessible
@@ -63,7 +64,7 @@ function Folder(props: { id: string; row: FolderRow }) {
           onPress={() => toggleProjectFolder(props.row.project)}
           {...folderDrag(() => props.id)}
         >
-          <ProjectIcon name={props.row.title} size="xs" />
+          <ProjectBadge project={props.row.project} title={props.row.title} />
           <Text class="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground">{props.row.title}</Text>
           <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
           <If when={props.row.dot}>{(dot) => <View class={cx("size-1.5 rounded-full", dots[dot()])} />}</If>
@@ -139,7 +140,7 @@ function Draft(props: { row: DraftRow }) {
         >
           <View class="min-h-5 flex-row items-center gap-1.5">
             <Icon name="pencil" size="xs" tone="warning" />
-            <If when={title()}><ProjectIcon name={title()!} size="xs" /></If>
+            <If when={title()}>{(name) => <ProjectBadge project={props.row.project} title={name()} />}</If>
             <Text class="min-w-0 flex-1 truncate text-xs text-sidebar-muted-foreground">{title() ?? "No project"}</Text>
             <View class="hidden group-hover:flex">
               <Button size="icon-micro" variant="ghost-muted" icon="x" hint="Discard draft" onPress={discard} />

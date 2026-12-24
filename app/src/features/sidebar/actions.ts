@@ -2,6 +2,7 @@
 // and its way back after.
 import { signal, untracked } from "nsh";
 import { chatKey, client, confirm, currentChat, findThread, navigate, setting, type ChatRef } from "../../shell/api";
+import { openPalette } from "../../shell/Palette";
 import { toast } from "../../ui";
 import { sidebarData, type Action, type Verb } from "./data";
 import { clearSelection, scoped } from "./state";
@@ -96,6 +97,14 @@ export function openThread(chat: ChatRef) {
   clearSelection();
   navigate({ name: "chat", chat });
   client().markRead(chat);
+}
+
+/** A new chat in the one project there is or that is shown; with several the palette asks. */
+export function newThreadIn() {
+  const projects = untracked(() => (scoped().length > 0 ? scoped() : sidebarData().projects()));
+  const only = projects.length === 1 ? projects[0]!.members[0] : undefined;
+  if (only) navigate({ name: "draft", server: only.server, projectId: only.id });
+  else openPalette("new-thread");
 }
 
 /** A new chat where the user is: the one project shown, else the open chat's, else the first. */

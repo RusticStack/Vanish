@@ -99,14 +99,14 @@ function Form(props: { chats: ChatRef[] }) {
             </Popover>
           </Field>
           <Field label="Time" class="flex-1">
-            <Input accessibilityLabel="Time" value={time()} onChange={(value) => { time.set(value); problem.set(null); }} onSubmit={submit} />
+            <Input autoFocus accessibilityLabel="Time" value={time()} onChange={(value) => { time.set(value); problem.set(null); }} onSubmit={submit} />
           </Field>
         </View>
       </If>
       <If when={mode() === "duration"}>
         <View class="flex-row gap-3">
           <Field label="Snooze for" class="flex-1">
-            <Input accessibilityLabel="Snooze for" value={amount()} onChange={(value) => { amount.set(value); problem.set(null); }} onSubmit={submit} />
+            <Input autoFocus accessibilityLabel="Snooze for" value={amount()} onChange={(value) => { amount.set(value); problem.set(null); }} onSubmit={submit} />
           </Field>
           <Field label="Unit" class="flex-1">
             <Select

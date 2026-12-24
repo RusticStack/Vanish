@@ -2,8 +2,9 @@
 // project to another place. Rust says what a drop there means; a row draws the line where it
 // would land.
 import { signal, untracked, View } from "nsh";
-import { attempt, setting } from "../../shell/api";
+import { attempt, setting, type ChatRef } from "../../shell/api";
 import { sidebarData, type DropTarget } from "./data";
+import { askMove } from "./move-dialog";
 import { setView } from "./state";
 
 interface Hover {
@@ -16,9 +17,12 @@ interface Hover {
 }
 
 const hover = signal<Hover | null>(null);
+/** The folder a dragged thread would move to. */
+const into = signal<string | null>(null);
+export const takes = (key: string) => into() === key;
 
 /** Something is held over the list. */
-export const dragging = () => hover() !== null;
+export const dragging = () => hover() !== null || into() !== null;
 
 /** Where the line is drawn on a row, if on this one. */
 function edge(key: string): "before" | "after" | null {
@@ -99,5 +103,43 @@ const projects: Way = {
 /** The drag props of a thread or a group. */
 export const rowDrag = (key: () => string) => drag(key, false, threads);
 
-/** The drag props of a project; only the manual order can be changed. */
-export const folderDrag = (key: () => string) => (untracked(() => setting("sidebarProjectSortOrder")) === "manual" ? drag(key, true, projects) : {});
+/** The thread of a dragged row, if the project of `folder` can take it. */
+function movable(dragged: unknown, folder: string): ChatRef | null {
+  if (!isKey(dragged)) return null;
+  return untracked(() => {
+    const thread = sidebarData().row(dragged).thread;
+    const project = sidebarData().row(folder).folder?.project;
+    if (!thread || !project || thread.project === project) return null;
+    const chat = { server: thread.server, thread: thread.thread };
+    const known = sidebarData().project(project)?.members.some((member) => member.server === chat.server);
+    const menu = known ? sidebarData().menu([chat]) : null;
+    return menu?.canMove && menu.running === 0 ? chat : null;
+  });
+}
+
+/** The drag props of a project. Its place changes only in the manual order; a thread dropped on it
+ *  moves there, after a question. */
+export function folderDrag(key: () => string) {
+  const sorted = drag(key, true, projects);
+  const isManual = () => untracked(() => setting("sidebarProjectSortOrder")) === "manual";
+  return {
+    get dragValue() {
+      return isManual() ? key() : undefined;
+    },
+    canDrop: (value: unknown) => (isManual() && sorted.canDrop(value)) || movable(value, key()) !== null,
+    onDragOver: (event: { value: unknown; y: number; height: number }) => {
+      if (isKey(event.value) && !isFolder(event.value)) into.set(key());
+      else sorted.onDragOver(event);
+    },
+    onDragLeave: () => {
+      if (untracked(into) === key()) into.set(null);
+      sorted.onDragLeave();
+    },
+    onDrop: (event: { value: unknown }) => {
+      if (untracked(into) !== key()) return sorted.onDrop();
+      into.set(null);
+      const chat = movable(event.value, key());
+      if (chat) askMove(chat, untracked(() => sidebarData().row(key()).folder?.project ?? null));
+    },
+  };
+}

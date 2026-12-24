@@ -1,15 +1,16 @@
 // One thread in the list, as a card of three lines or as a single line. Rows are reused for
 // other threads while scrolling, so nothing of a thread is remembered here: it is read from the row.
 import { signal, Text, untracked, View, type InputRef, type JSX } from "nsh";
-import { PullRequestBadge, type ChatRef } from "../../shell/api";
-import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Input, Kbd, Menu, ProjectIcon, ProviderIcon, Spinner } from "../../ui";
+import { PullRequestBadge, setting, type ChatRef } from "../../shell/api";
+import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Input, Kbd, markBackground, Menu, ProviderIcon, Spinner } from "../../ui";
 import { act, openThread } from "./actions";
 import { ago, MINUTE, until, useClock } from "./clock";
-import type { ThreadRow } from "./data";
+import { sidebarData, type ThreadRow } from "./data";
 import { ThreadDetails } from "./details";
 import { DropLine, dragging, rowDrag } from "./drag";
 import { jumpHints } from "./keys";
-import { findEntry, snoozeEntries, threadEntries } from "./menus";
+import { snoozeEntries, threadEntries } from "./menus";
+import { ProjectBadge } from "./project-badge";
 import { clearSelection, isSelected, renaming, selectionSize, selectTo, toggleSelected } from "./state";
 import { StatusMark, statusWords } from "./status";
 
@@ -122,10 +123,9 @@ function End(props: { id: string; row: ThreadRow; jump: number | null }) {
 }
 
 function Mark(props: { row: ThreadRow; class?: string }) {
-  const project = () => findEntry(props.row.project);
   return (
     <If when={props.row.projectTitle} else={<Icon name="message-square" size="sm" tone="sidebar-muted" class={props.class} />}>
-      <ProjectIcon name={props.row.projectTitle!} size="xs" class={props.class} />
+      {(title) => <ProjectBadge project={props.row.project} title={title()} class={props.class} />}
     </If>
   );
 }
@@ -219,6 +219,12 @@ function Line(props: { id: string; row: ThreadRow; jump: number | null }) {
   );
 }
 
+/** The color of the group it is listed under, if the setting asks for it. */
+function groupTint(row: ThreadRow) {
+  if (row.look !== "member" || !row.group || !setting("sidebarThreadGroupTint")) return undefined;
+  return markBackground(sidebarData().row(`group:${row.section}:${row.group}`)?.group?.icon);
+}
+
 const insets = { card: "px-2.5 py-2", slim: "min-h-9 px-2.5 py-1", folder: "min-h-9 py-1 pl-9 pr-2.5", folderTwoLines: "py-1.5 pl-9 pr-2.5", member: "py-1.5 pl-6 pr-2.5" };
 
 export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | null }): JSX.Element {
@@ -243,7 +249,7 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
               class={cx(
                 "group my-0.5 justify-center rounded-md data-dragging:opacity-50",
                 insets[props.row.look],
-                props.row.open ? "bg-sidebar-active" : isSelected(props.id) ? "bg-sidebar-selected" : "hover:bg-sidebar-hover",
+                props.row.open ? "bg-sidebar-active" : isSelected(props.id) ? "bg-sidebar-selected" : cx(groupTint(props.row), "hover:bg-sidebar-hover"),
                 props.row.recedes && !props.row.open && props.row.status !== "none" && "opacity-70",
                 focusRing,
               )}

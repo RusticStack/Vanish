@@ -7,34 +7,31 @@ import { addProject } from "./add-project";
 import { sidebarData } from "./data";
 import { focusSearch, Header } from "./header";
 import { RowView, shelfPush } from "./rows";
-import { query, SearchResults } from "./search";
+import { query, RecentSearches, SearchResults } from "./search";
 import { scoped, scopeTo, setView, useOptions } from "./state";
 
 /** Why the list is empty, and the way out. */
 function Nothing() {
   const empty = computed(() => sidebarData().summary().empty);
   const names = () => (scoped().length === 1 ? scoped()[0]!.title : "these projects");
+  const words = () => {
+    switch (empty()) {
+      case "noProjects": return "No projects yet";
+      case "noneActiveInScope": return `No active threads in ${names()}`;
+      case "noneInScope": return `No threads in ${names()} yet`;
+      case "noneOnServers": return "No threads on the selected servers";
+      default: return "No threads yet";
+    }
+  };
   return (
     <View class="gap-2 px-2.5 py-3">
-      {empty() === "loading" ? (
+      <If when={empty() === "loading"} else={<Text class="text-xs text-sidebar-muted-foreground">{words()}</Text>}>
         <View class="gap-3" accessible accessibilityLabel="Loading threads">
           <Skeleton class="h-14 w-full" />
           <Skeleton class="h-14 w-full" />
           <Skeleton class="h-14 w-full" />
         </View>
-      ) : (
-        <Text class="text-xs text-sidebar-muted-foreground">
-          {empty() === "noProjects"
-            ? "No projects yet"
-            : empty() === "noneActiveInScope"
-              ? `No active threads in ${names()}`
-              : empty() === "noneInScope"
-                ? `No threads in ${names()} yet`
-                : empty() === "noneOnServers"
-                  ? "No threads on the selected servers"
-                  : "No threads yet"}
-        </Text>
-      )}
+      </If>
       <If when={empty() === "noProjects"}><Button variant="outline" size="sm" class="self-start" icon="plus" label="Add project" onPress={() => addProject()} /></If>
       <If when={empty() === "noneActiveInScope" || empty() === "noneInScope"}>
         <Button variant="outline" size="sm" class="self-start" label="Show all projects" onPress={() => scopeTo(null)} />
@@ -86,6 +83,7 @@ export function Sidebar() {
   return (
     <View class="min-h-0 flex-1">
       <Header />
+      <RecentSearches />
       <If when={query().trim() === ""} else={<SearchResults />}>
         <List
           ref={(ref) => (list = ref)}

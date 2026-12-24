@@ -2,6 +2,7 @@
 import { AddProjectHost } from "./add-project";
 import { CloneNotices } from "./clones";
 import { useThreadCommands } from "./keys";
+import { MoveDialog } from "./move-dialog";
 import { PullRequestHost } from "./pull-request";
 import { SnoozeDialog } from "./snooze-dialog";
 
@@ -12,6 +13,7 @@ export function ThreadsHost() {
       <AddProjectHost />
       <CloneNotices />
       <PullRequestHost />
+      <MoveDialog />
       <SnoozeDialog />
     </>
   );

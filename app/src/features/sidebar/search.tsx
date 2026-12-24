@@ -1,9 +1,10 @@
 // Search over titles and messages. Rust ranks and cuts the excerpts; this shows them.
 import { computed, effect, List, signal, Storage, Text, untracked, View } from "nsh";
-import { Button, cx, focusRing, Icon, ProjectIcon, Spinner } from "../../ui";
+import { Button, cx, focusRing, Icon, Spinner } from "../../ui";
 import { openThread } from "./actions";
 import { ago } from "./clock";
 import { sidebarData, type SearchHit } from "./data";
+import { ProjectBadge } from "./project-badge";
 
 const text = signal("");
 export const query = () => text();
@@ -23,6 +24,21 @@ function keep(list: readonly string[]) {
   recent.set(list);
   void Storage.setItem(KEY, JSON.stringify(list)).catch((error) => console.warn("recent searches could not be saved", error));
 }
+
+const focused = signal(false);
+let leaving: number | null = null;
+/** For the views around the field and around the recent searches: going from one to the other
+ *  keeps them open. */
+export const searchFocus = {
+  onFocusIn: () => {
+    if (leaving !== null) clearTimeout(leaving);
+    leaving = null;
+    focused.set(true);
+  },
+  onFocusOut: () => {
+    leaving = setTimeout(() => focused.set(false), 100);
+  },
+};
 
 export const recentSearches = {
   list: () => recent(),
@@ -49,7 +65,7 @@ function Hit(props: { hit: SearchHit }) {
     >
       <View class="min-h-5 flex-row items-center gap-1.5">
         <If when={props.hit.projectTitle} else={<Icon name="message-square" size="sm" tone="sidebar-muted" />}>
-          {(title) => <ProjectIcon name={title()} size="xs" />}
+          {(title) => <ProjectBadge project={props.hit.project} title={title()} />}
         </If>
         <Text class={cx("min-w-0 flex-1 truncate text-sm", props.hit.settled ? "text-sidebar-muted-foreground" : "text-sidebar-foreground")}>{props.hit.title}</Text>
         <If when={props.hit.pullRequest != null}><Text class="text-xs text-sidebar-muted-foreground">{`#${props.hit.pullRequest}`}</Text></If>
@@ -103,8 +119,8 @@ export function SearchResults() {
 
 export function RecentSearches() {
   return (
-    <If when={recent().length > 0}>
-      <View class="px-2 pb-2">
+    <If when={focused() && text() === "" && recent().length > 0}>
+      <View class="px-2 pb-2" role="group" accessibilityLabel="Recent searches" {...searchFocus}>
         <Each of={recent()} key={(words) => words}>
           {(words) => <Button variant="ghost-muted" size="compact" class="justify-start" icon="clock" label={words()} onPress={() => text.set(words())} />}
         </Each>

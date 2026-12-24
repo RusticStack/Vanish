@@ -38,6 +38,8 @@ export interface SidebarData {
   row(key: string): SidebarRow;
   summary(): SidebarSummary;
   projects(): readonly SidebarProject[];
+  /** The project of a key from `projects()`. */
+  project(key: string): SidebarProject | undefined;
   setOptions(options: SidebarOptions): void;
   /** Null when all of them are gone. */
   menu(chats: SidebarChat[]): SidebarMenu | null;
@@ -71,6 +73,10 @@ export interface SidebarData {
   /** How the last `lookUp` stands. */
   messages(): "idle" | "searching" | "failed";
   setProjectPinned(project: string, pinned: boolean): Promise<void>;
+  /** `project` is a member's id on the thread's server. */
+  moveToProject(chat: SidebarChat, project: string): Promise<void>;
+  /** Makes a project of the folder in which a thread without one works. */
+  becomeProject(chat: SidebarChat): Promise<void>;
 }
 
 let data: SidebarData | null = null;
@@ -80,3 +86,6 @@ export const sidebarData = () => (data ??= Live.fixtures() ? fixtureSidebar() : 
 
 /** Other data in its place, before anything is drawn: the pictures' samples. */
 export const provideSidebarData = (other: SidebarData) => void (data = other);
+
+/** The key of a thread's row, as Rust makes it. */
+export const rowKey = (chat: SidebarChat) => `${chat.server}:${chat.thread}`;

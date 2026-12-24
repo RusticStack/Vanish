@@ -36,6 +36,31 @@ test("the filter, and the dialogs", async () => {
   await app.press("Clone");
   await app.waitFor("label:Repository");
   await app.screenshot(`${SHOTS}/add-project-clone.png`);
+  await app.press("New project");
+  await app.waitFor("label:Project name");
+  await app.screenshot(`${SHOTS}/add-project-new.png`);
+  await app.keyboard.press("escape");
+  await app.rightClick("role:button[Refactor the event queue]");
+  await app.press("role:menuitem[Move to project…]");
+  await app.waitFor("role:dialog[Move thread to project]");
+  await app.screenshot(`${SHOTS}/move.png`);
+}, SLOW);
+
+test("the palette's search, and a chat on a pull request", async () => {
+  const app = await open("../../../App.tsx", { platform: "windows", width: 1100, height: 780, storage: settings() });
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.keyboard.press("mod+k");
+  await app.waitFor("Recent threads");
+  await app.screenshot(`${SHOTS}/palette.png`);
+  await app.type("label:Commands", "the");
+  await app.waitFor("Threads");
+  await app.screenshot(`${SHOTS}/palette-search.png`);
+  await app.clear("label:Commands");
+  await app.type("label:Commands", "from pull request");
+  await app.keyboard.press("enter");
+  await app.type("label:Pull request", "#42");
+  await app.waitFor("Show the tide tables offline");
+  await app.screenshot(`${SHOTS}/pull-request.png`);
 }, SLOW);
 
 test("the hover card", async () => {

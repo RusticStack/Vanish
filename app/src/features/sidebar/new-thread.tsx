@@ -6,6 +6,7 @@ import { Button, cx, EmptyState, focusRing, Icon, Input, Popover, ProjectIcon } 
 import { addProject } from "./add-project";
 import { Choice } from "./choice";
 import { sidebarData, type ProjectEntry } from "./data";
+import { findProjects } from "./move-dialog";
 
 interface Target {
   server: string;
@@ -34,7 +35,7 @@ function Line(props: { project: ProjectEntry; chosen: boolean; onPress: () => vo
       accessibilityState={{ checked: props.chosen }}
       onPress={() => props.onPress()}
     >
-      <ProjectIcon name={props.project.title} size="xs" />
+      <ProjectIcon name={props.project.title} mark={props.project.icon} size="xs" />
       <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.project.title}</Text>
       <If when={props.project.pinned}><Icon name="pin" size="xs" /></If>
       <If when={props.chosen}><Icon name="check" size="sm" tone="foreground" /></If>
@@ -45,10 +46,7 @@ function Line(props: { project: ProjectEntry; chosen: boolean; onPress: () => vo
 function ProjectPicker(props: Target) {
   const open = signal(false);
   const filter = signal("");
-  const found = computed(() => {
-    const words = filter().trim().toLowerCase();
-    return sidebarData().projects().filter((project) => project.title.toLowerCase().includes(words));
-  });
+  const found = computed(() => findProjects(filter()));
   const title = () => entryOf(props)?.title ?? "no project";
   const choose = (projectId: string | null, server = props.server) => {
     open.set(false);

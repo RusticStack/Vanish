@@ -62,6 +62,9 @@ const markColors: Record<string, { text: string; tint: string; back: string }> =
 /** The colors a project's mark can have, in the order they are offered. */
 export const projectColors = Object.keys(markColors);
 
+/** The quiet color behind a mark, for what belongs to it. */
+export const markBackground = (mark: ProjectMark | null | undefined) => markColors[mark?.color ?? ""]?.back;
+
 const isIcon = (name: string): name is IconName => name in icons;
 
 /** A project's mark: its own picture or icon, else its letters on a color of its name. */
