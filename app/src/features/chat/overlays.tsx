@@ -130,7 +130,7 @@ export function Minimap(props: { view: ChatView; position: Position; room: numbe
           {(mark) => (
             <View class="pointer-events-none absolute left-12 w-80 gap-1 rounded-xl border border-border bg-popover p-3 shadow-lg">
               <Text class="truncate text-sm font-medium text-popover-foreground">{mark().text || "User message"}</Text>
-              {mark().answer ? <Text class="line-clamp-3 text-sm text-muted-foreground">{mark().answer}</Text> : null}
+              <If when={mark().answer}>{(answer) => <Text class="line-clamp-3 text-sm text-muted-foreground">{answer()}</Text>}</If>
             </View>
           )}
         </If>

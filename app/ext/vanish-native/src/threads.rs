@@ -198,7 +198,7 @@ fn unread(thread: &ThreadShell) -> bool {
     }
 }
 
-fn provider(config: Option<&ServerConfig>, thread: &ThreadShell) -> Option<Provider> {
+pub fn provider(config: Option<&ServerConfig>, thread: &ThreadShell) -> Option<Provider> {
     let instance = config?
         .providers
         .iter()

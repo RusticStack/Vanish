@@ -4,6 +4,7 @@ pub(crate) mod apply;
 mod data;
 pub(crate) mod history;
 mod items;
+mod names;
 pub(crate) mod visibility;
 
 pub use data::{
@@ -12,3 +13,4 @@ pub use data::{
     RuntimeRequest, Subagent, Thread,
 };
 pub use items::{TurnItem, TurnItemExt};
+pub use names::{handoff_label, model_name, switch_label};

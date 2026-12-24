@@ -15,7 +15,7 @@ use crate::re::Matches as _;
 use crate::row::{Icon, Source, Surface, Text, Tone, ToolSource, ToolStatus, WorkEntry};
 use crate::text::{collapse_whitespace, trimmed, wire};
 use crate::tool::activity::{self, Activity};
-use crate::tool::{command, output, t3};
+use crate::tool::{command, output, own};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Action {
@@ -57,7 +57,7 @@ impl Action {
             Self::Read => Icon::Eye,
             Self::Edit => Icon::SquarePen,
             Self::Command => Icon::Terminal,
-            Self::ThreadCreate => Icon::T3Code,
+            Self::ThreadCreate => Icon::Vanish,
             Self::Browser => Icon::Browser,
             Self::Device => Icon::Device,
             Self::Search => Icon::Globe,
@@ -68,8 +68,8 @@ impl Action {
     }
 }
 
-/// The T3 tool a line stands for.
-pub(crate) struct T3Presentation {
+/// The Vanish tool a line stands for.
+pub(crate) struct OwnTool {
     pub name: String,
     pub icon: Icon,
     pub action: Option<Action>,
@@ -111,7 +111,9 @@ pub(crate) fn detail(item: &TurnItem) -> Option<Cow<'_, str>> {
         }
         TurnItem::Error(v) => Some(Cow::Owned(provider_error(v).1)),
         TurnItem::ApprovalRequest(v) => Some(Cow::Owned(
-            v.prompt.clone().unwrap_or_else(|| wire(&v.request_kind)),
+            v.prompt
+                .clone()
+                .unwrap_or_else(|| wire(&v.request_kind).into()),
         )),
         _ => None,
     }
@@ -184,7 +186,7 @@ pub(crate) fn tool_output(item: &TurnItem) -> Cow<'_, Value> {
     }
 }
 
-/// The name a T3 tool definition is looked up by.
+/// The name a Vanish tool definition is looked up by.
 pub(crate) fn tool_name<'a>(item: &'a TurnItem, raw_label: &'a str) -> &'a str {
     if let TurnItem::DynamicTool(v) = item
         && let Some(name) = v.tool_name.as_deref().filter(|name| !name.is_empty())
@@ -192,30 +194,30 @@ pub(crate) fn tool_name<'a>(item: &'a TurnItem, raw_label: &'a str) -> &'a str {
         return name;
     }
     match tool_title(item) {
-        Some(title) if t3::definition(title, &Value::Null).is_some() => title,
+        Some(title) if own::definition(title, &Value::Null).is_some() => title,
         _ => raw_label,
     }
 }
 
-pub(crate) fn definition(item: &TurnItem, raw_label: &str) -> Option<&'static t3::Definition> {
-    t3::definition(tool_name(item, raw_label), &tool_input(item))
+pub(crate) fn definition(item: &TurnItem, raw_label: &str) -> Option<&'static own::Definition> {
+    own::definition(tool_name(item, raw_label), &tool_input(item))
 }
 
-pub(crate) fn t3_presentation(
+pub(crate) fn own_tool(
     item: &TurnItem,
     raw_label: &str,
     status: Option<ToolStatus>,
-) -> Option<T3Presentation> {
+) -> Option<OwnTool> {
     let definition = definition(item, raw_label)?;
     let input = tool_input(item);
     let result = tool_output(item);
-    let failed = t3::result_failed(&result);
+    let failed = own::result_failed(&result);
     let status = if failed {
         Some(ToolStatus::Failed)
     } else {
         status
     };
-    Some(T3Presentation {
+    Some(OwnTool {
         name: definition.label(status, &input),
         icon: definition.icon,
         action: Action::pull_request(definition.summary),
@@ -224,7 +226,7 @@ pub(crate) fn t3_presentation(
 
 /// GitHub, for the short rows about a pull request: watching and linking it,
 /// and being woken by it.
-fn pull_request_link(item: &TurnItem, presentation: Option<&T3Presentation>) -> Option<String> {
+fn pull_request_link(item: &TurnItem, presentation: Option<&OwnTool>) -> Option<String> {
     if let TurnItem::Notification(v) = item {
         let vanish_contracts::OrchestrationV2NotificationSource::Monitor(monitor) = &v.source
         else {
@@ -239,12 +241,12 @@ fn pull_request_link(item: &TurnItem, presentation: Option<&T3Presentation>) -> 
         ));
     }
     presentation?.action?;
-    t3::pull_request_link(&tool_input(item), &tool_output(item))
+    own::pull_request_link(&tool_input(item), &tool_output(item))
 }
 
 fn is_command_title(value: &str) -> bool {
     matches!(
-        t3::without_completed(value),
+        own::without_completed(value),
         "Ran command" | "Run command" | "Command"
     )
 }
@@ -357,9 +359,9 @@ re!(GREP, r"(?i)(?-u:\b)grep(?-u:\b)");
 fn is_local_code_search(item: &TurnItem, raw_label: &str) -> bool {
     match item {
         TurnItem::FileSearch(_) => true,
-        TurnItem::WebSearch(_) => {
-            GREP.hits(t3::without_completed(tool_title(item).unwrap_or(raw_label)))
-        }
+        TurnItem::WebSearch(_) => GREP.hits(own::without_completed(
+            tool_title(item).unwrap_or(raw_label),
+        )),
         _ => false,
     }
 }
@@ -367,7 +369,7 @@ fn is_local_code_search(item: &TurnItem, raw_label: &str) -> bool {
 fn action_of(
     item: &TurnItem,
     raw_label: &str,
-    presentation: Option<&T3Presentation>,
+    presentation: Option<&OwnTool>,
     viewed: bool,
     tool_like: bool,
 ) -> Action {
@@ -446,7 +448,7 @@ fn indicates_failure(
     if !tool_like || matches!(item, TurnItem::Reasoning(_)) {
         return false;
     }
-    if definition(item, raw_label).is_some() && t3::result_failed(&tool_output(item)) {
+    if definition(item, raw_label).is_some() && own::result_failed(&tool_output(item)) {
         return true;
     }
     if let TurnItem::CommandExecution(v) = item {
@@ -738,7 +740,7 @@ fn display_label(facts: &Facts<'_>, tone: Tone, paths: Paths<'_>) -> String {
             thought
         };
     }
-    if let Some(presentation) = t3_presentation(item, raw_label, status) {
+    if let Some(presentation) = own_tool(item, raw_label, status) {
         return presentation.name;
     }
     if let Some(label) = command_description(item, status, display_failed) {
@@ -796,7 +798,7 @@ fn display_label(facts: &Facts<'_>, tone: Tone, paths: Paths<'_>) -> String {
     if action == Action::Read && !viewed {
         return "Read file".to_owned();
     }
-    capitalized(t3::without_completed(
+    capitalized(own::without_completed(
         tool_title(item)
             .filter(|t| !t.is_empty())
             .unwrap_or(raw_label),
@@ -878,7 +880,7 @@ pub(crate) fn tool_facts(item: &TurnItem) -> ToolFacts {
     };
     let (source, source_kind) = match retained {
         Some((source, kind)) if surface != Some(Surface::Computer) || kind == "computer" => {
-            (Some(Arc::new(source)), Some(kind))
+            (Some(Arc::new(source)), Some(kind.into()))
         }
         _ if surface == Some(Surface::Computer) => (
             Some(Arc::new(ToolSource {
@@ -919,7 +921,7 @@ fn entry_icon(
     tone: Tone,
     action: Action,
     surface: Option<Surface>,
-    presentation: Option<&T3Presentation>,
+    presentation: Option<&OwnTool>,
 ) -> Icon {
     match item {
         TurnItem::Notification(v) => {
@@ -932,7 +934,7 @@ fn entry_icon(
                 From::Command(_) => Icon::Terminal,
                 From::Monitor(_) => Icon::Eye,
                 From::BackgroundTask => Icon::Zap,
-                From::System(_) => Icon::T3Code,
+                From::System(_) => Icon::Vanish,
             };
         }
         TurnItem::SystemNotice(v) => {
@@ -976,28 +978,56 @@ fn entry_icon(
     }
 }
 
-/// Whether opening the line shows something.
-fn has_body(item: &TurnItem, label: &str, viewed: Option<&str>, paths: Paths<'_>) -> bool {
-    let label = label.trim();
-    let differs = |text: &str| {
-        let text = text.trim();
-        !text.is_empty() && text != label
-    };
-    if matches!(item, TurnItem::DynamicTool(_)) {
-        return true;
+/// Whether opening the line shows more than the line itself.
+fn has_body(item: &TurnItem, label: &str, viewed: Option<&str>) -> bool {
+    let says = |text: &str| !text.trim().is_empty();
+    let more = |text: &str| says(text) && text.trim() != label.trim();
+    viewed.is_some()
+        || match item {
+            TurnItem::Reasoning(v) => says(&v.text) || v.text_omitted.is_some(),
+            TurnItem::CommandExecution(v) => {
+                says(&v.input)
+                    || v.output_omitted == Some(true)
+                    || v.output.as_deref().is_some_and(says)
+                    || v.exit_code.is_some_and(|code| code != 0)
+            }
+            TurnItem::FileChange(_) => true,
+            TurnItem::FileSearch(v) => {
+                v.results.as_ref().is_some_and(|found| !found.is_empty())
+                    || v.pattern.as_deref().is_some_and(says)
+            }
+            TurnItem::WebSearch(v) => {
+                v.results.as_ref().is_some_and(|found| !found.is_empty())
+                    || v.patterns.as_ref().is_some_and(|asked| !asked.is_empty())
+            }
+            TurnItem::DynamicTool(v) => {
+                v.output_omitted == Some(true)
+                    || v.output.as_ref().is_some_and(|output| !empty(output))
+                    || !empty(&v.input)
+            }
+            TurnItem::ApprovalRequest(v) => v.prompt.as_deref().is_some_and(more),
+            TurnItem::UserInputRequest(v) => !v.questions.is_empty(),
+            TurnItem::Notification(v) => {
+                v.detail_truncated == Some(true)
+                    || v.detail.as_deref().map_or_else(|| more(&v.summary), more)
+            }
+            TurnItem::SystemNotice(v) => more(&v.message),
+            TurnItem::Error(v) => more(&provider_error(v).1),
+            TurnItem::TodoList(v) => !v.steps.is_empty(),
+            TurnItem::Compaction(v) => v.summary.as_deref().is_some_and(more),
+            _ => false,
+        }
+}
+
+/// Input or output of a tool that says nothing.
+fn empty(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(text) => text.trim().is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(fields) => fields.is_empty(),
+        Value::Bool(_) | Value::Number(_) => false,
     }
-    if command_of(item).is_some_and(differs) {
-        return true;
-    }
-    let detail = detail(item);
-    let detail = detail.as_deref().map(str::trim);
-    if let Some(detail) = detail
-        && Some(detail) != viewed.map(str::trim)
-        && differs(detail)
-    {
-        return true;
-    }
-    !body_files(item, detail, viewed, paths).is_empty()
 }
 
 /// The changed files an opened line lists.
@@ -1078,7 +1108,7 @@ impl Work {
                 TurnItem::CommandExecution(_) | TurnItem::FileChange(_) | TurnItem::WebSearch(_)
             );
         let facts = tool_facts(item);
-        let presentation = t3_presentation(item, &raw, status);
+        let presentation = own_tool(item, &raw, status);
         let viewed_field = matches!(
             item,
             TurnItem::DynamicTool(v)
@@ -1115,7 +1145,7 @@ impl Work {
                 label = preview;
             }
         }
-        let expandable = question.is_some() || has_body(item, &label, viewed.as_deref(), paths);
+        let expandable = question.is_some() || has_body(item, &label, viewed.as_deref());
         let link = pull_request_link(item, presentation.as_ref()).map(Text::from);
         let entry = WorkEntry {
             link,
@@ -1220,7 +1250,7 @@ impl Work {
             });
         }
         let status = self.status().or(Some(ToolStatus::Completed));
-        if let Some(presentation) = t3_presentation(item, &self.raw_label, status) {
+        if let Some(presentation) = own_tool(item, &self.raw_label, status) {
             return Some(presentation.name);
         }
         match item {
@@ -1248,7 +1278,7 @@ impl Work {
                 "Thought".to_owned()
             };
         }
-        if let Some(presentation) = t3_presentation(item, &self.raw_label, Some(status)) {
+        if let Some(presentation) = own_tool(item, &self.raw_label, Some(status)) {
             return presentation.name;
         }
         if let Some(label) = command_description(item, self.status(), self.entry.failed) {
