@@ -81,12 +81,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "anyhow"
-version = "1.0.105"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
-
-[[package]]
 name = "arraydeque"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -569,12 +563,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
-name = "either"
-version = "1.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
-
-[[package]]
 name = "embedded-io"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -739,12 +727,6 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "zlib-rs",
 ]
-
-[[package]]
-name = "fnv"
-version = "1.0.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 
 [[package]]
 name = "foldhash"
@@ -963,25 +945,6 @@ dependencies = [
  "log",
  "memchr",
  "memmap2",
-]
-
-[[package]]
-name = "h2"
-version = "0.4.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b634322c4924093fe6a6e05ecbe5717cd3c6014934455f4ae8e5cf14ba3264a8"
-dependencies = [
- "atomic-waker",
- "bytes",
- "fnv",
- "futures-core",
- "futures-sink",
- "http",
- "indexmap",
- "slab",
- "tokio",
- "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -1405,15 +1368,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "007d6e6b91097094791302ccc6cd0588e0700ddac5c6829035bcd71eff4dc433"
 
 [[package]]
-name = "itertools"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
-dependencies = [
- "either",
-]
-
-[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1528,12 +1482,6 @@ dependencies = [
  "getrandom 0.4.4",
  "libc",
 ]
-
-[[package]]
-name = "jpeg-encoder"
-version = "0.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0370574b86f7eca156b9f298392b5e69a23f8c86f3f865add60bbc2e79467a6"
 
 [[package]]
 name = "js-sys"
@@ -2008,7 +1956,7 @@ dependencies = [
  "merman-theme-contract",
  "merman-unicode-linebreak",
  "pulldown-cmark",
- "quick-xml 0.42.0",
+ "quick-xml",
  "ryu-js",
  "serde",
  "serde_json",
@@ -2035,7 +1983,7 @@ dependencies = [
  "merman-model",
  "merman-render-core",
  "merman-theme-contract",
- "quick-xml 0.42.0",
+ "quick-xml",
  "rustc-hash",
  "ryu-js",
  "serde",
@@ -2591,29 +2539,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "prost"
-version = "0.14.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3ef0b569d1d907ab3a28596aee62cf1f61dacb0529a4bedcd8e7460e2d5228b4"
-dependencies = [
- "bytes",
- "prost-derive",
-]
-
-[[package]]
-name = "prost-derive"
-version = "0.14.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
-dependencies = [
- "anyhow",
- "itertools",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "pty-process"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2631,15 +2556,8 @@ checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
 dependencies = [
  "bitflags",
  "memchr",
- "pulldown-cmark-escape",
  "unicase",
 ]
-
-[[package]]
-name = "pulldown-cmark-escape"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "007d8adb5ddab6f8e3f491ac63566a7d5002cc7ed73901f72057943fa71ae1ae"
 
 [[package]]
 name = "pxfm"
@@ -2658,15 +2576,6 @@ name = "quick-xml"
 version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
-dependencies = [
- "memchr",
-]
-
-[[package]]
-name = "quick-xml"
-version = "0.43.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2163a4eb88ec81db00536d33b0a98bc395555c95c6df9da1e5e12b9733b40d7"
 dependencies = [
  "memchr",
 ]
@@ -3070,34 +2979,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
-name = "rusty_h264-accel"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf34ffd76db7b1e89d1544b5722e9d0bd060efc9aad48e25e3014a7e0b26c23a"
-
-[[package]]
-name = "rusty_h264-common"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ebddfa2476fec476ab121ca86f91ccef53b5468c87240334dba50fb9336d6f11"
-dependencies = [
- "bytemuck",
- "once_cell",
- "portable-atomic",
- "rusty_h264-accel",
- "wide",
-]
-
-[[package]]
-name = "rusty_h264-decoder"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06cbe74e470565903843c02b80c414b659ce6cf2cf780a9f17989756d695684d"
-dependencies = [
- "rusty_h264-common",
-]
-
-[[package]]
 name = "ruzstd"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3111,15 +2992,6 @@ name = "ryu-js"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1f232fd0249f55adbe7f15bee58bbbd3d40708000b84e6482066d2ba599e08a9"
-
-[[package]]
-name = "safe_arch"
-version = "0.7.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "96b02de82ddbe1b636e6170c21be622223aea188ef2e139be0a5b219ec215323"
-dependencies = [
- "bytemuck",
-]
 
 [[package]]
 name = "same-file"
@@ -3653,7 +3525,6 @@ dependencies = [
  "futures-core",
  "futures-sink",
  "futures-util",
- "libc",
  "pin-project-lite",
  "tokio",
 ]
@@ -4024,7 +3895,6 @@ dependencies = [
  "merman",
  "parking_lot",
  "percent-encoding",
- "pulldown-cmark",
  "regex",
  "rusqlite",
  "serde",
@@ -4039,7 +3909,6 @@ dependencies = [
  "unicode-width",
  "url",
  "vanish-contracts",
- "vanish-device-wire",
  "vanish-http",
  "vanish-preview-wire",
  "vanish-rpc",
@@ -4077,7 +3946,9 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
+ "vanish-contracts",
  "vanish-contracts-derive",
+ "vanish-recordings",
 ]
 
 [[package]]
@@ -4121,6 +3992,7 @@ dependencies = [
  "vanish-db",
  "vanish-git",
  "vanish-github",
+ "vanish-recordings",
  "vanish-rpc",
  "vanish-setup",
  "vanish-timeline",
@@ -4135,41 +4007,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
-]
-
-[[package]]
-name = "vanish-device"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "bytes",
- "h2",
- "http",
- "jpeg-encoder",
- "prost",
- "quick-xml 0.43.0",
- "rusty_h264-common",
- "rusty_h264-decoder",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror 2.0.24",
- "tokio",
- "tracing",
- "vanish-contracts",
- "vanish-device-wire",
- "vanish-rpc",
- "zune-jpeg",
-]
-
-[[package]]
-name = "vanish-device-wire"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "url",
 ]
 
 [[package]]
@@ -4243,7 +4080,6 @@ dependencies = [
 name = "vanish-launch"
 version = "0.1.0"
 dependencies = [
- "rustix",
  "serde",
  "serde_json",
  "tempfile",
@@ -4305,7 +4141,6 @@ dependencies = [
  "indexmap",
  "jiff",
  "oauth2",
- "percent-encoding",
  "regex",
  "reqwest",
  "rmcp",
@@ -4339,7 +4174,7 @@ dependencies = [
 name = "vanish-office"
 version = "0.1.0"
 dependencies = [
- "quick-xml 0.42.0",
+ "quick-xml",
  "tempfile",
  "thiserror 2.0.24",
  "zip",
@@ -4388,6 +4223,7 @@ dependencies = [
  "vanish-db",
  "vanish-git",
  "vanish-http",
+ "vanish-projects",
  "vanish-tailnet",
  "vanish-workspace",
 ]
@@ -4504,7 +4340,6 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
- "dunce",
  "getrandom 0.4.4",
  "hmac",
  "http",
@@ -4523,19 +4358,15 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
- "url",
  "vanish-assets",
  "vanish-claude",
  "vanish-client",
  "vanish-contracts",
  "vanish-core",
  "vanish-db",
- "vanish-device",
- "vanish-device-wire",
  "vanish-git",
  "vanish-github",
  "vanish-http",
- "vanish-launch",
  "vanish-machine",
  "vanish-mcp",
  "vanish-orca",
@@ -4947,16 +4778,6 @@ name = "weezl"
 version = "0.1.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
-
-[[package]]
-name = "wide"
-version = "0.7.33"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ce5da8ecb62bcd8ec8b7ea19f69a51275e91299be594ea5cc6ef7819e16cd03"
-dependencies = [
- "bytemuck",
- "safe_arch",
-]
 
 [[package]]
 name = "winapi"

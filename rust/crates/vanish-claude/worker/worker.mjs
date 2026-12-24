@@ -2,6 +2,7 @@
 // JSON lines on stdin/stdout. It only passes options, messages, permission answers and MCP
 // traffic through; every decision is made by the Rust side, which also sets the limits.
 import * as sdk from "@anthropic-ai/claude-agent-sdk";
+import { subscribe } from "node:diagnostics_channel";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
@@ -36,6 +37,12 @@ function write(line) {
 }
 
 const send = (frame) => write(encode(frame));
+
+// The SDK does not tell which programs it starts. Rust ends what they leave behind.
+subscribe("child_process", ({ process: program }) => {
+  program.once("spawn", () => send({ ev: "started", pid: program.pid }));
+  program.once("exit", () => send({ ev: "exited", pid: program.pid }));
+});
 
 // Messages and stderr go out only while Rust has credit (in bytes) for the session. The rest
 // waits here, because the SDK reads and queues what the CLI writes whether or not anyone iterates.

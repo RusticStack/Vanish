@@ -86,7 +86,7 @@ fn name_of(attachment: &ChatAttachment) -> &str {
 fn from_answer(file: &AnswerFile) -> ChatAttachment {
     match file {
         AnswerFile::Image(image) => ChatAttachment::Image(image.clone()),
-        AnswerFile::File(file) => ChatAttachment::File(file.clone().into()),
+        AnswerFile::File(file) => ChatAttachment::File(file.clone()),
     }
 }
 

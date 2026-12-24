@@ -8,7 +8,6 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
 
 use indexmap::IndexMap;
 use regex::Regex;
@@ -23,6 +22,7 @@ use vanish_contracts::{
 
 use super::worker::LaunchSlot;
 use crate::model::{Clock, Error};
+use crate::nap;
 use crate::recovery::ActiveLimit;
 
 /// A provider accepts a turn before it sends the first retry, so a start counts as recent for
@@ -31,7 +31,6 @@ const OBSERVATION_MS: i64 = 30_000;
 const MAX_RECOVERY_WINDOW: i64 = 24;
 const BACKOFF_MS: i64 = 2_000;
 const IDLE_MS: i64 = 5 * 60_000;
-const LONGEST_SLEEP_MS: i64 = 86_400_000;
 
 /// A configured provider instance and what is known about its account.
 #[derive(Debug, Clone)]
@@ -1104,17 +1103,9 @@ impl Launches {
             tokio::select! {
                 () = woken => {}
                 () = changed(&mut changes) => {}
-                () = self.reached(deadline) => {}
+                () = nap::until(&*self.clock, deadline) => {}
             }
         }
-    }
-
-    async fn reached(&self, deadline: Option<i64>) {
-        let Some(deadline) = deadline else {
-            return std::future::pending().await;
-        };
-        let wait = (deadline - self.now()).clamp(1, LONGEST_SLEEP_MS);
-        tokio::time::sleep(Duration::from_millis(wait.unsigned_abs())).await;
     }
 
     /// The provider took the prompt of the attempt.
@@ -1360,7 +1351,7 @@ impl Launches {
             tokio::select! {
                 () = woken => {}
                 () = changed(&mut changes) => {}
-                () = self.reached(deadline) => {}
+                () = nap::until(&*self.clock, deadline) => {}
             }
         }
     }

@@ -179,7 +179,6 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
     })
 }
 
-#[must_use]
 pub fn main() -> ExitCode {
     match parse(std::env::args_os().skip(1)) {
         Ok(Command::Version) => {
