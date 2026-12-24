@@ -1,4 +1,4 @@
-//! The pull request of a thread's branch (`ThreadPullRequestService.ts`).
+//! The pull request of a thread's branch.
 //!
 //! Looked up when a thread gets another branch or worktree, when its run ends, and, for one
 //! opened elsewhere, now and then while somebody has the app in front of them. Lookups wait for
@@ -26,7 +26,7 @@ use vanish_github::repo::Locator;
 
 use super::due::millis;
 use super::links::{self, pull_ref};
-use super::{PullRequests, command_id, sleep_for};
+use super::{PullRequests, command_id};
 use crate::decide::pull_requests::{legacy_link, links_of};
 use crate::decide::task_result::is_terminal_run;
 use crate::decide::thread_state::is_subagent_lineage;
@@ -273,9 +273,7 @@ impl PullRequests {
                     job.spawn(async move { this.find(wanted).await });
                 }
             }
-            let sleep = start_at
-                .filter(|_| job.is_empty())
-                .map(|at| at.saturating_duration_since(Instant::now()));
+            let start = start_at.filter(|_| job.is_empty());
             tokio::select! {
                 publication = published.recv() => match publication {
                     Ok(publication) => lookups.publication(&publication),
@@ -294,7 +292,12 @@ impl PullRequests {
                 },
                 Ok(()) = looks.changed() => looks.mark_changed(),
                 () = self.branches_wake.notified() => {}
-                () = sleep_for(sleep) => {}
+                () = async {
+                    match start {
+                        Some(at) => tokio::time::sleep_until(at).await,
+                        None => std::future::pending().await,
+                    }
+                } => {}
             }
         }
     }

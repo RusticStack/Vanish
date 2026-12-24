@@ -98,6 +98,7 @@ pub(crate) struct Own {
     pub(crate) addresses: Vec<IpAddr>,
     /// What a `Host` header may call this PC.
     pub(crate) names: Vec<String>,
+    pub(crate) dns_name: String,
     /// Unknown, or none because this PC is tagged.
     user: Option<u64>,
 }
@@ -167,6 +168,7 @@ impl Own {
         Ok(Self {
             addresses,
             names,
+            dns_name: dns_name.to_owned(),
             user: (!tagged && this.user != 0).then_some(this.user),
         })
     }

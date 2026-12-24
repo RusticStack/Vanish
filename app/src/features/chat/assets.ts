@@ -1,5 +1,5 @@
 // Where the pictures and files of a chat are loaded from.
-import { Clipboard, computed, effect, openUrl, signal } from "nsh";
+import { Clipboard, computed, effect, linkedSignal, openUrl } from "nsh";
 import { ChatFeed, type ChatAddress, type ChatAssetKind } from "vanish-native";
 import { attempt, chatKey, saveAs, shareAs } from "../../shell/api";
 import { copyReference } from "../../shell/copy";
@@ -66,8 +66,9 @@ export async function addressOf(view: ChatView, asset: Asset, again = false): Pr
 /** A picture as it loads: its address once that is known, and whether it cannot be shown. A cell is given other pictures. */
 export function loading(view: ChatView, asset: () => Asset) {
   const at = (wanted: Asset) => (wanted.kind === "web" ? wanted.at : null);
-  const src = signal<string | null>(at(once(asset)));
-  const failed = signal(false);
+  const name = computed(() => nameOf(view, asset()));
+  const src = linkedSignal<string | null>(() => (name(), at(once(asset))));
+  const failed = linkedSignal(() => (name(), false));
   let retried = false;
   let asked = 0;
   const ask = (wanted: Asset, again: boolean) => {
@@ -81,14 +82,11 @@ export function loading(view: ChatView, asset: () => Asset) {
       },
     );
   };
-  const name = computed(() => nameOf(view, asset()));
   effect(() => {
     name();
     const wanted = once(asset);
     asked += 1;
     retried = wanted.kind === "web";
-    failed.set(false);
-    src.set(at(wanted));
     if (!retried) ask(wanted, false);
   });
   return {

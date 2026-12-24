@@ -7,7 +7,8 @@ use std::path::PathBuf;
 use std::process::Stdio;
 
 use tokio::io::AsyncReadExt;
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{ChildStdin, ChildStdout, Command};
+use vanish_terminal::process::OwnedChild;
 
 use crate::error::Error;
 
@@ -36,11 +37,9 @@ impl fmt::Debug for Launch {
     }
 }
 
-/// A running agent. Dropping it kills the process tree.
+/// A running agent. Dropping it kills it and everything it started.
 #[derive(Debug)]
-pub(crate) struct Process {
-    child: Child,
-}
+pub(crate) struct Process(OwnedChild);
 
 pub(crate) struct Spawned {
     pub(crate) process: Process,
@@ -58,13 +57,6 @@ pub(crate) fn command(launch: &Launch) -> Command {
     if let Some(cwd) = &launch.cwd {
         command.current_dir(cwd);
     }
-    #[cfg(windows)]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    #[cfg(unix)]
-    command.process_group(0);
     command
 }
 
@@ -77,12 +69,14 @@ pub(crate) fn spawn_error(launch: &Launch, source: std::io::Error) -> Error {
 
 /// Starts the agent. Its stderr is drained and dropped: it can name the user's account.
 pub(crate) fn spawn(launch: &Launch) -> Result<Spawned, Error> {
-    let mut child = command(launch)
+    let mut command = command(launch);
+    command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|source| spawn_error(launch, source))?;
+        .stderr(Stdio::piped());
+    let mut agent =
+        OwnedChild::spawn(&mut command).map_err(|source| spawn_error(launch, source))?;
+    let child = &mut agent.child;
     let (Some(stdin), Some(stdout), Some(mut stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
     else {
@@ -93,7 +87,7 @@ pub(crate) fn spawn(launch: &Launch) -> Result<Spawned, Error> {
         while stderr.read(&mut buffer).await.is_ok_and(|read| read > 0) {}
     });
     Ok(Spawned {
-        process: Process { child },
+        process: Process(agent),
         stdin,
         stdout,
     })
@@ -102,63 +96,17 @@ pub(crate) fn spawn(launch: &Launch) -> Result<Spawned, Error> {
 impl Process {
     /// Waits for the agent to exit and returns its exit code.
     pub(crate) async fn wait(&mut self) -> Option<i32> {
-        self.child
-            .wait()
-            .await
-            .ok()
-            .and_then(|status| status.code())
+        let status = self.0.child.wait().await;
+        status.ok().and_then(|status| status.code())
     }
 
     /// Kills the agent and everything it started, then reaps it.
     pub(crate) async fn kill(&mut self) {
-        self.kill_tree();
-        if let Err(error) = self.child.kill().await {
-            tracing::debug!(%error, "agent was already gone");
-        }
+        self.0.kill().await;
     }
 
-    fn kill_tree(&mut self) {
-        // An exited child's process id may already belong to someone else.
-        if !matches!(self.child.try_wait(), Ok(None)) {
-            return;
-        }
-        let Some(pid) = self.child.id() else { return };
-        kill_tree(pid);
-    }
-}
-
-#[cfg(windows)]
-fn kill_tree(pid: u32) {
-    use std::os::windows::process::CommandExt;
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    let taskkill = PathBuf::from(root).join("System32").join("taskkill.exe");
-    let status = std::process::Command::new(taskkill)
-        .args(["/T", "/F", "/PID", &pid.to_string()])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(0x0800_0000)
-        .status();
-    if let Err(error) = status {
-        tracing::warn!(%error, pid, "could not stop the agent's process tree");
-    }
-}
-
-#[cfg(unix)]
-fn kill_tree(pid: u32) {
-    let group = i32::try_from(pid)
-        .ok()
-        .and_then(rustix::process::Pid::from_raw);
-    if let Some(group) = group
-        && let Err(error) =
-            rustix::process::kill_process_group(group, rustix::process::Signal::KILL)
-    {
-        tracing::warn!(%error, pid, "could not stop the agent's process group");
-    }
-}
-
-impl Drop for Process {
-    fn drop(&mut self) {
-        self.kill_tree();
+    /// The agent did what it was for; the browser it opened for the user stays.
+    pub(crate) fn let_go(&mut self) {
+        self.0.let_go();
     }
 }

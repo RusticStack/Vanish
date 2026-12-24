@@ -260,6 +260,8 @@ export interface Attachment {
   sizeBytes: number;
   /** A picture to show: an address for `Image`. */
   preview: string | null;
+  /** Its text can be looked at. */
+  text: boolean;
   state: "preparing" | "uploading" | "ready" | "failed";
   /** 0 to 100 while uploading. */
   progress: number | null;
@@ -290,6 +292,8 @@ export interface Files {
   attach(files: readonly NewFile[]): Promise<string>;
   detach(id: string): void;
   retryAttachment(id: string): void;
+  /** The start of a file's text; `cut` when the file goes on. */
+  fileText(id: string): Promise<{ text: string; cut: boolean }>;
 }
 
 /** The files of an answer, or of a waiting message that is edited. */

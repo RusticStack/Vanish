@@ -1,6 +1,5 @@
-//! Subscriptions for clients (`ThreadStream.ts`, `ShellStream.ts`, `CommandOutputHub.ts`) and the
-//! single-answer reads of the `orchestration.*` methods: committed events become `vanish_rpc` stream
-//! items.
+//! Subscriptions for clients and the single-answer reads of the `orchestration.*` methods:
+//! committed events become `vanish_rpc` stream items.
 
 pub mod attention;
 mod delta;

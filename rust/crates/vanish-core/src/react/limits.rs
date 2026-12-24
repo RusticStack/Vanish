@@ -1,6 +1,6 @@
-//! Usage-limit recovery (`UsageLimitRecoveryWorker.ts`): records the reset on a stopped thread,
-//! and sends "Continue where you left off." once it passed. The candidates and the wake time come
-//! from rows ([`crate::decide::limit_recovery`]).
+//! Usage-limit recovery: records the reset on a stopped thread, and sends "Continue where you left
+//! off." once it passed. The candidates and the wake time come from rows
+//! ([`crate::decide::limit_recovery`]).
 
 use std::time::Duration;
 

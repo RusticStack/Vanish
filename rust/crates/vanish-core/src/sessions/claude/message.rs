@@ -1,5 +1,5 @@
 //! The user message of a prompt: skill mentions as the program's commands, attachments, and the
-//! app's context notes (`makeClaudeUserMessageWithAttachments`, `ClaudeSkillDispatch.ts`).
+//! app's context notes.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

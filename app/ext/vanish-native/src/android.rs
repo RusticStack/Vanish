@@ -6,6 +6,7 @@
 //! only tells Java classes, and shows the notifications this module words.
 
 mod jni;
+pub mod launcher;
 mod memory;
 pub mod other_apps;
 mod tailnet;
@@ -38,6 +39,9 @@ fn quiet() -> Quiet {
 struct Host {
     client: Option<Arc<Client>>,
     visible: bool,
+    /// The user is in the app. Behind the list of recent apps or the pulled down shade it is
+    /// visible and tells nothing itself.
+    in_front: bool,
     /// Whether a network that is not a tunnel is there.
     network: bool,
     online: bool,
@@ -54,6 +58,7 @@ struct Host {
 static HOST: Mutex<Host> = Mutex::new(Host {
     client: None,
     visible: false,
+    in_front: false,
     network: true,
     online: true,
     kept: false,
@@ -152,6 +157,11 @@ pub fn set_visible(visible: bool) {
     }
 }
 
+/// The screen says whether the user is in the app.
+pub fn set_in_front(in_front: bool) {
+    lock().in_front = in_front;
+}
+
 /// The screen says whether there is a network; the service says so too while it runs.
 pub fn set_online(online: bool) {
     lock().network(online);
@@ -190,6 +200,7 @@ impl Host {
         let client = Client::start(Options {
             cache_dir: jni::dir().map(|dir| dir.join("client")),
             creation_source: "mobile",
+            saves_power: jni::saves_power,
             on_changes: Box::new(move || {
                 let _ = wake.send(());
             }),
@@ -216,6 +227,7 @@ impl Host {
             return;
         }
         self.visible = visible;
+        self.in_front &= visible;
         log::info!("vanish: visible {visible}");
         if let Some(client) = &self.client {
             if visible {
@@ -275,10 +287,16 @@ impl Host {
                 jni::cancel(&tag);
                 continue;
             }
-            // With the app in front, the app says it itself.
+            let told = |client: &Arc<Client>| crate::alerts::is_told(client, notice);
+            if !self.client.as_ref().is_some_and(told) {
+                continue;
+            }
+            // With the user in the app, the app says it itself.
             let saved = computers::saved();
             let finished = notice.attention == Attention::Finished;
-            if self.visible || !saved.stay_connected || (finished && saved.notices.only_when_needed)
+            if self.in_front
+                || !saved.stay_connected
+                || (finished && saved.notices.only_when_needed)
             {
                 continue;
             }
@@ -292,7 +310,10 @@ impl Host {
             };
             // A chat on a server that this device does not reach has nothing to open.
             let (title, link) = match &notice.origin {
-                Some(origin) => (format!("{} · {origin}", notice.title), "vanish://home".to_owned()),
+                Some(origin) => (
+                    format!("{} · {origin}", notice.title),
+                    "vanish://home".to_owned(),
+                ),
                 None => (notice.title.clone(), format!("vanish://thread/{tag}")),
             };
             jni::notice(&tag, &title, text, &link, saved.notices.sound);

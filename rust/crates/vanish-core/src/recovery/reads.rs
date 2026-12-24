@@ -1,5 +1,4 @@
-//! What recovery reads: which threads hold unfinished work, and of such a thread only that work
-//! (`getRecoveryThreadIds` and `getRuntimeRecoveryProjection` in `ProjectionStore.ts`).
+//! What recovery reads: which threads hold unfinished work, and of such a thread only that work.
 
 use std::collections::{BTreeSet, HashSet};
 

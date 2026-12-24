@@ -1,4 +1,4 @@
-//! Prepared runs, run output, checkpoint rollback and provider session detach. Package C.
+//! Prepared runs, run output, checkpoint rollback and provider session detach.
 
 mod prepared;
 mod rollback;

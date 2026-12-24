@@ -1,6 +1,5 @@
-//! Bringing one thread right after the process that ran its work is gone (`reconcileProjection` in
-//! `ProviderRuntimeRecoveryService.ts`). Reads, decides and writes in one transaction, so a crash
-//! in the middle leaves the thread as it was for the next start.
+//! Bringing one thread right after the process that ran its work is gone. Reads, decides and writes
+//! in one transaction, so a crash in the middle leaves the thread as it was for the next start.
 
 use std::collections::{HashMap, HashSet};
 

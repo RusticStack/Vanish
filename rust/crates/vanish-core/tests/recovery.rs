@@ -1,5 +1,5 @@
-//! Every state a lost process can leave, recovered as the TypeScript server recovered it: the same
-//! events, effects and counts, step by step (`fixtures/README.md`).
+//! Every state a lost process can leave, recovered as the original recovered it: the same events,
+//! effects and counts, step by step (`fixtures/README.md`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::{Arc, Mutex};

@@ -1,12 +1,12 @@
-//! Replays the recorded decisions of the command types package C plans. `DECISIONS=a,b` checks
-//! only those types, and `DECISIONS_SHOW=n` prints that many differences of each.
+//! Replays the recorded decisions. `DECISIONS=a,b` checks only those types, and `DECISIONS_SHOW=n`
+//! prints that many differences of each.
 
 use std::collections::BTreeMap;
 
 use serde_json::Value;
 use vanish_core::testing::{Fixture, check_decision, decide_case, empty_store};
 
-/// The command types of packages C and D.
+/// The command types.
 const TYPES: &[&str] = &[
     "checkpoint.rollback",
     "checkpoint.rollback.fail",
@@ -67,7 +67,6 @@ const TYPES: &[&str] = &[
     "thread.user-input.dismiss",
     "thread.visit",
     "thread.workspace.move",
-    // Package D.
     "delegated_task.completion-delivery.acknowledge",
     "delegated_task.completion-delivery.dispose",
     "delegated_task.remote.complete",
@@ -116,7 +115,7 @@ const ACCEPTED: &[(&str, &str)] = &[
     ),
     (
         "command:21",
-        "TypeScript reads move requests only, so it writes over another card with the same id; here it is refused",
+        "the original reads move requests only, so it writes over another card with the same id; here it is refused",
     ),
     (
         "close-used-side-chat",

@@ -1,8 +1,8 @@
-//! Shared transactions for the snapshots of all running turns (`ProviderCommitBatch.ts`): up to
-//! 64 updates or 1 MiB per transaction, taking none after 100 ms, with at most 256 waiting. A
-//! later snapshot of an entity replaces an earlier one. Viewed threads rank first, then main
-//! threads, then subagents; nothing waits more than 30 s behind them. The writer task sleeps on a
-//! `Notify`, so an idle server does nothing here.
+//! Shared transactions for the snapshots of all running turns: up to 64 updates or 1 MiB per
+//! transaction, taking none after 100 ms, with at most 256 waiting. A later snapshot of an entity
+//! replaces an earlier one. Viewed threads rank first, then main threads, then subagents; nothing
+//! waits more than 30 s behind them. The writer task sleeps on a `Notify`, so an idle server does
+//! nothing here.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io;

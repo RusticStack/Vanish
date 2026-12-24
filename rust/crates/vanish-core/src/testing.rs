@@ -364,15 +364,15 @@ fn no_provider() -> ProviderFacts {
     }
 }
 
-/// Some TypeScript tests planted `{}` or `{"obsolete":true}` to see rows deleted. They are not
-/// records, and the loader leaves them out.
+/// Some of the original's tests planted `{}` or `{"obsolete":true}` to see rows deleted. They are
+/// not records, and the loader leaves them out.
 #[must_use]
 pub fn is_placeholder(row: &Value) -> bool {
     row.as_object()
         .is_some_and(|row| row.is_empty() || (row.len() == 1 && row.contains_key("obsolete")))
 }
 
-/// An `orchestration_v2_effect_outbox` row as today's columns hold it.
+/// An `orchestration_v2_effect_outbox` row as the recorded columns hold it.
 pub fn effect_row(row: &Value) -> Result<Effect, LoadError> {
     let request: Value = serde_json::from_str(row["payload_json"].as_str().unwrap_or_default())
         .map_err(|error| LoadError(format!("effect payload: {error}")))?;
@@ -412,7 +412,7 @@ pub fn outbox_snapshot(row: &Value) -> Result<Value, LoadError> {
     }))
 }
 
-/// A `projection_projects` row as today's columns hold it.
+/// A `projection_projects` row as the recorded columns hold it.
 pub fn project_row(row: &Value) -> Result<ProjectRecord, LoadError> {
     let parsed = |column: &str| -> Result<Value, LoadError> {
         match row[column].as_str() {
@@ -628,7 +628,7 @@ fn walk(path: &str, expected: &Value, actual: &Value, ignored: &[&str], lines: &
                 );
             }
         }
-        // JavaScript has one number type.
+        // The recordings have one number type.
         (Value::Number(a), Value::Number(b)) if a.as_f64() == b.as_f64() => {}
         _ if expected == actual => {}
         _ => lines.push(format!(

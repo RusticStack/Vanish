@@ -1,5 +1,4 @@
-//! Stop, steer, restart, answers and settings for a turn that is under way
-//! (`ProviderTurnControlService.ts`, `RuntimeRequestService.ts`).
+//! Stop, steer, restart, answers and settings for a turn that is under way.
 
 use std::sync::Arc;
 use std::time::Duration;

@@ -4,6 +4,7 @@ use bytes::Bytes;
 use http_body_util::{BodyExt, Empty, Limited};
 use hyper::Request;
 use hyper::body::{Body, Incoming};
+use hyper::http::header::RANGE;
 use hyper::http::request::Builder;
 use hyper::upgrade::Upgraded;
 use hyper_util::rt::TokioIo;
@@ -179,6 +180,19 @@ pub(crate) async fn upgrade(
 /// Asks the server itself, with what every request to it carries.
 pub(crate) async fn open(server: &ServerTarget, path: &str) -> Result<Answer, HttpError> {
     ask(server, Request::get(path), Empty::<Bytes>::new()).await
+}
+
+/// As [`open`], but only what follows the first `from` bytes, when the server can do that.
+pub(crate) async fn open_from(
+    server: &ServerTarget,
+    path: &str,
+    from: u64,
+) -> Result<Answer, HttpError> {
+    let mut request = Request::get(path);
+    if from > 0 {
+        request = request.header(RANGE, format!("bytes={from}-"));
+    }
+    ask(server, request, Empty::<Bytes>::new()).await
 }
 
 /// Gives the server something, as [`open`] asks for something.

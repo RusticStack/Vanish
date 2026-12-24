@@ -1,18 +1,20 @@
 # vanish-core
 
 The orchestration core: commands come in, events and effects come out, one SQLite file holds the
-state. `DESIGN.md` is the design; this page says what exists.
+state. The table at the top of `src/lib.rs` says which module does what.
 
-## What is here (package 0)
+A command takes this way: `dispatch` checks its receipt, takes the thread's lock and collects the
+`Facts`; `decide` reads records and answers with events and effects, and touches nothing else;
+`store` writes receipt, events, rows and outbox in one transaction and publishes them after it.
+`effects` then does what the outbox says, `sessions` turns what providers report into events, and
+`react` sends the commands that follow from events.
 
-- `model`: the shared types. Commands (`Command`, `ProjectCommand`), events (`EventMeta`,
-  `EventBody`), effects and outbox rows, commit and write requests, `Facts`, errors with today's
-  tag and message, the provider traits and `Update`, the attention item. Contract types are used
-  as they are.
-- Every module of DESIGN.md section 1, with the signatures other modules call. Bodies are
-  `todo!` and name their package.
-- `testing` (feature `testing`): reads the recordings in `tests/fixtures` into the crate's types
-  and compares a result with its recording (`compare`, `diff`).
+- `model` holds the shared types: commands, events, effects, `Facts`, errors with the tag and
+  message clients know, the provider traits. Contract types are used as they are.
+- `testing` (feature `testing`) reads the recordings in `tests/fixtures` into the crate's types and
+  compares a result with its recording (`compare`, `diff`).
+- A commit calls `read::apply_derived` and `streams::attention::record`, so what lists and the
+  notifications need is written with the events and never computed later.
 
 ## Sessions (`sessions`)
 
@@ -64,31 +66,9 @@ without a reason the next message starts a fresh session with the chat's context
 **Replay (dev)** (`sessions::replay`): `adapter(env, ReplayConfig)` is the same bridge with an
 agent in this process. Each of its `SCENES` is a model; every message plays the scene's next turn.
 
-Proof of both: `tests/acp_replay.rs` gives the bridge what the TypeScript adapter was given in
+Proof of both: `tests/acp_replay.rs` gives the bridge what the original's adapter was given in
 100 recorded tests and compares every update, request and answer. Its lists `LEFT_OUT`, `UNTIL`
 and `ANY_ORDER` name what is not compared and why.
-
-## What is missing
-
-Everything that does work: storage, reading and streaming, decisions, reactions, recovery,
-effects, sessions and the three provider bridges. Nothing runs yet. Project commands have types
-and a signature but no recording.
-
-## Replaces
-
-`apps/server/src/orchestration-v2` (without `legacy/`), provider-core's `IdAllocator.ts` and
-`ProviderAdapter.ts`. Which module replaces which file is in DESIGN.md section 1.
-
-## Implementing a package
-
-Fill in your modules and remove their `#![allow(unused_variables, dead_code)]`. Do not change
-another package's files or `lib.rs`. Where your work needs a new shared type, add it to `model`.
-
-- A decides nothing: `Store::transact` runs a closure that reads, decides and commits in one
-  transaction, and publishes after it. A's `commit` and `write` call B's `read::apply_derived`
-  and `streams::attention::record`.
-- C and D share `decide`. `decide::decide` routes each command to a module; D reuses C's
-  commands by calling that module's `decide`, and uses `PlanBuilder` and the `queue` helpers.
 
 ## Restarts (`recovery`)
 
@@ -139,11 +119,11 @@ worker, `recovery::prepare_for_shutdown`, stop the sessions, `recovery::after_sh
 step also when the one before failed.
 
 Proof: `tests/recovery.rs` builds 86 states and recovers each in five ways (430 cases); the
-TypeScript recovery did the same for `tests/fixtures/recovery.jsonl.gz`
-(`tests/fixtures/README.md`). Differences from the original: a damaged thread does not
-stop the recovery, and the last step (outbox and resends) is one transaction. With 2,000 threads
-of 21 turns (341 MB), 20 of them at work, a debug build on a busy PC took 0.9 s to stop, 0.7 s to
-recover from a crash and 0.05 s to start after a planned stop (the ignored test in the same file).
+original did the same for `tests/fixtures/recovery.jsonl.gz` (`tests/fixtures/README.md`).
+Differences from the original: a damaged thread does not stop the recovery, and the last step
+(outbox and resends) is one transaction. With 2,000 threads of 21 turns (341 MB), 20 of them at
+work, a debug build on a busy PC took 0.9 s to stop, 0.7 s to recover from a crash and 0.05 s to
+start after a planned stop (the ignored test in the same file).
 
 ## Reactions (`react`)
 
@@ -169,7 +149,7 @@ after recovery, and `settings_changed` after a settings change.
 | Tell a sender its steer was dropped | run ended | cancelled steer items of ended runs, receipt by id |
 | Agent went on by itself | `Sessions::continuation_requests` | stored at once as a queued run |
 | Usage limit: note the reset, continue | run, request, session, error item, settings | limit error items and `limitRecovery` of threads |
-| Compact an idle thread before its prompt cache ends, unless its account is at its limit | run completed | nothing: a restart skips it, as before |
+| Compact an idle thread before its prompt cache ends, unless its account is at its limit | run completed | nothing: a restart skips it |
 
 A command never offers a wake itself: it holds the lock of the chat that the wake needs. Whatever
 claims one also writes the run, and the reaction follows from that.
@@ -226,7 +206,7 @@ that ends is such a time too.
   command has reached its shell, so a restart in between loses none. The last open chat of a worktree
   decides when it runs, and it runs once for all of them.
 
-Differences from the TypeScript, both parts: no sweep every minute; an open pull request nobody
+Differences from the original, both parts: no sweep every minute; an open pull request nobody
 looks at is read every 15 min; a closed one is read again only on a look; stacks come from branches
 only; the state of a branch's pull request is stored with it (`branchPullRequest.snapshot`), so
 settling needs no request; no lines added and deleted, no author picture.
@@ -243,8 +223,8 @@ ended. A turn the user starts never waits.
 
 The server implements `Accounts` over its provider list and marks it changed after every change of
 sign-in, models or usage limits. Instances that use the same sign-in folder must name the same
-`sign_in`. `tests/fixtures/launches.jsonl.gz` holds 400 random sequences the TypeScript
-`DelegateLaunches` went through.
+`sign_in`. `tests/fixtures/launches.jsonl.gz` holds 400 random sequences the original
+went through.
 
 ## Reads and subscriptions (`read`, `streams`)
 
@@ -256,23 +236,23 @@ index, so the thread list is read, not computed.
 and use its `pacing`. It answers the subscriptions (shell, thread, command output, prompt
 suggestion, attention) and the reads that answer once (projection, one item, search, older settled,
 archived, family, titles). `Live` is the same `Arc` the provider sessions write into. The HTTP
-history page is `read::history_page`, errors keep today's tags.
+history page is `read::history_page`, errors have the tags clients know.
 
 Nothing runs for a thread nobody looks at: no task, no timer, no memory. A subscription reads the
 table it needs and then follows the publications of the store; one that falls more than 1,000
 events or 8 MiB behind fails and the client subscribes again with its sequence.
 
-**Attention** (DESIGN.md, "Background notifications"): the commit that changes a run or a request
-also writes the row, so nothing is lost between commit and send. A subscription with no cursor gets
-the requests still open; with one, every later row. `cleared` is only sent for items the
+**Attention**, for notifications of an app in the background: the commit that changes a run or a
+request also writes the row, so nothing is lost between commit and send. A subscription with no
+cursor gets the requests still open; with one, every later row. `cleared` is only sent for items the
 subscriber has. The table keeps 1,000 rows and 30 days; an older cursor gets a `gap`.
 
-Differences from the TypeScript:
+Differences from the original:
 
-- Not ported: deferred work and turn folding, the detached prompt of a history gap, history anchors,
+- Not here: deferred work and turn folding, the detached prompt of a history gap, history anchors,
   `omitOlderSettled` and `omitIdleSubagents`, repository identities pushed after the fact.
 - `repositoryIdentity` is absent, not `null`, for a folder without one.
-- A shell snapshot's sequence may be higher than TypeScript's for the same rows.
+- A shell snapshot's sequence may be higher than the original's for the same rows.
 - Find matches what a chat shows, except labels of file links, skill names and themed images
   beyond bare paths.
 - `searchThreads` does not return rows of older settled threads: no client leaves them out.
@@ -287,7 +267,7 @@ Proof: `tests/reads.rs` and `tests/streams.rs` against `projections.jsonl.gz` an
 ## Recordings
 
 - `tests/loader.rs` reads every case of every fixture and writes it back. It lists the only
-  differences: decoding defaults of `vanish-contracts` and a few values TypeScript tests planted.
+  differences: decoding defaults of `vanish-contracts` and a few values the recorded tests planted.
   Rows that are `{}` or `{"obsolete":true}` are test placeholders and are left out.
 - `tests/completeness.rs` lists, per command type, what a state does not hold. A state is a full
   dump of the test's database except receipts and the event log, so a replayed command id has no

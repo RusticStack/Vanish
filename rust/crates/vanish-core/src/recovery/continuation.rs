@@ -1,5 +1,5 @@
-//! Going on by itself after a restart (`RestartContinuation.ts`). A continuation starts a real
-//! agent turn, so every rule here only ever says no: when in doubt the user sends the next message.
+//! Going on by itself after a restart. A continuation starts a real agent turn, so every rule here
+//! only ever says no: when in doubt the user sends the next message.
 
 use serde_json::json;
 use vanish_contracts::{

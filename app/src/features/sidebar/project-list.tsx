@@ -115,6 +115,7 @@ export function ProjectList(props: {
       <View class="my-1 h-px bg-border" />
       <If when={choices().length > 0} else={<Text class="px-2 py-2 text-xs text-muted-foreground">No matching projects.</Text>}>
         <List
+          keyboardShouldPersistTaps="handled"
           ref={(ref) => (list = ref)}
           each={choices()}
           keyExtractor={(choice) => choice.key}

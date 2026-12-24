@@ -62,7 +62,7 @@ pub struct ServerOptions {
 pub(crate) struct State<A> {
     pub(crate) app: Arc<A>,
     limits: Limits,
-    tailnet: Tailnet,
+    tailnet: Arc<Tailnet>,
     dropped: Dropped,
 }
 
@@ -93,6 +93,7 @@ pub struct Server {
     port: u16,
     stop: watch::Sender<bool>,
     listening: watch::Receiver<Vec<SocketAddr>>,
+    tailnet: Arc<Tailnet>,
     drained: mpsc::Receiver<Infallible>,
     #[cfg(unix)]
     socket: Option<crate::unix::SocketFile>,
@@ -173,10 +174,11 @@ impl Server {
         let (stop, stopped) = watch::channel(false);
         let (drain, drained) = mpsc::channel(1);
         let (listens, listening) = watch::channel(vec![address]);
+        let tailnet = Arc::new(Tailnet::new(options.tailscale));
         let state = Arc::new(State {
             app,
             limits: options.limits,
-            tailnet: Tailnet::new(options.tailscale),
+            tailnet: Arc::clone(&tailnet),
             dropped: Dropped::default(),
         });
         tokio::spawn(accept(
@@ -193,6 +195,7 @@ impl Server {
             port: address.port(),
             stop,
             listening,
+            tailnet,
             drained,
             #[cfg(unix)]
             socket: None,
@@ -218,10 +221,11 @@ impl Server {
         let (listener, socket) = crate::unix::listen(path)?;
         let (stop, stopped) = watch::channel(false);
         let (drain, drained) = mpsc::channel(1);
+        let tailnet = Arc::new(Tailnet::new(Arc::new(NoTailscale)));
         let state = Arc::new(State {
             app,
             limits,
-            tailnet: Tailnet::new(Arc::new(NoTailscale)),
+            tailnet: Arc::clone(&tailnet),
             dropped: Dropped::default(),
         });
         tokio::spawn(accept(listener, Side::ThisPc, state, stopped, drain));
@@ -229,6 +233,7 @@ impl Server {
             port: 0,
             stop,
             listening: watch::channel(Vec::new()).1,
+            tailnet,
             drained,
             socket: Some(socket),
         })
@@ -245,6 +250,15 @@ impl Server {
         self.listening.clone()
     }
 
+    /// Where the user's other devices find this one.
+    #[must_use]
+    pub fn on_tailnet(&self) -> OnTailnet {
+        OnTailnet {
+            listening: self.listening.clone(),
+            tailnet: Arc::clone(&self.tailnet),
+        }
+    }
+
     /// Stops listening, closes sockets with "going away" and waits for them.
     pub async fn shutdown(mut self) {
         // Fails only when nothing is left to stop.
@@ -253,6 +267,32 @@ impl Server {
         #[cfg(unix)]
         drop(self.socket.take());
         let _ = tokio::time::timeout(DRAIN, self.drained.recv()).await;
+    }
+}
+
+/// This server as the user's other devices see it.
+#[derive(Clone)]
+pub struct OnTailnet {
+    listening: watch::Receiver<Vec<SocketAddr>>,
+    tailnet: Arc<Tailnet>,
+}
+
+impl OnTailnet {
+    /// None while Tailscale does not run.
+    #[must_use]
+    pub fn address(&self) -> Option<SocketAddr> {
+        self.listening.borrow().get(1).copied()
+    }
+
+    /// The name of this PC in Tailscale's DNS.
+    #[must_use]
+    pub fn name(&self) -> Option<String> {
+        Some(self.tailnet.own().dns_name).filter(|name| !name.is_empty())
+    }
+
+    /// Resolves when the address came, changed or went; `None` once the server stops.
+    pub async fn changed(&mut self) -> Option<()> {
+        self.listening.changed().await.ok()
     }
 }
 

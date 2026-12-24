@@ -1,4 +1,4 @@
-//! The fields every turn item variant has. Package C.
+//! The fields every turn item variant has.
 
 use vanish_contracts::{
     DateTimeUtc, NodeId, OrchestrationV2ProviderRef, OrchestrationV2TurnItem,

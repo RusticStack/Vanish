@@ -1,5 +1,5 @@
-//! What leaves a record on its way to a client (`WireProjection.ts`): tool output, diffs and
-//! other large bodies are cut or left out, and `getTurnItem` reads them on demand.
+//! What leaves a record on its way to a client: tool output, diffs and other large bodies are cut
+//! or left out, and `getTurnItem` reads them on demand.
 
 use serde_json::{Map, Value, json};
 use vanish_contracts::{

@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinSet;
+use vanish_terminal::process::OwnedChild;
 
 use crate::error::Error;
 use crate::event::{Decision, Event, Tool, ToolStatus};
@@ -305,12 +306,13 @@ impl Codex {
             command: format!("{} {}", launch.binary, launch.arguments().join(" ")),
             source: Arc::new(source),
         };
-        let mut child = command.spawn().map_err(spawn_error)?;
+        let mut program = OwnedChild::spawn(&mut command).map_err(spawn_error)?;
+        let child = &mut program.child;
         let missing = || spawn_error(std::io::Error::other("a standard stream is not piped"));
         let stdin = child.stdin.take().ok_or_else(missing)?;
         let stdout = child.stdout.take().ok_or_else(missing)?;
         let stderr = child.stderr.take().ok_or_else(missing)?;
-        let process = Process::new(child, stderr);
+        let process = Process::new(program, stderr);
         Self::start(stdout, stdin, Some(process)).await
     }
 

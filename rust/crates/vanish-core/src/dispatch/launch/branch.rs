@@ -1,4 +1,4 @@
-//! Names of the branches a launch makes (`packages/shared/src/git.ts`).
+//! Names of the branches a launch makes.
 
 const PREFIX: &str = "vanish";
 

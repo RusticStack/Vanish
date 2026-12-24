@@ -1,6 +1,6 @@
-//! The JSON Schema a run's result is asked under (`runOutput.ts`): which schemas are taken, and
-//! what a handed in value gets wrong. A keyword that would not be checked makes the schema
-//! unusable instead of being skipped in silence.
+//! The JSON Schema a run's result is asked under: which schemas are taken, and what a handed in
+//! value gets wrong. A keyword that would not be checked makes the schema unusable instead of being
+//! skipped in silence.
 
 use std::cell::Cell;
 use std::collections::HashSet;
@@ -16,7 +16,7 @@ const MAX_LABELS: usize = 10_000;
 const MAX_DEPTH: usize = 400;
 const MAX_INTEGER: f64 = 9_007_199_254_740_991.0;
 
-/// No equivalent today either, so a schema that uses one is refused.
+/// Not checked, so a schema that uses one is refused.
 const UNCHECKED: [&str; 7] = [
     "$dynamicRef",
     "contains",

@@ -1,6 +1,5 @@
 //! What a restart, a provider exit or a Stop left behind, and the notes that tell the agent about
-//! it (`RestartBackgroundNote.ts`). The pure parts the dispatch decisions need are in
-//! [`crate::decide::restart_note`]. Package D.
+//! it. The pure parts the dispatch decisions need are in [`crate::decide::restart_note`].
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

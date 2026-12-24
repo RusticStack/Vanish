@@ -113,6 +113,8 @@ export interface Thread {
   attention?: Attention | null;
   /** The pull request linked to it. */
   pullRequest?: PullRequestState | null;
+  /** The key of the thread in which it goes on on another computer, once that one is here. */
+  movedTo?: string | null;
 }
 
 /** What a thread is doing. */
