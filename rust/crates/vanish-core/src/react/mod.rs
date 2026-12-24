@@ -44,6 +44,8 @@ pub struct Reactors {
     dispatcher: Arc<Dispatcher>,
     settings_changed: Notify,
     next_run: OnceLock<NextRun>,
+    /// Held by [`Self::run`]: there is only one receiver, and a run that panicked leaves it here.
+    continuations: tokio::sync::Mutex<continuation::Requests>,
 }
 
 /// Timers stand still while the computer sleeps, but what is waited for is a time of day: a long
@@ -90,6 +92,7 @@ impl Reactors {
             dispatcher,
             settings_changed: Notify::new(),
             next_run: OnceLock::new(),
+            continuations: tokio::sync::Mutex::new(None),
         }
     }
 
@@ -98,11 +101,15 @@ impl Reactors {
         self.settings_changed.notify_one();
     }
 
-    /// Reacts to publications until the future is dropped. Call it once recovery has run.
+    /// Reacts to publications until the future is dropped. Call it once recovery has run. It may
+    /// be started again after a panic.
     pub async fn run(&self) -> Result<(), Error> {
         // Subscribed first, so nothing committed during the startup pass is missed.
         let mut published = self.env.store.subscribe();
-        let mut continuations = self.sessions.continuation_requests();
+        let mut continuations = self.continuations.lock().await;
+        if continuations.is_none() {
+            *continuations = self.sessions.continuation_requests();
+        }
         let mut waiting = Waiting::default();
         self.startup(&mut waiting).await;
         loop {
@@ -146,15 +153,6 @@ impl Reactors {
                 () = sleep_for(sleep) => self.due(&mut waiting).await,
             }
         }
-    }
-
-    /// Delivers finished delegated tasks to their parent (`offerDelegatedCompletionDeliveries`).
-    pub async fn offer_delegated_completions(
-        &self,
-        parent_thread_id: &ThreadId,
-    ) -> Result<(), Error> {
-        let mut waiting = Waiting::default();
-        self.offer_thread(parent_thread_id, &mut waiting).await
     }
 
     async fn due(&self, waiting: &mut Waiting) {

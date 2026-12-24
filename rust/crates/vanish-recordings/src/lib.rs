@@ -5,7 +5,7 @@
 
 /// What takes the place of a name that starts with `t3`, whatever stands before it. The first
 /// that fits counts.
-const NAMES: [(&str, &str); 14] = [
+const NAMES: [(&str, &str); 16] = [
     ("t3code@users.noreply.github.com", "vanish@localhost"),
     ("T3 Code", "Vanish"),
     ("T3CODE", "VANISH"),
@@ -17,6 +17,8 @@ const NAMES: [(&str, &str); 14] = [
     ("t3Home", "vanishHome"),
     ("t3McpApp", "vanishMcpApp"),
     ("t3mcpapp", "vanishmcpapp"),
+    ("T3-code", "Vanish"),
+    ("T3code", "Vanish"),
     ("t3-code", "vanish"),
     ("t3_code", "vanish"),
     ("t3code", "vanish"),
@@ -33,6 +35,8 @@ pub const ORIGINAL_BRANCH_PREFIX: &str = "t3";
 /// Text of the TypeScript server, plain or as JSON, with the names Vanish has.
 #[must_use]
 pub fn renamed(recorded: &str) -> String {
+    // Beside a `t2`, `t3` is a number.
+    let counted = ["\"t2\"", ":t2:"].iter().any(|id| recorded.contains(id));
     let mut out = String::with_capacity(recorded.len());
     let mut done = 0;
     let bytes = recorded.as_bytes();
@@ -43,7 +47,10 @@ pub fn renamed(recorded: &str) -> String {
     {
         at += found;
         let (before, name) = (&recorded[..at], &recorded[at..]);
-        let Some((old, new)) = translated(before, name) else {
+        let number =
+            counted && !name[2..].starts_with(['-', '_', '/', '.']) && name.starts_with('t');
+        let Some((old, new)) = translated(before, name).filter(|(old, _)| !(number && *old == 2))
+        else {
             at += 2;
             continue;
         };
@@ -64,8 +71,10 @@ fn translated(before: &str, name: &str) -> Option<(usize, String)> {
     }
     let letter = |c: char| c.is_ascii_alphanumeric();
     let starts_word = !before.ends_with(letter)
-        // The `n` of a line break in JSON is no part of the word.
-        || ["\\n", "\\r", "\\t"].iter().any(|escape| before.ends_with(escape));
+        // The `n` of a line break in JSON is no part of the word, nor is a colon in an address.
+        || ["\\n", "\\r", "\\t", "%3A", "%253A", "%25253A"]
+            .iter()
+            .any(|escape| before.ends_with(escape));
     if let Some(header) = HEADERS.iter().find(|header| name.starts_with(**header)) {
         let mark = if before.ends_with("x-") { "" } else { "x-" };
         return Some((header.len(), format!("{mark}vanish{}", &header[2..])));
@@ -79,7 +88,9 @@ fn translated(before: &str, name: &str) -> Option<(usize, String)> {
     let ends_word = !name[2..].starts_with(letter);
     let all = camel && before.ends_with("all") || before.ends_with("nknown");
     // `first-t3` counts something.
-    let counts = before.ends_with('-') && !name[2..].starts_with(['-', '_', '/', '.', ':']);
+    let counts = before.ends_with('-')
+        && !before.ends_with("unknown-")
+        && !name[2..].starts_with(['-', '_', '/', '.', ':']);
     ((starts_word || all) && ends_word && !counts).then(|| {
         let new = if name.starts_with('T') {
             "Vanish"
@@ -105,6 +116,10 @@ mod tests {
                 "t3_code_orchestration t3-code-direct",
                 "vanish_orchestration vanish-direct",
             ),
+            (
+                "T3-code.t3_thread_read T3code",
+                "Vanish.vanish_thread_read Vanish",
+            ),
             (r"done.\nT3 server", r"done.\nVanish server"),
             (
                 "_t3/empty not_a_t3_environment",
@@ -123,12 +138,17 @@ mod tests {
                 "VANISH_HOME VANISH_WORKTREE_ROOT",
             ),
             ("refs/t3/x t3code/pr-1", "refs/vanish/x vanish/pr-1"),
+            (
+                "mcp%253At3-code%3A1 unknown-t3",
+                "mcp%253Avanish%3A1 unknown-vanish",
+            ),
         ] {
             assert_eq!(renamed(old), new);
         }
         for text in [
             "urn:t3:x",
             "@t3tools/shared",
+            r#"["t2","t3","run:t3:1"]"#,
             "JVoT386mp",
             "Int32",
             "next3 T3Blbk",

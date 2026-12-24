@@ -1,5 +1,5 @@
-//! Which repository a folder belongs to, told by its remotes, after
-//! `RepositoryIdentityResolver.ts`. GitHub is the only host recognized by name.
+//! Which repository a folder belongs to, told by its remotes. GitHub is the only host recognized by
+//! name.
 
 use std::collections::HashMap;
 use std::io;

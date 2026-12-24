@@ -2,15 +2,15 @@
 
 use std::ffi::OsString;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use http::{Request, Response};
 use hyper::body::Incoming;
 use serde_json::Value;
-use tokio::sync::Notify;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{Notify, mpsc};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -22,20 +22,23 @@ use vanish_core::model::SettingsSource as _;
 use vanish_core::recovery;
 use vanish_core::settling::Settling;
 use vanish_core::store::Store;
+use vanish_core::supervise;
 use vanish_core::threads::Threads;
 use vanish_db::{Database, LockError, OwnerLock, Schema};
 use vanish_git::checkpoint::Checkpoints;
 use vanish_github::clone::CloneTracker;
 use vanish_github::{GhProgram, GitHub};
 use vanish_http::secrets::{SecretError, SecretStore};
+use vanish_http::{Body, Limits, ListenError, ServerOptions};
+use vanish_machine::{Editors, HostResources, LocalServers, Processes};
 use vanish_mcp::host::Bridge;
 use vanish_mcp::sessions::ChatSessions;
 use vanish_mcp::{Mcp, Services};
-use vanish_http::{Body, Limits, ListenError, ServerOptions};
-use vanish_machine::{Editors, HostResources, LocalServers, Processes};
+use vanish_peers::{Listed, Neighbours, OwnTailnet, Peers};
 use vanish_preview::Preview;
-use vanish_providers::registry::Providers;
 use vanish_projects::{Projects, Workspaces};
+use vanish_providers::autoupdate::AutoUpdates;
+use vanish_providers::registry::Providers;
 use vanish_settings::cleanup::StorageCleanup;
 use vanish_settings::keybindings::Keybindings;
 use vanish_settings::ownership::{self, Published, RuntimeState};
@@ -57,31 +60,35 @@ use crate::disk::{Disk, Folders};
 use crate::environment::Environment;
 use crate::host::assets::AssetHost;
 use crate::host::chats::ChatHost;
-use crate::host::cleanup::CleanupHost;
+use crate::host::cleanup::{CleanupHost, follow_deletions};
 use crate::host::computer::Computer;
 use crate::host::core::{CoreHost, Policy, Preparing};
+use crate::host::elsewhere::OtherComputers;
 use crate::host::launch::ChatStarts;
 use crate::host::mcp::ToolHost;
+use crate::host::peers::PeerHost;
 use crate::host::projects::{Overrides, ProjectsHost};
 use crate::host::records::{CurrentSettings, Records};
 use crate::host::secret_requests::SecretRequests;
+use crate::host::settling::SettleHost;
 use crate::host::source::Source;
 use crate::host::task_folders;
-use crate::host::settling::SettleHost;
 use crate::host::terminals::TerminalHost;
 use crate::host::texts::Texts;
+use crate::host::upkeep::{NobodyWorks, Upkeep};
 use crate::host::usage::UsageHost;
 use crate::host::workflows::{self, WorkflowHost};
 use crate::intake::Intake;
 use crate::lifecycle::Lifecycle;
 use crate::methods::machine::Machine;
 use crate::methods::providers;
+use crate::ports::Ports;
 use crate::replay::{self, Accounts};
 use crate::repositories::Repositories;
 use crate::rpc::{Connection, blocking};
 use crate::stopping::Stopping;
 use crate::wrong_tokens::WrongTokens;
-use crate::{VERSION, awake, logs};
+use crate::{VERSION, awake, clock, logs, mcp_starts};
 
 /// How long background work may take to end.
 const TASKS_END_WITHIN: Duration = Duration::from_secs(2);
@@ -174,6 +181,8 @@ pub(crate) struct Server {
     pub(crate) diffs: Diffs,
     pub(crate) stopping: Stopping,
     pub(crate) intake: Intake,
+    /// The other computers of the same person.
+    pub(crate) peers: Peers,
     pub(crate) projects: Projects,
     pub(crate) repositories: Arc<Repositories>,
     pub(crate) workspaces: Workspaces,
@@ -187,7 +196,10 @@ pub(crate) struct Server {
     pub(crate) mcp: OnceLock<Arc<Mcp>>,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) asked_to_end: Notify,
+    /// Somebody waits already for the end of the agents' work.
+    ends_at_rest: AtomicBool,
     pub(crate) wrong_tokens: WrongTokens,
+    pub(crate) ports: Ports,
     pub(crate) scheduled: ScheduledTasks,
     pub(crate) workflows: Workflows,
     /// Held by the import from Orca that runs.
@@ -213,6 +225,27 @@ impl Server {
             }
         });
     }
+
+    /// Ends the server as soon as no agent works.
+    pub(crate) fn end_at_rest(self: &Arc<Self>) {
+        if self.ends_at_rest.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let server = Arc::clone(self);
+        self.spawn(async move {
+            crate::awake::at_rest(&server.records).await;
+            server.asked_to_end.notify_one();
+        });
+    }
+
+    /// A loop that has to run as long as the server: started again after an error or a panic.
+    fn keep<W>(self: &Arc<Self>, what: &'static str, work: impl Fn(Arc<Self>) -> W + Send + 'static)
+    where
+        W: Future<Output = Result<(), vanish_core::model::Error>> + Send + 'static,
+    {
+        let server = Arc::clone(self);
+        self.spawn(supervise::keep(what, move || work(Arc::clone(&server))));
+    }
 }
 
 /// Everything that has tables in the database. One that is missing here makes its own at the first
@@ -222,6 +255,7 @@ const TABLES: &[Schema] = &[
     vanish_workflows::tasks::SCHEMA,
     vanish_workflows::workflow::SCHEMA,
     task_folders::SCHEMA,
+    vanish_peers::SCHEMA,
 ];
 
 /// What start reads from the secret store.
@@ -291,6 +325,18 @@ fn environment_variable(name: &str) -> Option<OsString> {
     std::env::var_os(name)
 }
 
+/// Names a file with the other computers for a server that keeps away from real accounts. It
+/// never asks Tailscale for them.
+const OTHER_COMPUTERS: &str = "VANISH_OTHER_COMPUTERS";
+
+fn neighbours(whose: &Accounts) -> Arc<dyn Neighbours> {
+    if *whose == Accounts::Real {
+        return Arc::new(OwnTailnet);
+    }
+    let list = environment_variable(OTHER_COMPUTERS).unwrap_or_default();
+    Arc::new(Listed(PathBuf::from(list)))
+}
+
 /// What a start needs from disks, off the async threads.
 struct Prepared {
     paths: DataPaths,
@@ -317,7 +363,12 @@ fn prepare(options: &Options) -> Result<Prepared, StartError> {
     // Before the log: a second server must not write into the first one's.
     let owner = OwnerLock::claim(&paths.state_dir)?;
     logs::start(&paths.logs_dir).map_err(StartError::Log)?;
-    Ok(Prepared { paths, owner, home, whose })
+    Ok(Prepared {
+        paths,
+        owner,
+        home,
+        whose,
+    })
 }
 
 /// Starts a server and returns once it answers.
@@ -331,7 +382,12 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         (options, prepared)
     })
     .await;
-    let Prepared { paths, owner, home, whose } = prepared?;
+    let Prepared {
+        paths,
+        owner,
+        home,
+        whose,
+    } = prepared?;
     tracing::info!(version = VERSION, folder = %paths.base_dir.display(), "starting");
 
     let db = blocking({
@@ -357,8 +413,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             if let Err(error) = keybindings.sync_defaults() {
                 tracing::warn!(%error, "could not bring the shortcuts up to date");
             }
-            let providers = providers::open(&data, &home, &settings, &whose)
-                .map_err(StartError::Program)?;
+            let providers =
+                providers::open(&data, &home, &settings, &whose).map_err(StartError::Program)?;
             let environment =
                 Environment::open(&paths.environment_id_path, home, Arc::clone(&settings))
                     .map_err(StartError::Identity)?;
@@ -584,7 +640,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         commands: Arc::clone(&core.dispatcher) as _,
         settings: Arc::new(Overrides(Arc::clone(&settings))),
         host: Arc::new(ProjectsHost {
-            identities,
+            identities: Arc::clone(&identities),
             favicons: Arc::clone(assets.favicons()),
             restorer: Arc::clone(&disk.restorer),
             setups: setups.clone(),
@@ -619,6 +675,25 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     );
     // The projects behind a launch ask the schedules, which ask this host.
     let _ = host.launches.set(launches.clone());
+    let environment = Arc::new(environment);
+    let peers = Peers::new(vanish_peers::Parts {
+        here: environment.id.clone(),
+        db: db.clone(),
+        threads: threads.clone(),
+        assets: assets.clone(),
+        host: Arc::new(PeerHost {
+            environment: Arc::clone(&environment),
+            records: records.clone(),
+            git: disk.git.clone(),
+            moves_dir: paths.state_dir.join("moves"),
+            providers: providers.clone(),
+            identities,
+            task_folders: Arc::clone(&disk.task_folders),
+            workspaces: workspaces.clone(),
+            launch: Arc::clone(&launch_host),
+        }),
+        neighbours: neighbours(&whose),
+    });
     let server = Arc::new(Server {
         cleanup,
         settling,
@@ -646,7 +721,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             checkpoints: Checkpoints::new(disk.git.clone()),
         },
         paths,
-        environment: Arc::new(environment),
+        environment,
+        peers,
         settings,
         keybindings,
         lifecycle: Lifecycle::default(),
@@ -666,7 +742,9 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         machine: Arc::new(machine),
         secrets,
         asked_to_end: Notify::new(),
+        ends_at_rest: AtomicBool::new(false),
         wrong_tokens: WrongTokens::default(),
+        ports: Ports::default(),
         scheduled,
         workflows,
         orca: tokio::sync::Mutex::default(),
@@ -687,31 +765,65 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     }
     server.core.remember_limits().await?;
     let accounts = start_core(&server, replay);
-    server.spawn(vanish_workflows::run_timer(
-        server.scheduled.clone(),
-        server.workflows.clone(),
-        Arc::new(SystemClock),
-        wake,
-    ));
-    server.spawn({
-        let server = Arc::clone(&server);
+    server.keep("scheduled tasks and workflows", move |server| {
+        let wake = Arc::clone(&wake);
         async move {
-            let (records, streams) = (server.records.clone(), Arc::clone(&server.core.streams));
-            server.repositories.run(records, streams, server.projects.clone()).await;
+            let (tasks, workflows) = (server.scheduled.clone(), server.workflows.clone());
+            vanish_workflows::run_timer(tasks, workflows, Arc::new(SystemClock), wake).await;
+            Ok(())
         }
     });
-    server.spawn(awake::run(
-        server.records.clone(),
-        Arc::clone(&server.settings),
-        server.core.pulls.checks_running(),
-    ));
-    server.spawn({
-        let secrets = Arc::clone(&server.secrets);
-        async move { secrets.sweep().await }
+    server.keep("chats and tasks on other computers", |server| async move {
+        server.peers.run().await;
+        Ok(())
     });
-    server.spawn({
-        let server = Arc::clone(&server);
-        async move { server.cleanup.run().await }
+    server.keep("the repositories of projects", |server| async move {
+        let (records, streams) = (server.records.clone(), Arc::clone(&server.core.streams));
+        server
+            .repositories
+            .run(records, streams, server.projects.clone())
+            .await;
+        Ok(())
+    });
+    server.keep("keeping the computer awake", |server| async move {
+        let checks = server.core.pulls.checks_running();
+        let (records, settings) = (server.records.clone(), Arc::clone(&server.settings));
+        awake::run(records, settings, checks, server.whose == Accounts::Real).await;
+        Ok(())
+    });
+    server.keep("work by the clock", |server| async move {
+        let updates = (server.whose == Accounts::Real).then(|| {
+            AutoUpdates::new(
+                server.providers.clone(),
+                server
+                    .paths
+                    .state_dir
+                    .join("providers/waiting-updates.json"),
+                Arc::new(NobodyWorks(server.records.clone())),
+            )
+        });
+        let upkeep = Upkeep::new(
+            server.records.clone(),
+            Arc::clone(&server.background),
+            Arc::clone(&server.source),
+            server.providers.clone(),
+            updates,
+        );
+        let background = Arc::clone(&server.background);
+        clock::run(Arc::new(upkeep), background, server.settings.subscribe()).await;
+        Ok(())
+    });
+    server.keep("the clean-up of secrets", |server| async move {
+        server.secrets.sweep().await;
+        Ok(())
+    });
+    server.keep("the clean-up of worktrees", |server| async move {
+        server.cleanup.run().await;
+        Ok(())
+    });
+    server.keep("the folders of deleted chats", |server| async move {
+        follow_deletions(server).await;
+        Ok(())
     });
     server.spawn({
         let preview = server.preview.clone();
@@ -721,9 +833,9 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             }
         }
     });
-    server.spawn({
-        let server = Arc::clone(&server);
-        async move { server.database.run(server.stop.clone()).await }
+    server.keep("the care of the database", |server| async move {
+        server.database.run(server.stop.clone()).await;
+        Ok(())
     });
 
     let app = Arc::new(Door(Arc::clone(&server)));
@@ -736,8 +848,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         #[cfg(not(unix))]
         Some(_) => return Err(StartError::Tailscale("no socket files here".to_owned())),
         None => {
-            let tailscale =
-                vanish_http::Cli::new().map_err(|error| StartError::Tailscale(error.to_string()))?;
+            let tailscale = vanish_http::Cli::new()
+                .map_err(|error| StartError::Tailscale(error.to_string()))?;
             let door = vanish_http::Server::bind(
                 app,
                 ServerOptions {
@@ -796,7 +908,22 @@ fn agents_tools(
     address: &str,
     bridge: Option<Bridge>,
 ) -> Result<Arc<Mcp>, String> {
-    let descriptor = serde_json::from_value(descriptor.clone()).map_err(|error| error.to_string())?;
+    let descriptor =
+        serde_json::from_value(descriptor.clone()).map_err(|error| error.to_string())?;
+    let (starts, events) = mpsc::unbounded_channel();
+    let reports = starts.clone();
+    server
+        .tools
+        .report_to(Box::new(move |thread, instance, name, failure| {
+            let _ = reports.send(mcp_starts::Event::Start {
+                thread: thread.clone(),
+                instance: instance.clone(),
+                name: name.to_owned(),
+                failure,
+            });
+        }));
+    let follower = Arc::clone(server);
+    server.spawn(async move { mcp_starts::follow(&follower, events).await });
     let mcp = Mcp::new(Services {
         threads: server.threads.clone(),
         launches: server.intake.launches.clone(),
@@ -820,10 +947,16 @@ fn agents_tools(
             machine: Arc::clone(&server.machine),
             secrets: Arc::clone(&server.secrets),
             preview: server.preview.clone(),
+            starts,
             descriptor,
             origin: bridge.is_none().then(|| address.to_owned()),
             bridge,
             runtime: tokio::runtime::Handle::current(),
+            others: OtherComputers {
+                directory: server.peers.directory.clone(),
+                moves: server.peers.moves.clone(),
+                work: server.peers.work.clone(),
+            },
         }),
     });
     mcp.map(Arc::new).map_err(|error| error.to_string())
@@ -849,48 +982,42 @@ fn start_core(server: &Arc<Server>, is_replay: bool) -> [JoinHandle<()>; 2] {
         },
     );
     let effects = server.effects.clone();
-    server.spawn(async move {
-        if let Err(error) = effects.run().await {
-            tracing::error!(%error, "work queued by commands does not run any more");
-        }
+    server.spawn(async move { effects.run().await });
+    server
+        .core
+        .reactors
+        .use_schedule(workflows::next_run(server.scheduled.clone()));
+    server.keep("reactions to what agents do", |server| async move {
+        server.core.reactors.run().await
     });
-    let reactors = Arc::clone(&server.core.reactors);
-    reactors.use_schedule(workflows::next_run(server.scheduled.clone()));
-    server.spawn(async move {
-        if let Err(error) = reactors.run().await {
-            tracing::error!(%error, "reactions to what agents do have stopped");
-        }
-    });
-    let settling = server.settling.clone();
-    server.spawn(async move {
-        if let Err(error) = settling.run().await {
-            tracing::error!(%error, "chats do not settle by themselves any more");
-        }
+    server.keep("the settling of chats", |server| async move {
+        server.settling.run().await
     });
     // A development server leaves the GitHub account of its user alone.
     if !is_replay {
-        let pulls = server.core.pulls.clone();
-        server.spawn(async move {
-            if let Err(error) = pulls.run().await {
-                tracing::error!(%error, "the pull requests of chats are not followed any more");
-            }
+        server.keep("the pull requests of chats", |server| async move {
+            server.core.pulls.run().await
         });
     }
-    let (reactors, settling) = (Arc::clone(&server.core.reactors), server.settling.clone());
-    let mut changes = server.settings.subscribe();
-    let (settings, workflows) = (Arc::clone(&server.records.settings), server.workflows.clone());
-    server.spawn(async move {
-        let mut enabled = settings.settings().workflows_enabled;
-        while !matches!(changes.recv().await, Err(RecvError::Closed)) {
-            reactors.settings_changed();
-            settling.settings_changed();
-            let now = settings.settings().workflows_enabled;
-            if std::mem::replace(&mut enabled, now) != now {
-                workflows.settings_changed();
-            }
-        }
+    server.keep("changes of the settings", |server| async move {
+        follow_settings(&server).await;
+        Ok(())
     });
     accounts
+}
+
+async fn follow_settings(server: &Server) {
+    let mut changes = server.settings.subscribe();
+    let settings = &server.records.settings;
+    let mut enabled = settings.settings().workflows_enabled;
+    while !matches!(changes.recv().await, Err(RecvError::Closed)) {
+        server.core.reactors.settings_changed();
+        server.settling.settings_changed();
+        let now = settings.settings().workflows_enabled;
+        if std::mem::replace(&mut enabled, now) != now {
+            server.workflows.settings_changed();
+        }
+    }
 }
 
 /// Settings and shortcuts may be edited by hand while the server runs.
@@ -952,6 +1079,12 @@ impl Running {
         // Before chats end, so no step takes its chat's end for a failure.
         server.workflows.close();
         server.cleanup.stop();
+        if tokio::time::timeout(TASKS_END_WITHIN, server.peers.stop())
+            .await
+            .is_err()
+        {
+            tracing::warn!("a chat that moves is taken up again at the next start");
+        }
         server.stop.cancel();
         accounts.iter().for_each(JoinHandle::abort);
         server.tasks.close();
@@ -959,7 +1092,10 @@ impl Running {
             .await
             .is_err()
         {
-            tracing::warn!(left = server.tasks.len(), "background work did not end in time");
+            tracing::warn!(
+                left = server.tasks.len(),
+                "background work did not end in time"
+            );
         }
         // No effect runs any more, and the sessions still live.
         if let Err(error) = recovery::prepare_for_shutdown(&server.core.env).await {

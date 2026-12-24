@@ -1,5 +1,4 @@
-//! The same input through this crate and through the TypeScript code; see
-//! `tests/fixtures/record.mjs`.
+//! This crate against recorded results for the same input (`tests/fixtures`).
 
 use std::path::Path;
 

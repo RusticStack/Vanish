@@ -18,6 +18,7 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use vanish_client::ServerKey;
+use vanish_client::contracts::ThreadEnvMode;
 use vanish_client::git::actions::{self, ActionKind, Lines, Situation};
 use vanish_client::git::repositories::{self, OwnFolder, Reach, Tracked};
 use vanish_client::git::worktree::name as folder_name;
@@ -28,6 +29,7 @@ use invented::GitSample;
 pub use views::Hearing;
 use views::{List, Value};
 use world::At;
+pub use world::project_folders;
 
 use crate::live::{ListChange, Rows};
 
@@ -783,7 +785,15 @@ fn workspace(place: &GitPlace) -> WorkspaceState {
             }),
         fixed_path: at.folder.filter(|_| begun).map(|folder| folder.path),
         previous: previous.map(|(branch, path)| PreviousWorktree { branch, path }),
-        worktree_by_default: project.is_some_and(|project| project.worktree_by_default),
+        worktree_by_default: project.is_some_and(|project| {
+            let by_file = || {
+                at.project_id
+                    .as_deref()
+                    .and_then(|id| queries::mode_of_file(&at.server, id))
+            };
+            project.worktree_by_default
+                || (project.asks_file && !begun && by_file() == Some(ThreadEnvMode::Worktree))
+        }),
         from_origin_by_default: project.is_none_or(|project| project.from_origin_by_default),
         base,
         repositories: choices,

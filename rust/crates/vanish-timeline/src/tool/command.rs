@@ -1,5 +1,4 @@
-//! Reads a shell command line for its display text and the program it runs
-//! (`work-log/commandLabel`).
+//! Reads a shell command line for its display text and the program it runs.
 
 use std::collections::HashMap;
 

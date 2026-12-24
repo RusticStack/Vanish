@@ -1,4 +1,4 @@
-//! The place of a pin an agent sets: above all others, as one the user sets (`pinOrderKey.ts`).
+//! The place of a pin an agent sets: above all others, as one the user sets.
 
 /// A key of this tier sorts before every plain one.
 const LEADING: char = '0';

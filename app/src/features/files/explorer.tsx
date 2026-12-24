@@ -4,7 +4,7 @@ import { Tree, type TreeRef } from "nsh/base";
 import { Button, ContextMenu, cx, fileIcon, focusKeys, Icon, Input, type MenuEntry, onPhone, Skeleton, Spinner } from "../../ui";
 import { attempt, putContext, contextId, draftKey, focusRegion, type ChatFolderState } from "../../shell/api";
 import type { Folder } from "./documents";
-import { copyText, editorEntries, reveal, revealLabel, saveCopy, wantedFolder, type Workspace } from "./open";
+import { copyEntries, copyText, editorEntries, reveal, revealLabel, wantedFolder, type Workspace } from "./open";
 import { fileName, wholePath } from "./paths";
 import { setRendered } from "./state";
 
@@ -85,6 +85,7 @@ export function FileExplorer(props: {
     const folder = rust.row(path).folder;
     const whole = wholePath(props.place.path ?? "", path);
     const local = props.place.local;
+    const editors = editorEntries(props.at.server, whole, folder ? undefined : {});
     const mention = `@${folder ? `${path}/` : path}`;
     const key = draftKey({ chat: props.at.chat, server: props.at.server, projectId: props.at.projectId });
     return [
@@ -99,8 +100,8 @@ export function FileExplorer(props: {
           },
         },
       local && { label: revealLabel(props.place.windows), icon: "folder-open", onSelect: () => void reveal(props.at.server, whole) },
-      editorEntries(props.at.server, whole).length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editorEntries(props.at.server, whole) },
-      !folder && { label: "Save a copy…", icon: "download", onSelect: () => void saveCopy(props.at.server, props.place.path ?? "", path) },
+      editors.length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editors },
+      ...(folder ? [] : copyEntries(props.at.server, props.place.path ?? "", path)),
       { label: "Copy path", icon: "copy", onSelect: () => void copyText(whole, "path") },
       { label: "Copy mention", icon: "copy", onSelect: () => void copyText(mention, "mention") },
       {
@@ -195,18 +196,19 @@ export function FileExplorer(props: {
           const row = computed(() => (listing(), rust.row(entry.id)));
           return (
            <View
-             class="min-w-0 flex-1 flex-row items-center gap-1.5"
+             class={cx("min-w-0 flex-1 flex-row items-center", onPhone() ? "gap-3" : "gap-1.5")}
              style={{ paddingLeft: entry.depth * (onPhone() ? 20 : 12) }}
              dragValue={{ mention: entry.id }}
              onMouseEnter={() => target.set(entry.id)}
+             onTouchStart={() => target.set(entry.id)}
            >
              <If when={row().folder} else={<View class="size-3" />}>
                <If when={row().loading} else={<Icon name="chevron-right" size="xs" class="group-aria-expanded:rotate-90" />}>
                  <Spinner size="xs" tone="muted" />
                </If>
              </If>
-             <Icon name={row().folder ? "folder" : fileIcon(entry.id)} size="sm" class={cx(row().ignored && "opacity-64")} />
-             <Text class={cx("min-w-0 flex-1 truncate text-xs", row().ignored ? "text-muted-foreground" : row().changed ? "text-warning-foreground" : "text-foreground")}>{entry.label}</Text>
+             <Icon name={row().folder ? "folder" : fileIcon(entry.id)} size={onPhone() ? "md" : "sm"} class={cx(row().ignored && "opacity-64")} />
+             <Text class={cx("min-w-0 flex-1 truncate", onPhone() ? "text-base" : "text-xs", row().ignored ? "text-muted-foreground" : row().changed ? "text-warning-foreground" : "text-foreground")}>{entry.label}</Text>
              <If when={row().failure}>
                <Icon name="triangle-alert" size="xs" tone="destructive" />
              </If>

@@ -1,7 +1,9 @@
 // The row under the text: what goes with the message and the button that sends it.
 import { Picker, signal, Text, View, type ViewRef } from "nsh";
 import { Button as Press } from "nsh/base";
-import { Button, cx, focusRing, Icon, onPhone, phone, Popover, press, Progress, Spinner, toast, tooltip, type IconName, type IconTone } from "../../ui";
+import { Haptics } from "nsh/mobile";
+import { OtherApps } from "vanish-native";
+import { Button, cx, focusRing, Icon, Menu, onPhone, phone, Popover, press, Progress, Spinner, toast, tooltip, type IconName, type IconTone } from "../../ui";
 import { attempt, registerCommands, shortcutFor } from "../../shell/api";
 import type { Composing, NewFile, RuntimeMode, UsageWindow } from "./data";
 import { tokenText, untilText } from "./logic";
@@ -10,26 +12,52 @@ import { hasKeys } from "./state";
 
 /** The most one file can have; a larger one is refused before it is read. */
 const MAX_FILE = 50 * 1024 * 1024;
+/** The longer side of a phone's photo, in pixels: agents see no more. */
+const PHOTO = 2000;
+
+async function pickFiles(): Promise<NewFile[]> {
+  const picked = await Picker.pickFiles({ multiple: true, maxSize: MAX_FILE });
+  for (const file of picked) if (!file.file) toast({ type: "error", title: `${file.name} is too large`, description: "A file can have up to 50 MB." });
+  return picked.flatMap((item): NewFile[] => (item.file ? [{ file: item.file }] : []));
+}
+
+const pickPhotos = async (): Promise<NewFile[]> => (await Picker.pickImages({ multiple: true, maxDimension: PHOTO })).map(({ file }) => ({ file }));
+
+async function takePhoto(): Promise<NewFile[]> {
+  const photo = await OtherApps.takePhoto();
+  return photo ? [{ file: photo.file }] : [];
+}
 
 export function AttachButton(props: { data: Composing; disabled: boolean; ref: (view: ViewRef) => void; onFiles: (files: readonly NewFile[]) => void; onClosed: () => void }) {
   const picking = signal(false);
-  const pick = async () => {
+  const pick = async (from: () => Promise<NewFile[]>, failure: string) => {
     if (picking()) return;
     picking.set(true);
     try {
-      const picked = await Picker.pickFiles({ multiple: true, maxSize: MAX_FILE });
-      for (const file of picked) if (!file.file) toast({ type: "error", title: `${file.name} is too large`, description: "A file can have up to 50 MB." });
-      const files = picked.flatMap((item): NewFile[] => (item.file ? [{ file: item.file }] : []));
+      const files = await from();
       if (files.length > 0) props.onFiles(files);
     } catch (error) {
-      toast({ type: "error", title: "Could not open the file picker", description: error instanceof Error ? error.message : String(error) });
+      toast({ type: "error", title: failure, description: error instanceof Error ? error.message : String(error) });
     } finally {
       picking.set(false);
       props.onClosed();
     }
   };
-  registerCommands([{ id: "composer.attach", title: "Attach files", icon: "paperclip", enabled: () => !props.disabled, run: () => void pick() }], hasKeys(props.data));
-  return <Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach files" hint="Attach files" disabled={props.disabled} onPress={() => void pick()} />;
+  const files = () => void pick(pickFiles, "Could not open the file picker");
+  registerCommands([{ id: "composer.attach", title: "Attach files", icon: "paperclip", enabled: () => !props.disabled, run: files }], hasKeys(props.data));
+  if (onPhone()) {
+    return (
+      <Menu
+        items={[
+          { label: "Photos", icon: "image", onSelect: () => void pick(pickPhotos, "Could not open the photos") },
+          { label: "Camera", icon: "camera", onSelect: () => void pick(takePhoto, "Could not open the camera") },
+          { label: "Files", icon: "file", onSelect: files },
+        ]}
+        trigger={<Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach" disabled={props.disabled} />}
+      />
+    );
+  }
+  return <Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach files" hint="Attach files" disabled={props.disabled} onPress={files} />;
 }
 
 /** Whether the agent works or only plans. */
@@ -208,6 +236,11 @@ export function RoundButton(props: {
       onPress={(event) => {
         if (!props.disabled) props.onPress(event.modifiers.control || event.modifiers.platform);
       }}
+      onLongPress={onPhone() ? () => {
+        if (props.disabled) return;
+        Haptics.impact("light");
+        props.onPress(true);
+      } : undefined}
     >
       <If when={props.busy} else={<Icon name={props.icon} tone="primary-foreground" />}><Spinner size="sm" tone="primary-foreground" /></If>
     </View>

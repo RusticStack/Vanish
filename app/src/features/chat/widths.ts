@@ -1,1 +1,1 @@
-export { chatWidths as widths } from "../../shell/appearance";
+export { chatColumn, chatWidths as widths } from "../../shell/appearance";

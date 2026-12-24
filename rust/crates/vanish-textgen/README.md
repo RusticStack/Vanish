@@ -1,8 +1,7 @@
 # vanish-textgen
 
 Chat titles, commit messages and branch names, each from one run of the vendor's own program with
-the user's account: `claude -p`, `codex exec` or `agy acp`. Prompts, input limits, timeouts and
-second attempts are those of the TypeScript server; only the product's name differs.
+the user's account: `claude -p`, `codex exec` or `agy acp`.
 
 ## Using it
 
@@ -35,12 +34,10 @@ limit another model of the *same* account is tried. When the account is off, mis
 the chat's own account stands in, or without a chat the one of the default model. No other account
 is ever used.
 
-## Compared with the original
+## Decisions
 
-- Direct requests to model APIs (the `textGenerators` setting) are gone, and so are pull request
-  texts and review guides.
-- The original moved to any other account that worked, also at a limit.
-- Antigravity: whether a saved session is ours is decided by when its files were created, instead of
+- There are no direct requests to model APIs, no pull request texts and no review guides.
+- Antigravity: whether a saved session is ours is decided by when its files were created, not by
   reading `agy`'s database; an old model name selects its current family.
 
 ## Tests
@@ -49,6 +46,6 @@ is ever used.
 cargo test -p vanish-textgen      # needs `node`
 ```
 
-No test starts a real vendor program. `tests/record` makes the fixtures from the TypeScript server:
-`texts.mjs` prompts, schemas and text rules, `runs.mjs` arguments, stdin and results of its Claude
-and Codex generators against `tests/fake/vendor.mjs`, which the Rust tests start as well.
+No test starts a real vendor program. `tests/fixtures` holds recordings: `texts.json.gz` prompts,
+schemas and text rules, `runs.json.gz` arguments, stdin and results for Claude and Codex, played by
+`tests/fake/vendor.mjs`.

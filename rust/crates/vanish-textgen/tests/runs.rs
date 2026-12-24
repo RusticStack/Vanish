@@ -1,5 +1,5 @@
-//! How `claude` and `codex` are started, and what becomes of their answers, against what
-//! `record/runs.mjs` recorded of the TypeScript server.
+//! How `claude` and `codex` are started, and what becomes of their answers, against the recorded
+//! runs (`fixtures/runs.json.gz`).
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

@@ -4,11 +4,11 @@ import { announce, cleanup, computed, effect, Scroll, signal, Text, View, type J
 import type { ChatAgent, ChatNeeds, ChatRest, ChatStop, ChatTask, ChatWaiting, ChatWatched } from "vanish-native";
 import { attempt, client, timeAgo } from "../../shell/api";
 import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, toast, tooltip, type IconName } from "../../ui";
-import { pulls } from "./chips";
 import { Command } from "./details";
 import { MissingFolder } from "./folder";
 import { openChat, opens, places } from "./links";
 import { Counting, TextButton } from "./parts";
+import { PullCard, pullMenu, pulls } from "./pulls";
 import { once, type ChatView } from "./view";
 import { openWeb } from "./web";
 import { AboutAgent, AgentTime, states } from "./work";
@@ -169,42 +169,43 @@ const checks: Record<string, { icon: IconName; tone: "success" | "destructive" |
 };
 
 /** A pull request the agent waits for. */
-function PullTask(props: { task: ChatTask; pull: ChatWatched }) {
+function PullTask(props: { view: ChatView; task: ChatTask; pull: ChatWatched }) {
   const look = () => pulls[props.pull.state];
   const status = () => (props.pull.conflict ? { says: `Conflicts with ${props.pull.base}`, tone: "text-destructive-foreground" } : reviews[props.pull.review ?? ""]);
   return (
-    <HoverCard
-      placement="top"
+    <ContextMenu
+      class="w-full"
+      items={pullMenu(props.view, props.task.link!)}
       trigger={
-        <View
-          class={cx("min-h-6 w-full select-none flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-accent/60", focusRing)}
-          role="button"
-          accessibilityLabel={`${props.pull.title}, open on GitHub`}
-          accessibilityHint={look().word}
-          onPress={() => void openWeb(props.task.link!)}
-        >
-          <Icon name={look().icon} size="sm" class={look().tint} />
-          <Text class={cx("min-w-0 flex-1 truncate", text)}>{props.pull.title}</Text>
-          <If when={status()}>{(status) => <Text class={cx("max-w-[40%] shrink-0 truncate text-xs", status().tone)}>{status().says}</Text>}</If>
-          <If when={props.pull.additions != null && props.pull.deletions != null}>
-            <View class="shrink-0 flex-row gap-1">
-              <Text class="text-xs text-success-foreground tabular-nums">{`+${props.pull.additions}`}</Text>
-              <Text class="text-xs text-destructive-foreground tabular-nums">{`−${props.pull.deletions}`}</Text>
+        <HoverCard
+          placement="top"
+          trigger={
+            <View
+              class={cx("min-h-6 w-full select-none flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-accent/60", focusRing)}
+              role="button"
+              accessibilityLabel={`${props.pull.title}, open on GitHub`}
+              accessibilityHint={look().word}
+              onPress={() => void openWeb(props.task.link!)}
+            >
+              <Icon name={look().icon} size="sm" class={look().tint} />
+              <Text class={cx("min-w-0 flex-1 truncate", text)}>{props.pull.title}</Text>
+              <If when={status()}>{(status) => <Text class={cx("max-w-[40%] shrink-0 truncate text-xs", status().tone)}>{status().says}</Text>}</If>
+              <If when={props.pull.additions != null && props.pull.deletions != null}>
+                <View class="shrink-0 flex-row gap-1">
+                  <Text class="text-xs text-success-foreground tabular-nums">{`+${props.pull.additions}`}</Text>
+                  <Text class="text-xs text-destructive-foreground tabular-nums">{`−${props.pull.deletions}`}</Text>
+                </View>
+              </If>
+              <If when={checks[props.pull.checks ?? ""]}>
+                {(check) => <View accessible accessibilityLabel={check().says} tooltip={tooltip(check().says)}><Icon name={check().icon} size="sm" tone={check().tone} /></View>}
+              </If>
             </View>
-          </If>
-          <If when={checks[props.pull.checks ?? ""]}>
-            {(check) => <View accessible accessibilityLabel={check().says} tooltip={tooltip(check().says)}><Icon name={check().icon} size="sm" tone={check().tone} /></View>}
-          </If>
-        </View>
+          }
+        >
+          <PullCard pull={props.pull} />
+        </HoverCard>
       }
-    >
-      <View class="max-w-80 gap-1">
-        <Text class="text-xs font-medium text-popover-foreground">{props.pull.title}</Text>
-        <Text class="text-xs text-muted-foreground">{`${props.pull.repository} #${props.pull.number} · ${look().word}`}</Text>
-        <Text class="text-xs text-popover-foreground">{`${props.pull.base} ← ${props.pull.head}`}</Text>
-        <If when={props.pull.author}>{(author) => <Text class="text-xs text-muted-foreground">{`@${author()}`}</Text>}</If>
-      </View>
-    </HoverCard>
+    />
   );
 }
 
@@ -295,7 +296,7 @@ function Background(props: { view: ChatView; waiting: ChatWaiting; /** One Stop 
                       when={task().agent}
                       else={
                         <If when={task().pull} else={<Task view={props.view} task={task()} />}>
-                          {(pull) => <PullTask task={task()} pull={pull()} />}
+                          {(pull) => <PullTask view={props.view} task={task()} pull={pull()} />}
                         </If>
                       }
                     >

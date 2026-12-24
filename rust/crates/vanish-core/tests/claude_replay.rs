@@ -886,9 +886,32 @@ impl Scripted {
     const MODEL: &str = "claude-sonnet-4-6";
 
     async fn open() -> (Self, Value) {
+        Self::open_with(None).await
+    }
+
+    async fn open_with(record: Option<OrchestrationV2ProviderThread>) -> (Self, Value) {
         let dir = tempfile::tempdir().unwrap();
         let env = env(dir.path()).await;
         let policy = policy("simple", &dir.path().display().to_string());
+        let (run, record) = Self::session(&env, &policy, record).await;
+        let seen = Seen {
+            provider_thread: Some(record),
+            ..Seen::default()
+        };
+        let scripted = Self {
+            run,
+            seen,
+            env,
+            _dir: dir,
+        };
+        (scripted, policy)
+    }
+
+    async fn session(
+        env: &Env,
+        policy: &Value,
+        record: Option<OrchestrationV2ProviderThread>,
+    ) -> (Run, OrchestrationV2ProviderThread) {
         let adapter =
             ClaudeAdapter::new(env.clone(), config(&worker()), Arc::new(App::default())).unwrap();
         let opened = adapter
@@ -898,7 +921,7 @@ impl Scripted {
                 model_selection: serde_json::from_value(selection(Self::MODEL)).unwrap(),
                 runtime_policy: serde_json::from_value(policy.clone()).unwrap(),
                 title: None,
-                provider_thread: None,
+                provider_thread: record.map(Box::new),
                 resume_from_session: None,
                 initial_native_thread_id: None,
                 imported_native_session: false,
@@ -907,21 +930,25 @@ impl Scripted {
             })
             .await
             .unwrap();
-        let seen = Seen {
-            provider_thread: Some(*opened.provider_thread),
-            ..Seen::default()
-        };
         let run = Run {
             session: opened.session,
             updates: opened.updates,
         };
-        let scripted = Self {
-            run,
-            seen,
-            env,
-            _dir: dir,
-        };
-        (scripted, policy)
+        (run, *opened.provider_thread)
+    }
+
+    /// As after a restart of the server: a new session with the record as stored.
+    async fn restart(&mut self, policy: &Value) {
+        self.run.session.close().await.unwrap();
+        let record = self.seen.provider_thread.clone();
+        let (run, record) = Self::session(&self.env, policy, record).await;
+        self.run = run;
+        self.seen.provider_thread = Some(record);
+    }
+
+    fn native_id(&self) -> Option<String> {
+        let thread = self.seen.provider_thread.as_ref()?;
+        thread.native_thread_ref.as_ref()?.native_id.clone()
     }
 
     async fn start(&mut self, policy: &Value, command: &str) -> Result<(), String> {
@@ -1024,6 +1051,39 @@ async fn a_wakeup_that_has_fired_is_no_longer_pending() {
     assert_eq!(chat.pending(), Vec::<String>::new());
     chat.turn(&policy, &format!("wake {}", now - 1_000)).await;
     assert_eq!(chat.pending(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn the_session_the_program_names_is_stored_and_resumed() {
+    // The core's record of a new chat names no conversation.
+    let record = serde_json::from_value(json!({
+        "id": "provider-thread:new", "driver": "claudeAgent",
+        "providerInstanceId": "claudeAgent", "providerSessionId": null, "appThreadId": THREAD,
+        "ownerNodeId": null, "nativeThreadRef": null, "nativeConversationHeadRef": null,
+        "status": "not_loaded", "firstRunOrdinal": 1, "lastRunOrdinal": 1, "handoffIds": [],
+        "forkedFrom": null, "pendingBackgroundTasks": [], "createdAt": AT, "updatedAt": AT,
+    }))
+    .unwrap();
+    let (mut chat, policy) = Scripted::open_with(Some(record)).await;
+    let asked = chat
+        .native_id()
+        .expect("the id the program is asked to use");
+    // The fake names another one.
+    chat.turn(&policy, "init").await;
+    assert_ne!(asked, "s1");
+    assert_eq!(chat.native_id().as_deref(), Some("s1"));
+    chat.restart(&policy).await;
+    chat.turn(&policy, "started-as").await;
+    let started = chat
+        .seen
+        .items
+        .iter()
+        .find_map(|(_, item)| {
+            let said = item["text"].as_str()?;
+            serde_json::from_str::<Value>(said).ok()
+        })
+        .expect("how the program was started");
+    assert_eq!(started["resume"], "s1");
 }
 
 /// What differs between the records of one recording and the adapter's own.

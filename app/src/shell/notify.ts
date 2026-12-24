@@ -1,12 +1,13 @@
 // What chats tell the user: a toast in the app, a notification of the system or a sound, as the
 // settings say; and the count on the app's icon.
-import { computed, effect, lifecycle, Notifications, cleanup, Sound } from "nsh";
+import { computed, effect, lifecycle, Notifications, cleanup, Sound, untracked } from "nsh";
 import { focusedWindow, Window, windows } from "nsh/desktop";
 import type { Alert } from "vanish-native";
 import asksSound from "../../assets/sounds/asks.mp3";
 import finishedSound from "../../assets/sounds/finished.mp3";
+import { scoped } from "../features/sidebar/state";
 import { dismissToast, onPhone, toast, type ToastType } from "../ui";
-import { chatKey, client, sameChat, type ChatRef } from "./client";
+import { chatKey, client, findThread, sameChat, type ChatRef } from "./client";
 import { parseLink } from "./links";
 import { currentChat, navigate, openFresh } from "./navigation";
 import { setting } from "./settings";
@@ -33,12 +34,14 @@ function openChat(chat: ChatRef) {
 const words: Record<Exclude<Alert["kind"], "cleared">, { title: string; tone: ToastType }> = {
   finished: { title: "Thread completed", tone: "success" },
   failed: { title: "Thread failed", tone: "error" },
+  limited: { title: "Usage limit reached", tone: "warning" },
   approval: { title: "Approval needed", tone: "warning" },
   question: { title: "Input needed", tone: "warning" },
 };
 
 const toastId = (chat: ChatRef) => `alert-${chatKey(chat)}`;
-const noticeId = (chat: ChatRef) => `vanish://thread/${chat.server}/${chat.thread}`;
+/** `elsewhere` is no place in the app: a press on the notification only brings the app to the front. */
+const noticeId = (chat: ChatRef, elsewhere: boolean) => `vanish://${elsewhere ? "elsewhere" : "thread"}/${chat.server}/${chat.thread}`;
 
 /** The notifications that show, taken down when the user comes back. */
 const shown = new Set<string>();
@@ -48,8 +51,7 @@ function closeNotice(id: string) {
   void Notifications.close(id).catch((error) => console.warn("notification not closed", error));
 }
 
-async function notice(chat: ChatRef, title: string, body: string) {
-  const id = noticeId(chat);
+async function notice(id: string, title: string, body: string) {
   try {
     if ((await Notifications.permission()) !== "granted") return;
     shown.add(id);
@@ -79,12 +81,22 @@ const isWatched = (chat: ChatRef) => {
   return window.main ? sameChat(currentChat(), chat) && !Window.get(chatWindowId(chat)) : window.id === chatWindowId(chat);
 };
 
+/** Its project shows in the sidebar: a choice of some projects quiets the others. */
+function isShown(chat: ChatRef) {
+  const projects = untracked(scoped);
+  const project = untracked(() => findThread(chat))?.projectId;
+  return projects.length === 0 || projects.some((one) => one.members.some((member) => member.server === chat.server && member.id === project));
+}
+
 function tell(alert: Alert) {
   const chat = { server: alert.server, thread: alert.thread };
+  const id = noticeId(chat, alert.origin != null);
+  const description = alert.origin ? `${alert.title} · ${alert.origin}` : alert.title;
   if (alert.kind === "cleared") {
     dismissToast(toastId(chat));
-    return closeNotice(noticeId(chat));
+    return closeNotice(id);
   }
+  if (!isShown(chat)) return;
   const { title, tone } = words[alert.kind];
   // On a phone the service in Rust notifies, with the sound of its channel.
   const quiet = onPhone() || (alert.kind === "finished" && setting("notificationsOnlyWhenNeeded"));
@@ -93,15 +105,16 @@ function tell(alert: Alert) {
   if (isWatched(chat)) return;
   if (inFront()) {
     if (!setting("inAppNotificationsEnabled")) return;
-    toast({ id: toastId(chat), type: tone, title, description: alert.title, timeout: 5000, actions: [{ label: "Open thread", onPress: () => openChat(chat) }] });
+    const actions = alert.origin ? [] : [{ label: "Open thread", onPress: () => openChat(chat) }];
+    toast({ id: toastId(chat), type: tone, title, description, timeout: 5000, actions });
   } else if (mode === "notifications" || mode === "notifications-and-sound") {
-    void notice(chat, title, alert.title);
+    void notice(id, title, description);
   }
 }
 
 export function useNotifications() {
   // Only a change of the number reaches the system.
-  const badge = computed(attentionCount);
+  const badge = computed(() => (["notifications", "notifications-and-sound"].includes(setting("notificationMode")) ? attentionCount() : 0));
   cleanup(
     Notifications.on("press", (event) => {
       const to = parseLink(event.id);

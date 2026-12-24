@@ -2633,7 +2633,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3821,7 +3821,6 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
- "vanish-recordings",
 ]
 
 [[package]]
@@ -3856,6 +3855,7 @@ dependencies = [
  "uuid",
  "vanish-contracts",
  "vanish-http",
+ "vanish-office",
  "vanish-workspace",
 ]
 
@@ -3960,6 +3960,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "flate2",
+ "fs4",
  "getrandom 0.4.4",
  "indexmap",
  "pulldown-cmark",
@@ -4008,6 +4009,7 @@ version = "0.1.0"
 dependencies = [
  "dunce",
  "encoding_rs",
+ "flate2",
  "notify",
  "regex",
  "rustix",
@@ -4024,7 +4026,6 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "uuid",
- "vanish-recordings",
 ]
 
 [[package]]
@@ -4043,7 +4044,6 @@ dependencies = [
  "tracing",
  "url",
  "vanish-git",
- "vanish-recordings",
 ]
 
 [[package]]
@@ -4157,12 +4157,21 @@ dependencies = [
  "vanish-github",
  "vanish-http",
  "vanish-projects",
- "vanish-recordings",
  "vanish-rpc",
  "vanish-settings",
  "vanish-setup",
  "vanish-workflows",
  "vanish-workspace",
+]
+
+[[package]]
+name = "vanish-office"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
+ "tempfile",
+ "thiserror 2.0.24",
+ "zip",
 ]
 
 [[package]]
@@ -4265,7 +4274,6 @@ dependencies = [
  "vanish-contracts",
  "vanish-core",
  "vanish-db",
- "vanish-recordings",
  "vanish-settings",
 ]
 
@@ -4356,7 +4364,6 @@ dependencies = [
  "vanish-db",
  "vanish-git",
  "vanish-http",
- "vanish-recordings",
  "vanish-workspace",
  "winapi-util",
 ]
@@ -4457,7 +4464,6 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.24",
  "vanish-contracts",
- "vanish-recordings",
 ]
 
 [[package]]
@@ -4510,7 +4516,6 @@ dependencies = [
  "vanish-contracts",
  "vanish-db",
  "vanish-github",
- "vanish-recordings",
  "vanish-terminal",
 ]
 

@@ -8,9 +8,9 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use vanish_contracts::{
     CommandId, DateTimeUtc, EnvironmentId, MessageId, ModelSelection, OrchestrationV2Actor,
     OrchestrationV2CreationSource, OrchestrationV2ThreadLaunchInput,
-    OrchestrationV2ThreadLaunchWorkspaceStrategyRoot,
-    OrchestrationV2WorkflowOrigin, ProjectId, ProviderInteractionMode, RunId, RuntimeMode,
-    ScheduledTaskId, ScheduledTaskSendMode, ScheduledTaskThreadMode, SecretRequestError, ThreadId,
+    OrchestrationV2ThreadLaunchWorkspaceStrategyRoot, OrchestrationV2WorkflowOrigin, ProjectId,
+    ProviderInteractionMode, RunId, RuntimeMode, ScheduledTaskId, ScheduledTaskSendMode,
+    ScheduledTaskThreadMode, SecretRequestError, ThreadId,
 };
 use vanish_core::dispatch::launch::{InitialMessage, LaunchInput, Launches, WorkspaceStrategy};
 use vanish_core::model::SettingsSource as _;
@@ -170,7 +170,9 @@ impl WorkflowHost {
     }
 
     fn launches(&self) -> Result<&Launches, HostError> {
-        self.launches.get().ok_or_else(|| failed("The server is still starting."))
+        self.launches
+            .get()
+            .ok_or_else(|| failed("The server is still starting."))
     }
 
     /// An agent step in a chat of its own.
@@ -219,7 +221,8 @@ impl WorkflowHost {
             .launch(LaunchInput {
                 thread_id: Some(ThreadId::new(id.as_str()).map_err(failed)?),
                 runtime_mode,
-                interaction_mode: serde_json::from_value(interaction_mode.into()).map_err(failed)?,
+                interaction_mode: serde_json::from_value(interaction_mode.into())
+                    .map_err(failed)?,
                 workflow_run: start.origin.map(|origin| OrchestrationV2WorkflowOrigin {
                     environment_id: self.environment_id.clone(),
                     run_id: origin.run_id,
@@ -365,10 +368,9 @@ impl Host for WorkflowHost {
                     model_selection: None,
                     fresh_context: message.fresh_context,
                     output_schema: None,
-                    scheduled_task_id: Some(
-                        ScheduledTaskId::new(message.task_id).map_err(failed)?,
-                    ),
+                    scheduled_task_id: Some(ScheduledTaskId::new(message.task_id).map_err(failed)?),
                     sender_thread_id: None,
+                    linked_sender: None,
                     created_by: message.created_by,
                     creation_source: message.creation_source,
                 })
@@ -411,7 +413,10 @@ impl Host for WorkflowHost {
         fresh_session: bool,
     ) -> HostResult<'a, Option<Occurrence>> {
         Box::pin(async move {
-            let (task, thread) = (ScheduledTaskId::new(task_id).map_err(failed)?, thread.clone());
+            let (task, thread) = (
+                ScheduledTaskId::new(task_id).map_err(failed)?,
+                thread.clone(),
+            );
             self.records
                 .store
                 .read(move |conn| turns::unfinished_occurrence(conn, &task, &thread, fresh_session))

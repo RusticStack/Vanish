@@ -12,7 +12,7 @@ test("the first start", async () => {
   const app = await start("./first-app.tsx");
   await app.waitFor("Which computer runs your agents?");
   await shot(app, "welcome");
-  for (const host of ["offline", "untailed", "nowhere", "example.com", "asleep", "empty", "router", "?"]) {
+  for (const host of ["offline", "untailed", "nowhere", "example.com", "asleep", "empty", "router", "alias", "office", "?"]) {
     await app.clear("label:Computer");
     await app.type("label:Computer", host);
     await app.press(app.shows("Try again") ? "Try again" : "Connect");
@@ -45,6 +45,9 @@ test("a chat", async () => {
   await app.press("role:button[Refactor the event queue]");
   await app.waitFor("role:header[Refactor the event queue]");
   await shot(app, "chat");
+  await app.press("role:button[Worked for 1m 4s]");
+  await app.wait(400);
+  await shot(app, "chat-work");
   await app.press("label:Branch, changes and scripts");
   await app.waitFor("role:dialog[This chat]");
   await shot(app, "chat-about");
@@ -69,6 +72,25 @@ test("what the composer opens", async () => {
   await shot(app, "chat-model");
 }, SLOW);
 
+test("what waits for a chat or a computer", async () => {
+  const app = await start("./chat-app.tsx", { host: {} });
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.host.send("shared", { paths: ["/cache/shared/holiday.jpg"] });
+  await app.waitFor("Choose a chat");
+  await shot(app, "chats-shared");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("holiday.jpg");
+  await app.press("label:Attach");
+  await app.waitFor("Camera");
+  await shot(app, "chat-attach");
+  await app.press("Camera");
+  await app.host.send("composer", { thread: "queue", set: { connected: false } });
+  await app.type("id:message", "Look at this");
+  await app.press("Send");
+  await app.waitFor("Sent once your computer is back");
+  await shot(app, "chat-later");
+}, SLOW);
+
 test("the surfaces of a chat", async () => {
   const app = await start("./chat-app.tsx");
   await app.press("role:button[Refactor the event queue]");
@@ -81,17 +103,75 @@ test("the surfaces of a chat", async () => {
   await app.press("label:Terminal");
   await app.waitFor("role:header[Terminal]");
   await shot(app, "terminal");
+  await app.press("label:Go back");
+  await app.press("label:Refactor the event queue. Actions");
+  await app.press("Browser");
+  await app.wait(1000);
+  await shot(app, "browser");
+}, SLOW);
+
+test("reading files and changes", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.press("label:Branch, changes and scripts");
+  await app.waitFor("role:dialog[This chat]");
+  await app.press("Changes");
+  await app.wait(1500);
+  await shot(app, "diff");
+  await app.press("worker.ts");
+  await app.wait(1000);
+  await shot(app, "diff-file");
+  await app.press("label:Go back");
+  await app.waitFor("worker.ts");
+  await app.press("label:Go back");
+  await app.press("label:Branch, changes and scripts");
+  await app.waitFor("role:dialog[This chat]");
+  await app.press("id:git-menu");
+  await app.press("Commit");
+  await app.wait(800);
+  await shot(app, "commit");
+}, SLOW);
+
+test("the branch and the project", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("label:Branch, changes and scripts");
+  await app.waitFor("role:dialog[This chat]");
+  await app.press("refactor/queue");
+  await app.waitFor("label:Search refs");
+  await shot(app, "branches");
+}, SLOW);
+
+test("the project of a new chat", async () => {
+  const app = await start("./chat-app.tsx");
+  await app.press("label:New chat");
+  await app.waitFor("What should we build in");
+  await app.press("harbor-api");
+  await app.wait(500);
+  await shot(app, "new-chat-project");
 }, SLOW);
 
 test("the tabs", async () => {
   const app = await start();
   await app.waitFor("role:button[Refactor the event queue]");
+  await app.press("role:tab[Workflows]");
+  await app.wait(500);
+  await shot(app, "workflows");
+  await app.press("Folders open faster in the file tree");
+  await app.wait(500);
+  await shot(app, "workflow-run");
+  await app.press("label:Back to the list");
+  await app.press("Release 0.26.0");
+  await app.wait(500);
+  await shot(app, "workflow-question");
+  await app.press("label:Back to the list");
   await app.press("role:tab[Usage]");
   await shot(app, "usage");
   await app.press("role:tab[Settings]");
-  await app.waitFor("Environments");
+  await app.waitFor("Computers");
   await shot(app, "settings");
-  await app.press("Environments");
+  await app.press("Computers");
   await app.waitFor("Studio PC");
   await shot(app, "computers");
 }, SLOW);
@@ -106,7 +186,7 @@ test("a new chat", async () => {
 test("every settings page", async () => {
   const app = await start("./chat-app.tsx");
   await app.press("role:tab[Settings]");
-  for (const page of ["General", "Appearance", "Notifications", "Chat", "Diffs", "Providers", "Tools", "Threads", "Scheduled tasks", "Projects", "Source control", "Worktrees", "Environments", "Maintenance", "Diagnostics", "Archive", "About"]) {
+  for (const page of ["General", "Appearance", "Notifications", "Chat", "Diffs", "Providers", "Tools", "Threads", "Scheduled tasks", "Projects", "Source control", "Worktrees", "Computers", "Maintenance", "Diagnostics", "Archive", "About"]) {
     if (!app.shows(page)) continue;
     await app.press(page);
     await app.waitFor(`role:header[${page}]`);
@@ -115,4 +195,37 @@ test("every settings page", async () => {
     await app.press("label:Go back");
     await app.waitFor("role:tab[Settings]");
   }
+}, SLOW);
+
+test("a tablet", async () => {
+  const wide = { width: 1280, height: 800 };
+  const app = await start("./chat-app.tsx", wide);
+  await app.waitFor("label:Sidebar");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("id:message");
+  await shot(app, "tablet");
+  await app.press("label:Toggle right panel");
+  await app.press("Diff");
+  await app.press("label:Diff options");
+  await app.press("File tree");
+  await shot(app, "tablet-diff");
+  await app.press("Opus 5.6");
+  await app.waitFor("label:Search models");
+  await shot(app, "tablet-model");
+  await app.press("Haiku 5.5");
+  await app.waitUntil(() => !app.shows("label:Search models"));
+  await app.press("label:Diff options");
+  await app.waitFor("Side by side");
+  await shot(app, "tablet-menu");
+}, SLOW);
+
+test("an unfolded phone", async () => {
+  const app = await start("./chat-app.tsx", { width: 674, height: 841 });
+  await app.waitFor("label:Sidebar");
+  await shot(app, "unfolded");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("id:message");
+  await shot(app, "unfolded-chat");
+  await app.press("label:Settings");
+  await shot(app, "unfolded-settings");
 }, SLOW);

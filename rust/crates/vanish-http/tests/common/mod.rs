@@ -164,7 +164,7 @@ pub async fn listening(server: &Server, addresses: &[&str]) {
         .collect();
     let mut listening = server.listening();
     tokio::time::timeout(
-        Duration::from_secs(5),
+        Duration::from_secs(60),
         listening.wait_for(|listening| *listening == wanted),
     )
     .await

@@ -25,18 +25,22 @@ The server is installed in `~/.vanish/server/versions/<version>/`; socket, pid, 
 sha256sum sleep tr`. Its SSH server must allow forwarding to Unix sockets
 (`AllowStreamLocalForwarding`, the default), and the socket's path must fit in 107 bytes.
 
-A server somebody started there by hand is used on its `127.0.0.1` port, as before: other accounts
-of that host can reach it.
+A server somebody started there by hand is used on its `127.0.0.1` port: other accounts of that
+host can reach it.
+
+## Not here
+
+- The Linux server binary: its path is an input, and the tests use a stand-in.
+- Saved servers, and calling `resumed()` after system sleep and `close_all()` on quit:
+  `vanish-machines`.
+- Checking that the server found is the one expected (its environment id): the caller's.
 
 ## Missing
 
-- The Linux server binary. Its path is an input; the tests use a stand-in.
 - Removing old installed versions (`remove` deletes all of them).
-- The environment id check, saved servers, IPC and UI: the caller's.
-- Calling `resumed()` after system sleep and `close_all()` on quit: the app's.
 - `test` does not try the forward, so an SSH server that forbids it is told at `connect`.
 
-## Differences from the original
+## Decisions
 
 - Quitting closes tunnels and leaves the remote server running; only Stop and Remove end it.
 - One server per account on a host (one data folder), not one per alias.
@@ -46,17 +50,11 @@ of that host can reach it.
   codes are not remembered and there is no shared-connection fallback: every `ssh` run that needs a
   code asks for it, reconnects included.
 
-## TypeScript it replaces
-
-`packages/ssh/src/`: `command.ts`, `config.ts`, `auth.ts`, `tunnel.ts`, `errors.ts`;
-`apps/desktop/src/ssh/`: `DesktopSshEnvironment.ts`, `DesktopSshPasswordPrompts.ts`;
-`apps/server/src/cli/sshHelper.ts`; and the target parsing and formatting in the web settings.
-
 ## Tests
 
-- `cargo test -p vanish-ssh`: comparison with the TypeScript (`tests/fixtures/generate.mjs` writes
-  `parity.json`), and a fake `ssh` for the flows and failures.
+- `cargo test -p vanish-ssh`: comparison with recorded answers (`tests/fixtures/parity.json`), and a
+  fake `ssh` for the flows and failures.
 - `cargo test -p vanish-ssh --release --test real_ssh -- --ignored --nocapture`: the system's `ssh`
   against an OpenSSH server that `tests/wsl/sshd.sh` runs in WSL on `127.0.0.1` with throwaway keys
-  and two throwaway accounts, and removes afterwards. Needs root in the default distribution and `python3`. Set
-  `VANISH_TEST_SSH` to try another client.
+  and two throwaway accounts, and removes afterwards. Needs root in the default distribution and
+  `python3`. Set `VANISH_TEST_SSH` to try another client.
