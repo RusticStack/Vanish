@@ -9,6 +9,8 @@ use vanish_contracts::{DeviceElement, DeviceElements, DeviceOrientation as Turn}
 use super::*;
 
 const SETTINGS: &str = "com.android.settings";
+/// Its search is an app of its own, which stays in front when only the settings end.
+const SEARCH: &str = "com.google.android.settings.intelligence";
 
 pub async fn run(id: &str) {
     let folder = tempfile::tempdir().unwrap();
@@ -79,8 +81,10 @@ impl Live {
 
     async fn settings(&self) {
         let app = SETTINGS.to_owned();
-        self.act(DeviceAction::TerminateApp { app: app.clone() })
-            .await;
+        for app in [SEARCH, SETTINGS] {
+            let app = app.to_owned();
+            self.act(DeviceAction::TerminateApp { app }).await;
+        }
         self.act(DeviceAction::LaunchApp { app }).await;
         self.shows("the settings", |element| {
             element.label.as_deref() == Some("Settings")
@@ -303,6 +307,8 @@ impl Live {
                     button: Button::Home,
                 })
                 .await;
+            // Phones keep their home screen upright, however they are held.
+            viewer.until(|(width, height, _)| width < height).await;
         }
         self.act(DeviceAction::SetOrientation {
             value: Turn::Portrait,

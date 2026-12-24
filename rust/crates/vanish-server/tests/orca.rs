@@ -529,6 +529,33 @@ fn chats_from_orca_go_on_in_their_own_programs() {
 }
 
 #[test]
+fn an_account_that_works_in_the_folder_anyway_is_not_added_again() {
+    let pc = Pc::new();
+    let program = pc.start();
+    let peer = Peer::connect(&program);
+    // The one by a variable, the other because the computer has a sign-in there.
+    let variable = json!({ "name": "CLAUDE_CONFIG_DIR", "value": pc.account });
+    let instances = json!({
+        "claudeAgent": { "driver": "claudeAgent", "environment": [variable] },
+        "antigravity": { "driver": "antigravity", "enabled": true },
+    });
+    let patch = json!({ "patch": { "providerInstances": instances } });
+    peer.call::<m::ServerUpdateSettings>(patch).unwrap();
+
+    let report = import(&peer, json!({}));
+    assert_eq!(outcome(&report, "account:claude:a1"), "alreadyThere");
+    let settings = peer.call::<m::ServerGetSettings>(json!({})).unwrap();
+    let held = settings["providerInstances"].as_object().unwrap();
+    assert_eq!(held.len(), 2, "{settings:#}");
+    let (_, row) = wait("Ask Antigravity", || listed(&peer, "Ask Antigravity"));
+    assert_eq!(
+        row["modelSelection"]["instanceId"], "antigravity",
+        "{row:#}"
+    );
+    program.end();
+}
+
+#[test]
 fn chats_of_the_programs_themselves_go_on_without_orca() {
     let pc = Pc::new();
     let home = pc.folders.path("home");

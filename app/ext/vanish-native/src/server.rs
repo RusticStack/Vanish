@@ -21,10 +21,12 @@ use crate::machines;
 pub const LOCAL: &str = "local";
 /// After so many starts in a row without a connection, only the user starts it again.
 const STARTS: u32 = 3;
-/// Held while a server is being started: it can be ended only once it is there.
+/// Held while a server is being started.
 static STARTING: Mutex<()> = Mutex::new(());
 /// Quitting waits no longer for a server to say what would end with it.
 const ANSWER: Duration = Duration::from_secs(1);
+/// So often an update looks whether the server it waits for is gone.
+const GONE_EVERY: Duration = Duration::from_secs(1);
 
 /// How the server on this computer stands.
 #[derive(Debug, Clone, Copy, Default, PartialEq, PropEnum)]
@@ -138,6 +140,15 @@ fn is_replaceable(program: &std::path::Path) -> bool {
     all.all(|path| std::fs::OpenOptions::new().write(true).open(path).is_ok())
 }
 
+/// Waits for a start that is under way: its server can be ended only once it is there.
+fn after_start() {
+    let given_up = Instant::now() + Duration::from_secs(10);
+    while matches!(STARTING.try_lock(), Err(TryLockError::WouldBlock)) && Instant::now() < given_up
+    {
+        std::thread::sleep(Duration::from_millis(40));
+    }
+}
+
 fn launch() -> Option<Launch> {
     let base_dir = std::env::var_os("VANISH_HOME")
         .filter(|folder| !folder.is_empty())
@@ -222,12 +233,14 @@ impl LocalServer {
         loop {
             let here = launch.clone();
             let running = spawn_blocking(move || here.running()).await.ok().flatten();
+            // One that is ending still has its folder: looking for it would start the next one.
+            if STOPPED.get() {
+                look.notified().await;
+                continue;
+            }
             if running.is_none() && STARTS_LEFT.get() == 0 {
-                if !STOPPED.get() {
-                    let text =
-                        format!("The server on this computer ended {STARTS} times in a row.");
-                    say(LocalServerState::Failed, Some(text));
-                }
+                let text = format!("The server on this computer ended {STARTS} times in a row.");
+                say(LocalServerState::Failed, Some(text));
                 look.notified().await;
                 continue;
             }
@@ -283,7 +296,10 @@ impl LocalServer {
         STOPPED.set(true);
         STARTS_LEFT.set(0);
         let here = launch.clone();
-        let asked = spawn_blocking(move || !here.answers() || here.stop_when_idle());
+        let asked = spawn_blocking(move || {
+            after_start();
+            here.stop_when_idle()
+        });
         if !asked.await.unwrap_or(false) {
             return false;
         }
@@ -293,16 +309,13 @@ impl LocalServer {
                 return false;
             }
             let here = launch.clone();
-            if !spawn_blocking(move || here.answers())
-                .await
-                .unwrap_or(false)
-            {
+            if !spawn_blocking(move || here.is_held()).await.unwrap_or(true) {
                 break;
             }
-            ends.notified().await;
-        }
-        if !Self::stop().await {
-            return false;
+            tokio::select! {
+                () = ends.notified() => {}
+                () = timer(GONE_EVERY) => {}
+            }
         }
         #[cfg(windows)]
         return spawn_blocking(move || {
@@ -394,12 +407,7 @@ impl LocalServer {
         STOPPED.set(true);
         STARTS_LEFT.set(0);
         spawn_blocking(move || {
-            let given_up = Instant::now() + Duration::from_secs(10);
-            while matches!(STARTING.try_lock(), Err(TryLockError::WouldBlock))
-                && Instant::now() < given_up
-            {
-                std::thread::sleep(Duration::from_millis(40));
-            }
+            after_start();
             launch.stop()
         })
         .await

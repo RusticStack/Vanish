@@ -154,17 +154,15 @@ impl Launch {
     /// that is still starting is asked as soon as it says where it listens.
     #[must_use]
     pub fn stop(&self) -> bool {
-        let state = self.state_dir();
-        let free = || !held(&state).unwrap_or(true);
         let mut deadline = Instant::now() + ENDED_WITHIN;
         let mut asked = false;
-        while !free() {
+        while self.is_held() {
             if Instant::now() > deadline {
                 return false;
             }
             if !asked && let Some(running) = self.running().filter(answers) {
                 if ask_to_stop(&running, "").is_err() {
-                    return free();
+                    return !self.is_held();
                 }
                 asked = true;
                 deadline = Instant::now() + ENDED_WITHIN;
@@ -174,18 +172,29 @@ impl Launch {
         true
     }
 
-    /// Whether the server of this folder runs and takes connections. One that is ending does not.
+    /// Whether a server has this folder: also one that starts, ends, or is too busy to answer.
     #[must_use]
-    pub fn answers(&self) -> bool {
-        self.running().is_some_and(|running| answers(&running))
+    pub fn is_held(&self) -> bool {
+        held(&self.state_dir()).unwrap_or(true)
     }
 
     /// Asks the server to end as soon as no agent works, which may be hours later. True when it
-    /// will. Whoever wants the new one after an update calls [`Self::ensure`] once it is gone.
+    /// will, or when there is none; one that does not answer is asked again for a while. Whoever
+    /// wants the new one after an update calls [`Self::ensure`] once it is gone.
     #[must_use]
     pub fn stop_when_idle(&self) -> bool {
-        self.running()
-            .is_some_and(|running| ask_to_stop(&running, "?when=idle").is_ok())
+        let deadline = Instant::now() + ENDED_WITHIN;
+        while self.is_held() {
+            let running = self.running();
+            if running.is_some_and(|running| ask_to_stop(&running, "?when=idle").is_ok()) {
+                return true;
+            }
+            if Instant::now() > deadline {
+                return false;
+            }
+            std::thread::sleep(LOOK_EVERY);
+        }
+        true
     }
 
     fn words_path(&self) -> PathBuf {
@@ -379,27 +388,64 @@ mod tests {
         assert_eq!(launch.running().unwrap().url(), "ws://127.0.0.1:9");
     }
 
+    /// Has the folder as a server does, beside the record of one that crashed.
+    fn taken(state: &Path) -> File {
+        std::fs::create_dir_all(state).unwrap();
+        let owned = if cfg!(windows) {
+            File::create(state.join("server-owner.lock")).unwrap()
+        } else {
+            File::open(state).unwrap()
+        };
+        owned.lock().unwrap();
+        record(state, 1);
+        owned
+    }
+
+    fn record(state: &Path, port: u16) {
+        let text = format!(r#"{{"pid":4,"origin":"http://127.0.0.1:{port}"}}"#);
+        std::fs::write(state.join("server-runtime.json"), text).unwrap();
+    }
+
+    fn listens_later(state: &Path) -> TcpListener {
+        std::thread::sleep(Duration::from_millis(500));
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        record(state, listener.local_addr().unwrap().port());
+        listener
+    }
+
+    /// Its agents may be at work, so an update must neither take it for gone nor cut them off.
+    #[test]
+    fn a_server_that_does_not_answer_is_still_asked_to_end_when_idle() {
+        let (_folder, launch) = launch("none");
+        let state = launch.state_dir();
+        let owned = taken(&state);
+        let asked = std::thread::scope(|scope| {
+            let server = scope.spawn(|| {
+                let (mut stream, _) = listens_later(&state).accept().unwrap();
+                let mut asked = [0; 28];
+                stream.read_exact(&mut asked).unwrap();
+                stream.write_all(b"HTTP/1.1 202 Accepted\r\n\r\n").unwrap();
+                asked
+            });
+            assert!(launch.stop_when_idle());
+            server.join().unwrap()
+        });
+        assert_eq!(&asked, b"POST /api/shutdown?when=idle");
+        assert!(launch.is_held(), "it goes on until they are done");
+        drop(owned);
+        assert!(!launch.is_held());
+        assert!(launch.stop_when_idle(), "there is none left to ask");
+    }
+
     /// A server that has the folder but does not listen yet, and then ends when asked.
     #[test]
     fn a_server_that_is_still_starting_is_stopped_too() {
         let (_folder, launch) = launch("none");
         let state = launch.state_dir();
-        std::fs::create_dir_all(&state).unwrap();
-        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let owned = if cfg!(windows) {
-            File::create(state.join("server-owner.lock")).unwrap()
-        } else {
-            File::open(&state).unwrap()
-        };
-        owned.lock().unwrap();
-        // What a server that crashed left behind.
-        let record = |port| format!(r#"{{"pid":4,"origin":"http://127.0.0.1:{port}"}}"#);
-        std::fs::write(state.join("server-runtime.json"), record(1)).unwrap();
+        let owned = taken(&state);
         std::thread::scope(|scope| {
             scope.spawn(|| {
-                std::thread::sleep(Duration::from_millis(500));
-                std::fs::write(state.join("server-runtime.json"), record(port)).unwrap();
+                let listener = listens_later(&state);
                 for stream in listener.incoming() {
                     let mut stream = stream.unwrap();
                     let mut asked = [0; 14];

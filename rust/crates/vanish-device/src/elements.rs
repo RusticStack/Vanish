@@ -4,12 +4,16 @@ use quick_xml::Reader;
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
 use vanish_contracts::{DeviceElement, DeviceElements, DeviceError, DeviceErrorReason as Reason};
+use vanish_device_wire::Size;
 
 use crate::error::{failed, problem, with_details};
 use crate::service::{Devices, Target};
+use crate::settings::screen;
 
 const MOST: usize = 500;
 const LONGEST_LABEL: usize = 300;
+/// How often it is asked again while an app opens: until its window has the focus there is no tree.
+const TRIES: usize = 4;
 
 impl Devices {
     pub async fn elements(&self, device: &str) -> Result<DeviceElements, DeviceError> {
@@ -20,12 +24,18 @@ impl Devices {
 
 pub(crate) async fn read(target: &Target) -> Result<DeviceElements, DeviceError> {
     const WHAT: &str = "read the elements of the screen";
-    let output = target
-        .adb
-        .exec(&target.serial, "uiautomator dump /dev/tty")
-        .await
-        .map_err(|error| failed(WHAT, &error))?;
-    let text = String::from_utf8_lossy(&output);
+    let command = "uiautomator dump /dev/tty";
+    let mut text = String::new();
+    for _ in 0..TRIES {
+        let output = target.adb.exec(&target.serial, command).await;
+        let output = output.map_err(|error| failed(WHAT, &error))?;
+        text = String::from_utf8_lossy(&output).into_owned();
+        if !text.contains("null root node") {
+            break;
+        }
+    }
+    // It waits until nothing moves: the screen may have turned meanwhile.
+    let screen = screen(target).await;
     let Some(start) = text.find("<?xml") else {
         let message = if text.contains("idle state") {
             "The screen never stands still, so its elements cannot be read. Use a screenshot."
@@ -36,7 +46,7 @@ pub(crate) async fn read(target: &Target) -> Result<DeviceElements, DeviceError>
     };
     // It says at the end where it wrote them.
     let end = text.rfind("</hierarchy>").map_or(text.len(), |at| at + 12);
-    parse(&text[start..end.max(start)]).map_err(|error| {
+    parse(&text[start..end.max(start)], screen?).map_err(|error| {
         with_details(
             problem(Reason::Failed, format!("Could not {WHAT}.")),
             &error.to_string(),
@@ -44,11 +54,13 @@ pub(crate) async fn read(target: &Target) -> Result<DeviceElements, DeviceError>
     })
 }
 
-fn parse(text: &str) -> Result<DeviceElements, quick_xml::Error> {
+/// The tree is the one of the window in front, which a dialog's does not fill the screen.
+fn parse(text: &str, screen: Size) -> Result<DeviceElements, quick_xml::Error> {
     let mut reader = Reader::from_str(text);
+    let side = |length: u32| i32::try_from(length).unwrap_or(i32::MAX);
     let mut found = DeviceElements {
-        width: 0,
-        height: 0,
+        width: side(screen.width),
+        height: side(screen.height),
         elements: Vec::new(),
         cut: false,
     };
@@ -61,11 +73,7 @@ fn parse(text: &str) -> Result<DeviceElements, quick_xml::Error> {
         let Some(element) = element(&node) else {
             continue;
         };
-        let [left, top, width, height] = element.bounds;
-        // The first covers the screen; others may lie partly beside it.
-        if found.width == 0 {
-            (found.width, found.height) = (left + width, top + height);
-        }
+        let [_, _, width, height] = element.bounds;
         let says = element.label.is_some() || element.traits.iter().any(|name| name != "disabled");
         if !says || width <= 0 || height <= 0 {
             continue;
@@ -147,8 +155,12 @@ mod tests {
             "<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation=\"0\">{}</hierarchy>",
             node(frame, &inside)
         );
-        let read = parse(&text).unwrap();
-        assert_eq!((read.width, read.height, read.cut), (1080, 2400, false));
+        let screen = Size {
+            width: 1080,
+            height: 2400,
+        };
+        let read = parse(&text, screen).unwrap();
+        assert!(!read.cut);
         let traits = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
         assert_eq!(
             read.elements,
@@ -170,9 +182,12 @@ mod tests {
             ]
         );
         assert!(
-            parse(&text.replace(&node(hidden, ""), &node(button, "").repeat(600)))
-                .unwrap()
-                .cut
+            parse(
+                &text.replace(&node(hidden, ""), &node(button, "").repeat(600)),
+                screen
+            )
+            .unwrap()
+            .cut
         );
     }
 }

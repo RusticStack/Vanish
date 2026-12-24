@@ -225,7 +225,7 @@ pub fn start(folder: Option<PathBuf>) {
         ssh: machines::SshOptions::default(),
         askpass,
         home: std::env::home_dir(),
-        // A development build that must not see the owner's tailnet leaves out their distributions too.
+        // Whoever must not see the owner's tailnet leaves out their distributions too.
         wsl: tailscale.is_some(),
         tailscale,
         on_change: Box::new(move || woken.notify_one()),
