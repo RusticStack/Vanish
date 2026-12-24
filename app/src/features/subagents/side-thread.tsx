@@ -1,5 +1,5 @@
 // The line above the messages of a side chat or of an agent's chat, with its state and actions.
-import { cleanup, effect, signal, Text, untracked, View, type Accessor } from "nsh";
+import { cleanup, computed, effect, linkedSignal, signal, Text, untracked, View, type Accessor } from "nsh";
 import { Live, SideThreadFeed, type SideThread } from "vanish-native";
 import { attempt, client, confirm, navigate, setting, type ChatRef } from "../../shell/api";
 import { addChatToMessage } from "../../shell/composer";
@@ -18,24 +18,24 @@ export interface Side {
 
 /** Follows whichever chat is shown while the caller lives. */
 export function followSide(chat: Accessor<ChatRef | null>): Side {
-  const state = signal<SideThread | null>(null);
-  let feed: SideThreadFeed | null = null;
-  effect(() => {
+  const feed = computed(() => {
     const shown = chat();
-    state.set(null);
-    if (!shown) return;
-    if (Live.fixtures()) return state.set(fixtureSideThread(shown));
-    const made = new SideThreadFeed(shown.server, shown.thread);
-    feed = made;
-    state.set(made.now());
-    const stop = made.onChange(state.set);
+    return shown && !Live.fixtures() ? new SideThreadFeed(shown.server, shown.thread) : null;
+  });
+  const state = linkedSignal<SideThread | null>(() => {
+    const shown = chat();
+    return shown && Live.fixtures() ? fixtureSideThread(shown) : (feed()?.now() ?? null);
+  });
+  effect(() => {
+    const followed = feed();
+    if (!followed) return;
+    const stop = followed.onChange(() => state.set(followed.now()));
     cleanup(() => {
       stop();
-      made.dispose();
-      feed = null;
+      followed.dispose();
     });
   });
-  return { state, stop: async () => feed?.stop() };
+  return { state, stop: async () => untracked(feed)?.stop() };
 }
 
 function AgentState(props: { side: SideThread }) {

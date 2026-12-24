@@ -42,6 +42,8 @@ writes `auth` when `LEGACY_CLIENT` is true: this crate's tests turn the feature 
   no thread issue links, no publishing and no sign-in to a source control host. Pull request links,
   watches and a chat's pull request state are here. The `thread.issue-synced` event type stays, so
   that recorded events still read.
+- New: `ThreadLinkedPullRequest.snapshot`, the state of the pull request of a chat's branch. Absent
+  in rows of the TypeScript server and for a linked one, whose state is in `pullRequests`.
 - Also gone: peer link methods and types that carry link tokens or access levels, simulator hosts
   over SSH and the preview tunnel setting.
 - SSH servers (see DECISIONS.md) have no types here: today's are in `ipc.ts`.

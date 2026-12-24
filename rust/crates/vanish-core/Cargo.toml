@@ -6,7 +6,7 @@ publish.workspace = true
 
 [features]
 # The loader for recorded fixtures and the replay doubles. Tests only.
-testing = ["dep:flate2"]
+testing = ["dep:flate2", "dep:vanish-recordings"]
 
 # Dependencies are listed for all packages of DESIGN.md section 7, so that none of them has to
 # edit this file for the usual ones.
@@ -35,6 +35,7 @@ vanish-contracts = { path = "../vanish-contracts" }
 vanish-db = { path = "../vanish-db" }
 vanish-git = { path = "../vanish-git" }
 vanish-github = { path = "../vanish-github" }
+vanish-recordings = { path = "../vanish-recordings", optional = true }
 vanish-setup = { path = "../vanish-setup" }
 vanish-workspace = { path = "../vanish-workspace" }
 vanish-rpc = { path = "../vanish-rpc" }
@@ -47,6 +48,11 @@ tempfile = "3.27.0"
 tokio = { version = "1.55.0", features = ["io-util", "macros", "rt-multi-thread", "test-util"] }
 # Integration tests use `vanish_core::testing`.
 vanish-core = { path = ".", features = ["testing"] }
+
+# The tests of the pull requests start it instead of `gh`.
+[[example]]
+name = "core_fake_gh"
+path = "../vanish-github/examples/fake_gh.rs"
 
 [lints]
 workspace = true

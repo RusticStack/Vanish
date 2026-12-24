@@ -28,6 +28,17 @@ test("in a low window the card scrolls", async () => {
   await app.screenshot(`${SHOTS}/lineage-low.png`);
 }, SLOW);
 
+test("the automations of a chat, and a side chat", async () => {
+  const app = await start({ height: 1400 });
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("role:header[Automations]");
+  await app.screenshot(`${SHOTS}/automations.png`);
+  await app.press("role:button[Why a ring buffer?]");
+  await app.waitFor("role:button[Add to chat]");
+  await app.wait(400);
+  await app.screenshot(`${SHOTS}/side-chat.png`);
+}, SLOW);
+
 test("the tab Subagents", async () => {
   const app = await start();
   await app.press("role:button[Refactor the event queue]");
@@ -38,6 +49,6 @@ test("the tab Subagents", async () => {
   await app.wait(700);
   await app.screenshot(`${SHOTS}/subagents-hover.png`);
   await app.press("role:button[Write tests for retries]");
-  await app.waitFor("Runs on its own and takes no messages");
+  await app.waitFor("role:header[Write tests for retries]");
   await app.screenshot(`${SHOTS}/agent-chat.png`);
 }, SLOW);

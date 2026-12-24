@@ -229,12 +229,9 @@ mod tests {
     fn servers() -> [ServerSnapshot; 1] {
         let group = json!({ "id": "g", "name": "Release" });
         [with_groups(home(&[
-            ("one", json!({ "threadGroup": group })),
-            ("two", json!({ "threadGroup": group })),
-            (
-                "old",
-                json!({ "threadGroup": group, "archivedAt": at(-HOUR) }),
-            ),
+            ("one", json!({ "group": group })),
+            ("two", json!({ "group": group })),
+            ("old", json!({ "group": group, "archivedAt": at(-HOUR) })),
             ("alone", json!({})),
         ]))]
     }
@@ -309,7 +306,7 @@ mod tests {
     fn a_settled_heading_opens_its_threads_again() {
         let group = json!({ "id": "g", "name": "Release" });
         let settled = json!({
-            "threadGroup": group,
+            "group": group,
             "settledOverride": "settled",
             "settledAt": at(-HOUR),
         });

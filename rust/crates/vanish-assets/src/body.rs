@@ -23,13 +23,19 @@ enum State {
 }
 
 /// Part of a file, and then `tail`. Each piece is read when the client has taken the last one.
-pub(crate) struct FileBody {
+pub struct FileBody {
     state: State,
     left: u64,
     tail: Bytes,
 }
 
 impl FileBody {
+    /// The first `size` bytes of a file.
+    #[must_use]
+    pub fn of(file: File, size: u64) -> Self {
+        Self::new(file.take(size), "")
+    }
+
     pub(crate) fn new(file: io::Take<File>, tail: &'static str) -> Self {
         Self {
             left: file.limit(),

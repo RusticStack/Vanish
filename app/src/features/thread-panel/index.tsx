@@ -4,10 +4,11 @@ import { Scroll, Text, View } from "nsh";
 import { client } from "../../shell/api";
 import { FamilySections } from "../../shell/family";
 import { chooseEditor, editorsOf, openInEditor, preferredEditor } from "../../shell/files";
-import { BranchPicker, GitSection, workspaceChoice, WorkspacePicker } from "../../shell/git";
+import { GitSection, workspaceChoice, WorkspacePicker } from "../../shell/git";
 import { ContextMenu, EditorIcon, Icon } from "../../ui";
 import { Automations } from "./automations";
 import { followPanel, type Beside, type ThreadPanelState } from "./data";
+import { MachineLoadRows } from "./machine-load";
 import { Scripts } from "./scripts";
 import { Servers } from "./servers";
 import { SplitRow } from "./split-row";
@@ -67,7 +68,7 @@ export function ThreadPanel(props: Beside) {
   /** A new chat works in the worktree chosen for it, as soon as one is. */
   const folder = (panel: ThreadPanelState) => (props.chat ? null : workspaceChoice(props.server, props.projectId).worktreePath) ?? panel.folder;
   const nothing = () => parts.every((part) => !shows(part.id));
-  const rule = (panel: ThreadPanelState) => (shows("usage") && panel.limits != null) || (shows("context") && panel.context != null);
+  const rule = (panel: ThreadPanelState) => (shows("usage") && panel.limits != null) || (shows("context") && panel.context != null) || shows("machineLoad");
   return (
     <If when={state()}>
       {(panel) => (
@@ -82,11 +83,7 @@ export function ThreadPanel(props: Beside) {
                 <If when={shows("scripts") && panel().folder}><Scripts chat={props.chat} server={props.server} projectId={props.projectId} panel={panel()} /></If>
                 <If when={git()}><Rule /></If>
                 <If when={git()}>
-                  {(project) => (
-                    <If when={props.chat} else={<BranchPicker chat={null} server={props.server} projectId={project()} layout="panel" />}>
-                      {(chat) => <GitSection chat={chat()} />}
-                    </If>
-                  )}
+                  {(project) => <GitSection chat={props.chat} server={props.server} projectId={project()} />}
                 </If>
                 <If when={props.chat}>
                   {(chat) => (
@@ -100,6 +97,7 @@ export function ThreadPanel(props: Beside) {
                 <If when={rule(panel())}><Rule /></If>
                 <If when={shows("usage") ? panel().limits : null}>{(limits) => <UsageRows limits={limits()} />}</If>
                 <If when={shows("context") ? panel().context : null}>{(context) => <ContextRow context={context()} />}</If>
+                <If when={shows("machineLoad") ? props.server : null}>{(server) => <MachineLoadRows server={server()} />}</If>
                 <If when={nothing()}><Text class="px-2 py-1 text-xs text-muted-foreground">Right-click to choose what to show</Text></If>
               </Scroll>
             </View>

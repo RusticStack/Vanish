@@ -69,6 +69,8 @@ The composer adds one: a request of an agent fades in over 150 ms, without trave
 
 The files and diff panels add none: tabs, folds, the tree, the find bar and a changed diff appear at once, because their lines must not move under the pointer. Their dialogs, menus and tooltips move like all others.
 
+The browser adds three, all of opacity and at most 4 points of travel: the agent's pointer fades out 0.7 s after it rested (150 ms), the zoom shows for 1.5 s after a change (200 ms), and the line under the address moves only while a page loads. The page itself, the floating player and what is dragged follow the pointer at once, without a spring: the picture under them comes from a server and would lag behind twice.
+
 Git in the thread panel adds none either: its rows and counts change at once, in rows of a fixed height. While an action runs, the row's icon is the spinner and its text says the step and the time; the time is the one thing that changes by itself, once a second.
 
 The settings add one: the row that a search led to is tinted and fades back over 300 ms, or at once under reduced motion. Rows, lists and what a server measures change in place, without travel.
@@ -93,5 +95,5 @@ The mark, the word and the start animation live in `src/shell/brand` (shape and 
 
 - Zoom changes text size only (NSH has no window zoom), so spacing keeps its points.
 - Scroll bars are drawn by NSH at 6 points and show while scrolling.
-- Files: the path over a file shows its folders without a menu for the deeper ones; one tab at a time is selected; results of a content search have no syntax colors; HTML shows its source and a button for the preview browser; a file over 100 MB shows its start.
+- Files: the path over a file shows its folders without a menu for the deeper ones; one tab at a time is selected; results of a content search have no syntax colors; HTML shows its source and a button for the preview browser; a file over 100 MB shows its start; Mermaid diagrams are drawn by another program than Mermaid's own, so their layout differs.
 - Diffs: file headers are one line high; a changed image opens in the files panel instead of inside the diff; a commit's short id is copied, not linked.

@@ -1,0 +1,866 @@
+[
+ {
+  "input": "",
+  "normalized": {
+   "error": "Invalid preview URL (empty; input length 0). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (empty; input length 0). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "   ",
+  "normalized": {
+   "error": "Invalid preview URL (empty; input length 3). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (empty; input length 0). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "localhost:5173",
+  "normalized": {
+   "url": "http://localhost:5173/"
+  },
+  "resolved": {
+   "url": "http://localhost:5173/"
+  }
+ },
+ {
+  "input": "localhost",
+  "normalized": {
+   "url": "http://localhost/"
+  },
+  "resolved": {
+   "url": "http://localhost/"
+  }
+ },
+ {
+  "input": "localhost/a b",
+  "normalized": {
+   "url": "http://localhost/a%20b"
+  },
+  "resolved": {
+   "url": "http://localhost/a%20b"
+  }
+ },
+ {
+  "input": "localhost:3000/a b?c",
+  "normalized": {
+   "url": "http://localhost:3000/a%20b?c"
+  },
+  "resolved": {
+   "url": "http://localhost:3000/a%20b?c"
+  }
+ },
+ {
+  "input": "example.com",
+  "normalized": {
+   "url": "https://example.com/"
+  },
+  "resolved": {
+   "url": "https://example.com/"
+  }
+ },
+ {
+  "input": "example.com/path?q=1#x",
+  "normalized": {
+   "url": "https://example.com/path?q=1#x"
+  },
+  "resolved": {
+   "url": "https://example.com/path?q=1#x"
+  }
+ },
+ {
+  "input": "https://example.com",
+  "normalized": {
+   "url": "https://example.com/"
+  },
+  "resolved": {
+   "url": "https://example.com/"
+  }
+ },
+ {
+  "input": "HTTP://EXAMPLE.com/A",
+  "normalized": {
+   "url": "http://example.com/A"
+  },
+  "resolved": {
+   "url": "http://example.com/A"
+  }
+ },
+ {
+  "input": "http:/example.com",
+  "normalized": {
+   "url": "http://example.com/"
+  },
+  "resolved": {
+   "url": "http://example.com/"
+  }
+ },
+ {
+  "input": "https:example.com",
+  "normalized": {
+   "url": "https://example.com/"
+  },
+  "resolved": {
+   "url": "https://example.com/"
+  }
+ },
+ {
+  "input": "http:example.com",
+  "normalized": {
+   "url": "http://example.com/"
+  },
+  "resolved": {
+   "url": "http://example.com/"
+  }
+ },
+ {
+  "input": "about:blank",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: about:; input length 11). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: about:; input length 11). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "file:///etc/passwd",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: file:; input length 18). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: file:; input length 18). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "FILE:///c:/x",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: file:; input length 12). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: file:; input length 12). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "javascript:alert(1)",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: javascript:; input length 19). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: javascript:; input length 19). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "data:text/html,hi",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: data:; input length 17). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: data:; input length 17). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "mailto:a@b.co",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: mailto:; input length 13). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: mailto:; input length 13). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "chrome://version",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: chrome:; input length 16). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: chrome:; input length 16). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "view-source:https://example.com",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: view-source:; input length 31). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: view-source:; input length 31). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "ws://localhost:1",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: ws:; input length 16). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: ws:; input length 16). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "wss://a.b",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: wss:; input length 9). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: wss:; input length 9). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "blob:https://a",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: blob:; input length 14). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: blob:; input length 14). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "tel:123",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: tel:; input length 7). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: tel:; input length 7). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "ftp://a.b/c",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: ftp:; input length 11). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: ftp:; input length 11). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "sms:1",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: sms:; input length 5). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: sms:; input length 5). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "ssh:host",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: ssh:; input length 8). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: ssh:; input length 8). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "std::vector",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 11). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=std%3A%3Avector"
+  }
+ },
+ {
+  "input": "re:invent",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 9). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=re%3Ainvent"
+  }
+ },
+ {
+  "input": "foo:80",
+  "normalized": {
+   "url": "https://foo:80/"
+  },
+  "resolved": {
+   "url": "https://foo:80/"
+  }
+ },
+ {
+  "input": "foo:80/bar",
+  "normalized": {
+   "url": "https://foo:80/bar"
+  },
+  "resolved": {
+   "url": "https://foo:80/bar"
+  }
+ },
+ {
+  "input": "foo:bar",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 7). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=foo%3Abar"
+  }
+ },
+ {
+  "input": "127.0.0.1",
+  "normalized": {
+   "url": "http://127.0.0.1/"
+  },
+  "resolved": {
+   "url": "http://127.0.0.1/"
+  }
+ },
+ {
+  "input": "127.0.0.1:8080/x",
+  "normalized": {
+   "url": "http://127.0.0.1:8080/x"
+  },
+  "resolved": {
+   "url": "http://127.0.0.1:8080/x"
+  }
+ },
+ {
+  "input": "127.1:99",
+  "normalized": {
+   "url": "http://127.0.0.1:99/"
+  },
+  "resolved": {
+   "url": "http://127.0.0.1:99/"
+  }
+ },
+ {
+  "input": "0.0.0.0:3000",
+  "normalized": {
+   "url": "http://0.0.0.0:3000/"
+  },
+  "resolved": {
+   "url": "http://0.0.0.0:3000/"
+  }
+ },
+ {
+  "input": "[::1]:3000",
+  "normalized": {
+   "url": "http://[::1]:3000/"
+  },
+  "resolved": {
+   "url": "http://[::1]:3000/"
+  }
+ },
+ {
+  "input": "[::]:3000/a",
+  "normalized": {
+   "url": "http://[::]:3000/a"
+  },
+  "resolved": {
+   "url": "http://[::]:3000/a"
+  }
+ },
+ {
+  "input": "[::1]",
+  "normalized": {
+   "url": "http://[::1]/"
+  },
+  "resolved": {
+   "url": "http://[::1]/"
+  }
+ },
+ {
+  "input": "10.0.0.0/8 vs 172.16.0.0/12",
+  "normalized": {
+   "url": "https://10.0.0.0/8%20vs%20172.16.0.0/12"
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=10.0.0.0%2F8%20vs%20172.16.0.0%2F12"
+  }
+ },
+ {
+  "input": "10.0.0.1:80/a b",
+  "normalized": {
+   "url": "https://10.0.0.1:80/a%20b"
+  },
+  "resolved": {
+   "url": "https://10.0.0.1:80/a%20b"
+  }
+ },
+ {
+  "input": "16:9/4:3 ratio",
+  "normalized": {
+   "url": "https://0.0.0.16:9/4:3%20ratio"
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=16%3A9%2F4%3A3%20ratio"
+  }
+ },
+ {
+  "input": "app.localhost",
+  "normalized": {
+   "url": "http://app.localhost/"
+  },
+  "resolved": {
+   "url": "http://app.localhost/"
+  }
+ },
+ {
+  "input": "app.localhost:443",
+  "normalized": {
+   "url": "http://app.localhost:443/"
+  },
+  "resolved": {
+   "url": "http://app.localhost:443/"
+  }
+ },
+ {
+  "input": "localhost:443",
+  "normalized": {
+   "url": "http://localhost:443/"
+  },
+  "resolved": {
+   "url": "http://localhost:443/"
+  }
+ },
+ {
+  "input": "app.localhost/a b",
+  "normalized": {
+   "url": "http://app.localhost/a%20b"
+  },
+  "resolved": {
+   "url": "http://app.localhost/a%20b"
+  }
+ },
+ {
+  "input": "a.b.localhost.:80",
+  "normalized": {
+   "url": "http://a.b.localhost./"
+  },
+  "resolved": {
+   "url": "http://a.b.localhost./"
+  }
+ },
+ {
+  "input": "user@example.com",
+  "normalized": {
+   "url": "https://user@example.com/"
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=user%40example.com"
+  }
+ },
+ {
+  "input": "alice@127.1",
+  "normalized": {
+   "url": "http://alice@127.0.0.1/"
+  },
+  "resolved": {
+   "url": "http://alice@127.0.0.1/"
+  }
+ },
+ {
+  "input": "user:pw@example.com",
+  "normalized": {
+   "url": "https://user:pw@example.com/"
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=user%3Apw%40example.com"
+  }
+ },
+ {
+  "input": "user@localhost",
+  "normalized": {
+   "url": "http://user@localhost/"
+  },
+  "resolved": {
+   "url": "http://user@localhost/"
+  }
+ },
+ {
+  "input": "user@app.localhost:90/x",
+  "normalized": {
+   "url": "http://user@app.localhost:90/x"
+  },
+  "resolved": {
+   "url": "http://user@app.localhost:90/x"
+  }
+ },
+ {
+  "input": "hello",
+  "normalized": {
+   "url": "https://hello/"
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=hello"
+  }
+ },
+ {
+  "input": "hello world",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 11). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=hello%20world"
+  }
+ },
+ {
+  "input": "what is a url?",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 14). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=what%20is%20a%20url%3F"
+  }
+ },
+ {
+  "input": "example.com is down",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 19). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=example.com%20is%20down"
+  }
+ },
+ {
+  "input": "//example.com/x",
+  "normalized": {
+   "url": "https://example.com/x"
+  },
+  "resolved": {
+   "url": "https://example.com/x"
+  }
+ },
+ {
+  "input": "//example.com/x y",
+  "normalized": {
+   "url": "https://example.com/x%20y"
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=%2F%2Fexample.com%2Fx%20y"
+  }
+ },
+ {
+  "input": "///x",
+  "normalized": {
+   "url": "https://x/"
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=%2F%2F%2Fx"
+  }
+ },
+ {
+  "input": "//",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 2). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=%2F%2F"
+  }
+ },
+ {
+  "input": "/etc/passwd",
+  "normalized": {
+   "url": "https://etc/passwd"
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=%2Fetc%2Fpasswd"
+  }
+ },
+ {
+  "input": "?q",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 2). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=%3Fq"
+  }
+ },
+ {
+  "input": "#a",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 2). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=%23a"
+  }
+ },
+ {
+  "input": "a.b.",
+  "normalized": {
+   "url": "https://a.b./"
+  },
+  "resolved": {
+   "url": "https://a.b./"
+  }
+ },
+ {
+  "input": "a..b",
+  "normalized": {
+   "url": "https://a..b/"
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=a..b"
+  }
+ },
+ {
+  "input": "example.com:99999",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 17). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=example.com%3A99999"
+  }
+ },
+ {
+  "input": "http://",
+  "normalized": {
+   "error": "Invalid preview URL (parse: http:; input length 7). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (parse: http:; input length 7). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "http://a b/",
+  "normalized": {
+   "error": "Invalid preview URL (parse: http:; input length 11). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (parse: http:; input length 11). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "https://user:p@ss@host/",
+  "normalized": {
+   "url": "https://user:p%40ss@host/"
+  },
+  "resolved": {
+   "url": "https://user:p%40ss@host/"
+  }
+ },
+ {
+  "input": "192.168.1.10:3000/a?b c",
+  "normalized": {
+   "url": "https://192.168.1.10:3000/a?b%20c"
+  },
+  "resolved": {
+   "url": "https://192.168.1.10:3000/a?b%20c"
+  }
+ },
+ {
+  "input": "größe.example",
+  "normalized": {
+   "url": "https://xn--gre-6ka8i.example/"
+  },
+  "resolved": {
+   "url": "https://xn--gre-6ka8i.example/"
+  }
+ },
+ {
+  "input": "http://größe.example/ä?ö#ü",
+  "normalized": {
+   "url": "http://xn--gre-6ka8i.example/%C3%A4?%C3%B6#%C3%BC"
+  },
+  "resolved": {
+   "url": "http://xn--gre-6ka8i.example/%C3%A4?%C3%B6#%C3%BC"
+  }
+ },
+ {
+  "input": "日本",
+  "normalized": {
+   "url": "https://xn--wgv71a/"
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=%E6%97%A5%E6%9C%AC"
+  }
+ },
+ {
+  "input": "x-custom:thing",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 14). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=x-custom%3Athing"
+  }
+ },
+ {
+  "input": "custom://thing",
+  "normalized": {
+   "error": "Invalid preview URL (unsupported-protocol: custom:; input length 14). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (unsupported-protocol: custom:; input length 14). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "﻿example.com﻿",
+  "normalized": {
+   "url": "https://example.com/"
+  },
+  "resolved": {
+   "url": "https://example.com/"
+  }
+ },
+ {
+  "input": " localhost:1 ",
+  "normalized": {
+   "url": "http://localhost:1/"
+  },
+  "resolved": {
+   "url": "http://localhost:1/"
+  }
+ },
+ {
+  "input": "EXAMPLE.COM:80",
+  "normalized": {
+   "url": "https://example.com:80/"
+  },
+  "resolved": {
+   "url": "https://example.com:80/"
+  }
+ },
+ {
+  "input": "https://EXAMPLE.com:443/",
+  "normalized": {
+   "url": "https://example.com/"
+  },
+  "resolved": {
+   "url": "https://example.com/"
+  }
+ },
+ {
+  "input": "localhost:80",
+  "normalized": {
+   "url": "http://localhost/"
+  },
+  "resolved": {
+   "url": "http://localhost/"
+  }
+ },
+ {
+  "input": "localhost:65536",
+  "normalized": {
+   "error": "Invalid preview URL (parse: http:; input length 15). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=localhost%3A65536"
+  }
+ },
+ {
+  "input": "a@b",
+  "normalized": {
+   "url": "https://a@b/"
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=a%40b"
+  }
+ },
+ {
+  "input": "a@b.c0m",
+  "normalized": {
+   "url": "https://a@b.c0m/"
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=a%40b.c0m"
+  }
+ },
+ {
+  "input": "user@bücher.example",
+  "normalized": {
+   "url": "https://user@xn--bcher-kva.example/"
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=user%40b%C3%BCcher.example"
+  }
+ },
+ {
+  "input": "100%",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 4). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=100%25"
+  }
+ },
+ {
+  "input": "a%b",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 3). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=a%25b"
+  }
+ },
+ {
+  "input": "it's (fine)!",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 12). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=it's%20(fine)!"
+  }
+ },
+ {
+  "input": "http://[::1",
+  "normalized": {
+   "error": "Invalid preview URL (parse: http:; input length 11). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "error": "Invalid preview URL (parse: http:; input length 11). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  }
+ },
+ {
+  "input": "1.2.3",
+  "normalized": {
+   "url": "https://1.2.0.3/"
+  },
+  "resolved": {
+   "url": "https://1.2.0.3/"
+  }
+ },
+ {
+  "input": "1.2.3.4",
+  "normalized": {
+   "url": "https://1.2.3.4/"
+  },
+  "resolved": {
+   "url": "https://1.2.3.4/"
+  }
+ },
+ {
+  "input": "999.1.1.1",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 9). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=999.1.1.1"
+  }
+ },
+ {
+  "input": "0x7f.1",
+  "normalized": {
+   "url": "http://127.0.0.1/"
+  },
+  "resolved": {
+   "url": "http://127.0.0.1/"
+  }
+ },
+ {
+  "input": "2130706433",
+  "normalized": {
+   "url": "http://127.0.0.1/"
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=2130706433"
+  }
+ },
+ {
+  "input": "node.js",
+  "normalized": {
+   "url": "https://node.js/"
+  },
+  "resolved": {
+   "url": "https://node.js/"
+  }
+ },
+ {
+  "input": "v1.2.3 changelog",
+  "normalized": {
+   "error": "Invalid preview URL (parse: https:; input length 16). Use an http(s) URL or a schemeless host such as localhost:5173. With preview_open, omit url when creating a new tab to open a blank tab."
+  },
+  "resolved": {
+   "url": "https://duckduckgo.com/?q=v1.2.3%20changelog"
+  }
+ }
+]

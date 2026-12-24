@@ -1,6 +1,7 @@
 //! What the manager and the session tasks share: the open sessions and the way to the store.
 
 use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -13,20 +14,30 @@ use vanish_contracts::{
 };
 use vanish_git::driver::GitDriver;
 
+use super::machine::Machine;
 use super::pump::Command;
 use super::run::Deps;
 use crate::Env;
 use crate::model::{
-    ContinuationRequest, DomainEvent, Error, IngestInput, ProviderSession, StoredEvent,
+    ContinuationRequest, DomainEvent, Error, IngestInput, ProviderAdapter, ProviderSession,
+    SessionLogin, StoredEvent,
 };
 use crate::streams::Live;
 
 /// A live session is one native thread of one session id.
 pub(super) type Key = (ProviderSessionId, ThreadId);
 
+/// The account behind a session, as it was when the session opened.
+#[derive(Clone)]
+pub(super) struct Account {
+    pub adapter: Arc<dyn ProviderAdapter>,
+    pub login: Option<Arc<dyn SessionLogin>>,
+}
+
 /// An open session, as its task and its callers see it.
 pub(super) struct Entry {
     pub session: Arc<dyn ProviderSession>,
+    pub account: Account,
     pub commands: mpsc::UnboundedSender<Command>,
     pub instance_id: ProviderInstanceId,
     pub driver: ProviderDriverKind,
@@ -35,6 +46,8 @@ pub(super) struct Entry {
     pub provider_thread: Box<OrchestrationV2ProviderThread>,
     /// Cloned into each [`super::SessionHold`].
     pub holds: Arc<()>,
+    /// Where its connections to the provider were opened from.
+    pub internet_address: Option<IpAddr>,
 }
 
 #[derive(Default)]
@@ -66,6 +79,7 @@ pub(super) struct Shared {
     pub live: Arc<Live>,
     pub deps: Deps,
     pub continuations: mpsc::UnboundedSender<(ProviderDriverKind, ContinuationRequest)>,
+    pub machine: OnceLock<Arc<dyn Machine>>,
     registry: Mutex<Registry>,
 }
 
@@ -102,6 +116,7 @@ impl Shared {
             live,
             deps,
             continuations,
+            machine: OnceLock::new(),
             registry: Mutex::default(),
         })
     }

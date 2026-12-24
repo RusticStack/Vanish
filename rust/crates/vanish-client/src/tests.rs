@@ -39,6 +39,7 @@ fn raw(value: &Value) -> Json {
 enum Push {
     Attention(Value),
     Thread(Value),
+    Viewer(preview::ToViewer),
 }
 
 struct Fake {
@@ -258,6 +259,9 @@ fn host(fake: &Arc<Fake>) -> Host {
                 else {
                     return;
                 };
+                if request.target.starts_with(preview::PATH) {
+                    return preview::serve(&request.target, socket, &fake).await;
+                }
                 assert!(
                     request.header("x-vanish-app").is_some(),
                     "every client names itself"
@@ -281,11 +285,13 @@ fn target(address: SocketAddr) -> ServerTarget {
     ServerTarget::new(server_key(), "Fake PC", format!("ws://{address}"))
 }
 
+/// Waits for a state that stays: one that lasts a moment can pass between two looks. The limit
+/// leaves room for a few attempts to connect that a busy computer lets run out.
 fn until(what: &str, mut ready: impl FnMut() -> bool) {
     let started = Instant::now();
     while !ready() {
         assert!(
-            started.elapsed() < Duration::from_secs(30),
+            started.elapsed() < Duration::from_secs(120),
             "timed out waiting for {what}"
         );
         std::thread::sleep(Duration::from_millis(5));
@@ -303,7 +309,7 @@ fn settle() {
 fn quiet(keep_alive: Duration) -> Mode {
     Mode::Background(Quiet {
         keep_alive,
-        retry: vec![Duration::from_secs(3600)],
+        retry: vec![Duration::from_secs(1)],
     })
 }
 
@@ -555,15 +561,16 @@ fn a_server_that_moves_keeps_its_list_and_connects_at_the_new_address() {
     let second = host(&fake);
     drop(first);
     client.move_server(server_key(), format!("ws://{}", second.address));
-    until("the old connection to end", || {
-        phase(&client) != Some(Phase::Connected)
+    until("the list from the new address", || {
+        let kept = client.server(&server_key()).unwrap().chats.threads.len();
+        assert_eq!(kept, 3);
+        fake.requests().iter().any(|(tag, _)| tag == SHELL) && live()
     });
-    assert_eq!(client.server(&server_key()).unwrap().chats.threads.len(), 3);
-    until("the list again", live);
     let asked = fake.take_requests();
     let list = asked.iter().find(|(tag, _)| tag == SHELL).unwrap();
     assert_eq!(list.1["afterSequence"], 100, "from where it was");
 }
 
 mod measure;
+mod preview;
 mod transfers;

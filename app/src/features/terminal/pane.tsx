@@ -1,7 +1,8 @@
 // One terminal: its screen, what it says when its shell ended, the search over it, its menu.
-import { computed, effect, keymap, openUrl, signal, Text, untracked, View, type InputRef } from "nsh";
+import { computed, effect, keymap, signal, Text, untracked, View, type InputRef } from "nsh";
 import { TerminalView, type TerminalFind, type TerminalLink, type TerminalState, type TerminalViewRef } from "vanish-native";
-import { contextId, contextLimits, draftKey, focusWithin, putContext, terminalFont } from "../../shell/api";
+import { contextId, contextLimits, draftKey, focusWithin, putContext, shiftHeld, terminalFont } from "../../shell/api";
+import { openWebLink } from "../../shell/browser";
 import { openFile } from "../../shell/files";
 import { Button, ContextMenu, cx, Input, toast, type MenuEntry } from "../../ui";
 import type { Home } from "./state";
@@ -134,9 +135,9 @@ export function Pane(props: {
       openFile(props.home.chat, link.target, { line: link.line ?? undefined, column: link.column ?? undefined });
       return;
     }
-    // What a program printed: only web pages are opened.
-    const opened = /^https?:\/\/[^\s]+$/i.test(link.target) && (await openUrl(link.target).catch(() => ({ opened: false }))).opened;
-    if (!opened) toast({ type: "error", title: "Could not open the link", description: link.target });
+    // What a program printed: only web pages are opened. Ctrl is what makes it a link here.
+    if (/^https?:\/\/[^\s]+$/i.test(link.target)) await openWebLink(link.target, shiftHeld());
+    else toast({ type: "error", title: "Could not open the link", description: link.target });
   };
 
   const addToChat = async () => {

@@ -62,7 +62,9 @@ export function TerminalArea(props: {
   const { home, place, drawer } = untracked(() => ({ home: props.home, place: props.place, drawer: props.drawer }));
   const area = focusWithin();
   const editable = trackEditable();
-  const listing = liveValue<TerminalListing | null>(new Listing(home.server, home.thread));
+  const source = new Listing(home.server, home.thread);
+  cleanup(() => source.dispose());
+  const listing = liveValue<TerminalListing | null>(source);
   const layout = () => layoutOf(place);
   const update = (next: (layout: Layout) => Layout) => change(place, next);
   const panes = new Map<string, PaneRef>();
@@ -194,11 +196,16 @@ export function TerminalArea(props: {
   // A split is laid out anew when its terminals change; what they show is kept in Rust.
   const panesKey = () => (group() ? `${group()!.stacked}/${group()!.terminals.join("/")}` : "");
   const connection = () => client().connections().find((item) => item.server === home.server);
+  // The list comes at once: until it is late, nothing is said about it.
+  const late = signal(false);
+  const timer = setTimeout(() => late.set(true), 1000);
+  cleanup(() => clearTimeout(timer));
+  const soon = () => listing() === null && !late() && connection()?.connected !== false;
 
   return (
     <View class="min-h-0 flex-1 flex-row bg-background" onFocusIn={() => { area.handlers.onFocusIn(); editable.onFocus(); }} onFocusOut={() => { area.handlers.onFocusOut(); editable.onBlur(); }}>
       <View class="min-h-0 min-w-0 flex-1">
-        <If when={!group()}>
+        <If when={!group() && !soon()}>
           <Nothing waits={connection()?.connected === false ? connection()!.text : null} onNew={actions.add} />
         </If>
         <Each of={group() ? [panesKey()] : []} key={(key) => key}>
