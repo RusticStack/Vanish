@@ -6,6 +6,7 @@
 mod approval;
 mod chatgpt;
 mod client;
+mod compatibility;
 #[cfg(windows)]
 mod dpapi;
 mod elicitation;
@@ -29,6 +30,7 @@ mod vault;
 
 pub use chatgpt::{ChatGptAccount, ChatGptSignIn, SignInAttempt, SignInError, use_chatgpt_plan};
 pub use client::StartedTurn;
+pub use compatibility::{Compatibility, RECOMMENDED_VERSIONS, broken_version, compatibility};
 pub use client::{
     Codex, Config, Events, Input, Login, LoginFlow, Mode, Received, Thread, ThreadOptions, Trigger,
     TurnOptions,

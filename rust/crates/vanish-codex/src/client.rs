@@ -40,12 +40,6 @@ const CONFIG_LIMIT: Duration = Duration::from_secs(3);
 /// Codex answers this for requests it rejects, including a thread it does not have.
 const INVALID_REQUEST: i64 = -32600;
 
-/// An id in an answer. Only what is used is read, so other server versions keep working.
-#[derive(Deserialize)]
-struct Id {
-    id: String,
-}
-
 /// The answer to `thread/start`, `thread/resume` and `thread/fork`.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -850,11 +844,19 @@ impl Codex {
         optional(&mut params, "clientUserMessageId", turn.message_id);
 
         // Approvals may arrive before the response does.
-        self.0
-            .state
-            .session()
-            .permissions
-            .insert(turn.thread_id.clone(), turn.permissions);
+        {
+            let mut session = self.0.state.session();
+            // What the user allowed for the session ends with the access it was allowed under.
+            if session
+                .permissions_of(&turn.thread_id)
+                .is_some_and(|old| old.access != turn.permissions.access)
+            {
+                session.allowances.remove(&turn.thread_id);
+            }
+            session
+                .permissions
+                .insert(turn.thread_id.clone(), turn.permissions);
+        }
         let answer: Started = self.prompt("turn/start", params.into()).await?;
         self.0
             .state

@@ -49,6 +49,9 @@ const MAX_GOAL_CHARS: usize = 4000;
 const RETRY_STOPPED: &str = "Codex retry stopped before turn/start.";
 const RETRY_EXPIRED: &str = "Codex retry deadline elapsed before turn/start.";
 
+/// Background commands, each as its native thread and process id.
+type Commands = Vec<(String, String)>;
+
 /// Why a call failed, in words.
 type Cause = String;
 
@@ -1157,9 +1160,10 @@ impl CodexSession {
                 done: waits.done,
             });
         }
+        let asked = commands.clone();
         let survived = terminate(&codex, commands).await;
         if let Some(error) = refused {
-            self.finish_stop(stops).await?;
+            self.finish_stop(stops, asked).await?;
             return Err(StopError::Failed(error));
         }
         // Only ends that Codex reports confirm the stop.
@@ -1174,7 +1178,7 @@ impl CodexSession {
             }
         }
         if unconfirmed.is_empty() {
-            self.finish_stop(stops).await?;
+            self.finish_stop(stops, asked).await?;
             return match survived {
                 Some(error) => Err(StopError::Failed(error)),
                 None => Ok(()),
@@ -1197,7 +1201,7 @@ impl CodexSession {
                 // A dropped sender means the turn is gone.
                 let _ = turn.done.await;
             }
-            if let Err(error) = session.finish_stop(stops).await {
+            if let Err(error) = session.finish_stop(stops, asked).await {
                 tracing::debug!(%error, "a late Codex stop had nothing to settle");
             }
         });
@@ -1250,13 +1254,12 @@ impl CodexSession {
 
     /// Ends what Stop reached: turns still open end as interrupted, and so do the commands of
     /// settled ones.
-    async fn finish_stop(&self, targets: Vec<String>) -> Result<(), Cause> {
+    async fn finish_stop(&self, targets: Vec<String>, asked: Commands) -> Result<(), Cause> {
         let token = self.token;
-        let late = self
+        let (late, mut commands) = self
             .with(move |state| state.settle_stop(token, &targets))
             .await?;
         let codex = self.codex()?;
-        let mut commands = Vec::new();
         for target in late {
             if let Err(error) = codex
                 .interrupt(&target.native_thread_id, &target.turn_id)
@@ -1271,6 +1274,8 @@ impl CodexSession {
                     .map(|process| (target.native_thread_id.clone(), process)),
             );
         }
+        let mut seen: HashSet<(String, String)> = asked.into_iter().collect();
+        commands.retain(|command| seen.insert(command.clone()));
         match terminate(&codex, commands).await {
             Some(error) => Err(error),
             None => Ok(()),
@@ -1653,8 +1658,15 @@ fn turns_after<'a>(
 
 /// Kills the commands, and gives the first failure.
 async fn terminate(codex: &Codex, commands: Vec<(String, String)>) -> Option<Cause> {
-    let mut failure = None;
+    let mut survivors = Vec::new();
     for (thread, process) in commands {
+        if codex.terminate(&thread, &process).await.is_err() {
+            survivors.push((thread, process));
+        }
+    }
+    // A command that outlived the first try gets a second one once the others are gone.
+    let mut failure = None;
+    for (thread, process) in survivors {
         if let Err(error) = codex.terminate(&thread, &process).await {
             failure.get_or_insert_with(|| text_of(error));
         }
@@ -2171,9 +2183,11 @@ impl State {
     }
 
     /// Ends what is left of the stopped turns; gives the subagent turns that started meanwhile.
-    fn settle_stop(&mut self, token: u64, targets: &[String]) -> Vec<StopTarget> {
+    fn settle_stop(&mut self, token: u64, targets: &[String]) -> (Vec<StopTarget>, Commands) {
         let now = self.now();
         let mut late = Vec::new();
+        // Commands that started while the turns were stopping, among others.
+        let mut left = Vec::new();
         let mut stopped: Vec<String> = targets.to_vec();
         loop {
             let open: Vec<String> = self
@@ -2214,6 +2228,11 @@ impl State {
             if turn.is_active() {
                 continue;
             }
+            left.extend(
+                processes(turn)
+                    .into_iter()
+                    .map(|process| (turn.native_thread_id.clone(), process)),
+            );
             let mut updates = turn.end_commands(Status::Interrupted, now, None);
             updates.extend(turn.end_tools(Status::Interrupted, now, true));
             updates.extend(turn.end_images(now));
@@ -2223,7 +2242,7 @@ impl State {
             self.release_if_idle(id);
         }
         self.drop_released(token);
-        late
+        (late, left)
     }
 
     fn unmark_interrupting(&mut self, turns: &[String]) {

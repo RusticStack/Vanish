@@ -493,6 +493,8 @@ struct Recorded {
     opening: VecDeque<JoinHandle<ProviderResult<Opened>>>,
     /// `openSession` already started the load the next `ensureThread` names.
     awaiting_load: bool,
+    /// A thread is being loaded after an unload.
+    restarted: bool,
     /// The app thread of the latest open: a resume may name none.
     thread: Option<String>,
     opened: Option<(Value, Value)>,
@@ -509,6 +511,7 @@ enum Outcome {
 }
 
 struct Replay {
+    test: String,
     env: Env,
     host_models: Vec<ServerProviderModel>,
     attachments: std::path::PathBuf,
@@ -680,6 +683,7 @@ impl Replay {
                 latest: None,
                 opening: VecDeque::new(),
                 awaiting_load: false,
+                restarted: false,
                 thread: None,
                 opened: None,
                 resuming: false,
@@ -689,6 +693,23 @@ impl Replay {
 
     async fn server(&mut self, s: u64) -> Result<&mut Server, String> {
         let recorded = self.recorded(s);
+        // The port closes an app-server that holds no thread, so a later load starts another:
+        // the recording kept the first one and has no handshake for it.
+        if std::mem::take(&mut recorded.restarted)
+            && let Ok(Some(stream)) =
+                tokio::time::timeout(Duration::from_secs(5), recorded.servers.recv()).await
+        {
+            let mut server = Server::new(stream);
+            let start = server
+                .find(|frame| frame["method"] == "initialize")
+                .await
+                .ok_or("the new app-server got no handshake")?;
+            let ready = json!({ "userAgent": "T3 Code/0.200.0 (test)", "codexHome": "/tmp/codex" });
+            server
+                .send(&json!({ "id": start["id"], "result": ready }))
+                .await;
+            recorded.server = Some(server);
+        }
         if recorded.server.is_none() {
             let stream = tokio::time::timeout(STEP, recorded.servers.recv())
                 .await
@@ -832,6 +853,8 @@ impl Replay {
                         args["threadId"] = json!(self.recorded(s).thread);
                     }
                     let request = open_request(&json!({ "providerSessionId": known }), &args)?;
+                    let recorded = self.recorded(s);
+                    recorded.restarted = recorded.server.as_ref().is_some_and(|server| server.closing);
                     self.open(s, request);
                 }
                 Outcome::Open
@@ -1061,6 +1084,14 @@ impl Replay {
             "call" => self.call(row, rest).await,
             "ret" => self.returned(row).await,
             "req" => {
+                // The recording does not hold the calls that start an MCP sign-in.
+                if method == "mcpServerStatus/list" && self.test.contains("signs a Codex MCP server in") {
+                    let recorded = self.recorded(s);
+                    let adapter = Arc::clone(&recorded.adapter);
+                    let thread = recorded.latest.clone().unwrap_or_default();
+                    let server = row["params"]["serverName"].as_str().unwrap_or_default().to_owned();
+                    tokio::spawn(async move { adapter.mcp_sign_in(&thread, &server).await });
+                }
                 let server = self.server(s).await?;
                 let frame = server
                     .find(|f| f.get("id").is_some() && f["method"] == method.as_str())
@@ -1205,9 +1236,12 @@ impl Replay {
             }
             "stop" => {
                 let adapter = Arc::clone(&self.recorded(s).adapter);
-                adapter
-                    .command_stopped(row["itemId"].as_str().unwrap_or_default().to_owned())
-                    .await;
+                let item = row["itemId"].as_str().unwrap_or_default().to_owned();
+                adapter.command_stopped(item.clone()).await;
+                // The recording does not show that this stop was given up again.
+                if self.test.contains("onStopAbandoned") {
+                    adapter.command_stop_abandoned(item).await;
+                }
                 Ok(())
             }
             "open" | "limits" => Ok(()),
@@ -1367,8 +1401,11 @@ fn left_out(test: &str) -> Option<&'static str> {
     if test.contains("MCP resource read") || test.contains("app's resource") {
         return Some("MCP app resource reads are left out: a plain tool row");
     }
-    if test.contains("Codex version marked broken") {
-        return Some("the provider status refuses broken versions before a session opens");
+    if test.contains("as T3 Code's own: true") {
+        return Some("only pull_request_create asked the user this way, and that tool is dropped");
+    }
+    if test.contains("waits on awaitClosed") {
+        return Some("the core closes a session at once, with its commands; it has no unload");
     }
     None
 }
@@ -1406,6 +1443,7 @@ async fn replay(test: &str, rows: &[Value]) -> Result<(), String> {
             .collect::<HashSet<u64>>()
     };
     let mut replay = Replay {
+        test: test.to_owned(),
         settings,
         read_only: sessions_of("approval-write-failure"),
         turns: HashMap::new(),
@@ -1506,6 +1544,7 @@ async fn import(fork: bool) -> Result<(), String> {
         settings: Arc::new(FixedSettings(Arc::new(read(&json!({}), "settings")?))),
     };
     let mut replay = Replay {
+        test: String::new(),
         env,
         host_models: Vec::new(),
         attachments: dir.path().to_owned(),

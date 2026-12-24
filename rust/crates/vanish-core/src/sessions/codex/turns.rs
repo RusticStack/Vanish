@@ -448,14 +448,6 @@ impl State {
         }
         session.turns.limited = None;
         session.provider_thread = (*input.provider_thread).clone();
-        let runtime_mode = input.runtime_policy.runtime_mode;
-        if session
-            .approvals
-            .as_ref()
-            .is_some_and(|(mode, _)| *mode != runtime_mode)
-        {
-            session.approvals = None;
-        }
         let had_servers = std::mem::take(&mut session.starting_servers).len() > 0;
         let running = turn.record(TurnStatus::Running);
         let update = turn.record_update(running);

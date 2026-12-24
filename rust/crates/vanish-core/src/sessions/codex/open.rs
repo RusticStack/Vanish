@@ -103,6 +103,9 @@ pub(super) async fn open(shared: Arc<Shared>, request: OpenSession) -> ProviderR
     let opening = process(&shared).await.map_err(|e| open_failed(&e))?;
     let process = Arc::clone(&opening.0);
     let codex = process.codex().map_err(|e| open_failed(&e))?;
+    if let Some(refusal) = codex.version().and_then(vanish_codex::broken_version) {
+        return Err(open_failed(&refusal));
+    }
 
     let policy = &request.runtime_policy;
     let mcp = shared.host.mcp_session(&request.thread_id).await;

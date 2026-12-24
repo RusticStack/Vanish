@@ -178,6 +178,10 @@ pub fn is_t3_mcp_server(server: &str) -> bool {
 pub fn t3_tool_id(tool_name: &str) -> Option<&'static str> {
     let label = LABEL_DONE.replace(tool_name, "");
     let label = label.trim();
+    // Our own tools begin with the server's name: a whole name is not a prefixed one.
+    if let Some(tool) = T3_TOOLS.iter().find(|tool| **tool == label) {
+        return Some(tool);
+    }
     let name = if let Some(found) = QUALIFIED.captures(label) {
         is_t3_mcp_server(found.name("server")?.as_str())
             .then(|| found.name("tool").map(|tool| tool.as_str()))??

@@ -862,19 +862,10 @@ impl State {
         );
         node.parent_node_id = None;
         let node = turn.scope.node_update(node);
-        let mode = turn.input.runtime_policy.runtime_mode;
         self.usage
             .entry(thread_id.to_owned())
             .or_default()
             .begin(turn_id);
-        if let Some(session) = self.sessions.get_mut(&token)
-            && session
-                .approvals
-                .as_ref()
-                .is_some_and(|(allowed, _)| *allowed != mode)
-        {
-            session.approvals = None;
-        }
         self.turns.insert(turn_id.to_owned(), turn);
         self.change_task(
             thread_id,

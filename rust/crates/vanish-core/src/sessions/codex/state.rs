@@ -12,7 +12,7 @@ use tokio::sync::mpsc::error::TrySendError;
 use tokio::time::Instant;
 use vanish_codex::{Codex, Event, EventKind, Received};
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, RuntimeMode,
+    DateTimeUtc, OrchestrationV2ProviderSession, OrchestrationV2ProviderThread,
     ThreadId,
 };
 
@@ -43,8 +43,6 @@ pub(super) struct Session {
     /// Extra context of the last turn, restored after a compaction on older Codex.
     pub context: Option<serde_json::Map<String, Value>>,
     pub loaded: super::open::LoadedConfig,
-    /// The runtime mode the session approvals were given under.
-    pub approvals: Option<(RuntimeMode, HashSet<String>)>,
     /// MCP servers Codex is still starting.
     pub starting_servers: HashSet<String>,
     out: Outbox,
@@ -137,7 +135,6 @@ impl State {
             name: None,
             context: None,
             loaded,
-            approvals: None,
             starting_servers: HashSet::new(),
             out: Outbox {
                 tx,
