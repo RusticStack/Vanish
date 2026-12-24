@@ -27,9 +27,7 @@ vanish-ansi = { path = "../vanish-ansi" }
 vanish-contracts = { path = "../vanish-contracts" }
 vanish-core = { path = "../vanish-core" }
 vanish-settings = { path = "../vanish-settings" }
-
-[target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1.7", features = ["process"] }
+vanish-terminal = { path = "../vanish-terminal" }
 
 [dev-dependencies]
 vanish-core = { path = "../vanish-core", features = ["testing"] }

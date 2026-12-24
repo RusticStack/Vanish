@@ -242,7 +242,7 @@ impl Session {
                 self.refused_root |= !self.heard && data.contains(ROOT_REFUSAL);
                 return tracing::debug!(target: "claude_stderr", "{}", data.trim_end());
             }
-            Some(Frame::Result { .. }) => return,
+            Some(Frame::Result { .. } | Frame::Started { .. } | Frame::Exited { .. }) => return,
             Some(Frame::End { error, .. }) => error,
             None => Some("the Claude worker stopped".to_owned()),
         };
