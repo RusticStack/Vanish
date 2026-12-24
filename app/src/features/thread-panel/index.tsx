@@ -1,12 +1,14 @@
-// The card over the chat's top right: where the chat runs, its folder and scripts, and how
-// much of the limits and of its context is used.
+// The card over the chat's top right: where the chat runs, its folder and scripts, what else
+// belongs to it, and how much of the limits and of its context is used.
 import { Text, View } from "nsh";
 import { client, type ChatRef } from "../../shell/api";
+import { FamilySections } from "../../shell/family";
 import { chooseEditor, editorsOf, openInEditor, preferredEditor } from "../../shell/files";
 import { GitSection } from "../../shell/git";
 import { ContextMenu, EditorIcon, Icon } from "../../ui";
 import { followPanel, type ThreadPanelState } from "./data";
 import { Scripts } from "./scripts";
+import { Servers } from "./servers";
 import { SplitRow } from "./split-row";
 import { parts, shows, togglePart } from "./state";
 import { ContextRow, UsageRows } from "./usage";
@@ -51,6 +53,8 @@ function OpenIn(props: { chat: ChatRef; folder: string; reachable: boolean }) {
   );
 }
 
+export { ScriptCommands } from "./scripts";
+
 const Rule = () => <View class="-mx-2 my-1 h-px bg-border" />;
 
 export function ThreadPanel(props: { chat: ChatRef }) {
@@ -70,6 +74,8 @@ export function ThreadPanel(props: { chat: ChatRef }) {
               <If when={shows("scripts") && panel().folder}><Scripts chat={props.chat} panel={panel()} /></If>
               <If when={shows("git") && panel().folder}><Rule /></If>
               <If when={shows("git") && panel().folder}><GitSection chat={props.chat} /></If>
+              <If when={shows("servers")}><Servers chat={props.chat} outside={panel().thisMachine} /></If>
+              <FamilySections chat={props.chat} lineage={shows("lineage")} sideChats={shows("sideChats")} />
               <If when={rule(panel())}><Rule /></If>
               <If when={shows("usage") ? panel().limits : null}>{(limits) => <UsageRows limits={limits()} />}</If>
               <If when={shows("context") ? panel().context : null}>{(context) => <ContextRow context={context()} />}</If>

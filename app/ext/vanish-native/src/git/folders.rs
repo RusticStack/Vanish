@@ -17,6 +17,7 @@ use vanish_client::{Changes, Client, Feed, FeedEvent, ServerKey};
 
 use super::views::Hearing;
 use super::{ask, invented, queries, views, world};
+pub use crate::live::keep_running as to_the_end;
 use crate::live::{self, Listening};
 
 /// How long the changes of an agent gather before they are read.
@@ -451,11 +452,6 @@ pub fn now() -> i64 {
     since.map_or(0, |since| {
         i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
     })
-}
-
-/// Runs work that goes on when the screen that asked for it is gone.
-pub fn to_the_end<T: 'static>(work: impl Future<Output = T> + 'static) -> Spawned<T> {
-    Owner::detached().run(|| spawn(work))
 }
 
 /// Says for a while what was done.

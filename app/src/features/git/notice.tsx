@@ -39,7 +39,7 @@ export function BranchNotice(props: { chat: ChatRef; /** Something is typed: onl
   };
   return (
     <If when={shown() || (state().switching && seen() !== null)}>
-      <View class="flex-row items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5" role="status" testID="branch-notice">
+      <View class="mb-2 flex-row items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5" role="status" testID="branch-notice">
         <Icon name="git-branch" size="sm" tone="info" />
         <Text class="shrink-0 text-sm text-foreground">Branch changed from</Text>
         <View class="min-w-0 shrink" tooltip={tooltip(`This thread last ran on ${state().movedFrom}. Sending will continue on ${state().branch}.`, undefined, "top")}>

@@ -1,0 +1,614 @@
+//! The files of a message: read, uploaded, shown with their progress, kept while the user looks
+//! at other chats.
+
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+
+use vanish_client::composer::{self as logic, FileKind, Intake, NewFile, Prepared, ServerPlace};
+use vanish_client::contracts::ChatAttachment;
+use vanish_client::{Id, Phase};
+
+use super::state::{Shared, keep_running, now};
+use super::types::{ComposerAttachment, ComposerAttachmentKind, ComposerAttachmentState};
+use crate::live::{self, Kept};
+
+thread_local! {
+    /// The files of all composers as they are on disk, and how often they changed. None until
+    /// they were read.
+    static KEPT: RefCell<Option<(logic::Kept, u64)>> = const { RefCell::new(None) };
+}
+
+/// The server deletes an upload that no message used after a day.
+const UPLOAD_LASTS: i64 = 23 * 60 * 60 * 1000;
+
+pub enum Stage {
+    Preparing,
+    /// On its way, or waiting for the connection.
+    Uploading(u8),
+    Ready {
+        stored: Arc<ChatAttachment>,
+        at: i64,
+    },
+    Failed(String),
+}
+
+/// One file of the message.
+pub struct Item {
+    pub id: Id,
+    name: String,
+    pub prepared: Option<Prepared>,
+    pub stage: Stage,
+    /// Dropping it ends the upload.
+    work: Option<Kept<()>>,
+}
+
+impl Item {
+    fn new(prepared: Prepared) -> Self {
+        Self {
+            id: vanish_client::new_id(),
+            name: prepared.name.clone(),
+            prepared: Some(prepared),
+            stage: Stage::Uploading(0),
+            work: None,
+        }
+    }
+
+    fn stop(&mut self) {
+        if let Some(work) = self.work.take() {
+            work.cancel();
+        }
+    }
+
+    fn view(&self) -> ComposerAttachment {
+        let prepared = self.prepared.as_ref();
+        let image = prepared.is_some_and(|file| file.kind == FileKind::Image);
+        let (state, progress, problem) = match &self.stage {
+            Stage::Preparing => (ComposerAttachmentState::Preparing, None, None),
+            Stage::Uploading(percent) => (
+                ComposerAttachmentState::Uploading,
+                Some(u32::from(*percent)),
+                None,
+            ),
+            Stage::Ready { .. } => (ComposerAttachmentState::Ready, None, None),
+            Stage::Failed(why) => (ComposerAttachmentState::Failed, None, Some(why.clone())),
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let size_bytes = prepared.map_or(0, |file| file.size) as f64;
+        ComposerAttachment {
+            id: self.id.to_string(),
+            name: prepared.map_or_else(|| self.name.clone(), |file| file.name.clone()),
+            kind: if image {
+                ComposerAttachmentKind::Image
+            } else {
+                ComposerAttachmentKind::File
+            },
+            size_bytes,
+            preview: prepared.filter(|_| image).map(|file| address(&file.path)),
+            state,
+            progress,
+            problem,
+        }
+    }
+}
+
+/// The folder of the composer's own files.
+pub fn folder() -> Result<PathBuf, String> {
+    crate::folder(nsh_core::data_dir())
+        .map(|dir| dir.join("composer"))
+        .ok_or_else(|| "This computer has no folder for the app's files.".to_owned())
+}
+
+pub fn files_folder() -> Result<PathBuf, String> {
+    folder().map(|dir| dir.join("files"))
+}
+
+/// A path as an address for `Image`.
+fn address(path: &Path) -> String {
+    use std::fmt::Write;
+    let path = path.to_string_lossy().replace('\\', "/");
+    let mut address = "file://".to_owned();
+    if !path.starts_with('/') {
+        address.push('/');
+    }
+    for byte in path.bytes() {
+        if byte.is_ascii_alphanumeric() || b"/:-_.~".contains(&byte) {
+            address.push(char::from(byte));
+        } else {
+            // Writing to a String cannot fail.
+            let _ = write!(address, "%{byte:02X}");
+        }
+    }
+    address
+}
+
+/// Gives the composers the files that an earlier run kept for them.
+pub fn restore(kept: logic::Kept) {
+    KEPT.set(Some((kept, 0)));
+    for shared in Shared::all() {
+        shared.take_kept();
+        // What was attached before the old files were read.
+        shared.keep_files();
+    }
+}
+
+impl Shared {
+    fn show_attachments(&self) {
+        let items = self.local.borrow().items.iter().map(Item::view).collect();
+        self.parts.attachments.set(items);
+        self.keep_files();
+    }
+
+    /// Its name on disk.
+    fn name(&self) -> String {
+        let target = &self.target;
+        match (&target.thread, &target.project) {
+            (Some(thread), _) => format!("{}/{thread}", target.server),
+            (None, Some(project)) => format!("{}/new/{project}", target.server),
+            (None, None) => format!("{}/new", target.server),
+        }
+    }
+
+    /// Attaches what an earlier run kept for this composer.
+    pub fn take_kept(self: &Rc<Self>) {
+        let name = self.name();
+        let files = KEPT.with_borrow(|kept| kept.as_ref()?.0.get(&name).cloned());
+        if let Some(files) = files {
+            self.add(files);
+        }
+    }
+
+    /// Writes down which files this composer has, when that changed. A message on its way still
+    /// has its files.
+    fn keep_files(&self) {
+        let files: Vec<Prepared> = {
+            let local = self.local.borrow();
+            let items = local.items.iter().filter_map(|item| item.prepared.clone());
+            local.leaving.iter().cloned().chain(items).collect()
+        };
+        let name = self.name();
+        let changed = KEPT.with_borrow_mut(|kept| {
+            let (all, number) = kept.as_mut()?;
+            if all.get(&name).map_or(&[][..], Vec::as_slice) == files {
+                return None;
+            }
+            if files.is_empty() {
+                all.remove(&name);
+            } else {
+                all.insert(name, files);
+            }
+            *number += 1;
+            Some((all.clone(), *number))
+        });
+        let (Some((all, number)), Some(client), Ok(folder)) = (changed, live::client(), folder())
+        else {
+            return;
+        };
+        let written = logic::write_kept(&client, folder, number, all);
+        keep_running(async move {
+            if let Err(error) = written.await {
+                eprintln!("vanish: {error}");
+            }
+        });
+    }
+
+    fn connected(&self) -> bool {
+        live::client()
+            .and_then(|client| client.server(&self.target.server))
+            .is_some_and(|server| server.connection.phase == Phase::Connected)
+    }
+
+    fn place(&self) -> ServerPlace {
+        let server = live::client().and_then(|client| client.server(&self.target.server));
+        if server.is_some_and(|server| server.this_machine) {
+            ServerPlace::ThisComputer
+        } else {
+            ServerPlace::Elsewhere
+        }
+    }
+
+    /// Attaches files. Gives links to those that stay where they are.
+    pub async fn attach(self: Rc<Self>, files: Vec<NewFile>) -> Result<String, String> {
+        let folder = files_folder()?;
+        let client = live::client().ok_or("Not connected to a server.")?;
+        let room = logic::MAX_ATTACHMENTS.saturating_sub(self.local.borrow().items.len());
+        if files.len() > room {
+            return Err(format!(
+                "You can attach up to {} files per message.",
+                logic::MAX_ATTACHMENTS
+            ));
+        }
+        let place = self.place();
+        let mut waiting = Vec::with_capacity(files.len());
+        for file in files {
+            let id = vanish_client::new_id();
+            let name = match &file {
+                NewFile::Bytes { name, .. } => name.clone(),
+                NewFile::Path(path) => path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            };
+            self.local.borrow_mut().items.push(Item {
+                id: id.clone(),
+                name,
+                prepared: None,
+                stage: Stage::Preparing,
+                work: None,
+            });
+            waiting.push((id, logic::prepare(&client, folder.clone(), file, place)));
+        }
+        // Not held while waiting: the app may stop its client meanwhile.
+        drop(client);
+        self.show_attachments();
+        let mut links = Vec::new();
+        let mut problems = Vec::new();
+        for (id, reply) in waiting {
+            match reply.await {
+                Ok(Intake::Attached(prepared)) => {
+                    if let Err(problem) = self.take_in(&id, prepared) {
+                        problems.push((id, problem));
+                    }
+                }
+                Ok(Intake::Linked(link)) => {
+                    self.forget(&id);
+                    links.push(link);
+                }
+                Err(error) => problems.push((id, logic::error_text(&error))),
+            }
+        }
+        if links.is_empty() && !problems.is_empty() {
+            for (id, _) in &problems {
+                self.forget(id);
+            }
+            self.show_attachments();
+            let mut said: Vec<String> = problems.into_iter().map(|(_, problem)| problem).collect();
+            said.dedup();
+            return Err(said.join(" "));
+        }
+        // The links have to go into the text, so what failed is told where the files are.
+        for (id, problem) in problems {
+            self.set_stage(&id, Stage::Failed(problem));
+        }
+        self.show_attachments();
+        Ok(links.join(" "))
+    }
+
+    /// Puts a file that was read in its place and uploads it.
+    fn take_in(self: &Rc<Self>, id: &Id, prepared: Prepared) -> Result<(), String> {
+        let refused = {
+            let mut local = self.local.borrow_mut();
+            let others = local.items.iter().filter(|item| item.id != *id);
+            let files: Vec<&Prepared> = others.filter_map(|item| item.prepared.as_ref()).collect();
+            let pictures: u64 = files
+                .iter()
+                .filter(|file| file.kind == FileKind::Image)
+                .map(|file| file.size)
+                .sum();
+            let gone = local.items.iter().all(|item| item.id != *id);
+            if gone || files.iter().any(|file| file.same_as(&prepared)) {
+                // Attached twice, or removed meanwhile.
+                local.items.retain(|item| item.id != *id);
+                Some(None)
+            } else if prepared.kind == FileKind::Image
+                && pictures + prepared.size > logic::MAX_PICTURES
+            {
+                Some(Some(format!(
+                    "'{}' is too much: the pictures of a message can have up to {} MB together.",
+                    prepared.name,
+                    logic::MAX_PICTURES / (1024 * 1024)
+                )))
+            } else {
+                None
+            }
+        };
+        if let Some(problem) = refused {
+            discard(&prepared);
+            return problem.map_or(Ok(()), Err);
+        }
+        if let Some(item) = self
+            .local
+            .borrow_mut()
+            .items
+            .iter_mut()
+            .find(|item| item.id == *id)
+        {
+            item.prepared = Some(prepared);
+            item.stage = Stage::Uploading(0);
+        }
+        self.upload(id);
+        self.show_attachments();
+        Ok(())
+    }
+
+    fn set_stage(&self, id: &Id, stage: Stage) {
+        let mut local = self.local.borrow_mut();
+        if let Some(item) = local.items.iter_mut().find(|item| item.id == *id) {
+            item.stage = stage;
+        }
+    }
+
+    fn forget(&self, id: &Id) {
+        self.local.borrow_mut().items.retain(|item| item.id != *id);
+    }
+
+    fn upload(self: &Rc<Self>, id: &Id) {
+        if !self.connected() {
+            return;
+        }
+        let Some(client) = live::client() else { return };
+        let file = {
+            let local = self.local.borrow();
+            let item = local.items.iter().find(|item| item.id == *id);
+            item.and_then(|item| item.prepared.clone())
+        };
+        let Some(file) = file else { return };
+        let mut upload = logic::upload(&client, self.target.server.clone(), file);
+        let shared = Rc::clone(self);
+        let own = id.clone();
+        let work = keep_running(async move {
+            let mut progress = upload.progress.clone();
+            let told = Rc::clone(&shared);
+            let shown = own.clone();
+            let progress = keep_running(async move {
+                while progress.changed().await.is_ok() {
+                    let percent = *progress.borrow_and_update();
+                    told.set_stage(&shown, Stage::Uploading(percent));
+                    told.show_attachments();
+                }
+            });
+            // The upload is dropped, and so ended, with this task.
+            let result = (&mut upload.reply).await;
+            progress.cancel();
+            let stage = match result {
+                Ok(stored) => Stage::Ready {
+                    stored: Arc::new(stored),
+                    at: now(),
+                },
+                // It goes on when the connection is back.
+                Err(_) if !shared.connected() => Stage::Uploading(0),
+                Err(error) => Stage::Failed(logic::error_text(&error)),
+            };
+            shared.set_stage(&own, stage);
+            shared.finished(&own);
+            shared.show_attachments();
+        });
+        let mut local = self.local.borrow_mut();
+        if let Some(item) = local.items.iter_mut().find(|item| item.id == *id) {
+            item.stop();
+            item.work = Some(work);
+        } else {
+            work.cancel();
+        }
+    }
+
+    fn finished(&self, id: &Id) {
+        let mut local = self.local.borrow_mut();
+        if let Some(item) = local.items.iter_mut().find(|item| item.id == *id) {
+            item.work = None;
+        }
+    }
+
+    /// Uploads what waited for the connection.
+    pub fn go_on_uploading(self: &Rc<Self>) {
+        let waiting: Vec<Id> = {
+            let local = self.local.borrow();
+            let idle = local
+                .items
+                .iter()
+                .filter(|item| matches!(item.stage, Stage::Uploading(_)) && item.work.is_none());
+            idle.map(|item| item.id.clone()).collect()
+        };
+        for id in waiting {
+            self.upload(&id);
+        }
+    }
+
+    pub fn detach(&self, id: &str) {
+        let item = {
+            let mut local = self.local.borrow_mut();
+            let at = local.items.iter().position(|item| *item.id == *id);
+            at.map(|at| local.items.remove(at))
+        };
+        if let Some(item) = item {
+            self.let_go(item, Keep::Nothing);
+            self.show_attachments();
+        }
+    }
+
+    pub fn retry(self: &Rc<Self>, id: &str) {
+        let read = {
+            let local = self.local.borrow();
+            let mut items = local.items.iter();
+            items.any(|item| *item.id == *id && item.prepared.is_some())
+        };
+        if read {
+            let id: Id = id.into();
+            self.set_stage(&id, Stage::Uploading(0));
+            self.upload(&id);
+            self.show_attachments();
+        }
+    }
+
+    /// Ends what still runs for a file and removes the copies nobody needs.
+    fn let_go(&self, mut item: Item, keep: Keep) {
+        item.stop();
+        let Some(client) = live::client() else { return };
+        if let Stage::Ready { stored, .. } = &item.stage {
+            logic::remove_upload(&client, self.target.server.clone(), stored);
+        }
+        if keep == Keep::Nothing
+            && let Some(prepared) = &item.prepared
+        {
+            logic::discard(&client, prepared);
+        }
+    }
+
+    /// Takes the files of a message out of the composer.
+    pub fn take_for_sending(self: &Rc<Self>, ids: &[String]) -> Result<Taken, String> {
+        let late: Vec<Id> = {
+            let local = self.local.borrow();
+            let mine = local
+                .items
+                .iter()
+                .filter(|item| ids.iter().any(|id| **id == *item.id));
+            let mut late = Vec::new();
+            for item in mine {
+                match &item.stage {
+                    Stage::Ready { at, .. } if now() - at < UPLOAD_LASTS => {}
+                    Stage::Ready { .. } => late.push(item.id.clone()),
+                    Stage::Failed(_) => {
+                        return Err("An upload failed. Try it again or remove it.".to_owned());
+                    }
+                    _ => return Err("The files are still on their way.".to_owned()),
+                }
+            }
+            late
+        };
+        if !late.is_empty() {
+            for id in &late {
+                self.retry(id);
+            }
+            return Err(
+                "The server no longer has the files, so they are uploaded again. Send once they are ready."
+                    .to_owned(),
+            );
+        }
+        let mut local = self.local.borrow_mut();
+        let (taken, left): (Vec<Item>, Vec<Item>) = std::mem::take(&mut local.items)
+            .into_iter()
+            .partition(|item| ids.iter().any(|id| **id == *item.id));
+        local.items = left;
+        let taken = Taken(taken);
+        local.leaving.extend(taken.files());
+        drop(local);
+        self.show_attachments();
+        Ok(taken)
+    }
+
+    fn has_left(&self, taken: &Taken) {
+        let mut local = self.local.borrow_mut();
+        let files = &mut local.leaving;
+        files.retain(|file| {
+            let mut gone = taken.0.iter().filter_map(|item| item.prepared.as_ref());
+            !gone.any(|gone| gone.id == file.id)
+        });
+    }
+
+    /// The message did not go out: its files are back.
+    pub fn give_back(&self, taken: Taken) {
+        self.has_left(&taken);
+        self.local.borrow_mut().items.splice(0..0, taken.0);
+        self.show_attachments();
+    }
+
+    /// Takes every file out to put it aside.
+    pub fn take_for_stash(&self) -> Result<Taken, String> {
+        let mut local = self.local.borrow_mut();
+        if local.items.iter().any(|item| item.prepared.is_none()) {
+            return Err("Wait until the files are read.".to_owned());
+        }
+        let taken = Taken(std::mem::take(&mut local.items));
+        local.leaving.extend(taken.files());
+        drop(local);
+        self.show_attachments();
+        Ok(taken)
+    }
+
+    /// Adds files that were read before.
+    pub fn add(self: &Rc<Self>, files: Vec<Prepared>) {
+        for file in files {
+            let item = Item::new(file);
+            let id = item.id.clone();
+            self.local.borrow_mut().items.push(item);
+            self.upload(&id);
+        }
+        self.show_attachments();
+    }
+
+    /// Moves the files to the composer of another machine.
+    pub fn move_files(self: &Rc<Self>, to: &Rc<Self>) {
+        let items = std::mem::take(&mut self.local.borrow_mut().items);
+        let mut files = Vec::with_capacity(items.len());
+        for item in items {
+            files.extend(item.prepared.clone());
+            self.let_go(item, Keep::Files);
+        }
+        self.show_attachments();
+        to.add(files);
+    }
+
+    /// Forgets the files of a message that went out, or was put aside.
+    pub fn release(&self, taken: Taken, sent: bool) {
+        self.has_left(&taken);
+        self.keep_files();
+        for item in taken.0 {
+            if sent {
+                discard_all(&item);
+            } else {
+                self.let_go(item, Keep::Nothing);
+            }
+        }
+    }
+}
+
+#[derive(PartialEq)]
+enum Keep {
+    Nothing,
+    /// The local copies are still needed.
+    Files,
+}
+
+/// Files that are no longer in the composer.
+pub struct Taken(Vec<Item>);
+
+impl Taken {
+    pub fn stored(&self) -> Vec<ChatAttachment> {
+        let ready = self.0.iter().filter_map(|item| match &item.stage {
+            Stage::Ready { stored, .. } => Some((**stored).clone()),
+            _ => None,
+        });
+        ready.collect()
+    }
+
+    pub fn files(&self) -> Vec<Prepared> {
+        self.0
+            .iter()
+            .filter_map(|item| item.prepared.clone())
+            .collect()
+    }
+
+    pub fn first_name(&self) -> Option<String> {
+        self.files().first().map(|file| file.name.clone())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+fn discard(prepared: &Prepared) {
+    if let Some(client) = live::client() {
+        logic::discard(&client, prepared);
+    }
+}
+
+fn discard_all(item: &Item) {
+    if let Some(prepared) = &item.prepared {
+        discard(prepared);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_for_a_picture_keeps_every_character_of_its_path() {
+        assert_eq!(
+            address(Path::new("C:\\Users\\Zoë\\a b#1.png")),
+            "file:///C:/Users/Zo%C3%AB/a%20b%231.png"
+        );
+    }
+}

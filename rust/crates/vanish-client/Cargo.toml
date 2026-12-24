@@ -19,6 +19,7 @@ hyper = { version = "1.13.1", features = ["client", "http1"] }
 hyper-util = { version = "0.1.22", features = ["tokio"] }
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "tiff", "webp"] }
 indexmap = { version = "2", features = ["serde"] }
+jiff = "1.1"
 parking_lot = "0.12"
 regex = "1"
 merman = { version = "0.13", features = ["system-timing"] }

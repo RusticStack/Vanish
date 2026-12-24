@@ -1,10 +1,12 @@
 //! What a message carries beside its text, and the text it goes out with.
 
+use std::sync::Arc;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::links;
-use crate::{Id};
+use crate::{Id, ServerSnapshot};
 
 /// UTF-16 units of the title a new chat starts with.
 const TITLE_LENGTH: usize = 50;
@@ -131,13 +133,12 @@ fn thread_record(thread: &str) -> String {
 }
 
 /// What takes the place of `@name` when the user picks a chat.
-pub(crate) fn thread_link(thread: &str, title: &str) -> String {
+#[must_use]
+pub fn thread_link(thread: &str, title: &str) -> String {
     links::context_link("thread", &thread_record(thread), title)
 }
 
-/// The ids of the chats a text links to.
-#[must_use]
-pub fn linked_threads(text: &str) -> Vec<Id> {
+fn linked_ids(text: &str) -> Vec<Id> {
     let mut ids: Vec<Id> = Vec::new();
     for id in links::linked(text, "thread") {
         if let Some(thread) = id.strip_prefix("thread_")
@@ -147,6 +148,25 @@ pub fn linked_threads(text: &str) -> Vec<Id> {
         }
     }
     ids
+}
+
+/// The chats that a text links to, on whichever machine they are.
+#[must_use]
+pub fn linked_threads(servers: &[Arc<ServerSnapshot>], text: &str) -> Vec<LinkedThread> {
+    linked_ids(text)
+        .into_iter()
+        .filter_map(|thread| {
+            servers.iter().find_map(|server| {
+                let shell = server.chats.threads.get(&thread)?;
+                let environment = &server.config.as_ref()?.environment.environment_id;
+                Some(LinkedThread {
+                    environment: environment.as_str().to_owned(),
+                    thread: thread.clone(),
+                    title: shell.title.clone(),
+                })
+            })
+        })
+        .collect()
 }
 
 /// The text and the records of a message as they are sent.
@@ -217,7 +237,7 @@ pub fn title_seed(text: &str, contexts: &[DraftContext], first_file: Option<&str
         return format!("File: {file}");
     }
     contexts.first().map_or_else(
-        || "New thread".to_owned(),
+        || "New chat".to_owned(),
         |context| context.named().1.to_owned(),
     )
 }
@@ -240,7 +260,7 @@ mod tests {
     fn a_message_carries_its_contexts_and_linked_chats_as_the_server_reads_them() {
         let link = thread_link("t-9", "Old [chat]");
         let text = format!("Look at {link} and {link}");
-        assert_eq!(linked_threads(&text), [Id::from("t-9")]);
+        assert_eq!(linked_ids(&text), [Id::from("t-9")]);
         let linked = LinkedThread {
             environment: "e".to_owned(),
             thread: "t-9".into(),

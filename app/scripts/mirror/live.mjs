@@ -9,8 +9,12 @@ const target = process.argv[2] && resolve(process.argv[2]);
 if (!target) throw new Error("name the folder to write to");
 const slashes = (path) => path.replaceAll("\\", "/");
 
-// nsh writes this file with every build of the crate.
-const types = join(app, ".nsh/types/vanish-native.d.ts");
+// nsh writes this file with every build of the crate, here or in the copy.
+const types = [app, target]
+  .map((folder) => join(folder, ".nsh/types/vanish-native.d.ts"))
+  .filter((path) => existsSync(path))
+  .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0];
+if (!types) throw new Error("build the app once: nothing says yet what vanish-native exports");
 const real = [...readFileSync(types, "utf8").matchAll(/^\s*export (?:declare )?(?:const|class|function) (\w+)/gm)].map((found) => found[1]);
 
 const written = new Set();

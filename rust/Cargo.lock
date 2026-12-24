@@ -2355,6 +2355,7 @@ dependencies = [
  "hyper-util",
  "image",
  "indexmap",
+ "jiff",
  "parking_lot",
  "regex",
  "serde",
@@ -2363,6 +2364,8 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "unicode-normalization",
+ "unicode-segmentation",
  "unicode-width",
  "vanish-contracts",
  "vanish-http",
@@ -2532,6 +2535,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "vanish-client",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

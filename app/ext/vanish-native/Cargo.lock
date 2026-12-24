@@ -1919,6 +1919,7 @@ dependencies = [
  "hyper-util",
  "image",
  "indexmap",
+ "jiff",
  "parking_lot",
  "regex",
  "serde",
@@ -1961,6 +1962,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

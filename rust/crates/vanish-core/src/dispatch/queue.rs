@@ -64,7 +64,7 @@ impl Dispatcher {
         thread_id: &ThreadId,
         why: StartQueued,
     ) -> Result<(), Error> {
-        let _lock = self.state.threads.lock(thread_id.as_str()).await;
+        let _lock = self.lock_thread(thread_id).await;
         self.start_queued_locked(thread_id, why).await
     }
 
@@ -182,7 +182,7 @@ impl Dispatcher {
             if let Err(error) = dispatcher.env.store.effect_settled(&effect_id).await {
                 tracing::warn!(thread = %thread_id, %error, "rewind not waited for");
             }
-            let _lock = dispatcher.state.threads.lock(thread_id.as_str()).await;
+            let _lock = dispatcher.lock_thread(&thread_id).await;
             {
                 let mut rewinds = dispatcher.rewinds();
                 if rewinds.get(&thread_id).is_none_or(|wait| wait.token != token) {
@@ -239,7 +239,7 @@ impl Dispatcher {
     ///
     /// The store. A steer that cannot be queued again is logged.
     pub async fn requeue_unread_steers(&self, thread_id: &ThreadId) -> Result<(), Error> {
-        let _lock = self.state.threads.lock(thread_id.as_str()).await;
+        let _lock = self.lock_thread(thread_id).await;
         self.requeue_locked(thread_id, None).await
     }
 

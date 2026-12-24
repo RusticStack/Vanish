@@ -418,7 +418,10 @@ pub(super) fn restart_handoff(
     )
 }
 
-pub(super) fn transfer_id(plan: &PlanBuilder<'_>, thread_id: &ThreadId) -> Result<ContextTransferId, Error> {
+pub(super) fn transfer_id(
+    plan: &PlanBuilder<'_>,
+    thread_id: &ThreadId,
+) -> Result<ContextTransferId, Error> {
     let id = plan.allocate(IdRequest::ContextTransfer {
         source_thread_id: thread_id,
         target_thread_id: thread_id,
@@ -1109,7 +1112,7 @@ pub(super) fn start_run_with_context(
         follows_thread_selection: None,
         sender_thread_id: command.sender_thread_id.clone(),
         linked_sender: command.linked_sender.clone(),
-        idle_compaction: command.idle_compaction.clone(),
+        idle_compaction: command.idle_compaction,
         workflow_script: None,
         id: command.message_id.clone(),
         thread_id: thread_id.clone(),
@@ -1164,7 +1167,7 @@ pub(super) fn start_run_with_context(
             scheduled_task_id: command.scheduled_task_id.clone(),
             sender_thread_id: command.sender_thread_id.clone(),
             linked_sender: command.linked_sender.clone(),
-            idle_compaction: command.idle_compaction.clone(),
+            idle_compaction: command.idle_compaction,
             workflow_script: None,
             fresh_context: None,
             input_intent: OrchestrationV2UserMessageInputIntent::TurnStart,
