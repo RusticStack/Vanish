@@ -1,5 +1,7 @@
 //! Small text helpers shared by the modules.
 
+use std::fmt::{self, Write};
+
 use serde::Serialize;
 
 /// The trimmed text, unless it is blank.
@@ -8,11 +10,75 @@ pub(crate) fn trimmed(value: &str) -> Option<&str> {
     (!value.is_empty()).then_some(value)
 }
 
-/// The wire spelling of a contracts enum value.
-pub(crate) fn wire<T: Serialize>(value: &T) -> String {
-    match serde_json::to_value(value) {
-        Ok(serde_json::Value::String(text)) => text,
-        _ => String::new(),
+/// A short text on the stack; a longer one goes to the heap.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Word {
+    short: [u8; 32],
+    len: usize,
+    long: String,
+}
+
+impl Word {
+    pub(crate) fn as_str(&self) -> &str {
+        if self.long.is_empty() {
+            str::from_utf8(&self.short[..self.len]).unwrap_or_default()
+        } else {
+            &self.long
+        }
+    }
+}
+
+impl Write for Word {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let end = self.len + text.len();
+        if self.long.is_empty()
+            && let Some(free) = self.short.get_mut(self.len..end)
+        {
+            free.copy_from_slice(text.as_bytes());
+            self.len = end;
+        } else {
+            if self.long.is_empty() {
+                self.long = self.as_str().to_owned();
+            }
+            self.long.push_str(text);
+        }
+        Ok(())
+    }
+}
+
+impl std::ops::Deref for Word {
+    type Target = str;
+
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl PartialEq<&str> for Word {
+    fn eq(&self, other: &&str) -> bool {
+        self.as_str() == *other
+    }
+}
+
+impl From<Word> for String {
+    fn from(word: Word) -> Self {
+        word.as_str().to_owned()
+    }
+}
+
+/// The wire spelling of a contracts enum value. It is asked for several times per item on every
+/// pass, so it does not go through a JSON value.
+pub(crate) fn wire<T: Serialize>(value: &T) -> Word {
+    struct Spelled<'a, T>(&'a T);
+    impl<T: Serialize> fmt::Display for Spelled<'_, T> {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            self.0.serialize(f)
+        }
+    }
+    let mut word = Word::default();
+    match write!(word, "{}", Spelled(value)) {
+        Ok(()) => word,
+        Err(fmt::Error) => Word::default(),
     }
 }
 

@@ -14,7 +14,10 @@ pub(crate) fn input_str<'a>(input: &'a Value, key: &str) -> Option<&'a str> {
 pub(crate) fn file_change_operation(item: &FileChange) -> Option<String> {
     let changes = item.changes.as_deref().unwrap_or_default();
     if changes.is_empty() {
-        return item.operation.as_ref().map(wire);
+        return item
+            .operation
+            .as_ref()
+            .map(|operation| wire(operation).into());
     }
     let [change] = changes else { return None };
     let operation = wire(&change.operation);
