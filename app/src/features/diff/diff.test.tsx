@@ -87,6 +87,7 @@ test("no changes, and no repository", async () => {
   await app.waitFor(`label:Expand ${WORKER}`);
   await compareWith(app, "feature/health-check");
   await app.waitFor("No net changes in this selection.");
+  await app.press("role:button[Settled]");
   await app.press("role:button[Ideas for the release notes]");
   await app.keyboard.press("ctrl+d");
   await app.waitFor("Turn diffs are unavailable because this project is not a git repository.");

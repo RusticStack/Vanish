@@ -228,12 +228,7 @@ impl History {
     }
 
     pub fn row_of(&self, place: Place) -> usize {
-        let before: usize = self
-            .lines
-            .iter()
-            .take(place.line)
-            .map(Line::rows)
-            .sum();
+        let before: usize = self.lines.iter().take(place.line).map(Line::rows).sum();
         before + self.position(place.line, place.byte).0
     }
 

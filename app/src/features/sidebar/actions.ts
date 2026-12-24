@@ -2,6 +2,7 @@
 // and its way back after.
 import { signal, untracked } from "nsh";
 import { chatKey, client, confirm, currentChat, findThread, navigate, setting, type ChatRef } from "../../shell/api";
+import { askAboutWorktree } from "../../shell/git";
 import { openPalette } from "../../shell/Palette";
 import { toast } from "../../ui";
 import { sidebarData, type Action, type Verb } from "./data";
@@ -68,6 +69,8 @@ export async function act(chats: ChatRef[], action: Action) {
   const open = untracked(currentChat);
   const leaves = parks.has(action.verb) && open !== null && chats.some((chat) => chatKey(chat) === chatKey(open));
   const next = leaves ? untracked(() => sidebarData().next(chats)) : null;
+  const cleanups: (() => Promise<void>)[] = [];
+  if (action.verb === "delete") for (const chat of chats) cleanups.push(await askAboutWorktree(chat));
   rowsWillMove();
   const done = sidebarData().run(chats, action);
   clearSelection();
@@ -79,6 +82,7 @@ export async function act(chats: ChatRef[], action: Action) {
   if (past) offerUndo(chats.length > 1 ? `${past} ${chats.length}` : past);
   try {
     await done;
+    for (const cleanUp of cleanups) await cleanUp();
   } catch (error) {
     if (past) offerUndo(null);
     toast({ type: "error", title: failures[action.verb] ?? "The change was not saved", description: words(error) });
