@@ -7,7 +7,7 @@ import { defaults } from "./defaults";
 const projectKeys = new Set(["worktreeCleanup", "defaultModelSelection", "defaultRuntimeMode", "defaultThreadEnvMode", "newWorktreesStartFromOrigin", "worktreeSubmodules", "defaultAutoPull", "defaultProjectScripts", "enableAgentBrowserAccess", "enableAgentDeviceAccess", "textGenerationModelSelection", "threadTitleInstructions", "sourceControlWriterModelSelection", "sourceControlWritingStyle", "branchNamingMode", "branchNamePrefix", "branchNameInstructions", "sidebarAutoSettleOnMerge", "sidebarAutoSettleAfterDays", "sidebarAutoSettleKeepPullRequests", "continueThreadsAfterServerUpdate", "responseStreamingMode", "mcpServers", "disabledSkills", "storageCleanup.worktreeOnDelete", "storageCleanup.worktreeOnMerge", "storageCleanup.worktreeAfterDays", "storageCleanup.worktreeSettledAfterDays", "storageCleanup.worktreeUnchanged", "storageCleanup.worktreeKeepWhen"]);
 let servers: SampleServer[] = [{ server: "local", settings: {}, away: false }];
 const own = new Map<string, unknown>(), over = new Map<string, unknown>(), waiting = new Map<string, "waiting" | "failed">();
-type Watcher = { scope: SettingsScope; path: string; held: string; listener: () => void };
+type Watcher = { scope: SettingsScope; path: string; held: string; listener: (setting: Setting | null) => void };
 const watchers = new Set<Watcher>();
 const at = (value: any, path: string) => { const dot = path.indexOf("."); if (dot < 0) return value?.[path]; return value?.[path.slice(0, dot)]?.[path.slice(dot + 1)]; };
 const named = ["disabledSkills", "eagerMcpServers", "disabledAgentMcpServers"];
@@ -31,7 +31,7 @@ function read(scope: SettingsScope, path: string): Setting | null {
   const save = group.map((server) => saveOf(server.server + "/" + path)).find((stage) => stage !== "saved") ?? "saved";
   return { value: values[0], source: text === JSON.stringify(base(path)) ? "builtIn" : "server", mixed: values.some((value) => JSON.stringify(value) !== text), serverOnly: false, save, error: error(save), projects };
 }
-const post = () => { for (const watcher of watchers) { const now = read(watcher.scope, watcher.path), text = JSON.stringify(now); if (text !== watcher.held) { watcher.held = text; queueMicrotask(watcher.listener); } } };
+const post = () => { for (const watcher of watchers) { const now = read(watcher.scope, watcher.path), text = JSON.stringify(now); if (text !== watcher.held) { watcher.held = text; queueMicrotask(() => watcher.listener(now)); } } };
 function write(scope: SettingsScope, path: string, value: unknown) {
   const group = scope.server ? servers.filter((server) => server.server === scope.server) : servers;
   for (const server of group) {
@@ -45,7 +45,7 @@ function write(scope: SettingsScope, path: string, value: unknown) {
 }
 export const ServerSettings: ServerSettingsModule = {
   now: read,
-  onChange(scope, path, listener) { const now = read(scope, path); const watcher = { scope, path, held: JSON.stringify(now), listener }; watchers.add(watcher); return () => watchers.delete(watcher); },
+  onChange(scope, path, listener) { const now = read(scope, path); const watcher = { scope, path, held: JSON.stringify(now), listener }; watchers.add(watcher); queueMicrotask(() => listener(now)); return () => watchers.delete(watcher); },
   layers(scope, path) { const layers = [{ source: "builtIn" as const, value: base(path) }] as { source: "builtIn" | "server" | "project"; value: unknown }[]; const server = servers.find((entry) => entry.server === scope.server) ?? servers[0]!; const value = serverValue(server, path); if (JSON.stringify(value) !== JSON.stringify(base(path))) layers.push({ source: "server", value }); const key = scope.server + "/" + scope.project + "/" + path; if (over.has(key)) layers.push({ source: "project", value: over.get(key) }); return layers; },
   follow() {}, set: write, reset: (scope, path) => write(scope, path, undefined),
   retry: (scope, path) => write(scope, path, read(scope, path)!.value),

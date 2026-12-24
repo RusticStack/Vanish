@@ -8,7 +8,7 @@ export interface Layer { source: ValueSource; value: unknown }
 export interface SampleServer { server: string; settings: unknown; away: boolean; refuses?: string | null }
 export interface ServerSettingsModule {
   now(scope: SettingsScope, path: string): Setting | null;
-  onChange(scope: SettingsScope, path: string, listener: () => void): () => void;
+  onChange(scope: SettingsScope, path: string, listener: (setting: Setting | null) => void): () => void;
   layers(scope: SettingsScope, path: string): Layer[];
   follow(): void;
   set(scope: SettingsScope, path: string, value: unknown): void;

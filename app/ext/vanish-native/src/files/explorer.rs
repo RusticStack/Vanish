@@ -99,7 +99,7 @@ struct Shared {
     status: RefCell<Option<(Rc<FolderStatus>, Hearing)>>,
     touched: RefCell<Option<Listening>>,
     work: Rc<Work>,
-    listeners: Rc<Listeners>,
+    listeners: Listeners,
 }
 
 /// The tree of a folder on a server. Folders are read as they open.
@@ -133,7 +133,7 @@ impl Explorer {
             status: RefCell::default(),
             touched: RefCell::default(),
             work: Rc::default(),
-            listeners: Rc::default(),
+            listeners: Listeners::default(),
         }))
     }
 
@@ -155,8 +155,8 @@ impl Explorer {
     }
 
     /// Hears that the state changed.
-    pub fn on_change(&self, listener: Callback<()>) -> Stop {
-        self.0.listeners.add(listener)
+    pub fn on_change(&self, listener: Callback<()>) {
+        self.0.listeners.add(listener);
     }
 
     /// Reads for as long as the tree is used. Call it once and do not wait for it.
@@ -316,9 +316,8 @@ impl Shared {
                     .collect(),
             )
         });
-        if let Some(files) = files
-            && self.tree.borrow_mut().set_changed(files)
-        {
+        let marked = files.is_some_and(|files| self.tree.borrow_mut().set_changed(files));
+        if marked {
             self.listing.set(self.listing.get() + 1);
             self.listeners.post();
         }
@@ -362,7 +361,8 @@ impl Shared {
             let _place = me.reads.acquire().await;
             let input = ProjectListEntriesInput {
                 cwd: me.folder.clone(),
-                directory_path: (!path.is_empty()).then(|| path.clone()),
+                // Without a path the server lists every file, also those of closed folders.
+                directory_path: Some(path.clone()),
             };
             let answer = ask::<methods::ProjectsListEntries>(&me.server, &input).await;
             if answer.is_ok() {

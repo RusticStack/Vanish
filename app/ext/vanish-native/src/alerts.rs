@@ -59,7 +59,10 @@ impl Alerts {
         }
         let listening = live::listen(move |_, changes| {
             if !changes.notifications.is_empty() {
-                listener.post(changes.notifications.iter().map(Alert::from).collect());
+                live::tell(
+                    &listener,
+                    changes.notifications.iter().map(Alert::from).collect(),
+                );
             }
         });
         Stop::new(move || {

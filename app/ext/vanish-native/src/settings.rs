@@ -195,7 +195,7 @@ struct Watcher {
     scope: Scope,
     path: String,
     held: Option<Setting>,
-    listener: Callback<()>,
+    listener: Callback<Option<Setting>>,
 }
 
 #[derive(Default)]
@@ -342,15 +342,15 @@ fn answer_samples(state: &mut State) {
     }
 }
 
-/// Tells each row whose setting changed.
+/// Tells each row what differs from what it heard last.
 fn post() {
     with(|state| {
         for watcher in &mut state.watchers {
             let now = state.settings.state(&watcher.scope, &watcher.path);
             let now = now.map(Setting::from);
             if now != watcher.held {
+                live::tell(&watcher.listener, now.clone());
                 watcher.held = now;
-                watcher.listener.post(());
             }
         }
     });
@@ -374,13 +374,17 @@ impl ServerSettings {
         with(|state| state.settings.state(&scope.into(), &path)).map(Setting::from)
     }
 
-    /// Hears that the setting changed. It does not carry the value: what `follow` or `set` posts
-    /// comes before what a later call posts, so an older value could arrive last. Ask `now`.
-    pub fn on_change(scope: SettingsScope, path: String, listener: Callback<()>) -> Stop {
+    /// Hears the setting now and whenever it changes.
+    pub fn on_change(
+        scope: SettingsScope,
+        path: String,
+        #[args(setting)] listener: Callback<Option<Setting>>,
+    ) -> Stop {
         let id = with(|state| {
             state.last_id += 1;
             let scope = scope.into();
             let held = state.settings.state(&scope, &path).map(Setting::from);
+            live::tell(&listener, held.clone());
             state.watchers.push(Watcher {
                 id: state.last_id,
                 scope,
@@ -452,7 +456,7 @@ impl ServerSettings {
             return;
         }
         with(|state| {
-            let old: Vec<_> = state.samples.drain(..).collect();
+            let old = std::mem::take(&mut state.samples);
             for gone in old {
                 if servers.iter().all(|server| server.server != gone.server) {
                     state.settings.remove_server(&ServerKey::new(gone.server));

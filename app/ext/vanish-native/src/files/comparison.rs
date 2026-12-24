@@ -270,7 +270,10 @@ struct Shared {
     undrawn: Cell<bool>,
     listing: Cell<u32>,
     near: Cell<usize>,
-    loads: Cell<u64>,
+    /// The list of files is being read.
+    loading: Cell<bool>,
+    /// Something changed meanwhile: it is read once more afterwards.
+    again: Cell<bool>,
     hits: RefCell<Vec<(Hit, SharedString)>>,
     searches: Cell<u64>,
     on_screen: Cell<bool>,
@@ -279,7 +282,7 @@ struct Shared {
     status: RefCell<Option<Hearing>>,
     touched: RefCell<Option<Listening>>,
     work: Rc<Work>,
-    listeners: Rc<Listeners>,
+    listeners: Listeners,
 }
 
 /// The files of one comparison. Their lines are read as they are needed.
@@ -314,7 +317,8 @@ impl Comparison {
             undrawn: Cell::new(false),
             listing: Cell::new(0),
             near: Cell::new(0),
-            loads: Cell::new(0),
+            loading: Cell::new(false),
+            again: Cell::new(false),
             hits: RefCell::default(),
             searches: Cell::new(0),
             on_screen: Cell::new(false),
@@ -323,7 +327,7 @@ impl Comparison {
             status: RefCell::default(),
             touched: RefCell::default(),
             work: Rc::default(),
-            listeners: Rc::default(),
+            listeners: Listeners::default(),
             input,
         }))
     }
@@ -361,8 +365,8 @@ impl Comparison {
     }
 
     /// Hears that the state changed.
-    pub fn on_change(&self, listener: Callback<()>) -> Stop {
-        self.0.listeners.add(listener)
+    pub fn on_change(&self, listener: Callback<()>) {
+        self.0.listeners.add(listener);
     }
 
     /// Reads for as long as it is used. Call it once and do not wait for it.
@@ -725,16 +729,18 @@ impl Shared {
         }
         let status = FolderStatus::of(&self.server, &self.input.folder);
         let me = Rc::downgrade(self);
-        let known = RefCell::new(status.now());
+        let known = RefCell::new(status.whole());
         let source = Rc::downgrade(&status);
         let hearing = status.listen(move || {
             let (Some(me), Some(status)) = (me.upgrade(), source.upgrade()) else {
                 return;
             };
-            let now = status.now();
-            let first = known.borrow().is_none();
+            let Some(now) = status.whole() else {
+                return;
+            };
             // The first answer tells how it is, not that something changed.
-            if known.replace(now.clone()) != now && !first {
+            let before = known.replace(Some(now.clone()));
+            if before.is_some_and(|before| before != now) {
                 me.outdated();
             }
         });
@@ -772,8 +778,10 @@ impl Shared {
     }
 
     fn load(self: &Rc<Self>) {
-        let load = self.loads.get() + 1;
-        self.loads.set(load);
+        if self.loading.replace(true) {
+            self.again.set(true);
+            return;
+        }
         if matches!(
             self.phase.get(),
             ComparisonPhase::Ready | ComparisonPhase::Raw
@@ -786,13 +794,11 @@ impl Shared {
         let me = self.clone();
         self.work.start(async move {
             let read = match me.input.kind {
-                ComparisonKind::Turn => me.read_turn(load).await,
-                ComparisonKind::ToolCall => me.read_step(load).await,
-                _ => me.read_git(load).await,
+                ComparisonKind::Turn => me.read_turn().await,
+                ComparisonKind::ToolCall => me.read_step().await,
+                _ => me.read_git().await,
             };
-            if me.loads.get() != load {
-                return;
-            }
+            me.loading.set(false);
             me.refreshing.set(false);
             me.read_at.set(Some(Instant::now()));
             // A comparison that could not be read again stays as it was.
@@ -803,6 +809,9 @@ impl Shared {
                 me.phase.set(ComparisonPhase::Failed);
             }
             me.post();
+            if me.again.take() {
+                me.load();
+            }
         });
     }
 
@@ -850,16 +859,12 @@ impl Shared {
     }
 
     /// The list of changed files, tracked ones first. Their lines follow as they are needed.
-    async fn read_git(self: &Rc<Self>, load: u64) -> Result<(), String> {
-        let current = || self.loads.get() == load;
+    async fn read_git(self: &Rc<Self>) -> Result<(), String> {
         let mut input = self.preview();
         input.metadata_only = Some(true);
         input.include_file_fingerprints = Some(true);
         input.tracked_only = self.moves().then_some(true);
         let first = self.ask_preview(&input).await?;
-        if !current() {
-            return Ok(());
-        }
         let token = first
             .completion_token
             .clone()
@@ -882,9 +887,6 @@ impl Shared {
         input.completion_token = Some(token);
         input.completion_delta = Some(true);
         let second = self.ask_preview(&input).await;
-        if !current() {
-            return Ok(());
-        }
         let notice = second.is_err().then_some(
             "Showing tracked changes. Untracked changes could not be loaded. Refresh to retry.",
         );
@@ -991,7 +993,7 @@ impl Shared {
         Ok(answer.new_contents)
     }
 
-    async fn read_turn(self: &Rc<Self>, load: u64) -> Result<(), String> {
+    async fn read_turn(self: &Rc<Self>) -> Result<(), String> {
         let thread = self.input.thread.as_deref().unwrap_or_default();
         let thread_id = ThreadId::new(thread).map_err(|error| error.to_string())?;
         let turn = u64::from(self.input.turn.unwrap_or(1).max(1));
@@ -1036,10 +1038,10 @@ impl Shared {
                 Some(_) => {}
             }
         }
-        self.show_text(load, texts, 0).await
+        self.show_text(texts, 0).await
     }
 
-    async fn read_step(self: &Rc<Self>, load: u64) -> Result<(), String> {
+    async fn read_step(self: &Rc<Self>) -> Result<(), String> {
         let invalid = |error: &dyn std::fmt::Display| error.to_string();
         let input = OrchestrationV2GetTurnItemInput {
             thread_id: ThreadId::new(self.input.thread.as_deref().unwrap_or_default())
@@ -1055,15 +1057,13 @@ impl Shared {
         let failed = matches!(change.status, ItemStatus::Failed);
         let patch = change_patch(&change, failed).unwrap_or_default();
         let named = change.changes.as_ref().map_or(0, Vec::len);
-        self.show_text(load, vec![(String::new(), patch)], named)
-            .await
+        self.show_text(vec![(String::new(), patch)], named).await
     }
 
     /// Shows changes that came in one piece, each text with the folder its files lie in.
     /// `named` files were said to be changed.
     async fn show_text(
         self: &Rc<Self>,
-        load: u64,
         texts: Vec<(String, String)>,
         named: usize,
     ) -> Result<(), String> {
@@ -1084,9 +1084,6 @@ impl Shared {
             Ok(files)
         });
         let read = read.await.map_err(|error| error.to_string())?;
-        if self.loads.get() != load {
-            return Ok(());
-        }
         let mut notice = cut.then(|| "This diff is too long to show in full.".to_owned());
         match read {
             Ok(files) => {
