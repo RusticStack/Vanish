@@ -451,7 +451,7 @@ fn with_user_tools(mut session: McpSession) -> McpSession {
     let servers = json!([
         { "name": "shared", "transport": { "type": "stdio", "command": "node", "args": ["shared.js"],
             "env": [{ "name": "SOURCE", "value": "pilot", "sensitive": false },
-                    { "name": "T3CODE_THREAD_ID", "value": "stale", "sensitive": false }] } },
+                    { "name": "VANISH_THREAD_ID", "value": "stale", "sensitive": false }] } },
         { "name": "managed", "transport": { "type": "stdio", "command": "node", "args": [], "env": [] } },
         { "name": "devtools", "transport": { "type": "stdio",
             "command": "C:\\Program Files\\nodejs\\npx.cmd",
@@ -749,7 +749,7 @@ impl Replay {
                 .find(|frame| frame["method"] == "initialize")
                 .await
                 .ok_or("the new app-server got no handshake")?;
-            let ready = json!({ "userAgent": "T3 Code/0.200.0 (test)", "codexHome": "/tmp/codex" });
+            let ready = json!({ "userAgent": "Vanish/0.200.0 (test)", "codexHome": "/tmp/codex" });
             server
                 .send(&json!({ "id": start["id"], "result": ready }))
                 .await;
@@ -1255,9 +1255,9 @@ impl Replay {
                     .test
                     .contains("without requesting history and reports startup phases")
                     && let Some(config) = sent["config"].as_object_mut()
-                    && expected["config"]["shell_environment_policy.set.T3CODE_THREAD_ID"].is_null()
+                    && expected["config"]["shell_environment_policy.set.VANISH_THREAD_ID"].is_null()
                 {
-                    config.remove("shell_environment_policy.set.T3CODE_THREAD_ID");
+                    config.remove("shell_environment_policy.set.VANISH_THREAD_ID");
                 }
                 match self.matcher.differ(&expected, &sent, &method) {
                     Some(difference) => Err(difference),
@@ -1782,7 +1782,7 @@ async fn import(fork: bool) -> Result<(), String> {
     let loaded = json!({ "thread": { "id": if fork { "copy" } else { "original" } },
         "model": "gpt-5.4", "cwd": "/workspace" });
     let answer = |frame: &Value| match frame["method"].as_str() {
-        Some("initialize") => json!({ "userAgent": "T3 Code/0.200.0", "codexHome": "/h",
+        Some("initialize") => json!({ "userAgent": "Vanish/0.200.0", "codexHome": "/h",
             "platformFamily": "unix", "platformOs": "linux" }),
         Some("config/read") => json!({ "config": {}, "origins": {} }),
         Some("thread/fork" | "thread/resume") => loaded.clone(),
