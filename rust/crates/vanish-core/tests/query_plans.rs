@@ -23,10 +23,14 @@ fn record(event: TraceEvent<'_>) {
     }
 }
 
-/// Statements that are meant to walk a whole list: all projects, all threads at a purge sweep
-/// and the old events at a pruning. Newest event by `seq` stops at the first row.
-const WHOLE_LIST: [(&str, &str); 6] = [
+/// Statements that are meant to walk a whole list: all projects, all threads at a purge sweep,
+/// every thread's folder before a file restore (a user's rare command) and the old events at a
+/// pruning. Newest event by `seq` stops at the first row.
+const WHOLE_LIST: [(&str, &str); 9] = [
     ("projects", "FROM projects"),
+    ("threads", "relationshipToParent') IS 'subagent'"),
+    ("records", "WHERE kind = 'scope'"),
+    ("session_threads", "supportsMultipleProviderThreadsPerSession"),
     ("transfers", "t.type = 'merge_back'"),
     ("events", "events AS old"),
     ("events", "ORDER BY seq DESC LIMIT 1"),
@@ -245,10 +249,12 @@ fn statements_in(source: &str) -> Vec<String> {
     found
 }
 
-/// The statements of the write path, which run inside the store's own transactions and cannot
-/// be traced from here, so they are read from its source.
-const WRITERS: [&str; 9] = [
+/// Every statement written out in the store, also those of the write path and the narrow reads,
+/// which the trace below does not run.
+const SOURCES: [&str; 11] = [
     include_str!("../src/store/apply.rs"),
+    include_str!("../src/store/attachments.rs"),
+    include_str!("../src/store/reads.rs"),
     include_str!("../src/store/commit.rs"),
     include_str!("../src/store/import.rs"),
     include_str!("../src/store/load.rs"),
@@ -301,12 +307,12 @@ async fn decisions_use_indexes() {
 }
 
 #[tokio::test]
-async fn writes_use_indexes() {
+async fn written_statements_use_indexes() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("store.sqlite");
     drop(Store::open(Database::open(&path).unwrap()).await.unwrap());
     let conn = Connection::open(&path).unwrap();
-    let statements: BTreeSet<String> = WRITERS
+    let statements: BTreeSet<String> = SOURCES
         .iter()
         .flat_map(|source| statements_in(source))
         .collect();

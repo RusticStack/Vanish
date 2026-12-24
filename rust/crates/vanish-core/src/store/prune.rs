@@ -113,6 +113,9 @@ impl Tx<'_> {
         if !purgeable {
             return Ok((0, true));
         }
+        for sql in rows::UNINDEX {
+            rows::execute(self.conn, sql, [id])?;
+        }
         let (mut total, mut left) = (0, BATCH);
         for sql in CONTENT {
             let removed = rows::execute(self.conn, sql, params![id, left])?;
