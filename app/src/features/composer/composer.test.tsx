@@ -155,6 +155,26 @@ test("a question takes a choice by key and a typed answer, and the draft comes b
   await app.waitUntil(() => text(app) === "my draft");
 });
 
+test("a file alone answers a question and leaves the draft's files", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.dropFiles("id:composer", ["file:///C:/work/shot.png"]);
+  await app.waitFor("shot.png");
+  await app.wait(1600);
+  await change(app, { thread: "queue", ask: "question" });
+  await app.waitFor("id:request");
+  await app.wait(500);
+  await app.keyboard.press("alt+1");
+  await app.waitFor("2/2");
+  expect(app.count("label:Remove shot.png")).toBe(0);
+  await app.dropFiles("id:composer", ["file:///C:/work/sizes.csv"]);
+  await app.waitFor("sizes.csv");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "answer").length === 1);
+  expect(Object.values(sentOf(app, "answer")[0].value.files)).toEqual([["sizes.csv"]]);
+  await app.waitFor("shot.png");
+});
+
 test("while the agent runs Enter steers, Control and Enter queues", async () => {
   const app = await start();
   await openChat(app, "Fix the flaky upload test");
@@ -174,9 +194,25 @@ test("a waiting message is edited in the field and the draft is kept", async () 
   await app.press("id:queue >> label:Edit >> nth=0");
   await app.waitUntil(() => text(app) === "Then run the whole suite twice");
   await app.type(message, " more");
+  await app.dropFiles("id:composer", ["file:///C:/work/run.log"]);
+  await app.waitFor("run.log");
   await app.keyboard.press("enter");
   await app.waitUntil(() => sentOf(app, "editQueued").length === 1);
   expect(sentOf(app, "editQueued")[0].text).toBe("Then run the whole suite twice more");
+  expect(sentOf(app, "editQueued")[0].files).toEqual(["run.log"]);
+  await app.waitUntil(() => text(app) === "draft");
+  expect(app.count("label:Remove run.log")).toBe(0);
+});
+
+test("a waiting message put aside leaves the queue", async () => {
+  const app = await start();
+  await openChat(app, "Fix the flaky upload test");
+  await app.type(message, "draft");
+  await app.press("id:queue >> label:Edit >> nth=0");
+  await app.waitUntil(() => text(app) === "Then run the whole suite twice");
+  await app.keyboard.press("ctrl+s");
+  await app.waitUntil(() => sentOf(app, "removeQueued").length === 1);
+  expect(sentOf(app, "stash")).toEqual(["Then run the whole suite twice"]);
   await app.waitUntil(() => text(app) === "draft");
 });
 
@@ -224,6 +260,55 @@ test("the arrow brings back what was sent before", async () => {
   await app.keyboard.press("down");
   await app.keyboard.press("down");
   await app.waitUntil(() => text(app) === "");
+});
+
+test("one prompt goes to several models, and a plain press takes one again", async () => {
+  const app = await start();
+  await app.waitFor(message);
+  await app.type(message, "Try three ways");
+  await app.press("id:model");
+  await app.type("label:Search models", "gpt");
+  await app.keyboard.press("shift+enter");
+  await app.waitFor("2 models");
+  await app.keyboard.press("down");
+  await app.keyboard.press("shift+enter");
+  await app.waitFor("3 models");
+  await app.keyboard.press("escape");
+  await app.waitFor("New worktree for each model");
+  await app.press("label:Send");
+  await app.waitUntil(() => sentOf(app, "sendToModels").length === 1);
+  const [first] = sentOf(app, "sendToModels");
+  expect([first.text, first.models.length, first.workspace.mode]).toEqual(["Try three ways", 3, "worktree"]);
+  await app.waitUntil(() => text(app) === "" && app.count("3 models") === 0);
+});
+
+test("a new chat goes on in the mode of the open one", async () => {
+  const app = await start();
+  await app.waitFor("label:Mode: build");
+  await openChat(app, "Refactor the event queue");
+  await app.press("label:Mode: build");
+  await app.waitFor("label:Mode: plan");
+  await app.keyboard.press("ctrl+shift+n");
+  await app.waitFor("What should we build in");
+  await app.waitFor("label:Mode: plan");
+});
+
+test("beside a wide panel the footer gives way, and what it lost is in one menu", async () => {
+  const app = await start({ storage: { "vanish.settings": JSON.stringify({ introSeen: true, sidebarOpen: false, rightPanelWidth: 620 }) } });
+  await app.waitFor(message);
+  await app.keyboard.press("ctrl+b");
+  await openChat(app, "Fix the flaky upload test");
+  await app.keyboard.press("ctrl+b");
+  await app.keyboard.press("ctrl+alt+b");
+  await app.setViewport(982, 700);
+  await app.type(message, "Look again");
+  await app.waitFor("id:more");
+  const row = ["label:Attach", "id:more", "id:model", "id:stop", "id:send"].map((control) => app.layout(control)!);
+  for (const [index, box] of row.entries()) if (index > 0) expect(box.x >= row[index - 1]!.x + row[index - 1]!.width).toBe(true);
+  await app.press("id:more");
+  await app.press("role:radio[Supervised]");
+  await app.waitUntil(() => !app.shows("role:radio[Supervised]"));
+  expect(app.shows("id:permissions")).toBe(false);
 });
 
 test("without a connection nothing is sent and the text stays", async () => {
@@ -383,6 +468,21 @@ test("dropped files are attached and Tab leaves the field", async () => {
   expect(text(app)).toBe("");
 });
 
+test("attached pictures open over the window, the arrows go through them", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.dropFiles("id:composer", ["file:///C:/work/before.png", "file:///C:/work/notes.txt", "file:///C:/work/after.png"]);
+  await app.waitFor("after.png");
+  await app.press("label:Preview before.png");
+  await app.waitFor("before.png (1/2)");
+  await app.press("label:Next");
+  await app.waitFor("after.png (2/2)");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => app.count("id:picture") === 0);
+  await app.keyboard.press("x");
+  expect(text(app)).toBe("x");
+});
+
 test("a chat dragged from the list onto the message is named in it, its own is not", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");
@@ -474,13 +574,18 @@ test("the shell's shortcuts work from the field, and Control and B makes a selec
   expect(text(app)).toBe("still selected");
 });
 
-test("a reply quotes the answer, and the next key goes on below it", async () => {
+test("a reply takes the answer along, and the next key goes into the message", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");
   await app.press("label:Reply to this response >> nth=1");
-  await app.waitUntil(() => text(app)!.startsWith("> One test expected"));
-  await app.keyboard.press("x");
-  expect(text(app)!.endsWith("\n\nx")).toBe(true);
+  await app.waitFor("label:Remove One test expected the old upper limit of 101. That was the bug y");
+  for (const key of ["o", "k"]) await app.keyboard.press(key);
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "send").length === 1);
+  const [message] = sentOf(app, "send");
+  expect(message.text).toBe("ok");
+  expect(message.contexts.map((context: { kind: string }) => context.kind)).toEqual(["response"]);
+  await app.waitFor("label:Remove One test expected the old upper limit of 101. That was the bug y", { state: "gone" });
 });
 
 test("of a chat and its side chat, the one used last has the shortcuts", async () => {

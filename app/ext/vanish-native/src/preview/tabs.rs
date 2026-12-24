@@ -198,6 +198,8 @@ impl From<&Session> for BrowserTab {
 pub struct BrowserTabList {
     /// The server answered.
     pub ready: bool,
+    /// The tabs are as the server has them now, not as they were when the chat was left.
+    pub current: bool,
     /// Why it did not.
     pub error: Option<String>,
     /// In the order they were opened.
@@ -315,6 +317,7 @@ pub struct BrowserTabs(Rc<Shared>);
 
 #[class]
 impl BrowserTabs {
+    /// Those of one chat of a server.
     pub fn new(server: String, thread: String) -> Self {
         let left = LEFT.with_borrow_mut(|left| {
             let of_chat =
@@ -473,6 +476,7 @@ impl Shared {
         let tabs = self.tabs.borrow();
         BrowserTabList {
             ready: tabs.is_listed(),
+            current: tabs.is_current(),
             error: self.error.borrow().clone(),
             tabs: tabs.all().map(BrowserTab::from).collect(),
         }

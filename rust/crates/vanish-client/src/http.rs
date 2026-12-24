@@ -79,17 +79,22 @@ impl Answer {
     pub fn body_mut(&mut self) -> &mut Incoming {
         self.response.body_mut()
     }
+
+    /// The whole body, which must not be larger than `most`.
+    pub async fn read(mut self, most: usize) -> Result<Bytes, HttpError> {
+        Limited::new(self.body_mut(), most)
+            .collect()
+            .await
+            .map(|body| body.to_bytes())
+            .map_err(|_| HttpError::Body)
+    }
 }
 
 /// The request with what every one carries, and where it goes.
 fn addressed(server: &ServerTarget, request: Builder) -> Result<(&str, Builder), HttpError> {
     let authority = authority(&server.url).ok_or(HttpError::Address)?;
     let (name, value) = crate::connection::APP_HEADER;
-    let mut request = request.header("host", authority).header(name, value);
-    for (name, value) in server.credential_headers() {
-        request = request.header(name, value);
-    }
-    Ok((authority, request))
+    Ok((authority, request.header("host", authority).header(name, value)))
 }
 
 /// Every request has a connection of its own: they are few, and long ones must not wait.
@@ -145,11 +150,7 @@ pub(crate) async fn get(
     if !answer.status().is_success() {
         return Err(HttpError::Status(answer.status().as_u16()));
     }
-    Limited::new(answer.body_mut(), MAX_BODY)
-        .collect()
-        .await
-        .map(|body| body.to_bytes())
-        .map_err(|_| HttpError::Body)
+    answer.read(MAX_BODY).await
 }
 
 /// A connection that carries the bytes of `protocol` from here on.

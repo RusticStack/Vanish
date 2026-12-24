@@ -2,7 +2,7 @@
 import { keymap, Text, untracked, Video, View } from "nsh";
 import { Dialog as Base } from "nsh/base";
 import { attempt, focusRegion } from "../../shell/api";
-import { Button, ContextMenu, Icon, tooltip, Zoomable, type IconName } from "../../ui";
+import { Button, ContextMenu, CoversWindow, Icon, tooltip, Zoomable, type IconName } from "../../ui";
 import { takesMessages } from "./alone";
 import { addToChat, isWebPage, loading, mediaMenu, type Asset } from "./assets";
 import type { ChatView } from "./view";
@@ -15,11 +15,11 @@ function Arrows(props: { step: (by: number) => void }) {
   return null;
 }
 
-const Missing = (props: { asset: Asset }) => (
+const Missing = (props: { view: ChatView; asset: Asset }) => (
   <View class="items-center gap-3" onPress={() => {}}>
     <Text class="text-sm text-white">{`${props.asset.media ? "File" : "Image"} unavailable. The file may have been moved or deleted.`}</Text>
     <If when={isWebPage.test(props.asset.at)}>
-      <Button variant="outline" size="sm" icon="external-link" label="Open original" onPress={() => void openWeb(props.asset.at)} />
+      <Button variant="outline" size="sm" icon="external-link" label="Open original" onPress={() => void openWeb(props.view, props.asset.at)} />
     </If>
   </View>
 );
@@ -28,7 +28,7 @@ function Large(props: { view: ChatView; asset: Asset; onStep: (by: number) => vo
   const picture = loading(props.view, () => props.asset);
   const { asset } = props;
   return (
-    <If when={!picture.failed()} else={<Missing asset={asset} />}>
+    <If when={!picture.failed()} else={<Missing view={props.view} asset={asset} />}>
       <ContextMenu
         class="h-full w-full items-center justify-center"
         items={mediaMenu(props.view, asset)}
@@ -94,6 +94,7 @@ export function GalleryDialog(props: { view: ChatView }) {
       backdropClass="bg-black/75"
       class="m-auto h-[92%] w-[92%] gap-2"
     >
+      <CoversWindow />
       <View class="min-h-8 flex-row items-center gap-2 px-12">
         <Text class="min-w-0 flex-1 truncate text-sm font-medium text-white/90" accessibilityLiveRegion="polite">
           {title()}

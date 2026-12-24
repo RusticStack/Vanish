@@ -67,6 +67,8 @@ pub const VANISH_TOOLS: &[&str] = &[
     "list_thread_pull_requests",
     "watch_pull_request",
     "unwatch_pull_request",
+    "html_preview",
+    "html_render",
     "preview_dialog",
     "preview_status",
     "preview_open",
@@ -83,6 +85,18 @@ pub const VANISH_TOOLS: &[&str] = &[
     "vanish_preview_close",
     "tool_search",
     "tool_call",
+    "device_list",
+    "device_open",
+    "device_close",
+    "device_screenshot",
+    "device_elements",
+    "device_tap",
+    "device_swipe",
+    "device_type",
+    "device_press",
+    "device_install",
+    "device_launch",
+    "device_logs",
 ];
 
 /// The names Vanish's MCP server goes by. Codex registers the `-direct` ones for tools kept out of

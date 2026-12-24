@@ -1,6 +1,5 @@
-//! Projects: adding, changing, removing and cloning them, and moving threads between them
-//! (`ProjectService.ts`, `ProjectMutation.ts`, `worktreeContainer.ts`,
-//! `ThreadWorkspaceService.ts`). See README.md.
+//! Projects: adding, changing, removing and cloning them, and moving threads between them. See
+//! README.md.
 
 mod clone;
 mod container;
@@ -17,6 +16,6 @@ mod tracked;
 mod workspaces;
 
 pub use error::{Operation, ProjectError, WorkspaceError, managed_failure};
-pub use host::{Commands, Enrichment, Host, ProjectSettings};
+pub use host::{Commands, Enrichment, Host, OverrideChange, ProjectSettings};
 pub use projects::{Deps, Projects, new_project, project_change};
 pub use workspaces::Workspaces;

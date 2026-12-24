@@ -2,9 +2,9 @@
 //! thread (`McpProviderSessionConfig`). The server implements [`McpSessions`] and gives the
 //! same object to every bridge.
 
-use std::collections::BTreeMap;
 use std::fmt;
 
+use serde_json::Value;
 use vanish_contracts::{
     McpServerTransport, ProviderInstanceId, ProviderThreadId, Redacted, ThreadId,
 };
@@ -39,10 +39,8 @@ pub struct McpSession {
     pub headers: Vec<(String, String)>,
     /// The user lets the agent use the shared browser (`preview_*`).
     pub browser_tools: bool,
-    /// The session holds the `device` capability.
+    /// The user lets the agent use Android devices (`device_*`).
     pub device_tools: bool,
-    /// Variables the device shim needs; `PATH` is put in front of the process's own.
-    pub device_environment: BTreeMap<String, Redacted<String>>,
     /// The user's enabled MCP servers, sorted by name, secrets filled in.
     pub servers: Vec<McpServer>,
     /// Skills hidden from the agent, sorted.
@@ -59,7 +57,6 @@ impl Default for McpSession {
             headers: Vec::new(),
             browser_tools: false,
             device_tools: false,
-            device_environment: BTreeMap::new(),
             servers: Vec::new(),
             disabled_skills: Vec::new(),
             disabled_agent_servers: Vec::new(),
@@ -127,6 +124,18 @@ pub trait McpSessions: Send + Sync {
         failure: Option<McpStartupFailure>,
     ) {
         let _ = (thread_id, instance_id, server, failure);
+    }
+
+    /// The result a call of one of Vanish's tools gave, for an agent that reports only a summary
+    /// of it. `same` knows the call by its input. Each result is given once.
+    fn own_result(
+        &self,
+        thread_id: &ThreadId,
+        tool: &str,
+        same: &dyn Fn(&Value) -> bool,
+    ) -> Option<Value> {
+        let _ = (thread_id, tool, same);
+        None
     }
 
     /// A delegated task this thread started will wake it with its result.

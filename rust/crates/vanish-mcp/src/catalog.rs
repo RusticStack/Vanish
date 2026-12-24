@@ -24,6 +24,9 @@ pub enum When {
     /// The browser agents share with the user, where there is one and the setting
     /// `enableAgentBrowserAccess` lets them. Such a tool is refused without it.
     Browser,
+    /// Android devices, where the settings `enableDeviceSupport` and `enableAgentDeviceAccess` let
+    /// agents use them. Such a tool is refused without them.
+    Devices,
 }
 
 /// What of the caller and the settings [`When`] asks about.
@@ -35,6 +38,7 @@ pub struct Audience {
     pub thread_groups: bool,
     pub workflows: bool,
     pub browser: bool,
+    pub devices: bool,
 }
 
 impl When {
@@ -46,6 +50,7 @@ impl When {
             Self::Workflows => audience.workflows,
             Self::Chat => audience.chat,
             Self::Browser => audience.browser,
+            Self::Devices => audience.devices,
         }
     }
 }
@@ -73,7 +78,7 @@ impl Tool {
     pub fn needs_chat(&self) -> bool {
         matches!(
             self.when,
-            Some(When::Chat | When::BackgroundWait | When::Browser)
+            Some(When::Chat | When::BackgroundWait | When::Browser | When::Devices)
         )
     }
 

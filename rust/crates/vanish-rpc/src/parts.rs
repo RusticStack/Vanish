@@ -1,5 +1,5 @@
 //! Frame parts: long server messages travel as several WebSocket messages, so that a slow link
-//! still shows the client signs of life. Mirrors `packages/shared/src/socketFrameParts.ts`.
+//! still shows the client signs of life.
 
 use std::borrow::Cow;
 

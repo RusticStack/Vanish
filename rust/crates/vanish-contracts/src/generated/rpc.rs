@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/rpc.ts`.
-
 use crate::check::{self, Rule};
 use crate::de;
 use crate::lit;
@@ -390,17 +388,6 @@ pub struct SubscribeDiscoveredLocalServersInput {
         deserialize_with = "de_option_vec_string"
     )]
     pub configured_urls: Option<Vec<String>>,
-}
-
-tagged_union! {
-pub enum DeviceConfigureError: "_tag" {
-DeviceHostUnavailableError(DeviceHostUnavailableError) = Some("DeviceHostUnavailableError"),
-DevicePlatformUnavailableError(DevicePlatformUnavailableError) = Some("DevicePlatformUnavailableError"),
-DeviceNotFoundError(DeviceNotFoundError) = Some("DeviceNotFoundError"),
-DeviceBootError(DeviceBootError) = Some("DeviceBootError"),
-DeviceOperationError(DeviceOperationError) = Some("DeviceOperationError"),
-DeviceActionUnavailableError(DeviceActionUnavailableError) = Some("DeviceActionUnavailableError"),
-}
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]

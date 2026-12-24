@@ -1,12 +1,11 @@
 // The browser: pages of a browser that runs on the server, in the right panel and floating over the chat.
-import { computed, untracked, View } from "nsh";
-import { provideKeyContext, registerCommands, activateSurface, openSurface, panel, panelKey, setPanelOpen, type ChatProps, type ChatRef, type PanelProps } from "../../shell/api";
-import { newChat } from "../../shell/new-chat";
+import { untracked, View } from "nsh";
+import { provideKeyContext, registerCommands, activateSurface, chatHomes, chatsBeside, homeKey, openSurface, panel, setPanelOpen, type ChatHome, type ChatProps, type ChatRef, type PanelProps } from "../../shell/api";
 import { Spinner } from "../../ui";
 import { Panel } from "./panel";
 import { Players } from "./player";
 import { reportProfiles } from "./profiles";
-import { floating, session, showInPanel, startSession, type Home, type Session } from "./state";
+import { session, showInPanel, startSession, type Session } from "./state";
 
 export function PreviewPanel(props: PanelProps) {
   return (
@@ -37,30 +36,17 @@ function toggle() {
 /** The browser of a side chat: what its agent opens floats over the chat it is beside. */
 function Beside(props: { of: string; chat: ChatRef; project: string | null }) {
   const session = untracked(() => startSession({ key: props.of, chat: props.chat, server: props.chat.server, thread: props.chat.thread, project: props.project }, "beside"));
-  return (
-    <If when={floating(session.home)}>
-      <Players session={session} float={floating(session.home)} />
-    </If>
-  );
+  return <Players session={session} />;
 }
 
-function Host(props: { home: Omit<Home, "chat">; chat: ChatRef | null }) {
-  const session = startSession({
-    ...untracked(() => props.home),
-    // A new chat gets one when it is sent.
-    get chat() {
-      return untracked(() => props.chat);
-    },
-  });
+function Host(props: { home: ChatHome }) {
+  const session = startSession(untracked(() => props.home));
   provideKeyContext("previewOpen", () => panel().open && panel().surfaces.some((surface) => surface.id === panel().active && surface.kind === "preview"));
   registerCommands([{ id: "preview.toggle", title: "Toggle browser", icon: "globe", run: toggle }]);
-  const beside = () => panel().surfaces.flatMap((surface) => (surface.kind === "thread" && surface.chat ? [surface.chat] : []));
   return (
     <>
-      <If when={floating(session.home)}>
-        <Players session={session} float={floating(session.home)} />
-      </If>
-      <Each of={beside()} key={(chat) => `${chat.server}/${chat.thread}`}>
+      <Players session={session} />
+      <Each of={chatsBeside()} key={(chat) => `${chat.server}/${chat.thread}`}>
         {(chat) => <Beside of={session.home.key} chat={chat()} project={session.home.project} />}
       </Each>
     </>
@@ -70,14 +56,10 @@ function Host(props: { home: Omit<Home, "chat">; chat: ChatRef | null }) {
 /** The browser of the chat on screen, for as long as it is: follows its tabs and lets one float over it. */
 export function BrowserHost(props: ChatProps) {
   reportProfiles();
-  const home = computed((): Omit<Home, "chat"> | null => {
-    const key = panelKey();
-    const { chat, server, projectId } = props;
-    return key === null ? null : { key, server, project: projectId, thread: chat?.thread ?? newChat({ server, projectId }).thread };
-  });
+  const homes = chatHomes(props);
   return (
-    <Each of={home() ? [home()!] : []} key={(home) => `${home.key}/${home.thread}/${home.project}`}>
-      {(home) => <Host home={home()} chat={props.chat} />}
+    <Each of={homes()} key={homeKey}>
+      {(home) => <Host home={home()} />}
     </Each>
   );
 }

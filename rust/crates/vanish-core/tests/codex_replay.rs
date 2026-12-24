@@ -1,4 +1,4 @@
-//! Replays what `CodexAdapter.ts` did in its own tests (`codex_record/`) against the Rust bridge:
+//! Replays what `CodexAdapter.ts` did in its own tests against the Rust bridge:
 //! the same calls, the same messages from a fake app-server, and every request, answer and update
 //! compared in the order they happened.
 //!
@@ -33,7 +33,7 @@ use vanish_core::model::{
 use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost};
 use vanish_core::sessions::mcp::{McpServer, McpSession, McpSessions, Reach};
 use vanish_core::store::Store;
-use vanish_core::testing::{FixedClock, FixedSettings, renamed};
+use vanish_core::testing::{FixedClock, FixedSettings};
 use vanish_db::Database;
 
 /// Virtual time a step may take; the clock is paused, so this costs nothing.
@@ -51,7 +51,7 @@ fn recording() -> Vec<(String, Vec<Value>)> {
     let mut tests: Vec<(String, Vec<Value>)> = Vec::new();
     let mut index = HashMap::new();
     for line in BufReader::new(GzDecoder::new(file)).lines() {
-        let line = renamed(&line.expect("a line"));
+        let line = line.expect("a line");
         let row: Value = serde_json::from_str(&line).expect("a JSON line");
         let name = row["t"].as_str().unwrap_or_default().to_owned();
         let at = *index.entry(name.clone()).or_insert_with(|| {
@@ -581,6 +581,7 @@ struct Recorded {
     resuming: bool,
     /// Sessions the harness unloaded: their streams end, the recorded one does not.
     unloaded: usize,
+    archived: bool,
 }
 
 enum Outcome {
@@ -740,6 +741,7 @@ impl Replay {
             let config = CodexConfig {
                 instance_id: read(&json!("codex"), "instance").expect("instance"),
                 launch: Launch {
+                    launcher: Vec::new(),
                     binary: "codex".to_owned(),
                     home: None,
                     launch_args: String::new(),
@@ -770,6 +772,7 @@ impl Replay {
                 opened: None,
                 resuming: false,
                 unloaded: 0,
+                archived: false,
             }
         })
     }
@@ -943,6 +946,18 @@ impl Replay {
         let args = self.matcher.translate(&row["args"][0]);
         let id = row["id"].as_u64().unwrap_or_default();
         self.mcp_for(s, row, rest);
+        // These go on with a session after its archive: the core's close ends it for good.
+        let goes_on = [
+            "does not retry archived errors twice",
+            "archives again after an unarchived",
+            "archives a thread again after a fork",
+        ];
+        if matches!(name.as_str(), "unloadThread" | "forkThread")
+            && self.recorded(s).archived
+            && goes_on.iter().any(|test| self.test.contains(test))
+        {
+            return Err("skip: a session the core has archived takes no further call".to_owned());
+        }
         if name == "startTurn" {
             let turns = self.turns.entry(s).or_default();
             *turns += 1;
@@ -1088,15 +1103,32 @@ impl Replay {
                 ))
             }
             "unloadThread" => {
-                if args["archive"] == true {
-                    return Err("skip: the core has no way to archive a native thread".into());
+                let archive = args["archive"] == true;
+                if archive && self.test.contains("whose rollout Codex no longer finds") {
+                    return Err("skip: a thread Codex cannot archive is unsubscribed and closed \
+                                without an error"
+                        .to_owned());
                 }
-                let session = self.session(s, &args["providerThread"]).await?;
+                let session = match self.session(s, &args["providerThread"]).await {
+                    Err(_) if archive => {
+                        return Err("skip: the core archives a thread through the session \
+                                    that holds it only"
+                            .to_owned());
+                    }
+                    session => session?,
+                };
+                self.recorded(s).archived |= archive;
                 if let Some(server) = &mut self.recorded(s).server {
                     server.closing = true;
                 }
                 self.recorded(s).unloaded += 1;
-                Outcome::Unit(tokio::spawn(async move { session.close().await }))
+                Outcome::Unit(tokio::spawn(async move {
+                    if archive {
+                        session.close_and_archive().await
+                    } else {
+                        session.close().await
+                    }
+                }))
             }
             "startMcpSignIn" => {
                 let server = args["server"].as_str().unwrap_or_default().to_owned();

@@ -5,11 +5,11 @@ import { attempt, clearContexts, currentChat, draft, draftContexts, draftKey, fi
 import { draftGroup, setDraftGroup } from "../../shell/draft-group";
 import { approveWorktreeCommands, clearWorkspaceChoice, keepRepositories, workspaceChoice } from "../../shell/git";
 import { nextNewChat } from "../../shell/new-chat";
-import type { AgentRequest, Composing, Outgoing, Target } from "./data";
+import type { AgentRequest, Attachment, Composing, ModelSelection, Outgoing, Target } from "./data";
 import { forgetLater, idOfMessage, sendLater } from "./later";
 import { deliveryFor, tooLong } from "./logic";
 import type { QuestionFlow } from "./question";
-import { answerOnce, appendDraft, type ComposerState } from "./state";
+import { answerOnce, appendDraft, setSeveralModels, severalModels, type ComposerState, type Editing } from "./state";
 
 /**
  * How it is sent: `alternate` steers where Enter queues and the reverse, `background` starts
@@ -39,11 +39,17 @@ export function outbox(options: {
   question: () => QuestionFlow | null;
   /** The approvals of this chat on screen. */
   approvals: () => readonly AgentRequest[];
+  /** The draft in the field. */
+  textKey: () => string;
+  /** The files that go out next. */
+  files: () => readonly Attachment[];
 }) {
   const { target, data, state } = options;
   const { key } = state;
-  /** Waits for attachments. */
-  const held = signal<Intent | null>(null);
+  /** Waits for the files of a text; not while the field holds another one. */
+  const waiting = signal<{ intent: Intent; text: string } | null>(null);
+  const held = computed(() => (waiting()?.text === options.textKey() ? waiting()!.intent : null));
+  const release = () => untracked(held) !== null && waiting.set(null);
 
   if (!untracked(state.sending)) {
     const left = untracked(() => draft(copyKey(key)));
@@ -58,7 +64,15 @@ export function outbox(options: {
   const compacts = () => data.compaction() !== null && !state.keepHistory() && !state.fresh();
   // Asked by every shortcut: it may change only when its answer does, not with every key.
   const hasContent = computed(() => /\S/.test(draft(key)) || data.attachments().length > 0 || draftContexts(key).some((context) => context.kind !== "response"));
-  const uploading = () => data.attachments().some((file) => file.state === "preparing" || file.state === "uploading");
+  const uploading = () => options.files().some((file) => file.state === "preparing" || file.state === "uploading");
+  const failed = () => options.files().some((file) => file.state === "failed");
+  /** Whether it goes out later, or not before the user did something about its files. */
+  const waitsForFiles = (intent: Intent) => {
+    if (failed()) toast({ type: "error", title: "An upload failed", description: "Try it again or remove it, then send." });
+    else if (uploading()) waiting.set({ intent, text: options.textKey() });
+    else return false;
+    return true;
+  };
 
   const giveBack = ({ id, text, contexts }: Outgoing, error: unknown) => {
     for (const context of contexts) putContext(key, context);
@@ -95,17 +109,37 @@ export function outbox(options: {
     if (intent === "next") runCommand("thread.next");
   };
 
+  /** One chat for each model, side by side. Those that did not get it stay chosen. */
+  const deliverToModels = async (message: Outgoing, models: readonly ModelSelection[]) => {
+    const workspace = { ...workspaceChoice(target.server, target.projectId), mode: "worktree" as const };
+    const problems = await data.sendToModels({ ...message, workspace, interactionMode: "default" }, models);
+    const left = models.filter((_, index) => problems[index] !== null);
+    const started = models.length - left.length;
+    batch(() => {
+      setSeveralModels(target, left);
+      if (left.length > 0) return;
+      clearWorkspaceChoice(target.server, target.projectId);
+      setDraftGroup(key, null);
+    });
+    if (started > 0) toast({ type: "success", title: `Started ${started} ${started === 1 ? "chat" : "chats"} in background` });
+    if (left.length > 0) throw new Error(`${left.map((item) => item.model).join(", ")}: ${problems.find((problem) => problem !== null)}`);
+  };
+
   /** The user is asked about the project's commands. */
   const asking = signal(false);
   const deliver = async (intent: Intent) => {
     const written = () => untracked(() => draft(key)).trim();
     const text = written();
     const { projectId } = target;
-    if (!target.chat && projectId !== null && workspaceChoice(target.server, projectId).mode === "worktree") {
+    const models = untracked(() => severalModels(target));
+    if (!target.chat && projectId !== null && (models.length > 0 || workspaceChoice(target.server, projectId).mode === "worktree")) {
       // A project's own commands for new worktrees run only after the user agreed to them.
       if (untracked(asking)) return;
       asking.set(true);
-      const agreed = await approveWorktreeCommands(target.server, projectId);
+      const agreed = await approveWorktreeCommands(target.server, projectId).catch((error: unknown) => {
+        asking.set(false);
+        throw error;
+      });
       if (!agreed || written() !== text) {
         batch(() => {
           forgetLater(key);
@@ -140,6 +174,11 @@ export function outbox(options: {
       state.fresh.set(false);
     });
     try {
+      if (models.length > 0) {
+        await deliverToModels(message, models);
+        forgetLater(key);
+        return;
+      }
       const chat = await data.send(message);
       // At once: the panels beside the unsent chat are those of the sent one.
       batch(() => {
@@ -195,15 +234,18 @@ export function outbox(options: {
     await attempt("Could not fork the chat", data.fork().then((chat) => navigate({ name: "chat", chat })));
   };
 
-  const saveEdit = async (runId: string, intent: Intent) => {
-    const text = untracked(() => draft(editKey(runId))).trim();
-    if (!text) return;
+  const saveEdit = async ({ runId, before, selection }: Editing, intent: Intent) => {
+    const slot = editKey(runId);
+    const text = untracked(() => draft(slot)).trim();
+    const contexts = untracked(() => draftContexts(slot));
+    if (tooLong(text.length) !== null || (!text && contexts.length === 0 && options.files().length === 0)) return;
     state.sending.set(true);
     try {
-      await data.editQueued(runId, text);
+      await data.editQueued(runId, slot, { text, contexts, selection: selection === before.selection ? null : selection });
       batch(() => {
         state.editing.set(null);
-        setDraft(editKey(runId), "");
+        setDraft(slot, "");
+        clearContexts(slot);
       });
       if (intent === "alternate") await data.sendQueued(runId);
     } catch (error) {
@@ -215,15 +257,15 @@ export function outbox(options: {
 
   const send = (intent: Intent): void =>
     untracked(() => {
-      held.set(null);
+      release();
       const question = options.question();
       if (question) {
-        question.forward();
+        if (question.complete() && !waitsForFiles(intent)) question.forward();
         return;
       }
       const editing = state.editing();
       if (editing) {
-        if (!state.sending()) void saveEdit(editing, intent);
+        if (!state.sending() && !waitsForFiles(intent)) void saveEdit(editing, intent);
         return;
       }
       const text = draft(key).trim();
@@ -244,14 +286,7 @@ export function outbox(options: {
         toast({ type: "info", title: "Still sending your previous message", description: "Send again once it is through." });
         return;
       }
-      if (data.attachments().some((file) => file.state === "failed")) {
-        toast({ type: "error", title: "An upload failed", description: "Try it again or remove it, then send." });
-        return;
-      }
-      if (uploading()) {
-        held.set(intent);
-        return;
-      }
+      if (waitsForFiles(intent)) return;
       const command = /^\/(side|btw|fork|clear)(?:\s+([\s\S]*))?$/i.exec(text);
       if (command && target.chat) {
         const [, name, rest = ""] = command;
@@ -289,14 +324,14 @@ export function outbox(options: {
   effect(() => {
     const intent = held();
     if (intent === null) return;
-    if (data.attachments().some((file) => file.state === "failed")) held.set(null);
+    if (failed()) release();
     else if (!uploading()) send(intent);
   });
 
   /** A message is on its way, or the user is asked about it. */
   const busy = () => asking() || state.sending();
 
-  return { send, held, busy, hasContent, fork, sideChat, compacts };
+  return { send, held, busy, release, hasContent, fork, sideChat, compacts };
 }
 
 export type Outbox = ReturnType<typeof outbox>;

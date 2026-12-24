@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use indexmap::IndexSet;
 use regex::Regex;
 use serde_json::{Map, Value, json};
-use vanish_acp::{ChangedPaths, Progress, ToolState, first_text, output_text, unified};
+use vanish_acp::{ChangedPaths, Progress, ToolState, bounded, first_text, output_text, unified};
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2FileChangeDetail, OrchestrationV2FileOperation,
     OrchestrationV2FileSearchResult, OrchestrationV2TurnItem,
@@ -28,6 +28,12 @@ use crate::sessions::presentation::{
 /// Our MCP tools that find and call the others.
 const FIND_TOOL: &str = "tool_search";
 const PROXY: &str = "tool_call";
+
+/// Our tools whose result the chat shows itself, and the field it is in.
+const SHOWN: [(&str, &str); 2] = [
+    ("html_render", "htmlRender"),
+    ("send_to_user", "sentMessage"),
+];
 
 /// Ids of the calls that stand for a compaction.
 pub(super) const COMPACTION: &str = "acp-compaction:";
@@ -52,6 +58,8 @@ pub(super) struct Call {
     pub waits: Waits,
     /// How it ends without a word of the agent.
     pub ended: Option<Status>,
+    /// The result of a tool of ours, which `agy` replaces with a summary.
+    result: Option<Value>,
     shown: Option<Shown>,
     skipped: u8,
 }
@@ -70,6 +78,7 @@ impl Call {
             stopped: false,
             waits: Waits::Turn,
             ended: None,
+            result: None,
             shown: None,
             skipped: 0,
         }
@@ -117,6 +126,43 @@ impl Call {
             return true;
         }
         false
+    }
+
+    /// Asks for the result of a tool of ours that the agent did not pass on.
+    pub(super) fn complete(
+        &mut self,
+        result: impl FnOnce(&str, &dyn Fn(&Value) -> bool) -> Option<Value>,
+    ) {
+        if self.status() != Status::Completed || self.result.is_some() {
+            return;
+        }
+        let Some((server, tool, input)) = mcp_call(&self.state) else {
+            return;
+        };
+        let shown = SHOWN.iter().find(|(name, _)| *name == tool);
+        let Some((_, field)) = shown.filter(|_| server == OWN_SERVER) else {
+            return;
+        };
+        let reported = self.state.output().and_then(mcp_output);
+        let known = reported.is_some_and(|reported| {
+            reported["isError"] == true
+                || reported.get("error").is_some()
+                || reported.get(*field).is_some()
+        });
+        if known {
+            return;
+        }
+        // Long input was cut when the call came in.
+        let same = |sent: &Value| {
+            let sent = bounded(sent);
+            let given = |key: &&str| sent.get(*key).is_some();
+            let mut keys = ["html", "path", "message"]
+                .into_iter()
+                .filter(|key| given(key));
+            keys.next()
+                .is_some_and(|key| sent.get(key) == input.get(key))
+        };
+        self.result = result(&tool, &same);
     }
 
     fn is_schedule(&self) -> bool {
@@ -191,16 +237,15 @@ pub(super) fn rows(
     now: DateTimeUtc,
 ) -> [Update; 2] {
     let (node, base) = records.tool(native_id, id, position, call.status(), now);
-    [
-        node,
-        records.scope.item_update(item(base, &call.state, cwd)),
-    ]
+    [node, records.scope.item_update(item(base, call, cwd))]
 }
 
 /// The timeline item of a call. `status` may differ from the reported one at the end of a turn.
-fn item(mut base: ItemBase, state: &ToolState, cwd: &Path) -> OrchestrationV2TurnItem {
+fn item(mut base: ItemBase, call: &Call, cwd: &Path) -> OrchestrationV2TurnItem {
+    let state = &call.state;
     if let Some((server, tool, input)) = mcp_call(state) {
-        return mcp(base, &server, &tool, input, state.output());
+        let output = call.result.as_ref().or(state.output());
+        return mcp(base, &server, &tool, input, output);
     }
     if let Some(title) = swarm::title(state) {
         base.title = Some(title.clone());
@@ -680,5 +725,47 @@ fn cited(mut url: &str) -> &str {
         } else {
             url = trimmed;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As the adapter's tests "html_render pages" have it, whose recording lacks what the tool gave.
+    #[test]
+    fn what_our_tools_show_comes_from_us() {
+        let page = "<p>x</p>".repeat(20_000);
+        let sent = json!({ "html": page, "title": "Costs" });
+        let shown = json!({ "htmlRender": { "attachmentId": "a" } });
+        let answer = |tool: &str, same: &dyn Fn(&Value) -> bool| {
+            (tool == "html_render" && same(&sent)).then(|| shown.clone())
+        };
+        let call = |input: Value, status: &str, output: Value| {
+            let mut call = Call::new();
+            call.update(&json!({
+                "sessionUpdate": "tool_call", "toolCallId": "1", "kind": "other",
+                "title": "Run mcp_vanish_tool_call", "status": "in_progress",
+                "rawInput": { "name": "html_render", "arguments": input },
+            }));
+            call.update(&json!({
+                "sessionUpdate": "tool_call_update", "toolCallId": "1", "status": status,
+                "rawOutput": output,
+            }));
+            call.complete(answer);
+            call.result
+        };
+        let summary = || json!("Summary of the page");
+        assert_eq!(
+            call(sent.clone(), "completed", summary()),
+            Some(shown.clone())
+        );
+        assert_eq!(call(sent.clone(), "failed", summary()), None);
+        assert_eq!(
+            call(json!({ "html": "<p>y</p>" }), "completed", summary()),
+            None
+        );
+        let refused = json!({ "isError": true, "content": [] });
+        assert_eq!(call(sent.clone(), "completed", refused), None);
     }
 }

@@ -129,7 +129,7 @@ function FromOrca(props: { copies: boolean; onCopies: (on: boolean) => void }) {
           <If when={open() > 0}>
             <View class="gap-1.5 border-t border-border pt-3">
               <Checkbox label={open() === 1 ? `Also copy the chat that is open in ${place()}` : `Also copy the ${open()} chats that are open in ${place()}`} checked={props.copies} onChange={props.onCopies} />
-              <Text class="pl-6 text-xs text-muted-foreground">{`A copy goes on here. The chat ${place() === "Orca" ? "in Orca" : "there"} stays as it is.`}</Text>
+              <Text class="pl-6 text-xs text-muted-foreground">{open() === 1 ? `A copy goes on here. The chat ${place() === "Orca" ? "in Orca" : "there"} stays as it is.` : `Copies go on here. The chats ${place() === "Orca" ? "in Orca" : "there"} stay as they are.`}</Text>
             </View>
           </If>
         </View>

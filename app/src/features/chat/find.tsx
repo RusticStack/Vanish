@@ -2,7 +2,7 @@
 import { cleanup, effect, keymap, signal, Text, View, type InputRef } from "nsh";
 import { chatKey, focusRegion } from "../../shell/api";
 import { askedToFind } from "../../shell/find";
-import { Button, cx, Input } from "../../ui";
+import { Button, cx, dialogOpen, Input } from "../../ui";
 import { TextButton } from "./parts";
 import { once, type ChatView } from "./view";
 
@@ -86,7 +86,9 @@ export function Find(props: { view: ChatView; /** The first row in view. */ firs
   });
   keymap.bind("mod+g", next, { when: "always" });
   keymap.bind("mod+shift+g", previous, { when: "always" });
-  keymap.bind("escape", close, { when: "always" });
+  effect(() => {
+    if (!dialogOpen()) cleanup(keymap.bind("escape", close, { when: "always" }));
+  });
   effect(() => {
     if (focused()) cleanup(keymap.bind("shift+enter", previous, { when: "always", repeat: true }));
   });
@@ -117,7 +119,7 @@ export function Find(props: { view: ChatView; /** The first row in view. */ firs
     return now.total === 0 ? "0/0" : `${now.at + 1}/${now.total}`;
   };
   return (
-    <View class="pointer-events-box-none absolute inset-x-3 top-3 items-end">
+    <View class="pointer-events-box-none absolute left-3 right-6 top-3 items-end">
       <View
         class={cx(
           "h-9 w-70 max-w-full select-none flex-row items-center gap-0.5 rounded-2xl border border-border bg-popover pr-1.5 shadow-lg",

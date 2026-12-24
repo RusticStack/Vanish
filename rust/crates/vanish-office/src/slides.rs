@@ -5,9 +5,10 @@ use std::ops::ControlFlow;
 
 use quick_xml::events::BytesStart;
 
-use crate::package::{Package, Token, attribute, of_kind};
+use crate::package::{Package, Token, attribute, of_kind, reference};
 use crate::table::Table;
-use crate::{Error, Text};
+use crate::word::image;
+use crate::{Error, MAX_TEXT, Text};
 
 /// What a shape is for, as far as it changes how it is read.
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
@@ -33,10 +34,30 @@ struct Slide {
     line: String,
     table: Option<Table>,
     in_text: bool,
+    length: usize,
+    is_cut: bool,
 }
 
 impl Slide {
-    fn open(&mut self, name: &str, element: &BytesStart<'_>) {
+    fn say(&mut self, text: &str) {
+        self.length += text.len();
+        if self.length > MAX_TEXT {
+            self.is_cut = true;
+        } else {
+            self.line.push_str(text);
+        }
+    }
+
+    fn add(&mut self, block: String) {
+        self.length += block.len();
+        if self.length > MAX_TEXT {
+            self.is_cut = true;
+        } else {
+            self.blocks.push(block);
+        }
+    }
+
+    fn open(&mut self, name: &str, element: &BytesStart<'_>, is_notes: bool) {
         match name {
             "sld" => {
                 let show = attribute(element, "show");
@@ -60,7 +81,12 @@ impl Slide {
                 }
             }
             "t" => self.in_text = true,
-            "br" => self.line.push('\n'),
+            "br" => self.say("\n"),
+            "cNvPr" if !is_notes => {
+                if let Some(image) = image(element) {
+                    self.add(image);
+                }
+            }
             "tbl" => self.table = Some(Table::default()),
             "tr" => {
                 if let Some(table) = &mut self.table {
@@ -88,7 +114,8 @@ impl Slide {
             }
             "tbl" => {
                 if let Some(table) = self.table.take() {
-                    self.blocks.push(table.markdown());
+                    self.is_cut |= table.is_cut;
+                    self.add(table.markdown());
                 }
             }
             "sp" => {
@@ -114,12 +141,16 @@ impl Slide {
     ) -> Result<(), Error> {
         package.walk(part, &["Fallback"], |token| {
             match token {
-                Token::Open(name, element) => self.open(name, element),
+                Token::Open(name, element) => self.open(name, element, is_notes),
                 Token::Close(name) => self.close(name, is_notes),
-                Token::Text(text) if self.in_text => self.line.push_str(text),
+                Token::Text(text) if self.in_text => self.say(text),
                 Token::Text(_) => {}
             }
-            ControlFlow::Continue(())
+            if self.is_cut {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
         })?;
         Ok(())
     }
@@ -128,15 +159,19 @@ impl Slide {
 pub(crate) fn read(package: &mut Package<impl Read + Seek>, out: &mut Text) -> Result<(), Error> {
     let presentation = package.main()?;
     let links = package.links(&presentation)?;
-    let mut slides = Vec::new();
+    let mut slides: Vec<&str> = Vec::new();
     package.walk(&presentation, &[], |token| {
         if let Token::Open("sldId", element) = token {
-            let id = attribute(element, "r:id");
-            slides.extend(id.and_then(|id| Some(links.get(&id)?.target.clone())));
+            let id = reference(element);
+            slides.extend(id.and_then(|id| Some(links.get(&id)?.target.as_str())));
         }
         ControlFlow::Continue(())
     })?;
     for (index, part) in slides.iter().enumerate() {
+        if out.is_full() {
+            out.is_cut = true;
+            break;
+        }
         let mut slide = Slide::default();
         slide.read(package, part, false)?;
         if let Some(notes) = of_kind(&package.links(part)?, "notesSlide") {
@@ -150,9 +185,10 @@ pub(crate) fn read(package: &mut Package<impl Read + Seek>, out: &mut Text) -> R
         if !slide.notes.is_empty() {
             blocks.push(format!("Notes: {}", slide.notes.join("\n")));
         }
-        if !blocks.iter().all(|block| out.block(block)) {
-            break;
+        for block in &blocks {
+            out.block(block);
         }
+        out.is_cut |= slide.is_cut;
     }
     Ok(())
 }

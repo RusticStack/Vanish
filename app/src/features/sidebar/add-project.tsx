@@ -3,6 +3,7 @@ import { List, signal, Text, untracked, View } from "nsh";
 import { client, navigate, registerCommands } from "../../shell/api";
 import { Button, cx, Dialog, Field, focusRing, Icon, Input, phone, Select, Spinner, Tabs, toast } from "../../ui";
 import { adding, type NewProjectListing } from "./add-data";
+import { ElsewhereDialog, startElsewhere } from "./elsewhere";
 
 export interface AddedProject {
   server: string;
@@ -17,6 +18,8 @@ export interface AddProjectProps {
   start?: "folder" | "clone" | "new";
   /** The address "Clone" opens with. */
   repository?: string;
+  /** A project of another server that `server` gets: the address of its repository and the files Git ignores are filled in. */
+  project?: AddedProject;
   /** It is there now, or was already: a folder that is a project is not added twice. */
   onAdded: (project: AddedProject) => void;
   /** Asked to close, also after `onAdded`: set `open` to false. */
@@ -206,7 +209,15 @@ export function AddProjectDialog(props: AddProjectProps) {
   // Made anew at each opening, so it never begins with what was typed before.
   return (
     <If when={props.open}>
-      <Form open server={props.server} start={props.start} repository={props.repository} onAdded={props.onAdded} onClose={props.onClose} />
+      {() => {
+        const { project, server } = untracked(() => ({ project: props.project, server: props.server }));
+        const known = project && server ? startElsewhere(project, server) : null;
+        return known ? (
+          <ElsewhereDialog from={project!} to={server!} start={known} onAdded={props.onAdded} onClose={props.onClose} />
+        ) : (
+          <Form open server={props.server} start={props.start} repository={props.repository} onAdded={props.onAdded} onClose={props.onClose} />
+        );
+      }}
     </If>
   );
 }

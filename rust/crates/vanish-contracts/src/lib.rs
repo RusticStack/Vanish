@@ -1,7 +1,6 @@
 //! The wire contracts between Vanish clients and servers, as serde types.
 //!
-//! The JSON is the JSON of `packages/contracts`. Deserializing applies the same
-//! trimming, defaults, limits and forward compatibility rules.
+//! Deserializing applies the wire's trimming, defaults, limits and forward compatibility rules.
 
 #[macro_use]
 mod macros;
@@ -9,6 +8,7 @@ mod macros;
 pub mod check;
 mod custom;
 pub mod de;
+mod device;
 mod digest;
 mod generated;
 mod hand;
@@ -24,12 +24,9 @@ mod sparse;
 pub mod types;
 mod wire;
 
-/// Whether the server config carries `auth`. Cargo switches a feature on for a whole build, so a
-/// server asks here and not its own features: a client built with it refuses a config without.
-pub const LEGACY_CLIENT: bool = cfg!(feature = "legacy-client");
-
 pub(crate) use vanish_contracts_derive::Read;
 
+pub use device::*;
 pub use digest::canonical_json_digest;
 pub use generated::*;
 pub use hand::*;

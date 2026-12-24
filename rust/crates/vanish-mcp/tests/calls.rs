@@ -34,6 +34,12 @@ const DIFFERENT: &[(&str, &[usize], &str, &str)] = &[
         "a program Vanish did not start is let in (tests/outside.rs)",
     ),
     ("protocol", &[15], "$", "a call needs no session"),
+    (
+        "protocol",
+        &[23],
+        "list {}: gone [], new [\"html_preview\", \"html_render\"]",
+        "the recorded server had no browser for pages",
+    ),
     ("protocol", &[37], "", "the tools have another order"),
     (
         "tasks",

@@ -1,7 +1,8 @@
 //! The forward from a local port to the server's port on the host, and reconnecting it.
 //!
 //! One `ssh` process carries it and nothing runs beside it: its exit is the signal. It holds a
-//! session whose input is this process, so it also ends if the app dies.
+//! session whose input is this process, so it also ends if the app dies. For a WSL distribution one
+//! `wsl.exe` does the same, and the local port is ours, see `relay`.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -17,11 +18,11 @@ use tokio_util::sync::CancellationToken;
 use crate::askpass::{Secrets, Waited};
 use crate::error::{SshError, classify};
 use crate::process::{Guard, Tail};
-use crate::remote::{Endpoint, Host, RemoteServer, ServerInstall};
+use crate::relay::{self, READY_LINE};
+use crate::remote::{self, Endpoint, Host, RemoteServer, ServerInstall};
 use crate::ssh::{Prepared, Ssh, drain};
 use crate::target::SshTarget;
 
-const READY_LINE: &str = "@vanish-tunnel";
 /// Longest wait between attempts to reconnect.
 const MAX_BACKOFF: Duration = Duration::from_secs(60);
 
@@ -237,6 +238,8 @@ struct Tunnel {
     child: Guard,
     /// Closing it ends the remote session, and with it `ssh`.
     input: Option<ChildStdin>,
+    /// Holds the pipes of `wsl.exe` and the local port.
+    carrying: Option<JoinHandle<()>>,
     errors: Arc<Mutex<Tail>>,
     reading: JoinHandle<()>,
 }
@@ -244,6 +247,12 @@ struct Tunnel {
 impl Tunnel {
     /// Starts `ssh`, waits until it is signed in, then until the server answers through it.
     async fn open(link: &Link, local: u16, remote: &Endpoint) -> Result<Self, SshError> {
+        let listener = if link.target.wsl {
+            let listener = TcpListener::bind(("127.0.0.1", local)).await;
+            Some(listener.map_err(|error| SshError::local("Failed to use a local port", &error))?)
+        } else {
+            None
+        };
         let forward = forward(local, remote);
         let options = [
             "-T",
@@ -262,11 +271,15 @@ impl Tunnel {
             "-L",
             &forward,
         ];
-        let command = [
-            "sh".to_owned(),
-            "-c".to_owned(),
-            format!("'echo {READY_LINE}; exec cat >/dev/null'"),
-        ];
+        let command = if link.target.wsl {
+            vec![remote::relay()]
+        } else {
+            vec![
+                "sh".to_owned(),
+                "-c".to_owned(),
+                format!("'echo {READY_LINE}; exec cat >/dev/null'"),
+            ]
+        };
         let Prepared {
             command: mut ssh,
             mut broker,
@@ -275,7 +288,8 @@ impl Tunnel {
             .prepare(&link.target, &link.secrets, &options, &command)
             .await?;
         ssh.stdin(std::process::Stdio::piped());
-        let mut child = Guard::spawn(&mut ssh).map_err(|error| SshError::spawn(&error))?;
+        let mut child =
+            Guard::spawn(&mut ssh).map_err(|error| SshError::spawn(&link.target, &error))?;
         let (input, output, stderr) = match child.child() {
             Some(child) => (child.stdin.take(), child.stdout.take(), child.stderr.take()),
             None => (None, None, None),
@@ -285,6 +299,7 @@ impl Tunnel {
         let mut tunnel = Self {
             child,
             input,
+            carrying: None,
             errors,
             reading,
         };
@@ -320,7 +335,8 @@ impl Tunnel {
             ready = signed_in => (!ready).then_some(None),
             error = refused => Some(Some(error)),
             () = waited.deadline(Instant::now(), limit) => Some(Some(SshError::TimedOut(format!(
-                "SSH connection to {} did not come up within {}ms.",
+                "{} connection to {} did not come up within {}ms.",
+                if link.target.wsl { "WSL" } else { "SSH" },
                 link.target.host(),
                 limit.as_millis()
             )))),
@@ -344,9 +360,16 @@ impl Tunnel {
                 return Err(error);
             }
         }
-        // Nothing more is printed; keep the pipe open so a stray line cannot break it.
-        if let Some(output) = output {
-            tokio::spawn(async move { drain(Some(output), &mut Tail::default()).await });
+        match (listener, output) {
+            (Some(listener), Some(output)) => {
+                let input = tunnel.input.take();
+                tunnel.carrying =
+                    input.map(|input| tokio::spawn(relay::forward(listener, output, input)));
+            }
+            // Nothing more is printed; keep the pipe open so a stray line cannot break it.
+            (_, output) => {
+                tokio::spawn(async move { drain(output, &mut Tail::default()).await });
+            }
         }
 
         let timeouts = link.ssh.options.timeouts;
@@ -396,7 +419,7 @@ impl Tunnel {
         if stderr.contains("Could not request local forwarding") {
             return SshError::Local(stderr.trim().to_owned());
         }
-        if stderr.trim().is_empty() {
+        if stderr.trim().is_empty() && !target.wsl {
             return SshError::Connection(format!(
                 "SSH tunnel exited unexpectedly for {} (exit {}).",
                 target.host(),
@@ -409,6 +432,10 @@ impl Tunnel {
     async fn close(&mut self) {
         if let Some(mut input) = self.input.take() {
             let _ = input.shutdown().await;
+        }
+        if let Some(carrying) = self.carrying.take() {
+            carrying.abort();
+            let _ = carrying.await;
         }
         if tokio::time::timeout(Duration::from_secs(2), self.child.wait())
             .await

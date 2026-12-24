@@ -193,6 +193,25 @@ export function deliveryFor(turn: Turn, followUp: "steer" | "queue", alternate: 
   return followUp === "steer" ? "queue" : "steer";
 }
 
+/** How much the controls under the text give way: with all their words, only the model with words, the model without
+ *  its options, most of them in one menu, the usage meter there too. */
+export type FooterStep = 0 | 1 | 2 | 3 | 4;
+const STEPS = [450, 350, 295, 245];
+// Its buttons are bigger and never have words.
+const PHONE_STEPS = [Number.POSITIVE_INFINITY, 380, 330, 275];
+
+/** `width`: of the composer, without what stands there only for now. */
+export const footerStep = (width: number, onPhone: boolean) => (width === 0 ? 0 : (onPhone ? PHONE_STEPS : STEPS).filter((least) => width < least).length) as FooterStep;
+
+/** What is left for the model's button at a step. `more`: the buttons that stand there only for now. */
+export function modelRoom(width: number, step: FooterStep, more: number, onPhone: boolean): number {
+  if (width === 0) return Number.POSITIVE_INFINITY;
+  const button = onPhone ? 44 : 32;
+  const others = [3, 3, 3, 2, 1][step]!;
+  // The edges, the button that sends and the one that attaches.
+  return width - 16 - button * (2 + others) - more - (step === 0 && !onPhone ? 90 : 0);
+}
+
 export function tooLong(length: number): string | null {
   const over = length - MAX_LENGTH;
   if (over <= 0) return null;
@@ -203,15 +222,19 @@ export function tooLong(length: number): string | null {
 export interface AnswerDraft {
   selected: readonly string[];
   text: string;
+  /** Files are attached to it. */
+  files: boolean;
 }
 
-export const EMPTY_ANSWER: AnswerDraft = { selected: [], text: "" };
+export const EMPTY_ANSWER: AnswerDraft = { selected: [], text: "", files: false };
 
 /** The answer of a question; undefined leaves it out, null means it is not complete. */
 export function resolveAnswer(question: Question, draft: AnswerDraft): string | readonly string[] | null | undefined {
   const mustSelect = question.multiSelect && question.required === true && question.minSelections !== null;
   const typed = question.initialAnswer === null ? draft.text.trim() : draft.text;
   if (typed && !mustSelect) return typed;
+  // The server says in its place where the files are.
+  if (draft.files && !mustSelect && draft.selected.length === 0) return undefined;
   if (question.multiSelect) {
     if (draft.selected.length === 0) return question.required === false ? undefined : null;
     return draft.selected.length >= (question.minSelections ?? 1) ? draft.selected : null;

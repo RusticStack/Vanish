@@ -3,7 +3,7 @@ import { batch, cleanup, computed, effect, keymap, Scroll, signal, Text, untrack
 import { Button as Press } from "nsh/base";
 import { Badge, Button, cx, focusRing, Icon, monogram, onPhone, phone, Popover, ProviderIcon, ScrollArea, SearchInput, Select, Switch, tooltip } from "../../ui";
 import { attempt, provideKeyContext, registerCommands, setting, shortcutFor } from "../../shell/api";
-import type { Composing, Model, ModelOption, ProviderInstance } from "./data";
+import type { Composing, Model, ModelOption, ModelSelection, ProviderInstance } from "./data";
 import { onModel, optionValue, reasoningOption, withOption } from "./logic";
 import { effortBars, instanceOf, modelOf, optionsText } from "./modes";
 import { hasKeys } from "./state";
@@ -95,7 +95,19 @@ function Options(props: { children: JSX.Element }) {
   );
 }
 
-export function ModelPicker(props: { data: Composing; disabled: boolean; onClosed: () => void }) {
+export function ModelPicker(props: {
+  data: Composing;
+  /** Whose model it is, when it is not that of the chat's next messages. */
+  message?: Pick<Composing, "selection" | "setSelection"> | null;
+  /** The models that all get the first message, when it can go to several. */
+  several?: { models: () => readonly ModelSelection[]; set: (models: readonly ModelSelection[]) => void } | null;
+  /** With its options, not only its name. */
+  words: boolean;
+  /** How wide its button can be. */
+  room: number;
+  disabled: boolean;
+  onClosed: () => void;
+}) {
   const open = signal(false);
   const tab = signal(FAVORITES);
   const query = signal("");
@@ -105,7 +117,8 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
   let list: ListRef | undefined;
 
   const providers = () => props.data.providers();
-  const selection = () => props.data.selection();
+  const chosen = () => props.message ?? props.data;
+  const selection = () => chosen().selection();
   const instance = computed(() => instanceOf(providers(), selection()));
   const model = computed(() => modelOf(providers(), selection()));
   const locked = () => props.data.started();
@@ -115,7 +128,8 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
 
   const all = computed(() => providers().flatMap((candidate) => candidate.models.map((item): Row => ({ id: idOf(candidate, item), instance: candidate, model: item }))));
   const isFavorite = (row: Row) => props.data.favorites().includes(row.id);
-  const current = () => (selection() ? `${selection()!.instanceId}/${selection()!.model}` : null);
+  const rowOf = (item: ModelSelection) => `${item.instanceId}/${item.model}`;
+  const current = () => (selection() ? rowOf(selection()!) : null);
   const listed = computed(() => {
     const words = query().toLowerCase().split(/\s+/).filter(Boolean);
     if (words.length > 0) {
@@ -150,13 +164,27 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
     open.set(false);
     props.onClosed();
   };
+  const several = () => props.several?.models() ?? [];
+  const isChosen = (row: Row) => (several().length > 0 ? several().some((item) => rowOf(item) === row.id) : row.id === current());
+  /** Adds a model to the ones chosen, or takes it out. */
+  const toggle = (row: Row | undefined) => {
+    if (!row || blocked(row.instance)) return;
+    if (!props.several) return pick(row);
+    const own = untracked(selection);
+    const before = untracked(several).length > 0 ? untracked(several) : own ? [own] : [];
+    const without = before.filter((item) => rowOf(item) !== row.id);
+    const next = without.length < before.length ? without : [...before, onModel(own, row.instance.instanceId, row.model)];
+    props.several.set(next.length > 1 ? next : []);
+    if (next.length === 1 && rowOf(next[0]!) !== untracked(current)) void attempt("Could not change the model", chosen().setSelection(next[0]!));
+  };
   const pick = (row: Row | undefined) => {
     if (!row || blocked(row.instance)) return;
-    if (row.id !== untracked(current)) void attempt("Could not change the model", props.data.setSelection(onModel(untracked(selection), row.instance.instanceId, row.model)));
+    if (untracked(several).length > 0) props.several?.set([]);
+    if (row.id !== untracked(current)) void attempt("Could not change the model", chosen().setSelection(onModel(untracked(selection), row.instance.instanceId, row.model)));
   };
   const setOption = (option: ModelOption, value: string) => {
     const now = untracked(selection);
-    if (now) void attempt("Could not change the model", props.data.setSelection(withOption(now, option.id, value)));
+    if (now) void attempt("Could not change the model", chosen().setSelection(withOption(now, option.id, value)));
   };
   const stepEffort = (step: 1 | -1) => {
     const option = reasoningOption(untracked(model));
@@ -185,9 +213,9 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
   provideKeyContext("modelPickerOpen", open, mine);
   registerCommands([
     { id: "modelPicker.toggle", title: "Choose a model", icon: "sparkles", enabled: () => !props.disabled, run: () => (untracked(open) ? close() : show()) },
-    { id: "composer.effort", title: "Choose the reasoning effort", icon: "gauge", enabled: () => !props.disabled && !!reasoningOption(model()), run: show },
-    { id: "composer.increaseEffort", enabled: () => !props.disabled && !!reasoningOption(model()), run: () => stepEffort(1) },
-    { id: "composer.decreaseEffort", enabled: () => !props.disabled && !!reasoningOption(model()), run: () => stepEffort(-1) },
+    { id: "composer.effort", title: "Choose the reasoning effort", icon: "gauge", enabled: () => !props.disabled && several().length === 0 && !!reasoningOption(model()), run: show },
+    { id: "composer.increaseEffort", enabled: () => !props.disabled && several().length === 0 && !!reasoningOption(model()), run: () => stepEffort(1) },
+    { id: "composer.decreaseEffort", enabled: () => !props.disabled && several().length === 0 && !!reasoningOption(model()), run: () => stepEffort(-1) },
     { id: "modelPicker.previousProvider", enabled: open, run: () => stepTab(-1) },
     { id: "modelPicker.nextProvider", enabled: open, run: () => stepTab(1) },
     ...Array.from({ length: 9 }, (_, index) => ({ id: `modelPicker.jump.${index + 1}`, enabled: open, run: () => pick(untracked(rows)[index]) })),
@@ -195,9 +223,13 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
   effect(() => {
     if (!open()) return;
     cleanup(keymap.bind({ up: () => move(-1), down: () => move(1) }, { when: "always", overFocused: true, repeat: true }));
+    cleanup(keymap.bind("shift+enter", () => toggle(untracked(rows)[untracked(at)]), { when: "always", overFocused: true }));
   });
 
-  const name = () => model()?.name ?? selection()?.model ?? "Choose model";
+  const name = () => (several().length > 0 ? `${several().length} models` : (model()?.name ?? selection()?.model ?? "Choose model"));
+  const options = (all = true) => (several().length > 0 ? "" : optionsText(providers(), selection(), all));
+  // A popover's trigger does not shrink by itself: beside the mark and the edges, about 7 px for a letter of the options.
+  const nameRoom = () => props.room - 42 - (props.words ? 6 + (bars() ? 24 : 0) + options(!bars()).length * 7 : 0);
   const reasoning = () => reasoningOption(model());
   const bars = computed(() => (setting("effortDisplay") === "bars" ? effortBars(providers(), selection()) : null));
   const others = () => model()?.options.filter((option) => option !== reasoning()) ?? [];
@@ -217,15 +249,15 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
           size="sm"
           disabled={props.disabled}
           expanded={open()}
-          accessibilityLabel={[name(), optionsText(providers(), selection())].filter(Boolean).join(", ")}
+          accessibilityLabel={[name(), options()].filter(Boolean).join(", ")}
           hint="Choose a model"
           keys={shortcutFor("modelPicker.toggle")}
           testID="model"
         >
-          <If when={instance()}>{(account) => <ProviderMark instance={account()} size="md" />}</If>
-          <Text class="min-w-0 truncate text-sm font-medium text-foreground/80">{name()}</Text>
-          <If when={bars()}>{(effort) => <EffortBars count={effort().count} filled={effort().filled} />}</If>
-          <If when={optionsText(providers(), selection(), !bars())}>{(options) => <Text class="shrink-0 text-sm text-muted-foreground">{options()}</Text>}</If>
+          <If when={several().length === 0 ? instance() : null}>{(account) => <ProviderMark instance={account()} size="md" />}</If>
+          <If when={nameRoom() >= 32}><Text class="min-w-0 truncate text-sm font-medium text-foreground/80" style={{ maxWidth: Math.min(nameRoom(), 400) }}>{name()}</Text></If>
+          <If when={several().length === 0 && props.words ? bars() : null}>{(effort) => <EffortBars count={effort().count} filled={effort().filled} />}</If>
+          <If when={props.words ? options(!bars()) : ""}>{(text) => <Text class="shrink-0 text-sm text-muted-foreground">{text()}</Text>}</If>
         </Button>
       }
     >
@@ -294,23 +326,25 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
               accessibilityLabel="Models"
             >
               {(row, index) => (
-                <Press
-                  class={cx("h-8 flex-row items-center gap-2 rounded-md px-2 disabled:opacity-50", phone("h-12 gap-3 active:bg-accent"), index() === at() && !onPhone() && "bg-accent", focusRing)}
+                // A view: a button does not tell the modifiers of a press.
+                <View
+                  role="button"
+                  class={cx("h-8 flex-row items-center gap-2 rounded-md px-2", phone("h-12 gap-3 active:bg-accent"), index() === at() && !onPhone() && "bg-accent", blocked(row().instance) !== null && "opacity-50", focusRing)}
                   focusable={false}
-                  selected={row().id === current()}
-                  disabled={blocked(row().instance) !== null}
+                  accessibilityState={{ selected: isChosen(row()), disabled: blocked(row().instance) !== null }}
                   tooltip={blocked(row().instance) ? tooltip(blocked(row().instance)!) : undefined}
                   accessibilityLabel={row().model.name}
                   onMouseMove={() => at.set(index())}
-                  onPress={() => {
-                    pick(row());
+                  onPress={(event) => {
+                    if (event.modifiers.shift) toggle(row());
+                    else pick(row());
                     if (onPhone()) close();
                     else search?.focus();
                   }}
                 >
                   <ProviderMark instance={row().instance} size="md" />
                   <Text class={cx("min-w-0 shrink truncate text-popover-foreground", onPhone() ? "text-base" : "text-sm")}>{row().model.name}</Text>
-                  <If when={row().id === current()}><Icon name="check" size="sm" tone="foreground" /></If>
+                  <If when={isChosen(row())}><Icon name="check" size="sm" tone="foreground" /></If>
                   <If when={row().model.subProvider}><Text class="shrink truncate text-xs text-muted-foreground">{row().model.subProvider}</Text></If>
                   <If when={row().model.isNew}><Badge label="New" variant="info" size="sm" class="self-center" /></If>
                   <View class="flex-1" />
@@ -325,9 +359,12 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
                       <Icon name="star" size="sm" tone={isFavorite(row()) ? "warning" : "muted"} />
                     </Button>
                   </If>
-                </Press>
+                </View>
               )}
             </List>
+          </If>
+          <If when={props.several && !onPhone()}>
+            <Text class="border-t border-border px-3 py-1.5 text-xs text-muted-foreground">Shift-click sends to another model too</Text>
           </If>
           <If when={folded()}>
             <View class="border-t border-border p-1">
@@ -336,6 +373,15 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
           </If>
         </View>
         <Options>
+          <If
+            when={several().length === 0}
+            else={
+              <View class="gap-1 px-2 py-1.5">
+                <Text class="text-xs font-medium text-muted-foreground">{`${several().length} models`}</Text>
+                <Text class="text-xs text-muted-foreground">Each starts a chat in a worktree of its own.</Text>
+              </View>
+            }
+          >
             <If when={onPhone() ? reasoning() : undefined}>
               {(levels) => <OptionRow option={levels()} value={selection() ? optionValue(levels(), selection()!) : null} onChange={(value) => setOption(levels(), value)} />}
             </If>
@@ -374,6 +420,7 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
             <Each of={others()} key={(option) => option.id}>
               {(option) => <OptionRow option={option()} value={selection() ? optionValue(option(), selection()!) : null} onChange={(value) => setOption(option(), value)} />}
             </Each>
+          </If>
         </Options>
       </View>
     </Popover>

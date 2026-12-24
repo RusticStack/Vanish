@@ -472,7 +472,7 @@ fn model(
     let Some(chosen) = &draft.model else {
         let default = known
             .config
-            .and_then(|config| default_selection(config, Some(project), known.threads));
+            .and_then(|config| default_selection(config, Some(project), known.threads, None));
         return match default {
             Some(default) => wire(&default),
             None => Err(Problem::new(Field::Model, "Choose a model.")),

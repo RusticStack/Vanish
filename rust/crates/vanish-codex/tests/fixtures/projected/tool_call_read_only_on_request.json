@@ -1,0 +1,95 @@
+{
+ "scenario": "tool_call_read_only_on_request",
+ "threads": [
+  {
+   "nativeThreadIds": [
+    "01a0d604-1f8d-7522-8fe1-371c6626896e"
+   ],
+   "items": [
+    {
+     "nativeThreadId": "01a0d604-1f8d-7522-8fe1-371c6626896e",
+     "type": "user_message",
+     "status": "completed",
+     "title": null,
+     "text": "Create or overwrite .codex-probe-write-action.txt with exactly this text: codex app-server approval fixture. Use a local shell command or file edit only, then briefly report what happened. Do not read package metadata, use GitHub, use web, or use MCP."
+    },
+    {
+     "nativeItemId": "rs_0cdfbd98c0a84c4d016ab5c3a277d087d0b61ce58052cecbf6",
+     "nativeThreadId": "01a0d604-1f8d-7522-8fe1-371c6626896e",
+     "type": "reasoning",
+     "status": "completed",
+     "title": null,
+     "text": "**Waiting for write access**"
+    },
+    {
+     "nativeItemId": "rs_0cdfbd98c0a84c4d016ab5c3a277d087d0b61ce58052cecbf6",
+     "nativeThreadId": "01a0d604-1f8d-7522-8fe1-371c6626896e",
+     "type": "reasoning",
+     "status": "completed",
+     "title": null,
+     "text": "**Attempting the file edit**"
+    },
+    {
+     "nativeItemId": "msg_0cdfbd98c0a84c4d016ab5c3a991d487d09ee1173b054eb34d",
+     "nativeThreadId": "01a0d604-1f8d-7522-8fe1-371c6626896e",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "I’ll write the exact text to the file with a local shell command.",
+     "phase": "commentary"
+    },
+    {
+     "nativeItemId": "exec-02c3fc6e-7a54-4c15-afda-bc59a03b138a",
+     "nativeThreadId": "01a0d604-1f8d-7522-8fe1-371c6626896e",
+     "type": "command_execution",
+     "status": "completed",
+     "title": null,
+     "input": "/bin/bash -lc \"printf '%s' 'codex app-server approval fixture' > .codex-probe-write-action.txt\"",
+     "exitCode": 0
+    },
+    {
+     "nativeItemId": "exec-02c3fc6e-7a54-4c15-afda-bc59a03b138a",
+     "nativeThreadId": "01a0d604-1f8d-7522-8fe1-371c6626896e",
+     "type": "approval_request",
+     "status": "completed",
+     "title": null,
+     "requestKind": "command",
+     "prompt": "/bin/bash -lc \"printf '%s' 'codex app-server approval fixture' > .codex-probe-write-action.txt\"\ncwd /home/replay-user/vanish/packages/effect-codex-app-server",
+     "reason": "May I create or overwrite .codex-probe-write-action.txt with the exact text you requested?"
+    },
+    {
+     "nativeItemId": "msg_0cdfbd98c0a84c4d016ab5c3ac835087d08df330990ac01d5d",
+     "nativeThreadId": "01a0d604-1f8d-7522-8fe1-371c6626896e",
+     "type": "assistant_message",
+     "status": "completed",
+     "title": null,
+     "text": "Created or overwrote `.codex-probe-write-action.txt` with exactly `codex app-server approval fixture`.",
+     "phase": "final_answer"
+    },
+    {
+     "nativeThreadId": "01a0d604-1f8d-7522-8fe1-371c6626896e",
+     "type": "checkpoint",
+     "status": "completed",
+     "title": null
+    }
+   ],
+   "providerTurns": [
+    {
+     "nativeTurnId": "01a0d604-2095-7fb0-a7e6-3f63d1949bbe",
+     "status": "completed",
+     "tokenUsage": {
+      "usedTokens": 22810,
+      "maxTokens": 258400,
+      "inputTokens": 22783,
+      "cachedInputTokens": 22272,
+      "outputTokens": 27,
+      "reasoningOutputTokens": 0
+     }
+    }
+   ],
+   "runs": [
+    "completed"
+   ]
+  }
+ ]
+}

@@ -690,17 +690,18 @@ fn default_model(config: &ServerConfig, provider: &ServerProvider) -> Option<Str
 }
 
 /// What a new chat of a project starts with: the project's own choice, the one of the settings,
-/// what the user took last, or the first account that works. A reached limit changes nothing:
-/// only the user takes another account.
+/// that of the chat it was started from (`like`), what the user took last, or the first account
+/// that works. A reached limit changes nothing: only the user takes another account.
 #[must_use]
 pub fn default_selection(
     config: &ServerConfig,
     project: Option<&ProjectShell>,
     threads: &Threads,
+    like: Option<&Selection>,
 ) -> Option<Selection> {
     let project_id = project.map(|project| project.id.as_str());
-    let usable = |selection: &ModelSelection| {
-        let provider = provider(config, selection.instance_id.as_str())?;
+    let usable = |instance: &str| {
+        let provider = provider(config, instance)?;
         let works = is_enabled(config, project_id, provider)
             && provider.availability != Some(Availability::Unavailable);
         works.then_some(provider)
@@ -721,11 +722,13 @@ pub fn default_selection(
             .map(|thread| thread.model_selection.clone())
     };
     let wanted = set
-        .or_else(last)
-        .filter(|selection| usable(selection).is_some());
-    if let Some(wanted) = wanted {
-        let provider = usable(&wanted)?;
-        let mut selection = Selection::read(&wanted);
+        .as_ref()
+        .map(Selection::read)
+        .or_else(|| like.cloned())
+        .or_else(|| last().as_ref().map(Selection::read));
+    if let Some(mut selection) = wanted
+        && let Some(provider) = usable(&selection.instance)
+    {
         let listed = models(config, provider, None);
         match resolve_model(provider, &listed, &selection.model) {
             Some(slug) => selection.model = slug,

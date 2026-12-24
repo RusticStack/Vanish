@@ -14,8 +14,10 @@ pub mod exposure;
 mod gateway;
 pub mod host;
 mod ids;
+mod kept;
 mod links;
 mod modes;
+mod page;
 mod pins;
 pub mod protocol;
 mod providers;
@@ -53,7 +55,7 @@ use error::{Failure, ToolError};
 use exposure::{TOOL_CALL, TOOL_SEARCH};
 use gateway::Gateway;
 pub use gateway::relay::PREFIX as RELAY;
-use host::{BrowserAnswer, Host};
+use host::{Host, HostAnswer};
 use protocol::{Active, Cancel};
 use token::{Asker, Tokens};
 
@@ -69,7 +71,7 @@ pub struct Caller {
 pub enum Answer {
     /// Shown to the model as JSON.
     Value(Value),
-    Browser(BrowserAnswer),
+    Host(HostAnswer),
 }
 
 /// The services behind the tools, which the server shares with its clients' methods.
@@ -112,6 +114,7 @@ pub struct Mcp {
     uploads: tools::Uploads,
     watches: tools::Watches,
     handoffs: tools::Handoffs,
+    kept: kept::Kept,
 }
 
 /// Why the tools cannot be offered. Neither happens on a working computer.
@@ -157,6 +160,7 @@ impl Mcp {
             uploads: tools::Uploads::default(),
             watches: tools::Watches::default(),
             handoffs: tools::Handoffs::default(),
+            kept: kept::Kept::default(),
         })
     }
 
@@ -190,8 +194,11 @@ impl Mcp {
             subagent: shell.as_ref().is_some_and(|shell| {
                 shell.lineage.relationship_to_parent == Some(Relationship::Subagent)
             }),
-            browser: shell.is_some_and(|shell| {
+            browser: shell.as_ref().is_some_and(|shell| {
                 tools::browser_for(&*self.host, &settings, &shell.project_id).is_some()
+            }),
+            devices: shell.is_some_and(|shell| {
+                tools::devices_for(&*self.host, &settings, &shell.project_id).is_some()
             }),
             ..everyone
         }
@@ -265,10 +272,29 @@ impl Mcp {
         if let Some(there) = tools::target(&here, tool, &mut arguments)? {
             return call.run_there(&there, arguments).await.map(Answer::Value);
         }
-        if tool.when == Some(When::Browser) {
-            return call.browse(arguments).await.map(Answer::Browser);
+        match tool.when {
+            Some(When::Browser) => return call.browse(arguments).await.map(Answer::Host),
+            Some(When::Devices) => return call.use_device(arguments).await.map(Answer::Host),
+            _ => {}
         }
-        call.run(arguments).await.map(Answer::Value)
+        if tool.name == "html_preview" {
+            let input = call.input(arguments)?;
+            return call.preview_page(input).await.map(Answer::Host);
+        }
+        let kept = caller.asker.chat().filter(|origin| {
+            kept::Kept::is_for(&tool.name)
+                && self
+                    .host
+                    .driver(&origin.instance_id)
+                    .is_some_and(|driver| driver.as_str() == "antigravity")
+        });
+        let kept = kept.map(|origin| (origin.thread_id.clone(), arguments.clone()));
+        let answer = call.run(arguments).await?;
+        if let Some((thread, input)) = kept {
+            self.kept
+                .add(thread, &tool.name, input.into(), answer.clone());
+        }
+        Ok(Answer::Value(answer))
     }
 }
 

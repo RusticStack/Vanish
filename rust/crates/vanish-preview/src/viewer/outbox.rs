@@ -3,20 +3,15 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::Duration;
 
 use tokio::time::Instant;
 use vanish_preview_wire::stream::FromServer;
+use vanish_rpc::ws::PictureWindow;
 
 use super::End;
 
 /// A viewer that reads nothing gets at most this much of its past.
 const MESSAGES: usize = 64;
-
-const IN_FLIGHT: usize = 6;
-const STALE: Duration = Duration::from_secs(2);
-const FRAME_INTERVAL: Duration = Duration::from_millis(33);
-const TO_SWITCH: u32 = 2;
 
 pub(super) struct Picture {
     pub(super) data: Arc<[u8]>,
@@ -24,78 +19,11 @@ pub(super) struct Picture {
     pub(super) ack: Option<i64>,
 }
 
-struct Sent {
-    at: Instant,
-    probe: bool,
-}
-
-/// Whether a viewer's link is fast: it carries a picture in less time than pictures arrive, so
-/// several can be under way without one waiting behind another. An empty message sent ahead of a
-/// picture on an idle link returns in the link's latency; what the picture takes beyond that is
-/// its transfer time. Any other link gets one picture at a time.
-#[derive(Default)]
-struct Window {
-    in_flight: VecDeque<Sent>,
-    last_ack: Option<Instant>,
-    latency: Option<Duration>,
-    fast: bool,
-    contrary: u32,
-}
-
-impl Window {
-    fn forget_stale(&mut self, now: Instant) {
-        if self
-            .last_ack
-            .is_some_and(|at| now.duration_since(at) <= STALE)
-        {
-            return;
-        }
-        self.latency = None;
-        self.fast = false;
-        self.contrary = 0;
-    }
-
-    fn can_send(&mut self, now: Instant) -> bool {
-        self.forget_stale(now);
-        self.in_flight.is_empty()
-            || self.fast && self.in_flight.iter().filter(|sent| !sent.probe).count() < IN_FLIGHT
-    }
-
-    /// Whether a picture was acknowledged, not a probe.
-    fn acked(&mut self, now: Instant) -> bool {
-        let Some(sent) = self.in_flight.pop_front() else {
-            return false;
-        };
-        self.forget_stale(now);
-        self.last_ack = Some(now);
-        let round_trip = now.duration_since(sent.at);
-        if sent.probe {
-            self.latency = Some(round_trip);
-            return false;
-        }
-        let Some(latency) = self.latency else {
-            return true;
-        };
-        // One picture does not decide: a late answer is not a slow link, and an empty message whose
-        // answer was held up until its picture arrived makes a slow link look fast.
-        if (round_trip.saturating_sub(latency) <= FRAME_INTERVAL) == self.fast {
-            self.contrary = 0;
-        } else {
-            self.contrary += 1;
-            if self.contrary >= TO_SWITCH {
-                self.fast = !self.fast;
-                self.contrary = 0;
-            }
-        }
-        true
-    }
-}
-
 #[derive(Default)]
 pub(super) struct Outbox {
     messages: VecDeque<FromServer>,
     picture: Option<Picture>,
-    window: Window,
+    window: PictureWindow,
     /// The acknowledgement of each picture under way; none once the browser has it.
     held: VecDeque<Option<i64>>,
     end: Option<End>,
@@ -179,21 +107,11 @@ impl Outbox {
         };
         if self.picture.is_some() && self.window.can_send(now) {
             let picture = self.picture.take();
-            sending.probe = self.window.in_flight.is_empty();
-            if sending.probe {
-                self.window.in_flight.push_back(Sent {
-                    at: now,
-                    probe: true,
-                });
-            }
-            self.window.in_flight.push_back(Sent {
-                at: now,
-                probe: false,
-            });
+            sending.probe = self.window.sent(now);
             if let Some(picture) = picture {
                 // On a fast link the browser goes on at once: waiting for the viewer would cap it at
                 // the pictures it leaves unacknowledged per round trip.
-                if self.window.fast {
+                if self.window.is_fast() {
                     sending.release = picture.ack;
                     self.held.push_back(None);
                 } else {
@@ -208,6 +126,8 @@ impl Outbox {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use vanish_preview_wire::stream::{Pointer, PointerPhase};
 
     use super::*;

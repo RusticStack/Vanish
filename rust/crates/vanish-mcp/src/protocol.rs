@@ -522,7 +522,7 @@ fn envelope(id: &Value, outcome: Result<Answer, ToolError>, extras: Map<String, 
     let (content, structured, is_error) = match outcome {
         Err(ToolError::Arguments(message)) => return failure(id, INVALID_PARAMS, &message),
         Ok(Answer::Value(value)) => (text(value.to_string()), Some(value), false),
-        Ok(Answer::Browser(answer)) => (answer.content.into(), answer.structured, answer.is_error),
+        Ok(Answer::Host(answer)) => (answer.content.into(), answer.structured, answer.is_error),
         Err(ToolError::Text(message)) => (text(message), None, true),
         Err(ToolError::Json(value)) => (text(value.to_string()), None, true),
         Err(ToolError::Failure(failure)) => (text(failure.json().to_string()), None, true),

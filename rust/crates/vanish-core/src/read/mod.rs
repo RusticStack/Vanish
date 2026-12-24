@@ -392,6 +392,11 @@ pub fn apply_derived(
     rows::refresh(conn, threads, Some(counts))
 }
 
+/// Brings the item counts of a thread, and of the forks that show it, up to date after items went.
+pub(crate) fn count_items_again(conn: &Connection, thread_id: &ThreadId) -> Result<(), Error> {
+    rows::refresh(conn, IndexSet::from([thread_id.clone()]), None)
+}
+
 /// Derives again what [`apply_derived`] keeps, for threads whose records were written directly.
 ///
 /// # Errors

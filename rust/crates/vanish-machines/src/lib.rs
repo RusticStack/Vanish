@@ -1,5 +1,5 @@
-//! The computers the app works with: this one, the owner's others over Tailscale, and servers over
-//! SSH. It keeps their list, holds the SSH tunnels open and says at which address each one is; the
+//! The computers the app works with: this one, its WSL distributions, the owner's others over
+//! Tailscale, and servers over SSH. It keeps their list, holds the SSH tunnels open and says at which address each one is; the
 //! app gives those addresses to `vanish-client`, which does the talking.
 //!
 //! Everything runs on one thread of its own that sleeps while nothing happens: Tailscale and other
@@ -36,6 +36,8 @@ pub struct Options {
     pub home: Option<PathBuf>,
     /// From [`tailscale_program`]. Without it Tailscale counts as not installed.
     pub tailscale: Option<PathBuf>,
+    /// Whether the WSL distributions of this computer are listed.
+    pub wsl: bool,
     /// Called on this crate's thread when [`Machines::snapshot`] has something new.
     pub on_change: Box<dyn Fn() + Send + Sync>,
 }
@@ -45,6 +47,8 @@ pub enum MachineKind {
     Local,
     Tailscale,
     Ssh,
+    /// A WSL distribution of this computer; its address is its name.
+    Wsl,
 }
 
 /// How far the way to a computer is. Whether its server then answers is the client's to say.
@@ -84,6 +88,8 @@ pub struct Machine {
     pub version: Option<String>,
     /// Vanish was put there by this app, which can stop, update and remove it.
     pub managed: bool,
+    /// What Claude needs is on its way there.
+    pub sending_claude: bool,
     /// Whether an answer of Vanish was seen there; none when nobody asked.
     pub has_vanish: Option<bool>,
 }
@@ -147,7 +153,7 @@ pub enum MachineError {
     Known(String),
     #[error("That computer is not in the list any more.")]
     Gone,
-    #[error("This only works for a server over SSH.")]
+    #[error("This only works for a server over SSH or in WSL.")]
     NotSsh,
     #[error("Cancelled.")]
     Cancelled,
@@ -236,7 +242,8 @@ impl Machines {
         Answer(receive)
     }
 
-    /// Asks Tailscale for the owner's computers and each of them for Vanish.
+    /// Asks Tailscale for the owner's computers and each of them for Vanish, and Windows for its WSL
+    /// distributions.
     pub fn refresh(&self) -> Answer<()> {
         self.ask(hub::refresh)
     }
@@ -301,9 +308,23 @@ impl Machines {
         self.ask(async move |hub| hub.retry(&id))
     }
 
+    /// Sends what Claude needs to a server that this app put there and that is connected, unless it
+    /// has it. For a server with a Claude account whose program is installed; asking again in the
+    /// same connection does nothing. True once it was sent: the server then has to look at its
+    /// accounts again.
+    pub fn ensure_claude(&self, id: String) -> Answer<bool> {
+        self.ask(move |hub| hub::ensure_claude(hub, id))
+    }
+
     /// Stops the server there with its agents and starts this app's version.
     pub fn update(&self, id: String) -> Answer<()> {
         self.ask(move |hub| hub::update(hub, id))
+    }
+
+    /// Stops the server there with its agents, for an app that is about to quit: the computer stays
+    /// switched on, and the next start of the app starts the server again.
+    pub fn end(&self, id: String) -> Answer<()> {
+        self.ask(move |hub| hub::end(hub, id))
     }
 
     /// Stops the server there with its agents and switches the computer off in the list.

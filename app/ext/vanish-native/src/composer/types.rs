@@ -395,7 +395,8 @@ pub struct ComposerAttachment {
     pub problem: Option<String>,
 }
 
-fn stored(attachment: ChatAttachment) -> Option<ComposerAttachment> {
+/// A file that the server has.
+pub fn stored(attachment: ChatAttachment) -> Option<ComposerAttachment> {
     let (id, name, kind, size) = match attachment {
         ChatAttachment::Image(image) => (
             image.id,
@@ -1008,6 +1009,23 @@ pub struct ComposerMessage {
     pub contexts: JsonValue,
     pub workspace: Option<ComposerWorkspace>,
     pub group: Option<ComposerGroup>,
+}
+
+/// The files of an answer: those of the text `slot`.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ComposerAnswerFiles {
+    pub question: String,
+    pub slot: String,
+}
+
+/// A waiting message as the user edits it.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ComposerQueuedEdit {
+    pub text: String,
+    /// The records of `shell/contexts.ts`.
+    pub contexts: JsonValue,
+    /// Null when it keeps the model it waits with.
+    pub selection: Option<ComposerModelSelection>,
 }
 
 /// A message put aside.

@@ -8,10 +8,6 @@ publish.workspace = true
 name = "vanish"
 path = "src/main.rs"
 
-[features]
-# Serves today's TypeScript client. For tests only.
-ts-client = ["vanish-contracts/legacy-client", "vanish-http/ts-client"]
-
 [dependencies]
 base64 = "0.23.1"
 bytes = "1"
@@ -36,6 +32,8 @@ vanish-claude = { path = "../vanish-claude" }
 vanish-contracts = { path = "../vanish-contracts" }
 vanish-core = { path = "../vanish-core" }
 vanish-db = { path = "../vanish-db" }
+vanish-device = { path = "../vanish-device" }
+vanish-device-wire = { path = "../vanish-device-wire" }
 vanish-git = { path = "../vanish-git" }
 vanish-github = { path = "../vanish-github" }
 vanish-http = { path = "../vanish-http" }
@@ -55,6 +53,10 @@ vanish-textgen = { path = "../vanish-textgen" }
 vanish-usage = { path = "../vanish-usage" }
 vanish-workflows = { path = "../vanish-workflows" }
 vanish-workspace = { path = "../vanish-workspace" }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.7", features = ["process"] }
+vanish-ssh = { path = "../vanish-ssh" }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }

@@ -92,7 +92,7 @@ function Task(props: { view: ChatView; task: ChatTask }) {
   const title = () => (props.task.command?.command.trim() === props.task.title.trim() ? "Command" : props.task.title);
   const open = (other: boolean) => {
     if (props.task.thread != null) openChat(props.view, { thread: props.task.thread, title: props.task.title }, true, other);
-    else if (props.task.link != null) void openWeb(props.task.link);
+    else if (props.task.link != null) void openWeb(props.view, props.task.link);
   };
   return (
     <View class="w-full">
@@ -185,7 +185,7 @@ function PullTask(props: { view: ChatView; task: ChatTask; pull: ChatWatched }) 
               role="button"
               accessibilityLabel={`${props.pull.title}, open on GitHub`}
               accessibilityHint={look().word}
-              onPress={() => void openWeb(props.task.link!)}
+              onPress={() => void openWeb(props.view, props.task.link!)}
             >
               <Icon name={look().icon} size="sm" class={look().tint} />
               <Text class={cx("min-w-0 flex-1 truncate", text)}>{props.pull.title}</Text>

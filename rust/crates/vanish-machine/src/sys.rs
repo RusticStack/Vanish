@@ -34,7 +34,8 @@ use windows_sys::Win32::System::Power::{
 };
 use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
 use windows_sys::Win32::System::Registry::{
-    HKEY_CLASSES_ROOT, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
+    HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_ROUTINE_FLAGS,
+    RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ, RegGetValueW,
 };
 use windows_sys::Win32::System::RemoteDesktop::{
     ProcessIdToSessionId, WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK,
@@ -157,6 +158,24 @@ pub(crate) fn shell_open(target: &str) -> io::Result<()> {
 
 /// A string below HKEY_CLASSES_ROOT; an empty name reads the default value.
 pub(crate) fn classes_root(key: &str, name: &str) -> Option<String> {
+    let kinds = RRF_NOEXPAND | RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ;
+    registry(HKEY_CLASSES_ROOT, key, name, kinds)
+}
+
+/// The `PATH` that a program started now would get: the computer's, then the user's.
+pub fn saved_paths() -> Vec<String> {
+    const COMPUTER: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+    [
+        (HKEY_LOCAL_MACHINE, COMPUTER),
+        (HKEY_CURRENT_USER, "Environment"),
+    ]
+    .into_iter()
+    // Without `RRF_NOEXPAND` Windows fills in variables such as `%USERPROFILE%`.
+    .filter_map(|(root, key)| registry(root, key, "Path", RRF_RT_REG_SZ))
+    .collect()
+}
+
+fn registry(root: HKEY, key: &str, name: &str, kinds: REG_ROUTINE_FLAGS) -> Option<String> {
     let (key, name) = (wide(key), wide(name));
     let mut buffer = vec![0u16; 1024];
     loop {
@@ -164,10 +183,10 @@ pub(crate) fn classes_root(key: &str, name: &str) -> Option<String> {
         // SAFETY: see the module comment.
         let status = unsafe {
             RegGetValueW(
-                HKEY_CLASSES_ROOT,
+                root,
                 key.as_ptr(),
                 name.as_ptr(),
-                RRF_NOEXPAND | RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                kinds,
                 null_mut(),
                 buffer.as_mut_ptr().cast(),
                 &mut bytes,

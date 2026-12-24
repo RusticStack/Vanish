@@ -1,5 +1,5 @@
 //! Measures the server's memory per idle connection and the throughput of a stream of small
-//! messages, for this crate's server and, with Node available, the TypeScript one:
+//! messages:
 //!
 //! `cargo run --release -p vanish-rpc --example measure`
 //!
@@ -187,17 +187,9 @@ async fn throughput(command: Command, compression: ws::Compression) {
     }
 }
 
-fn rust_server() -> Command {
+fn own_server() -> Command {
     let mut command = Command::new(std::env::current_exe().expect("own path"));
     command.arg("server");
-    command
-}
-
-fn typescript_server() -> Command {
-    let mut command = Command::new("node");
-    command
-        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/peer/peer.mjs"))
-        .arg("server");
     command
 }
 
@@ -207,21 +199,16 @@ async fn main() {
     if mode == "server" {
         return server().await;
     }
-    for (name, server) in [
-        ("Rust server", rust_server as fn() -> Command),
-        ("TypeScript server", typescript_server),
+    for (label, compression) in [
+        ("permessage-deflate", ws::Compression::Deflate),
+        ("uncompressed", ws::Compression::Off),
     ] {
-        for (label, compression) in [
-            ("permessage-deflate", ws::Compression::Deflate),
-            ("uncompressed", ws::Compression::Off),
-        ] {
-            println!("{name}, {label}");
-            if mode != "throughput" {
-                memory(server(), compression).await;
-            }
-            if mode != "memory" {
-                throughput(server(), compression).await;
-            }
+        println!("{label}");
+        if mode != "throughput" {
+            memory(own_server(), compression).await;
+        }
+        if mode != "memory" {
+            throughput(own_server(), compression).await;
         }
     }
 }

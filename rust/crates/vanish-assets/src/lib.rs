@@ -479,6 +479,22 @@ impl Assets {
         self.store.find(id)
     }
 
+    /// Stores files the server made for a thread, all or nothing, and returns their ids.
+    ///
+    /// # Errors
+    /// When a file cannot be written.
+    pub async fn store(
+        &self,
+        thread_id: &ThreadId,
+        files: Vec<(&'static str, Vec<u8>)>,
+    ) -> io::Result<Vec<String>> {
+        let store = Arc::clone(&self.store);
+        let thread_id = thread_id.clone();
+        tokio::task::spawn_blocking(move || store::store(&store, thread_id.as_str(), &files))
+            .await
+            .map_err(io::Error::other)?
+    }
+
     /// Takes a message's pending uploads into its thread, before the message is sent. The copies
     /// get new ids; the other attachments are returned as they are.
     pub async fn claim(

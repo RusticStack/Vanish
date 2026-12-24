@@ -39,12 +39,10 @@ const BASE: &str = concat!(
     "code,kbd,pre,samp{font-family:var(--font-mono)}",
 );
 const BACKGROUND: &str = "html{background:var(--background)}";
-const VIEWPORT: &str =
-    r#"<meta name="viewport" content="width=device-width, initial-scale=1">"#;
+const VIEWPORT: &str = r#"<meta name="viewport" content="width=device-width, initial-scale=1">"#;
 
 static DOCTYPE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^\s*<!doctype[^>]*>"));
-static PAGE: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?i)^\s*<(?:!doctype\s+html|html)[\s>]"));
+static PAGE: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?i)^\s*<(?:!doctype\s+html|html)[\s>]"));
 
 pub(super) fn starts_like_a_page(text: &str) -> bool {
     PAGE.is_match(text)
@@ -114,8 +112,6 @@ impl Entry {
             (false, true) => ("<head>", "</head>"),
             (false, false) => ("<!doctype html><head>", "</head>"),
         };
-        format!(
-            "{before}{open}{viewport}<style>{COLORS}{BASE}{background}</style>{close}{after}"
-        )
+        format!("{before}{open}{viewport}<style>{COLORS}{BASE}{background}</style>{close}{after}")
     }
 }

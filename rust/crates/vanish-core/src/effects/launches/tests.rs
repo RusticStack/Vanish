@@ -256,7 +256,7 @@ impl Case {
     }
 }
 
-/// `tests/recovery_record/launches.test.ts` recorded what the original did in each case.
+/// The recording is what the original did in each case.
 #[tokio::test(start_paused = true)]
 async fn starts_go_when_they_did() {
     let cases = Fixture::load("launches").unwrap().cases;

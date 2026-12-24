@@ -26,6 +26,7 @@ use vanish_db::rusqlite::Transaction;
 use crate::model::{EffectLane, EffectStatus, Error, Publication, Records};
 
 pub use positions::ItemPlacement;
+pub use prune::{STEPS_AT_ONCE, threads_with_old_steps};
 pub(crate) use rows::{decode, many, one};
 pub use schema::SCHEMA;
 

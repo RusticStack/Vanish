@@ -1,7 +1,7 @@
 // One computer: where it is, how the connection is doing, and what can be done about it.
 import { computed, signal, Text, View } from "nsh";
 import { Button as Press } from "nsh/base";
-import { prompt } from "../../../shell/api";
+import { confirm, prompt } from "../../../shell/api";
 import { useClock } from "../../../shell/time";
 import { Button, Checkbox, cx, Dialog, focusRing, Icon, Menu, Spinner, Switch } from "../../../ui";
 import { attempt, useCopy } from "../accounts/parts";
@@ -15,7 +15,7 @@ export function phaseLabel(machine: Machine) {
   if (!machine.enabled) return machine.phase === "offline" ? "Offline" : "Off";
   switch (machine.phase) {
     case "connected":
-      return "Connected";
+      return machine.activity ?? "Connected";
     case "connecting":
       return machine.activity ?? "Connecting…";
     case "reconnecting":
@@ -157,16 +157,30 @@ export function MachineRow(props: { machine: Machine }) {
   const asking = signal<"stop" | "remove" | null>(null);
   const at = () => props.machine;
   const ssh = () => at().kind === "ssh";
+  const wsl = () => at().kind === "wsl";
+  const busy = () => at().phase === "connecting" || (at().phase === "connected" && at().activity !== null);
   const updatable = computed(() => at().enabled && at().updateAvailable && at().phase === "connected");
   const usable = () => at().enabled || (at().phase !== "offline" && at().hint === null);
   // The state first: a narrow window cuts off the end.
   const hint = () => (at().enabled ? null : at().hint);
   const subtitle = () =>
-    [phaseLabel(at()), at().address, at().phase === "connected" && at().updateAvailable ? versionLabel(at().version) : null].filter(Boolean).join(" · ");
+    [phaseLabel(at()), at().address !== at().label && at().address, at().phase === "connected" && at().updateAvailable ? versionLabel(at().version) : null].filter(Boolean).join(" · ");
   const rename = async () => {
     const { id, label } = at();
     const name = await prompt({ title: `Rename “${label}”`, label: "Name", value: label, emptyMeans: "Its own name", confirmLabel: "Rename" });
     if (name !== null) void attempt("Could not rename the computer", () => data.rename(id, name));
+  };
+  const toggle = async (enabled: boolean) => {
+    const { id, label, managed, phase } = at();
+    // Off is off here, as for this computer: nothing of Vanish goes on in the background of this PC.
+    const ends = wsl() && !enabled && managed && phase === "connected";
+    if (ends && !(await confirm({ title: `Stop running agents in ${label}?`, description: "Agents and terminals running there stop. Projects and chats stay.", confirmLabel: "Turn off", destructive: true }))) return;
+    void attempt("Could not change the connection", () => (ends ? data.stop(id) : data.setEnabled(id, enabled)));
+  };
+  const uninstall = async () => {
+    const { id, label } = at();
+    if (!(await confirm({ title: `Remove Vanish from ${label}?`, description: "Agents and terminals running there stop, and the program is removed. Projects and chats stay, and are back when you switch it on again.", confirmLabel: "Remove", destructive: true }))) return;
+    void attempt("Could not remove Vanish there", () => data.remove(id, true));
   };
   return (
     <View class="gap-2 border-t border-border px-4 py-2.5 first:border-t-0">
@@ -178,13 +192,13 @@ export function MachineRow(props: { machine: Machine }) {
             <If when={at().pinned}><Icon name="pin" size="xs" /></If>
           </View>
           <View class="flex-row items-center gap-1.5">
-            <If when={at().phase === "connecting"}><Spinner size="xs" /></If>
-            <If when={at().enabled && at().phase === "connected"}><Icon name="circle-check" size="xs" tone="success" /></If>
+            <If when={busy()}><Spinner size="xs" /></If>
+            <If when={at().enabled && at().phase === "connected" && !busy()}><Icon name="circle-check" size="xs" tone="success" /></If>
             <Text class={cx("min-w-0 shrink text-xs text-muted-foreground", hint() === null && "truncate")} accessibilityLiveRegion="polite">{hint() ?? subtitle()}</Text>
           </View>
         </View>
-        <If when={updatable()}><Button size="xs" variant="outline" icon="circle-arrow-up" label="Update" accessibilityLabel={`Update Vanish on ${at().label}`} hint="This server runs an older Vanish" onPress={() => void attempt("Could not update Vanish there", () => data.update(at().id))} /></If>
-        <Switch size="sm" checked={at().enabled} disabled={!usable()} accessibilityLabel={`Connect to ${at().label}`} onChange={(enabled) => void attempt("Could not change the connection", () => data.setEnabled(at().id, enabled))} />
+        <If when={updatable()}><Button size="xs" variant="outline" icon="circle-arrow-up" label="Update" accessibilityLabel={`Update Vanish on ${at().label}`} hint="An older Vanish runs there" onPress={() => void attempt("Could not update Vanish there", () => data.update(at().id))} /></If>
+        <Switch size="sm" checked={at().enabled} disabled={!usable()} accessibilityLabel={`Connect to ${at().label}`} onChange={(enabled) => void toggle(enabled)} />
         <Menu
           align="end"
           trigger={<Button size="icon-xs" variant="ghost-muted" icon="ellipsis" accessibilityLabel={`More for ${at().label}`} hint="More" />}
@@ -196,6 +210,8 @@ export function MachineRow(props: { machine: Machine }) {
             ssh() && "separator",
             ssh() && at().managed && at().phase === "connected" && { label: "Stop Vanish there…", icon: "power", onSelect: () => asking.set("stop") },
             ssh() && { label: "Remove…", icon: "trash-2", destructive: true, onSelect: () => asking.set("remove") },
+            wsl() && at().enabled && "separator",
+            wsl() && at().enabled && { label: "Remove Vanish from it…", icon: "trash-2", destructive: true, onSelect: () => void uninstall() },
           ]}
         />
       </View>
