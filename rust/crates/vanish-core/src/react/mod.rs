@@ -3,6 +3,7 @@
 //! reaction is found again from rows after a restart (`startup`); the only memory is what is
 //! being waited for. Package D.
 
+mod compaction;
 mod continuation;
 mod delegation;
 mod limits;
@@ -13,7 +14,8 @@ mod startup;
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use tokio::sync::Notify;
 use tokio::sync::broadcast::error::RecvError;
@@ -24,6 +26,7 @@ use vanish_contracts::{
 };
 use vanish_db::rusqlite::Connection;
 
+pub use compaction::NextRun;
 pub use delegation::{recover_delegated_task, stop_delegated_tasks};
 
 use crate::Env;
@@ -40,7 +43,12 @@ pub struct Reactors {
     sessions: Arc<Sessions>,
     dispatcher: Arc<Dispatcher>,
     settings_changed: Notify,
+    next_run: OnceLock<NextRun>,
 }
+
+/// Timers stand still while the computer sleeps, but what is waited for is a time of day: a long
+/// wait looks at the clock again this often.
+const LONGEST_NAP: Duration = Duration::from_secs(5 * 60);
 
 /// Something to do once a known time comes.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -49,6 +57,8 @@ enum Timer {
     Offer(ThreadId, RunId),
     /// A delegated task update for the parent that failed, and how often it did.
     Parent(ThreadId, u32),
+    /// The compaction of a thread that is idle since this run.
+    Compact(ThreadId, RunId),
 }
 
 /// What a spawned wait waited for.
@@ -68,9 +78,7 @@ struct Waiting {
     captures: BTreeSet<RunId>,
     /// The background tasks that held a provider thread's completion when last seen.
     holding: BTreeMap<ProviderThreadId, BTreeSet<String>>,
-    /// A limit recovery may be due at another time than before.
-    limits_changed: bool,
-    limit_wake: Option<DateTimeUtc>,
+    limits: limits::Recovery,
 }
 
 impl Reactors {
@@ -81,6 +89,7 @@ impl Reactors {
             sessions,
             dispatcher,
             settings_changed: Notify::new(),
+            next_run: OnceLock::new(),
         }
     }
 
@@ -94,26 +103,21 @@ impl Reactors {
         // Subscribed first, so nothing committed during the startup pass is missed.
         let mut published = self.env.store.subscribe();
         let mut continuations = self.sessions.continuation_requests();
-        let mut waiting = Waiting {
-            limits_changed: true,
-            ..Waiting::default()
-        };
+        let mut waiting = Waiting::default();
         self.startup(&mut waiting).await;
         loop {
-            if std::mem::take(&mut waiting.limits_changed) {
-                waiting.limit_wake = warned("limit recovery", self.limit_sweep().await).flatten();
-            }
+            self.recover_limits(&mut waiting.limits).await;
             let now = self.env.clock.now();
             let wake = waiting
                 .timers
                 .first()
                 .map(|(at, _)| *at)
                 .into_iter()
-                .chain(waiting.limit_wake)
+                .chain(waiting.limits.due())
                 .min();
             let sleep = wake.map(|at| {
                 let millis = at.epoch_millis().saturating_sub(now.epoch_millis()).max(0);
-                std::time::Duration::from_millis(millis.unsigned_abs())
+                Duration::from_millis(millis.unsigned_abs()).min(LONGEST_NAP)
             });
             tokio::select! {
                 publication = published.recv() => match publication {
@@ -138,7 +142,7 @@ impl Reactors {
                     }
                     Err(error) => tracing::warn!(%error, "a reaction's wait failed"),
                 },
-                () = self.settings_changed.notified() => waiting.limits_changed = true,
+                () = self.settings_changed.notified() => waiting.limits.look_again(),
                 () = sleep_for(sleep) => self.due(&mut waiting).await,
             }
         }
@@ -167,12 +171,14 @@ impl Reactors {
                     Timer::Parent(child_id, failures) => {
                         self.retry_parent(&child_id, failures, waiting).await;
                     }
+                    Timer::Compact(thread_id, run_id) => {
+                        warned(
+                            "idle compaction",
+                            self.compact_idle(&thread_id, &run_id, waiting).await,
+                        );
+                    }
                 }
             }
-        }
-        if waiting.limit_wake.is_some_and(|at| at <= now) {
-            waiting.limit_wake = None;
-            waiting.limits_changed = true;
         }
     }
 
@@ -180,13 +186,13 @@ impl Reactors {
         // Only the newest state of a run in one commit matters.
         let mut runs: BTreeMap<RunId, (ThreadId, &OrchestrationV2Run)> = BTreeMap::new();
         for stored in &publication.events {
+            waiting.limits.follow(&stored.event);
             match &stored.event {
                 DomainEvent::RunUpdated(event) => {
                     runs.insert(
                         event.payload.id.clone(),
                         (event.thread_id.clone(), &event.payload),
                     );
-                    waiting.limits_changed = true;
                     if event
                         .payload
                         .delegated_completion
@@ -201,7 +207,6 @@ impl Reactors {
                     }
                 }
                 DomainEvent::RuntimeRequestUpdated(event) => {
-                    waiting.limits_changed = true;
                     warned(
                         "delegated task question",
                         self.question_changed(&event.thread_id, &event.payload)
@@ -248,15 +253,6 @@ impl Reactors {
                         self.update_parent(&event.thread_id, None, waiting).await;
                     }
                 }
-                DomainEvent::TurnItemUpdated(event) => {
-                    use crate::decide::items::TurnItemExt as _;
-                    if event.payload.item_type() == "error" {
-                        waiting.limits_changed = true;
-                    }
-                }
-                DomainEvent::ProviderSessionAttached(_) => {
-                    waiting.limits_changed = true;
-                }
                 // A move that ended or failed frees the queue, and so does a pull request read,
                 // a stopped watch or an unlink that releases a wake.
                 DomainEvent::ThreadArchived(event)
@@ -265,7 +261,6 @@ impl Reactors {
                         "thread.metadata-updated" | "thread.pull-request-synced"
                     ) =>
                 {
-                    waiting.limits_changed = true;
                     if matches!(
                         event.payload.handoff,
                         None | Some(OrchestrationV2ThreadHandoff::Failed(_))
@@ -302,6 +297,12 @@ impl Reactors {
                 continue;
             }
             self.run_changed(&thread_id, run, waiting).await;
+            if run.status == OrchestrationV2RunStatus::Completed {
+                warned(
+                    "idle compaction",
+                    self.compact_idle(&thread_id, &run.id, waiting).await,
+                );
+            }
         }
     }
 
@@ -350,18 +351,11 @@ impl Reactors {
         if failures > 125 {
             return;
         }
-        let seconds = 1_i64 << failures.saturating_sub(1).min(5);
-        let at = self
-            .env
-            .clock
-            .now()
-            .epoch_millis()
-            .saturating_add(seconds.min(30) * 1000);
-        if let Ok(at) = DateTimeUtc::from_epoch_millis(at) {
-            waiting
-                .timers
-                .insert((at, Timer::Parent(child_id.clone(), failures)));
-        }
+        let seconds = 1_u64 << failures.saturating_sub(1).min(5);
+        let at = after(self.env.clock.now(), Duration::from_secs(seconds.min(30)));
+        waiting
+            .timers
+            .insert((at, Timer::Parent(child_id.clone(), failures)));
     }
 
     fn command_id(&self, name: &str) -> Result<CommandId, Error> {
@@ -403,7 +397,13 @@ fn command_id(id: String) -> Result<CommandId, Error> {
     })
 }
 
-async fn sleep_for(duration: Option<std::time::Duration>) {
+/// The time `wait` after `now`, or `now` where the calendar ends.
+fn after(now: DateTimeUtc, wait: Duration) -> DateTimeUtc {
+    let millis = i64::try_from(wait.as_millis()).unwrap_or(i64::MAX);
+    DateTimeUtc::from_epoch_millis(now.epoch_millis().saturating_add(millis)).unwrap_or(now)
+}
+
+async fn sleep_for(duration: Option<Duration>) {
     match duration {
         Some(duration) => tokio::time::sleep(duration).await,
         None => std::future::pending().await,

@@ -1,5 +1,5 @@
 // The sidebar of the real servers: the module `Sidebar` of vanish-native, as signals.
-import { signal, untracked } from "nsh";
+import { batch, signal, untracked, type Signal } from "nsh";
 import { Sidebar, type SidebarProject } from "vanish-native";
 import { liveList, liveValue } from "../../shell/api";
 import { hour24 } from "./clock";
@@ -9,13 +9,30 @@ import type { SidebarData } from "./data";
 const PAUSE = 200;
 const DAY = 86_400_000;
 
+/** Each project by its key. A change of one, such as its picture, redraws only what shows it. */
+function projectsByKey() {
+  const known = new Map<string, Signal<SidebarProject | undefined>>();
+  const same = (a: SidebarProject | undefined, b: SidebarProject | undefined) => JSON.stringify(a) === JSON.stringify(b);
+  const of = (key: string) => {
+    let project = known.get(key);
+    if (!project) known.set(key, (project = signal<SidebarProject | undefined>(undefined, { equals: same })));
+    return project;
+  };
+  const take = () =>
+    batch(() => {
+      const next = new Map(Sidebar.projects().map((project) => [project.key, project]));
+      for (const key of new Set([...known.keys(), ...next.keys()])) of(key).set(next.get(key));
+    });
+  take();
+  Sidebar.onProjects(take);
+  return (key: string) => of(key)();
+}
+
 export function liveSidebar(): SidebarData {
   const list = liveList(Sidebar);
   const summary = liveValue({ now: Sidebar.summary, onChange: Sidebar.onSummary });
   const projects = liveValue({ now: Sidebar.projects, onChange: Sidebar.onProjects });
-  const index = (list: SidebarProject[]) => new Map(list.map((project) => [project.key, project]));
-  const byKey = signal(index(Sidebar.projects()));
-  Sidebar.onProjects((list) => byKey.set(index(list)));
+  const byKey = projectsByKey();
 
   // A thread that wakes, or a grace period that ends, changes the list without any news.
   let waiting: number | null = null;
@@ -31,7 +48,7 @@ export function liveSidebar(): SidebarData {
     if (next != null && next > Date.now()) waitFor(next);
   };
   waitFor(untracked(summary).changesAt);
-  Sidebar.onSummary((now) => waitFor(now.changesAt));
+  Sidebar.onSummary(() => waitFor(Sidebar.summary().changesAt));
 
   const messages = signal<"idle" | "searching" | "failed">("idle");
   const answers = signal(0);
@@ -52,7 +69,7 @@ export function liveSidebar(): SidebarData {
     row: list.row,
     summary,
     projects,
-    project: (key) => byKey().get(key),
+    project: byKey,
     lookForPicture: (project) => void Sidebar.lookForPicture(project),
     pictureFailed: Sidebar.pictureFailed,
     setOptions: Sidebar.setOptions,

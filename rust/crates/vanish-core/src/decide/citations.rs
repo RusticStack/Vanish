@@ -163,7 +163,7 @@ fn parse_href(href: &str) -> Option<AssistantCitation> {
 }
 
 /// `decodeURIComponent` when `strict`; a query value keeps a stray `%` as it is.
-fn percent_decode(value: &str, strict: bool) -> Option<String> {
+pub(crate) fn percent_decode(value: &str, strict: bool) -> Option<String> {
     let bytes = value.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut at = 0;

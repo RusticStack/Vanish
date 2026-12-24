@@ -13,6 +13,8 @@ import { query, RecentSearches, SearchResults } from "./search";
 import { SnoozeSheet } from "./swipe";
 import { scoped, scopeTo, setView, useOptions } from "./state";
 
+export { MachineWarningButton } from "./machine-warning";
+
 /** Why the list is empty, and the way out. */
 function Nothing() {
   const empty = computed(() => sidebarData().summary().empty);

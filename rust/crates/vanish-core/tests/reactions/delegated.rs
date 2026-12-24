@@ -1,7 +1,6 @@
 //! The reactions over a real store and dispatcher: a delegated task that ended reaches its
 //! parent, on the committed event and again from the rows after a restart, and only once.
 //! No provider runs: the child's end is written as ingestion would.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,7 +18,7 @@ use vanish_core::react::Reactors;
 use vanish_core::sessions::Sessions;
 use vanish_core::store::Store;
 use vanish_core::streams::Live;
-use vanish_core::testing::{Fixture, FixedSettings, StepClock};
+use vanish_core::testing::{FixedSettings, Fixture, StepClock};
 use vanish_db::Database;
 
 struct Idle {
@@ -97,10 +96,13 @@ async fn delegated() -> Delegated {
         let Ok(done) = dispatcher.dispatch(decision.command).await else {
             continue;
         };
-        let task = done.stored_events.iter().find_map(|stored| match &stored.event {
-            DomainEvent::SubagentUpdated(event) => Some(event.payload.clone()),
-            _ => None,
-        });
+        let task = done
+            .stored_events
+            .iter()
+            .find_map(|stored| match &stored.event {
+                DomainEvent::SubagentUpdated(event) => Some(event.payload.clone()),
+                _ => None,
+            });
         let Some(task) = task else { continue };
         let Some(child) = task.child_thread_id else {
             continue;

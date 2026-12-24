@@ -1,6 +1,6 @@
 import { signal, type JSX } from "nsh";
 import { Popover as Base } from "nsh/base";
-import { cx, popupFrom, popupSurface, popupTransition } from "./cx";
+import { cx, popupFrom, popupMargin, popupSurface, popupTransition } from "./cx";
 import { onPhone } from "./form";
 import { BottomSheet } from "./sheet";
 
@@ -57,6 +57,7 @@ function Floating(props: PopoverProps) {
       align={props.align}
       placement={props.placement}
       offset={4}
+      margin={popupMargin}
       popupClass={cx(popupSurface, popupTransition, widths[props.width ?? "auto"], paddings[props.padding ?? "default"], props.class)}
       popupStartingClass={popupFrom}
       popupEndingClass="opacity-0"

@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { Combobox as BaseCombobox, Select as Base, type SelectEntry } from "nsh/base";
-import { cx, focusRing, popupFrom, popupSheet, popupSurface, popupTransition, sheetGrabber } from "./cx";
+import { cx, focusRing, popupFrom, popupMargin, popupSheet, popupSurface, popupTransition, sheetGrabber } from "./cx";
 import { onPhone } from "./form";
 import { Icon, type IconName } from "./icon";
 
@@ -80,6 +80,7 @@ export function Select(props: SelectProps) {
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       offset={4}
+      margin={popupMargin}
       align="start"
       class={cx(
         "min-w-36 rounded-lg border disabled:opacity-64",
@@ -128,6 +129,7 @@ export interface ComboboxProps {
 export function Combobox(props: ComboboxProps) {
   return (
     <BaseCombobox
+      {...sheet}
       items={items(props.options)}
       value={props.value === null ? [] : [props.value]}
       placeholder={props.placeholder}
@@ -136,12 +138,14 @@ export function Combobox(props: ComboboxProps) {
       accessibilityLabel={props.accessibilityLabel}
       testID={props.testID}
       offset={4}
+      margin={popupMargin}
       align="start"
       class={cx(
-        "min-h-8 min-w-36 flex-row items-center gap-1 rounded-lg border border-input bg-input/32 px-2.5 focus-within:border-ring disabled:opacity-64",
+        "min-w-36 flex-row items-center gap-1 rounded-lg border border-input bg-input/32 focus-within:border-ring disabled:opacity-64",
+        onPhone() ? "min-h-12 px-3.5" : "min-h-8 px-2.5",
         props.class,
       )}
-      inputClass="min-w-0 flex-1 text-sm text-foreground placeholder:text-muted-foreground"
+      inputClass={cx("min-w-0 flex-1 text-foreground placeholder:text-muted-foreground", onPhone() ? "text-base" : "text-sm")}
       triggerButton={<Icon name="chevrons-up-down" size="sm" class="opacity-70" />}
       popupClass={popup}
       popupStartingClass={popupFrom}
