@@ -1,8 +1,8 @@
 // A Markdown file as it reads.
-import { computed, Image, linkedSignal, signal, Text, untracked, View, effect, type ScrollRef, Scroll } from "nsh";
+import { computed, linkedSignal, signal, Text, untracked, View, effect, type ScrollRef, Scroll } from "nsh";
 import { TextView, type TextViewClasses, type TextViewRange, type TextViewRef } from "nsh/base";
 import { Files } from "vanish-native";
-import { CodeBlock, emptyQuery, FindBar, focusKeys, Icon, toast, type FindQuery } from "../../ui";
+import { CodeBlock, emptyQuery, FindBar, FittedImage, focusKeys, Icon, toast, type FindQuery } from "../../ui";
 import { setting } from "../../shell/api";
 import { openWebLink } from "../../shell/browser";
 import type { Document } from "./documents";
@@ -96,6 +96,7 @@ export function MarkdownView(props: {
   };
   let field: { focus: () => void } | undefined;
   let area: { focus: () => void } | undefined;
+  const room = signal(0);
   props.control({
     find: () => {
       if (untracked(query)) field?.focus();
@@ -162,6 +163,7 @@ export function MarkdownView(props: {
           onScroll={(event) => (props.document.readOffset = event.offset.y)}
         >
           <View class="w-full max-w-224 px-6 py-5">
+            <View onLayout={(event) => room.set(event.bounds.size.width)} />
             <TextView
               ref={(ref: TextViewRef) => (text = ref)}
               markdown={markdown()}
@@ -171,7 +173,7 @@ export function MarkdownView(props: {
               searchMatches={marks()}
               currentSearchMatch={found().ranges.length === 0 ? undefined : found().ranges.length > MARKS ? 0 : current()}
               renderCodeBlock={(block) => <CodeBlock code={block.code} language={block.language} />}
-              renderImage={(image) => <Picture src={image.src} name={image.alt ?? ""} document={path} server={props.server} folder={props.folder} />}
+              renderImage={(image) => <Picture src={image.src} name={image.alt ?? ""} document={path} server={props.server} folder={props.folder} room={room()} />}
               onLinkPress={(event) => void open(event.url)}
               onTaskPress={(event) => {
                 if (untracked(state).editable) rust.toggleTask(event.index, event.checked);
@@ -204,7 +206,7 @@ export function MarkdownView(props: {
 }
 
 /** An image of the text: from the web, or a file beside the document. */
-function Picture(props: { src: string; name: string; document: string; server: string; folder: string }) {
+function Picture(props: { src: string; name: string; document: string; server: string; folder: string; room: number }) {
   const direct = computed(() => /^(https?:|data:image\/)/i.test(props.src));
   const path = computed(() => (direct() ? null : linkedFrom(props.document, props.src)));
   const url = linkedSignal<string | null>(() => (direct() ? props.src : null));
@@ -230,7 +232,7 @@ function Picture(props: { src: string; name: string; document: string; server: s
         </View>
       }
     >
-      <If when={url()}>{(src) => <Image src={src()} class="max-w-full self-start rounded-md object-contain" accessibilityLabel={props.name || "Image"} onError={() => failed.set(true)} />}</If>
+      <If when={url()}>{(src) => <FittedImage src={src()} most={{ width: props.room || undefined }} class="self-start rounded-md" accessibilityLabel={props.name || "Image"} onError={() => failed.set(true)} />}</If>
     </If>
   );
 }
