@@ -1,6 +1,7 @@
 // What the sidebar remembers on this device: what is folded, filtered and selected.
-import { batch, computed, effect, signal, Storage, untracked } from "nsh";
-import { client, currentChat, draftKey, route, setting, unsentChats, type ChatRef } from "../../shell/api";
+import { batch, cleanup, computed, effect, keymap, signal, Storage, untracked } from "nsh";
+import { client, currentChat, draftKey, projectGrouping, route, setting, unsentChats, type ChatRef } from "../../shell/api";
+import { projectOfDraft } from "../../shell/unsent";
 import { rowKey, sidebarData, type Options, type ProjectEntry } from "./data";
 import { rowsWillMove } from "./motion";
 
@@ -111,21 +112,13 @@ function openDraft(): string | null {
   return first ? draftKey({ chat: null, server: first.server, projectId: first.id }) : null;
 }
 
-/** "new/server/project" as its parts; a chat without a project has none. */
-function draftOf({ key, preview, startedAt }: ReturnType<typeof unsentChats>[number]): Options["drafts"][number] {
-  const [, server = "", ...project] = key.split("/");
-  return { key, server, projectId: project.join("/") || null, preview, createdAt: startedAt };
-}
+const draftOf = ({ key, preview, startedAt }: ReturnType<typeof unsentChats>[number]): Options["drafts"][number] => ({ key, ...projectOfDraft(key), preview, createdAt: startedAt });
 
 /** Keeps the list on the user's choices while the caller lives. */
 export function useOptions() {
   const order = () => {
     const value = setting("sidebarProjectSortOrder");
     return value === "manual" ? "manual" : value === "created_at" ? "created" : "updated";
-  };
-  const grouping = () => {
-    const value = setting("sidebarProjectGroupingMode");
-    return value === "repository_path" ? "repositoryPath" : value;
   };
   effect(() => {
     const options: Options = {
@@ -145,7 +138,7 @@ export function useOptions() {
       collapsedProjects: viewed("collapsedProjects"),
       expandedProjects: [...expandedProjects()],
       workingShelf: setting("sidebarWorkingShelfEnabled"),
-      grouping: grouping(),
+      ...projectGrouping(),
       drafts: unsentChats().map(draftOf),
     };
     untracked(() => sidebarData().setOptions(options));
@@ -193,10 +186,9 @@ export const firstSelected = () => {
   return key ? data.row(key).thread : null;
 };
 
-/** The chats an action on `chat` means: the selection when it is part of it. */
-export function chosen(chat: ChatRef): ChatRef[] {
+/** In the order of the list. */
+export function selectedChats(): ChatRef[] {
   const keys = untracked(selected);
-  if (!keys.has(rowKey(chat)) || keys.size < 2) return [chat];
   const data = sidebarData();
   return untracked(() =>
     data.keys().flatMap((key) => {
@@ -204,6 +196,19 @@ export function chosen(chat: ChatRef): ChatRef[] {
       return thread ? [{ server: thread.server, thread: thread.thread }] : [];
     }),
   );
+}
+
+/** The chats an action on `chat` means: the selection when it is part of it. */
+export function chosen(chat: ChatRef): ChatRef[] {
+  const keys = untracked(selected);
+  return keys.has(rowKey(chat)) && keys.size > 1 ? selectedChats() : [chat];
+}
+
+/** Escape ends a selection wherever the focus is, except where it has something else to end. */
+export function useSelectionKeys() {
+  effect(() => {
+    if (selectionSize() > 0) cleanup(keymap.bind("escape", clearSelection, { overFocused: true, when: "always" }));
+  });
 }
 
 /** The row whose title is being typed. */

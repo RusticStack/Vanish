@@ -272,6 +272,14 @@ export interface SidebarUnsent {
   createdAt: number;
 }
 
+/** What holds for one checkout in place of the choice for all. */
+export interface SidebarGroupingRule {
+  /** The checkout, as `ProjectDetails.group` names it. */
+  checkout: string;
+  /** Which others it is one project with. */
+  grouping: SidebarGrouping;
+}
+
 /** The choices the list follows. They are this device's, not the server's. */
 export interface SidebarOptions {
   /** The chat on screen. */
@@ -308,6 +316,8 @@ export interface SidebarOptions {
   workingShelf: boolean;
   /** Which checkouts are one project. */
   grouping: SidebarGrouping;
+  /** The checkouts it does not hold for. */
+  groupingRules: (SidebarGroupingRule)[];
   /** Unsent new chats. */
   drafts: (SidebarUnsent)[];
 }
@@ -360,6 +370,10 @@ export interface SidebarMenu {
   branch?: string | null;
   /** The folder a single thread works in. */
   path?: string | null;
+  /** The worktree of a single thread; null for one in the project's own folder. */
+  worktree?: string | null;
+  /** A single thread settles by itself as the settings say, and is not excepted. */
+  autoSettles: boolean;
   /** A single thread can move to another project. */
   canMove: boolean;
   /** The folder of a single chat without a project can become one. */
@@ -400,7 +414,7 @@ export interface SidebarDetails {
 }
 
 /** What to do with threads. */
-export type SidebarVerb = "pin" | "unpin" | "settle" | "unsettle" | "snooze" | "wake" | "dismissWoke" | "markUnread" | "rename" | "retitle" | "archive" | "unarchive" | "delete" | "group" | "ungroup";
+export type SidebarVerb = "pin" | "unpin" | "settle" | "unsettle" | "snooze" | "wake" | "dismissWoke" | "markUnread" | "rename" | "retitle" | "archive" | "unarchive" | "delete" | "group" | "ungroup" | "autoSettle" | "neverSettle";
 
 /** What to do with threads, and what that needs. */
 export interface SidebarAction {
@@ -573,6 +587,45 @@ export interface ThreadPanelState {
   limits?: PanelLimits | null;
   /** Null before the first turn. */
   context?: PanelContext | null;
+  /** The pull requests of the chat, the one it is about first. */
+  pullRequests: (PanelPullRequest)[];
+  /** The list the agent keeps for itself; empty while it has none. */
+  tasks: (PanelTask)[];
+}
+
+/** One of the pull requests of a chat. */
+export interface PanelPullRequest {
+  /** Its number in the repository. */
+  number: number;
+  /** Its page. */
+  url: string;
+  /** Null until a server read it. */
+  title?: string | null;
+  /** How far it is. */
+  state: PullRequestStatus;
+  /** Null while nobody read them, or when it has none. */
+  checks?: Checks | null;
+  /** The server tells the chat what happens to it. */
+  watched: boolean;
+  /** Its server, like `github.com`; null for one that only belongs to the chat's branch. */
+  host?: string | null;
+  /** `owner/name`; null for one that only belongs to the chat's branch. */
+  repository?: string | null;
+}
+
+/** How far the agent is with a task. */
+export type PanelTaskProgress = "pending" | "running" | "done";
+
+/** A task of the agent's own list. */
+export interface PanelTask {
+  /** Names it in the list. */
+  id: string;
+  /** What to do. */
+  text: string;
+  /** How far it is. */
+  progress: PanelTaskProgress;
+  /** How long a finished one took, in milliseconds. */
+  took?: number | null;
 }
 
 /** A folder to go into. */
@@ -680,22 +733,23 @@ export interface SidebarModule {
   details(server: string, thread: string): SidebarDetails | null;
   /** The snooze menu of a server. `utc_offset` is in minutes. */
   snoozes(server: string, utcOffset: number, hour24: boolean): (SidebarSnooze)[];
-  /** Does something with threads. The list shows it at once and takes back what is refused. */
-  run(chats: (SidebarChat)[], action: SidebarAction): Promise<void>;
-  /** Takes back the last action that can be, exactly as it was before. */
-  undo(): Promise<void>;
+  /** Does something with threads. The list shows it at once and takes back what is refused.
+   *  `step` names it for `undo`. */
+  run(chats: (SidebarChat)[], action: SidebarAction, step: number): Promise<void>;
+  /** Takes back what a step did to these threads, exactly as it was before. */
+  undo(step: number, chats: (SidebarChat)[]): Promise<void>;
   /** The chat to show once these left the list; null starts a new one. Ask before the action. */
   next(parked: (SidebarChat)[]): SidebarChat | null;
   /** Where a drop of one row on another would land; null where it would change nothing. */
   dropTarget(dragged: string, over: string, lower: boolean): SidebarDrop | null;
-  /** Drops a row there. */
-  drop(dragged: string, over: string, lower: boolean): Promise<void>;
+  /** Drops a row there. `step` names it for `undo`. */
+  drop(dragged: string, over: string, lower: boolean, step: number): Promise<void>;
   /** The order of the projects after one was dropped on another, for `manualOrder`; null where it cannot go. */
   dropProject(dragged: string, over: string, lower: boolean): (string)[] | null;
   /** Whether every thread under a group's heading can be snoozed now. `key` is the row's. */
   canSnoozeGroup(key: string): boolean;
   /** Does something with the threads under a group's heading. `key` is the row's. */
-  runGroup(key: string, verb: SidebarGroupVerb, until?: number | null): Promise<void>;
+  runGroup(key: string, verb: SidebarGroupVerb, until: number | null, step: number): Promise<void>;
   /** Gives a group a name and an icon; without one it has none. */
   editGroup(key: string, name: string, icon?: SidebarMark | null): Promise<void>;
   /** Why what was typed is no icon, in words; null when it is one. */
@@ -720,6 +774,10 @@ export interface SidebarModule {
 
 /** Adds projects to a server. */
 export interface NewProjectsModule {
+  /** The server of this computer; null while it is not connected. */
+  here(): string | null;
+  /** Which of these paths of this computer are folders. */
+  folders(paths: string[]): string[];
   /** The path to begin with: where the server keeps projects. */
   home(server: string): string;
   /** Where a new project goes; null while the server has not said. */
@@ -754,11 +812,38 @@ export interface PullRequestChatsModule {
 export class ThreadPanelFeed {
   constructor(_server: string, _thread?: string | null, _project?: string | null) {}
   /** What it shows. */
-  now(): ThreadPanelState { return { thisMachine: true, reachable: true, scripts: [] }; }
+  now(): ThreadPanelState { return { thisMachine: true, reachable: true, scripts: [], pullRequests: [], tasks: [] }; }
   /** Hears every later state. */
   onChange(_listener: (state: ThreadPanelState) => void): () => void { return () => {}; }
   /** Works out again how fast the limits are used, because time has passed. */
   refresh() {}
+  dispose() {}
+}
+
+/** How a chat came from another one. */
+export type ThreadOriginKind = "sideChat" | "agent" | "fork" | "launched" | "workflow";
+
+/** Where a chat came from. */
+export interface ThreadOrigin {
+  /** How it came from there. */
+  kind: ThreadOriginKind;
+  /** The chat, or the run of a workflow. */
+  id: string;
+  /** The server that has it, when it is another one. */
+  server?: string | null;
+  /** What it is called. */
+  title: string;
+  /** What the link to it says. */
+  description: string;
+}
+
+/** Follows where one chat came from. */
+export class ThreadOrigins {
+  constructor(_server: string, _thread: string) {}
+  /** Null for a chat that began by itself. */
+  now(): ThreadOrigin | null { return null; }
+  /** Hears every later state. */
+  onChange(_listener: (origin: ThreadOrigin | null) => void): () => void { return () => {}; }
   dispose() {}
 }
 
@@ -776,6 +861,7 @@ const none = () => () => {};
 const done = async () => {};
 const no = async (): Promise<never> => { throw new Error("Not connected to a server."); };
 export const NewProjects: NewProjectsModule = {
+  here: () => null, folders: () => [],
   home: () => "~/", newProjectsFolder: () => null, browse: no, addFolder: no, cloneRepository: no, create: no, cancelClone: no, retryClone: no, removeClone: no,
 };
 export const PullRequestChats: PullRequestChatsModule = { reference: () => null, find: no, checkOut: no };
@@ -914,14 +1000,52 @@ export interface DevServer {
 }
 
 /** The servers of one chat. */
+/** What is new about a program. */
+export type AgentNewsKind = "updating" | "failed" | "unchanged" | "updated" | "required" | "available";
+
+/** One thing that is new about a program. */
+export interface AgentNews {
+  /** The same for as long as it says the same. */
+  key: string;
+  /** The program on its server, the same in all news about it. */
+  about: string;
+  kind: AgentNewsKind;
+  provider: Provider;
+  /** The server's name; null when there is only one. */
+  serverLabel?: string | null;
+  /** The version to go to. */
+  version?: string | null;
+  /** What the server says about it. */
+  message?: string | null;
+}
+
+export const AgentProgramNews = {
+  now: (): AgentNews[] => [],
+  onChange: (_listener: (news: AgentNews[]) => void) => () => {},
+};
+
+/** The terminals of a chat in which a program runs. */
+export interface BusyTerminals {
+  thread: string;
+  /** Their ids, never empty. */
+  terminals: string[];
+}
+
+export class BusyTerminalFeed {
+  constructor(_server: string) {}
+  now(): BusyTerminals[] { return []; }
+  onChange(_listener: (chats: BusyTerminals[]) => void): () => void { return () => {}; }
+  dispose() {}
+}
+
 export class DevServers {
   constructor(_server: string, _thread: string) {}
   now(): DevServer[] { return []; }
   onChange(_listener: (servers: DevServer[]) => void): () => void { return () => {}; }
   dispose() {}
-  static stop(_server: string, _pid: number, _port: number): Promise<void> { return no(); }
   static openHere(_server: string, _url: string): Promise<string> { return no(); }
   static closeHere(_server: string, _port: number) {}
+  static stop(_server: string, _pid: number, _port: number): Promise<void> { return no(); }
 }
 
 /** Processors, memory or disk of a computer. */

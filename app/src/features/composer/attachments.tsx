@@ -58,11 +58,12 @@ function Tile(props: { attachment: Attachment; onRemove: () => void; onRetry: ()
   );
 }
 
-const contextIcons: Record<DraftContext["kind"], IconName> = { "review-comment": "message-square-text", terminal: "square-terminal", mention: "file", "preview-annotation": "globe" };
+const contextIcons: Record<DraftContext["kind"], IconName> = { "review-comment": "message-square-text", terminal: "square-terminal", mention: "file", "preview-annotation": "globe", response: "reply" };
 
 function ContextDetails(props: { context: DraftContext }) {
   const context = props.context;
   if (context.kind === "mention") return <Text class="text-xs text-popover-foreground">{context.path}</Text>;
+  if (context.kind === "response") return <Text class="line-clamp-6 text-sm text-popover-foreground">{context.citation.text}</Text>;
   if (context.kind === "preview-annotation")
     return (
       <View class="gap-2">

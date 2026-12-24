@@ -117,10 +117,14 @@ let next = sidebar::after_parking(&list, &parked, &open); // where to go; None: 
 - Rows keep their `key` while they stand for the same thing, and stay equal while a chat streams.
 - `projects` (filter, new chat, palette) and `details` (hover card).
 - `snooze::{presets, pick, custom, wake_label}` take a `Zone` (UTC offset, 12 or 24 hours).
-- `drop::{target, commands}` for a dragged thread or group, `drop::folder` for the manual project
-  order, `drop::project` and `drop::move_to` for a thread dropped on a folder. The rows
-  `drop::PINNED_LABEL` and `drop::ACTIVE_LABEL` are the screen's, shown during a drag.
-- `groups::{add, join, leave, edit, dissolve, pin, settle, snooze, wake}` for thread groups.
+- `drop::target` and `drop::commands` (a `Plan` too) for a dragged thread or group, `drop::folder`
+  for the manual project order, `drop::project` and `drop::move_to` for a thread dropped on a
+  folder. The rows `drop::PINNED_LABEL` and `drop::ACTIVE_LABEL` are the screen's, shown during a
+  drag.
+- `groups::{pin, settle, snooze, wake, dissolve}` give a `Plan` for a whole group,
+  `groups::{add, join, leave, edit}` only commands.
+- Settling, snoozing, unpinning and archiving can be undone, wherever they come from. An undo no
+  longer fits once the same chat was settled, pinned, snoozed or moved again.
 - `search::search` ranks threads, with what `orchestration.searchThreads` found in messages;
   `search::{projects, names}` rank the palette's other rows.
 
