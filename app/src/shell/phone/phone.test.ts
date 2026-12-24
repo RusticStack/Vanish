@@ -1,7 +1,7 @@
 import { expect, open, test, type App } from "nsh/test";
 
 const size = { width: 412, height: 915, safeArea: { top: 32, bottom: 24, left: 0, right: 0 } };
-const start = () => open("./chat-app.tsx", { platform: "windows", ...size, host: {}, storage: { "vanish.settings": JSON.stringify({ introSeen: true }) } });
+const start = (settings = {}) => open("./chat-app.tsx", { platform: "windows", ...size, host: {}, storage: { "vanish.settings": JSON.stringify({ introSeen: true, ...settings }) } });
 const message = "id:message";
 
 async function openChat(app: App, title: string) {
@@ -74,6 +74,16 @@ test("several chats are selected and settled at once", async () => {
   await app.waitFor("role:header[Vanish]");
   await app.press("role:button[Write the setup guide]");
   await app.waitFor("role:header[Write the setup guide]");
+});
+
+test("a swipe does what the settings say", async () => {
+  const app = await start({ swipeLeft: "none", swipeRight: "settle" });
+  const row = "role:button[Write the setup guide]";
+  await app.drag(row, { x: -260, y: 0 });
+  await app.wait(400);
+  expect(app.shows(row)).toBe(true);
+  await app.drag(row, { x: 260, y: 0 });
+  await app.waitUntil(() => !app.shows(row));
 });
 
 test("a photo of the camera is attached", async () => {

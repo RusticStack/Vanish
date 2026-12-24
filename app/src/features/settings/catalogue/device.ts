@@ -3,6 +3,14 @@ import { setting } from "../../../shell/api";
 import { onPhone } from "../../../ui";
 import { page } from "./types";
 
+const swipes = [
+  { value: "settle", label: "Settle" },
+  { value: "snooze", label: "Snooze" },
+  { value: "pin", label: "Pin" },
+  { value: "unread", label: "Mark unread" },
+  { value: "none", label: "Nothing" },
+];
+
 export const general = page("general", [
   {
     title: "Notifications",
@@ -40,7 +48,7 @@ export const general = page("general", [
     ],
   },
   {
-    title: "Sidebar",
+    title: onPhone() ? "List of chats" : "Sidebar",
     entries: [
       {
         id: "project-grouping",
@@ -55,7 +63,7 @@ export const general = page("general", [
       {
         id: "project-order",
         title: "Project order",
-        description: "Choose how projects are ordered in the sidebar's project picker and the command palette.",
+        description: onPhone() ? "Choose how projects are ordered where you pick one." : "Choose how projects are ordered in the sidebar's project picker and the command palette.",
         terms: "sort manual created recent",
         kind: "choice",
         device: "sidebarProjectSortOrder",
@@ -72,6 +80,24 @@ export const general = page("general", [
         terms: "hide running monitoring inbox shelf",
         kind: "switch",
         device: "sidebarWorkingShelfEnabled",
+      },
+      {
+        id: "swipe-left",
+        title: "Swipe left",
+        description: "What swiping a thread to the left does.",
+        terms: "gesture finger settle",
+        kind: "choice",
+        device: "swipeLeft",
+        choices: swipes,
+      },
+      {
+        id: "swipe-right",
+        title: "Swipe right",
+        description: "What swiping a thread to the right does.",
+        terms: "gesture finger snooze",
+        kind: "choice",
+        device: "swipeRight",
+        choices: swipes,
       },
     ],
   },
