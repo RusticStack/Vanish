@@ -1,6 +1,7 @@
 // Which side panel and terminal drawer are open for each chat. The tabs of the chats visited last come back
 // with the app.
 import { computed, signal, Storage, untracked } from "nsh";
+import { ChatAlone, Live } from "vanish-native";
 import { chatKey, type ChatRef } from "./client";
 import { route } from "./navigation";
 import type { IconName } from "../ui";
@@ -197,6 +198,9 @@ export function activateSurface(id: string) {
 
 export function closeSurface(id: string) {
   const key = untracked(panelKey);
+  const chat = untracked(panel).surfaces.find((item) => item.id === id && item.kind === "thread")?.chat;
+  // A side chat that nobody wrote in goes with its tab.
+  if (chat && !Live.fixtures()) ChatAlone.close(chat.server, chat.thread).catch((error) => console.warn("a side chat stays although its tab is closed", error));
   here((state) => {
     const at = state.surfaces.findIndex((item) => item.id === id);
     if (at < 0) return state;

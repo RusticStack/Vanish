@@ -23,6 +23,7 @@ import {
 } from "../../shell/api";
 import { scrollChat } from "../../shell/chat-scroll";
 import { chatLink, draggedChat } from "../../shell/composer";
+import { setNextModel } from "../../shell/next-model";
 import { BranchNotice } from "../../shell/git";
 import { AddSecretDialog } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
@@ -91,6 +92,11 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     shown = now;
     if (!before || now?.id === before.id || untracked(fieldFocused) || !untracked(state.answered).has(before.id)) return;
     queueMicrotask(() => (now ? card?.focus() : focusField()));
+  });
+
+  effect(() => {
+    const chosen = data.selection();
+    if (target.chat) setNextModel(target.chat, chosen && !state.fresh() ? { instance: chosen.instanceId, model: chosen.model } : null);
   });
 
   // The text: the chat's own draft, the answer of the question in front, or a waiting message.
@@ -298,7 +304,11 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   provideKeyContext("turnRunning", running, mine);
   provideKeyContext("draftThreadRoute", () => fieldFocused() && target.chat === null, mine);
   effect(() => {
-    if (mine()) registerRegion("composer", focusField);
+    if (!mine()) return;
+    registerRegion("composer", (typed) => {
+      focusField();
+      if (typed) field?.insert(typed);
+    });
   });
   const stop = () => {
     if (!untracked(stopping)) void attempt("Could not stop the agent", data.stop());

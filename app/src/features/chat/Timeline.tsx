@@ -29,6 +29,10 @@ const ENDED = 500;
 export interface Position {
   /** The reader is away from the end. */
   away: () => boolean;
+  /** Nothing is below what is in view. */
+  atEnd: () => boolean;
+  /** The keys of the first and the last row in view. */
+  inView: () => { first: string; last: string } | null;
   /** The key of the first row in view. */
   first: () => string | null;
   toEnd: () => void;
@@ -45,12 +49,14 @@ function lastMessage(view: ChatView) {
   return last && { row: last.key, offset: 0 };
 }
 
-export function Timeline(props: { view: ChatView; onReady: (position: Position) => void }) {
+export function Timeline(props: { view: ChatView; onReady: (position: Position | null) => void }) {
   const view = props.view;
   const id = view.chat ? chatKey(view.chat) : null;
   let list: ListRef | null = null;
 
   const away = signal(false);
+  const atEnd = signal(true);
+  const inView = signal<{ first: string; last: string } | null>(null);
   const first = signal<string | null>(null);
   // Set while something opens near the end: the end moves away and must not be followed.
   const held = signal<{ height: number } | null>(null);
@@ -112,6 +118,7 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
   const settle = () => {
     const left = content - offset - shown;
     away.set(left > NEAR);
+    atEnd.set(left <= 1);
     const hold = once(held);
     // Further away than NEAR the list follows nothing. Something that closed leaves the end where it was.
     if (hold && (left > NEAR || content < hold.height)) held.set(null);
@@ -152,13 +159,18 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
       list?.scrollToOffset({ offset: to, animated: !reduceMotion() });
     }
   };
-  const toStart = () => climbing.set(true);
+  let climbed = false;
+  const toStart = () => {
+    climbed = false;
+    climbing.set(true);
+  };
   effect(() => {
     if (!climbing()) return;
     const now = view.state();
     if (now.loadingEarlier) return;
-    if (now.hasEarlier && now.earlierError == null) {
-      view.feed.loadEarlier();
+    if (now.hasEarlier && !climbed) {
+      climbed = true;
+      view.feed.loadBackTo(null);
       return;
     }
     stay();
@@ -167,18 +179,21 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
     climbing.set(false);
   });
   view.hold = () => held.set({ height: content });
-  view.goTo = (key) => {
+  view.goTo = (key, how) => {
     const index = once(view.rows.keys).indexOf(key);
     if (index < 0) return;
+    climbing.set(false);
+    stay();
     held.set({ height: 0 });
-    list?.scrollToIndex({ index, viewOffset: ABOVE, animated: !reduceMotion() });
+    list?.scrollToIndex({ index, viewOffset: how?.above ?? ABOVE, animated: how?.animated !== false && !reduceMotion() });
   };
   cleanup(() => {
     view.hold = () => {};
     view.goTo = () => {};
+    props.onReady(null);
   });
 
-  props.onReady({ away, first, toEnd, page, toStart });
+  props.onReady({ away, atEnd, inView, first, toEnd, page, toStart });
   // The message field has the page keys while the user writes.
   if (view.chat) {
     provideChatScroll(view.chat, (to) => {
@@ -211,20 +226,30 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
       fadingEdgeLength={{ start: 24, end: 0 }}
       initialScrollAtEnd={startAt < 0}
       initialScrollIndex={startAt < 0 ? undefined : startAt}
-      maintainVisibleContentPosition={held() ? undefined : { autoscrollToBottomThreshold: NEAR, animated: view.state().working && !reduceMotion() }}
+      maintainVisibleContentPosition={held() || view.finding() ? undefined : { autoscrollToBottomThreshold: NEAR, animated: view.state().working && !reduceMotion() }}
       header={<Head view={view} />}
       footer={<Foot view={view} />}
       loadMoreAtStartThreshold={2}
       onLoadMoreAtStart={() => {
         const now = once(view.state);
-        if (now.hasEarlier && !now.loadingEarlier && now.earlierError == null) view.feed.loadEarlier();
+        if (now.hasEarlier && !now.loadingEarlier && now.earlierError == null && !once(view.found)) view.feed.loadEarlier();
+      }}
+      onViewableItemsChange={({ viewableItems }) => {
+        const [first, last] = [viewableItems[0], viewableItems.at(-1)];
+        inView.set(first && last ? { first: first.key, last: last.key } : null);
       }}
       onScroll={(event) => {
         // Neither the way back nor a row that was measured: the reader scrolled.
         const still = event.contentSize.height === scrolled;
         if (back && !asked && still && event.offset.y !== offset) arrived();
         asked = false;
-        if (still && event.offset.y < offset) stay();
+        const step = still ? event.offset.y - offset : 0;
+        const left = event.contentSize.height - event.offset.y - event.size.height;
+        // Any step up lets go of the end, and coming back to it follows it again.
+        if (step < 0) {
+          stay();
+          if (left > 1) held.set({ height: 0 });
+        } else if (step > 0 && left <= 1 && once(held)) held.set(null);
         offset = event.offset.y;
         shown = event.size.height;
         content = scrolled = event.contentSize.height;

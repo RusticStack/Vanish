@@ -1,26 +1,34 @@
 // The pictures and files of a message.
 import { Image, signal, Text, View } from "nsh";
 import type { ChatFile, ChatPrompt } from "vanish-native";
-import { Button, cx, fileIcon, Icon, tooltip } from "../../ui";
-import { loading, openOutside, save, type Asset } from "./assets";
-import { Playable, show } from "./images";
-import { act, once, type ChatView } from "./view";
+import { attempt } from "../../shell/api";
+import { Button, ContextMenu, cx, fileIcon, Icon, tooltip } from "../../ui";
+import { loading, mediaMenu, openOutside, save, type Asset } from "./assets";
+import { Picture, Playable, show } from "./images";
+import { TextButton } from "./parts";
+import { once, type ChatView } from "./view";
 
 const assetOf = (file: ChatFile): Asset => ({ kind: "attachment", at: file.id, name: file.name, media: file.kind === "video" || file.kind === "audio" ? file.kind : undefined });
 
 function Tile(props: { view: ChatView; file: ChatFile; files: readonly ChatFile[]; class: string; alone?: boolean }) {
   const picture = loading(props.view, () => assetOf(props.file));
   return (
-    <View
-      role="button"
-      accessibilityLabel={`Preview ${props.file.name}`}
-      class={cx("items-center justify-center overflow-hidden focus-visible:ring-2 focus-visible:ring-ring", props.class)}
-      onPress={() => show(props.view, assetOf(props.file), props.files.map(assetOf))}
-    >
-      <If when={picture.failed() ? null : picture.src()} else={<Text class="px-2 text-center text-2xs text-muted-foreground/70">{props.file.name}</Text>}>
-        {(src) => <Image src={src()} class={props.alone ? "max-h-48 min-h-6 min-w-6 max-w-80 object-contain" : "h-full w-full object-cover"} onError={picture.onError} />}
-      </If>
-    </View>
+    <ContextMenu
+      class={cx("overflow-hidden", props.class)}
+      items={mediaMenu(props.view, assetOf(props.file))}
+      trigger={
+        <View
+          role="button"
+          accessibilityLabel={`Preview ${props.file.name}`}
+          class={cx("items-center justify-center focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", !props.alone && "h-full w-full")}
+          onPress={() => show(props.view, assetOf(props.file), props.files.map(assetOf))}
+        >
+          <If when={picture.failed() ? null : picture.src()} else={<Text class="px-2 text-center text-2xs text-muted-foreground/70">{props.file.name}</Text>}>
+            {(src) => <Image src={src()} class={props.alone ? "max-h-48 min-h-6 min-w-6 max-w-80 object-contain" : "h-full w-full object-cover"} onError={picture.onError} />}
+          </If>
+        </View>
+      }
+    />
   );
 }
 
@@ -68,21 +76,39 @@ function Pictures(props: { view: ChatView; files: readonly ChatFile[] }) {
 
 /** "PDF · 1.2 MB" */
 const about = (file: ChatFile) => {
+  if (file.pasted) return file.size;
   const ending = /\.([a-z\d]{1,8})$/i.exec(file.name)?.[1];
   return `${ending ? ending.toUpperCase() : "File"} · ${file.size}`;
 };
+
+/** The files of an answered question, small. */
+export function AnswerFiles(props: { view: ChatView; files: readonly ChatFile[] }) {
+  const pictures = () => props.files.filter((file) => file.kind === "image");
+  return (
+    <View class="flex-row flex-wrap items-center gap-2 pl-3">
+      <Each of={props.files} key={(file) => file.id}>
+        {(file) => (
+          <If when={file().kind === "image"} else={<TextButton class="max-w-60" tone="foreground" label={file().name} hint={about(file())} onPress={() => openFileOf(props.view, file())} />}>
+            <Picture view={props.view} asset={assetOf(file())} beside={pictures().map(assetOf)} class="max-h-20 max-w-32 rounded-sm" />
+          </If>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+function openFileOf(view: ChatView, file: ChatFile) {
+  if (file.kind === "file") void attempt(`Could not open ${file.name}`, openOutside(view, assetOf(file)));
+  else show(view, assetOf(file));
+}
 
 function Card(props: { view: ChatView; file: ChatFile }) {
   const busy = signal(false);
   const download = async () => {
     if (once(busy)) return;
     busy.set(true);
-    await act(props.view, `Could not download ${props.file.name}`, save(props.view, assetOf(props.file)));
+    await attempt(`Could not download ${props.file.name}`, save(props.view, assetOf(props.file)));
     busy.set(false);
-  };
-  const open = () => {
-    if (props.file.kind === "audio") show(props.view, assetOf(props.file));
-    else void act(props.view, `Could not open ${props.file.name}`, openOutside(props.view, assetOf(props.file)));
   };
   return (
     <View class="w-64 flex-row items-center gap-3 rounded-2xl bg-message-surface py-2 pl-2 pr-1" tooltip={tooltip(props.file.name)}>
@@ -90,13 +116,13 @@ function Card(props: { view: ChatView; file: ChatFile }) {
         role="button"
         class="group min-w-0 flex-1 flex-row items-center gap-3 rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
         accessibilityLabel={`${props.file.kind === "audio" ? "Play" : "Preview"} ${props.file.name}`}
-        onPress={open}
+        onPress={() => openFileOf(props.view, props.file)}
       >
         <View class="size-9 items-center justify-center rounded-lg bg-background/60">
           <Icon name={props.file.kind === "audio" ? "play" : fileIcon(props.file.name)} />
         </View>
         <View class="min-w-0 flex-1">
-          <Text class="truncate text-sm font-medium text-foreground group-hover:underline">{props.file.name}</Text>
+          <Text class="truncate text-sm font-medium text-foreground group-hover:underline">{props.file.pasted ? "Pasted text" : props.file.name}</Text>
           <Text class="truncate text-xs text-muted-foreground">{about(props.file)}</Text>
         </View>
       </View>

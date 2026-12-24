@@ -41,4 +41,6 @@ export interface ChatProps {
   projectId: string | null;
   /** It stands in the right panel, beside the main chat. */
   embedded?: boolean;
+  /** The keyboard is in it or in its composer, so shortcuts mean this chat. Only for one in the panel. */
+  focused?: boolean;
 }

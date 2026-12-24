@@ -15,6 +15,7 @@ mod visits;
 
 pub use decode::Picture;
 pub use input::{Button, Hand, HeldKey, KeyPress, Modifiers, Point, Shown};
+pub(crate) use note::NOTE_DETAILS;
 pub use note::{note_details, note_summary};
 pub use servers::{LocalServer, local_servers};
 pub use tab::{BrowserTab, Chooser, Link, TabEvent, TabState};

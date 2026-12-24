@@ -4,16 +4,22 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use vanish_contracts::AssetResource;
 
 use super::*;
+use crate::composer::{FileKind, Prepared, upload};
 use crate::{FeedEvent, SaveStep};
 
 const REPORT: &[u8] = b"line one\nline two\n";
 
 pub(super) fn answer(tag: &str) -> Option<Exit> {
-    (tag == "assets.createUrl").then(|| {
-        Exit::success(&json!({
+    match tag {
+        "assets.createUrl" => Some(Exit::success(&json!({
             "relativeUrl": "/api/assets/signed/report.txt", "expiresAt": 1_800_000_000_000_u64,
-        }))
-    })
+        }))),
+        "attachments.createUploadUrl" => Some(Exit::success(&json!({
+            "attachmentId": "file-2", "relativeUrl": "/api/attachments/upload/signed",
+            "expiresAt": 1_800_000_000_000_u64,
+        }))),
+        _ => None,
+    }
 }
 
 pub(super) async fn is_plain(stream: &TcpStream) -> bool {
@@ -26,9 +32,13 @@ pub(super) async fn is_plain(stream: &TcpStream) -> bool {
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
     let start = String::from_utf8_lossy(&start);
-    ["GET /api/assets/", "GET /api/preview-stream/down", "POST /api/"]
-        .iter()
-        .any(|plain| start.starts_with(plain))
+    [
+        "GET /api/assets/",
+        "GET /api/preview-stream/down",
+        "POST /api/",
+    ]
+    .iter()
+    .any(|plain| start.starts_with(plain))
 }
 
 pub(super) async fn serve(mut stream: TcpStream) {
@@ -40,6 +50,13 @@ pub(super) async fn serve(mut stream: TcpStream) {
     assert!(head.contains("x-vanish-app: "), "every client names itself");
     if head.contains(" /api/preview-stream/") {
         return preview::serve_files(stream, &head).await;
+    }
+    if head.starts_with("POST ") {
+        let mut body = vec![0; REPORT.len()];
+        stream.read_exact(&mut body).await.unwrap();
+        assert_eq!(body, REPORT);
+        let reply = b"HTTP/1.1 204 No Content\r\n\r\n";
+        return stream.write_all(reply).await.unwrap();
     }
     let head = format!(
         "HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n",
@@ -94,4 +111,41 @@ fn a_file_comes_down_whole_or_not_at_all() {
 
     let nowhere = folder.path().join("missing").join("report.txt");
     assert!(matches!(save(&nowhere), Some(FeedEvent::Failed(_))));
+}
+
+#[test]
+fn an_attached_file_goes_up() {
+    let fake = Arc::new(Fake::small());
+    let host = host(&fake);
+    let client = Client::start(Options::default()).unwrap();
+    client.add_server(target(host.address));
+    until("the connection", || {
+        phase(&client) == Some(Phase::Connected)
+    });
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("report.txt");
+    std::fs::write(&path, REPORT).unwrap();
+    let prepared = Prepared {
+        id: "local".to_owned(),
+        name: "report.txt".to_owned(),
+        kind: FileKind::File,
+        mime: "text/plain".to_owned(),
+        path,
+        owned: false,
+        size: REPORT.len() as u64,
+        digest: None,
+    };
+    let going = upload(&client, server_key(), prepared);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap();
+    let stored = runtime
+        .block_on(async { tokio::time::timeout(Duration::from_secs(30), going.reply).await })
+        .unwrap()
+        .unwrap();
+    let vanish_contracts::ChatAttachment::File(stored) = stored else {
+        panic!("{stored:?}");
+    };
+    assert_eq!(&*stored.id, "file-2");
 }

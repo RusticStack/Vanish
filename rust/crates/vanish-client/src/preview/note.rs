@@ -23,6 +23,16 @@ pub fn note_summary(note: &Note) -> String {
     parts.collect::<Vec<_>>().join(", ")
 }
 
+/// The names of the fields in [`note_details`].
+pub(crate) const NOTE_DETAILS: [&str; 6] = [
+    "styleChanges",
+    "elements",
+    "elementIds",
+    "regionCount",
+    "strokeCount",
+    "styleChangeDetails",
+];
+
 /// The fields of the message's record that the agent and the chat read, but nobody edits.
 #[must_use]
 pub fn note_details(note: &Note) -> Value {

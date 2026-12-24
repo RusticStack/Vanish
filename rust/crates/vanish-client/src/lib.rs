@@ -27,6 +27,7 @@ mod model;
 mod optimistic;
 pub mod panel;
 pub mod preview;
+mod rewind;
 pub mod settings;
 mod shell;
 mod shell_sync;
@@ -42,6 +43,7 @@ pub mod workflows;
 
 pub use attention::{Attention, Notification};
 pub use changes::{Appended, Changes, ChatChanges, ServerChanges, TextTarget};
+pub use chat_sync::History;
 pub use client::{Client, Feed, Options, Pending, StartError};
 pub use commands::{Attachment, Delivery, NewChat, Receipt, SendMessage, ThreadCommand, Workspace};
 pub use errors::CommandError;

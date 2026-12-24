@@ -2,12 +2,13 @@
 // background, and that the chat is snoozed or settled.
 import { announce, cleanup, computed, effect, Scroll, signal, Text, View, type JSX } from "nsh";
 import type { ChatNeeds, ChatRest, ChatStop, ChatTask, ChatWaiting } from "vanish-native";
-import { client, timeAgo } from "../../shell/api";
+import { attempt, client, timeAgo } from "../../shell/api";
 import { Button, cx, focusRing, Icon, toast, type IconName } from "../../ui";
 import { Command } from "./details";
+import { MissingFolder } from "./folder";
 import { openChat, openWeb } from "./links";
 import { Counting, TextButton } from "./parts";
-import { act, once, type ChatView } from "./view";
+import { once, type ChatView } from "./view";
 
 const text = "text-xs text-muted-foreground";
 
@@ -38,7 +39,7 @@ function Action(props: { label: string; busy: string; hint?: string; run: () => 
 function Stopping(props: { view: ChatView; stop: ChatStop }) {
   const force = async () => {
     let said: string | null | undefined = null;
-    const done = await act(props.view, "Could not force stop the agent", props.view.feed.forceStop(props.stop.run).then((words) => (said = words)));
+    const done = await attempt("Could not force stop the agent", props.view.feed.forceStop(props.stop.run).then((words) => (said = words)));
     if (done && said) toast({ type: "info", title: "Turn stopped", description: said });
   };
   return (
@@ -160,7 +161,7 @@ function Background(props: { view: ChatView; waiting: ChatWaiting; /** One Stop 
           />
         </If>
         <If when={props.stop}>
-          <Action label="Stop" busy="Stopping..." hint="Stop background work" run={() => act(props.view, "Failed to stop background work.", props.view.feed.stop())} />
+          <Action label="Stop" busy="Stopping..." hint="Stop background work" run={() => attempt("Failed to stop background work", props.view.feed.stop())} />
         </If>
       </Line>
       <If when={open() && more()}>
@@ -187,8 +188,8 @@ function Background(props: { view: ChatView; waiting: ChatWaiting; /** One Stop 
 const left = (ms: number) => {
   const minutes = Math.max(1, Math.ceil(ms / 60_000));
   if (minutes < 60) return `${minutes}m`;
-  const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours}h` : `${Math.round(hours / 24)}d`;
+  const hours = Math.ceil(minutes / 60);
+  return hours < 48 ? `${hours}h` : `${Math.ceil(hours / 24)}d`;
 };
 
 const actions = {
@@ -213,7 +214,7 @@ function Resting(props: { view: ChatView; rest: ChatRest }) {
       <Icon name={action().icon} size="sm" />
       <Text class={text}>{title()}</Text>
       <Text class={text}>·</Text>
-      <Action label={action().label} busy={action().busy} run={() => act(props.view, action().failure, props.view.feed.resume())} />
+      <Action label={action().label} busy={action().busy} run={() => attempt(action().failure, props.view.feed.resume())} />
     </View>
   );
 }
@@ -260,6 +261,7 @@ export function Now(props: { view: ChatView }) {
       <If when={state().stop ? null : state().yours}>{(yours) => <Background view={props.view} waiting={yours()} stop={!state().waiting} />}</If>
       <If when={state().stop ? null : state().waiting}>{(waiting) => <Background view={props.view} waiting={waiting()} stop />}</If>
       <If when={state().rest}>{(rest) => <Resting view={props.view} rest={rest()} />}</If>
+      <If when={state().missing}>{(folder) => <MissingFolder view={props.view} folder={folder()} />}</If>
     </>
   );
 }
