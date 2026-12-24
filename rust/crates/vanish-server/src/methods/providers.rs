@@ -88,7 +88,7 @@ fn read_again() -> Env {
     #[cfg(windows)]
     let saved = vanish_machine::saved_paths();
     #[cfg(unix)]
-    let saved = crate::login::path();
+    let saved: Vec<_> = crate::login::path().into_iter().collect();
     for path in saved {
         vanish_providers::env::add_folders(&mut env, std::env::split_paths(&path));
     }
