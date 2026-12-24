@@ -217,7 +217,7 @@
 {"name":"miow","version":"0.6.1","license":"MIT OR Apache-2.0","url":"https://github.com/yoshuawuyts/miow","parts":["app"],"text":30},
 {"name":"moxcms","version":"0.8.2","license":"BSD-3-Clause OR Apache-2.0","url":"https://github.com/awxkee/moxcms.git","parts":["app"],"text":131},
 {"name":"multiversion_no_op","version":"1.0.0","license":"Apache-2.0 OR MIT","url":"https://github.com/hsivonen/multiversion_no_op","parts":["app","server"],"text":132},
-{"name":"Native Shell","version":"","license":"Apache-2.0","url":"","parts":["app"],"text":114},
+{"name":"Native Shell","version":"","license":"Apache-2.0","url":"https://github.com/longbridge/nsh","parts":["app"],"text":114},
 {"name":"ndk-context","version":"0.1.1","license":"MIT OR Apache-2.0","url":"https://github.com/rust-windowing/android-ndk-rs","parts":["app","server"],"text":114},
 {"name":"neo_frizbee","version":"0.13.3","license":"MIT","url":"https://github.com/saghen/frizbee","parts":["server"],"text":133},
 {"name":"netwatcher","version":"0.8.0","license":"MIT","url":"https://github.com/thombles/netwatcher","parts":["server"],"text":134},
