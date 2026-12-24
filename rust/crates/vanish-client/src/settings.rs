@@ -263,7 +263,8 @@ impl Settings {
         };
         let built_in = read(&self.built_in, path);
         let on_server = read(&server.shown, path);
-        let mut layers = vec![(Source::BuiltIn, built_in.clone())];
+        let otherwise = without_a_choice(path).unwrap_or_else(|| built_in.clone());
+        let mut layers = vec![(Source::BuiltIn, otherwise)];
         if let Some(project) = scope.project() {
             if let Some(value) = server.project_file_value(project, path) {
                 layers.push((Source::ProjectFile, value));
@@ -471,7 +472,7 @@ impl Server {
     }
 
     fn project_file_value(&self, project: &str, path: &str) -> Option<Value> {
-        PROJECT_FILE_KEYS.iter().find(|(key, _)| *key == path)?;
+        without_a_choice(path)?;
         self.project_files.get(project)?.get(path).cloned()
     }
 
@@ -483,14 +484,14 @@ impl Server {
             if is_own {
                 return (value, Source::Project);
             }
-            if on_server.is_null()
-                && let Some((_, otherwise)) = PROJECT_FILE_KEYS.iter().find(|(key, _)| *key == path)
-            {
-                return match self.project_file_value(project, path) {
-                    Some(value) => (value, Source::ProjectFile),
-                    None => ((*otherwise).into(), Source::BuiltIn),
-                };
-            }
+        }
+        if on_server.is_null()
+            && let Some(otherwise) = without_a_choice(path)
+        {
+            let of_file = project.and_then(|project| self.project_file_value(project, path));
+            return of_file.map_or((otherwise, Source::BuiltIn), |value| {
+                (value, Source::ProjectFile)
+            });
         }
         let source = if on_server == read(built_in, path) {
             Source::BuiltIn
@@ -644,6 +645,12 @@ fn worktree_rule(path: &str) -> Option<&str> {
 
 fn is_project_path(path: &str) -> bool {
     worktree_rule(path).is_some() || PROJECT_KEYS.contains(&split(path).0)
+}
+
+/// What holds for a setting of the project file while neither the file nor anyone else says.
+fn without_a_choice(path: &str) -> Option<Value> {
+    let (_, otherwise) = PROJECT_FILE_KEYS.iter().find(|(key, _)| *key == path)?;
+    Some((*otherwise).into())
 }
 
 /// The value at `path`; a list of names reads as whether it holds the name.
