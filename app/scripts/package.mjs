@@ -5,7 +5,8 @@
 //
 // --linux names what rust/scripts/build-linux.sh wrote; without it the script is run here. Windows
 // and Linux packages carry it for computers reached over SSH.
-// --trial makes VanishTrial with an id of its own, which can be installed beside the real one.
+// --trial makes VanishTrial with an id of its own, which can be installed beside the real one. It
+// opens no links and leaves the focus where it is.
 //
 // NSH names the nsh program, ISCC the compiler of Inno Setup 6, when they are not where such
 // programs usually are. CARGO_TARGET_DIR is where Rust builds and where parts are kept.
@@ -131,7 +132,8 @@ if (missing.length > 0) {
   process.exit(1);
 }
 console.log(`${name} ${version} (${build}) for ${target}`);
-const change = values.trial ? { name, id: "dev.rusticstack.vanish.trial", schemes: ["vanish-trial"] } : {};
+const { window } = JSON.parse(readFileSync(join(app, "nsh.json"), "utf8"));
+const change = values.trial ? { name, id: "dev.rusticstack.vanish.trial", schemes: undefined, window: { ...window, activate: false } } : {};
 
 if (target === "android") {
   process.env.NSH = nsh;
