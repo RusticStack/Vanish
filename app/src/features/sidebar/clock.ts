@@ -1,8 +1,8 @@
 // Times as rows show them. A clock runs only while something on screen reads it.
 import { setting } from "../../shell/api";
-import { useClock } from "../../shell/time";
+import { timeUntil as until, useClock } from "../../shell/time";
 
-export { useClock };
+export { until, useClock };
 
 export const MINUTE = 60_000;
 
@@ -27,12 +27,4 @@ export function lasting(since: number, now: number): string {
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
-}
-
-/** "in 20m", "in 3h", "in 2d": when a snoozed thread comes back. */
-export function until(time: number, now: number): string {
-  const minutes = Math.ceil(Math.max(0, time - now) / MINUTE);
-  if (minutes < 60) return `in ${Math.max(1, minutes)}m`;
-  const hours = Math.round(minutes / 60);
-  return hours < 24 ? `in ${hours}h` : `in ${Math.round(hours / 24)}d`;
 }

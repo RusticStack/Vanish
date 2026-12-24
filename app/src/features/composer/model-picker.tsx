@@ -1,7 +1,7 @@
 // Which account, model and effort the next message goes to.
 import { batch, cleanup, computed, effect, keymap, signal, Text, untracked, View, type InputRef, type ListRef, List } from "nsh";
 import { Button as Press } from "nsh/base";
-import { Badge, Button, cx, focusRing, Icon, Popover, ProviderIcon, ScrollArea, SearchInput, Select, Switch, tooltip } from "../../ui";
+import { Badge, Button, cx, focusRing, Icon, monogram, Popover, ProviderIcon, ScrollArea, SearchInput, Select, Switch, tooltip } from "../../ui";
 import { attempt, provideKeyContext, registerCommands, shortcutFor } from "../../shell/api";
 import type { Composing, Model, ModelOption, ProviderInstance } from "./data";
 import { onModel, optionValue, reasoningOption, withOption } from "./logic";
@@ -15,6 +15,15 @@ interface Row {
   id: string;
   instance: ProviderInstance;
   model: Model;
+}
+
+/** The vendor's mark, or for the replay agent, which has none, the letters of its name. */
+function ProviderMark(props: { instance: ProviderInstance; size: "md" | "lg" }) {
+  return (
+    <If when={props.instance.driver} else={<Text class="shrink-0 text-2xs font-semibold text-muted-foreground">{monogram(props.instance.label)}</Text>}>
+      {(driver) => <ProviderIcon provider={driver()} size={props.size} />}
+    </If>
+  );
 }
 
 const idOf = (instance: ProviderInstance, model: Model) => `${instance.instanceId}/${model.slug}`;
@@ -180,7 +189,7 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
           keys={shortcutFor("modelPicker.toggle")}
           testID="model"
         >
-          <If when={instance()}>{(account) => <ProviderIcon provider={account().driver} size="md" />}</If>
+          <If when={instance()}>{(account) => <ProviderMark instance={account()} size="md" />}</If>
           <Text class="min-w-0 truncate text-sm font-medium text-foreground/80">{name()}</Text>
           <If when={optionsText(providers(), selection())}><Text class="shrink-0 text-sm text-muted-foreground">{optionsText(providers(), selection())}</Text></If>
         </Button>
@@ -209,7 +218,7 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
                   disabled={blocked(candidate()) !== null}
                   onPress={() => batch(() => (tab.set(candidate().instanceId), query.set(""), at.set(0)))}
                 >
-                  <ProviderIcon provider={candidate().driver} size="lg" />
+                  <ProviderMark instance={candidate()} size="lg" />
                 </Button>
               </View>
             )}
@@ -263,7 +272,7 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
                     search?.focus();
                   }}
                 >
-                  <ProviderIcon provider={row().instance.driver} size="md" />
+                  <ProviderMark instance={row().instance} size="md" />
                   <Text class="min-w-0 shrink truncate text-sm text-popover-foreground">{row().model.name}</Text>
                   <If when={row().id === current()}><Icon name="check" size="sm" tone="foreground" /></If>
                   <If when={row().model.subProvider}><Text class="shrink truncate text-xs text-muted-foreground">{row().model.subProvider}</Text></If>

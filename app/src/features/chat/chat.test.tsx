@@ -1,6 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
-const settled = { "vanish.settings": JSON.stringify({ introSeen: true, threadPanelOpen: false }) };
+const settled = { "vanish.settings": JSON.stringify({ introSeen: true, threadPanelOpen: false }), "vanish.sidebar": JSON.stringify({ settledOpen: true }) };
 
 /** The app with one of the invented chats of `samples` open. */
 async function chat(title: string) {
