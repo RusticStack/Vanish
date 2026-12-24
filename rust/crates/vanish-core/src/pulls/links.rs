@@ -1,0 +1,361 @@
+//! The pull requests the stored threads name, and what a reading writes to them.
+
+use vanish_contracts::{
+    DateTimeUtc, OrchestrationV2AppThread, OrchestrationV2ThreadHandoff, PullRequestActor,
+    PullRequestChecksState, PullRequestMergeability, PullRequestReviewDecision, PullRequestState,
+    ThreadId, ThreadLinkedPullRequest, ThreadPullRequestLink, ThreadPullRequestLinkSource,
+    ThreadPullRequestSnapshot, ThreadPullRequestWatch,
+};
+use vanish_db::rusqlite::{Connection, params};
+use vanish_github::model::{ChecksState, Mergeability, ReviewDecision, State};
+use vanish_github::pull::{PullRef, PullRequest};
+
+use crate::decide::pull_requests::{legacy_link, links_of};
+use crate::decide::thread_state::is_subagent_lineage;
+use crate::model::Error;
+use crate::store::reads;
+
+/// The filter of the index `threads_pull_requests`, word for word.
+macro_rules! with_pull_requests {
+    ($rest:literal) => {
+        concat!(
+            "SELECT body FROM threads WHERE deleted_at IS NULL
+    AND (json_extract(body, '$.pullRequests[0]') IS NOT NULL
+      OR json_extract(body, '$.linkedPullRequest') IS NOT NULL
+      OR json_extract(body, '$.branchPullRequest') IS NOT NULL) ",
+            $rest
+        )
+    };
+}
+
+/// The threads whose pull requests are still read.
+pub(super) const ACTIVE: &str =
+    with_pull_requests!("AND archived_at IS NULL AND settled_at IS NULL");
+/// The settled threads that link a pull request with this number.
+pub(super) const SETTLED: &str = with_pull_requests!(
+    "AND archived_at IS NULL AND settled_at IS NOT NULL AND EXISTS (
+      SELECT 1 FROM json_each(body, '$.pullRequests') WHERE json_extract(value, '$.number') = ?1)"
+);
+/// All threads that link a pull request with this number.
+pub(super) const LINKING: &str = with_pull_requests!(
+    "AND EXISTS (
+      SELECT 1 FROM json_each(body, '$.pullRequests') WHERE json_extract(value, '$.number') = ?1)"
+);
+
+/// Whether a thread moves to another of the user's servers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Moving {
+    Departing,
+    Departed,
+}
+
+/// A link of a thread that the user has not taken off it.
+#[derive(Debug, Clone)]
+pub(super) struct Linked {
+    pub pull: PullRef,
+    pub link: ThreadPullRequestLink,
+    /// A side chat's copy of its settled parent's link, which nobody looks at.
+    pub idle: bool,
+}
+
+/// A thread that is not settled, with its pull requests.
+#[derive(Debug, Clone)]
+pub(super) struct Chat {
+    pub id: ThreadId,
+    pub is_subagent: bool,
+    pub moving: Option<Moving>,
+    pub links: Vec<Linked>,
+    /// The pull request found for the branch. A link hides it.
+    pub branch: Option<(PullRef, ThreadLinkedPullRequest)>,
+}
+
+impl Chat {
+    fn of(conn: &Connection, thread: &OrchestrationV2AppThread) -> Result<Self, Error> {
+        let mut links = Vec::new();
+        for link in links_of(thread).iter() {
+            if link.source != ThreadPullRequestLinkSource::StackDismissed {
+                links.push(Linked {
+                    pull: pull_ref(link),
+                    idle: is_idle_copy(conn, thread, link, 0)?,
+                    link: link.clone(),
+                });
+            }
+        }
+        let branch = thread
+            .branch_pull_request
+            .clone()
+            .flatten()
+            .and_then(|branch| {
+                let link = legacy_link(&branch);
+                let pull = pull_ref(&link);
+                let hidden = links_of(thread).iter().any(|other| {
+                    other.source != ThreadPullRequestLinkSource::StackDismissed
+                        || pull_ref(other) == pull
+                });
+                (!hidden).then_some((pull, branch))
+            });
+        Ok(Self {
+            id: thread.id.clone(),
+            is_subagent: is_subagent_lineage(&thread.lineage),
+            moving: match thread.handoff {
+                Some(OrchestrationV2ThreadHandoff::Departing(_)) => Some(Moving::Departing),
+                Some(OrchestrationV2ThreadHandoff::Departed(_)) => Some(Moving::Departed),
+                _ => None,
+            },
+            links,
+            branch,
+        })
+    }
+
+    pub(super) fn watches(&self) -> impl Iterator<Item = (&Linked, &ThreadPullRequestWatch)> {
+        self.links
+            .iter()
+            .filter_map(|linked| Some((linked, linked.link.watch.as_ref()?)))
+    }
+}
+
+/// The name under which a link is asked for.
+pub(crate) fn pull_ref(link: &ThreadPullRequestLink) -> PullRef {
+    PullRef::new(
+        link.host.trim().to_lowercase(),
+        link.repository.trim().to_lowercase(),
+        link.number,
+    )
+}
+
+fn is_settled(thread: &OrchestrationV2AppThread) -> bool {
+    use vanish_contracts::OrchestrationV2AppThreadSettledOverride as Override;
+    thread.settled_at.is_some() || thread.settled_override == Some(Override::Settled)
+}
+
+/// A side chat's unwatched copy of its parent's link (same `linkedAt`) is read only while the
+/// parent's is.
+fn is_idle_copy(
+    conn: &Connection,
+    thread: &OrchestrationV2AppThread,
+    link: &ThreadPullRequestLink,
+    depth: u32,
+) -> Result<bool, Error> {
+    if thread.lineage.side_chat != Some(true) || link.watch.is_some() || depth > 8 {
+        return Ok(false);
+    }
+    let Some(parent_id) = &thread.lineage.parent_thread_id else {
+        return Ok(false);
+    };
+    let Some(parent) = reads::thread(conn, parent_id)? else {
+        return Ok(false);
+    };
+    let pull = pull_ref(link);
+    let links = links_of(&parent);
+    let original = links
+        .iter()
+        .find(|other| other.linked_at == link.linked_at && pull_ref(other) == pull);
+    match original {
+        Some(_) if is_settled(&parent) => Ok(true),
+        Some(original) => is_idle_copy(conn, &parent, original, depth + 1),
+        None => Ok(false),
+    }
+}
+
+pub(super) fn threads(
+    conn: &Connection,
+    sql: &str,
+    params: impl vanish_db::rusqlite::Params,
+) -> Result<Vec<OrchestrationV2AppThread>, Error> {
+    let mut statement = conn.prepare_cached(sql)?;
+    let bodies = statement
+        .query_map(params, |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    bodies
+        .iter()
+        .map(|body| {
+            vanish_contracts::json::from_str(body).map_err(|error| Error::StoredRecord {
+                table: "threads",
+                cause: error.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// The threads whose pull requests are still read.
+pub(super) fn active(conn: &Connection) -> Result<Vec<Chat>, Error> {
+    threads(conn, ACTIVE, [])?
+        .iter()
+        .filter(|thread| !is_settled(thread))
+        .map(|thread| Chat::of(conn, thread))
+        .collect()
+}
+
+/// The links of settled threads to `pull`.
+pub(super) fn settled_links(
+    conn: &Connection,
+    pull: &PullRef,
+) -> Result<Vec<(ThreadId, ThreadPullRequestLink)>, Error> {
+    links_to(conn, SETTLED, pull)
+}
+
+/// Whether some thread, an archived one too, has a link to `pull` of its own.
+pub(crate) fn is_linked(conn: &Connection, pull: &PullRef) -> Result<bool, Error> {
+    Ok(!links_to(conn, LINKING, pull)?.is_empty())
+}
+
+fn links_to(
+    conn: &Connection,
+    sql: &str,
+    pull: &PullRef,
+) -> Result<Vec<(ThreadId, ThreadPullRequestLink)>, Error> {
+    let number = i64::try_from(pull.number).unwrap_or(i64::MAX);
+    let threads = threads(conn, sql, params![number])?;
+    Ok(threads
+        .iter()
+        .flat_map(|thread| {
+            links_of(thread)
+                .iter()
+                .filter(|link| {
+                    link.source != ThreadPullRequestLinkSource::StackDismissed
+                        && pull_ref(link) == *pull
+                })
+                .map(|link| (thread.id.clone(), link.clone()))
+                .collect::<Vec<_>>()
+        })
+        .collect())
+}
+
+pub(super) fn state(state: State) -> PullRequestState {
+    match state {
+        State::Open => PullRequestState::Open,
+        State::Closed => PullRequestState::Closed,
+        State::Merged => PullRequestState::Merged,
+    }
+}
+
+/// What a thread keeps of a reading. GitHub briefly answers "unknown" after a push to the base:
+/// what was known of an otherwise unchanged pull request then stays.
+pub(super) fn snapshot(
+    pull: &PullRequest,
+    previous: Option<&ThreadPullRequestSnapshot>,
+    now: DateTimeUtc,
+) -> ThreadPullRequestSnapshot {
+    let mergeability = match pull.mergeability {
+        Mergeability::Mergeable => PullRequestMergeability::Mergeable,
+        Mergeability::Conflicting => PullRequestMergeability::Conflicting,
+        Mergeability::Unknown => previous
+            .filter(|previous| {
+                pull.state == State::Open
+                    && previous.state == PullRequestState::Open
+                    && previous.updated_at.as_deref() == Some(pull.updated_at.as_str())
+            })
+            .and_then(|previous| previous.mergeability)
+            .unwrap_or(PullRequestMergeability::Unknown),
+    };
+    ThreadPullRequestSnapshot {
+        state: state(pull.state),
+        title: pull.title.clone(),
+        head_branch: pull.head_branch.clone(),
+        base_branch: pull.base_branch.clone(),
+        is_draft: pull.is_draft,
+        updated_at: Some(pull.updated_at.clone()),
+        synced_at: now.to_string(),
+        closed_at: Some(pull.closed_at.clone()),
+        merged_at: Some(pull.merged_at.clone()),
+        author: Some(pull.author.clone().map(|login| PullRequestActor {
+            is_bot: None,
+            login,
+            name: None,
+            avatar_url: None,
+        })),
+        additions: None,
+        deletions: None,
+        changed_files: None,
+        review_decision: Some(pull.review_decision.map(|decision| match decision {
+            ReviewDecision::Approved => PullRequestReviewDecision::Approved,
+            ReviewDecision::ChangesRequested => PullRequestReviewDecision::ChangesRequested,
+            ReviewDecision::ReviewRequired => PullRequestReviewDecision::ReviewRequired,
+        })),
+        checks_state: Some(pull.checks_state.map(|checks| match checks {
+            ChecksState::Passing => PullRequestChecksState::Passing,
+            ChecksState::Failing => PullRequestChecksState::Failing,
+            ChecksState::Pending => PullRequestChecksState::Pending,
+        })),
+        mergeability: Some(mergeability),
+        rebase_required: None,
+    }
+}
+
+/// Whether two readings say the same, whenever they were made. What is absent and what is null
+/// mean the same, and so do the counts and pictures only older snapshots carry.
+pub(super) fn says_the_same(
+    left: &ThreadPullRequestSnapshot,
+    right: &ThreadPullRequestSnapshot,
+) -> bool {
+    let plain = |snapshot: &ThreadPullRequestSnapshot| ThreadPullRequestSnapshot {
+        synced_at: String::new(),
+        closed_at: Some(snapshot.closed_at.clone().flatten()),
+        merged_at: Some(snapshot.merged_at.clone().flatten()),
+        author: Some(
+            snapshot
+                .author
+                .clone()
+                .flatten()
+                .map(|author| PullRequestActor {
+                    is_bot: None,
+                    name: None,
+                    avatar_url: None,
+                    ..author
+                }),
+        ),
+        additions: None,
+        deletions: None,
+        changed_files: None,
+        review_decision: Some(snapshot.review_decision.flatten()),
+        checks_state: Some(snapshot.checks_state.flatten()),
+        rebase_required: None,
+        ..snapshot.clone()
+    };
+    plain(left) == plain(right)
+}
+
+/// GitHub's own address of the pull request, when the link has another one.
+pub(super) fn renamed_url(link: &ThreadPullRequestLink, pull: &PullRequest) -> Option<String> {
+    (pull.url != link.url
+        && PullRef::from_url(&pull.url).is_some_and(|found| found.number == link.number))
+    .then(|| pull.url.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::store::Store;
+    use vanish_db::Database;
+
+    #[tokio::test]
+    async fn every_read_uses_its_index() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path().join("store.sqlite")).unwrap();
+        let store = Store::open(db).await.unwrap();
+        for (sql, index) in [
+            (ACTIVE, "threads_pull_requests"),
+            (SETTLED, "threads_pull_requests"),
+            (LINKING, "threads_pull_requests"),
+            (crate::pulls::branches::WITH_BRANCH, "threads_unsettled"),
+        ] {
+            let sql = sql.replace("?1", "'1'");
+            let explain = format!("EXPLAIN QUERY PLAN {sql}");
+            let plan: Vec<String> = store
+                .read(move |conn| {
+                    let mut statement = conn.prepare(&explain)?;
+                    let steps = statement.query_map([], |row| row.get(3))?;
+                    Ok(steps.collect::<Result<_, _>>()?)
+                })
+                .await
+                .unwrap();
+            assert!(plan[0].contains(index), "{sql}\n{plan:#?}");
+            assert!(
+                !plan.iter().any(|step| step.contains("TEMP B-TREE")),
+                "{plan:#?}"
+            );
+        }
+    }
+}

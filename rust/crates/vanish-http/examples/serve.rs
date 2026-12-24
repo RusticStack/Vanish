@@ -1,4 +1,5 @@
-//! A bare server on the real Tailscale, for trying and measuring: `cargo run --example serve`.
+//! A bare server on the real Tailscale, for trying and measuring: `cargo run --release --example
+//! serve` (a development build needs `VANISH_TAILNET=1`).
 //! Prints where it listens, again whenever that changes, and stops when stdin closes.
 #![allow(clippy::unwrap_used, clippy::panic)]
 

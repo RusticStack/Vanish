@@ -435,7 +435,7 @@ fn receipt(answer: &Json) -> Result<Receipt, CommandError> {
     .map_err(|error| CommandError::Unreadable(error.to_string()))
 }
 
-fn new_command_id() -> Result<String, CommandError> {
+pub(crate) fn new_command_id() -> Result<String, CommandError> {
     crate::time::uuid().map_err(|error| CommandError::Unreadable(error.to_string()))
 }
 
@@ -484,7 +484,18 @@ fn running_run(core: &Core, chat: &ChatKey) -> Option<Id> {
 pub(crate) async fn thread_command(
     core: Rc<Core>,
     chat: ChatKey,
+    command: ThreadCommand,
+) -> Result<Receipt, CommandError> {
+    let id = new_command_id()?;
+    thread_command_as(core, chat, command, &id).await
+}
+
+/// `id` is what the server's later word on the command names.
+pub(crate) async fn thread_command_as(
+    core: Rc<Core>,
+    chat: ChatKey,
     mut command: ThreadCommand,
+    id: &str,
 ) -> Result<Receipt, CommandError> {
     if let ThreadCommand::Interrupt { run: run @ None } = &mut command {
         *run = running_run(&core, &chat);
@@ -499,7 +510,7 @@ pub(crate) async fn thread_command(
         let lane = lane(&core, &chat).ok_or(CommandError::Stopped)?;
         let _turn = lane.lock().await;
         let session = current_session(&core, &chat.server)?;
-        let wire = command.wire(&chat.thread, &new_command_id()?);
+        let wire = command.wire(&chat.thread, id);
         let answer = request::<methods::DispatchCommand>(
             &core,
             &chat.server,
@@ -756,6 +767,7 @@ pub(crate) async fn send_message(
         message_id: message_id.clone(),
         text: message.text.clone(),
         attachments: Arc::new(shown),
+        context: message.context.clone().map(Arc::new),
         created_at: crate::time::now(),
     };
     add_pending(&core, &chat, pending, message.new_chat.is_some());

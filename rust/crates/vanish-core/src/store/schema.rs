@@ -5,14 +5,8 @@ use vanish_db::Schema;
 
 pub(super) const SCHEMA: Schema = Schema {
     owner: "core",
-    steps: &[TABLES, WORKTREES],
+    steps: &[TABLES],
 };
-
-/// Launches and rewinds ask who else works in a folder.
-const WORKTREES: &str = "
-CREATE INDEX threads_worktree ON threads (worktree)
-  WHERE worktree IS NOT NULL AND deleted_at IS NULL;
-";
 
 const TABLES: &str = "
 CREATE TABLE events (
@@ -95,10 +89,29 @@ CREATE INDEX threads_live ON threads (updated_at)
   WHERE deleted_at IS NULL AND archived_at IS NULL;
 CREATE INDEX threads_settled ON threads (settled_at) WHERE settled_at IS NOT NULL;
 CREATE INDEX threads_parent ON threads (parent_id) WHERE parent_id IS NOT NULL;
+-- Who else works in the worktree of a chat that settled.
+CREATE INDEX threads_worktree ON threads (worktree)
+  WHERE worktree IS NOT NULL AND deleted_at IS NULL;
 CREATE INDEX threads_origin ON threads (origin) WHERE origin IS NOT NULL;
 -- Usage-limit recovery looks for the threads with one armed.
 CREATE INDEX threads_limit_recovery ON threads (id)
   WHERE json_extract(body, '$.limitRecovery') IS NOT NULL;
+-- The threads somebody still works in: looked through for branches and for what may settle.
+CREATE INDEX threads_unsettled ON threads (updated_at)
+  WHERE deleted_at IS NULL AND archived_at IS NULL AND settled_at IS NULL;
+-- The threads with a pull request, those still read (neither archived nor settled) first.
+CREATE INDEX threads_pull_requests ON threads (archived_at, settled_at)
+  WHERE deleted_at IS NULL
+    AND (json_extract(body, '$.pullRequests[0]') IS NOT NULL
+      OR json_extract(body, '$.linkedPullRequest') IS NOT NULL
+      OR json_extract(body, '$.branchPullRequest') IS NOT NULL);
+
+-- Settlements whose settle script has not started. Written with the settlement, so that a stop in
+-- between loses none; a thread that moves to another worktree loses its row in the same write.
+CREATE TABLE settle_scripts (
+  thread_id TEXT PRIMARY KEY,
+  settled_at INTEGER NOT NULL
+) WITHOUT ROWID;
 
 -- The thread's shell row, derived after every write that can change it.
 CREATE TABLE shell (

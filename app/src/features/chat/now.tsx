@@ -1,13 +1,17 @@
 // The lines after the last row: who waits for the user, a stop that takes long, work in the
 // background, and that the chat is snoozed or settled.
 import { announce, cleanup, computed, effect, Scroll, signal, Text, View, type JSX } from "nsh";
-import type { ChatNeeds, ChatRest, ChatStop, ChatTask, ChatWaiting } from "vanish-native";
-import { client, timeAgo } from "../../shell/api";
-import { Button, cx, focusRing, Icon, toast, type IconName } from "../../ui";
+import type { ChatAgent, ChatNeeds, ChatRest, ChatStop, ChatTask, ChatWaiting, ChatWatched } from "vanish-native";
+import { attempt, client, timeAgo } from "../../shell/api";
+import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, toast, tooltip, type IconName } from "../../ui";
+import { pulls } from "./chips";
 import { Command } from "./details";
-import { openChat, openWeb } from "./links";
+import { MissingFolder } from "./folder";
+import { openChat, opens, places } from "./links";
 import { Counting, TextButton } from "./parts";
-import { act, once, type ChatView } from "./view";
+import { once, type ChatView } from "./view";
+import { openWeb } from "./web";
+import { AboutAgent, AgentTime, states } from "./work";
 
 const text = "text-xs text-muted-foreground";
 
@@ -16,7 +20,7 @@ function Line(props: { icon: IconName; tint?: string; title: string; detail?: st
   return (
     <View class="min-h-6 w-full select-none flex-row items-center gap-1.5 px-1" role="status">
       <Icon name={props.icon} size="sm" class={props.tint} />
-      <Text class={cx("shrink-0", text)}>{props.title}</Text>
+      <Text class={cx(props.detail ? "max-w-[60%] shrink-0 truncate" : "min-w-0 shrink truncate", text)}>{props.title}</Text>
       <Text class={cx("min-w-0 flex-1 truncate opacity-70", text)}>{props.detail ?? ""}</Text>
       {props.children}
     </View>
@@ -24,7 +28,7 @@ function Line(props: { icon: IconName; tint?: string; title: string; detail?: st
 }
 
 /** An action that can be pressed once until it is done. */
-function Action(props: { label: string; busy: string; hint?: string; run: () => Promise<unknown> }) {
+function Action(props: { label: string; busy: string; run: () => Promise<unknown> }) {
   const running = signal(false);
   const press = async () => {
     if (once(running)) return;
@@ -32,13 +36,13 @@ function Action(props: { label: string; busy: string; hint?: string; run: () => 
     await props.run();
     running.set(false);
   };
-  return <TextButton class="text-xs font-medium" tone={running() ? "muted" : "foreground"} label={running() ? props.busy : props.label} hint={props.hint} onPress={() => void press()} />;
+  return <TextButton class="text-xs font-medium" tone={running() ? "muted" : "foreground"} label={running() ? props.busy : props.label} onPress={() => void press()} />;
 }
 
 function Stopping(props: { view: ChatView; stop: ChatStop }) {
   const force = async () => {
     let said: string | null | undefined = null;
-    const done = await act(props.view, "Could not force stop the agent", props.view.feed.forceStop(props.stop.run).then((words) => (said = words)));
+    const done = await attempt("Could not force stop the agent", props.view.feed.forceStop(props.stop.run).then((words) => (said = words)));
     if (done && said) toast({ type: "info", title: "Turn stopped", description: said });
   };
   return (
@@ -48,7 +52,7 @@ function Stopping(props: { view: ChatView; stop: ChatStop }) {
       title={props.stop.unresponsive ? "Agent not responding to Stop" : "Stopping"}
       detail={props.stop.unresponsive && props.stop.canForce ? "It may be short on memory. Force stop kills its processes." : null}
     >
-      <Counting since={props.stop.since} />
+      <Counting view={props.view} since={props.stop.since} />
       <If when={props.stop.unresponsive && props.stop.canForce}>
         <Action label="Force stop" busy="Force stopping..." run={force} />
       </If>
@@ -105,7 +109,7 @@ function Task(props: { view: ChatView; task: ChatTask }) {
           {props.task.needs === "question" ? "Open question" : props.task.needs ? "Open approval" : props.task.awaited ? "Waiting" : "Running"}
         </Text>
         <If when={props.task.startedAt != null}>
-          <Counting since={props.task.startedAt ?? 0} />
+          <Counting view={props.view} since={props.task.startedAt ?? 0} />
         </If>
       </View>
       <If when={props.task.command}>
@@ -119,11 +123,125 @@ function Task(props: { view: ChatView; task: ChatTask }) {
   );
 }
 
+/** A subagent: what it does, how it stands, and more about it under the pointer. */
+function AgentTask(props: { view: ChatView; task: ChatTask; agent: ChatAgent }) {
+  const link = () => (props.agent.thread ? { thread: props.agent.thread, server: props.agent.server, title: props.task.title } : null);
+  const state = () => (props.task.needs === "question" ? "Open question" : props.task.needs ? "Open approval" : states[props.agent.state]);
+  return (
+    <ContextMenu
+      class="w-full"
+      items={places(props.view, link())}
+      trigger={
+        <HoverCard
+          placement="top"
+          trigger={
+            <View
+              class={cx("min-h-6 w-full select-none flex-row items-center gap-1.5 rounded-md px-1.5", props.agent.thread && cx("hover:bg-accent/60", focusRing))}
+              role={props.agent.thread ? "button" : undefined}
+              accessibilityLabel={props.agent.thread ? `Open subagent: ${props.task.title}` : props.task.title}
+              accessibilityHint={state()}
+              {...opens(props.view, link)}
+            >
+              <Icon name="bot" size="sm" />
+              <Text class={cx("truncate", props.agent.detail ? "max-w-[50%] shrink-0" : "min-w-0 flex-1", text)}>{props.task.title}</Text>
+              <If when={props.agent.detail}>{(detail) => <Text class={cx("min-w-0 flex-1 truncate opacity-70", text)}>{detail()}</Text>}</If>
+              <Text class={cx("shrink-0 text-xs", props.task.needs ? "text-info-foreground" : props.agent.state === "failed" ? "text-destructive-foreground" : "text-muted-foreground")}>{state()}</Text>
+              <AgentTime view={props.view} agent={props.agent} />
+            </View>
+          }
+        >
+          <AboutAgent view={props.view} agent={props.agent} />
+        </HoverCard>
+      }
+    />
+  );
+}
+
+const reviews: Record<string, { says: string; tone: string }> = {
+  approved: { says: "Approved", tone: "text-success-foreground" },
+  "changes-requested": { says: "Changes requested", tone: "text-warning-foreground" },
+  "review-required": { says: "Awaiting review", tone: "text-muted-foreground" },
+};
+const checks: Record<string, { icon: IconName; tone: "success" | "destructive" | "warning"; says: string }> = {
+  passing: { icon: "circle-check", tone: "success", says: "Checks passed" },
+  failing: { icon: "circle-x", tone: "destructive", says: "Checks failing" },
+  pending: { icon: "clock", tone: "warning", says: "Checks running" },
+};
+
+/** A pull request the agent waits for. */
+function PullTask(props: { task: ChatTask; pull: ChatWatched }) {
+  const look = () => pulls[props.pull.state];
+  const status = () => (props.pull.conflict ? { says: `Conflicts with ${props.pull.base}`, tone: "text-destructive-foreground" } : reviews[props.pull.review ?? ""]);
+  return (
+    <HoverCard
+      placement="top"
+      trigger={
+        <View
+          class={cx("min-h-6 w-full select-none flex-row items-center gap-1.5 rounded-md px-1.5 hover:bg-accent/60", focusRing)}
+          role="button"
+          accessibilityLabel={`${props.pull.title}, open on GitHub`}
+          accessibilityHint={look().word}
+          onPress={() => void openWeb(props.task.link!)}
+        >
+          <Icon name={look().icon} size="sm" class={look().tint} />
+          <Text class={cx("min-w-0 flex-1 truncate", text)}>{props.pull.title}</Text>
+          <If when={status()}>{(status) => <Text class={cx("max-w-[40%] shrink-0 truncate text-xs", status().tone)}>{status().says}</Text>}</If>
+          <If when={props.pull.additions != null && props.pull.deletions != null}>
+            <View class="shrink-0 flex-row gap-1">
+              <Text class="text-xs text-success-foreground tabular-nums">{`+${props.pull.additions}`}</Text>
+              <Text class="text-xs text-destructive-foreground tabular-nums">{`−${props.pull.deletions}`}</Text>
+            </View>
+          </If>
+          <If when={checks[props.pull.checks ?? ""]}>
+            {(check) => <View accessible accessibilityLabel={check().says} tooltip={tooltip(check().says)}><Icon name={check().icon} size="sm" tone={check().tone} /></View>}
+          </If>
+        </View>
+      }
+    >
+      <View class="max-w-80 gap-1">
+        <Text class="text-xs font-medium text-popover-foreground">{props.pull.title}</Text>
+        <Text class="text-xs text-muted-foreground">{`${props.pull.repository} #${props.pull.number} · ${look().word}`}</Text>
+        <Text class="text-xs text-popover-foreground">{`${props.pull.base} ← ${props.pull.head}`}</Text>
+        <If when={props.pull.author}>{(author) => <Text class="text-xs text-muted-foreground">{`@${author()}`}</Text>}</If>
+      </View>
+    </HoverCard>
+  );
+}
+
 const sections = [
   { title: "Subagents", has: (task: ChatTask) => task.kind === "subagent" },
   { title: "Tasks", has: (task: ChatTask) => task.kind !== "subagent" && task.kind !== "pullRequest" },
   { title: "Watching pull requests", has: (task: ChatTask) => task.kind === "pullRequest" },
 ];
+
+// An agent is given this long to end its work before Stop can be pressed again.
+const STOPS_WITHIN = 10_000;
+
+/** Ends all background work. That the server took the request does not end it yet. */
+function StopWork(props: { view: ChatView }) {
+  const { view } = props;
+  const tasks = () => [view.state().yours, view.state().waiting].flatMap((waiting) => waiting?.tasks.map((task) => task.id) ?? []);
+  const stopping = computed(() => view.stopped()?.some((id) => tasks().includes(id)) ?? false);
+  const stop = async () => {
+    const told = once(tasks);
+    view.stopped.set(told);
+    if (!(await attempt("Failed to stop background work", view.feed.stop()))) return view.stopped.set(null);
+    setTimeout(() => {
+      if (once(view.stopped) === told) view.stopped.set(null);
+    }, STOPS_WITHIN);
+  };
+  return (
+    <TextButton
+      class="text-xs font-medium"
+      tone="foreground"
+      // During a turn this would stop the turn, which the message field does.
+      disabled={stopping() || view.state().runningRun != null}
+      label={stopping() ? "Stopping..." : "Stop"}
+      hint="Stop background work"
+      onPress={() => void stop()}
+    />
+  );
+}
 
 /** Commands, monitors and subagents that go on after the turn ended. */
 function Background(props: { view: ChatView; waiting: ChatWaiting; /** One Stop ends all of it, so it stands on one line only. */ stop: boolean }) {
@@ -145,7 +263,7 @@ function Background(props: { view: ChatView; waiting: ChatWaiting; /** One Stop 
         detail={props.waiting.detail}
       >
         <If when={props.waiting.startedAt != null}>
-          <Counting since={props.waiting.startedAt ?? 0} />
+          <Counting view={props.view} since={props.waiting.startedAt ?? 0} />
         </If>
         <If when={more()}>
           <TextButton
@@ -160,7 +278,7 @@ function Background(props: { view: ChatView; waiting: ChatWaiting; /** One Stop 
           />
         </If>
         <If when={props.stop}>
-          <Action label="Stop" busy="Stopping..." hint="Stop background work" run={() => act(props.view, "Failed to stop background work.", props.view.feed.stop())} />
+          <StopWork view={props.view} />
         </If>
       </Line>
       <If when={open() && more()}>
@@ -172,7 +290,18 @@ function Background(props: { view: ChatView; waiting: ChatWaiting; /** One Stop 
                   <Text class="px-1.5 pt-0.5 text-xs font-medium text-muted-foreground/75">{part().title}</Text>
                 </If>
                 <Each of={part().tasks} key={(task) => task.id}>
-                  {(task) => <Task view={props.view} task={task()} />}
+                  {(task) => (
+                    <If
+                      when={task().agent}
+                      else={
+                        <If when={task().pull} else={<Task view={props.view} task={task()} />}>
+                          {(pull) => <PullTask task={task()} pull={pull()} />}
+                        </If>
+                      }
+                    >
+                      {(agent) => <AgentTask view={props.view} task={task()} agent={agent()} />}
+                    </If>
+                  )}
                 </Each>
               </View>
             )}
@@ -187,8 +316,8 @@ function Background(props: { view: ChatView; waiting: ChatWaiting; /** One Stop 
 const left = (ms: number) => {
   const minutes = Math.max(1, Math.ceil(ms / 60_000));
   if (minutes < 60) return `${minutes}m`;
-  const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours}h` : `${Math.round(hours / 24)}d`;
+  const hours = Math.ceil(minutes / 60);
+  return hours < 48 ? `${hours}h` : `${Math.ceil(hours / 24)}d`;
 };
 
 const actions = {
@@ -201,19 +330,27 @@ function Resting(props: { view: ChatView; rest: ChatRest }) {
   const now = signal(Date.now());
   const timer = setInterval(() => now.set(Date.now()), 60_000);
   cleanup(() => clearInterval(timer));
+  effect(() => {
+    const until = props.rest.kind === "snoozed" && props.rest.at != null ? props.rest.at - Date.now() : null;
+    if (until === null || until > 60_000) return;
+    const timer = setTimeout(() => now.set(Date.now()), Math.max(0, until) + 1);
+    return () => clearTimeout(timer);
+  });
+  // Nobody tells when a snooze ends by itself.
+  const kind = () => (props.rest.kind === "snoozed" && props.rest.at != null && props.rest.at <= now() ? "woke" : props.rest.kind);
   const title = () => {
     const at = props.rest.at;
-    if (props.rest.kind === "woke") return "Woke from snooze";
-    if (props.rest.kind === "snoozed") return at == null ? "Snoozed" : `Snoozed, ${left(at - now())} left`;
+    if (kind() === "woke") return "Woke from snooze";
+    if (kind() === "snoozed") return at == null ? "Snoozed" : `Snoozed, ${left(at - now())} left`;
     return at == null ? "Settled" : `Settled ${timeAgo(at, now())}`;
   };
-  const action = () => actions[props.rest.kind];
+  const action = () => actions[kind()];
   return (
     <View class="min-h-6 w-full select-none flex-row items-center gap-1.5 px-1" role="status">
       <Icon name={action().icon} size="sm" />
       <Text class={text}>{title()}</Text>
       <Text class={text}>·</Text>
-      <Action label={action().label} busy={action().busy} run={() => act(props.view, action().failure, props.view.feed.resume())} />
+      <Action label={action().label} busy={action().busy} run={() => attempt(action().failure, props.view.feed.resume())} />
     </View>
   );
 }
@@ -252,14 +389,20 @@ function Syncing(props: { view: ChatView }) {
 
 export function Now(props: { view: ChatView }) {
   const state = () => props.view.state();
+  // One line for what needs the user, one for what goes on. A stop without an answer is the
+  // first, one in progress the second.
+  const dead = () => state().stop?.unresponsive === true;
+  const yours = () => (dead() ? null : state().yours);
+  const waiting = () => (state().stop && !dead() ? null : state().waiting);
   return (
     <>
       <Syncing view={props.view} />
-      <If when={state().needs}>{(needs) => <Needs view={props.view} needs={needs()} />}</If>
+      <If when={dead() || yours() ? null : state().needs}>{(needs) => <Needs view={props.view} needs={needs()} />}</If>
       <If when={state().stop}>{(stop) => <Stopping view={props.view} stop={stop()} />}</If>
-      <If when={state().stop ? null : state().yours}>{(yours) => <Background view={props.view} waiting={yours()} stop={!state().waiting} />}</If>
-      <If when={state().stop ? null : state().waiting}>{(waiting) => <Background view={props.view} waiting={waiting()} stop />}</If>
+      <If when={yours()}>{(yours) => <Background view={props.view} waiting={yours()} stop={!waiting()} />}</If>
+      <If when={waiting()}>{(waiting) => <Background view={props.view} waiting={waiting()} stop />}</If>
       <If when={state().rest}>{(rest) => <Resting view={props.view} rest={rest()} />}</If>
+      <If when={state().missing}>{(folder) => <MissingFolder view={props.view} folder={folder()} />}</If>
     </>
   );
 }

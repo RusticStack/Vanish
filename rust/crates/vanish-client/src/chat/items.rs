@@ -48,6 +48,7 @@ pub trait TurnItemExt {
     fn thread_id(&self) -> &str;
     fn run_id(&self) -> Option<&str>;
     fn node_id(&self) -> Option<&str>;
+    fn provider_turn_id(&self) -> Option<&str>;
     fn ordinal(&self) -> u64;
     fn status(&self) -> Status;
     fn updated_at(&self) -> DateTimeUtc;
@@ -65,6 +66,9 @@ impl TurnItemExt for TurnItem {
     }
     fn node_id(&self) -> Option<&str> {
         each_kind!(self, item => item.node_id.as_ref().map(|id| id.as_str()))
+    }
+    fn provider_turn_id(&self) -> Option<&str> {
+        each_kind!(self, item => item.provider_turn_id.as_ref().map(|id| id.as_str()))
     }
     fn ordinal(&self) -> u64 {
         each_kind!(self, item => item.ordinal)

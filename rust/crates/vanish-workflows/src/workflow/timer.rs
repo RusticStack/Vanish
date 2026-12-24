@@ -1,14 +1,15 @@
-//! What happens because time passed: retries and timeouts, schedules, and the once-a-minute
-//! look at GitHub for each wait on a pull request.
+//! What happens because time passed: retries and timeouts, and schedules. Waits on a pull request
+//! follow the readings of the host.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use vanish_db::rusqlite::OptionalExtension as _;
 use vanish_github::model::{Check, CheckStatus, Mergeability, State as PrState};
-use vanish_github::pull::PullRef;
+use vanish_github::pull::{Detail, PullRef, PullRequest};
 
 use super::def::{Definition, Trigger, Until};
 use super::store::{self, State, Step};
@@ -17,13 +18,8 @@ use crate::host::Repository;
 use crate::schedule;
 use crate::time;
 
-const LOOK_EVERY_MS: i64 = 60_000;
 /// How long GitHub lists no checks before there are taken to be none.
 const NO_CHECKS_SETTLES_MS: i64 = 2 * 60_000;
-#[derive(Default)]
-pub struct Looks {
-    pulls: HashMap<(String, String), i64>,
-}
 
 pub(super) fn state_id(definition: &Definition, trigger: &Trigger) -> Option<String> {
     match trigger {
@@ -210,7 +206,7 @@ impl Workflows {
                 .await?;
             }
         }
-        let pulls = self.look_at_pull_requests().await?;
+        self.follow_pull_requests().await?;
         let now = self.now_ms();
         let stored = self
             .read(move |c| {
@@ -252,7 +248,7 @@ impl Workflows {
                 .filter(|at| time::millis(*at) > now)
                 .min()
         };
-        Ok([steps.map(time::from_millis), next_schedule, pulls]
+        Ok([steps.map(time::from_millis), next_schedule]
             .into_iter()
             .flatten()
             .min())
@@ -324,7 +320,9 @@ impl Workflows {
         Ok(())
     }
 
-    async fn look_at_pull_requests(&self) -> Result<Option<Timestamp>, Error> {
+    /// Gives each open wait on a pull request a task that follows it, and stops those of waits
+    /// that are over.
+    async fn follow_pull_requests(&self) -> Result<(), Error> {
         let waits: Vec<(String, Step)> = self
             .read(|c| {
                 let mut statement = c.prepare_cached(
@@ -344,33 +342,32 @@ impl Workflows {
                 Ok(all)
             })
             .await?;
-        let now = self.now_ms();
-        let mut next: Option<i64> = None;
-        for (run_id, step) in waits {
-            let key = (run_id, step.name.clone());
-            let last = self.memory().timer.pulls.get(&key).copied();
-            let again = match last {
-                Some(last) if now - last < LOOK_EVERY_MS => last + LOOK_EVERY_MS,
-                _ => {
-                    self.memory().timer.pulls.insert(key.clone(), now);
-                    let workflows = self.clone();
-                    tokio::spawn(async move {
-                        if let Err(error) = workflows.look_at_pull_request(&key, &step).await {
-                            tracing::warn!(%error, run = key.0, "could not look at a pull request");
-                        }
-                    });
-                    now + LOOK_EVERY_MS
+        let mut waits: HashMap<(String, String), Step> = waits
+            .into_iter()
+            .map(|(run_id, step)| ((run_id, step.name.clone()), step))
+            .collect();
+        let mut memory = self.memory();
+        let following = &mut memory.following;
+        following.retain(|key, task| {
+            let goes_on = !task.is_finished() && waits.remove(key).is_some();
+            if !goes_on {
+                task.abort();
+            }
+            goes_on
+        });
+        for (key, step) in waits {
+            let (workflows, of) = (self.clone(), key.clone());
+            let task = tokio::spawn(async move {
+                if let Err(error) = workflows.follow_pull_request(&of, &step).await {
+                    tracing::warn!(%error, run = of.0, "could not follow a pull request");
                 }
-            };
-            next = Some(next.map_or(again, |n| n.min(again)));
+            });
+            following.insert(key, task.abort_handle());
         }
-        if next.is_none() {
-            self.memory().timer.pulls.clear();
-        }
-        Ok(next.map(time::from_millis))
+        Ok(())
     }
 
-    async fn look_at_pull_request(&self, key: &(String, String), step: &Step) -> Result<(), Error> {
+    async fn follow_pull_request(&self, key: &(String, String), step: &Step) -> Result<(), Error> {
         let State::PullRequest {
             host,
             repository,
@@ -381,29 +378,70 @@ impl Workflows {
         else {
             return Ok(());
         };
-        let found = self
-            .inner
-            .config
-            .github
-            .detail(&PullRef::new(host, repository, *number))
-            .await
-            .map_err(|e| Error::Invalid(e.to_string()))?;
-        let pull = found.pull_request;
-        let state = match pull.state {
-            PrState::Open => "open",
-            PrState::Closed => "closed",
-            PrState::Merged => "merged",
-        };
-        let checks = checks(&found.checks);
-        let now = self.now_ms();
-        // Kept with the step, so a restart does not start the settling time over.
-        let since = (checks == "none").then(|| no_checks_since.unwrap_or(now));
-        if !settled(until, state, checks, since.map_or(0, |since| now - since)) {
-            if since != *no_checks_since {
+        let pull = PullRef::new(host, repository, *number);
+        let mut readings = self.inner.host.follow_pull_request(pull);
+        let mut since = *no_checks_since;
+        let mut last: Option<Arc<Detail>> = None;
+        loop {
+            // That there are still no checks is no news, so no reading tells it.
+            let left = since
+                .filter(|_| last.is_some() && until == "checks")
+                .map(|since| since + NO_CHECKS_SETTLES_MS - self.now_ms());
+            let settling = async {
+                match left {
+                    Some(left) => {
+                        let left = Duration::from_millis(u64::try_from(left).unwrap_or(0));
+                        tokio::time::sleep(left).await;
+                    }
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                reading = readings.recv() => match reading {
+                    Some(Ok(detail)) => last = Some(detail),
+                    Some(Err(error)) => {
+                        tracing::warn!(%error, run = key.0, "could not read a pull request");
+                        continue;
+                    }
+                    // The server stops.
+                    None => return Ok(()),
+                },
+                () = settling => {}
+            }
+            let Some(found) = &last else { continue };
+            let state = match found.pull_request.state {
+                PrState::Open => "open",
+                PrState::Closed => "closed",
+                PrState::Merged => "merged",
+            };
+            let checks = checks(&found.checks);
+            let now = self.now_ms();
+            // Kept with the step, so a restart does not start the settling time over.
+            let since_now = (checks == "none").then(|| since.unwrap_or(now));
+            if settled(
+                until,
+                state,
+                checks,
+                since_now.map_or(0, |since| now - since),
+            ) {
+                // What follows drives the run on, which nobody may cut off.
+                self.memory().following.remove(key);
+                return self.end_wait(key, &found.pull_request, state, checks).await;
+            }
+            if since_now != since {
+                since = since_now;
                 self.note_no_checks(key, since).await?;
             }
-            return Ok(());
         }
+    }
+
+    async fn end_wait(
+        &self,
+        key: &(String, String),
+        pull: &PullRequest,
+        state: &str,
+        checks: &str,
+    ) -> Result<(), Error> {
         let mergeability = match pull.mergeability {
             Mergeability::Mergeable => "mergeable",
             Mergeability::Conflicting => "conflicting",
@@ -418,7 +456,7 @@ impl Workflows {
         let _gate = self.inner.gate.lock().await;
         let (run_id, name) = key.clone();
         let mut reference = signals::reference(&pull.url);
-        reference.title = pull.title;
+        reference.title.clone_from(&pull.title);
         reference.state = Some(state.to_owned());
         let woke = self
             .write(move |tx| {

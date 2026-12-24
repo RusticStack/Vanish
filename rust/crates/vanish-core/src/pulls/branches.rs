@@ -1,0 +1,646 @@
+//! The pull request of a thread's branch (`ThreadPullRequestService.ts`).
+//!
+//! Looked up when a thread gets another branch or worktree, when its run ends, and, for one
+//! opened elsewhere, now and then while somebody has the app in front of them. Lookups wait for
+//! each other, so that those of a moment are one request.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use tokio::sync::broadcast::error::{RecvError, TryRecvError};
+use tokio::task::JoinSet;
+use tokio::time::Instant;
+use vanish_contracts::{
+    OrchestrationV2AppThread, OrchestrationV2Command, OrchestrationV2CommandThreadPullRequestLink,
+    OrchestrationV2CommandThreadPullRequestSync,
+    OrchestrationV2CommandThreadPullRequestSyncExpected,
+    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, ProjectId, PullRequestState,
+    ThreadId, ThreadLinkedPullRequest, ThreadPullRequestLinkSource, ThreadPullRequestSnapshot, lit,
+};
+use vanish_db::rusqlite::Connection;
+use vanish_github::branches::BranchOf;
+use vanish_github::model::State;
+use vanish_github::pull::{PullRef, PullRequest};
+use vanish_github::repo::Locator;
+
+use super::due::millis;
+use super::links::{self, pull_ref};
+use super::{PullRequests, command_id, sleep_for};
+use crate::decide::pull_requests::{legacy_link, links_of};
+use crate::decide::task_result::is_terminal_run;
+use crate::decide::thread_state::is_subagent_lineage;
+use crate::model::{DomainEvent, Error, ProjectRecord, Publication};
+use crate::store::reads;
+
+/// The events of a run's end come within moments of each other.
+const GATHER: Duration = Duration::from_millis(if cfg!(feature = "testing") { 0 } else { 500 });
+/// Looks look for new pull requests this often.
+const LOOK_EVERY: i64 = 60_000;
+/// A branch without a pull request is looked up again after a twelfth of the time its threads
+/// have rested, within these bounds.
+const RECHECK_MIN: i64 = 30 * 60_000;
+const RECHECK_MAX: i64 = 24 * 60 * 60_000;
+/// So that one look does not start git for every branch there is.
+const RECHECKS_PER_LOOK: usize = 8;
+
+/// The threads that are neither settled nor archived and have a branch.
+pub(super) const WITH_BRANCH: &str = "SELECT body FROM threads
+  WHERE deleted_at IS NULL AND archived_at IS NULL AND settled_at IS NULL
+    AND json_extract(body, '$.branch') IS NOT NULL";
+
+/// What decides which pull request a thread's branch has.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Place {
+    project: ProjectId,
+    worktree: Option<String>,
+    branch: Option<String>,
+}
+
+fn place(thread: &OrchestrationV2AppThread) -> Place {
+    Place {
+        project: thread.project_id.clone(),
+        worktree: thread.worktree_path.clone(),
+        branch: thread.branch.clone(),
+    }
+}
+
+/// What is known of earlier lookups. Lost at a restart, which only makes the next look ask.
+#[derive(Default)]
+struct Lookups {
+    /// The threads to look up, and whether to ask again where there was none.
+    wanted: HashMap<ThreadId, bool>,
+    places: HashMap<ThreadId, Place>,
+    read_at: HashMap<Place, i64>,
+    looked_at: Option<i64>,
+}
+
+impl Lookups {
+    fn want(&mut self, thread_id: &ThreadId, refresh: bool) {
+        *self.wanted.entry(thread_id.clone()).or_default() |= refresh;
+    }
+
+    fn publication(&mut self, publication: &Publication) {
+        for stored in &publication.events {
+            match &stored.event {
+                DomainEvent::ThreadCreated(event) => self.want(&event.thread_id, false),
+                DomainEvent::ThreadArchived(event) => match event.r#type {
+                    ThreadEvent::ThreadUnarchived => self.want(&event.thread_id, false),
+                    ThreadEvent::ThreadUnsettled => self.want(&event.thread_id, true),
+                    // A new title is no reason to look.
+                    ThreadEvent::ThreadMetadataUpdated
+                        if self.places.get(&event.thread_id) != Some(&place(&event.payload)) =>
+                    {
+                        self.want(&event.thread_id, false);
+                    }
+                    ThreadEvent::ThreadArchived | ThreadEvent::ThreadDeleted => {
+                        self.places.remove(&event.thread_id);
+                    }
+                    _ => {}
+                },
+                DomainEvent::CheckpointCaptured(event) => self.want(&event.thread_id, true),
+                DomainEvent::RunUpdated(event) if is_terminal_run(event.payload.status) => {
+                    self.want(&event.thread_id, true);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Picks the branches to look up for somebody who came to look, the longest unread first.
+    fn look(&mut self, threads: &[OrchestrationV2AppThread], now: i64) {
+        let mut branches: HashMap<Place, (i64, Vec<&ThreadId>)> = HashMap::new();
+        for thread in threads {
+            // The state of an open one is read with the others.
+            let open = thread.branch_pull_request.as_ref().and_then(Option::as_ref);
+            let open = open.is_some_and(|reference| {
+                reference
+                    .snapshot
+                    .as_ref()
+                    .is_none_or(|snapshot| snapshot.state == PullRequestState::Open)
+            });
+            if !open && !is_subagent_lineage(&thread.lineage) {
+                let branch = branches
+                    .entry(place(thread))
+                    .or_insert((i64::MIN, Vec::new()));
+                branch.0 = branch.0.max(thread.updated_at.epoch_millis());
+                branch.1.push(&thread.id);
+            }
+        }
+        self.read_at.retain(|place, _| branches.contains_key(place));
+        let mut due: Vec<_> = branches
+            .into_iter()
+            .filter_map(|(place, (active_at, threads))| {
+                let every = ((now - active_at) / 12).clamp(RECHECK_MIN, RECHECK_MAX);
+                let read_at = self.read_at.get(&place).copied();
+                read_at
+                    .is_none_or(|read_at| now - read_at >= every)
+                    .then_some((read_at, std::cmp::Reverse(active_at), place, threads))
+            })
+            .collect();
+        due.sort_by_key(|(read_at, active_at, ..)| (*read_at, *active_at));
+        for (_, _, place, threads) in due.into_iter().take(RECHECKS_PER_LOOK) {
+            // Before the lookup, so that one that keeps failing leaves room for others.
+            self.read_at.insert(place, now);
+            for thread_id in threads {
+                self.want(thread_id, true);
+            }
+        }
+    }
+}
+
+/// A thread to look up, as it was read.
+struct Candidate {
+    thread: OrchestrationV2AppThread,
+    project: ProjectRecord,
+    sequence: u64,
+    refresh: bool,
+    /// Its own checkouts of the project's tracked folders.
+    folders: Vec<PathBuf>,
+}
+
+fn candidate(
+    conn: &Connection,
+    thread_id: &ThreadId,
+    refresh: bool,
+) -> Result<Option<Candidate>, Error> {
+    let Some(thread) = reads::thread(conn, thread_id)? else {
+        return Ok(None);
+    };
+    if thread.deleted_at.is_some() || thread.archived_at.is_some() {
+        return Ok(None);
+    }
+    let project = reads::project(conn, &thread.project_id)?;
+    let Some(project) = project.filter(|project| project.deleted_at.is_none()) else {
+        return Ok(None);
+    };
+    let mut folders: Vec<PathBuf> = Vec::new();
+    if !project.tracked_folders.is_empty() {
+        for scope in reads::checkpoint_scopes(conn, thread_id)? {
+            // Anybody can move the project's own checkout to another branch at any time.
+            let own = scope.repository_path.as_ref().is_some_and(|repository| {
+                *repository != scope.cwd
+                    && project
+                        .tracked_folders
+                        .iter()
+                        .any(|folder| folder.path == *repository)
+            });
+            let cwd = PathBuf::from(scope.cwd);
+            if own && !folders.contains(&cwd) {
+                folders.push(cwd);
+            }
+        }
+    }
+    Ok(Some(Candidate {
+        sequence: reads::latest_sequence(conn, Some(thread_id))?,
+        thread,
+        project,
+        refresh,
+        folders,
+    }))
+}
+
+fn with_branch(conn: &Connection) -> Result<Vec<OrchestrationV2AppThread>, Error> {
+    links::threads(conn, WITH_BRANCH, [])
+}
+
+fn is_same(left: &ThreadLinkedPullRequest, right: &ThreadLinkedPullRequest) -> bool {
+    left.project_id == right.project_id
+        && left.repository.eq_ignore_ascii_case(&right.repository)
+        && left.number == right.number
+        && left.url == right.url
+}
+
+fn ended_before(pull: &PullRequest, thread: &OrchestrationV2AppThread) -> bool {
+    let ended_at = match pull.state {
+        State::Open => None,
+        State::Merged => pull.merged_at.as_deref(),
+        State::Closed => pull.closed_at.as_deref(),
+    };
+    millis(ended_at).is_some_and(|at| at < thread.created_at.epoch_millis())
+}
+
+/// A worktree can be gone while its folder is still there; git then works in the project.
+async fn checkout_of(candidate: &Candidate) -> PathBuf {
+    if let Some(worktree) = &candidate.thread.worktree_path {
+        let worktree = Path::new(worktree);
+        // What cannot be read counts as there.
+        if tokio::fs::try_exists(worktree.join(".git"))
+            .await
+            .unwrap_or(true)
+        {
+            return worktree.to_owned();
+        }
+    }
+    PathBuf::from(&candidate.project.workspace_root)
+}
+
+impl PullRequests {
+    /// Looks up the pull requests of branches until the future is dropped.
+    pub(super) async fn follow_branches(&self) -> Result<(), Error> {
+        let mut published = self.env.store.subscribe();
+        let mut looks = self.looks();
+        let mut lookups = Lookups::default();
+        let mut job: JoinSet<Vec<(ThreadId, Place)>> = JoinSet::new();
+        let mut start_at: Option<Instant> = None;
+        loop {
+            #[cfg(feature = "testing")]
+            let asked = self.quiet.asked();
+            loop {
+                match published.try_recv() {
+                    Ok(publication) => lookups.publication(&publication),
+                    // What was missed is found by the next look.
+                    Err(TryRecvError::Lagged(_)) => {}
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Closed) => return Ok(()),
+                }
+            }
+            if looks.has_changed().unwrap_or(false) {
+                looks.mark_unchanged();
+                self.look_for_new(&mut lookups).await;
+            }
+            if lookups.wanted.is_empty() {
+                #[cfg(feature = "testing")]
+                if job.is_empty() {
+                    self.quiet.branches.send_replace(asked);
+                }
+            } else if job.is_empty() {
+                let at = *start_at.get_or_insert_with(|| Instant::now() + GATHER);
+                if at <= Instant::now() {
+                    start_at = None;
+                    let this = self.clone();
+                    let wanted = std::mem::take(&mut lookups.wanted);
+                    job.spawn(async move { this.find(wanted).await });
+                }
+            }
+            let sleep = start_at
+                .filter(|_| job.is_empty())
+                .map(|at| at.saturating_duration_since(Instant::now()));
+            tokio::select! {
+                publication = published.recv() => match publication {
+                    Ok(publication) => lookups.publication(&publication),
+                    Err(RecvError::Lagged(_)) => {}
+                    Err(RecvError::Closed) => return Ok(()),
+                },
+                Some(found) = job.join_next() => match found {
+                    Ok(found) => {
+                        let now = self.now();
+                        for (thread_id, place) in found {
+                            lookups.read_at.insert(place.clone(), now);
+                            lookups.places.insert(thread_id, place);
+                        }
+                    }
+                    Err(error) => tracing::warn!(%error, "a branch lookup failed"),
+                },
+                Ok(()) = looks.changed() => looks.mark_changed(),
+                () = self.branches_wake.notified() => {}
+                () = sleep_for(sleep) => {}
+            }
+        }
+    }
+
+    async fn look_for_new(&self, lookups: &mut Lookups) {
+        let now = self.now();
+        if lookups.looked_at.is_some_and(|at| now - at < LOOK_EVERY) {
+            return;
+        }
+        lookups.looked_at = Some(now);
+        match self.env.store.read(with_branch).await {
+            Ok(threads) => lookups.look(&threads, now),
+            Err(error) => tracing::warn!(%error, "the branches of the threads were not read"),
+        }
+    }
+
+    /// Looks up the branch of a thread now, for a decision that depends on it.
+    pub(crate) async fn look_up(&self, thread_id: &ThreadId) {
+        self.find(HashMap::from([(thread_id.clone(), true)])).await;
+    }
+
+    /// The pull request of these threads' branches ended. A newer one may have taken its place,
+    /// so its end is stored only when the branch still leads to it.
+    pub(super) async fn find_successors(&self, threads: Vec<ThreadId>) {
+        let wanted = threads.into_iter().map(|id| (id, true)).collect();
+        let candidates = self.candidates(wanted).await;
+        for candidate in &candidates {
+            self.source.forget_branches(&checkout_of(candidate).await);
+        }
+        self.find_branches(&candidates).await;
+    }
+
+    /// Looks up the branches of these threads and stores what is new. Returns where it looked.
+    async fn find(&self, wanted: HashMap<ThreadId, bool>) -> Vec<(ThreadId, Place)> {
+        let candidates = self.candidates(wanted).await;
+        self.find_branches(&candidates).await;
+        self.find_in_folders(&candidates).await;
+        candidates
+            .into_iter()
+            .map(|candidate| (candidate.thread.id.clone(), place(&candidate.thread)))
+            .collect()
+    }
+
+    async fn candidates(&self, wanted: HashMap<ThreadId, bool>) -> Vec<Candidate> {
+        let read = self.env.store.read(move |conn| {
+            wanted
+                .iter()
+                .filter_map(|(id, refresh)| candidate(conn, id, *refresh).transpose())
+                .collect::<Result<Vec<_>, _>>()
+        });
+        read.await.unwrap_or_else(|error| {
+            tracing::warn!(%error, "the threads of a branch lookup were not read");
+            Vec::new()
+        })
+    }
+
+    async fn find_branches(&self, candidates: &[Candidate]) {
+        let mut repositories: HashMap<&str, Option<Locator>> = HashMap::new();
+        let mut lookups: Vec<(&Candidate, PathBuf, &Locator)> = Vec::new();
+        for candidate in candidates {
+            let root = candidate.project.workspace_root.as_str();
+            let known = candidate.thread.branch_pull_request.as_ref();
+            match &candidate.thread.branch {
+                Some(_) => {
+                    if !repositories.contains_key(root) {
+                        let repository = self.source.repository(Path::new(root), None).await;
+                        repositories.insert(root, repository);
+                    }
+                }
+                // Its branch is gone, and with it the pull request.
+                None if known.is_some_and(Option::is_some) => {
+                    self.save(candidate, None, None).await;
+                }
+                None => {}
+            }
+        }
+        for candidate in candidates {
+            let root = candidate.project.workspace_root.as_str();
+            if candidate.thread.branch.is_some()
+                && let Some(Some(repository)) = repositories.get(root)
+            {
+                lookups.push((candidate, checkout_of(candidate).await, repository));
+            }
+        }
+        for refresh in [true, false] {
+            let lookups: Vec<_> = lookups
+                .iter()
+                .filter(|(candidate, ..)| candidate.refresh == refresh)
+                .collect();
+            let wanted: Vec<BranchOf> = lookups
+                .iter()
+                .map(|(candidate, cwd, _)| BranchOf {
+                    cwd: cwd.clone(),
+                    branch: candidate.thread.branch.clone().unwrap_or_default(),
+                })
+                .collect();
+            if wanted.is_empty() {
+                continue;
+            }
+            let answers = self.source.branch_pull_requests(&wanted, refresh).await;
+            for (((candidate, _, repository), of), answer) in
+                lookups.into_iter().zip(&wanted).zip(answers)
+            {
+                match answer {
+                    Ok(detected) => {
+                        self.associate(candidate, of, repository, detected.as_ref())
+                            .await;
+                    }
+                    // The thread keeps what it has.
+                    Err(error) => {
+                        tracing::info!(branch = of.branch, %error, "a branch was not looked up");
+                    }
+                }
+            }
+        }
+    }
+
+    async fn associate(
+        &self,
+        candidate: &Candidate,
+        of: &BranchOf,
+        repository: &Locator,
+        detected: Option<&PullRequest>,
+    ) {
+        let thread = &candidate.thread;
+        let known = thread.branch_pull_request.clone().flatten();
+        let name = repository.name_with_owner();
+        if detected.is_some_and(|pull| {
+            pull.host != repository.host || !pull.repository.eq_ignore_ascii_case(&name)
+        }) {
+            return;
+        }
+        let found = detected.map(|pull| {
+            let mut found = ThreadLinkedPullRequest {
+                project_id: candidate.project.project_id.clone(),
+                repository: name,
+                number: pull.number,
+                url: pull.url.clone(),
+                snapshot: None,
+            };
+            let previous = known.as_ref().filter(|known| is_same(known, &found));
+            let previous = previous.and_then(|known| known.snapshot.as_ref());
+            found.snapshot = Some(links::snapshot(pull, previous, self.env.clock.now()));
+            (pull, found)
+        });
+        let mut branch = found.as_ref().map(|(_, found)| found.clone());
+        // An old one of a branch name used again, unless the thread was made for it.
+        if let Some((pull, reference)) = &found
+            && ended_before(pull, thread)
+            && !known
+                .as_ref()
+                .is_some_and(|known| is_same(known, reference))
+            && !self
+                .source
+                .checked_out_pull_request(&of.cwd, &of.branch, &pull.url)
+                .await
+        {
+            branch = None;
+        }
+        // The branch is deleted after a merge, while the thread still shows it.
+        if branch.is_none()
+            && thread.worktree_path.is_none()
+            && let Some(known) = &known
+        {
+            match self.ended_on(known).await {
+                Ok(Some(ended)) if ended.head_branch == of.branch => {
+                    branch = Some(ThreadLinkedPullRequest {
+                        snapshot: Some(ended),
+                        ..known.clone()
+                    });
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::info!(%error, "the pull request of a branch was not read");
+                    return;
+                }
+            }
+        }
+        let mut linked = None;
+        if let Some((pull, reference)) = found
+            && pull.state == State::Open
+            && thread.pull_requests.as_ref().is_none_or(Vec::is_empty)
+            && let Some(old) = thread.linked_pull_request.as_ref().and_then(Option::as_ref)
+            && !is_same(old, &reference)
+            && matches!(self.ended_on(old).await, Ok(Some(_)))
+        {
+            linked = Some(ThreadLinkedPullRequest {
+                snapshot: None,
+                ..reference
+            });
+        }
+        let unchanged = match (&known, &branch) {
+            (None, None) => true,
+            (Some(known), Some(branch)) => {
+                is_same(known, branch)
+                    && match (&known.snapshot, &branch.snapshot) {
+                        (Some(known), Some(read)) => links::says_the_same(known, read),
+                        (known, read) => known.is_none() && read.is_none(),
+                    }
+            }
+            _ => false,
+        };
+        if !unchanged || linked.is_some() {
+            self.save(candidate, branch, linked).await;
+        }
+    }
+
+    /// How a pull request ended, if it is merged or closed.
+    async fn ended_on(
+        &self,
+        reference: &ThreadLinkedPullRequest,
+    ) -> Result<Option<ThreadPullRequestSnapshot>, vanish_github::Error> {
+        let known = reference.snapshot.as_ref();
+        if let Some(ended) = known.filter(|known| known.state != PullRequestState::Open) {
+            return Ok(Some(ended.clone()));
+        }
+        let pull = pull_ref(&legacy_link(reference));
+        let pull = self.github.pull_request(&pull).await?;
+        let now = self.env.clock.now();
+        Ok((pull.state != State::Open).then(|| links::snapshot(&pull, known, now)))
+    }
+
+    async fn save(
+        &self,
+        candidate: &Candidate,
+        branch: Option<ThreadLinkedPullRequest>,
+        linked: Option<ThreadLinkedPullRequest>,
+    ) {
+        let Candidate {
+            thread,
+            project,
+            sequence,
+            ..
+        } = candidate;
+        self.dispatched("the pull request of a branch was not stored", async {
+            self.sync_thread(thread, project, *sequence, branch, linked)
+                .await
+        })
+        .await;
+    }
+
+    /// Stores the pull request of a thread's branch, unless the thread moved on since it was
+    /// read.
+    pub(super) async fn sync_thread(
+        &self,
+        thread: &OrchestrationV2AppThread,
+        project: &ProjectRecord,
+        sequence: u64,
+        branch: Option<ThreadLinkedPullRequest>,
+        linked: Option<ThreadLinkedPullRequest>,
+    ) -> Result<(), Error> {
+        let id = format!(
+            "server:thread-pull-request:{}:{}",
+            thread.id,
+            self.new_id("branch")
+        );
+        self.dispatch(OrchestrationV2Command::ThreadPullRequestSync(Box::new(
+            OrchestrationV2CommandThreadPullRequestSync {
+                r#type: lit::ThreadPullRequestSync,
+                command_id: command_id(&id)?,
+                thread_id: thread.id.clone(),
+                project_id: thread.project_id.clone(),
+                snapshot_sequence: sequence,
+                expected: OrchestrationV2CommandThreadPullRequestSyncExpected {
+                    workspace_root: project.workspace_root.clone(),
+                    branch: thread.branch.clone(),
+                    worktree_path: thread.worktree_path.clone(),
+                    linked_pull_request: thread.linked_pull_request.clone().flatten(),
+                    branch_pull_request: thread.branch_pull_request.clone().flatten(),
+                },
+                branch_pull_request: branch,
+                linked_pull_request: linked,
+            },
+        )))
+        .await
+    }
+
+    /// The project's tracked folders have branches of their own in a thread's worktrees. An
+    /// open pull request there is linked like one the thread opened.
+    async fn find_in_folders(&self, candidates: &[Candidate]) {
+        for refresh in [true, false] {
+            let mut threads = Vec::new();
+            let mut wanted = Vec::new();
+            for candidate in candidates.iter().filter(|c| c.refresh == refresh) {
+                for cwd in &candidate.folders {
+                    let Some(branch) = self.source.own_branch(cwd).await else {
+                        continue;
+                    };
+                    let thread = &candidate.thread;
+                    if thread.worktree_path.is_none() || thread.branch.as_ref() == Some(&branch) {
+                        threads.push(thread);
+                        wanted.push(BranchOf {
+                            cwd: cwd.clone(),
+                            branch,
+                        });
+                    }
+                }
+            }
+            if wanted.is_empty() {
+                continue;
+            }
+            let answers = self.source.branch_pull_requests(&wanted, refresh).await;
+            let mut linked = HashSet::new();
+            for (thread, answer) in threads.into_iter().zip(answers) {
+                let detected = match answer {
+                    Ok(detected) => detected.filter(|pull| pull.state == State::Open),
+                    Err(error) => {
+                        tracing::info!(%error, "a tracked folder's branch was not looked up");
+                        continue;
+                    }
+                };
+                let Some(pull) = detected else { continue };
+                let Some(key) = PullRef::from_url(&pull.url) else {
+                    continue;
+                };
+                // One the user took off stays off.
+                let known = links_of(thread).iter().any(|link| pull_ref(link) == key);
+                if !known && linked.insert((thread.id.clone(), key.clone())) {
+                    self.link_of_folder(&thread.id, key, pull.url).await;
+                }
+            }
+        }
+    }
+
+    async fn link_of_folder(&self, thread_id: &ThreadId, key: PullRef, url: String) {
+        // The same every time, so it cannot come back after an unlink.
+        let id = format!(
+            "server:thread-repository-pull-request:{thread_id}:{}/{}#{}",
+            key.host, key.repository, key.number
+        );
+        self.dispatched("a tracked folder's pull request was not linked", async {
+            self.dispatch(OrchestrationV2Command::ThreadPullRequestLink(
+                OrchestrationV2CommandThreadPullRequestLink {
+                    r#type: lit::ThreadPullRequestLink,
+                    command_id: command_id(&id)?,
+                    thread_id: thread_id.clone(),
+                    host: key.host,
+                    repository: key.repository,
+                    number: key.number,
+                    url,
+                    source: ThreadPullRequestLinkSource::Created,
+                    repository_web_url: None,
+                },
+            ))
+            .await
+        })
+        .await;
+    }
+}

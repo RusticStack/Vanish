@@ -18,10 +18,12 @@ import {
   setDraft,
   setting,
   shortcutFor,
+  takeOfferedFiles,
   type ChatProps,
 } from "../../shell/api";
 import { scrollChat } from "../../shell/chat-scroll";
 import { chatLink, draggedChat } from "../../shell/composer";
+import { setNextModel } from "../../shell/next-model";
 import { BranchNotice } from "../../shell/git";
 import { AddSecretDialog } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
@@ -92,6 +94,11 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     queueMicrotask(() => (now ? card?.focus() : focusField()));
   });
 
+  effect(() => {
+    const chosen = data.selection();
+    if (target.chat) setNextModel(target.chat, chosen && !state.fresh() ? { instance: chosen.instanceId, model: chosen.model } : null);
+  });
+
   // The text: the chat's own draft, the answer of the question in front, or a waiting message.
   const textKey = computed(() => question()?.draftKey() ?? (state.editing() ? editKey(state.editing()!) : key));
   const text = () => draft(textKey());
@@ -138,6 +145,10 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     }
     void attempt("Could not attach the file", data.attach(files).then((links) => links && field?.insert(`${links} `)));
   };
+  effect(() => {
+    const files = takeOfferedFiles(key);
+    if (files.length > 0) untracked(() => attach(files));
+  });
   /** A pasted key never stands in the text: a private file does. */
   const secure = async (pasted: string) => {
     const asText = { label: "Paste it as text", onPress: () => field?.insert(pasted) };
@@ -293,7 +304,12 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   provideKeyContext("turnRunning", running, mine);
   provideKeyContext("draftThreadRoute", () => fieldFocused() && target.chat === null, mine);
   effect(() => {
-    if (mine()) registerRegion("composer", focusField);
+    if (!mine()) return;
+    registerRegion("composer", (typed) => {
+      focusField();
+      if (typed === "paste") field?.paste();
+      else if (typed) field?.insert(typed.text);
+    }, fieldFocused);
   });
   const stop = () => {
     if (!untracked(stopping)) void attempt("Could not stop the agent", data.stop());

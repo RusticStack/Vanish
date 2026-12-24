@@ -28,7 +28,9 @@ would repeat another is an alias of it.
 Methods carry no scope, and the types that only served pairing, sessions, scopes, access links
 and sign-in errors are gone. The cargo feature `legacy-client` adds the few today's TypeScript
 client needs to connect as a test client (the auth descriptor in the server config, session state,
-token exchange, WebSocket ticket). A server that serves that client must enable it.
+token exchange, WebSocket ticket). A server that serves that client must enable it, and any server
+writes `auth` when `LEGACY_CLIENT` is true: this crate's tests turn the feature on for a whole
+`--workspace` build.
 
 ## Differences from the original
 
@@ -40,6 +42,8 @@ token exchange, WebSocket ticket). A server that serves that client must enable 
   no thread issue links, no publishing and no sign-in to a source control host. Pull request links,
   watches and a chat's pull request state are here. The `thread.issue-synced` event type stays, so
   that recorded events still read.
+- New: `ThreadLinkedPullRequest.snapshot`, the state of the pull request of a chat's branch. Absent
+  in rows of the TypeScript server and for a linked one, whose state is in `pullRequests`.
 - Also gone: peer link methods and types that carry link tokens or access levels, simulator hosts
   over SSH and the preview tunnel setting.
 - SSH servers (see DECISIONS.md) have no types here: today's are in `ipc.ts`.

@@ -396,6 +396,27 @@ impl<H: StatusHost> Broadcaster<H> {
         Ok(local.as_ref().clone())
     }
 
+    /// After somebody changed files in `cwd`: reads the local status again when it is being
+    /// watched, and otherwise only forgets it.
+    ///
+    /// # Errors
+    /// If git fails.
+    pub async fn files_changed(&self, cwd: &str) -> Result<(), StatusError> {
+        let cwd = Self::normalize(cwd).await;
+        let watched = {
+            let mut state = self.state();
+            let watched = state.pinned(&cwd);
+            if !watched && let Some(cached) = state.cache.get_mut(&cwd) {
+                cached.local = None;
+            }
+            watched
+        };
+        if watched {
+            self.refresh_local(&cwd).await?;
+        }
+        Ok(())
+    }
+
     pub(super) async fn refresh_local(&self, cwd: &Path) -> Result<Arc<LocalStatus>, StatusError> {
         self.state().upstream_reads.remove(cwd);
         let local = self.refresh_local_core(cwd).await?;

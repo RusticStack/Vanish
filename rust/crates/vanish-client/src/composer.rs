@@ -52,11 +52,13 @@ pub use models::{
     can_switch_to, default_runtime_mode, default_selection, favorites, providers,
     wire as wire_selection,
 };
-pub(crate) use models::{REASONING_IDS, find_model, provider, provider_label};
+pub(crate) use models::{
+    REASONING_IDS, continues, find_model, last_begun, provider, provider_label, workspace,
+};
 pub use notices::{Action, Detail, Notice, Tone, blocked, notices};
 pub use queue::{QueuedMessage, SendNow, queue, send_now};
 pub use records::{
-    DraftContext, LinkedThread, linked_threads, message_text, thread_link, title_seed,
+    DraftContext, LinkedThread, draft_of, linked_threads, message_text, thread_link, title_seed,
 };
 pub use requests::{
     AgentRequest, Approval, ApprovalOption, Ask, HandoffPlace, HandoffProject, ProposedPlan,

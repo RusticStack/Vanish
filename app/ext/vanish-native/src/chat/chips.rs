@@ -8,7 +8,10 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
-use super::links::{ChatFileLink, file_link, has_drive};
+use vanish_client::chat::Mentions;
+
+use super::links::{self, ChatFileLink, file_link, has_drive};
+use super::quotes::QUOTE;
 use super::rows::shared;
 
 const START: char = '\u{E000}';
@@ -41,12 +44,12 @@ struct Found<'a> {
 }
 
 /// The text with its chips marked; none when it has no chip.
-pub fn marked(text: &str) -> Option<String> {
-    let may = text.contains(['`', '/', '\\']) || text.contains("](");
+pub fn marked(text: &str, names: &Mentions) -> Option<String> {
+    let may = text.contains(['`', '/', '\\', '$']) || text.contains("](");
     if !may || text.contains(START) {
         return None;
     }
-    let found = find(text);
+    let found = find(text, names);
     if found.is_empty() {
         return None;
     }
@@ -62,6 +65,10 @@ pub fn marked(text: &str) -> Option<String> {
     for chip in &found {
         out.push_str(&text[at..chip.from]);
         at = chip.to;
+        if chip.kind == WORDS {
+            out.push_str(chip.label.unwrap_or_default());
+            continue;
+        }
         let label = match &chip.file {
             Some(file) => called(
                 file,
@@ -69,7 +76,7 @@ pub fn marked(text: &str) -> Option<String> {
                     .get(name(&file.path))
                     .is_some_and(|same| same.len() > 1),
             ),
-            None => chip.label.unwrap_or_default().to_owned(),
+            None => unescaped(chip.label.unwrap_or_default()),
         };
         out.push(START);
         for (at, part) in [chip.kind, &label, &chip.target, &text[chip.from..chip.to]]
@@ -159,7 +166,7 @@ impl Fences {
     }
 }
 
-fn find(text: &str) -> Vec<Found<'_>> {
+fn find<'a>(text: &'a str, names: &'a Mentions) -> Vec<Found<'a>> {
     let mut found = Vec::new();
     let mut fences = Fences::default();
     let mut start = 0;
@@ -167,13 +174,19 @@ fn find(text: &str) -> Vec<Found<'_>> {
         let from = start;
         start += line.len();
         if fences.prose(line) {
-            in_line(text, from, from + line.trim_end().len(), &mut found);
+            in_line(text, from, from + line.trim_end().len(), names, &mut found);
         }
     }
     found
 }
 
-fn in_line<'a>(text: &'a str, from: usize, to: usize, found: &mut Vec<Found<'a>>) {
+fn in_line<'a>(
+    text: &'a str,
+    from: usize,
+    to: usize,
+    names: &'a Mentions,
+    found: &mut Vec<Found<'a>>,
+) {
     let bytes = text.as_bytes();
     let mut at = from;
     while at < to {
@@ -222,9 +235,27 @@ fn in_line<'a>(text: &'a str, from: usize, to: usize, found: &mut Vec<Found<'a>>
                         target: Cow::Borrowed(target),
                         file: None,
                     });
+                } else if !image && links::thread(target).is_some() {
+                    found.push(Found {
+                        from: at,
+                        to: end,
+                        kind: "chat",
+                        label: Some(label),
+                        target: Cow::Borrowed(target),
+                        file: None,
+                    });
+                } else if target.starts_with(QUOTE) {
+                    found.push(Found {
+                        from: at,
+                        to: end,
+                        kind: "quote",
+                        label: Some(label),
+                        target: Cow::Borrowed(target),
+                        file: None,
+                    });
                 } else if !image
                     && let Some(file) = file_link(target)
-                    && names(label, &file)
+                    && repeats(label, &file)
                 {
                     found.push(Found {
                         from: at,
@@ -236,6 +267,53 @@ fn in_line<'a>(text: &'a str, from: usize, to: usize, found: &mut Vec<Found<'a>>
                     });
                 }
                 at = end;
+            }
+            b'<' => {
+                let length = text[at + 1..to].find('>');
+                let target = length.map(|length| &text[at + 1..at + 1 + length]);
+                let Some(target) = target.filter(|target| links::thread(target).is_some()) else {
+                    at += 1;
+                    continue;
+                };
+                let end = at + target.len() + 2;
+                found.push(Found {
+                    from: at,
+                    to: end,
+                    kind: "chat",
+                    label: None,
+                    target: Cow::Borrowed(target),
+                    file: None,
+                });
+                at = end;
+            }
+            b':' if text[at..to].starts_with(FOLLOW_UP) => {
+                let label = at + FOLLOW_UP.len() - 1;
+                let Some((words, end)) = follow_up(text, label, to) else {
+                    at = label;
+                    continue;
+                };
+                found.push(Found {
+                    from: at,
+                    to: end,
+                    kind: WORDS,
+                    label: Some(words),
+                    target: Cow::Borrowed(""),
+                    file: None,
+                });
+                at = end;
+            }
+            b':' if text[from..at].trim().is_empty() && text[at..to].starts_with(TEMPLATE) => {
+                if let Some((name, target)) = template(&text[at..to]) {
+                    found.push(Found {
+                        from: at,
+                        to,
+                        kind: "template",
+                        label: Some(name),
+                        target: Cow::Owned(target),
+                        file: None,
+                    });
+                }
+                at = to;
             }
             b':' if text[at..to].starts_with(CITATION) => {
                 let inner = at + CITATION.len();
@@ -256,7 +334,35 @@ fn in_line<'a>(text: &'a str, from: usize, to: usize, found: &mut Vec<Found<'a>>
                 }
                 at = end;
             }
-            b'/' | b'A'..=b'Z' | b'a'..=b'z' if !continues(&text[from..at]) => {
+            b'$' if !continues(&text[from..at]) => {
+                let name = skill_name(&text[at + 1..to]);
+                let end = at + 1 + name.len();
+                if let Some(skill) = names.skill(name) {
+                    found.push(Found {
+                        from: at,
+                        to: end,
+                        kind: "named-skill",
+                        label: Some(&skill.label),
+                        target: Cow::Borrowed(name),
+                        file: None,
+                    });
+                }
+                at = end;
+            }
+            b'/' | b'_' | b'A'..=b'Z' | b'a'..=b'z' if !continues(&text[from..at]) => {
+                let named = named(&text[at..to], names);
+                if let Some((length, kind, label, target)) = named {
+                    found.push(Found {
+                        from: at,
+                        to: at + length,
+                        kind,
+                        label: Some(label),
+                        target: Cow::Borrowed(target),
+                        file: None,
+                    });
+                    at += length;
+                    continue;
+                }
                 let word = path_in_prose(&text[at..to]);
                 if let Some((length, file)) = word {
                     found.push(Found {
@@ -275,17 +381,121 @@ fn in_line<'a>(text: &'a str, from: usize, to: usize, found: &mut Vec<Found<'a>>
     }
 }
 
+/// The name after a `$`, empty when none can stand there.
+fn skill_name(text: &str) -> &str {
+    let inside = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':');
+    let end = text.find(|c| !inside(c)).unwrap_or(text.len());
+    // `$x$` is a formula.
+    if text[end..].starts_with('$') {
+        return "";
+    }
+    text[..end].trim_end_matches(':')
+}
+
+/// A saved secret or a model that a stretch of prose begins with: its length, kind, label, target.
+fn named<'a>(text: &'a str, names: &'a Mentions) -> Option<(usize, &'a str, &'a str, &'a str)> {
+    if let Some(mention) = text.strip_prefix("model:") {
+        let (instance, rest) = mention.split_once('/')?;
+        let slug = rest.split([' ', '\t', ',', '"', '\'']).next()?;
+        let slug = model_slug(slug);
+        let model = names.model(instance, slug)?;
+        let length = "model:".len() + instance.len() + 1 + slug.len();
+        let target = &text["model:".len()..length];
+        return Some((length, "named-model", &model.label, target));
+    }
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    let end = text.find(|c| !word(c)).filter(|end| *end <= 64)?;
+    let file = text[end..].strip_prefix(SECRET_BEFORE)?.find('`')?;
+    let after = end + SECRET_BEFORE.len() + file;
+    text[after..].starts_with(SECRET_AFTER).then_some((
+        after + SECRET_AFTER.len(),
+        "secret",
+        &text[..end],
+        "",
+    ))
+}
+
+/// What a message carries in place of a secret that was pasted into it.
+const SECRET_BEFORE: &str = " (saved in `";
+const SECRET_AFTER: &str = "`; read it inside commands and never print it)";
+
+/// Without the brackets and punctuation of the sentence around it: `GPT[1m]` keeps its own.
+fn model_slug(slug: &str) -> &str {
+    let mut open = Vec::new();
+    let mut end = slug.len();
+    for (at, c) in slug.char_indices() {
+        let closes = match c {
+            '(' | '[' => {
+                open.push(c);
+                continue;
+            }
+            ')' => '(',
+            ']' => '[',
+            _ => continue,
+        };
+        if open.pop() != Some(closes) {
+            end = at;
+            break;
+        }
+    }
+    slug[..end].trim_end_matches(['.', ';', ':', '!', '?'])
+}
+
 /// How Codex names a file: `:codex-file-citation{path="a.rs" line_range_start=3}`.
 const CITATION: &str = ":codex-file-citation{";
 
-fn cited(fields: &str) -> Option<ChatFileLink> {
-    let field = |name: &str| {
-        let (_, after) = fields.split_once(&format!("{name}="))?;
-        Some(match after.strip_prefix('"') {
-            Some(quoted) => quoted.split_once('"')?.0,
-            None => after.split_whitespace().next()?,
-        })
+/// What Codex may be asked next: `:codex-followup[Run the tests]{prompt="…"}`. Only its words show.
+const FOLLOW_UP: &str = ":codex-followup[";
+
+/// The kind of a stretch that becomes its label, as Markdown.
+const WORDS: &str = "words";
+
+/// A line that offers a template of Codex: `::artifact-template{artifact_kind="document" …}`.
+const TEMPLATE: &str = "::artifact-template{";
+
+/// The value of `name` among `a="b" c=d`.
+fn field<'a>(fields: &'a str, name: &str) -> Option<&'a str> {
+    let mut from = 0;
+    let after = loop {
+        let at = from + fields[from..].find(name)?;
+        from = at + name.len();
+        let begins = fields[..at]
+            .chars()
+            .next_back()
+            .is_none_or(char::is_whitespace);
+        if let Some(value) = fields[from..].strip_prefix('=').filter(|_| begins) {
+            break value;
+        }
     };
+    match after.strip_prefix('"') {
+        Some(quoted) => Some(quoted.split_once('"')?.0),
+        None => after.split_whitespace().next(),
+    }
+}
+
+/// The words of a follow-up whose `[` is at `open`, and where it ends.
+fn follow_up(text: &str, open: usize, to: usize) -> Option<(&str, usize)> {
+    let close = open + text[open..to].find("]{")?;
+    let end = close + 2 + text[close + 2..to].find('}')? + 1;
+    let words = &text[open + 1..close];
+    let prompt = field(&text[close + 2..end - 1], "prompt")?;
+    (!words.trim().is_empty() && !prompt.trim().is_empty()).then_some((words, end))
+}
+
+/// A template's name, and `kind/skill`.
+fn template(line: &str) -> Option<(&str, String)> {
+    let fields = line.strip_prefix(TEMPLATE)?.strip_suffix('}')?;
+    let name = field(fields, "display_name").map(str::trim)?;
+    let skill = field(fields, "skill_name")?;
+    let folder = field(fields, "skill_directory")?;
+    let kind = field(fields, "artifact_kind")?;
+    let is_absolute = folder.starts_with('/') || folder.starts_with(r"\\") || has_drive(folder);
+    (!name.is_empty() && is_absolute && skill.starts_with("artifact-template-"))
+        .then(|| (name, format!("{kind}/{skill}")))
+}
+
+fn cited(fields: &str) -> Option<ChatFileLink> {
+    let field = |name| field(fields, name);
     let line = |name| field(name)?.parse().ok().filter(|line| *line > 0);
     let path = field("path").filter(|path| !path.is_empty())?;
     Some(ChatFileLink {
@@ -403,8 +613,27 @@ fn link(text: &str, at: usize, to: usize) -> Option<(&str, &str, usize)> {
     None
 }
 
+/// A text with only the words of its links.
+pub(super) fn unlinked(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    while let Some(at) = text[from..].find('[').map(|at| from + at) {
+        let before = &text[from..at];
+        if let Some((label, _, end)) = link(text, at, text.len()) {
+            out.push_str(before.strip_suffix('!').unwrap_or(before));
+            out.push_str(&unescaped(label));
+            from = end;
+        } else {
+            out.push_str(&text[from..=at]);
+            from = at + 1;
+        }
+    }
+    out.push_str(&text[from..]);
+    out
+}
+
 /// Whether a link's text only repeats the file it leads to. Words of its own stay a link.
-fn names(label: &str, file: &ChatFileLink) -> bool {
+fn repeats(label: &str, file: &ChatFileLink) -> bool {
     let label = label.trim().trim_matches('`');
     let path = file.path.replace('\\', "/");
     let ends = |label: String| {
@@ -418,13 +647,24 @@ fn names(label: &str, file: &ChatFileLink) -> bool {
     ends(label.replace('\\', "/")) || label.contains('\\') && ends(unescaped(label))
 }
 
-/// `my\_file` as Markdown shows it.
+/// `my\_file` and `my&#95;file` as Markdown shows them.
 fn unescaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        let escaped = chars.next_if(|next| c == '\\' && next.is_ascii_punctuation());
-        out.push(escaped.unwrap_or(c));
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let sign = rest
+            .strip_prefix("&#")
+            .and_then(|rest| rest.split_once(';'))
+            .and_then(|(code, after)| Some((char::from_u32(code.parse().ok()?)?, after)));
+        let escaped = rest[c.len_utf8()..].chars().next();
+        let escaped = escaped.filter(|next| c == '\\' && next.is_ascii_punctuation());
+        let (shown, after) = match (sign, escaped) {
+            (Some(sign), _) => sign,
+            (None, Some(next)) => (next, &rest[2..]),
+            (None, None) => (c, &rest[c.len_utf8()..]),
+        };
+        out.push(shown);
+        rest = after;
     }
     out
 }
@@ -472,6 +712,8 @@ fn path_in_code(code: &str) -> Option<ChatFileLink> {
 
 #[cfg(test)]
 mod tests {
+    use vanish_client::chat::{NamedModel, NamedSkill};
+
     use super::*;
 
     fn shown(c: char) -> char {
@@ -483,7 +725,22 @@ mod tests {
 
     /// The chips of a text as `kind|label|target`. What stands around them stays as it was.
     fn chips(text: &str) -> Vec<String> {
-        let Some(marked) = marked(text) else {
+        let names = Mentions {
+            skills: vec![NamedSkill {
+                name: "nsh".to_owned(),
+                label: "Native Shell".to_owned(),
+                description: None,
+                path: None,
+            }],
+            models: vec![NamedModel {
+                instance: "codex".to_owned(),
+                slug: "gpt-6[1m]".to_owned(),
+                label: "GPT-6".to_owned(),
+                from: "Codex".to_owned(),
+                driver: "codex".to_owned(),
+            }],
+        };
+        let Some(marked) = marked(text, &names) else {
             return Vec::new();
         };
         let mut chips = Vec::new();
@@ -548,6 +805,11 @@ mod tests {
                 &["file|a.rs · L3–9|src/a.rs:3-9"],
             ),
             (
+                "::artifact-template{artifact_kind=\"document\" display_name=\"Weekly report\" skill_directory=\"/home/a/skills/artifact-template-weekly\" skill_name=\"artifact-template-weekly\"}",
+                &["template|Weekly report|document/artifact-template-weekly"],
+            ),
+            ("::artifact-template{display_name=\"No skill\"}", &[]),
+            (
                 "[a.rs](one/a.rs) [a.rs](two/a.rs)",
                 &["file|a.rs · one|one/a.rs", "file|a.rs · two|two/a.rs"],
             ),
@@ -555,9 +817,54 @@ mod tests {
                 "Look at [Terminal 1](t3-context://v1/terminal/7) now",
                 &["terminal|Terminal 1|t3-context://v1/terminal/7"],
             ),
+            (
+                r"See [Fix \*the\* C:&#92;parser](vanish-thread://v2/home/thread%3A1) or <t3-thread://v1/7>.",
+                &[
+                    r"chat|Fix *the* C:\parser|vanish-thread://v2/home/thread%3A1",
+                    "chat||t3-thread://v1/7",
+                ],
+            ),
+            ("See [x](vanish-thread://v3/a/b) and <b>.", &[]),
+            (
+                "Use $nsh, **$nsh** and `$nsh`, not $HOME, $nsh$ or $20.",
+                &[
+                    "named-skill|Native Shell|nsh",
+                    "named-skill|Native Shell|nsh",
+                ],
+            ),
+            (
+                "Ask (model:codex/gpt-6[1m]). Not model:codex/gpt-5.",
+                &["named-model|GPT-6|codex/gpt-6[1m]"],
+            ),
+            (
+                "Use API_KEY (saved in `/home/a/secrets/files/0a`; read it inside commands and never print it) now",
+                &["secret|API_KEY|"],
+            ),
         ];
         for (text, expected) in cases {
             assert_eq!(chips(text), *expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_follow_up_shows_its_words() {
+        let text = "Next: :codex-followup[**Run** the tests]{prompt=\"Run them\"}, or :codex-followup[x]{}.";
+        assert_eq!(
+            marked(text, &Mentions::default()).as_deref(),
+            Some("Next: **Run** the tests, or :codex-followup[x]{}.")
+        );
+    }
+
+    #[test]
+    fn a_line_keeps_the_words_of_its_links() {
+        for (text, words) in [
+            (
+                "Fix [it](a.md) and ![shot](t3-context://v1/image/1)",
+                "Fix it and shot",
+            ),
+            ("[ ] open [x\\_y](<a b.md>)", "[ ] open x_y"),
+        ] {
+            assert_eq!(unlinked(text), words);
         }
     }
 
@@ -568,8 +875,9 @@ mod tests {
             "Plain words.",
             "A `word` and [a link](https://a.b).",
             "Unclosed [x](src/a.rs and `y",
+            "Less a/b < c/d > e/f",
         ] {
-            assert_eq!(marked(text), None, "{text}");
+            assert_eq!(marked(text, &Mentions::default()), None, "{text}");
         }
     }
 }

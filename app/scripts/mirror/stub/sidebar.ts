@@ -462,6 +462,10 @@ export interface SidebarHit {
   pullRequest?: number | null;
   /** Where a message has the query, in parts; empty when the title has it. */
   excerpt: (SidebarPart)[];
+  /** What find in that chat starts with, when a message has the query. */
+  find?: string | null;
+  /** The message find starts at. */
+  message?: string | null;
 }
 
 /** Something else the command palette offers. */

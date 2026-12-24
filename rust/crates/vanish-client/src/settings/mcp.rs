@@ -942,9 +942,12 @@ fn is_web_address(text: &str) -> bool {
     }
     let end = rest.find(['/', '\\', '?', '#']).unwrap_or(rest.len());
     let (authority, _) = rest.split_at(end);
-    let place = authority.rsplit_once('@').map_or(authority, |(_, place)| place);
-    let (host_fits, port) = if let Some((host, port)) =
-        place.strip_prefix('[').and_then(|rest| rest.split_once(']'))
+    let place = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, place)| place);
+    let (host_fits, port) = if let Some((host, port)) = place
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(']'))
     {
         (host.parse::<Ipv6Addr>().is_ok(), port.strip_prefix(':'))
     } else {
@@ -980,7 +983,9 @@ fn is_server_address(text: &str) -> bool {
             Some(_) => "x",
             None => "${",
         });
-        rest = after.get(length.unwrap_or("${".len())..).unwrap_or_default();
+        rest = after
+            .get(length.unwrap_or("${".len())..)
+            .unwrap_or_default();
     }
     filled.push_str(rest);
     is_web_address(&filled)
@@ -1186,7 +1191,9 @@ pub fn save(
         return Err(problem.text.to_owned());
     }
     let transport = transport(draft, name, before);
-    let old = before.filter(|_| draft.origin == Origin::Saved).and_then(url);
+    let old = before
+        .filter(|_| draft.origin == Origin::Saved)
+        .and_then(url);
     Ok(Save {
         name: name.to_owned(),
         sign_out: old.is_some() && old != url(&transport),
@@ -1237,6 +1244,51 @@ pub fn set_off(name: &str, off: bool) -> ClientServerSettingsPatch {
             name: name.to_owned(),
             off,
         }),
+        ..ClientServerSettingsPatch::default()
+    }
+}
+
+/// What a chat's notice about a missing sign-in offers besides the sign-in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WithoutSignIn {
+    /// It is the agent's own server.
+    TurnOff,
+    IsOff,
+    DoNotAsk,
+    Nothing,
+}
+
+#[must_use]
+pub fn without_sign_in(settings: &ServerSettingsFullWire, name: &str) -> WithoutSignIn {
+    let mut projects = settings.project_settings_overrides.values();
+    let is_given = settings.mcp_servers.contains_key(name)
+        || projects.any(|project| {
+            let servers = project.mcp_servers.as_ref();
+            servers.is_some_and(|servers| servers.contains_key(name))
+        });
+    if !is_given && is_off(settings, name) {
+        WithoutSignIn::IsOff
+    } else if !is_given && !name.contains('.') {
+        // Codex splits the names in its settings at every dot.
+        WithoutSignIn::TurnOff
+    } else if settings
+        .dismissed_mcp_sign_ins
+        .iter()
+        .any(|one| one == name)
+    {
+        WithoutSignIn::Nothing
+    } else {
+        WithoutSignIn::DoNotAsk
+    }
+}
+
+/// The patch after which no chat asks for this sign-in again.
+#[must_use]
+pub fn do_not_ask(settings: &ServerSettingsFullWire, name: &str) -> ClientServerSettingsPatch {
+    let mut names = settings.dismissed_mcp_sign_ins.clone();
+    names.push(name.to_owned());
+    ClientServerSettingsPatch {
+        dismissed_mcp_sign_ins: Some(names),
         ..ClientServerSettingsPatch::default()
     }
 }

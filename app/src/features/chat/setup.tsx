@@ -1,10 +1,11 @@
 // Making a worktree for a new chat, step by step.
 import { Text, View } from "nsh";
 import type { ChatSetup, ChatSetupStage } from "vanish-native";
-import { navigate, openSurface, setTerminalOpen } from "../../shell/api";
+import { attempt, client, findThread, navigate } from "../../shell/api";
+import { showTerminal } from "../../shell/terminals";
 import { Button, cx, Icon, Spinner, type IconName } from "../../ui";
 import { Counting, LineIcon, prose, took } from "./parts";
-import { act, type ChatView } from "./view";
+import type { ChatView } from "./view";
 
 const looks: Record<ChatSetupStage["status"], { icon: IconName; tint: string; text: string }> = {
   done: { icon: "check", tint: "tint-muted-foreground", text: "text-muted-foreground" },
@@ -16,11 +17,11 @@ const looks: Record<ChatSetupStage["status"], { icon: IconName; tint: string; te
 };
 
 /** How long it took, or runs already. */
-function Duration(props: { from?: number | null; to?: number | null; running: boolean }) {
+function Duration(props: { view: ChatView; from?: number | null; to?: number | null; running: boolean }) {
   return (
     <If when={props.from != null && (props.to != null || props.running)}>
       <If when={props.to == null} else={<Text class="text-xs text-muted-foreground tabular-nums">{took((props.to ?? 0) - (props.from ?? 0))}</Text>}>
-        <Counting since={props.from ?? 0} />
+        <Counting view={props.view} since={props.from ?? 0} />
       </If>
     </If>
   );
@@ -37,7 +38,7 @@ const Tail = (props: { lines: readonly string[]; failed: boolean }) => (
   </View>
 );
 
-function Stage(props: { stage: ChatSetupStage; setup: ChatSetup }) {
+function Stage(props: { view: ChatView; stage: ChatSetupStage; setup: ChatSetup }) {
   const look = () => looks[props.stage.status];
   const waits = () => props.stage.status === "pending" || props.stage.status === "skipped";
   const right = () => {
@@ -57,7 +58,7 @@ function Stage(props: { stage: ChatSetupStage; setup: ChatSetup }) {
         <If when={right()}>{(right) => <Text class="max-w-[50%] shrink truncate text-xs text-muted-foreground tabular-nums">{right()}</Text>}</If>
         <If when={!waits()}>
           {/* A step that the end of the setup cut off ended with it. */}
-          <Duration from={props.stage.startedAt} to={props.stage.endedAt ?? props.setup.endedAt} running={props.setup.phase === "running"} />
+          <Duration view={props.view} from={props.stage.startedAt} to={props.stage.endedAt ?? props.setup.endedAt} running={props.setup.phase === "running"} />
         </If>
       </View>
       <If when={props.stage.output.length > 0 && (props.stage.status === "running" || props.stage.status === "failed")}>
@@ -68,21 +69,27 @@ function Stage(props: { stage: ChatSetupStage; setup: ChatSetup }) {
 }
 
 /** What became of a setup that is over, in one line under the agent's work. */
-function Summary(props: { setup: ChatSetup }) {
+function Summary(props: { view: ChatView; setup: ChatSetup }) {
   const failed = () => props.setup.phase !== "done" || props.setup.scriptFailed;
   const look = () => looks[failed() ? "failed" : "done"];
   return (
     <View class="min-h-6 select-none flex-row items-center gap-1.5 px-0.5 py-0.5">
       <LineIcon name={look().icon} tint={look().tint} />
       <Text class={cx("min-w-0 flex-1 truncate", prose, look().text)}>{outcome(props.setup)}</Text>
-      <Duration from={props.setup.startedAt} to={props.setup.endedAt} running={false} />
+      <Duration view={props.view} from={props.setup.startedAt} to={props.setup.endedAt} running={false} />
     </View>
   );
 }
 
-function Facts(props: { setup: ChatSetup }) {
+function Facts(props: { view: ChatView; setup: ChatSetup }) {
+  const project = () => {
+    const { chat } = props.view;
+    const thread = chat && findThread(chat);
+    return client().projects().find((project) => project.server === chat?.server && project.id === thread?.projectId)?.path;
+  };
   const facts = () =>
     [
+      ["Project", project()],
       ["Branch", props.setup.branch],
       ["Base", props.setup.base],
       ["Path", props.setup.path],
@@ -128,15 +135,15 @@ export function Setup(props: { view: ChatView; setup: ChatSetup }) {
           <Text class={cx("flex-1", prose, props.setup.phase === "failed" ? "text-destructive-foreground" : "text-muted-foreground")} role="header">
             {outcome(props.setup)}
           </Text>
-          <Duration from={props.setup.startedAt} to={props.setup.endedAt} running={false} />
+          <Duration view={props.view} from={props.setup.startedAt} to={props.setup.endedAt} running={false} />
         </View>
       </If>
       <If when={short()} else={
         <Each of={props.setup.stages} key={(stage) => stage.label}>
-          {(stage) => <Stage stage={stage()} setup={props.setup} />}
+          {(stage) => <Stage view={props.view} stage={stage()} setup={props.setup} />}
         </Each>
       }>
-        <Summary setup={props.setup} />
+        <Summary view={props.view} setup={props.setup} />
       </If>
       <If when={props.setup.phase === "failed" && props.setup.error}>{(error) => <Text class="ml-8 mt-1 text-xs text-muted-foreground">{error()}</Text>}</If>
       <View class="ml-6 select-none flex-row items-center gap-0.5 pt-1">
@@ -149,8 +156,7 @@ export function Setup(props: { view: ChatView; setup: ChatSetup }) {
               icon="square-terminal"
               label="Open terminal"
               onPress={() => {
-                if (props.view.embedded) openSurface("terminal", { resource: terminal() });
-                else setTerminalOpen(true);
+                if (props.view.chat) showTerminal(props.view.chat, terminal());
               }}
             />
           )}
@@ -162,15 +168,15 @@ export function Setup(props: { view: ChatView; setup: ChatSetup }) {
             icon="laptop"
             label="Work locally"
             hint="Start in the project folder instead of a new worktree"
-            onPress={() => void act(props.view, "Could not start the chat in the project folder.", goLocal())}
+            onPress={() => void attempt("Could not start the chat in the project folder", goLocal())}
           />
         </If>
         <If when={running() && !props.setup.checking}>
-          <Button variant="ghost-muted" size="xs" icon="x" label="Cancel" onPress={() => void act(props.view, "Could not cancel the setup.", props.view.feed.cancelSetup())} />
+          <Button variant="ghost-muted" size="xs" icon="x" label="Cancel" onPress={() => void attempt("Could not cancel the setup", props.view.feed.cancelSetup())} />
         </If>
       </View>
       <If when={details()()}>
-        <Facts setup={props.setup} />
+        <Facts view={props.view} setup={props.setup} />
         <If when={short() && props.setup.scriptFailed ? script() : null}>
           {(stage) => (
             <>

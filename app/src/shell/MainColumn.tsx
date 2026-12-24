@@ -2,6 +2,7 @@
 import { computed, Text, untracked, View, windowSize, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
+import { BrowserHost } from "../features/preview";
 import { SettingsActions, SettingsContent } from "../features/settings";
 import { TerminalDrawer } from "../features/terminal";
 import { ScriptCommands, ThreadPanel } from "../features/thread-panel";
@@ -16,6 +17,7 @@ import { PullRequestBadge } from "./PullRequestBadge";
 import { commandEntry } from "./menu";
 import { currentChat, route } from "./navigation";
 import { panel } from "./panels";
+import { isPoppedOut, PoppedOut } from "./popout";
 import { hasNoProjects, NewThreadHero, NoProjects, ProjectMark } from "./projects";
 import { Reply } from "./Reply";
 import { ServerNotice } from "./ServerNotice";
@@ -179,8 +181,12 @@ const THREAD_PANEL = 280;
 
 function Body() {
   const card = () => chatTarget() !== null && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100;
+  const away = computed(() => {
+    const chat = chatTarget()?.chat;
+    return chat && isPoppedOut(chat) ? chat : null;
+  });
   return (
-    <If when={bare() ? null : chatTarget()} else={<If when={bare()} else={<Page />}><NoProjects /></If>}>
+    <If when={bare() || away() ? null : chatTarget()} else={<If when={away()} else={<If when={bare()} else={<Page />}><NoProjects /></If>}>{(chat) => <PoppedOut chat={chat()} />}</If>}>
       {(target) => (
         // The chat and composer move over, so the card covers neither.
         <View class="min-h-0 flex-1" style={{ paddingRight: card() ? THREAD_PANEL + 16 : 0 }}>
@@ -213,6 +219,9 @@ function Body() {
               </Slot>
             </View>
           </If>
+          <Slot name="Browser">
+            <BrowserHost chat={target().chat} server={target().server} projectId={target().projectId} />
+          </Slot>
         </View>
       )}
     </If>
