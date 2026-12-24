@@ -1,0 +1,14 @@
+// The app with a chat that tells the user something: opening `vanish://raise/<kind>` raises it.
+import { mount, UrlScheme } from "nsh";
+import type { Alert } from "vanish-native";
+import { provideClient } from "../shell/client";
+import { fixtureClient, raiseAlert } from ".";
+
+provideClient(fixtureClient());
+const { Shell } = await import("../shell/Shell");
+mount(Shell);
+
+UrlScheme.on("open", ({ url }) => {
+  const kind = /^vanish:\/\/raise\/(\w+)$/.exec(url)?.[1];
+  if (kind) raiseAlert({ server: "local", thread: "flaky", title: "Fix the flaky upload test", kind: kind as Alert["kind"], text: "" });
+});

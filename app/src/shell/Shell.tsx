@@ -17,6 +17,7 @@ import { focusMain, useNotifications } from "./notify";
 import { closePalette, Palette } from "./Palette";
 import { panel, setPanelOpen } from "./panels";
 import { ThreadsHost } from "./projects";
+import { QuitDialog, useQuit } from "./quit";
 import { RightPanel } from "./RightPanel";
 import { useSession } from "./session";
 import { loadSettings, setSetting, setting, settingsLoaded } from "./settings";
@@ -72,8 +73,12 @@ function StartAnimation() {
   const done = () => show.set(null);
   return (
     <>
-      {show() === "first" || show() === "still" ? <Intro still={show() === "still"} onDone={done} /> : null}
-      {show() === "quick" ? <QuickIntro onDone={done} /> : null}
+      <If when={show() === "first" || show() === "still"}>
+        <Intro still={show() === "still"} onDone={done} />
+      </If>
+      <If when={show() === "quick"}>
+        <QuickIntro onDone={done} />
+      </If>
       <If when={setting("firstRunPending") && show() !== "first" && show() !== "still"}>
         <FirstRun />
       </If>
@@ -92,6 +97,7 @@ export function Shell() {
   useLinks();
   useReadMarks();
   useSession();
+  useQuit();
 
   const narrow = () => windowSize().width < NARROW;
   const beside = () => panel().open && !narrow();
@@ -138,6 +144,7 @@ export function Shell() {
       <Palette />
       <ThreadsHost />
       <DialogHost />
+      <QuitDialog />
       <FilesOverlays />
       <Toaster />
       <StartAnimation />

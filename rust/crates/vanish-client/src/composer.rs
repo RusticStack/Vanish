@@ -43,7 +43,8 @@ pub use machines::{Machine, machines};
 pub use models::{
     Driver, Model, ModelOption, OptionChoice, OptionKind, OptionRole, OptionValue,
     ProviderInstance, Selection, UsageWindow, allowed_interaction_mode, allowed_runtime_mode,
-    can_switch_to, default_runtime_mode, default_selection, favorites, providers, wire as wire_selection,
+    can_switch_to, default_runtime_mode, default_selection, favorites, providers,
+    wire as wire_selection,
 };
 pub use notices::{Action, Detail, Notice, Tone, blocked, notices};
 pub use queue::{QueuedMessage, SendNow, queue, send_now};

@@ -230,23 +230,32 @@ fn patch(data: &ChatData, request: &RuntimeRequest) -> Option<String> {
         .nodes
         .get(request.node_id.as_str())
         .and_then(|node| node.parent_node_id.as_ref())?;
-    data.turn_items.values().rev().find_map(|item| match &**item {
-        TurnItem::FileChange(change) if change.node_id.as_ref() == Some(step) => {
-            change.diff_str.clone().filter(|diff| !diff.is_empty())
-        }
-        _ => None,
-    })
+    data.turn_items
+        .values()
+        .rev()
+        .find_map(|item| match &**item {
+            TurnItem::FileChange(change) if change.node_id.as_ref() == Some(step) => {
+                change.diff_str.clone().filter(|diff| !diff.is_empty())
+            }
+            _ => None,
+        })
 }
 
 fn approval(data: &ChatData, request: &RuntimeRequest) -> Approval {
-    let item = data.turn_items.values().rev().find_map(|item| match &**item {
-        TurnItem::ApprovalRequest(item) if item.request_id == request.id => Some(&**item),
-        _ => None,
-    });
+    let item = data
+        .turn_items
+        .values()
+        .rev()
+        .find_map(|item| match &**item {
+            TurnItem::ApprovalRequest(item) if item.request_id == request.id => Some(&**item),
+            _ => None,
+        });
     let hooks = item.and_then(|item| item.push_hooks.as_ref());
     let text = match hooks {
         Some(hooks) => hooks_text(hooks),
-        None => item.and_then(|item| item.prompt.clone()).unwrap_or_default(),
+        None => item
+            .and_then(|item| item.prompt.clone())
+            .unwrap_or_default(),
     };
     let supports_feedback = matches!(
         &request.response_capability,
@@ -354,10 +363,15 @@ fn plan(data: &ChatData) -> Option<(Id, ProposedPlan)> {
         _ => None,
     })?;
     let in_item = || {
-        data.turn_items.values().rev().find_map(|item| match &**item {
-            TurnItem::ProposedPlan(item) if item.plan_id == plan.id => Some(item.markdown.clone()),
-            _ => None,
-        })
+        data.turn_items
+            .values()
+            .rev()
+            .find_map(|item| match &**item {
+                TurnItem::ProposedPlan(item) if item.plan_id == plan.id => {
+                    Some(item.markdown.clone())
+                }
+                _ => None,
+            })
     };
     let markdown = if plan.markdown.trim().is_empty() {
         in_item()?
@@ -413,10 +427,16 @@ fn runtime_requests(data: &ChatData, from: Option<&str>) -> Vec<AgentRequest> {
         let ask = if is_approval(request.kind) {
             Ask::Approval(approval(data, request))
         } else if request.kind == Kind::UserInput && from.is_none() {
-            let item = data.turn_items.values().rev().find_map(|item| match &**item {
-                TurnItem::UserInputRequest(item) if item.request_id == request.id => Some(&**item),
-                _ => None,
-            });
+            let item = data
+                .turn_items
+                .values()
+                .rev()
+                .find_map(|item| match &**item {
+                    TurnItem::UserInputRequest(item) if item.request_id == request.id => {
+                        Some(&**item)
+                    }
+                    _ => None,
+                });
             let Some(item) = item else { continue };
             Ask::Question(questions(item, by_message || item.response_mode.is_some()))
         } else {

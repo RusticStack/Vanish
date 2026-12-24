@@ -204,7 +204,10 @@ fn commands<'a>(
 }
 
 fn skill_suggestion(skill: &ServerProviderSkill) -> Suggestion {
-    let detail = skill.short_description.as_ref().or(skill.description.as_ref());
+    let detail = skill
+        .short_description
+        .as_ref()
+        .or(skill.description.as_ref());
     Suggestion {
         id: format!("skill/{}", skill.name),
         kind: SuggestionKind::Skill,
@@ -304,13 +307,19 @@ fn provider_command(command: &ServerProviderSlashCommand) -> Suggestion {
 }
 
 /// Keeps what matches, the best first. Equal ones keep their order.
-fn ranked(found: Vec<Suggestion>, scores: impl Fn(&Suggestion) -> Option<usize>) -> Vec<Suggestion> {
+fn ranked(
+    found: Vec<Suggestion>,
+    scores: impl Fn(&Suggestion) -> Option<usize>,
+) -> Vec<Suggestion> {
     let mut ranked: Vec<(usize, Suggestion)> = found
         .into_iter()
         .filter_map(|suggestion| Some((scores(&suggestion)?, suggestion)))
         .collect();
     ranked.sort_by_key(|(score, _)| *score);
-    ranked.into_iter().map(|(_, suggestion)| suggestion).collect()
+    ranked
+        .into_iter()
+        .map(|(_, suggestion)| suggestion)
+        .collect()
 }
 
 /// Skills after `$`, or commands and skills after `/`.
@@ -336,7 +345,10 @@ pub fn suggest(place: Place<'_>, marker: Marker, query: &str, at_start: bool) ->
     }
     let mut found = app_commands(place);
     if at_start {
-        let names: HashSet<String> = skills.iter().map(|skill| lower(Some(&skill.name))).collect();
+        let names: HashSet<String> = skills
+            .iter()
+            .map(|skill| lower(Some(&skill.name)))
+            .collect();
         let started = place.chat.is_some_and(|chat| !chat.runs.is_empty());
         let own = provider.map_or(&[][..], |provider| commands(provider, place.folder));
         found.extend(
@@ -348,9 +360,8 @@ pub fn suggest(place: Place<'_>, marker: Marker, query: &str, at_start: bool) ->
                 .map(provider_command),
         );
     } else {
-        found.retain(|command| {
-            matches!(command.action, Some(AppAction::Model | AppAction::Secret))
-        });
+        found
+            .retain(|command| matches!(command.action, Some(AppAction::Model | AppAction::Secret)));
     }
     found.extend(skills.iter().map(|skill| skill_suggestion(skill)));
     if query.is_empty() {
@@ -427,7 +438,10 @@ pub fn suggest_threads(
     }
     found.sort_by_key(|(order, _)| *order);
     found.truncate(MAX_THREADS);
-    found.into_iter().map(|(_, suggestion)| suggestion).collect()
+    found
+        .into_iter()
+        .map(|(_, suggestion)| suggestion)
+        .collect()
 }
 
 /// The files and folders that the server found, as it ranked them.

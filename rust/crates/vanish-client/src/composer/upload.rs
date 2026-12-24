@@ -253,7 +253,6 @@ pub fn remove_upload(client: &Client, server: ServerKey, attachment: &ChatAttach
     let id = match attachment {
         ChatAttachment::Image(image) => image.id.clone(),
         ChatAttachment::File(file) => file.id.clone(),
-        #[expect(unreachable_patterns, reason = "newer servers can send more kinds")]
         _ => return,
     };
     drop(run(client, move |core| async move {

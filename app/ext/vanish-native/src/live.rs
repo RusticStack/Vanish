@@ -233,10 +233,10 @@ impl<T: JsValue + Clone + PartialEq + Default + 'static> LiveValue<T> {
         part.held.borrow().clone().unwrap_or_default()
     }
 
-    /// Reads the value again because something besides the client's state changed. TSX hears
-    /// about it when it differs.
+    /// Reads the value again because something besides the client's state changed.
     pub fn refresh(&self) {
-        if let (Some(client), true) = (client(), self.0.held.borrow().is_some()) {
+        let asked_for = self.0.held.borrow().is_some();
+        if let (Some(client), true) = (client(), asked_for) {
             self.0.reread(&client);
         }
     }
@@ -255,6 +255,14 @@ impl<T: JsValue + Clone + PartialEq + Default + 'static> LiveValue<T> {
     }
 }
 
+impl<T: JsValue + Clone + PartialEq + 'static> Part for Value<T> {
+    fn changed(&self, client: &Client, changes: &Changes) {
+        if (self.touches)(changes) {
+            self.reread(client);
+        }
+    }
+}
+
 impl<T: JsValue + Clone + PartialEq + 'static> Value<T> {
     fn reread(&self, client: &Client) {
         if self.listeners.is_empty() {
@@ -267,14 +275,6 @@ impl<T: JsValue + Clone + PartialEq + 'static> Value<T> {
         }
         self.listeners.post(&value);
         self.held.replace(Some(value));
-    }
-}
-
-impl<T: JsValue + Clone + PartialEq + 'static> Part for Value<T> {
-    fn changed(&self, client: &Client, changes: &Changes) {
-        if (self.touches)(changes) {
-            self.reread(client);
-        }
     }
 }
 
@@ -358,7 +358,8 @@ impl<R: Clone + PartialEq + 'static> LiveList<R> {
     /// Reads the rows again because something besides the client's state changed: a filter, a
     /// folded section. TSX hears the difference like any other.
     pub fn refresh(&self) {
-        if let (Some(client), true) = (client(), self.0.held.borrow().is_some()) {
+        let asked_for = self.0.held.borrow().is_some();
+        if let (Some(client), true) = (client(), asked_for) {
             self.0.reread(&client);
         }
     }
