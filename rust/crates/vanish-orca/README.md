@@ -4,6 +4,9 @@ Moving over from Orca ADE. Read only: nothing of Orca's or a vendor's is written
 is opened.
 
 - `scan(ScanOptions)`: accounts, SSH servers, projects with worktrees, chats, what was left out and why.
+- `scan_programs(ScanOptions)`: the same without Orca, only the chats in `~/.claude` and `~/.codex`.
+  Every project comes from a chat; the home folder itself, Downloads, temporary folders and the
+  given `scratch` ones are none. Other folders these programs are set to use are not read.
 - `known(&Scan, &impl Host)`: which of these Vanish has, and which the user removed there.
 - `apply(&Scan, &OrcaChoices, &impl Host, done)`: each item is looked up before it is added, so a
   repeated or interrupted import only adds what is missing. An imported chat is brought up to date

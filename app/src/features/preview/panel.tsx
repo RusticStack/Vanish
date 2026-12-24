@@ -2,7 +2,7 @@
 import { effect, signal, Text, untracked, View, type InputRef } from "nsh";
 import { Browser, type BrowserNote, type BrowserSize, type BrowserTab } from "vanish-native";
 import { browserProfileName, browserProfiles, DEFAULT_PROFILE, fitPageSize, registerCommands, setPanelOpen, setting, type Box, type Surface } from "../../shell/api";
-import { Button, EmptyState, Icon, Input, Menu, Progress, Spinner, toast, type MenuEntry } from "../../ui";
+import { Button, cx, EmptyState, Icon, Input, Menu, onPhone, Progress, Spinner, toast, type MenuEntry } from "../../ui";
 import { DeviceBar } from "./device-bar";
 import { drag } from "./drag";
 import { keepNote, NoteBar } from "./note";
@@ -114,7 +114,28 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
     }
   };
   const adjust = (change: Parameters<Session["adjust"]>[1]) => props.session.adjust(props.tab.id, change);
+  const note = { label: "Note about the page", icon: "message-square-plus" as const, onSelect: () => props.actions.note() };
+  const outside = { label: "Open in system browser", icon: "external-link" as const, onSelect: () => void openOutside(props.tab.url) };
+  const floats = {
+    label: "Float preview over chat",
+    icon: "picture-in-picture-2" as const,
+    onSelect: () => {
+      setPanelOpen(false);
+      float(props.session.home, props.tab.id);
+    },
+  };
+  const forward = () => props.page.view()?.go(1);
   const menu = (): MenuEntry[] => [
+    // A phone's bar has no room for these.
+    ...(onPhone()
+      ? [
+          { label: "Forward", icon: "arrow-right" as const, disabled: !ours() || !props.tab.forward, onSelect: forward },
+          { ...note, disabled: !ours() || !opened() },
+          { ...floats, disabled: !opened() },
+          { ...outside, disabled: !opened() },
+          "separator" as const,
+        ]
+      : []),
     {
       label: "New tab in",
       icon: "plus",
@@ -147,9 +168,9 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
     { label: "Clear cache", icon: "eraser", disabled: !ours(), onSelect: () => adjust({ clear: "cache" }) },
   ];
   return (
-    <View class="h-10 flex-row items-center gap-1 border-b border-border px-2" role="toolbar" accessibilityLabel="Browser">
+    <View class={cx("flex-row items-center gap-1 border-b border-border px-2", onPhone() ? "h-14" : "h-10")} role="toolbar" accessibilityLabel="Browser">
       <Button variant="ghost" size="icon-xs" icon="arrow-left" accessibilityLabel="Back" hint="Back" disabled={!ours() || !props.tab.back} onPress={() => props.page.view()?.go(-1)} />
-      <Button variant="ghost" size="icon-xs" icon="arrow-right" accessibilityLabel="Forward" hint="Forward" disabled={!ours() || !props.tab.forward} onPress={() => props.page.view()?.go(1)} />
+      {onPhone() ? null : <Button variant="ghost" size="icon-xs" icon="arrow-right" accessibilityLabel="Forward" hint="Forward" disabled={!ours() || !props.tab.forward} onPress={forward} />}
       <Button
         variant="ghost"
         size="icon-xs"
@@ -189,29 +210,22 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
           </If>
         }
       />
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        icon="message-square-plus"
-        accessibilityLabel="Note about the page"
-        hint="Mark something on the page for the agent"
-        selected={props.page.state().note != null}
-        disabled={!ours() || !opened()}
-        onPress={props.actions.note}
-      />
-      <Button variant="ghost" size="icon-xs" icon="external-link" accessibilityLabel="Open in system browser" hint="Open in system browser" disabled={!opened()} onPress={() => void openOutside(props.tab.url)} />
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        icon="picture-in-picture-2"
-        accessibilityLabel="Float preview over chat"
-        hint="Float preview over chat"
-        disabled={!opened()}
-        onPress={() => {
-          setPanelOpen(false);
-          float(props.session.home, props.tab.id);
-        }}
-      />
+      {onPhone() ? null : (
+        <>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            icon={note.icon}
+            accessibilityLabel={note.label}
+            hint="Mark something on the page for the agent"
+            selected={props.page.state().note != null}
+            disabled={!ours() || !opened()}
+            onPress={note.onSelect}
+          />
+          <Button variant="ghost" size="icon-xs" icon={outside.icon} accessibilityLabel={outside.label} hint={outside.label} disabled={!opened()} onPress={outside.onSelect} />
+          <Button variant="ghost" size="icon-xs" icon={floats.icon} accessibilityLabel={floats.label} hint={floats.label} disabled={!opened()} onPress={floats.onSelect} />
+        </>
+      )}
       <Menu align="end" trigger={<Button variant="ghost" size="icon-xs" icon="ellipsis" accessibilityLabel="Preview menu" hint="More" />} items={menu()} />
       <If when={loading()}>
         <Progress accessibilityLabel="Loading the page" class="absolute inset-x-0 bottom-0 h-0.5" />

@@ -40,6 +40,7 @@ import { deliveryFor, LARGE_PASTE, tokenText, tooLong } from "./logic";
 import { ModelPicker } from "./model-picker";
 import { nativeComposing } from "./native";
 import { editKey, outbox, sideChatStarted, type Intent } from "./outbox";
+import { forgetLater, isSentLater } from "./later";
 import { questionFlow } from "./question";
 import { GoalLine, Notices, Queue } from "./queue";
 import { Requests } from "./requests";
@@ -128,6 +129,12 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   });
 
   const out = outbox({ target, data, state, question, approvals });
+  const later = computed(() => isSentLater(key));
+  const holds = () => out.held() !== null || later();
+  const release = () => {
+    out.held.set(null);
+    untracked(() => !state.sending() && forgetLater(key));
+  };
   const menu = suggestions(() => data);
   const send = (intent: Intent) => {
     menu.close();
@@ -302,7 +309,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     const own: Notice[] = [];
     const add = (id: string, tone: Notice["tone"], title: string, detail: string | null, action?: string) =>
       own.push({ id, tone, title, detail, actions: action ? [{ id, label: action }] : [], dismissible: false });
-    if (offline()) {
+    if (offline() && !later()) {
       const at = data.server();
       own.push({
         id: "offline",
@@ -316,13 +323,14 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     if (question()) return own;
     if (state.editing()) add("editing", "info", "Editing a waiting message", null, "Cancel");
     if (state.fresh()) add("fresh", "info", "Your next message starts a fresh session", "The agent will not see earlier messages.", "Keep the session");
-    if (out.held()) add("held", "info", "Sending once the files are uploaded", null, "Cancel");
+    if (later()) add("held", "info", "Sent once your computer is back", "It goes out while Vanish is open.", "Cancel");
+    else if (out.held()) add("held", "info", "Sending once the files are uploaded", null, "Cancel");
     return [...data.notices(), ...own];
   };
   const act = (notice: Notice, action: string | null) => {
     if (notice.id === "editing") cancelEdit();
     else if (notice.id === "fresh") state.fresh.set(false);
-    else if (notice.id === "held") out.held.set(null);
+    else if (notice.id === "held") release();
     else if (action === "reconnect") data.reconnect();
     else if (action === "disconnect") void attempt("Could not disconnect", data.disconnect()).then((done) => done && navigate({ name: "home" }));
     else if (action === "set-up") openAccounts(target.server);
@@ -402,7 +410,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     registerCommands([{ id: "composer.sideChat", title: "Start a side chat", icon: "messages-square", enabled: data.started, run: () => void out.sideChat("") }]);
 
   const onEnter = () => {
-    if (untracked(out.held)) return;
+    if (untracked(holds)) return;
     send("send");
   };
 
@@ -490,7 +498,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
                 onTrigger={(trigger) => void menu.ask(trigger)}
                 onTyped={(typed) => {
                   gate.typed();
-                  out.held.set(null);
+                  release();
                   question()?.typed(typed);
                 }}
                 onEnter={onEnter}
@@ -570,8 +578,8 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
                   label={shown().label}
                   hint={shown().hint}
                   keys={running() ? shortcutFor("composer.sendAlternate") : undefined}
-                  disabled={shown().disabled || out.held() !== null}
-                  busy={out.held() !== null || (state.sending() && !hasContent())}
+                  disabled={shown().disabled || holds()}
+                  busy={holds() || (state.sending() && !hasContent())}
                   onPress={(modified) => {
                     send(modified ? (target.chat === null ? "background" : "alternate") : "send");
                     backToField();

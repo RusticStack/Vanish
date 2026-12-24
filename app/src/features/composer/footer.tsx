@@ -2,6 +2,8 @@
 import { effect, Picker, signal, Text, View, type ViewRef } from "nsh";
 import { Button as Press } from "nsh/base";
 import { FileDialog } from "nsh/desktop";
+import { Haptics } from "nsh/mobile";
+import { OtherApps } from "vanish-native";
 import { Button, cx, focusRing, Icon, Menu, onPhone, phone, Popover, press, Progress, Spinner, toast, tooltip, type IconName, type IconTone } from "../../ui";
 import { attempt, registerCommands, shortcutFor } from "../../shell/api";
 import type { Composing, NewFile, RuntimeMode, UsageWindow } from "./data";
@@ -11,6 +13,15 @@ import { hasKeys } from "./state";
 
 /** The most one file can have; a larger one is refused before it is read. */
 const MAX_FILE = 50 * 1024 * 1024;
+/** The longer side of a phone's photo, in pixels: agents see no more. */
+const PHOTO = 2000;
+
+const pickPhotos = async (): Promise<NewFile[]> => (await Picker.pickImages({ multiple: true, maxDimension: PHOTO })).map(({ file }) => ({ file }));
+
+async function takePhoto(): Promise<NewFile[]> {
+  const photo = await OtherApps.takePhoto();
+  return photo ? [{ file: photo.file }] : [];
+}
 
 /** By its path a file of any size can go: it is read only when it is copied. */
 async function pickFiles(): Promise<NewFile[]> {
@@ -26,28 +37,42 @@ async function pickFolders(): Promise<NewFile[]> {
 
 export function AttachButton(props: { data: Composing; disabled: boolean; ref: (view: ViewRef) => void; onFiles: (files: readonly NewFile[]) => void; onSecret: () => void; onClosed: () => void }) {
   const picking = signal(false);
-  const pick = async (ask: () => Promise<NewFile[]>) => {
+  const pick = async (from: () => Promise<NewFile[]>, failure: string) => {
     if (picking()) return;
     picking.set(true);
     try {
-      const files = await ask();
+      const files = await from();
       if (files.length > 0) props.onFiles(files);
     } catch (error) {
-      toast({ type: "error", title: "Could not open the file picker", description: error instanceof Error ? error.message : String(error) });
+      toast({ type: "error", title: failure, description: error instanceof Error ? error.message : String(error) });
     } finally {
       picking.set(false);
       props.onClosed();
     }
   };
-  registerCommands([{ id: "composer.attach", title: "Attach files", icon: "paperclip", enabled: () => !props.disabled, run: () => void pick(pickFiles) }], hasKeys(props.data));
+  const files = () => void pick(pickFiles, "Could not open the file picker");
+  registerCommands([{ id: "composer.attach", title: "Attach files", icon: "paperclip", enabled: () => !props.disabled, run: files }], hasKeys(props.data));
+  if (onPhone()) {
+    return (
+      <Menu
+        items={[
+          { label: "Photos", icon: "image", onSelect: () => void pick(pickPhotos, "Could not open the photos") },
+          { label: "Camera", icon: "camera", onSelect: () => void pick(takePhoto, "Could not open the camera") },
+          { label: "Files", icon: "file", onSelect: files },
+          { label: "Secret", icon: "key-round", onSelect: props.onSecret },
+        ]}
+        trigger={<Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach" disabled={props.disabled} />}
+      />
+    );
+  }
   return (
     <Menu
       placement="top"
       align="start"
       items={[
-        { label: "Files…", icon: "paperclip", onSelect: () => void pick(pickFiles) },
+        { label: "Files…", icon: "paperclip", onSelect: files },
         // An agent on another computer cannot open a folder of this one.
-        !onPhone() && !props.data.server().remote && { label: "Folder…", icon: "folder", onSelect: () => void pick(pickFolders) },
+        !props.data.server().remote && { label: "Folder…", icon: "folder", onSelect: () => void pick(pickFolders, "Could not open the folder picker") },
         { label: "Secret…", icon: "key-round", onSelect: props.onSecret },
       ]}
       trigger={<Button ref={props.ref} variant="ghost-muted" size="icon-sm" icon="paperclip" accessibilityLabel="Attach" hint="Attach files, a folder or a secret" disabled={props.disabled} />}
@@ -243,6 +268,11 @@ export function RoundButton(props: {
       onPress={(event) => {
         if (!props.disabled) props.onPress(event.modifiers.control || event.modifiers.platform);
       }}
+      onLongPress={onPhone() ? () => {
+        if (props.disabled) return;
+        Haptics.impact("light");
+        props.onPress(true);
+      } : undefined}
     >
       <If when={props.busy} else={<Icon name={props.icon} tone="primary-foreground" />}><Spinner size="sm" tone="primary-foreground" /></If>
     </View>

@@ -12,6 +12,11 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.drawable.Icon;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -197,7 +202,34 @@ public final class KeepAliveService extends Service implements Application.Activ
     private static Notification.Builder builder(Context context, String channel, String name, int importance) {
         context.getSystemService(NotificationManager.class)
                 .createNotificationChannel(new NotificationChannel(channel, name, importance));
-        return new Notification.Builder(context, channel).setSmallIcon(android.R.drawable.stat_notify_sync_noanim);
+        return new Notification.Builder(context, channel).setSmallIcon(mark()).setColor(0xffea6f47);
+    }
+
+    private static Icon mark;
+
+    /** The mark of the app, drawn here: a jar has no pictures. Android takes only its shape. */
+    private static synchronized Icon mark() {
+        if (mark == null) {
+            Bitmap bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            canvas.translate(12, 4);
+            canvas.scale(2.75f, 2.75f);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            paint.setColor(0xffffffff);
+            canvas.drawCircle(22.03f, 10.03f, 2.7f, paint);
+            canvas.drawCircle(24.68f, 3.77f, 1.7f, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(6);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            Path v = new Path();
+            v.moveTo(3, 3);
+            v.lineTo(14, 29);
+            v.lineTo(18.87f, 17.49f);
+            canvas.drawPath(v, paint);
+            mark = Icon.createWithBitmap(bitmap);
+        }
+        return mark;
     }
 
     private static PendingIntent open(Context context, int request, String link) {

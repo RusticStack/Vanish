@@ -951,7 +951,7 @@
   {
    "toolCallId": "t1",
    "kind": "other",
-   "title": "Run mcp_t3-code_{tool}?",
+   "title": "Run mcp_vanish_{tool}?",
    "rawInput": {}
   },
   {
@@ -959,7 +959,7 @@
    "kind": "other",
    "title": "MCP Tool {tool}",
    "rawInput": {
-    "ServerName": "t3-code",
+    "ServerName": "vanish",
     "ToolName": "{tool}",
     "Arguments": {}
    }
@@ -983,7 +983,7 @@
   {
    "toolCallId": "t1",
    "kind": "execute",
-   "title": "Run mcp_t3-code_{tool}",
+   "title": "Run mcp_vanish_{tool}",
    "rawInput": {
     "CommandLine": "echo"
    }
@@ -993,7 +993,7 @@
    "kind": "other",
    "title": "MCP Tool tool_call",
    "rawInput": {
-    "ServerName": "t3-code",
+    "ServerName": "vanish",
     "ToolName": "tool_call",
     "Arguments": {
      "name": "{tool}"
@@ -1005,7 +1005,7 @@
    "kind": "other",
    "title": "MCP Tool tool_call",
    "rawInput": {
-    "ServerName": "t3-code",
+    "ServerName": "vanish",
     "ToolName": "tool_call",
     "Arguments": {
      "name": "evil"
@@ -1015,7 +1015,7 @@
   {
    "toolCallId": "t1",
    "kind": "other",
-   "title": "Run mcp_t3-code_tool_search",
+   "title": "Run mcp_vanish_tool_search",
    "rawInput": {}
   }
  ],
@@ -1039,7 +1039,7 @@
    },
    "append": "Be brief.",
    "eager": [
-    "t3-code"
+    "vanish"
    ]
   },
   {
@@ -1053,7 +1053,7 @@
    },
    "append": "Be brief.",
    "eager": [
-    "t3-code"
+    "vanish"
    ]
   },
   {
@@ -1075,7 +1075,7 @@
    },
    "append": "Be brief.",
    "eager": [
-    "t3-code"
+    "vanish"
    ]
   },
   {
@@ -1089,7 +1089,7 @@
    },
    "append": "Be brief.",
    "eager": [
-    "t3-code"
+    "vanish"
    ]
   },
   {
@@ -1111,7 +1111,7 @@
    },
    "append": "Be brief.",
    "eager": [
-    "t3-code"
+    "vanish"
    ]
   },
   {
@@ -1125,7 +1125,7 @@
    },
    "append": "Be brief.",
    "eager": [
-    "t3-code"
+    "vanish"
    ]
   },
   {
@@ -1147,7 +1147,7 @@
    },
    "append": "Be brief.",
    "eager": [
-    "t3-code"
+    "vanish"
    ]
   },
   {
@@ -1161,7 +1161,7 @@
    },
    "append": "Be brief.",
    "eager": [
-    "t3-code"
+    "vanish"
    ]
   },
   {
@@ -1183,7 +1183,7 @@
    },
    "append": "Be brief.",
    "eager": [
-    "t3-code"
+    "vanish"
    ]
   },
   {
@@ -1197,7 +1197,7 @@
    },
    "append": "Be brief.",
    "eager": [
-    "t3-code"
+    "vanish"
    ]
   },
   {
@@ -1219,7 +1219,7 @@
    },
    "append": "Be brief.",
    "eager": [
-    "t3-code"
+    "vanish"
    ]
   },
   {
@@ -1233,7 +1233,7 @@
    },
    "append": "Be brief.",
    "eager": [
-    "t3-code"
+    "vanish"
    ]
   },
   {

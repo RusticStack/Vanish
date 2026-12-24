@@ -107,8 +107,6 @@ pub struct Local {
     pub notices: Vec<logic::Notice>,
     /// Child chats that wait for an approval, open while they do.
     children: Vec<Child>,
-    /// The id a new chat will get. Its secrets are kept under it before it exists.
-    pub next_chat: Option<Id>,
     /// Reads again when something changes by time alone.
     timer: Option<(i64, Kept<()>)>,
     /// The newest question for suggestions.
@@ -179,6 +177,30 @@ impl Stale {
 
 thread_local! {
     static KEPT: RefCell<HashMap<Target, Rc<Shared>>> = RefCell::default();
+    /// The ids of new chats, read at the first question.
+    static NEXT: RefCell<Option<logic::NextChats>> = const { RefCell::new(None) };
+}
+
+fn next_chats<T>(ask: impl FnOnce(&mut logic::NextChats) -> T) -> T {
+    NEXT.with_borrow_mut(|next| {
+        ask(next.get_or_insert_with(|| {
+            // Invented data leaves no files.
+            let folder = live::client().and_then(|_| super::folder().ok());
+            logic::NextChats::open(folder.map(|folder| folder.join("new-chats.json")))
+        }))
+    })
+}
+
+/// The id that the next new chat of a project gets.
+pub fn next_chat(server: &ServerKey, project: Option<&Id>) -> Id {
+    let known = live::client().and_then(|client| client.server(server));
+    next_chats(|next| {
+        next.id(server, project, |id| {
+            known
+                .as_ref()
+                .is_some_and(|server| server.chats.threads.contains_key(id))
+        })
+    })
 }
 
 pub fn now() -> i64 {
@@ -238,12 +260,7 @@ impl Shared {
     pub fn chat_to_be(&self) -> ChatKey {
         self.chat().unwrap_or_else(|| ChatKey {
             server: self.target.server.clone(),
-            thread: self
-                .local
-                .borrow_mut()
-                .next_chat
-                .get_or_insert_with(vanish_client::new_id)
-                .clone(),
+            thread: next_chat(&self.target.server, self.target.project.as_ref()),
         })
     }
 
@@ -733,10 +750,10 @@ impl Shared {
 
     /// The next new chat starts with the defaults again.
     pub fn forget_choices(&self) {
+        next_chats(|next| next.renew(&self.target.server, self.target.project.as_ref()));
         let mut local = self.local.borrow_mut();
         local.selection = Choices::default();
         local.runtime_mode = Choices::default();
         local.interaction_mode = Choices::default();
-        local.next_chat = None;
     }
 }

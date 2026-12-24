@@ -1,6 +1,7 @@
 // The browser: pages of a browser that runs on the server, in the right panel and floating over the chat.
 import { computed, untracked, View } from "nsh";
 import { provideKeyContext, registerCommands, activateSurface, openSurface, panel, panelKey, setPanelOpen, type ChatProps, type PanelProps } from "../../shell/api";
+import { newChat } from "../../shell/new-chat";
 import { Spinner } from "../../ui";
 import { Panel } from "./panel";
 import { Players } from "./player";
@@ -50,7 +51,7 @@ export function BrowserHost(props: ChatProps) {
   const home = computed((): Home | null => {
     const key = panelKey();
     const { chat, server, projectId } = props;
-    return key === null ? null : { key, chat, server, project: projectId, thread: chat?.thread ?? `new-${projectId ?? "chat"}` };
+    return key === null ? null : { key, chat, server, project: projectId, thread: chat?.thread ?? newChat({ server, projectId }).thread };
   });
   return (
     <Each of={home() ? [home()!] : []} key={(home: Home) => `${home.key}/${home.thread}/${home.project}`}>

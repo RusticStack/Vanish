@@ -415,3 +415,5 @@ export class Composer {
   startSideChat: (text: string) => Promise<ComposerChat> = idle;
   fork: () => Promise<ComposerChat> = idle;
 }
+
+export const NewChats = { id: (server: string, project: string | null) => `next-${server}-${project ?? ""}` };
