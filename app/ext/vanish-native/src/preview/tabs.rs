@@ -1,6 +1,7 @@
 //! The tabs of a chat's browser, as the panel lists them, and what it does with them.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use nsh_core::prelude::*;
@@ -10,9 +11,9 @@ use vanish_client::contracts::{
     PreviewResizeInput, PreviewRuntime, PreviewSessionSnapshot as Session, PreviewViewportSetting,
     ThreadId, methods,
 };
-use vanish_client::preview::tabs::{Happened, Step, Tabs};
+use vanish_client::preview::tabs::{Happened, Mark, Step, Tabs};
 use vanish_client::preview::viewport;
-use vanish_client::{Feed, FeedEvent, ServerKey};
+use vanish_client::{Feed, FeedEvent, Phase, ServerKey};
 
 use super::sample;
 use crate::live::{self, Listeners, Listening};
@@ -281,6 +282,44 @@ thread_local! {
     /// The tabs of chats that were on screen, the last one left at the end. A chat that comes
     /// back shows them at once, and what agents opened meanwhile is new to it.
     static LEFT: RefCell<Vec<Rc<Shared>>> = const { RefCell::new(Vec::new()) };
+    /// How far each server was when the app first reached it.
+    static REACHED: RefCell<HashMap<ServerKey, Mark>> = RefCell::default();
+    /// How far each chat was seen, by its server and its thread.
+    static SEEN: RefCell<HashMap<(ServerKey, String), Mark>> = RefCell::default();
+}
+
+/// Asks every server once how far it is. What agents show after that is new to a chat, also one
+/// that was not on screen yet.
+pub fn reach_servers() -> Listening {
+    live::listen(|client, changes| {
+        for (server, changes) in &changes.servers {
+            let connected = || {
+                let connection = client.connection(server);
+                connection.is_some_and(|connection| connection.phase == Phase::Connected)
+            };
+            let known = || REACHED.with_borrow(|reached| reached.contains_key(server));
+            // The answer is asked for its number alone, so no chat has to have the name.
+            let Ok(thread_id) = ThreadId::new("none") else {
+                return;
+            };
+            if !changes.connection || known() || !connected() {
+                continue;
+            }
+            let server = server.clone();
+            drop(live::keep_running(async move {
+                let input = PreviewListInput { thread_id };
+                let asked = server.clone();
+                let answer =
+                    live::command(|client| client.call::<methods::PreviewList>(asked, &input));
+                // A server that does not say has no news of that kind.
+                if let Ok(list) = answer.await {
+                    REACHED.with_borrow_mut(|reached| {
+                        reached.entry(server).or_insert_with(|| Mark::from(&list));
+                    });
+                }
+            }));
+        }
+    })
 }
 
 /// How many chats are remembered.
@@ -472,6 +511,10 @@ impl Shared {
         ThreadId::new(self.thread.as_str()).map_err(|error| error.to_string())
     }
 
+    fn key(&self) -> (ServerKey, String) {
+        (self.server.clone(), self.thread.clone())
+    }
+
     fn now(&self) -> BrowserTabList {
         let tabs = self.tabs.borrow();
         BrowserTabList {
@@ -519,7 +562,7 @@ impl Shared {
         }
         let Some(client) = live::client() else {
             if !self.tabs.borrow().is_listed() {
-                self.tabs.borrow_mut().list(sample::tabs());
+                self.tabs.borrow_mut().list(sample::tabs(), None);
                 SAMPLES.with_borrow_mut(|chats| {
                     chats.retain(|chat| chat.strong_count() > 0);
                     chats.push(Rc::downgrade(self));
@@ -587,6 +630,9 @@ impl Shared {
         match step {
             Step::Nothing => false,
             Step::Changed(happened) => {
+                if let Some(mark) = self.tabs.borrow().mark() {
+                    SEEN.with_borrow_mut(|seen| seen.insert(self.key(), mark));
+                }
                 self.changed(happened.into());
                 false
             }
@@ -632,7 +678,10 @@ impl Shared {
         match answer {
             Ok(list) => {
                 self.error.replace(None);
-                let step = self.tabs.borrow_mut().list(list);
+                let seen = SEEN.with_borrow(|seen| seen.get(&self.key()).cloned());
+                let reached = || REACHED.with_borrow(|reached| reached.get(&self.server).cloned());
+                let since = seen.or_else(reached);
+                let step = self.tabs.borrow_mut().list(list, since.as_ref());
                 if self.take(step) {
                     self.ask();
                 }

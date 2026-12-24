@@ -150,6 +150,36 @@ live("what was opened in a chat while another was on screen floats on return", a
   await picture(app, "live-returned");
 });
 
+live("a chat opened for the first time floats what came since the app runs, and nothing older", async () => {
+  const app = await start();
+  await go(app, `${SITE}/beside`, "Beside");
+  await app.wait(5000);
+  await app.press("role:button[Count the crates]");
+  await app.waitFor("role:header[Count the crates]", LONG);
+  await app.wait(3000);
+  expect(app.shows("role:region[Floating browser preview]")).toBe(false);
+  await app.press("role:button[Mend the nets]");
+  await app.waitFor("role:region[Floating browser preview]", LONG);
+  await picture(app, "live-first-look");
+});
+
+live("what a page logs is read, as it comes, and cleared", async () => {
+  const app = await start();
+  await go(app, `${SITE}/talks`, "Talks");
+  await app.press("label:Preview menu");
+  await app.press("Show console");
+  await app.waitFor("Ships 3", LONG);
+  await app.waitFor("Berth 2 has no crane", LONG);
+  await click(app);
+  await app.waitUntil(() => app.texts().some((text) => text.startsWith("Uncaught Error: Sunk")), LONG);
+  await picture(app, "live-console");
+  await app.press("role:button[Clear]");
+  await app.waitFor("The page has logged nothing.");
+  await click(app);
+  await app.waitUntil(() => app.texts().some((text) => text.startsWith("Uncaught Error: Sunk")), LONG);
+  expect(app.shows("Ships 3")).toBe(false);
+});
+
 live("a page of the project is shown as a file of the server", async () => {
   const app = await start();
   await app.keyboard.press("ctrl+p");

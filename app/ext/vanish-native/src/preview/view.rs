@@ -17,8 +17,8 @@ use tokio::sync::Notify;
 use vanish_client::ServerKey;
 use vanish_client::contracts::PreviewStreamHostSetupNeed;
 use vanish_client::preview::wire::{
-    Controller, Dialog, DialogAnswer, FromViewer, MouseAction, MouseButton, Note, NoteTool,
-    PointerPhase, SelectMenu,
+    ConsoleLine, Controller, Dialog, DialogAnswer, FromViewer, MouseAction, MouseButton, Note,
+    NoteTool, PointerPhase, SelectMenu,
 };
 use vanish_client::preview::{
     BrowserTab, Button, Hand, KeyPress, Link, Modifiers, Picture, Point, Shown, TabEvent, TabState,
@@ -197,6 +197,27 @@ pub struct BrowserFound {
     pub more: bool,
 }
 
+/// How much a line of a page's console matters.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum BrowserConsoleLevel {
+    Error,
+    Warning,
+    Info,
+    /// The page's own notes for its makers.
+    Debug,
+}
+
+/// A line of a page's console.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BrowserConsoleLine {
+    /// Larger than that of any line before it.
+    pub number: f64,
+    pub level: BrowserConsoleLevel,
+    pub text: SharedString,
+    /// The address of the script or the file it is about, with the line and the column.
+    pub place: Option<SharedString>,
+}
+
 /// A picture of the page.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct BrowserShot {
@@ -315,6 +336,9 @@ pub enum BrowserPageViewEvent {
     /// Why there is no picture or no video.
     #[args(message)]
     Problem(String),
+    /// New lines of the page's console, the oldest first.
+    #[args(lines)]
+    Console(Vec<BrowserConsoleLine>),
     /// A right click that the page did not keep for itself.
     #[args(event)]
     Place(BrowserPlace),
@@ -682,6 +706,9 @@ impl View {
                 }
             },
             TabEvent::Failed(message) => BrowserPageViewEvent::Problem(message),
+            TabEvent::Logged(lines) => {
+                BrowserPageViewEvent::Console(lines.into_iter().map(logged).collect())
+            }
             TabEvent::Place(place) => {
                 let (x, y) = (place.x, place.y);
                 let Some(at) = self.shown().in_view(Point { x, y }) else {
@@ -1041,6 +1068,21 @@ fn shot(bytes: Vec<u8>) -> BrowserShot {
     }
 }
 
+fn logged(line: ConsoleLine) -> BrowserConsoleLine {
+    BrowserConsoleLine {
+        #[expect(clippy::cast_precision_loss, reason = "nobody logs so many lines")]
+        number: line.number as f64,
+        level: match line.level.as_str() {
+            "error" | "assert" => BrowserConsoleLevel::Error,
+            "warning" => BrowserConsoleLevel::Warning,
+            "debug" | "verbose" => BrowserConsoleLevel::Debug,
+            _ => BrowserConsoleLevel::Info,
+        },
+        text: line.text.into(),
+        place: line.place.map(Into::into),
+    }
+}
+
 fn finished(note: &Note) -> BrowserNote {
     let picture = note.picture.as_deref().and_then(|picture| {
         let picture = STANDARD.decode(picture);
@@ -1217,6 +1259,18 @@ impl BrowserPageViewApi {
     /// Asks for a picture of what the page shows: the event `shot` brings it.
     pub fn shoot(&self) -> bool {
         self.view.send(FromViewer::Shoot)
+    }
+
+    /// Follows the page's console, or no longer: the event `console` brings its lines. Whoever
+    /// follows it again gets what came meanwhile.
+    pub fn console(&self, on: bool) {
+        if let Some(tab) = self.view.tab() {
+            return tab.follow_console(on);
+        }
+        let tab = self.view.sample.borrow().clone();
+        if let Some(lines) = tab.filter(|_| on).and_then(|tab| sample::console(&tab)) {
+            self.view.happened(TabEvent::Logged(lines));
+        }
     }
 
     /// Records the page, or ends that: the event `download` offers the video.

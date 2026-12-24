@@ -8,8 +8,8 @@ use parking_lot::{Mutex, MutexGuard};
 use tokio::sync::{Notify, watch};
 use vanish_contracts::PreviewStreamHostSetup;
 use vanish_preview_wire::stream::{
-    Controller, Dialog, Found, FromServer, FromViewer, MouseAction, Note, NoteMarks, NoteTool,
-    Place, Pointer, SelectMenu,
+    ConsoleLine, Controller, Dialog, Found, FromServer, FromViewer, MouseAction, Note, NoteMarks,
+    NoteTool, Place, Pointer, SelectMenu,
 };
 
 use crate::pictures::{Picture, Pool};
@@ -100,6 +100,8 @@ pub enum TabEvent {
     Shot(String),
     /// Why there is no picture or no video.
     Failed(String),
+    /// New lines of the console.
+    Logged(Vec<ConsoleLine>),
 }
 
 /// The view's size and the most pixels it can show.
@@ -118,6 +120,10 @@ pub(super) struct Inner {
     pub events: VecDeque<TabEvent>,
     pub picture: Option<Arc<Picture>>,
     pub outgoing: VecDeque<FromViewer>,
+    /// The view shows the console.
+    pub console: bool,
+    /// The last line of it that the view got.
+    pub logged: u64,
 }
 
 pub(super) struct Shared {
@@ -222,6 +228,12 @@ impl BrowserTab {
         sent
     }
 
+    /// Follows the page's console, or no longer. Whoever follows it again gets what came meanwhile.
+    pub fn follow_console(&self, on: bool) {
+        self.shared.lock().console = on;
+        self.shared.out.notify_one();
+    }
+
     /// The user closed the dropdown or chose from it.
     pub fn close_menu(&self) {
         self.shared.lock().state.menu = None;
@@ -266,6 +278,8 @@ impl Shared {
                 events: VecDeque::new(),
                 picture: None,
                 outgoing: VecDeque::new(),
+                console: false,
+                logged: 0,
             }),
             wake: Mutex::new(None),
             woken: AtomicBool::new(false),
@@ -439,6 +453,19 @@ impl Inner {
             FromServer::Recording { on } => state.recording = on,
             FromServer::Place(place) => self.event(TabEvent::Place(place)),
             FromServer::Shot { picture } => self.event(TabEvent::Shot(picture)),
+            FromServer::Console { mut lines } => {
+                lines.retain(|line| line.number > self.logged);
+                let Some(last) = lines.last() else {
+                    return false;
+                };
+                self.logged = last.number;
+                // The view was woken for what waits.
+                if let Some(TabEvent::Logged(waiting)) = self.events.back_mut() {
+                    waiting.append(&mut lines);
+                } else {
+                    self.event(TabEvent::Logged(lines));
+                }
+            }
             FromServer::Failed { message } => self.event(TabEvent::Failed(message)),
             // These are the connection's business.
             FromServer::FrameCapSupported

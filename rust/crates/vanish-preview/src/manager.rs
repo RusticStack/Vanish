@@ -108,7 +108,7 @@ impl Manager {
         let number = self.next.fetch_add(1, Ordering::Relaxed);
         // The epoch in the name: a surface a client kept must not show another tab after a restart.
         let tab_id = format!("tab_{}_{}", base36(number), self.epoch);
-        let snapshot = PreviewSessionSnapshot {
+        let mut snapshot = PreviewSessionSnapshot {
             thread_id: opening.thread_id,
             tab_id,
             nav_status: match opening.url {
@@ -130,11 +130,13 @@ impl Manager {
             automation_owner: opening.automation_owner,
             reveal: opening.reveal,
             reveal_request: None,
+            revealed: None,
             opener_tab_id: opening.opener_tab_id,
             updated_at: iso_now(),
         };
         let mut state = self.state();
         state.revision += 1;
+        snapshot.revealed = (snapshot.reveal == Some(true)).then_some(state.revision);
         state.sessions.push(snapshot.clone());
         before(&snapshot);
         self.publish(PreviewEvent::Opened(Box::new(PreviewEventOpened {
@@ -155,12 +157,12 @@ impl Manager {
         let _ = self.events.send(event);
     }
 
-    /// Changes one tab and tells it with `event`.
+    /// Changes one tab and tells it with `event`. Both hear the number of the change.
     fn change(
         &self,
         thread: &str,
         tab: &str,
-        change: impl FnOnce(&mut PreviewSessionSnapshot),
+        change: impl FnOnce(&mut PreviewSessionSnapshot, u64),
         event: impl FnOnce(&PreviewSessionSnapshot, String, u64) -> PreviewEvent,
     ) -> Result<PreviewSessionSnapshot, Missing> {
         let mut state = self.state();
@@ -170,8 +172,8 @@ impl Manager {
             .iter_mut()
             .find(|session| session.thread_id == thread && session.tab_id == tab)
             .ok_or_else(|| missing(thread, tab))?;
-        change(session);
         state.revision += 1;
+        change(session, state.revision);
         self.publish(event(session, self.epoch.clone(), state.revision));
         Ok(session.clone())
     }
@@ -186,7 +188,7 @@ impl Manager {
         self.change(
             thread,
             tab,
-            |session| {
+            |session, _| {
                 session.updated_at = iso_now();
                 change(session);
             },
@@ -220,7 +222,7 @@ impl Manager {
         self.change(
             thread,
             tab,
-            |session| {
+            |session, _| {
                 session.nav_status = status;
                 session.can_go_back = back;
                 session.can_go_forward = forward;
@@ -277,8 +279,9 @@ impl Manager {
         self.change(
             thread,
             tab,
-            |session| {
+            |session, revision| {
                 session.reveal = Some(true);
+                session.revealed = Some(revision);
                 session.reveal_request = Some(PreviewSessionSnapshotRevealRequest {
                     id: uuid::Uuid::new_v4().to_string(),
                     force,
@@ -429,6 +432,26 @@ mod tests {
             serde_json::json!([["opened", 1], ["resized", 2], ["resized", 3], ["closed", 4]])
         );
         assert_eq!(manager.list("thread").revision, 4);
+    }
+
+    #[test]
+    fn a_tab_says_when_it_was_last_to_be_shown() {
+        let manager = Manager::new();
+        let open = |reveal| {
+            let opening = Opening {
+                thread_id: "thread".to_owned(),
+                reveal,
+                ..Opening::default()
+            };
+            manager.open(opening, |_| {}).tab_id
+        };
+        let revealed = |tab: &str| manager.get("thread", tab).unwrap().revealed;
+        let quiet = open(Some(false));
+        let shown = open(Some(true));
+        manager.mark_headless("thread", &shown).unwrap();
+        assert_eq!((revealed(&quiet), revealed(&shown)), (None, Some(2)));
+        manager.reveal("thread", &quiet, false).unwrap();
+        assert_eq!((revealed(&quiet), revealed(&shown)), (Some(4), Some(2)));
     }
 
     #[test]
