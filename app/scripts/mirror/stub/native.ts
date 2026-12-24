@@ -21,7 +21,7 @@ export interface LocalServerModule {
   quitEffects(): Promise<QuitEffects | null>;
 }
 export type AlertKind = "finished" | "failed" | "limited" | "approval" | "question" | "cleared";
-export interface Alert { server: string; thread: string; title: string; kind: AlertKind; text: string }
+export interface Alert { server: string; thread: string; title: string; kind: AlertKind; text: string; origin?: string | null }
 export interface AlertsModule { listen(listener: (alerts: Alert[]) => void): () => void }
 export const Alerts: AlertsModule = { listen: () => () => {} };
 interface AllThreads extends ThreadsModule {
