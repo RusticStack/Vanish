@@ -399,6 +399,8 @@ pub(crate) struct Inner {
     pub(crate) maintenance: Maintenance,
     sessions: OnceLock<Arc<dyn OpenSessions>>,
     redemptions: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Option<String>>>>>,
+    /// Held while the cache files are written.
+    caching: Mutex<()>,
     /// Held while a sign-in starts or ends, so that two accounts of one sign-in never both do.
     pub(crate) signing_in: Mutex<()>,
     pub(crate) installs: Installs,

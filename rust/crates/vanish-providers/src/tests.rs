@@ -180,6 +180,7 @@ async fn accounts_follow_the_settings_and_are_known_after_a_restart() {
     let mut renamed = codex();
     renamed["displayName"] = json!("Work");
     let mut other = codex();
+    std::fs::create_dir(setup.path("other")).unwrap();
     other["config"]["homePath"] = json!(setup.path("other").display().to_string());
     let changes = providers.apply_settings(&settings(&json!({ "codex": renamed, "codex_other": other })));
     assert!(changes.closed.is_empty(), "{changes:?}");
@@ -447,25 +448,30 @@ async fn a_client_is_told_what_changed() {
         sent.iter().position(|provider| provider["instanceId"] == "codex").unwrap()
     };
     providers.check_new();
-    loop {
+    // What a client would show, but for the time of the check.
+    let read = |event: &Value| {
+        let mut codex = event["payload"]["providers"][position(event)].clone();
+        codex.as_object_mut().unwrap().remove("checkedAt");
+        codex.as_object_mut().unwrap().remove("usageLimits");
+        codex
+    };
+    let mut last = loop {
         let event = tokio::time::timeout(LONG, statuses.next()).await.unwrap().unwrap();
         assert_eq!(event["type"], "providerStatusDeltas");
-        if event["payload"]["providers"][position(&event)]["auth"]["status"] == "unauthenticated" {
-            break;
+        let codex = read(&event);
+        if codex["auth"]["status"] == "unauthenticated" {
+            break codex;
         }
-    }
-    until(&providers, "codex", |provider| provider.auth.status == Auth::Unauthenticated).await;
+    };
 
     // The same answer again is no news.
     providers.refresh_account(&id("codex")).await;
-    let mut version = providers.snapshot(&id("codex")).unwrap().version_advisory;
     let quiet = tokio::time::timeout(Duration::from_secs(2), async {
         while let Some(event) = statuses.next().await {
-            let codex = &event["payload"]["providers"][position(&event)];
+            let codex = read(&event);
             assert!(codex.get("models").is_none(), "unchanged lists are left out");
-            let advisory = providers.snapshot(&id("codex")).unwrap().version_advisory;
-            assert_ne!(advisory, version.take(), "{codex}");
-            version = advisory;
+            assert_ne!(codex, last);
+            last = codex;
         }
     });
     assert!(quiet.await.is_err());
@@ -561,6 +567,7 @@ async fn chats_run_on_the_accounts_of_the_settings() {
     assert_eq!(keys[2], "antigravity:instance:antigravity");
 
     let mut other = codex();
+    std::fs::create_dir(setup.path("other")).unwrap();
     other["config"]["homePath"] = json!(setup.path("other").display().to_string());
     providers.apply_settings(&settings(&json!({ "codex": { "driver": "codex", "enabled": false }, "codex_other": other })));
     let added = async {
