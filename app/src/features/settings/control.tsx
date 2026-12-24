@@ -11,7 +11,7 @@ export function ChoiceControl(props: { label: string; choices: readonly Choice[]
   const at = () => (mixed() ? -1 : props.choices.findIndex((choice) => same(choice.value, props.bound.value())));
   return (
     <Select
-      class="w-48"
+      class={props.choices.some((choice) => choice.label.length > 18) ? "w-60" : "w-48"}
       accessibilityLabel={props.label}
       disabled={props.bound.locked()}
       placeholder={mixed() ? "Mixed" : undefined}
