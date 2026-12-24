@@ -22,7 +22,7 @@ import {
   type ChatProps,
 } from "../../shell/api";
 import { scrollChat } from "../../shell/chat-scroll";
-import { chatLink, draggedChat } from "../../shell/composer";
+import { chatLink, draggedChats } from "../../shell/composer";
 import { pathOf } from "../../shell/file-uri";
 import { setNextModel } from "../../shell/next-model";
 import { BranchNotice } from "../../shell/git";
@@ -344,9 +344,8 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
 
   // Its agent reads a dropped chat by the link, which reaches only chats of its own server.
   const droppable = (value: unknown) => {
-    const dropped = draggedChat(value);
-    if (!dropped || dropped.chat.server !== target.server || dropped.chat.thread === target.chat?.thread) return null;
-    return untracked(() => question()?.question().allowCustomAnswer ?? true) ? dropped : null;
+    const dropped = draggedChats(value).filter(({ chat }) => chat.server === target.server && chat.thread !== target.chat?.thread);
+    return dropped.length > 0 && untracked(() => question()?.question().allowCustomAnswer ?? true) ? dropped : null;
   };
   const chatOver = signal(false);
 
@@ -365,7 +364,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       onDrop={(event: { value: unknown }) => {
         chatOver.set(false);
         const dropped = droppable(event.value);
-        if (dropped) field?.insertWord(chatLink(dropped.chat, dropped.title));
+        if (dropped) field?.insertWord(dropped.map(({ chat, title }) => chatLink(chat, title)).join(" "));
         focusField();
       }}
       onFocusIn={useKeys}

@@ -287,3 +287,27 @@ test("news about the program of an agent stays above the footer until it is dism
   await app.press("role:button[Claude 2.1.9 is available]");
   await app.waitFor("Claude 2.1.9 is available", { state: "gone" });
 });
+
+test("selected threads go together into a message, and Escape ends the selection from anywhere", async () => {
+  const app = await start();
+  await app.press("role:button[Fix the flaky upload test]");
+  await app.keyboard.down("ctrl");
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("role:button[Add rate limits to the public routes]");
+  await app.keyboard.up("ctrl");
+  await app.drag("role:button[Refactor the event queue]", "id:composer");
+  await app.waitUntil(() => /Refactor the event queue.*Add rate limits to the public routes/.test(app.value("label:Message") ?? ""));
+  // A menu over them closes first.
+  await app.rightClick("role:button[Refactor the event queue]");
+  await app.waitFor("Settle (2)");
+  await app.keyboard.press("escape");
+  await app.waitFor("Settle (2)", { state: "gone" });
+  await app.rightClick("role:button[Refactor the event queue]");
+  await app.waitFor("Settle (2)");
+  await app.keyboard.press("escape");
+  await app.waitFor("Settle (2)", { state: "gone" });
+  await app.keyboard.press("escape");
+  await app.rightClick("role:button[Refactor the event queue]");
+  // Only one thread can be renamed.
+  await app.waitFor("Rename…");
+});

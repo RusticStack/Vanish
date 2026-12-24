@@ -1,5 +1,5 @@
 // What the sidebar remembers on this device: what is folded, filtered and selected.
-import { batch, computed, effect, signal, Storage, untracked } from "nsh";
+import { batch, cleanup, computed, effect, keymap, signal, Storage, untracked } from "nsh";
 import { client, currentChat, draftKey, route, setting, unsentChats, type ChatRef } from "../../shell/api";
 import { rowKey, sidebarData, type Options, type ProjectEntry } from "./data";
 import { rowsWillMove } from "./motion";
@@ -186,10 +186,9 @@ export function selectTo(key: string) {
   selected.set(new Set(a < 0 ? [key] : threads.slice(Math.min(a, b), Math.max(a, b) + 1)));
 }
 
-/** The chats an action on `chat` means: the selection when it is part of it. */
-export function chosen(chat: ChatRef): ChatRef[] {
+/** In the order of the list. */
+export function selectedChats(): ChatRef[] {
   const keys = untracked(selected);
-  if (!keys.has(rowKey(chat)) || keys.size < 2) return [chat];
   const data = sidebarData();
   return untracked(() =>
     data.keys().flatMap((key) => {
@@ -197,6 +196,19 @@ export function chosen(chat: ChatRef): ChatRef[] {
       return thread ? [{ server: thread.server, thread: thread.thread }] : [];
     }),
   );
+}
+
+/** The chats an action on `chat` means: the selection when it is part of it. */
+export function chosen(chat: ChatRef): ChatRef[] {
+  const keys = untracked(selected);
+  return keys.has(rowKey(chat)) && keys.size > 1 ? selectedChats() : [chat];
+}
+
+/** Escape ends a selection wherever the focus is, except where it has something else to end. */
+export function useSelectionKeys() {
+  effect(() => {
+    if (selectionSize() > 0) cleanup(keymap.bind("escape", clearSelection, { overFocused: true, when: "always" }));
+  });
 }
 
 /** The row whose title is being typed. */

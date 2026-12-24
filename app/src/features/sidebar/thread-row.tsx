@@ -1,7 +1,7 @@
 // One thread in the list, as a card of three lines or as a single line. Rows are reused for
 // other threads while scrolling, so nothing of a thread is remembered here: it is read from the row.
 import { signal, Text, untracked, View, type InputRef, type JSX } from "nsh";
-import { chatKey, hasUnsent, PullRequestBadge, setting, type ChatRef } from "../../shell/api";
+import { chatKey, focusRegion, hasUnsent, PullRequestBadge, setting, type ChatRef } from "../../shell/api";
 import { showTerminal } from "../../shell/terminals";
 import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Input, Kbd, markBackground, Menu, onPhone, phone, ProviderIcon, Spinner } from "../../ui";
 import { act, discardDraft, openThread } from "./actions";
@@ -287,6 +287,8 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
     if (modifiers.shift) return selectTo(props.id);
     if (clicks === 2) return void renaming.set(props.id);
     rowPressed(props.id);
+    // Whoever presses the open one wants to write to it.
+    if (untracked(() => props.row.open)) focusRegion("composer");
     openThread(chat());
   };
   const line = (

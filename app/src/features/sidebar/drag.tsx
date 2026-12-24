@@ -2,14 +2,14 @@
 // project to another place. Rust says what a drop there means; a row draws the line where it
 // would land.
 import { computed, signal, Text, untracked, View } from "nsh";
-import { attempt, setting, type ChatRef } from "../../shell/api";
-import { provideDraggedChat } from "../../shell/composer";
+import { attempt, findThread, setting, type ChatRef } from "../../shell/api";
+import { provideDraggedChats } from "../../shell/composer";
 import { cx } from "../../ui";
 import { act, carryOut } from "./actions";
-import { sidebarData, type DropTarget } from "./data";
+import { rowKey, sidebarData, type DropTarget } from "./data";
 import { rowsWillMove } from "./motion";
 import { askMove } from "./move-dialog";
-import { setView } from "./state";
+import { isSelected, selectedChats, setView } from "./state";
 
 interface Hover {
   dragged: string;
@@ -111,11 +111,16 @@ interface Way {
 const isKey = (value: unknown): value is string => typeof value === "string";
 const isFolder = (key: string) => untracked(() => sidebarData().row(key)).kind === "folder";
 
-// A thread can be dropped on a message too.
-provideDraggedChat((dragged) => {
-  const thread = isKey(dragged) ? untracked(() => sidebarData().row(dragged)).thread : null;
-  return thread ? { chat: { server: thread.server, thread: thread.thread }, title: thread.title } : null;
-});
+// Threads can be dropped on a message too: one, a group, or all selected ones when the drag begins at one of them.
+provideDraggedChats((dragged) =>
+  untracked(() => {
+    if (!isKey(dragged)) return [];
+    const { thread, group } = sidebarData().row(dragged);
+    if (thread && !isSelected(dragged)) return [{ chat: { server: thread.server, thread: thread.thread }, title: thread.title }];
+    const chats = group?.members ?? (thread ? selectedChats() : []);
+    return chats.map((chat) => ({ chat, title: sidebarData().row(rowKey(chat)).thread?.title ?? findThread(chat)?.title ?? "Thread" }));
+  }),
+);
 
 function drag(key: () => string, folder: boolean, way: Way) {
   return {
