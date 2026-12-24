@@ -251,6 +251,7 @@ export interface ComposerHandoffPlace {
   label: string;
   problem?: string | null;
   projects: (ComposerHandoffProject)[];
+  addTo?: string | null;
 }
 
 export interface ComposerHandoffAsk {

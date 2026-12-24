@@ -176,7 +176,7 @@ function limits(filter: UsageFilter): UsageLimits {
   if (weight(filter) === 0) return { ...empty, standing: "unpicked" };
   const first = client().connections()[0];
   const server = first?.server ?? "local";
-  const account = (key: string, driver: string | null, name: string, more: Partial<UsageLimitAccount>): UsageLimitAccount => ({
+  const account = (key: string, driver: string, name: string, more: Partial<UsageLimitAccount>): UsageLimitAccount => ({
     key, driver, name, plan: null, color: null, servers: [first?.label ?? "This computer"], server, instance: key, checkedAt: now - 3 * MINUTE, windows: [],
     problem: null, needsAccess: false, resets: 0, resetsExpireAt: null, page: null, ...more,
   });
@@ -206,7 +206,6 @@ function limits(filter: UsageFilter): UsageLimits {
       account("antigravity", "antigravity", "Antigravity", {
         problem: "Antigravity shows its limits on its own page.", page: { label: "Antigravity usage", url: "https://antigravity.google/usage" },
       }),
-      account("quota:1", null, "Team budget", { plan: "Budget service", server: null, instance: null, windows: [{ id: "month", kind: "monthly", label: "Monthly budget", usedPercent: 27, resetsAt: now + 12 * DAY, minutes: null }] }),
     ],
     notes: [],
   };

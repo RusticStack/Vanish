@@ -73,4 +73,3 @@ skills are compared field by field.
   accounts" and when a chat cannot start (`Providers::look_again`), by no clock.
 - `VANISH_CLAUDE_PROBE_TIMEOUT_MS`, `VANISH_CODEX_…` and `VANISH_ANTIGRAVITY_…` give checks more time
   on a slow computer.
-- Secrets kept in an external secret provider are not resolved: such an account says so.

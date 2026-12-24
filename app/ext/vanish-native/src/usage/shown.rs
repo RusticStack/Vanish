@@ -1,7 +1,7 @@
 //! What TSX sees of usage. Times are epoch milliseconds, money is in US dollars.
 
 use nsh_core::prelude::*;
-use vanish_client::contracts::{HttpQuotaAccountWindowsItemKind, UsageProviderKind};
+use vanish_client::contracts::{UsageLimitWindowKind, UsageProviderKind};
 use vanish_client::usage as told;
 
 /// The same words as an enum of `vanish-client`, for TSX.
@@ -69,7 +69,7 @@ words! {
 
 words! {
     /// What a limit counts by.
-    UsageLimitKind of HttpQuotaAccountWindowsItemKind { Session, Weekly, Monthly, Other, }
+    UsageLimitKind of UsageLimitWindowKind { Session, Weekly, Monthly, Other, }
 }
 
 /// What the page is about.
@@ -431,20 +431,20 @@ pub struct UsagePage {
 pub struct UsageLimitAccount {
     /// Tells it from the others.
     pub key: String,
-    /// The driver's name; missing for numbers read from an address of the owner.
-    pub driver: Option<String>,
+    /// The driver's name.
+    pub driver: String,
     /// Its name.
     pub name: String,
-    /// Its plan, or where the numbers come from.
+    /// Its plan.
     pub plan: Option<String>,
     /// The color its owner chose.
     pub color: Option<String>,
     /// The names of the servers that report it.
     pub servers: Vec<String>,
     /// The server it is asked about on.
-    pub server: Option<String>,
+    pub server: String,
     /// Its id there.
-    pub instance: Option<String>,
+    pub instance: String,
     /// When its program was asked.
     pub checked_at: f64,
     /// Its limits.
@@ -471,7 +471,7 @@ impl From<told::LimitAccount> for UsageLimitAccount {
             resets_at: window.resets_at.map(|at| at as f64),
             minutes: window.minutes.map(|minutes| minutes as f64),
         });
-        let (server, instance) = account.at.unzip();
+        let (server, instance) = account.at;
         Self {
             key: account.key,
             driver: account.driver,

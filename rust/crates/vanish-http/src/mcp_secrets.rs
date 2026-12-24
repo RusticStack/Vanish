@@ -249,10 +249,7 @@ pub(crate) fn materialize(settings: &mut Value, secrets: &HashMap<String, String
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings_secrets::{
-        Kind, map_secrets, redact as redact_all, without_redirected,
-        without_removed_provider_references,
-    };
+    use crate::settings_secrets::{Kind, map_secrets, redact as redact_all, without_redirected};
 
     fn fixture() -> Value {
         serde_json::from_str(include_str!("../tests/fixtures/settings-secrets.json")).unwrap()
@@ -296,10 +293,6 @@ mod tests {
         assert_eq!(slots, expected);
 
         assert_eq!(redact_all(current), fixture["redacted"]);
-        assert_eq!(
-            without_removed_provider_references(current, next),
-            fixture["withoutRemovedProviders"]
-        );
         assert_eq!(
             without_redirected(current, next),
             fixture["withoutRedirected"]

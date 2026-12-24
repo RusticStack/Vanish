@@ -1,5 +1,5 @@
 // Invented answers for the pages, for tests and pictures. Nothing here reads the computer.
-import type { CleanupRun, CleanupState, GitHubState, KeybindingsState, KeyRule, ModelChoice, SampleServer, SecretStore, ServerService, SettingsFileFault } from "vanish-native";
+import type { CleanupRun, CleanupState, GitHubState, KeybindingsState, KeyRule, ModelChoice, SampleServer, ServerService, SettingsFileFault } from "vanish-native";
 import { APP_KEYBINDINGS, DEFAULT_KEYBINDINGS } from "../../shell/api";
 import type { SettingsData } from "./source";
 import { fixtureDiagnostics, type DiagnosticsScenario } from "./diagnostics/fixture";
@@ -86,7 +86,6 @@ export interface SettingsScenario {
   diagnostics?: DiagnosticsScenario;
   projects?: ProjectsScenario;
   archive?: ArchiveScenario;
-  secretStores?: SecretStore[];
   /** Whether the servers start with their computers. */
   service?: ServerService;
   serviceFails?: string;
@@ -123,26 +122,7 @@ export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
       return services.now(server);
     },
   };
-  const stores = perServer<SecretStore[] | null>(() => scenario.secretStores ?? [{ id: "personal", label: "Personal", account: "robin@example.test", supported: true, uses: ["Claude · ANTHROPIC_BASE_URL"] }]);
   return {
-    SecretStores: {
-      ...stores,
-      problem: (server, id, name, account) => {
-        const taken = stores.now(server)?.some((store) => store.id !== id && store.label === name.trim());
-        const problem = { name: !name.trim() ? "Enter a name." : taken ? "A password manager with this name exists." : null, account: account.trim() ? null : "Enter the 1Password account." };
-        return problem.name || problem.account ? problem : null;
-      },
-      async save(server, id, label, account) {
-        await wait(20);
-        const rest = stores.now(server) ?? [];
-        const next = { id: id ?? label.toLowerCase(), label, account, supported: true, uses: rest.find((store) => store.id === id)?.uses ?? [] };
-        stores.put(server, id ? rest.map((store) => (store.id === id ? next : store)) : [...rest, next]);
-      },
-      async remove(server, id) {
-        await wait(20);
-        stores.put(server, (stores.now(server) ?? []).filter((store) => store.id !== id));
-      },
-    },
     ServerDiagnostics: fixtureDiagnostics(scenario.diagnostics),
     ServerInfo: { now: () => ({ version: "0.1.0", system: "Windows x64", logs: "C:\\Users\\sam\\.vanish\\userdata\\logs" }), onChange: () => () => {}, ...service },
     ...fixtureProjects(scenario.projects),

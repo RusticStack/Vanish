@@ -12,6 +12,7 @@ use crate::chat::ChatData;
 use crate::chat_sync;
 use crate::config::resume_identity;
 use crate::core::Core;
+use crate::later::Later;
 use crate::shell::{ProjectShell, ThreadShell};
 use crate::{ChatKey, ServerConfig, ServerKey, SyncStatus};
 
@@ -29,6 +30,8 @@ struct ListFile {
     sequence: u64,
     threads: Vec<ThreadShell>,
     projects: Vec<ProjectShell>,
+    #[serde(default)]
+    later: Vec<Later>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -113,6 +116,8 @@ pub(crate) async fn restore_server(core: &Rc<Core>, key: &ServerKey) {
                 .load(list.sequence, list.threads, list.projects, changes);
             // Too old to resume: the rows stay on screen until the whole list arrives.
             server.shell.held = fresh;
+            server.shell.current_at = list.saved_at;
+            server.restore_later(list.later, changes);
         }
     });
 }
@@ -130,11 +135,10 @@ pub(crate) async fn save_server(core: &Rc<Core>, key: &ServerKey) {
         let mut kept = config.clone();
         // What the machine reports right now would be stale when read back.
         kept.environment_themes = None;
-        kept.usage_limit_sources = None;
         kept.host_pressure = None;
         let (server_version, database_migration) = resume_identity(config);
         let list = ListFile {
-            saved_at: crate::time::now().epoch_millis(),
+            saved_at: server.shell.current_at,
             server_version,
             database_migration,
             sequence: server.shell.view.sequence,
@@ -151,6 +155,7 @@ pub(crate) async fn save_server(core: &Rc<Core>, key: &ServerKey) {
                 .values()
                 .map(|project| ProjectShell::clone(project))
                 .collect(),
+            later: server.later.clone(),
         };
         Some((
             serde_json::to_vec(&kept).ok()?,

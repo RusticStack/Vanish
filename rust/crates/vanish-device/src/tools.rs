@@ -23,7 +23,7 @@ use crate::adb::quoted;
 use crate::error::{failed, last, problem};
 use crate::scrcpy::{button_code, key_code};
 use crate::service::{Devices, Target};
-use crate::settings::{self, screen_size};
+use crate::settings::{self, screen};
 use crate::{elements, still};
 
 /// Large apps are written and checked in minutes.
@@ -326,25 +326,6 @@ impl Devices {
             Err(problem(Reason::Failed, "The device did not take the text."))
         }
     }
-}
-
-/// The size of the screen in pixels, as it is turned now.
-async fn screen(target: &Target) -> Result<Size, DeviceError> {
-    let said = target
-        .shell("dumpsys window displays | grep -m1 -o 'cur=[0-9]*x[0-9]*'; wm size")
-        .await
-        .map_err(|error| failed("read the size of the screen", &error))?;
-    let now = said.lines().find_map(|line| {
-        let (width, height) = line.strip_prefix("cur=")?.split_once('x')?;
-        Some((width.parse().ok()?, height.trim().parse().ok()?))
-    });
-    let (width, height) = now.or_else(|| screen_size(&said)).ok_or_else(|| {
-        problem(
-            Reason::Failed,
-            "The device does not tell the size of its screen.",
-        )
-    })?;
-    Ok(Size { width, height })
 }
 
 /// Turns positions of the picture into pixels of the screen.

@@ -395,6 +395,13 @@ fn a_computer_whose_project_is_still_to_be_chosen_can_be_chosen_itself() {
             "projectSelectionRequired": true,
             "projectChoices": [project],
         },
+        {
+            "environmentId": "attic",
+            "label": "Attic",
+            "projectId": null,
+            "reason": "Add it there first.",
+            "projectSelectionRequired": true,
+        },
         { "environmentId": "laptop", "label": "Laptop", "projectId": null, "reason": "Offline" },
     ] });
     let places = handoff_places(&serde_json::from_value(options).unwrap());
@@ -405,10 +412,16 @@ fn a_computer_whose_project_is_still_to_be_chosen_can_be_chosen_itself() {
                 &*place.label,
                 place.problem.as_deref(),
                 place.projects.len(),
+                place.lacks_project,
             )
         })
         .collect();
-    assert_eq!(shown, [("Tower", None, 1), ("Laptop", Some("Offline"), 0)]);
+    let expected = [
+        ("Tower", None, 1, false),
+        ("Attic", Some("Add it there first."), 0, true),
+        ("Laptop", Some("Offline"), 0, false),
+    ];
+    assert_eq!(shown, expected);
 }
 
 #[test]
@@ -464,8 +477,6 @@ fn a_reached_limit_never_moves_a_new_chat_to_another_account() {
     other["instanceId"] = "claude-second".into();
     other.as_object_mut().unwrap().remove("usageLimits");
     settings["providers"] = json!([settings["providers"][1], other]);
-    settings["settings"]["fallbackModelSelection"] =
-        json!({ "instanceId": "claude-second", "model": "claude-opus-5-6" });
 
     // Nothing was chosen, then the limited account is the default.
     for default in [

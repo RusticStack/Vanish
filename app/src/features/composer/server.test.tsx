@@ -20,7 +20,7 @@ const top = (app: App, selector: string) => app.layout(selector)!.y;
 
 /** A new chat with one of the replay agent's models. */
 async function newChat(app: App, model: string) {
-  await app.waitFor(message);
+  await app.waitFor("role:button[Good morning]");
   await app.keyboard.press("mod+n");
   // Its composer takes the place of the one on screen, later while the app still starts.
   await app.wait(1_000);
@@ -103,10 +103,10 @@ real("waiting messages are edited, moved, removed and sent in order", async () =
   await app.waitFor(`${queued("queued one, edited")} >> 1 file`);
   await app.press(`${queued("queued three")} >> role:button[Move up]`);
   await app.press(stop);
+  // The stopped turn goes on, and they wait for its end again.
   await app.press("role:button[Resume]");
-  await app.waitUntil(() => !app.shows(queued("queued three")));
   await app.waitFor(stop);
-  expect(app.shows(queued("queued one, edited"))).toBe(true);
+  expect(app.shows(queued("queued three")) && app.shows(queued("queued one, edited"))).toBe(true);
   await app.press(`${queued("queued one, edited")} >> role:button[Send now]`);
   await app.waitUntil(() => !app.shows(queued("queued one, edited")));
   await app.waitFor("queued one, edited");

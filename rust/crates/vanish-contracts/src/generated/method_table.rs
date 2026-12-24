@@ -90,8 +90,6 @@ PeerLinksThreadHistoryPage = "peerLinks.threadHistoryPage", Unary, PeerLinkThrea
 PeerLinksThreadItem = "peerLinks.threadItem", Unary, PeerLinkThreadItemInput => OrchestrationV2GetTurnItemResult, PeerLinkThreadReadError;
 /// `server.discoverSourceControl`
 ServerDiscoverSourceControl = "server.discoverSourceControl", Unary, Empty => SourceControlDiscoveryResult, Never;
-/// `server.checkSecretSource`
-ServerCheckSecretSource = "server.checkSecretSource", Unary, ServerCheckSecretSourceInput => SecretSourceCheckResult, Never;
 /// `server.getProviderRuntimeModeLimits`
 ServerGetProviderRuntimeModeLimits = "server.getProviderRuntimeModeLimits", Unary, ProviderRuntimeModeLimitsInput => ProviderRuntimeModeLimitsResult, Never;
 /// `server.getTraceDiagnostics`

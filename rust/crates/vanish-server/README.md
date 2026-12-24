@@ -49,8 +49,9 @@ a made-up one that starts no program, and refuses every other account; `VANISH_R
 lifts that, and only the owner of the accounts decides to set it. `VANISH_REPLAY=1` does the same to
 any build and wins. Tests and screenshots therefore never reach a real account.
 
-A development build does not use Tailscale either: it listens on 127.0.0.1 only and asks nothing about
-the tailnet, unless `VANISH_TAILNET=1` is set, which is for the owner of the tailnet to decide.
+A development build does not use Tailscale either, nor does any build with `VANISH_REPLAY=1`: it
+listens on 127.0.0.1 only and asks nothing about the tailnet, unless `VANISH_TAILNET=1` is set, which
+is for the owner of the tailnet to decide.
 
 `VANISH_FAKE_PROGRAMS=<absolute folder>` lets a development build run fakes of the vendors' programs:
 `codex`, `claude`, `agy` and `gh` directly in the folder, and `claude-worker/worker.mjs` in place of
@@ -99,7 +100,6 @@ capability is announced only when its methods work (`environment`).
 | --- | --- |
 | `provider.chatgpt.*` | later: a second ChatGPT profile |
 | `server.listTextGeneratorModels` | left out: there are no text generators that need a key |
-| `server.checkSecretSource` | left out: there are no secrets from password managers |
 | `tools.agentMcpServers` | left out: the files it reads can hold keys |
 | `mcpApps.*`, `subscribeHtmlPreviewTheme` | left out: widgets |
 | `peerLinks.*`, `threadHandoff.adopt`, `agentSessions.*` | left out: linking computers, imports other than Orca's |

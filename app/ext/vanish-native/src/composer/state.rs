@@ -85,6 +85,13 @@ impl<T: Clone + PartialEq> Choices<T> {
     }
 }
 
+/// A message as it stood in the composer, and the id it was sent with.
+pub struct Unsure {
+    pub id: Id,
+    pub text: String,
+    pub attachments: Vec<String>,
+}
+
 /// What only this app knows about a composer.
 #[derive(Default)]
 pub struct Local {
@@ -100,6 +107,8 @@ pub struct Local {
     interaction_mode: Choices<ProviderInteractionMode>,
     /// Messages on their way into the queue.
     pub sent: Vec<Id>,
+    /// The last message, when nobody knows whether it arrived.
+    pub unsure: Option<Unsure>,
     /// Where the chat can go, by request.
     places: HashMap<Id, Vec<logic::HandoffPlace>>,
     asked_places: HashSet<Id>,
@@ -204,8 +213,11 @@ impl Stale {
     };
 }
 
+/// The target of a composer and its slot, see [`Shared::slot`].
+type Place = (Target, Option<String>);
+
 thread_local! {
-    static KEPT: RefCell<HashMap<(Target, Option<String>), Rc<Shared>>> = RefCell::default();
+    static KEPT: RefCell<HashMap<Place, Rc<Shared>>> = RefCell::default();
     /// The ids of new chats, read at the first question.
     static NEXT: RefCell<Option<logic::NextChats>> = const { RefCell::new(None) };
 }

@@ -7,6 +7,7 @@ mod driver_support;
 mod support;
 
 use std::path::Path;
+use std::time::Duration;
 
 use driver_support::{Step, call, compare};
 use serde_json::{Value, json};
@@ -98,6 +99,8 @@ async fn lists_refs_as_recorded() {
 
     let outside_change = |root: &Path| {
         run(&root.join("repo"), &["branch", "made-outside"]);
+        // A refresh within five seconds of the last one gets the same answer.
+        std::thread::sleep(Duration::from_secs(5));
     };
     let steps = [
         list(json!({})),

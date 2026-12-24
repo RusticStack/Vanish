@@ -168,11 +168,16 @@ fn connected() -> Result<Arc<Client>, String> {
 async fn send(commands: side::Commands, in_order: bool) -> Result<(), String> {
     let client = connected()?;
     if in_order {
+        // The server never heard of what these take back.
+        let mut done = HashSet::new();
         for (chat, command) in commands {
-            client
-                .thread_command(chat, command)
-                .await
-                .map_err(|error| error.to_string())?;
+            if done.contains(&chat) {
+                continue;
+            }
+            let answer = client.thread_command(chat.clone(), command).await;
+            if answer.map_err(|error| error.to_string())?.cancelled {
+                done.insert(chat);
+            }
         }
         return Ok(());
     }

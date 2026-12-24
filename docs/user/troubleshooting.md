@@ -32,7 +32,7 @@ Press `Esc` or the stop button. If the agent does not react, **Force stop** show
 
 Worktrees can take a lot of space. **Settings → Worktrees** has rules that delete old ones, and **Settings → Maintenance** has rules for old logs and files of the browser. **Delete now** applies all these rules at once. **Last run** then shows what was removed, what was kept, and why.
 
-When the database can be made smaller, **Settings → Maintenance** shows **Free space**. It restarts the server, and running agents stop.
+The database gives its free space back to the disk by itself. `vanish doctor` shows its size, and `vanish doctor --fix` does it at once, also while agents work.
 
 ## Agents stop when the computer sleeps
 

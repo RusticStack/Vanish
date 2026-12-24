@@ -603,6 +603,7 @@ fn add_server(core: &Rc<Core>, target: ServerTarget) {
                 chats: Default::default(),
                 pending: Default::default(),
                 launching: Default::default(),
+                later: Vec::new(),
                 lanes: Default::default(),
                 resubscribe: Default::default(),
                 list_unsaved: Default::default(),

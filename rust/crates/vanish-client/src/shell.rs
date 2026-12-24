@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use indexmap::IndexMap;
 use vanish_contracts as contracts;
+use vanish_contracts::DateTimeUtc;
 use vanish_contracts::OrchestrationV2ShellStreamItem as Item;
 use vanish_contracts::OrchestrationV2ShellStreamItemThreadUpdatedLocation as Location;
 
@@ -43,6 +44,8 @@ pub(crate) struct ShellStore {
     base: Threads,
     /// False until a snapshot (or the cache) gave the rows a sequence to resume from.
     pub held: bool,
+    /// When the server last said something about the rows, in milliseconds.
+    pub current_at: i64,
     /// The server that wrote the rows loaded from disk, until a live one confirms them.
     pub cached_identity: Option<(String, Option<i64>)>,
     pending: Vec<PendingUpdate>,
@@ -166,10 +169,21 @@ impl ShellStore {
 
     /// Shows a change before the server answers. Returns the token that settles it.
     pub fn show(&mut self, thread: &Id, edit: ShellEdit, changes: &mut ServerChanges) -> u64 {
+        self.show_since(thread, edit, crate::time::now(), changes)
+    }
+
+    /// Shows a change the user made at `at`.
+    pub fn show_since(
+        &mut self,
+        thread: &Id,
+        edit: ShellEdit,
+        at: DateTimeUtc,
+        changes: &mut ServerChanges,
+    ) -> u64 {
         self.next_token += 1;
         let token = self.next_token;
         self.pending
-            .push(PendingUpdate::new(token, thread.clone(), edit));
+            .push(PendingUpdate::new(token, thread.clone(), edit, at));
         self.refresh(thread, changes);
         token
     }

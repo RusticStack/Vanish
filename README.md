@@ -7,15 +7,16 @@ An app for working with coding agents: Claude Code, Codex and Antigravity, each 
 - **Your computers.** Reach your other PCs over Tailscale and rented machines over SSH. There is no account to make and nothing in a cloud.
 - **Work on a schedule.** Tasks at set times, and workflows of several steps in one file.
 
-[How to use it](docs/user/README.md)
+[Install it](docs/user/installing.md) · [How to use it](docs/user/README.md)
 
 ## Build it
 
 You need Rust, [Native Shell](https://nsh.dev) 0.11.0 (`nsh`), Node.js for the scripts, and Git.
 
 ```sh
-cd rust && cargo build --release -p vanish-server -p vanish-ssh    # the server
-cd ../app && nsh run --target windows                              # the app, or --target linux
+(cd rust/crates/vanish-claude/worker && npm ci)                    # what Claude Code needs
+(cd rust && cargo build --release -p vanish-server -p vanish-ssh)  # the server
+cd app && nsh run --target windows                                 # the app, or --target linux
 ```
 
 [app/README.md](app/README.md) says how the app is tested and packaged, and [AGENTS.md](AGENTS.md) how the code is laid out and what to watch out for.

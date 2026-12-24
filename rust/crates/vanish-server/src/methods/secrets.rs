@@ -19,7 +19,6 @@ pub(super) async fn answer(
     answering.await.unwrap_or(Err(SecretRequestError {
         tag: Default::default(),
         reason: SecretRequestFailureReason::StoreFailed,
-        provider: None,
         cause: None,
     }))
 }
@@ -28,26 +27,14 @@ pub(super) async fn store_pasted(
     server: Arc<Server>,
     input: SecretStorePastedInput,
 ) -> Result<SecretStorePastedResult, SecretRequestError> {
-    let pasted = match input {
-        SecretStorePastedInput::Value(pasted) => pasted,
-        SecretStorePastedInput::Reference(named) => {
-            return Err(SecretRequestError {
-                tag: Default::default(),
-                reason: SecretRequestFailureReason::ReferenceUnreadable,
-                provider: Some(named.reference.provider.to_string()),
-                cause: None,
-            });
-        }
-    };
     let key = ids::uuid().map_err(|_| SecretRequestError {
         tag: Default::default(),
         reason: SecretRequestFailureReason::StoreFailed,
-        provider: None,
         cause: None,
     })?;
     let file = server
         .secrets
-        .save_pasted(&pasted.thread_id, "composer", &key, pasted.value)
+        .save_pasted(&input.thread_id, "composer", &key, input.value)
         .await?;
     Ok(SecretStorePastedResult { file })
 }
