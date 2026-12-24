@@ -1,12 +1,12 @@
 // The main area: its top bar, the page or chat, and the terminal drawer under it.
-import { Text, View, windowSize, type JSX } from "nsh";
+import { Text, untracked, View, windowSize, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
 import { Composer } from "../features/composer";
 import { SettingsActions, SettingsContent } from "../features/settings";
 import { TerminalDrawer } from "../features/terminal";
-import { ThreadPanel } from "../features/thread-panel";
-import { UsagePage } from "../features/usage";
+import { ScriptCommands, ThreadPanel } from "../features/thread-panel";
+import { UsageBar, UsagePage } from "../features/usage";
 import { WorkflowsBar, WorkflowsPage } from "../features/workflows";
 import { Button, ContextMenu, ProjectIcon, Split, SplitPanel } from "../ui";
 import { client, findProject, findThread } from "./client";
@@ -34,6 +34,13 @@ function chatTarget() {
 }
 
 const pageTitles = { workflows: "Workflows", usage: "Usage", gallery: "Control gallery" } as const;
+
+/** Pages whose bar has more than a title. */
+const ownBars = { workflows: WorkflowsBar, usage: UsageBar } as const;
+const ownBar = () => {
+  const { name } = route();
+  return name === "workflows" || name === "usage" ? name : null;
+};
 
 function Title() {
   const at = () => route();
@@ -94,15 +101,19 @@ function TopBar(props: { rightmost: boolean }) {
       style={{ height: titleBar().height || 40, paddingLeft: setting("sidebarOpen") ? 20 : 8, paddingRight: props.rightmost ? titleBar().right + 8 : 8 }}
     >
       {setting("sidebarOpen") ? null : <BrandCorner />}
-      <If when={route().name !== "workflows"} else={<WorkflowsBar />}>
-        <Title />
-      </If>
+      <Each of={[ownBar()]} key={(name) => name}>
+        {(name) => {
+          const own = untracked(name);
+          const Bar = own ? ownBars[own] : Title;
+          return <Bar />;
+        }}
+      </Each>
       {openThread()?.pullRequest ? (
         <View>
           <PullRequestBadge pullRequest={openThread()!.pullRequest!} />
         </View>
       ) : null}
-      <If when={route().name !== "workflows"}>
+      <If when={!ownBar()}>
         <View class="flex-1" />
       </If>
       <If when={settingsPage()}>{(page) => <SettingsActions page={page()} />}</If>
@@ -180,6 +191,7 @@ function Body() {
           </Slot>
           {/* A new chat keeps its question and composer in the middle. */}
           {target().chat ? null : <View class="flex-1" />}
+          <If when={target().chat}>{(chat) => <ScriptCommands chat={chat()} />}</If>
           <If when={card()}>
             <View class="absolute right-3 top-2">
               <Slot name="Thread panel">

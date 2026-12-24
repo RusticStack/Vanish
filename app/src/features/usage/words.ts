@@ -27,7 +27,7 @@ export function tokens(value: number): string {
   while (size / 1000 ** (unit + 1) >= 999.5 && unit < units.length - 1) unit += 1;
   const scaled = size / 1000 ** (unit + 1);
   const digits = scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2;
-  return `${value < 0 ? "-" : ""}${scaled.toFixed(digits).replace(/\.0+$/, "")}${units[unit]}`;
+  return `${value < 0 ? "-" : ""}${scaled.toFixed(digits).replace(/\.?0+$/, digits > 0 ? "" : "$&")}${units[unit]}`;
 }
 
 /** "12.3%". What is not nothing never reads "0.0%", and what is not all never "100.0%". */
@@ -74,8 +74,6 @@ export function pace(window: UsageLimitWindow, now: number): "ahead" | "on" | "u
 }
 
 export const paceWords = { ahead: "Faster than its time", on: "On pace", under: "Slower than its time" };
-
-export const providerNames: Record<UsageProvider, string> = { codex: "Codex", claude: "Claude Code", antigravity: "Antigravity" };
 
 /** The driver of an account, when it is one with a mark of its own. */
 export function providerOf(driver: string | null | undefined): UsageProvider | null {

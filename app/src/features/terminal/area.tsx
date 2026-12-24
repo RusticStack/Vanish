@@ -2,7 +2,7 @@
 // what opening, closing and the server's own list do to them.
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { TerminalList as Listing, Terminals, type TerminalListing } from "vanish-native";
-import { attempt, client, confirm, focusWithin, liveValue, provideKeyContext, registerCommands, setting } from "../../shell/api";
+import { attempt, client, confirm, focusRegion, focusWithin, liveValue, provideKeyContext, registerCommands, registerRegion, setting } from "../../shell/api";
 import { Button, EmptyState, Split, SplitPanel, trackEditable } from "../../ui";
 import { activate, activeGroup, add, canSplit, close, ended, follow, freeId, idleTerminal, labelOf, split, step, terminalsOf, type Layout } from "./layout";
 import { Pane, type PaneRef } from "./pane";
@@ -70,6 +70,14 @@ export function TerminalArea(props: {
   // Grows when the terminal in front should take the keyboard.
   const wanted = signal(1);
   const focus = () => wanted.update((n) => n + 1);
+
+  if (drawer) {
+    registerRegion("terminal", focus);
+    // A drawer that hides while one types in it hands the keyboard to the composer.
+    cleanup(() => {
+      if (untracked(area.focused)) requestAnimationFrame(() => focusRegion("composer"));
+    });
+  }
 
   const label = (terminal: string) => listing()?.terminals.find((item) => item.id === terminal)?.label || labelOf(terminal);
 

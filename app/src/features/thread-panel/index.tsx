@@ -51,6 +51,8 @@ function OpenIn(props: { chat: ChatRef; panel: Panel }) {
   );
 }
 
+export { ScriptCommands } from "./scripts";
+
 export function ThreadPanel(props: { chat: ChatRef }) {
   const choices = () => parts.map((part) => ({ label: part.label, checked: shows(part.id), onSelect: () => togglePart(part.id) }));
   const nothing = () => parts.every((part) => !shows(part.id));

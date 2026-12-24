@@ -60,6 +60,9 @@ test("the drawer opens with a shell that has the keyboard, and keeps it while it
   await app.waitFor("hello");
   await app.keyboard.press("ctrl+j");
   await gone(app, "hello");
+  // The composer has the keyboard again.
+  await app.keyboard.press("o");
+  await app.waitUntil(() => app.value("id:message") === "o");
   await app.keyboard.press("ctrl+j");
   await app.waitFor("hello");
 });
@@ -116,4 +119,14 @@ test("a project script runs in the drawer", async () => {
   await app.press("role:button[Save]");
   await app.press("role:button[Run Say hi]");
   await app.waitFor("hi from the script");
+  const said = () => app.texts().filter((text) => text.includes("hi from the script")).length;
+  const before = said();
+  // In the terminal that key is the shell's own.
+  await app.keyboard.press("ctrl+j");
+  await gone(app, "role:region[Terminal drawer]");
+  await app.keyboard.press("ctrl+k");
+  await app.waitFor("role:dialog[Command palette]");
+  await app.type("label:Commands", "run say hi");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => said() > before);
 });

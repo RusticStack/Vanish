@@ -1,6 +1,6 @@
 // The project's scripts: one to run at a press, the others and a new one behind the chevron.
 import { signal, Text, untracked, View } from "nsh";
-import { confirm, type ChatRef } from "../../shell/api";
+import { confirm, registerCommands, type ChatRef } from "../../shell/api";
 import { runInTerminal } from "../../shell/terminals";
 import { Button, Checkbox, cx, Dialog, Field, focusRing, Icon, Input, toast } from "../../ui";
 import { panelData, type Script } from "./data";
@@ -64,11 +64,34 @@ function ScriptDialog(props: { chat: ChatRef; script: Script | null; onClose: ()
   );
 }
 
+const run = (chat: ChatRef, script: Script) =>
+  void runInTerminal(chat, script.command).catch((error) => toast({ type: "error", title: `Could not run ${script.name}`, description: reason(error) }));
+
+/** The project's scripts as commands: in the palette, and for shortcuts to `script.<id>.run`. */
+export function ScriptCommands(props: { chat: ChatRef }) {
+  return (
+    <Each of={panelData().panel(props.chat)?.scripts ?? []} key={(script) => script.id}>
+      {(script) => {
+        registerCommands([
+          {
+            id: `script.${untracked(script).id}.run`,
+            get title() {
+              return `Run ${script().name}`;
+            },
+            icon: "play",
+            keywords: ["script", "terminal"],
+            run: () => run(props.chat, untracked(script)),
+          },
+        ]);
+        return null;
+      }}
+    </Each>
+  );
+}
+
 export function Scripts(props: { chat: ChatRef; scripts: readonly Script[] }) {
   // Undefined: closed. Null: a new script.
   const editing = signal<Script | null | undefined>(undefined);
-  const run = (script: Script) =>
-    void runInTerminal(props.chat, script.command).catch((error) => toast({ type: "error", title: `Could not run ${script.name}`, description: reason(error) }));
   return (
     <>
       <If
@@ -86,9 +109,9 @@ export function Scripts(props: { chat: ChatRef; scripts: readonly Script[] }) {
             label={first().name}
             accessibilityLabel={`Run ${first().name}`}
             choose="Script actions"
-            onPress={() => run(first())}
+            onPress={() => run(props.chat, first())}
             items={[
-              ...props.scripts.map((script) => ({ label: script.name, icon: "play" as const, onSelect: () => run(script) })),
+              ...props.scripts.map((script) => ({ label: script.name, icon: "play" as const, onSelect: () => run(props.chat, script) })),
               "separator",
               { label: "Edit", icon: "pencil", items: props.scripts.map((script) => ({ label: script.name, onSelect: () => editing.set(script) })) },
               { label: "Add project script", icon: "plus", onSelect: () => editing.set(null) },

@@ -153,7 +153,7 @@ test("a file is written, refused with its line, and saved", async () => {
   await app.press("role:button[Delete]");
   await app.waitFor("Delete greet.yaml?");
   await app.press("role:alertdialog[Delete greet.yaml?] >> role:button[Delete]");
-  await app.waitFor("Every file in");
+  await app.waitFor("release.yaml");
   await gone(app, "greet.yaml");
 });
 

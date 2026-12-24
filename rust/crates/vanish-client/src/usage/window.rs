@@ -3,7 +3,8 @@
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan as _};
-use vanish_contracts::{Invalid, UsageBucket, UsageDay, UsageResolution, UsageSummaryInput};
+use vanish_contracts::check::Invalid;
+use vanish_contracts::{UsageBucket, UsageDay, UsageResolution, UsageSummaryInput};
 
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
