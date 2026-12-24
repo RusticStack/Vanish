@@ -227,7 +227,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
   const offline = signal(false);
   effect(() => {
     if (data.connected()) {
-      offline.set(false);
+      if (untracked(offline)) offline.set(false);
       return;
     }
     const timer = setTimeout(() => offline.set(true), OFFLINE_AFTER);
