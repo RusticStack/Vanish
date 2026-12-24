@@ -3,7 +3,7 @@ import { Text, View, windowSize, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
 import { Composer } from "../features/composer";
-import { SettingsContent } from "../features/settings";
+import { SettingsActions, SettingsContent } from "../features/settings";
 import { TerminalDrawer } from "../features/terminal";
 import { ThreadPanel } from "../features/thread-panel";
 import { UsagePage } from "../features/usage";
@@ -17,6 +17,7 @@ import { PullRequestBadge } from "./PullRequestBadge";
 import { commandEntry } from "./menu";
 import { currentChat, route } from "./navigation";
 import { panel } from "./panels";
+import { hasNoProjects, NewThreadHero, NoProjects } from "./projects";
 import { setSetting, setting } from "./settings";
 import { settingsLabel } from "./settings-nav";
 import { BrandCorner } from "./SidebarFrame";
@@ -81,6 +82,10 @@ function Title() {
 
 /** `rightmost`: no panel beside it, so this bar keeps clear of the window's buttons. */
 function TopBar(props: { rightmost: boolean }) {
+  const settingsPage = () => {
+    const at = route();
+    return at.name === "settings" ? at.page : null;
+  };
   const openThread = () => (currentChat() ? findThread(currentChat()!) : undefined);
   return (
     <View
@@ -96,6 +101,7 @@ function TopBar(props: { rightmost: boolean }) {
         </View>
       ) : null}
       <View class="flex-1" />
+      <If when={settingsPage()}>{(page) => <SettingsActions page={page()} />}</If>
       {currentChat() && !panel().open ? (
         <Button
           variant="ghost"
@@ -147,14 +153,24 @@ const THREAD_PANEL = 280;
 
 function Body() {
   const card = () => Boolean(chatTarget()?.chat) && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100;
+  // Nothing to write to yet; a chat without a project has a route of its own.
+  const bare = () => route().name === "home" && hasNoProjects();
   return (
-    <If when={chatTarget()} else={<Page />}>
+    <If when={bare() ? null : chatTarget()} else={bare() ? <NoProjects /> : <Page />}>
       {(target) => (
         // The chat and composer move over, so the card covers neither.
         <View class="min-h-0 flex-1" style={{ paddingRight: card() ? THREAD_PANEL + 16 : 0 }}>
-          <Slot name="Chat">
-            <Chat chat={target().chat} server={target().server} projectId={target().projectId} />
-          </Slot>
+          {target().chat ? (
+            <Slot name="Chat">
+              <Chat chat={target().chat} server={target().server} projectId={target().projectId} />
+            </Slot>
+          ) : (
+            <Slot name="New thread">
+              <View class="flex-1 justify-end">
+                <NewThreadHero server={target().server} projectId={target().projectId} />
+              </View>
+            </Slot>
+          )}
           <Slot name="Composer">
             <Composer chat={target().chat} server={target().server} projectId={target().projectId} />
           </Slot>

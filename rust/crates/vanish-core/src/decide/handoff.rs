@@ -6,7 +6,6 @@ pub(crate) mod history;
 mod prepare;
 pub(crate) mod reads;
 
-
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -14,7 +13,8 @@ use vanish_contracts::{
     ContextTransferId, DateTimeUtc, NodeId, OrchestrationV2AppThread,
     OrchestrationV2AppThreadForkedFrom as ForkedFrom, OrchestrationV2ContextHandoff as Handoff,
     OrchestrationV2ContextHandoffStrategy as Strategy, OrchestrationV2ContextSourcePoint,
-    OrchestrationV2ContextTransfer as Transfer, OrchestrationV2ContextTransferResolution as Resolution,
+    OrchestrationV2ContextTransfer as Transfer,
+    OrchestrationV2ContextTransferResolution as Resolution,
     OrchestrationV2ContextTransferResolutionMember1 as PortableResolution,
     OrchestrationV2ContextTransferResolutionMember2 as DeltaResolution,
     OrchestrationV2ContextTransferResolutionMember3 as ForkDeltaResolution,
@@ -30,13 +30,13 @@ use vanish_contracts::{
     OrchestrationV2Run, OrchestrationV2RunAttempt, OrchestrationV2RunAttemptReason,
     OrchestrationV2RunAttemptStatus, OrchestrationV2RunSourcePlanRef, OrchestrationV2RunStatus,
     OrchestrationV2ThreadHandoff, OrchestrationV2ThreadHistoryOrigin, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemHandoff, OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemUserMessage,
-    OrchestrationV2UserMessageInputIntent, ProviderInstanceId, ProviderSessionId, ProviderThreadId,
-    RunId, ThreadId,
+    OrchestrationV2TurnItemHandoff, OrchestrationV2TurnItemStatus,
+    OrchestrationV2TurnItemUserMessage, OrchestrationV2UserMessageInputIntent, ProviderInstanceId,
+    ProviderSessionId, ProviderThreadId, RunId, ThreadId,
 };
 
-pub(crate) use self::prepare::{Prepare, provider_handoff};
 use self::prepare::{DigestLine, SIDE_CHAT_DIGEST_TYPES};
+pub(crate) use self::prepare::{Prepare, provider_handoff};
 use self::reads::{HistoryItem, ReadMode};
 use super::items::TurnItemExt;
 use super::messages::ContextStart;
@@ -59,8 +59,7 @@ fn user_items(
     view: &View<'_>,
     thread_id: &ThreadId,
 ) -> Result<Vec<OrchestrationV2TurnItem>, Error> {
-    view
-        .turn_items_of_type(thread_id, "user_message")
+    view.turn_items_of_type(thread_id, "user_message")
 }
 
 /// The ordinal the thread's conversation starts at since its latest `/clear`, or 0.
@@ -149,13 +148,9 @@ fn own_history(
     if source.thread.history_origin == Some(OrchestrationV2ThreadHistoryOrigin::V1Import) {
         run_ids.push(None);
     }
-    let items = reads::history_items(
-        view.conn(),
-        &source.thread.id,
-        Some(&run_ids),
-        mode,
-    )?;
-    let loaded: Vec<&OrchestrationV2TurnItem> = items.iter().filter_map(HistoryItem::item).collect();
+    let items = reads::history_items(view.conn(), &source.thread.id, Some(&run_ids), mode)?;
+    let loaded: Vec<&OrchestrationV2TurnItem> =
+        items.iter().filter_map(HistoryItem::item).collect();
     let (boundary, since) = thread_state::turn_items_since_context_boundary(&through, &loaded);
     let visibility = Visibility::new(&through, &source.attempts, since.iter().copied());
     let visible: BTreeSet<String> = since
@@ -224,6 +219,16 @@ fn fork_history(
     let mut items = inherited_history(view, &source.thread, ReadMode::Bounded)?;
     items.extend(own);
     Ok(items)
+}
+
+/// The rows of the runs another provider has not seen (`readProviderSwitchItems`).
+pub(super) fn switch_history(
+    view: &View<'_>,
+    thread_id: &ThreadId,
+    covered: &[&OrchestrationV2Run],
+) -> Result<Vec<HistoryItem>, Error> {
+    let ids: Vec<Option<RunId>> = covered.iter().map(|run| Some(run.id.clone())).collect();
+    reads::history_items(view.conn(), thread_id, Some(&ids), ReadMode::Switch)
 }
 
 /// The history a portable fork from `source_run` carries (`readForkHistoryItems`), for the turn
@@ -308,7 +313,8 @@ fn imported_items(
     thread: &OrchestrationV2AppThread,
     boundary: u64,
 ) -> Result<Vec<HistoryItem>, Error> {
-    if thread.history_origin != Some(OrchestrationV2ThreadHistoryOrigin::V1Import) || boundary != 0 {
+    if thread.history_origin != Some(OrchestrationV2ThreadHistoryOrigin::V1Import) || boundary != 0
+    {
         return Ok(Vec::new());
     }
     reads::history_items(
@@ -329,9 +335,11 @@ pub(super) fn import_history_handoff(
     to_instance: &ProviderInstanceId,
     has_native_history: bool,
 ) -> Result<Option<Handoff>, Error> {
-    let thread = plan.thread(thread_id)?.ok_or_else(|| Error::ThreadNotFound {
-        thread_id: thread_id.clone(),
-    })?;
+    let thread = plan
+        .thread(thread_id)?
+        .ok_or_else(|| Error::ThreadNotFound {
+            thread_id: thread_id.clone(),
+        })?;
     if thread.history_origin != Some(OrchestrationV2ThreadHistoryOrigin::V1Import)
         || has_native_history
     {
@@ -410,7 +418,7 @@ pub(super) fn restart_handoff(
     )
 }
 
-fn transfer_id(plan: &PlanBuilder<'_>, thread_id: &ThreadId) -> Result<ContextTransferId, Error> {
+pub(super) fn transfer_id(plan: &PlanBuilder<'_>, thread_id: &ThreadId) -> Result<ContextTransferId, Error> {
     let id = plan.allocate(IdRequest::ContextTransfer {
         source_thread_id: thread_id,
         target_thread_id: thread_id,
@@ -447,9 +455,11 @@ pub(super) fn start_run_with_context(
     let run_id = &start.run_id;
     let refuse = |cause: String| policy::refused(command_id, "message.dispatch", cause);
 
-    let thread = view.thread(thread_id)?.ok_or_else(|| Error::ThreadNotFound {
-        thread_id: thread_id.clone(),
-    })?;
+    let thread = view
+        .thread(thread_id)?
+        .ok_or_else(|| Error::ThreadNotFound {
+            thread_id: thread_id.clone(),
+        })?;
     let runs = plan.runs(thread_id)?;
     let provider_threads = plan.provider_threads(thread_id)?;
     let transfers = plan.context_transfers(thread_id)?;
@@ -467,9 +477,10 @@ pub(super) fn start_run_with_context(
     let fork = match pending_fork {
         None => None,
         Some(transfer) => {
-            let source = source(plan.decision().view, &transfer.source_thread_id)?.ok_or_else(|| {
-                projection_error(&transfer.source_thread_id, "the fork's source is gone")
-            })?;
+            let source =
+                source(plan.decision().view, &transfer.source_thread_id)?.ok_or_else(|| {
+                    projection_error(&transfer.source_thread_id, "the fork's source is gone")
+                })?;
             let run = transfer
                 .source_point
                 .run_id
@@ -521,7 +532,11 @@ pub(super) fn start_run_with_context(
         provider_instance_id: instance.clone(),
         cause: None,
     };
-    let facts: &ProviderFacts = decision.facts.providers.get(instance).ok_or_else(adapter_error)?;
+    let facts: &ProviderFacts = decision
+        .facts
+        .providers
+        .get(instance)
+        .ok_or_else(adapter_error)?;
     let driver = facts.driver.clone().ok_or_else(adapter_error)?;
     let capabilities = facts.capabilities.as_deref().ok_or_else(adapter_error)?;
 
@@ -536,7 +551,9 @@ pub(super) fn start_run_with_context(
     let latest_completed = runs
         .iter()
         .rfind(|run| run.status == OrchestrationV2RunStatus::Completed);
-    let latest_handoff = runs.iter().rfind(|run| thread_state::is_handoff_source_run(run));
+    let latest_handoff = runs
+        .iter()
+        .rfind(|run| thread_state::is_handoff_source_run(run));
     let imported = imported_items(plan, &thread, boundary)?;
 
     let target = if is_switch && !can_resume {
@@ -556,17 +573,18 @@ pub(super) fn start_run_with_context(
     let existing_session = sessions.iter().find(|session| session.id == session_id);
     let checkpoint_cwd = policy::checkpoint_cwd(decision, &thread, selection)?;
 
-    let source_runs_after_fork: Vec<&OrchestrationV2Run> = fork.as_ref().map_or_else(Vec::new, |fork| {
-        fork.source
-            .runs
-            .iter()
-            .filter(|candidate| {
-                fork.run
-                    .as_ref()
-                    .is_none_or(|run| candidate.ordinal > run.ordinal)
-            })
-            .collect()
-    });
+    let source_runs_after_fork: Vec<&OrchestrationV2Run> =
+        fork.as_ref().map_or_else(Vec::new, |fork| {
+            fork.source
+                .runs
+                .iter()
+                .filter(|candidate| {
+                    fork.run
+                        .as_ref()
+                        .is_none_or(|run| candidate.ordinal > run.ordinal)
+                })
+                .collect()
+        });
     let mut from_specific_turn = false;
     let mut execution = None;
     let mut fork_capabilities = capabilities.clone();
@@ -674,17 +692,14 @@ pub(super) fn start_run_with_context(
             first_run_ordinal: Some(ordinal),
             last_run_ordinal: Some(ordinal),
             handoff_ids: Vec::new(),
-            forked_from: fork
-                .as_ref()
-                .filter(|_| native_fork)
-                .and_then(|fork| {
-                    let thread = fork.provider_thread.as_ref()?;
-                    Some(OrchestrationV2ProviderThreadForkedFrom {
-                        provider_thread_id: thread.id.clone(),
-                        provider_turn_id: fork.provider_turn_id.clone(),
-                        checkpoint_id: None,
-                    })
-                }),
+            forked_from: fork.as_ref().filter(|_| native_fork).and_then(|fork| {
+                let thread = fork.provider_thread.as_ref()?;
+                Some(OrchestrationV2ProviderThreadForkedFrom {
+                    provider_thread_id: thread.id.clone(),
+                    provider_turn_id: fork.provider_turn_id.clone(),
+                    checkpoint_id: None,
+                })
+            }),
             pending_background_tasks: Vec::new(),
             context_usage: None,
             native_metadata: None,
@@ -713,7 +728,12 @@ pub(super) fn start_run_with_context(
         && let Some(fork) = &fork
         && let Some(source_run) = &fork.run
     {
-        let items = fork_history(plan.decision().view, &fork.source, source_run.ordinal, &thread)?;
+        let items = fork_history(
+            plan.decision().view,
+            &fork.source,
+            source_run.ordinal,
+            &thread,
+        )?;
         portable_handoff = Some(prepare::provider_handoff(
             plan.decision().ids,
             &prepare,
@@ -721,7 +741,10 @@ pub(super) fn start_run_with_context(
             // never show it.
             side_chat_fork.then_some(&fork.source.thread.id),
             Some(fork.transfer.id.clone()),
-            fork.provider_thread.iter().map(|thread| thread.id.clone()).collect(),
+            fork.provider_thread
+                .iter()
+                .map(|thread| thread.id.clone())
+                .collect(),
             &source_run.provider_instance_id,
             covered_ordinals(&fork.source.runs, items.iter().map(history_run_id)),
             Strategy::FullThreadSummary,
@@ -830,7 +853,10 @@ pub(super) fn start_run_with_context(
             items.extend(imported.iter().cloned());
         }
         if !covered_runs.is_empty() {
-            let ids: Vec<Option<RunId>> = covered_runs.iter().map(|run| Some(run.id.clone())).collect();
+            let ids: Vec<Option<RunId>> = covered_runs
+                .iter()
+                .map(|run| Some(run.id.clone()))
+                .collect();
             items.extend(reads::history_items(
                 view.conn(),
                 thread_id,
@@ -856,7 +882,10 @@ pub(super) fn start_run_with_context(
         if covered_runs.is_empty() {
             from_threads.extend(active.map(|active| active.id.clone()));
         } else {
-            for id in covered_runs.iter().filter_map(|run| run.provider_thread_id.as_ref()) {
+            for id in covered_runs
+                .iter()
+                .filter_map(|run| run.provider_thread_id.as_ref())
+            {
                 if !from_threads.contains(id) {
                     from_threads.push(id.clone());
                 }
@@ -917,9 +946,10 @@ pub(super) fn start_run_with_context(
     // The history of a fork that is merged back.
     let mut merge = None;
     if let Some(transfer) = merge_back {
-        let source = source(plan.decision().view, &transfer.source_thread_id)?.ok_or_else(|| {
-            projection_error(&transfer.source_thread_id, "the merged fork is gone")
-        })?;
+        let source =
+            source(plan.decision().view, &transfer.source_thread_id)?.ok_or_else(|| {
+                projection_error(&transfer.source_thread_id, "the merged fork is gone")
+            })?;
         let Some(source_run) = transfer
             .source_point
             .run_id
@@ -1106,43 +1136,44 @@ pub(super) fn start_run_with_context(
             .map(|run| &run.model_selection);
         messages::model_switch_since(plan, thread_id, selection, baseline)?
     };
-    let turn_item = OrchestrationV2TurnItem::UserMessage(Box::new(OrchestrationV2TurnItemUserMessage {
-        deferred_work: None,
-        tool_non_execution_kind: None,
-        tool_surface: None,
-        tool_icon: None,
-        tool_source: None,
-        id: ids::user_turn_item(&command.message_id),
-        thread_id: thread_id.clone(),
-        run_id: Some(run_id.clone()),
-        node_id: Some(start.root_node_id.clone()),
-        provider_thread_id: Some(provider_thread.id.clone()),
-        provider_turn_id: None,
-        native_item_ref: None,
-        parent_item_id: None,
-        ordinal: ordinal * 100,
-        status: OrchestrationV2TurnItemStatus::Completed,
-        title: None,
-        started_at: Some(now),
-        completed_at: Some(now),
-        updated_at: now,
-        created_by: command.created_by,
-        creation_source: command.creation_source,
-        r#type: Default::default(),
-        message_id: command.message_id.clone(),
-        scheduled_task_id: command.scheduled_task_id.clone(),
-        sender_thread_id: command.sender_thread_id.clone(),
-        linked_sender: command.linked_sender.clone(),
-        idle_compaction: command.idle_compaction.clone(),
-        workflow_script: None,
-        fresh_context: None,
-        input_intent: OrchestrationV2UserMessageInputIntent::TurnStart,
-        text: start.text.clone(),
-        text_omitted: None,
-        context: command.context.clone(),
-        attachments: command.attachments.clone(),
-        model_switch,
-    }));
+    let turn_item =
+        OrchestrationV2TurnItem::UserMessage(Box::new(OrchestrationV2TurnItemUserMessage {
+            deferred_work: None,
+            tool_non_execution_kind: None,
+            tool_surface: None,
+            tool_icon: None,
+            tool_source: None,
+            id: ids::user_turn_item(&command.message_id),
+            thread_id: thread_id.clone(),
+            run_id: Some(run_id.clone()),
+            node_id: Some(start.root_node_id.clone()),
+            provider_thread_id: Some(provider_thread.id.clone()),
+            provider_turn_id: None,
+            native_item_ref: None,
+            parent_item_id: None,
+            ordinal: ordinal * 100,
+            status: OrchestrationV2TurnItemStatus::Completed,
+            title: None,
+            started_at: Some(now),
+            completed_at: Some(now),
+            updated_at: now,
+            created_by: command.created_by,
+            creation_source: command.creation_source,
+            r#type: Default::default(),
+            message_id: command.message_id.clone(),
+            scheduled_task_id: command.scheduled_task_id.clone(),
+            sender_thread_id: command.sender_thread_id.clone(),
+            linked_sender: command.linked_sender.clone(),
+            idle_compaction: command.idle_compaction.clone(),
+            workflow_script: None,
+            fresh_context: None,
+            input_intent: OrchestrationV2UserMessageInputIntent::TurnStart,
+            text: start.text.clone(),
+            text_omitted: None,
+            context: command.context.clone(),
+            attachments: command.attachments.clone(),
+            model_switch,
+        }));
 
     // The row that says where the context came from.
     let portable_shown = portable_handoff.as_ref().filter(|_| !side_chat_fork);
@@ -1196,7 +1227,10 @@ pub(super) fn start_run_with_context(
             tool_surface: None,
             tool_icon: None,
             tool_source: None,
-            id: ids::run_signal_turn_item(run_id, &format!("context-handoff:{}", shown.id.as_str())),
+            id: ids::run_signal_turn_item(
+                run_id,
+                &format!("context-handoff:{}", shown.id.as_str()),
+            ),
             thread_id: thread_id.clone(),
             run_id: Some(run_id.clone()),
             node_id: Some(start.root_node_id.clone()),
@@ -1236,7 +1270,9 @@ pub(super) fn start_run_with_context(
         });
     let portable_resolution = portable_handoff
         .as_ref()
-        .or(side_chat_handoff.as_ref().filter(|_| side_chat_without_source))
+        .or(side_chat_handoff
+            .as_ref()
+            .filter(|_| side_chat_without_source))
         .filter(|_| fork.is_some())
         .map(|handoff| {
             Resolution::Member1(PortableResolution {
@@ -1295,7 +1331,10 @@ pub(super) fn start_run_with_context(
         .flatten()
     {
         let meta = of_run(plan)?;
-        plan.push(meta, EventBody::ContextHandoffUpdated(Box::new(handoff.clone())));
+        plan.push(
+            meta,
+            EventBody::ContextHandoffUpdated(Box::new(handoff.clone())),
+        );
     }
     if let Some((id, handoff)) = &switch
         && let Some(from_instance) = &switch_from
@@ -1366,11 +1405,17 @@ pub(super) fn start_run_with_context(
         let meta = of_run(plan)?;
         plan.push(meta, EventBody::ContextTransferCreated(Box::new(transfer)));
         let meta = of_run(plan)?;
-        plan.push(meta, EventBody::ContextHandoffUpdated(Box::new(handoff.clone())));
+        plan.push(
+            meta,
+            EventBody::ContextHandoffUpdated(Box::new(handoff.clone())),
+        );
     }
     if let Some((_, _, handoff)) = &merge {
         let meta = of_run(plan)?;
-        plan.push(meta, EventBody::ContextHandoffUpdated(Box::new(handoff.clone())));
+        plan.push(
+            meta,
+            EventBody::ContextHandoffUpdated(Box::new(handoff.clone())),
+        );
     }
     for superseded in merge_backs
         .iter()
@@ -1400,13 +1445,17 @@ pub(super) fn start_run_with_context(
     if let Some(source_plan) = &start.source_plan {
         let mut completed = source_plan.clone();
         completed.status = OrchestrationV2PlanArtifactProposedPlanStatus::Completed;
-        let mut meta = plan.meta(&source_plan.thread_id)?.node(&source_plan.node_id);
+        let mut meta = plan
+            .meta(&source_plan.thread_id)?
+            .node(&source_plan.node_id);
         if let Some(run_id) = &source_plan.run_id {
             meta = meta.run(run_id);
         }
         plan.push(
             meta,
-            EventBody::PlanUpdated(Box::new(OrchestrationV2PlanArtifact::ProposedPlan(completed))),
+            EventBody::PlanUpdated(Box::new(OrchestrationV2PlanArtifact::ProposedPlan(
+                completed,
+            ))),
         );
     }
     let meta = of_node(plan)?;
@@ -1538,7 +1587,7 @@ fn resumable_thread(
     .map(|thread| (*thread).clone()))
 }
 
-fn state_name(handoff: Option<&OrchestrationV2ThreadHandoff>) -> Option<&'static str> {
+pub(crate) fn state_name(handoff: Option<&OrchestrationV2ThreadHandoff>) -> Option<&'static str> {
     handoff.map(|handoff| match handoff {
         OrchestrationV2ThreadHandoff::Pending(_) => "pending",
         OrchestrationV2ThreadHandoff::Departing(_) => "departing",
@@ -1565,9 +1614,11 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
     let decision = plan.decision();
     let now = decision.now;
     let refuse = |cause: String| policy::refused(command_id, "thread.handoff.update", cause);
-    let thread = plan.thread(thread_id)?.ok_or_else(|| Error::ThreadNotFound {
-        thread_id: thread_id.clone(),
-    })?;
+    let thread = plan
+        .thread(thread_id)?
+        .ok_or_else(|| Error::ThreadNotFound {
+            thread_id: thread_id.clone(),
+        })?;
     if thread.deleted_at.is_some() {
         return Err(refuse(format!("Thread {} is deleted.", thread_id.as_str())));
     }
@@ -1620,8 +1671,13 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
                 "This request to move the thread was already answered.".to_owned(),
             ));
         }
-        let Some(run) = runs.iter().find(|run| Some(&run.id) == request.run_id.as_ref()) else {
-            return Err(refuse("The move request's run no longer exists.".to_owned()));
+        let Some(run) = runs
+            .iter()
+            .find(|run| Some(&run.id) == request.run_id.as_ref())
+        else {
+            return Err(refuse(
+                "The move request's run no longer exists.".to_owned(),
+            ));
         };
         request.handoff_status = OrchestrationV2HandoffRequestStatus::Accepted;
         request.status = OrchestrationV2TurnItemStatus::Completed;
@@ -1630,7 +1686,12 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
         request.accepted_environment_id = Some(environment_id.clone());
         request.accepted_label = Some(label.clone());
         request.accepted_handoff_id = Some(handoff_id.clone());
-        request_updated(plan, thread_id, run, OrchestrationV2TurnItem::HandoffRequest(request))?;
+        request_updated(
+            plan,
+            thread_id,
+            run,
+            OrchestrationV2TurnItem::HandoffRequest(request),
+        )?;
     }
     // The agent that asked reads its card, not the thread's move.
     if let Some(OrchestrationV2ThreadHandoff::Failed(failed)) = next {
@@ -1647,12 +1708,20 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
             {
                 continue;
             }
-            let Some(run) = runs.iter().find(|run| Some(&run.id) == request.run_id.as_ref()) else {
+            let Some(run) = runs
+                .iter()
+                .find(|run| Some(&run.id) == request.run_id.as_ref())
+            else {
                 continue;
             };
             request.failure = Some(failed.last_error.clone());
             request.updated_at = now;
-            request_updated(plan, thread_id, run, OrchestrationV2TurnItem::HandoffRequest(request))?;
+            request_updated(
+                plan,
+                thread_id,
+                run,
+                OrchestrationV2TurnItem::HandoffRequest(request),
+            )?;
         }
     }
     let mut updated = (*thread).clone();

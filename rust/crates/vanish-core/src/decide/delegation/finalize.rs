@@ -20,9 +20,9 @@ use vanish_contracts::{
 };
 
 use super::{
-    allocate_message, delivery, delivery_state, find_run, find_task,
-    is_app_owned, is_terminal_task, node_status, plan_completion_delivery, push_item, push_node,
-    push_run, push_task, task_node_and_item, thread,
+    allocate_message, delivery, delivery_state, find_run, find_task, is_app_owned,
+    is_terminal_task, node_status, plan_completion_delivery, push_item, push_node, push_run,
+    push_task, task_node_and_item, thread,
 };
 use crate::decide::items::TurnItemExt as _;
 use crate::decide::plan::PlanBuilder;
@@ -79,7 +79,7 @@ impl Child {
 }
 
 /// A steer, or a launch notice, still pending: its provider has not read it.
-pub(crate) fn is_unread_steer(item: &OrchestrationV2TurnItem) -> bool {
+fn is_unread_steer(item: &OrchestrationV2TurnItem) -> bool {
     if *item.item_status() != ItemStatus::Pending {
         return false;
     }
@@ -90,7 +90,10 @@ pub(crate) fn is_unread_steer(item: &OrchestrationV2TurnItem) -> bool {
                 if source.launched_thread_id.is_some()
         ),
         OrchestrationV2TurnItem::UserMessage(item) => {
-            matches!(item.input_intent.as_str(), "steer" | "promoted_queued_to_steer")
+            matches!(
+                item.input_intent.as_str(),
+                "steer" | "promoted_queued_to_steer"
+            )
         }
         _ => false,
     }
@@ -196,8 +199,7 @@ pub(super) fn finalize(
         unsettled,
     );
     // A cancelled task does not wait for the work its cancel is stopping.
-    let cancel_awaits =
-        progress.state == ProgressState::Working && !progress.only_awaits_user_run;
+    let cancel_awaits = progress.state == ProgressState::Working && !progress.only_awaits_user_run;
     for task in tasks {
         if task.id == first_task
             && if task.cancelled_run_id.is_some() {
@@ -266,7 +268,13 @@ fn finalize_task(
     } else {
         &task_runs
     };
-    if awaits_follow_up(plan, child, follow_up_runs, child_run, settled_continuation_of)? {
+    if awaits_follow_up(
+        plan,
+        child,
+        follow_up_runs,
+        child_run,
+        settled_continuation_of,
+    )? {
         return Ok(());
     }
 
@@ -308,9 +316,9 @@ fn finalize_task(
         return Ok(());
     }
 
-    let Some(task) = find_task(plan, parent_id, &task.id)?.filter(|found| {
-        is_app_owned(found) && found.child_thread_id.as_ref() == Some(&child_id)
-    }) else {
+    let Some(task) = find_task(plan, parent_id, &task.id)?
+        .filter(|found| is_app_owned(found) && found.child_thread_id.as_ref() == Some(&child_id))
+    else {
         return Ok(());
     };
     // A cancelled task's completed run ends it interrupted, as does one whose provider turn its
@@ -365,8 +373,7 @@ fn finalize_task(
         updated.cancelled_run_id = Some(child_run.id.clone());
         updated.completion_delivery = Some(delivery(DeliveryState::Disposed));
     }
-    let completion =
-        plan_completion_delivery(plan, &parent, parent_run.as_ref(), &task, updated)?;
+    let completion = plan_completion_delivery(plan, &parent, parent_run.as_ref(), &task, updated)?;
 
     let id = plan.allocate(IdRequest::ContextTransfer {
         source_thread_id: &child_id,
@@ -575,7 +582,10 @@ pub(super) fn settle_delivery(
             &history.runs,
             &history.messages,
             &history.provider_turns,
-            &plan.decision().view.run_items_of_type(thread_id, run_id, "error")?,
+            &plan
+                .decision()
+                .view
+                .run_items_of_type(thread_id, run_id, "error")?,
         )
     } else {
         None

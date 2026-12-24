@@ -2,7 +2,7 @@
 
 #[allow(unused_imports)]
 use crate::*;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 string_enum! {
 pub enum ThreadTitleRegenerationStatus {
@@ -12,7 +12,7 @@ Failed = "failed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadTitleRegenerationOutcome {
     pub status: ThreadTitleRegenerationStatus,
@@ -20,14 +20,14 @@ pub struct ThreadTitleRegenerationOutcome {
     pub message: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadTitleRegeneration {
     pub request_id: CommandId,
     pub started_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct LastThreadTitleRegeneration {
     pub status: ThreadTitleRegenerationStatus,

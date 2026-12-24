@@ -219,8 +219,9 @@ pub(super) fn next_row(
     } else {
         "0"
     };
-    let Some((oldest, is_cleanup)) =
-        first(format!("SELECT candidate.rowid, {cleanup} {eligible} {OLDEST}"))?
+    let Some((oldest, is_cleanup)) = first(format!(
+        "SELECT candidate.rowid, {cleanup} {eligible} {OLDEST}"
+    ))?
     else {
         return Ok(None);
     };
@@ -367,12 +368,7 @@ impl Tx<'_> {
         )
     }
 
-    fn settle(
-        &mut self,
-        sql: &str,
-        values: &[&dyn ToSql],
-        effect_id: &str,
-    ) -> Result<bool, Error> {
+    fn settle(&mut self, sql: &str, values: &[&dyn ToSql], effect_id: &str) -> Result<bool, Error> {
         let settled = rows::text(self.conn, sql, values)?.is_some();
         if settled {
             // The thread's next effect is claimable now, in any lane.

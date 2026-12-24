@@ -8,7 +8,7 @@ use crate::*;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplicationEventMetadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -35,7 +35,7 @@ pub struct ApplicationEventMetadata {
     pub origin: Option<OrchestrationClientOrigin>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationClientOrigin {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -48,7 +48,7 @@ pub struct OrchestrationClientOrigin {
     pub app_version: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplicationProjectCreatedEvent {
     #[serde(deserialize_with = "de_u64")]
@@ -68,7 +68,7 @@ pub struct ApplicationProjectCreatedEvent {
     pub payload: ApplicationProjectCreatedPayload,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplicationProjectCreatedPayload {
     pub project_id: ProjectId,
@@ -113,7 +113,7 @@ pub struct ApplicationProjectCreatedPayload {
     pub updated_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplicationProjectDeletedEvent {
     #[serde(deserialize_with = "de_u64")]
@@ -133,7 +133,7 @@ pub struct ApplicationProjectDeletedEvent {
     pub payload: ApplicationProjectDeletedPayload,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplicationProjectDeletedPayload {
     pub project_id: ProjectId,
@@ -148,7 +148,7 @@ ProjectDeleted(Box<ApplicationProjectDeletedEvent>) = Some("project.deleted"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplicationProjectMetaUpdatedEvent {
     #[serde(deserialize_with = "de_u64")]
@@ -168,7 +168,7 @@ pub struct ApplicationProjectMetaUpdatedEvent {
     pub payload: ApplicationProjectMetaUpdatedPayload,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ApplicationProjectMetaUpdatedPayload {
     pub project_id: ProjectId,

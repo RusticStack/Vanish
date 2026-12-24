@@ -62,7 +62,7 @@ text_newtype!(
     ]
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlProviderError {
     #[serde(rename = "_tag")]
@@ -87,7 +87,7 @@ pub struct SourceControlProviderError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlProviderInfo {
     pub kind: SourceControlProviderKind,
@@ -96,7 +96,7 @@ pub struct SourceControlProviderInfo {
     pub base_url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlCloneRepositoryInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -119,7 +119,7 @@ pub struct SourceControlCloneRepositoryInput {
     pub protocol: Option<SourceControlCloneProtocol>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlCloneRepositoryResult {
     #[serde(deserialize_with = "de_string")]
@@ -130,7 +130,7 @@ pub struct SourceControlCloneRepositoryResult {
     pub repository: Option<SourceControlRepositoryInfo>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlRepositoryInfo {
     pub provider: SourceControlProviderKind,
@@ -142,14 +142,14 @@ pub struct SourceControlRepositoryInfo {
     pub ssh_url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlDiscoveryResult {
     pub version_control_systems: Vec<VcsDiscoveryItem>,
     pub source_control_providers: Vec<SourceControlProviderDiscoveryItem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct VcsDiscoveryItem {
     pub kind: VcsDriverKind,
@@ -171,7 +171,7 @@ pub struct VcsDiscoveryItem {
     pub detail: EffectOption<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlProviderDiscoveryItem {
     pub kind: SourceControlProviderKind,
@@ -199,7 +199,7 @@ pub struct SourceControlProviderDiscoveryItem {
     pub app_sign_in: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlProviderAuth {
     pub status: SourceControlProviderAuthStatus,
@@ -217,7 +217,7 @@ pub struct SourceControlProviderAuth {
     pub accounts: Option<Vec<SourceControlProviderAuthAccountsItem>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlProviderAuthAccountsItem {
     #[serde(deserialize_with = "de_string")]
@@ -240,7 +240,7 @@ pub struct SourceControlProviderAuthAccountsItem {
     pub environment_variable: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlRepositoryCloneUrls {
     #[serde(deserialize_with = "de_string")]
@@ -251,7 +251,7 @@ pub struct SourceControlRepositoryCloneUrls {
     pub ssh_url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlRepositoryError {
     #[serde(rename = "_tag")]
@@ -267,7 +267,7 @@ pub struct SourceControlRepositoryError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlRepositoryLookupInput {
     pub provider: SourceControlProviderKind,
@@ -281,7 +281,7 @@ pub struct SourceControlRepositoryLookupInput {
     pub cwd: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SourceControlStarredInput {
     pub provider: SourceControlProviderKind,

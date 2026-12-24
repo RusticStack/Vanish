@@ -9,6 +9,7 @@ mod delivery;
 mod host;
 pub(crate) mod isolation;
 mod prompt;
+pub(crate) use prompt::delegated_completion_text;
 mod start_context;
 mod turn_start;
 mod rollback;

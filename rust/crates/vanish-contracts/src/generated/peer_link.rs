@@ -9,7 +9,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PeerLinkError {
     #[serde(rename = "_tag")]
@@ -44,20 +44,16 @@ Disabled = "disabled",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PeerLinkName {
     pub environment_id: EnvironmentId,
     pub label: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PeerLinkRemoveInput {
-    pub environment_id: EnvironmentId,
-}
+pub type PeerLinkRemoveInput = OrchestratorMcpEnvironmentUnlinkInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PeerLinkRemoveResult {
     pub removed: bool,
@@ -69,7 +65,7 @@ pub struct PeerLinkRemoveResult {
     pub ended_there: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PeerLinkSubscribeThreadInput {
     pub environment_id: EnvironmentId,
@@ -90,7 +86,7 @@ pub struct PeerLinkSubscribeThreadInput {
     pub accept_compact_item_bodies: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PeerLinkThreadHistoryInput {
     pub environment_id: EnvironmentId,
@@ -99,14 +95,9 @@ pub struct PeerLinkThreadHistoryInput {
     pub cursor: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PeerLinkThreadInput {
-    pub environment_id: EnvironmentId,
-    pub thread_id: ThreadId,
-}
+pub type PeerLinkThreadInput = ScopedThreadRef;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PeerLinkThreadItemInput {
     pub environment_id: EnvironmentId,
@@ -116,7 +107,7 @@ pub struct PeerLinkThreadItemInput {
     pub revision: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PeerLinkThreadReadError {
     #[serde(rename = "_tag")]
@@ -145,7 +136,7 @@ Incompatible = "incompatible",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadHandoffError {
     #[serde(rename = "_tag")]
