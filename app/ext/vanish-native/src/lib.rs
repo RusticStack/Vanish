@@ -76,8 +76,6 @@ fn native(registry: &mut Registry) {
     workflows::register(registry);
     #[cfg(target_os = "android")]
     registry.module::<android::Background>();
-    #[cfg(target_os = "android")]
-    registry.module::<android::Background>();
 }
 
 #[cfg(not(target_os = "android"))]
