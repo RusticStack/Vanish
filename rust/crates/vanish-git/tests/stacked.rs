@@ -19,8 +19,8 @@ use serde_json::{Value, json};
 use support::{Recording, commit_all, remove, run, write};
 use tokio_util::sync::CancellationToken;
 use vanish_git::branch_name::unused_feature_branch_name;
+use vanish_git::branches::CreateRefInput;
 use vanish_git::push::PushState;
-use vanish_git::refs::CreateRefInput;
 use vanish_git::stacked::{
     ActionEvent, CheckoutStatus, CommitMessageRequest, Event, FinalCheckout,
     GeneratedCommitMessage, PrStep, PullRequestRequest, StackedError, StackedHost, StackedInput,

@@ -1,6 +1,6 @@
 //! Temporary repositories, complete snapshots of their state, and what was recorded of them.
 
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

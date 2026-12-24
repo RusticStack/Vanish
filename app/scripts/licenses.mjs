@@ -73,7 +73,7 @@ add("app", { name: "Inter", version: "", license: "OFL-1.1", url: "https://githu
 const embedded = (folder) => notice(join(app, "../rust/crates/vanish-preview/src", folder));
 add("server", { name: "Playwright", version: "1.64.1", license: "Apache-2.0", url: "https://github.com/microsoft/playwright", text: embedded("playwright") });
 add("server", { name: "react-grab", version: "0.1.44", license: "MIT", url: "https://github.com/aidenybai/react-grab", text: embedded("react-grab") });
-add("app", { name: "Native Shell", version: "", license: "Apache-2.0", url: "", text: apache });
+add("app", { name: "Native Shell", version: "", license: "Apache-2.0", url: "https://github.com/longbridge/nsh", text: apache });
 add("app", { name: "DirectX Shader Compiler", version: "", license: "See the notice", url: "https://github.com/microsoft/DirectXShaderCompiler", text: readdirSync(join(nsh, "runtime/windows")).filter((name) => name.startsWith("dxcompiler.LICENSE")).sort().map((name) => readFileSync(join(nsh, "runtime/windows", name), "utf8").replaceAll("\r\n", "\n").trim()).join("\n\n----\n\n") });
 
 // Vanish began as a port of T3 Code, whose license asks that its text goes along.
