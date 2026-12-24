@@ -6,12 +6,15 @@
 
 mod collate;
 mod details;
+pub mod drop;
+pub mod groups;
 mod list;
 mod menu;
 mod model;
 mod model_name;
 mod order_key;
 mod parking;
+mod pins;
 mod projects;
 mod pull_requests;
 mod sections;
@@ -26,4 +29,5 @@ pub use list::build;
 pub use menu::{GroupChoice, Menu, Single, menu};
 pub use model::*;
 pub use parking::{after_parking, after_sending};
+pub use pins::pin;
 pub use projects::{Favicon, NO_PROJECT, ProjectEntry, ProjectMember, projects};
