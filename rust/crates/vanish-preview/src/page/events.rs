@@ -11,7 +11,7 @@ use tokio::sync::{OnceCell, watch};
 
 use super::console::RemoteObject;
 use super::model::{Context, FrameKey, MAIN, OpenDialog, Pending, Request, Target, World};
-use super::{Chooser, FONTS, Inner, Page, PageError, WORLD, media, metrics};
+use super::{Chooser, Inner, Page, PageError, WORLD, media, metrics};
 use crate::browser::Download;
 use crate::cdp::{CdpError, Events, Nothing, Session, read};
 
@@ -202,9 +202,6 @@ pub(super) fn attach(page: &Page, session: &Session, target: Arc<str>, main: boo
     }
     if let Some(identity) = &options.identity {
         step("Emulation.setUserAgentOverride", identity.clone());
-    }
-    if let Ok(fonts) = serde_json::from_str(FONTS) {
-        step("Page.setFontFamilies", fonts);
     }
     let (scheme, choosing) = {
         let model = page.model();

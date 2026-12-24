@@ -12,12 +12,13 @@ use vanish_client::contracts::{
     PreviewOpenInput, PreviewRuntime, PreviewSessionSnapshot as Session, lit,
 };
 use vanish_client::preview::Picture;
-use vanish_client::preview::wire::FromViewer;
+use vanish_client::preview::wire::{FromViewer, MouseAction, Note, NoteTool};
 
 use super::commands::BrowserServer;
 use super::view::{
     BrowserChooser, BrowserController, BrowserDialog, BrowserDialogKind, BrowserLink, BrowserMenu,
-    BrowserNeed, BrowserOption, BrowserPageState, BrowserSetup,
+    BrowserNeed, BrowserNoteMarks, BrowserNoteTool, BrowserOption, BrowserPageState, BrowserSetup,
+    BrowserStyle,
 };
 
 const PAGE: &[u8] = include_bytes!("sample.jpeg");
@@ -219,9 +220,84 @@ pub fn take(tab: &str, message: FromViewer) -> Option<String> {
             FromViewer::AnswerDialog(_) => page.dialog = None,
             FromViewer::ChooseOption { .. } => page.menu = None,
             FromViewer::Navigate { url } => return Some(url),
+            FromViewer::Note { tool } => {
+                let marks = page.note.take();
+                page.note = tool.map(|tool| BrowserNoteMarks {
+                    tool: match tool {
+                        NoteTool::Select => BrowserNoteTool::Select,
+                        NoteTool::Region => BrowserNoteTool::Region,
+                        NoteTool::Draw => BrowserNoteTool::Draw,
+                        NoteTool::Erase => BrowserNoteTool::Erase,
+                    },
+                    ..marks.unwrap_or(NO_MARKS)
+                });
+            }
+            FromViewer::Mouse {
+                action: MouseAction::Down,
+                ..
+            } => {
+                if let Some(marks) = &mut page.note {
+                    mark(marks);
+                }
+            }
+            FromViewer::NoteStyle { property, value } => {
+                if let Some(style) = page.note.as_mut().and_then(|marks| {
+                    let mut styles = marks.style.iter_mut();
+                    styles.find(|style| style.property == property)
+                }) {
+                    style.value = value;
+                }
+            }
+            FromViewer::NoteDone => page.note = None,
             _ => {}
         }
         None
+    })
+}
+
+const NO_MARKS: BrowserNoteMarks = BrowserNoteMarks {
+    tool: BrowserNoteTool::Select,
+    elements: 0,
+    regions: 0,
+    strokes: 0,
+    first: None,
+    style: Vec::new(),
+};
+
+/// A press with a tool, wherever it is.
+fn mark(marks: &mut BrowserNoteMarks) {
+    match marks.tool {
+        BrowserNoteTool::Select => {
+            marks.elements = 1;
+            marks.first = Some("button.primary".to_owned());
+            marks.style = [("color", "rgb(255, 255, 255)"), ("font-size", "14px")]
+                .map(|(property, value)| BrowserStyle {
+                    property: property.to_owned(),
+                    value: value.to_owned(),
+                })
+                .into();
+        }
+        BrowserNoteTool::Region => marks.regions += 1,
+        BrowserNoteTool::Draw => marks.strokes += 1,
+        BrowserNoteTool::Erase => {
+            let tool = marks.tool;
+            *marks = BrowserNoteMarks { tool, ..NO_MARKS };
+        }
+    }
+}
+
+/// The note that is written about a tab's page, as if it were finished.
+pub fn note(tab: &str) -> Option<Note> {
+    let marks = page(tab).note?;
+    Some(Note {
+        page_url: "http://localhost:5173/".to_owned(),
+        page_title: Some("Orders".to_owned()),
+        elements: Vec::new(),
+        element_ids: (0..marks.elements).map(|at| format!("element_{at}")).collect(),
+        regions: marks.regions,
+        strokes: marks.strokes,
+        style_changes: Vec::new(),
+        picture: None,
     })
 }
 

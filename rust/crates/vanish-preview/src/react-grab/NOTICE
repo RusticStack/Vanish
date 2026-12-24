@@ -1,0 +1,4 @@
+react-grab 0.1.44, https://github.com/aidenybai/react-grab
+
+elementContext.js is `getElementContext` of react-grab/primitives with what it needs, bundled by
+esbuild 0.28.2 (format iife, global name `context`, minified, target chrome140) and not changed.

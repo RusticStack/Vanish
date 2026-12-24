@@ -331,7 +331,13 @@ async fn serve(stream: TcpStream, answer: Answer, log: Arc<Mutex<Vec<String>>>) 
         log.lock().unwrap().push(asked.path.clone());
         let reply = answer(&asked);
         tokio::time::sleep(reply.delay).await;
-        let mut head = format!("HTTP/1.1 {} Reply\r\n", reply.status);
+        let reason = match reply.status {
+            302 => "Found",
+            404 => "Not Found",
+            500 => "Internal Server Error",
+            _ => "OK",
+        };
+        let mut head = format!("HTTP/1.1 {} {reason}\r\n", reply.status);
         for (name, value) in &reply.headers {
             head.push_str(&format!("{name}: {value}\r\n"));
         }

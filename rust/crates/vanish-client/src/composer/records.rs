@@ -51,6 +51,17 @@ pub enum DraftContext {
         label: String,
         path: String,
     },
+    /// A note on a page of the chat's browser.
+    PreviewAnnotation {
+        id: String,
+        label: String,
+        page_url: String,
+        page_title: Option<String>,
+        comment: String,
+        target_summary: String,
+        /// See [`crate::preview::note_details`].
+        details: serde_json::Map<String, Value>,
+    },
 }
 
 impl DraftContext {
@@ -59,6 +70,7 @@ impl DraftContext {
             Self::ReviewComment { .. } => "review-comment",
             Self::Terminal { .. } => "terminal",
             Self::Mention { .. } => "mention",
+            Self::PreviewAnnotation { .. } => "preview-annotation",
         }
     }
 
@@ -66,7 +78,8 @@ impl DraftContext {
         match self {
             Self::ReviewComment { id, label, .. }
             | Self::Terminal { id, label, .. }
-            | Self::Mention { id, label, .. } => (id, label),
+            | Self::Mention { id, label, .. }
+            | Self::PreviewAnnotation { id, label, .. } => (id, label),
         }
     }
 
@@ -110,6 +123,22 @@ impl DraftContext {
                 "text": text,
             }),
             Self::Mention { path, .. } => json!({ "path": path }),
+            Self::PreviewAnnotation {
+                page_url,
+                page_title,
+                comment,
+                target_summary,
+                details,
+                ..
+            } => {
+                let mut record = Value::Object(details.clone());
+                record["annotationId"] = json!(id);
+                record["pageUrl"] = json!(page_url);
+                record["pageTitle"] = json!(page_title);
+                record["comment"] = json!(comment);
+                record["targetSummary"] = json!(target_summary);
+                record
+            }
         };
         record["version"] = json!(1);
         record["contextId"] = json!(id);
@@ -247,6 +276,7 @@ mod tests {
     use vanish_contracts::OrchestrationMessageContext;
 
     use super::*;
+    use crate::preview::{note_details, wire::Note};
 
     fn excerpt() -> DraftContext {
         serde_json::from_value(json!({
@@ -266,11 +296,22 @@ mod tests {
             thread: "t-9".into(),
             title: "Old [chat]".to_owned(),
         };
-        let (sent, context) = message_text(&text, &[excerpt()], &[linked], false);
-        assert!(sent.ends_with("\n\n[Build lines 3 to 4](t3-context://v1/terminal/c1)"));
+        let note = json!({
+            "kind": "preview-annotation", "id": "c2", "label": "Too wide", "pageUrl": "http://h/",
+            "pageTitle": null, "comment": "Too wide", "targetSummary": "1 marked region",
+            "details": note_details(&Note {
+                page_url: "http://h/".to_owned(), page_title: None, elements: vec![],
+                element_ids: vec![], regions: 1, strokes: 0, style_changes: vec![], picture: None,
+            }),
+        });
+        let contexts = [excerpt(), serde_json::from_value(note).unwrap()];
+        let (sent, context) = message_text(&text, &contexts, &[linked], false);
+        assert!(sent.ends_with(
+            "\n\n[Build lines 3 to 4](t3-context://v1/terminal/c1) [Too wide](t3-context://v1/preview-annotation/c2)"
+        ));
         let context: OrchestrationMessageContext =
             serde_json::from_value(context.unwrap()).unwrap();
-        assert_eq!(context.records.len(), 2);
+        assert_eq!(context.records.len(), 3);
     }
 
     #[test]

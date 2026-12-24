@@ -2,21 +2,25 @@
 //! sends what the mouse, a finger and the keyboard do.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use nsh_core::element::{Composition, clipboard_text, os, set_clipboard_text};
 use nsh_core::keymap::{Keystroke, Modifiers as Held};
 use nsh_core::prelude::*;
-use nsh_core::{KeyCapture, KeyEvent, PointerType, TouchEvent, TouchPhase};
+use nsh_core::{JsonValue, KeyCapture, KeyEvent, PointerType, TouchEvent, TouchPhase};
 use tokio::sync::Notify;
 use vanish_client::contracts::PreviewStreamHostSetupNeed;
 use vanish_client::preview::wire::{
-    Controller, Dialog, DialogAnswer, FromViewer, PointerPhase, SelectMenu,
+    Controller, Dialog, DialogAnswer, FromViewer, Note, NoteTool, PointerPhase, SelectMenu,
 };
 use vanish_client::preview::{
     BrowserTab, Button, Hand, KeyPress, Link, Modifiers, Picture, Point, Shown, TabEvent, TabState,
+    note_details, note_summary,
 };
 use vanish_client::ServerKey;
 
@@ -136,6 +140,50 @@ pub struct BrowserMenu {
     pub height: f64,
 }
 
+/// What the mouse does on a page while the user writes a note about it.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum BrowserNoteTool {
+    /// A click marks an element; Shift keeps the others.
+    Select,
+    /// A drag marks the elements in it, or an empty region.
+    Region,
+    Draw,
+    /// A click takes a mark away.
+    Erase,
+}
+
+/// One declaration of a style.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BrowserStyle {
+    pub property: String,
+    pub value: String,
+}
+
+/// What the note that is being written marks.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BrowserNoteMarks {
+    pub tool: BrowserNoteTool,
+    pub elements: u32,
+    pub regions: u32,
+    pub strokes: u32,
+    /// The first marked element, as a style sheet would name it, and its style.
+    pub first: Option<String>,
+    pub style: Vec<BrowserStyle>,
+}
+
+/// A finished note, without the user's words.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct BrowserNote {
+    pub page_url: String,
+    pub page_title: Option<String>,
+    /// "1 selected element, 2 marked regions".
+    pub summary: String,
+    /// For the message's record.
+    pub details: JsonValue,
+    /// The marks on the page, as PNG.
+    pub picture: Option<Vec<u8>>,
+}
+
 /// A page as its viewer has it, without its picture.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct BrowserPageState {
@@ -150,6 +198,8 @@ pub struct BrowserPageState {
     pub dialog: Option<BrowserDialog>,
     pub chooser: Option<BrowserChooser>,
     pub menu: Option<BrowserMenu>,
+    /// The user writes a note about the page, which gets no input meanwhile.
+    pub note: Option<BrowserNoteMarks>,
     /// There is a picture of the page.
     pub drawn: bool,
     /// The browser loaded the page and draws nothing.
@@ -208,6 +258,9 @@ pub enum BrowserPageViewEvent {
     /// The page downloaded a file.
     #[args(event)]
     Download(BrowserDownload),
+    /// The note is finished.
+    #[args(event)]
+    Note(BrowserNote),
     /// The keys that leave the page were pressed.
     Leave,
 }
@@ -459,6 +512,19 @@ impl View {
                 endings: endings(&chooser.accept),
             }),
             menu: state.menu.as_ref().and_then(|menu| self.menu(menu)),
+            note: state.note.as_ref().map(|(tool, marks)| BrowserNoteMarks {
+                tool: match tool {
+                    NoteTool::Select => BrowserNoteTool::Select,
+                    NoteTool::Region => BrowserNoteTool::Region,
+                    NoteTool::Draw => BrowserNoteTool::Draw,
+                    NoteTool::Erase => BrowserNoteTool::Erase,
+                },
+                elements: marks.elements,
+                regions: marks.regions,
+                strokes: marks.strokes,
+                first: marks.first.clone(),
+                style: styles(&marks.style),
+            }),
             drawn: self.number.get().is_some(),
             stalled: state.stalled,
             ratio: state
@@ -524,6 +590,7 @@ impl View {
                     bytes: bytes as f64,
                 })
             }
+            TabEvent::Noted(note) => BrowserPageViewEvent::Note(finished(&note)),
             TabEvent::Copied(text) => {
                 // The write happens whether or not somebody waits for it.
                 self.owner.run(|| drop(set_clipboard_text(text)));
@@ -566,6 +633,11 @@ impl View {
         let Some(tab) = self.sample.borrow().clone() else {
             return false;
         };
+        if message == FromViewer::NoteDone
+            && let Some(note) = sample::note(&tab)
+        {
+            self.cx.emit(BrowserPageViewEvent::Note(finished(&note)));
+        }
         if let Some(url) = sample::take(&tab, message) {
             tabs::go_sample(&tab, &url);
         }
@@ -818,6 +890,30 @@ impl View {
     }
 }
 
+fn styles(style: &BTreeMap<String, String>) -> Vec<BrowserStyle> {
+    let declaration = |(property, value): (&String, &String)| BrowserStyle {
+        property: property.clone(),
+        value: value.clone(),
+    };
+    style.iter().map(declaration).collect()
+}
+
+fn finished(note: &Note) -> BrowserNote {
+    let picture = note.picture.as_deref().and_then(|picture| {
+        let picture = STANDARD.decode(picture);
+        picture
+            .inspect_err(|error| eprintln!("vanish: the picture of a note cannot be read: {error}"))
+            .ok()
+    });
+    BrowserNote {
+        page_url: note.page_url.clone(),
+        page_title: note.page_title.clone(),
+        summary: note_summary(note),
+        details: note_details(note),
+        picture,
+    }
+}
+
 fn dialog(dialog: &Dialog) -> BrowserDialog {
     BrowserDialog {
         id: dialog.dialog_id.clone(),
@@ -917,6 +1013,27 @@ impl BrowserPageViewApi {
         if self.view.ours.get() {
             self.view.keys.focus();
         }
+    }
+
+    /// Marks with this tool what a note is about. Without one the note is given up.
+    pub fn note(&self, tool: Option<BrowserNoteTool>) {
+        let tool = tool.map(|tool| match tool {
+            BrowserNoteTool::Select => NoteTool::Select,
+            BrowserNoteTool::Region => NoteTool::Region,
+            BrowserNoteTool::Draw => NoteTool::Draw,
+            BrowserNoteTool::Erase => NoteTool::Erase,
+        });
+        self.view.send(FromViewer::Note { tool });
+    }
+
+    /// Tries a style on the marked elements.
+    pub fn note_style(&self, property: String, value: String) {
+        self.view.send(FromViewer::NoteStyle { property, value });
+    }
+
+    /// Finishes the note: the event `note` brings it, and the marks go.
+    pub fn note_done(&self) {
+        self.view.send(FromViewer::NoteDone);
     }
 
     /// Connects again after the server had no browser.

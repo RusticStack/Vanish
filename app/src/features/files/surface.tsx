@@ -251,13 +251,8 @@ function Strips(props: { document: Document | null; place: { local: boolean }; s
   const state = () => props.document?.state() ?? null;
   const page = computed(() => state()?.kind === "html" && state()?.phase === "text");
   const preview = async () => {
-<<<<<<< HEAD
-    const [server, folder, path] = JSON.parse(props.document!.key) as [string, string, string];
-    const show = async () => void openInBrowser(await Files.url(server, folder, path));
-=======
     const { server, folder, path } = props.document!;
-    const show = async () => openSurface("preview", { resource: await Files.url(server, folder, path), title: fileName(path) });
->>>>>>> vanish
+    const show = async () => void openInBrowser(await Files.url(server, folder, path));
     await attempt("Unable to open file in browser", show());
   };
   return (

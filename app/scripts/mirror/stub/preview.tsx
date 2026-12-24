@@ -28,16 +28,19 @@ export interface BrowserDialog { id: string; kind: "alert" | "confirm" | "prompt
 export interface BrowserAnswer { accept: boolean; text?: string | null; name?: string | null; password?: string | null }
 export interface BrowserChooser { id: string; multiple: boolean; endings: string[] }
 export interface BrowserMenu { id: string; options: { label: string; disabled: boolean }[]; selected: number; x: number; y: number; width: number; height: number }
+export type BrowserNoteTool = "select" | "region" | "draw" | "erase";
+export interface BrowserNoteMarks { tool: BrowserNoteTool; elements: number; regions: number; strokes: number; first?: string | null; style: { property: string; value: string }[] }
+export interface BrowserNote { pageUrl: string; pageTitle?: string | null; summary: string; details: unknown; picture?: Uint8Array | null }
 export interface BrowserPageState {
   link: "connecting" | "live" | "gone" | "unavailable" | "setup"; message?: string | null; setup?: BrowserSetup | null;
   controller?: "you" | "agent" | "other" | "nobody" | null; canOperate: boolean; dialog?: BrowserDialog | null; chooser?: BrowserChooser | null;
-  menu?: BrowserMenu | null; drawn: boolean; stalled: boolean; ratio?: number | null;
+  menu?: BrowserMenu | null; note?: BrowserNoteMarks | null; drawn: boolean; stalled: boolean; ratio?: number | null;
 }
 export interface BrowserPointer { x: number; y: number; click: boolean }
 export interface BrowserDownload { id: string; name: string; bytes: number }
 export interface BrowserPageViewRef {
   focus(): void; navigate(url: string): boolean; go(delta: number): void; reload(): void; stop(): void; takeControl(): void; releaseControl(): void;
-  answer(answer: BrowserAnswer): void; choose(menu: string, option: number): void; retry(): void;
+  answer(answer: BrowserAnswer): void; choose(menu: string, option: number): void; note(tool: BrowserNoteTool | null): void; noteStyle(property: string, value: string): void; noteDone(): void; retry(): void;
 }
 
 interface Chat { tabs: BrowserTab[]; listeners: Set<(news: BrowserNews) => void> }
@@ -89,6 +92,15 @@ const change = (chat: Chat, id: string, edit: (tab: BrowserTab) => BrowserTab) =
 const update = (tab: string, edit: Partial<BrowserPageState>) => {
   pages.set(tab, { ...(pages.get(tab) ?? nothing), ...edit });
   changed.update((n) => n + 1);
+};
+
+const noMarks = { elements: 0, regions: 0, strokes: 0, first: null, style: [] };
+/** A press with a tool, wherever it is. */
+const mark = (marks: BrowserNoteMarks): BrowserNoteMarks => {
+  if (marks.tool === "select") return { ...marks, elements: 1, first: "button.primary", style: [{ property: "color", value: "rgb(255, 255, 255)" }, { property: "font-size", value: "14px" }] };
+  if (marks.tool === "region") return { ...marks, regions: marks.regions + 1 };
+  if (marks.tool === "draw") return { ...marks, strokes: marks.strokes + 1 };
+  return { tool: marks.tool, ...noMarks };
 };
 
 export class BrowserTabs {
@@ -166,6 +178,7 @@ export function BrowserPageView(props: {
   onPointer?: (event: BrowserPointer) => void;
   onPopup?: (event: { tab: string }) => void;
   onDownload?: (event: BrowserDownload) => void;
+  onNote?: (event: BrowserNote) => void;
   onLeave?: () => void;
 }) {
   const state = () => (changed(), pages.get(props.tab ?? "") ?? nothing);
@@ -187,10 +200,32 @@ export function BrowserPageView(props: {
     releaseControl: () => update(props.tab!, { controller: "nobody" }),
     answer: () => update(props.tab!, { dialog: null }),
     choose: () => update(props.tab!, { menu: null }),
+    note: (tool) => update(props.tab!, { note: tool && { ...(untracked(state).note ?? noMarks), tool } }),
+    noteStyle(property, value) {
+      const { note } = untracked(state);
+      if (note) update(props.tab!, { note: { ...note, style: note.style.map((style) => (style.property === property ? { property, value } : style)) } });
+    },
+    noteDone() {
+      const { note } = untracked(state);
+      update(props.tab!, { note: null });
+      if (!note) return;
+      const parts = [note.elements && "1 selected element", note.regions && `${note.regions} marked region`, note.strokes && `${note.strokes} drawing`];
+      props.onNote?.({ pageUrl: "http://localhost:5173/", pageTitle: "Orders", summary: parts.filter(Boolean).join(", "), details: {}, picture: null });
+    },
     retry: () => update(props.tab!, live),
   });
   return (
-    <View class={props.class} focusable ref={(view) => void (box = view)} role="document" accessibilityLabel="Page">
+    <View
+      class={props.class}
+      focusable
+      ref={(view) => void (box = view)}
+      role="document"
+      accessibilityLabel="Page"
+      onMouseDown={() => {
+        const { note } = untracked(state);
+        if (note) update(props.tab!, { note: mark(note) });
+      }}
+    >
       <Image src={picture} class="absolute inset-0 size-full" resizeMode="contain" style={{ opacity: state().drawn ? 1 : 0 }} />
     </View>
   );

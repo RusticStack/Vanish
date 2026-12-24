@@ -1,6 +1,7 @@
 //! Drags with the browser's own drag and drop, as Playwright's `DragManager` does them.
 
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -11,6 +12,8 @@ use super::model::World;
 use super::mouse::Input;
 use super::{Page, PageError};
 use crate::cdp::Ignored;
+
+const INTERCEPTION: Duration = Duration::from_secs(5);
 
 /// What is being dragged.
 pub(crate) struct Drag(Value);
@@ -108,12 +111,17 @@ impl Input {
         };
         intercept(true).await?;
         let moved = moving.await;
-        let started = page.in_all_frames("dragStarted").await;
+        let started = page.in_all_frames("dragStarted").await.contains(&true);
+        // The browser hears of the drag after the page: until then it must still intercept.
+        let data = if moved.is_ok() && started {
+            let data = tokio::time::timeout(INTERCEPTION, intercepted).await;
+            data.ok().and_then(Result::ok)
+        } else {
+            None
+        };
         intercept(false).await?;
         moved?;
-        if started.contains(&true)
-            && let Ok(data) = intercepted.await
-        {
+        if let Some(data) = data {
             page.drag_event("dragEnter", self, &data).await?;
             self.drag = Some(Drag(data));
         }

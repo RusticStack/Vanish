@@ -1,10 +1,11 @@
 // A browser tab in the right panel: its bar, the page, and what stands in for a page.
 import { effect, signal, Text, untracked, View, type InputRef } from "nsh";
-import { Browser, type BrowserSize, type BrowserTab } from "vanish-native";
+import { Browser, type BrowserNote, type BrowserSize, type BrowserTab } from "vanish-native";
 import { browserProfileName, browserProfiles, DEFAULT_PROFILE, fitPageSize, registerCommands, setPanelOpen, setting, type Box, type Surface } from "../../shell/api";
 import { Button, EmptyState, Icon, Input, Menu, Progress, Spinner, toast, type MenuEntry } from "../../ui";
 import { DeviceBar } from "./device-bar";
 import { drag } from "./drag";
+import { keepNote, NoteBar } from "./note";
 import { drawn, filling, sameSize } from "./sizes";
 import { ControlBar, Stage, usePage, type Page } from "./stage";
 import { NotShown, openOutside, Start, Unreachable } from "./start";
@@ -89,6 +90,7 @@ const appearances = [
 ] as const;
 
 interface Actions {
+  note: () => void;
   navigate: (url: string) => void;
   reload: () => void;
   zoom: (by: 1 | -1 | 0) => void;
@@ -187,6 +189,16 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
           </If>
         }
       />
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        icon="message-square-plus"
+        accessibilityLabel="Note about the page"
+        hint="Mark something on the page for the agent"
+        selected={props.page.state().note != null}
+        disabled={!ours() || !opened()}
+        onPress={props.actions.note}
+      />
       <Button variant="ghost" size="icon-xs" icon="external-link" accessibilityLabel="Open in system browser" hint="Open in system browser" disabled={!opened()} onPress={() => void openOutside(props.tab.url)} />
       <Button
         variant="ghost"
@@ -263,8 +275,14 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
       },
     });
 
+  // Kept while the note is given up and taken up again.
+  const words = signal("");
   const steps = Browser.zoomSteps();
   const actions: Actions = {
+    note: () => {
+      page.view()?.note(untracked(page.state).note ? null : "select");
+      page.view()?.focus();
+    },
     navigate: (url) => {
       if (page.view()?.navigate(url)) page.view()?.focus();
       else toast({ type: "error", title: "Unable to change the browser tab", description: "The connection to its page is not there." });
@@ -284,6 +302,7 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
 
   registerCommands([
     { id: "preview.refresh", title: "Reload the page", icon: "refresh-cw", enabled: () => page.ours() && props.tab.phase !== "empty", run: actions.reload },
+    { id: "preview.note", title: "Write a note about the page", icon: "message-square-plus", enabled: () => page.ours() && props.tab.phase === "loaded", run: actions.note },
     { id: "preview.focusUrl", title: "Go to an address in the browser", icon: "globe", run: () => address?.focus() },
     { id: "preview.zoomIn", enabled: page.ours, run: () => actions.zoom(1) },
     { id: "preview.zoomOut", enabled: page.ours, run: () => actions.zoom(-1) },
@@ -295,6 +314,10 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
   });
 
   const popup = (tab: string) => showInPanel(session.home, tab, "New tab");
+  const noted = (note: BrowserNote) => {
+    keepNote(session.home, note, untracked(words));
+    words.set("");
+  };
   return (
     <View class="min-h-0 flex-1">
       <Bar session={session} tab={props.tab} page={page} actions={actions} ref={(input) => (address = input)} />
@@ -306,7 +329,7 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
           class={box() ? "min-h-0" : "min-h-0 flex-1"}
           style={box() ? { width: box()!.width + 2 * RAIL, height: box()!.height + RAIL, paddingHorizontal: RAIL, paddingBottom: RAIL } : undefined}
         >
-          <Stage home={session.home} tab={id} page={page} followSize onPopup={popup} onLeave={() => address?.focus()} />
+          <Stage home={session.home} tab={id} page={page} followSize onPopup={popup} onNote={noted} onLeave={() => address?.focus()} />
           <If when={size() && page.ours()}>
             <>
               {rails.map((rail) => (
@@ -328,6 +351,7 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
         </If>
         <ZoomNote zoom={props.tab.zoom} />
       </View>
+      <If when={page.ours() ? page.state().note : null}>{(marks) => <NoteBar page={page} marks={marks()} words={words()} onWords={words.set} />}</If>
       <View class="border-t border-border">
         <ControlBar page={page} />
       </View>

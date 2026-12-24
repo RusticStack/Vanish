@@ -108,7 +108,8 @@ impl Open {
     }
 }
 
-/// Names for elements that no other tab and no earlier server used.
+/// Names for elements that no other tab and no earlier server used. Short, because an agent reads
+/// one for every element of a page.
 pub(crate) struct RefNames {
     namespace: String,
     next: AtomicU64,
@@ -117,7 +118,7 @@ pub(crate) struct RefNames {
 impl RefNames {
     pub(crate) fn next(&self) -> String {
         let number = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        format!("vanish-{}-{}", self.namespace, crate::manager::base36(number))
+        format!("vn-{}-{}", self.namespace, crate::manager::base36(number))
     }
 }
 

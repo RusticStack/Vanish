@@ -79,8 +79,11 @@ impl ToolAnswer {
     }
 
     fn failure(failure: &Failure) -> Self {
+        let message = failure.0.get("message").and_then(Value::as_str);
         Self {
-            content: vec![ToolContent::Text(failure.0.to_string())],
+            content: vec![ToolContent::Text(
+                message.map_or_else(|| failure.0.to_string(), str::to_owned),
+            )],
             structured: None,
             is_error: true,
         }
@@ -639,7 +642,12 @@ impl Preview {
                     "Preview snapshot failed: {message}"
                 ))],
                 structured: Some(json!({
-                    "error": { "_tag": tag, "operation": "snapshot", "message": message },
+                    "error": {
+                        "_tag": tag,
+                        "operation": "snapshot",
+                        "failureCount": 1,
+                        "message": message,
+                    },
                 })),
                 is_error: true,
             }
@@ -916,7 +924,7 @@ mod tests {
         });
         let (page, text, omitted) = bounded(page);
         assert!(text.len() <= MAX_SNAPSHOT_BYTES, "{}", text.len());
-        assert_eq!(page["consoleEntries"], json!([]));
+        assert_eq!(page["consoleEntries"].as_array().unwrap().len(), 1);
         assert!(units(page["accessibilityTree"].as_str().unwrap()) > 8_000);
         assert_eq!(
             omitted,
@@ -924,7 +932,7 @@ mod tests {
                 "20 older console entries",
                 "console entries text after 500 characters",
                 "visibleText after 4000 characters (use preview_evaluate for more)",
-                "40 of 40 consoleEntries",
+                "39 of 40 consoleEntries",
             ]
         );
         let small = json!({

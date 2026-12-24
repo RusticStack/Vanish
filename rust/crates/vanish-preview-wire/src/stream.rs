@@ -1,8 +1,13 @@
 //! The messages of one tab's stream, a WebSocket at [`PATH`]. Binary messages are JPEG pictures;
 //! the viewer answers each with [`FromViewer::Ack`], an empty one too, which only times the link.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
-use vanish_contracts::{PreviewStreamHostSetupNeed, PreviewViewportSetting};
+use vanish_contracts::{
+    ElementContextDetails, PreviewAnnotationContextRecordStyleChangeDetailsItem,
+    PreviewStreamHostSetupNeed, PreviewViewportSetting,
+};
 
 use crate::address::encode_component;
 
@@ -174,6 +179,47 @@ pub struct SelectMenu {
     pub height: f64,
 }
 
+/// What the mouse does on a page while its viewer writes a note about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NoteTool {
+    /// A click marks an element, or takes its mark away; Shift keeps the others.
+    Select,
+    /// A drag marks the elements in it, or an empty region.
+    Region,
+    Draw,
+    /// A click takes a mark away.
+    Erase,
+}
+
+/// What a note marks so far.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteMarks {
+    pub elements: u32,
+    pub regions: u32,
+    pub strokes: u32,
+    /// The first marked element, as a style sheet would name it.
+    pub first: Option<String>,
+    /// Its style now, by property.
+    pub style: BTreeMap<String, String>,
+}
+
+/// A finished note, without the words of its author. All but the counts is the page's word.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Note {
+    pub page_url: String,
+    pub page_title: Option<String>,
+    pub elements: Vec<ElementContextDetails>,
+    /// For `style_changes`, one for each element.
+    pub element_ids: Vec<String>,
+    pub regions: u32,
+    pub strokes: u32,
+    pub style_changes: Vec<PreviewAnnotationContextRecordStyleChangeDetailsItem>,
+    /// The part of the page with the marks, a PNG picture in base64.
+    pub picture: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -231,6 +277,13 @@ pub enum FromServer {
         file_name: String,
         size_bytes: u64,
     },
+    /// The viewer writes a note about the page, or no longer does when there is no tool.
+    Note {
+        tool: Option<NoteTool>,
+        marks: NoteMarks,
+    },
+    /// The note the viewer finished.
+    Noted(Box<Note>),
     /// Of a newer server.
     #[serde(other)]
     Unknown,
@@ -345,6 +398,18 @@ pub enum FromViewer {
         x: f64,
         y: f64,
     },
+    /// Marks with this tool what a note is about; without one the note and its marks are gone.
+    /// Until then the page gets no input but the wheel.
+    Note {
+        tool: Option<NoteTool>,
+    },
+    /// Tries a style on the marked elements.
+    NoteStyle {
+        property: String,
+        value: String,
+    },
+    /// The note is written: `FromServer::Noted` answers, and the marks go.
+    NoteDone,
 }
 
 /// The user's answer to a [`Dialog`]. A name and a password go to the page's server only and are
@@ -437,6 +502,12 @@ mod tests {
             serde_json::to_string(&pointer).unwrap(),
             r#"{"type":"pointer","phase":"click","x":1.5,"y":2.0,"sequence":7}"#
         );
+        let noted = FromServer::Note {
+            tool: Some(NoteTool::Select),
+            marks: NoteMarks::default(),
+        };
+        let text = serde_json::to_string(&noted).unwrap();
+        assert_eq!(serde_json::from_str::<FromServer>(&text).unwrap(), noted);
         let later: FromServer = serde_json::from_str(r#"{"type":"later","x":1}"#).unwrap();
         assert_eq!(later, FromServer::Unknown);
         for (text, message) in [

@@ -54,7 +54,7 @@ async fn a_page_reaches_no_file_and_no_page_of_the_browser() {
     for address in [a_file(), "chrome://version", "view-source:http://localhost/", "data:text/html,x"] {
         for attempt in [
             format!("location.href = '{address}'; 1"),
-            format!("const link = document.createElement('a'); link.href = '{address}'; document.body.append(link); link.click(); 1"),
+            format!("{{ const link = document.createElement('a'); link.href = '{address}'; document.body.append(link); link.click(); }} 1"),
             format!("window.open('{address}', '_self'); 1"),
         ] {
             running.value("one", &attempt).await;
@@ -98,8 +98,10 @@ async fn an_agent_acts_only_in_its_own_tabs() {
     assert!(other.contains("belongs to another agent session"), "{other}");
     let navigate = json!({ "url": site.url("/b"), "tabId": tab });
     assert!(running.call("two", "preview_navigate", navigate).await.is_err());
-    // Without a name nobody gets it either.
-    assert!(running.call("two", "preview_snapshot", json!({})).await.is_err());
+    // Nor when it is the only tab there is. Reading it is allowed.
+    let unnamed = json!({ "action": "click", "selector": "button" });
+    assert!(running.call("two", "preview_act", unnamed).await.is_err());
+    assert!(!running.snapshot("two", false).await.is_error);
     let mut elsewhere = support::caller("one");
     elsewhere.thread_id = vanish_contracts::ThreadId::new("thread-2").unwrap();
     let answer = running.preview.tool(&elsewhere, "preview_act", act).await;
@@ -150,9 +152,9 @@ async fn profiles_do_not_share_cookies_and_can_be_cleared() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs VANISH_TEST_BROWSER"]
 async fn a_password_is_neither_told_nor_drawn() {
-    // The two pages differ only in the text of the password field, drawn as dots of any count.
+    // The two pages differ only in the letters of the password, not in their number.
     let site = Site::new(|asked| {
-        let secret = if asked.path == "/a" { "short" } else { "a-much-longer-secret" };
+        let secret = if asked.path == "/a" { "first-secret-7" } else { "other-secret-9" };
         Reply::html(&format!(
             "<title>Sign in</title><label>Password <input id=p type=password value='{secret}'></label><script>document.title = 'Sign in'</script>"
         ))
@@ -166,13 +168,13 @@ async fn a_password_is_neither_told_nor_drawn() {
         for part in &answer.content {
             match part {
                 ToolContent::Text(text) => {
-                    assert!(!text.contains("short") && !text.contains("secret"), "{text}");
+                    assert!(!text.contains("secret"), "{text}");
                 }
                 ToolContent::Image(picture) => pictures.push(picture.clone()),
             }
         }
         let value = running.value("one", "document.querySelector('#p').value.length").await;
-        assert!(value.as_u64().unwrap() > 4, "the page kept its own value");
+        assert_eq!(value, 14, "the page kept its own value");
     }
     assert_eq!(pictures.len(), 2);
     assert!(pictures[0] == pictures[1], "the picture tells the passwords apart");

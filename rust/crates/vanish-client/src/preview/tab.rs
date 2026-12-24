@@ -8,7 +8,8 @@ use parking_lot::{Mutex, MutexGuard};
 use tokio::sync::{Notify, watch};
 use vanish_contracts::PreviewStreamHostSetup;
 use vanish_preview_wire::stream::{
-    Controller, Dialog, FromServer, FromViewer, MouseAction, Pointer, SelectMenu,
+    Controller, Dialog, FromServer, FromViewer, MouseAction, Note, NoteMarks, NoteTool, Pointer,
+    SelectMenu,
 };
 
 use super::decode::{Picture, Pool};
@@ -56,6 +57,8 @@ pub struct TabState {
     pub dialog: Option<Dialog>,
     pub chooser: Option<Chooser>,
     pub menu: Option<SelectMenu>,
+    /// The note about the page that is being written, and its tool.
+    pub note: Option<(NoteTool, NoteMarks)>,
     /// The browser loaded the page and draws nothing.
     pub stalled: bool,
 }
@@ -85,6 +88,8 @@ pub enum TabEvent {
     Copied(String),
     /// Whether the page takes text at a place that was asked about.
     TakesText { x: f64, y: f64, editable: bool },
+    /// The user finished a note about the page.
+    Noted(Box<Note>),
 }
 
 /// The view's size and the most pixels it can show.
@@ -377,6 +382,7 @@ impl Inner {
                 state.dialog = dialog;
                 if !state.is_ours() {
                     state.menu = None;
+                    state.note = None;
                     self.outgoing.clear();
                 }
                 return !was_ours && self.state.is_ours();
@@ -414,6 +420,8 @@ impl Inner {
             FromServer::SelectMenuClosed { id } => {
                 state.menu.take_if(|menu| menu.id == id);
             }
+            FromServer::Note { tool, marks } => state.note = tool.map(|tool| (tool, marks)),
+            FromServer::Noted(note) => self.event(TabEvent::Noted(note)),
             // These are the connection's business.
             FromServer::FrameCapSupported
             | FromServer::HostSetup { .. }

@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use support::{Reply, Site, Viewer, preview, preview_idle};
 use vanish_preview_wire::stream::{
-    Controller, DialogAnswer, FromServer, FromViewer, KeyAction, MouseAction, MouseButton,
+    Controller, DialogAnswer, FromServer, FromViewer, KeyAction, MouseAction, MouseButton, NoteTool,
 };
 
 const PAGE: &str = "<!doctype html><title>Yard</title><style>body{margin:0;font:16px Arial}</style>
@@ -55,6 +55,18 @@ fn mouse(action: MouseAction, x: f64, y: f64) -> FromViewer {
 async fn click(viewer: &mut Viewer, x: f64, y: f64) {
     viewer.say(&mouse(MouseAction::Down, x, y)).await;
     viewer.say(&mouse(MouseAction::Up, x, y)).await;
+}
+
+/// Opens a page as the user does, and takes control once it is there and drawn: what is done before
+/// that is done in the empty page.
+async fn opened(running: &support::Running, address: &str, title: &str) -> (String, Viewer) {
+    let tab = running.open(address).tab_id;
+    let mut viewer = Viewer::new(&running.preview, &tab).await;
+    becomes(running, &tab, title).await;
+    viewer.follow(Duration::from_millis(300)).await;
+    viewer.say(&FromViewer::TakeControl).await;
+    controls(&mut viewer).await;
+    (tab, viewer)
 }
 
 async fn controls(viewer: &mut Viewer) {
@@ -134,12 +146,7 @@ async fn a_viewer_that_draws_slowly_gets_few_pictures() {
 async fn the_user_clicks_types_scrolls_and_navigates() {
     let site = yard().await;
     let running = preview();
-    let tab = running.open(&site.url("/")).tab_id;
-    let mut viewer = Viewer::new(&running.preview, &tab).await;
-    viewer.picture().await;
-    viewer.say(&FromViewer::TakeControl).await;
-    controls(&mut viewer).await;
-
+    let (tab, mut viewer) = opened(&running, &site.url("/"), "Yard").await;
     click(&mut viewer, 50.0, 50.0).await;
     click(&mut viewer, 50.0, 140.0).await;
     viewer.say(&FromViewer::Text { text: "Hafen ä".to_owned() }).await;
@@ -193,11 +200,7 @@ async fn the_user_clicks_types_scrolls_and_navigates() {
 async fn questions_files_windows_and_lists_reach_the_user() {
     let site = yard().await;
     let running = preview();
-    let tab = running.open(&site.url("/asks")).tab_id;
-    let mut viewer = Viewer::new(&running.preview, &tab).await;
-    viewer.picture().await;
-    viewer.say(&FromViewer::TakeControl).await;
-    controls(&mut viewer).await;
+    let (tab, mut viewer) = opened(&running, &site.url("/asks"), "Asks").await;
     click(&mut viewer, 50.0, 50.0).await;
     let dialog = viewer
         .until(|said| match said {
@@ -217,6 +220,7 @@ async fn questions_files_windows_and_lists_reach_the_user() {
 
     viewer.say(&FromViewer::Navigate { url: site.url("/files") }).await;
     becomes(&running, &tab, "Files").await;
+    viewer.follow(Duration::from_millis(300)).await;
     click(&mut viewer, 50.0, 20.0).await;
     let (chooser, accept) = viewer
         .until(|said| match said {
@@ -267,6 +271,79 @@ async fn questions_files_windows_and_lists_reach_the_user() {
     assert_eq!(viewer.closed.as_ref().map(|(code, _)| *code), Some(4404));
     running.preview.close().await;
     assert!(!path.exists(), "a download outlived its tab");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VANISH_TEST_BROWSER"]
+async fn a_note_tells_what_was_marked_and_leaves_the_page_as_it_was() {
+    let site = yard().await;
+    let running = preview();
+    let (tab, mut viewer) = opened(&running, &site.url("/"), "Yard").await;
+    let marks = |said: &FromServer| match said {
+        FromServer::Note { tool: Some(_), marks } => Some(marks.clone()),
+        _ => None,
+    };
+    viewer.say(&FromViewer::Note { tool: Some(NoteTool::Select) }).await;
+    viewer.until(marks).await;
+    click(&mut viewer, 50.0, 50.0).await;
+    let marked = viewer.until(|said| marks(said).filter(|marks| marks.elements == 1)).await;
+    assert!(marked.first.as_ref().unwrap().starts_with("button"), "{marked:?}");
+    assert_eq!(marked.style["width"], "200px");
+    let red = FromViewer::NoteStyle {
+        property: "background-color".to_owned(),
+        value: "rgb(255, 0, 0)".to_owned(),
+    };
+    viewer.say(&red).await;
+    viewer
+        .until(|said| marks(said).filter(|marks| marks.style.get("background-color").is_some_and(|color| color == "rgb(255, 0, 0)")))
+        .await;
+    viewer.say(&FromViewer::Note { tool: Some(NoteTool::Region) }).await;
+    viewer.say(&mouse(MouseAction::Down, 800.0, 300.0)).await;
+    viewer.say(&mouse(MouseAction::Move, 850.0, 350.0)).await;
+    viewer.say(&mouse(MouseAction::Up, 900.0, 400.0)).await;
+    viewer.until(|said| marks(said).filter(|marks| marks.regions == 1)).await;
+
+    viewer.said.clear();
+    viewer.say(&FromViewer::NoteDone).await;
+    let note = viewer
+        .until(|said| match said {
+            FromServer::Noted(note) => Some(note.clone()),
+            _ => None,
+        })
+        .await;
+    assert_eq!(note.page_url, site.url("/"));
+    assert_eq!(note.page_title.as_deref(), Some("Yard"));
+    assert_eq!((note.elements.len(), note.regions, note.strokes), (1, 1, 0));
+    let button = &note.elements[0];
+    assert_eq!(button.tag_name, "button");
+    assert!(button.html_preview.contains("Press"), "{button:?}");
+    assert!(button.selector.is_some() && !button.styles.is_empty(), "{button:?}");
+    let change = &note.style_changes[0];
+    assert_eq!((&*change.property, &*change.value), ("background-color", "rgb(255, 0, 0)"));
+    assert_eq!(change.target_id, note.element_ids[0]);
+    assert!(note.picture.as_ref().unwrap().starts_with("iVBOR"));
+    viewer
+        .until(|said| matches!(said, FromServer::Note { tool: None, .. }).then_some(()))
+        .await;
+
+    // The page heard no click, and has its style back and nothing of ours in it.
+    let read = "(() => { const button = document.querySelector('button'); return [button.textContent, button.style.backgroundColor, document.documentElement.children.length, document.adoptedStyleSheets.length]; })()";
+    let state = running
+        .call("session-1", "preview_evaluate", json!({ "tabId": tab, "expression": read }))
+        .await;
+    assert!(state.is_err(), "the user still has the page");
+    viewer.say(&FromViewer::ReleaseControl).await;
+    viewer
+        .until(|said| {
+            matches!(said, FromServer::Control { controller: Controller::Unclaimed, .. }).then_some(())
+        })
+        .await;
+    let state = running
+        .call("session-1", "preview_evaluate", json!({ "tabId": tab, "expression": read }))
+        .await
+        .unwrap();
+    assert_eq!(state["value"], json!(["Press", "", 2, 0]));
+    running.preview.close().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

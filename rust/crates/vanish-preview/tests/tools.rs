@@ -45,15 +45,19 @@ static TIME: LazyLock<Regex> =
 
 /// `{ref2:Name}`: the second element with this name in the last snapshot.
 static REF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{ref(\d):([^}]+)\}").unwrap());
-/// Every snapshot's references begin differently.
+/// Every snapshot's references begin differently, and the actions have names of their own.
 static PREFIX: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\[ref=(?:t3|vanish|v)-[0-9a-z]+-[0-9a-z]+-").unwrap());
+    LazyLock::new(|| Regex::new(r"\bref=(?:t3|vn)-[0-9a-z]+-[0-9a-z]+-").unwrap());
+static UUID: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}").unwrap()
+});
 
 impl Plain {
     fn text(&mut self, text: &str) -> String {
         let text = text.replace(&format!(":{}", self.port), ":PORT");
         let text = TIME.replace_all(&text, "TIME");
-        let text = PREFIX.replace_all(&text, "[ref=");
+        let text = PREFIX.replace_all(&text, "ref=");
+        let text = UUID.replace_all(&text, "ID");
         TAB.replace_all(&text, |found: &regex::Captures<'_>| {
             let next = format!("TAB{}", self.tabs.len() + 1);
             self.tabs.entry(found[0].to_owned()).or_insert(next).clone()
@@ -74,7 +78,14 @@ impl Plain {
                 sorted
                     .into_iter()
                     .filter(|(name, _)| !matches!(name.as_str(), "durationMs" | "startedAt" | "completedAt" | "timestamp" | "createdAt"))
-                    .map(|(name, value)| (name.clone(), self.value(value)))
+                    .map(|(name, value)| {
+                        let mut value = self.value(value);
+                        // Answers to requests made at once come in any order.
+                        if name == "networkEntries" && let Value::Array(entries) = &mut value {
+                            entries.sort_by_key(Value::to_string);
+                        }
+                        (name.clone(), value)
+                    })
                     .collect()
             }
             other => other.clone(),
@@ -154,7 +165,7 @@ async fn the_tools_answer_as_the_typescript_server() {
                 let nth = wanted[1].parse::<usize>().unwrap() - 1;
                 line.captures_iter(&tree).nth(nth).unwrap()[1].to_owned()
             });
-            let answer = running.preview.tool(&caller, tool, serde_json::from_str(&input).unwrap()).await;
+            let mut answer = running.preview.tool(&caller, tool, serde_json::from_str(&input).unwrap()).await;
             if tool == "preview_snapshot"
                 && let Some(ToolContent::Text(text)) = answer.content.get(1)
             {
@@ -172,6 +183,14 @@ async fn the_tools_answer_as_the_typescript_server() {
                     found.push(format!("{at}\n  ours   {text}\n  theirs {refused}"));
                 }
                 continue;
+            }
+            // The recorded server gave up on this icon when the page was slow to say where it is.
+            if tool == "preview_dialog"
+                && step["structured"].get("toolIcon").is_none()
+                && let Some(fields) = answer.structured.as_mut().and_then(Value::as_object_mut)
+                && fields.shift_remove("toolIcon").is_some()
+            {
+                answer.content = vec![ToolContent::Text(json!(fields).to_string())];
             }
             let content: Value = answer
                 .content

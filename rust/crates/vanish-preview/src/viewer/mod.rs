@@ -1,6 +1,7 @@
 //! Who looks at a tab: the pictures and messages they are sent, and what they do in it.
 
 mod input;
+mod note;
 mod outbox;
 mod picture;
 mod select;

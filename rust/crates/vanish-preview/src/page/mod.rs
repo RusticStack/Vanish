@@ -49,11 +49,6 @@ use model::{Lifecycle, Model, Navigation};
 /// The world the injected script runs in; pages cannot see it.
 pub(crate) const WORLD: &str = "vanish";
 
-#[cfg(windows)]
-const FONTS: &str = include_str!("fonts.windows.json");
-#[cfg(not(windows))]
-const FONTS: &str = include_str!("fonts.linux.json");
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Size {
     pub width: u32,
@@ -622,7 +617,7 @@ impl Page {
         Ok(())
     }
 
-    /// The title, or nothing while the page cannot answer.
+    /// The title, or what is loading while the page cannot answer.
     pub async fn title(&self) -> String {
         let answer = async {
             let bridge = self.main_bridge().await?;
@@ -630,7 +625,13 @@ impl Page {
         };
         self.unless_stalled(model::MAIN, answer)
             .await
-            .unwrap_or_default()
+            .unwrap_or_else(|_| {
+                let model = self.model();
+                let pending = model.main().pending.as_ref();
+                pending
+                    .and_then(|pending| model.requests.get(pending.request.as_ref()?))
+                    .map_or_else(String::new, |request| format!("Loading {}", request.url))
+            })
     }
 
     /// Gives up when a navigation starts or a dialog opens, which hold the page's answers back.

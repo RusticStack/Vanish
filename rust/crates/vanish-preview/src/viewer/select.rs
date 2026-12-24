@@ -41,7 +41,9 @@ pub(super) async fn guard(page: &Page, x: f64, y: f64) -> Option<Press> {
     guarded.ok()?.ok()?.map(Arc::new)
 }
 
-async fn call<T: serde::de::DeserializeOwned + Send + 'static>(
+/// Runs a function on an object of the page. Nothing when the page is gone, or the object with its
+/// document.
+pub(super) async fn call<T: serde::de::DeserializeOwned + Send + 'static>(
     page: &Page,
     press: &Press,
     function: &str,
@@ -62,10 +64,10 @@ async fn call<T: serde::de::DeserializeOwned + Send + 'static>(
             "functionDeclaration": function,
             "arguments": arguments,
             "returnByValue": true,
+            "awaitPromise": true,
             "userGesture": true,
         }),
     );
-    // The page may be gone, or the select with its document.
     answer.await.ok()?.result.value
 }
 

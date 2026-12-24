@@ -2,7 +2,7 @@
 // floating player both show it.
 import { effect, signal, Text, untracked, View, type JSX } from "nsh";
 import { FileDialog } from "nsh/desktop";
-import { Browser, BrowserPageView, type BrowserDialog, type BrowserDownload, type BrowserMenu, type BrowserPageState, type BrowserPageViewRef, type BrowserPointer } from "vanish-native";
+import { Browser, BrowserPageView, type BrowserDialog, type BrowserDownload, type BrowserMenu, type BrowserNote, type BrowserPageState, type BrowserPageViewRef, type BrowserPointer } from "vanish-native";
 import { attempt } from "../../shell/api";
 import { Button, Card, CodeBlock, EmptyState, Icon, Input, Menu, toast, trackEditable } from "../../ui";
 import type { Home } from "./state";
@@ -264,6 +264,7 @@ export function Stage(props: {
   followSize: boolean;
   /** The page opened another tab. */
   onPopup: (tab: string) => void;
+  onNote?: (note: BrowserNote) => void;
   /** The keyboard should go on in the app. */
   onLeave: () => void;
 }) {
@@ -285,6 +286,7 @@ export function Stage(props: {
         onPointer={pointer.set}
         onPopup={(event) => props.onPopup(event.tab)}
         onDownload={downloaded}
+        onNote={(note) => props.onNote?.(note)}
         onLeave={() => props.onLeave()}
       />
       <AgentCursor at={props.page.ours() ? null : pointer()} />

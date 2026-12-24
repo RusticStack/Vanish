@@ -11,6 +11,7 @@ use vanish_contracts::PreviewViewportSetting;
 use vanish_preview_wire::address;
 use vanish_preview_wire::stream::{FromServer, FromViewer, KeyAction, MouseAction, MouseButton};
 
+use super::note::Noting;
 use super::select::{self, Menu, Press};
 use super::{End, Viewer, lock};
 use crate::cdp::Ignored;
@@ -38,6 +39,7 @@ pub(super) struct Hands {
     buttons: HashMap<MouseButton, (f64, f64)>,
     press: Option<Press>,
     pub(super) menu: Option<Menu>,
+    pub(super) note: Option<Noting>,
     /// The last millisecond in which a copy key was pressed.
     copied: i64,
 }
@@ -222,6 +224,9 @@ impl Viewer {
     }
 
     async fn perform(&self, tab: &Arc<Tab>, message: FromViewer) -> Result<(), OperationError> {
+        let Some(message) = self.note(tab, message).await? else {
+            return Ok(());
+        };
         match message {
             FromViewer::Mouse {
                 action,
@@ -372,7 +377,10 @@ impl Viewer {
             | FromViewer::FrameCap { .. }
             | FromViewer::TakeControl
             | FromViewer::ReleaseControl
-            | FromViewer::AnswerDialog(_) => {}
+            | FromViewer::AnswerDialog(_)
+            | FromViewer::Note { .. }
+            | FromViewer::NoteStyle { .. }
+            | FromViewer::NoteDone => {}
         }
         Ok(())
     }
@@ -557,7 +565,7 @@ impl Viewer {
         Ok(())
     }
 
-    /// Lets go of all the viewer holds down.
+    /// Lets go of all the viewer holds down, and of the note it did not finish.
     pub(super) async fn let_go(&self) {
         let (keys, buttons) = {
             let mut hands = lock(&self.hands);
@@ -588,6 +596,9 @@ impl Viewer {
                 .await;
         }
         self.withdraw_menu();
+        if let Some(tab) = self.tab.upgrade() {
+            self.end_note(&tab.page).await;
+        }
     }
 }
 

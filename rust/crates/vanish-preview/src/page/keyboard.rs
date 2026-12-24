@@ -115,8 +115,9 @@ static KEYS: LazyLock<HashMap<&'static str, Shiftable>> = LazyLock::new(|| {
         if definition.location != 0 {
             continue;
         }
+        // A key named by its letter types that letter, with Shift too.
         if plain.key.chars().count() == 1 {
-            keys.insert(plain.key, shiftable);
+            keys.insert(plain.key, only);
         }
         if let Some(shifted) = shifted {
             keys.insert(

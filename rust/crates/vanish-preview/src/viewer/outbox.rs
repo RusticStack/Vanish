@@ -115,11 +115,13 @@ pub(super) struct Sending {
 
 impl Outbox {
     pub(super) fn push(&mut self, message: FromServer) {
-        let state = matches!(
-            message,
-            FromServer::Control { .. } | FromServer::Viewport { .. }
-        );
-        if state {
+        let is_state = |message: &FromServer| {
+            matches!(
+                message,
+                FromServer::Control { .. } | FromServer::Viewport { .. } | FromServer::Note { .. }
+            )
+        };
+        if is_state(&message) {
             // Only the last one counts, and without it the viewer cannot place its input.
             let kind = std::mem::discriminant(&message);
             self.messages
@@ -137,12 +139,7 @@ impl Outbox {
             if missable {
                 return;
             }
-            let oldest = self.messages.iter().position(|waiting| {
-                !matches!(
-                    waiting,
-                    FromServer::Control { .. } | FromServer::Viewport { .. }
-                )
-            });
+            let oldest = self.messages.iter().position(|waiting| !is_state(waiting));
             if let Some(oldest) = oldest {
                 self.messages.remove(oldest);
             }

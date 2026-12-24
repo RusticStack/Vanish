@@ -17,6 +17,7 @@ import {
   setDraft,
   setting,
   shortcutFor,
+  takeOfferedFiles,
   type ChatProps,
 } from "../../shell/api";
 import { BranchNotice } from "../../shell/git";
@@ -135,6 +136,10 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     }
     void attempt("Could not attach the file", data.attach(files).then((links) => links && field?.insert(`${links} `)));
   };
+  effect(() => {
+    const files = takeOfferedFiles(key);
+    if (files.length > 0) untracked(() => attach(files));
+  });
   /** A pasted key never stands in the text: a private file does. */
   const secure = async (pasted: string) => {
     const asText = { label: "Paste it as text", onPress: () => field?.insert(pasted) };
