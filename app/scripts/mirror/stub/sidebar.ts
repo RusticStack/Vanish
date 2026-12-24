@@ -922,6 +922,98 @@ export class DevServers {
   static stop(_server: string, _pid: number, _port: number): Promise<void> { return no(); }
 }
 
+/** Processors, memory or disk of a computer. */
+export interface LoadRow {
+  /** Such as "Memory". */
+  label: string;
+  /** Percent in use; null where it is not measured. */
+  used?: number | null;
+  /** Null while work is not held up. */
+  tone?: LimitTone | null;
+  /** Such as "24.0 GB / 32.0 GB". */
+  value: string;
+  /** What it means, in lines. */
+  hint: string[];
+}
+
+/** The load of one computer. */
+export class MachineLoad {
+  constructor(_server: string) {}
+  now(): LoadRow[] { return []; }
+  onChange(_listener: (rows: LoadRow[]) => void): () => void { return () => {}; }
+  measure() {}
+  dispose() {}
+}
+
+/** What a computer is short of. */
+export type Shortage = "memory" | "disk" | "cpu" | "io";
+
+/** A warning that is hidden on this device. */
+export interface HiddenWarning {
+  server: string;
+  kind: Shortage;
+  since?: number | null;
+  until?: number | null;
+}
+
+/** One problem and what it means. */
+export interface WarningProblem {
+  title: string;
+  text: string;
+}
+
+/** One of the largest agents of a computer. */
+export interface WarningAgent {
+  /** Its chat; null for a process that several chats share. */
+  thread?: string | null;
+  name: string;
+  usage: string;
+}
+
+/** A computer that needs attention. */
+export interface WarningMachine {
+  server: string;
+  label: string;
+  /** Everything it is short of. */
+  problems: string;
+  agents: WarningAgent[];
+  canStop: boolean;
+}
+
+/** What the notice about the computers says. */
+export interface MachineWarning {
+  title: string;
+  problems: WarningProblem[];
+  machines: WarningMachine[];
+  /** It can be hidden until the problem ends. */
+  ends: boolean;
+}
+
+/** A chat whose agent is among the largest on a computer that is short. */
+export interface HeavyThread {
+  server: string;
+  thread: string;
+  note: string;
+}
+
+/** What came of ending an agent, when there is something to say. */
+export interface ForcedStop {
+  title: string;
+  text?: string | null;
+}
+
+/** The notice about computers that are short of memory, disk or processors. */
+export const MachineWarnings = {
+  now: (): MachineWarning | null => null,
+  onChange: (_listener: (warning: MachineWarning | null | undefined) => void) => () => {},
+  heavy: (): HeavyThread[] => [],
+  onHeavy: (_listener: (threads: HeavyThread[]) => void) => () => {},
+  setHidden: (_hidden: HiddenWarning[]) => {},
+  hide: (_until?: number | null): HiddenWarning[] => [],
+  tick: () => {},
+  forceStop: (_server: string, _thread: string): Promise<ForcedStop | null> => no(),
+};
+
 /** The chats and agents beside one chat. */
 export class FamilyFeed {
   constructor(_server: string, _thread: string) {}

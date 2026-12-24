@@ -31,9 +31,7 @@ export function nativeConnections(): ConnectionsData {
     message,
     machines,
     tailscale: () => ({ phase: list().tailscale ?? "unknown", name: list().tailscaleName ?? null }),
-    // Hidden while the server refuses agents it did not start itself. Worker M lets them in with the
-    // header x-vanish-app; then this is `list().mcpUrl ?? null`.
-    mcpUrl: () => null,
+    mcpUrl: () => list().mcpUrl ?? null,
     loadBalancing: () => ({ enabled: list().loadBalancing, weights: Object.fromEntries(list().machines.map((item) => [item.id, item.weight])) }),
     prompts: () => list().prompts,
 

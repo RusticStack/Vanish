@@ -2,6 +2,7 @@ import { signal, Text, View } from "nsh";
 import { Toast as Base, ToastManager, ToastStack } from "nsh/base";
 import { Button } from "./button";
 import { cx, popupSurface } from "./cx";
+import { onPhone } from "./form";
 import { Icon, type IconName, type IconTone } from "./icon";
 
 export type ToastType = "default" | "info" | "success" | "warning" | "error";
@@ -68,6 +69,10 @@ const marks: Record<Exclude<ToastType, "default">, { icon: IconName; tone: IconT
   error: { icon: "circle-alert", tone: "destructive" },
 };
 
+const place = onPhone()
+  ? { box: "left-3 right-3 top-0 mt-[calc(env(safe-area-inset-top)+8px)]", width: "w-full", anchor: "topCenter" as const, swipe: "up" as const }
+  : { box: "right-3 top-12 w-90", width: "w-90", anchor: "topRight" as const, swipe: "right" as const };
+
 /** Where toasts show. The shell mounts one in each window. */
 export function Toaster() {
   const visible = () => {
@@ -76,10 +81,10 @@ export function Toaster() {
   };
   // Out of the flow: the stack would otherwise take room from the window's content.
   return (
-    <View class="absolute right-3 top-12 w-90">
+    <View class={cx("absolute", place.box)}>
       <ToastStack
-        placement="topRight"
-        class="w-90"
+        placement={place.anchor}
+        class={place.width}
         // Escape belongs to what has the keyboard. The stack would take it from everything while a notice shows.
         closeOnEscape={false}
         onExpandedChange={(event) => {
@@ -96,7 +101,8 @@ export function Toaster() {
             return (
               <Base
                 transitionStatus={item().entry.status}
-                class={cx(popupSurface, "w-90 flex-row items-start gap-3 p-3 transition duration-200 motion-reduce:transition-none")}
+                swipeDirection={place.swipe}
+                class={cx(popupSurface, place.width, "flex-row items-start gap-3 p-3 transition duration-200 motion-reduce:transition-none")}
                 startingClass="opacity-0 -translate-y-2"
                 endingClass="opacity-0"
                 accessibilityLabel={`${options()?.title ?? ""}. ${options()?.description ?? ""}`}

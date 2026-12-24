@@ -1,6 +1,6 @@
 // The thread panel over invented scripts and limits.
 import { computed, signal, type Accessor } from "nsh";
-import type { DevServer, FollowPanel, PanelLimit } from "./data";
+import type { DevServer, FollowPanel, LoadRow, PanelLimit } from "./data";
 import { findProject, findThread, type ChatRef } from "../../shell/api";
 
 const HOUR = 3_600_000;
@@ -53,3 +53,11 @@ export const fixtureServers = (chat: ChatRef): Accessor<DevServer[]> =>
         ]
       : [],
   );
+
+export const fixtureLoad = (): Accessor<LoadRow[]> =>
+  signal<LoadRow[]>([
+    { label: "CPU", used: 34, tone: null, value: "34%", hint: ["CPU: 34% used", "12 cores"] },
+    { label: "Memory", used: 88, tone: "warning", value: "28.2 GB / 32.0 GB", hint: ["Memory: 88% used"] },
+    { label: "Disk", used: 61, tone: null, value: "390 GB free", hint: ["Disk: 61% used"] },
+    { label: "Disk I/O", used: 4, tone: null, value: "4%", hint: ["Work waited for the disk 4% of the time"] },
+  ]);

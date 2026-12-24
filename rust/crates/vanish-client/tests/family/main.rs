@@ -103,10 +103,21 @@ fn an_agent_with_several_tasks_has_one_row() {
 
 #[test]
 fn a_parked_agent_waits_without_a_time() {
+    let unused = json!({
+        "status": "idle",
+        "latestRunId": null,
+        "latestRunRequestedAt": null,
+        "latestRunStartedAt": null,
+        "latestRunCompletedAt": null,
+    });
     let server = Home::new()
-        .chat("helper", subagent("me").merge(json!({ "status": "idle" })))
+        .chat("helper", subagent("me").by_provider().merge(unused))
         .server();
-    let parked = agent("a", "helper").merge(json!({ "status": "idle", "parked": true }));
+    let parked = agent("a", "helper").merge(json!({
+        "origin": "provider_native",
+        "status": "idle",
+        "parked": true,
+    }));
     let chat = open("me", json!({}), json!({ "subagents": [parked] }));
     let related = related(&server, &chat);
     assert_eq!(words(&related.active), [("helper", "Waiting")]);
@@ -122,8 +133,8 @@ fn an_agent_stops_the_way_its_program_allows() {
     let busy = json!({ "status": "running" });
     let server = Home::new()
         .chat("own", subagent("me").merge(busy.clone()))
-        .chat("claude", subagent("me").merge(busy.clone()).from_provider())
-        .chat("codex", subagent("me").merge(busy.clone()).from_provider())
+        .chat("claude", subagent("me").merge(busy.clone()).by_provider())
+        .chat("codex", subagent("me").merge(busy.clone()).by_provider())
         .chat("asked", subagent("me").merge(busy.clone()))
         .server();
     let native = |name: &str, driver: &str| {
@@ -334,7 +345,7 @@ fn a_tab_knows_the_chat_it_shows() {
             "aside",
             side_chat("me").merge(json!({ "latestUserMessageAt": null })),
         )
-        .chat("reader", subagent("me").from_provider())
+        .chat("reader", subagent("me").by_provider())
         .server();
     let done = agent("a", "reader").merge(json!({
         "status": "failed",
@@ -347,17 +358,34 @@ fn a_tab_knows_the_chat_it_shows() {
 
     let aside = subject("aside").unwrap();
     assert_eq!(aside.row.kind, Kind::Chat(Relation::SideChat));
-    assert_eq!((aside.used, aside.read_only), (false, false));
+    assert!(!aside.used);
 
     let reader = subject("reader").unwrap();
     assert_eq!(
         (&*reader.parent, reader.parent_title.as_deref()),
         ("me", Some("me"))
     );
-    assert!(reader.used && reader.read_only);
+    assert!(reader.used);
     // Its own chat had a turn after the task had ended.
     assert_eq!(reader.row.status, "Done");
-    assert_eq!(reader.row.card.model.as_deref(), Some("Claude Opus 5.6"));
+    assert_eq!(reader.row.card.model.as_deref(), Some("Opus 5.6"));
+}
+
+#[test]
+fn a_tab_names_an_effort_as_the_model_does() {
+    let effort = |value: &str| {
+        let selection = json!({
+            "instanceId": "claudeAgent",
+            "model": "claude-opus-5-6",
+            "options": [{ "id": "effort", "value": value }],
+        });
+        let reader = subagent("me").merge(json!({ "modelSelection": selection }));
+        let server = Home::new().chat("reader", reader).server();
+        let subject = family::subject(&server, "reader", None, None).unwrap();
+        subject.row.card.effort
+    };
+    assert_eq!(effort("xhigh").as_deref(), Some("Extra High"));
+    assert_eq!(effort("of the model before"), None);
 }
 
 #[test]

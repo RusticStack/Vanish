@@ -187,6 +187,38 @@ async fn a_signed_address_needs_no_app_header_but_every_other_check() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_webhook_needs_no_app_header_but_every_other_check() {
+    let live = live().await;
+    let path = "/api/hooks/one/secret";
+    // 404 comes from the app behind the door.
+    let reply = exactly("127.0.0.1", live.local, "POST", path, &[], "{}").await;
+    assert_eq!(reply.status, 404);
+    let reply = exactly(PHONE, live.tailnet, "POST", path, &[], "{}").await;
+    assert_eq!(reply.status, 404);
+    let foreign = [("Origin", "http://evil.example")];
+    let reply = exactly("127.0.0.1", live.local, "POST", path, &foreign, "{}").await;
+    refused(&reply, "origin_refused", "Web pages");
+    let renamed = [("Host", "evil.example")];
+    let reply = exactly("127.0.0.1", live.local, "POST", path, &renamed, "{}").await;
+    refused(&reply, "host_refused", "Host");
+    let reply = exactly(STRANGER, live.tailnet, "POST", path, &[], "{}").await;
+    assert_eq!(reply.status, 403);
+    for (method, path) in [
+        ("GET", path),
+        ("PUT", path),
+        ("POST", "/api/hooks/one"),
+        ("POST", "/api/hooks/one/"),
+        ("POST", "/api/hooks//secret"),
+        ("POST", "/api/hooks/../echo"),
+        ("POST", "/api/hooks/one/secret/more"),
+        ("POST", "/api/hooksx/one/secret"),
+    ] {
+        let reply = exactly("127.0.0.1", live.local, method, path, &[], "").await;
+        refused(&reply, "app_header_missing", APP_HEADER);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn large_requests_are_refused() {
     let live = live().await;
     let echo = "/echo";

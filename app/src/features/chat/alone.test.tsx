@@ -1,15 +1,12 @@
-import { open, test } from "nsh/test";
-
-const settled = { "vanish.settings": JSON.stringify({ introSeen: true, threadPanelOpen: false }) };
+import { expect, open, test } from "nsh/test";
 
 test("a subagent that runs on its own has a bar in place of the message field", async () => {
-  const app = await open("../../../App.tsx", { platform: "windows", width: 1440, height: 860, storage: settled });
-  await app.waitFor("role:button[Refactor the event queue]");
-  await app.press("role:button[Refactor the event queue]");
-  await app.press("role:button[Toggle right panel]");
-  await app.press("role:button[Subagents]");
-  await app.press("role:button[Review the public API]");
+  const app = await open("./samples/alone.tsx", { platform: "windows", width: 900, height: 600 });
   await app.waitFor("Completed in 3m");
+  await app.waitFor("Working 1m");
+  // Only the one that is known to have started agents offers their work, only one with a parent leads there.
+  expect(app.count("role:button[Subagent work]")).toBe(1);
+  expect(app.count("role:button[Open parent]")).toBe(1);
   await app.press("role:button[Open parent]");
-  await app.waitFor("role:header[Refactor the event queue]");
+  await app.waitFor("Shown: queue");
 });

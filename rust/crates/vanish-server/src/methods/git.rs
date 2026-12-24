@@ -350,7 +350,7 @@ pub(super) async fn create_worktree(
             path: None,
         };
         let created = driver
-            .create_worktree(&request, &server.source.host.worktree_options(), &cancel)
+            .create_worktree(&request, &server.records.worktree_options(&input.cwd).await, &cancel)
             .await
             .map_err(|error| failed(&error))?
             .worktree;
@@ -658,7 +658,7 @@ pub(super) async fn prepare_pull_request(
                 folder,
                 &input.reference,
                 mode,
-                &source.host.worktree_options(),
+                &server.records.worktree_options(&input.cwd).await,
                 &cancel,
             )
             .await

@@ -679,13 +679,17 @@ impl Call<'_> {
         &self,
         input: OrchestratorMcpCapabilitiesInput,
     ) -> Result<OrchestratorMcpCapabilitiesResult, Failure> {
-        let parent = self.reads().await?;
-        let folder = self.folder(&parent).await?;
+        let caller = self.reads().await?;
+        let parent = caller.chat();
+        let folder = match parent {
+            Some(parent) => self.folder(parent).await?,
+            None => None,
+        };
         let folder = folder.as_deref();
         let settings = self.env().settings.settings();
         let host = &self.mcp.host;
         let enabled = |provider: &ServerProvider| {
-            instance_enabled(&settings, Some(&parent.project_id), &provider.instance_id)
+            instance_enabled(&settings, caller.project_id(), &provider.instance_id)
         };
         let mut providers = if input.refresh == Some(true) {
             host.providers(folder, Fresh::All).await
@@ -710,25 +714,23 @@ impl Call<'_> {
                 providers = host.providers(folder, Fresh::Of(&broken)).await;
             }
         }
-        let inherited = &parent.model_selection;
+        let inherited = parent.map(|parent| &parent.model_selection);
         let search = fold(input.search.as_deref().unwrap_or_default());
         let terms: Vec<&str> = search.split_whitespace().collect();
-        let own_model = providers
-            .iter()
-            .find(|provider| provider.instance_id == inherited.instance_id)
-            .and_then(|provider| {
-                provider
-                    .models
-                    .iter()
-                    .find(|model| model.slug == inherited.model)
-            });
+        let own_model = |own: &ModelSelection| {
+            providers
+                .iter()
+                .find(|provider| provider.instance_id == own.instance_id)
+                .and_then(|provider| provider.models.iter().find(|model| model.slug == own.model))
+        };
         Ok(OrchestratorMcpCapabilitiesResult {
-            parent_thread_id: Some(parent.id.clone()),
-            inherited_provider_instance_id: Some(inherited.instance_id.clone()),
-            inherited_model: Some(inherited.model.clone()),
-            inherited_options: Some(known(selections(inherited), descriptors(own_model))),
-            runtime_mode: parent.runtime_mode,
-            interaction_mode: parent.interaction_mode,
+            parent_thread_id: parent.map(|parent| parent.id.clone()),
+            inherited_provider_instance_id: inherited.map(|own| own.instance_id.clone()),
+            inherited_model: inherited.map(|own| own.model.clone()),
+            inherited_options: inherited
+                .map(|own| known(selections(own), descriptors(own_model(own)))),
+            runtime_mode: caller.runtime_mode,
+            interaction_mode: caller.interaction_mode,
             providers: providers
                 .iter()
                 .map(|provider| {
@@ -770,16 +772,16 @@ fn default_model(settings: &ServerSettings, provider: &ServerProvider) -> Option
 fn capability(
     settings: &ServerSettings,
     provider: &ServerProvider,
-    inherited: &ModelSelection,
+    inherited: Option<&ModelSelection>,
     terms: &[&str],
     constraints: Vec<String>,
 ) -> OrchestratorMcpProviderCapability {
     let starred = favorites(settings, provider);
-    let own = inherited.instance_id == provider.instance_id;
+    let own = inherited.filter(|own| own.instance_id == provider.instance_id);
     let preferences = preferences(settings, &provider.instance_id);
     let (models, omitted) = listed(provider, preferences, terms, |model| {
         model.is_custom
-            || (own && inherited.model == model.slug)
+            || own.is_some_and(|own| own.model == model.slug)
             || starred.contains(model.slug.as_str())
     });
     let can_run = constraints.is_empty();

@@ -5,9 +5,10 @@ import { client } from "../../shell/api";
 import { FamilySections } from "../../shell/family";
 import { chooseEditor, editorsOf, openInEditor, preferredEditor } from "../../shell/files";
 import { GitSection, workspaceChoice, WorkspacePicker } from "../../shell/git";
-import { ContextMenu, EditorIcon, Icon } from "../../ui";
+import { ContextMenu, cx, EditorIcon, Icon, onPhone } from "../../ui";
 import { Automations } from "./automations";
 import { followPanel, type Beside, type ThreadPanelState } from "./data";
+import { MachineLoadRows } from "./machine-load";
 import { Scripts } from "./scripts";
 import { Servers } from "./servers";
 import { SplitRow } from "./split-row";
@@ -19,7 +20,7 @@ const connectionOf = (server: string) => client().connections().find((connection
 function Server(props: { server: string; thisMachine: boolean }) {
   const trouble = () => (connectionOf(props.server)?.connected ? null : connectionOf(props.server)?.text);
   return (
-    <View class="min-h-8 flex-row items-center gap-2 px-2">
+    <View class={cx("flex-row items-center gap-2 px-2", onPhone() ? "min-h-12" : "min-h-8")}>
       <Icon name={props.thisMachine ? "laptop" : "server"} size="sm" />
       <Text class="min-w-0 flex-1 truncate text-sm text-muted-foreground">{connectionOf(props.server)?.label ?? ""}</Text>
       <If when={trouble()}>
@@ -67,18 +68,18 @@ export function ThreadPanel(props: Beside) {
   /** A new chat works in the worktree chosen for it, as soon as one is. */
   const folder = (panel: ThreadPanelState) => (props.chat ? null : workspaceChoice(props.server, props.projectId).worktreePath) ?? panel.folder;
   const nothing = () => parts.every((part) => !shows(part.id));
-  const rule = (panel: ThreadPanelState) => (shows("usage") && panel.limits != null) || (shows("context") && panel.context != null);
+  const rule = (panel: ThreadPanelState) => (shows("usage") && panel.limits != null) || (shows("context") && panel.context != null) || shows("machineLoad");
   return (
     <If when={state()}>
       {(panel) => (
         <ContextMenu
           items={choices()}
           trigger={
-            <View class="max-h-full w-70 rounded-2xl border border-border bg-card" accessibilityLabel="Thread details" role="group">
+            <View class={cx("max-h-full", onPhone() ? "w-full" : "w-70 rounded-2xl border border-border bg-card")} accessibilityLabel="Thread details" role="group">
               <Scroll class="min-h-0 shrink" contentClass="gap-0.5 p-2">
                 <If when={shows("server")}><Server server={props.server} thisMachine={panel().thisMachine} /></If>
                 <If when={git()}>{(project) => <WorkspacePicker chat={props.chat} server={props.server} projectId={project()} layout="panel" />}</If>
-                <If when={shows("editor") ? folder(panel()) : null}>{(path) => <OpenIn server={props.server} folder={path()} reachable={panel().reachable} />}</If>
+                <If when={shows("editor") && !onPhone() ? folder(panel()) : null}>{(path) => <OpenIn server={props.server} folder={path()} reachable={panel().reachable} />}</If>
                 <If when={shows("scripts") && panel().folder}><Scripts chat={props.chat} server={props.server} projectId={props.projectId} panel={panel()} /></If>
                 <If when={git()}><Rule /></If>
                 <If when={git()}>
@@ -96,6 +97,7 @@ export function ThreadPanel(props: Beside) {
                 <If when={rule(panel())}><Rule /></If>
                 <If when={shows("usage") ? panel().limits : null}>{(limits) => <UsageRows limits={limits()} />}</If>
                 <If when={shows("context") ? panel().context : null}>{(context) => <ContextRow context={context()} />}</If>
+                <If when={shows("machineLoad") ? props.server : null}>{(server) => <MachineLoadRows server={server()} />}</If>
                 <If when={nothing()}><Text class="px-2 py-1 text-xs text-muted-foreground">Right-click to choose what to show</Text></If>
               </Scroll>
             </View>

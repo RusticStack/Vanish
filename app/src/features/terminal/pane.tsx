@@ -1,17 +1,21 @@
 // One terminal: its screen, what it says when its shell ended, the search over it, its menu.
 import { computed, effect, keymap, signal, Text, untracked, View, type InputRef } from "nsh";
-import { TerminalView, type TerminalFind, type TerminalLink, type TerminalState, type TerminalViewRef } from "vanish-native";
+import { TerminalView, type TerminalFind, type TerminalHeld, type TerminalLink, type TerminalState, type TerminalViewRef } from "vanish-native";
 import { contextId, contextLimits, draftKey, focusWithin, putContext, shiftHeld, terminalFont, type ChatRef } from "../../shell/api";
 import { openWebLink } from "../../shell/browser";
 import { openFile } from "../../shell/files";
-import { Button, ContextMenu, cx, Input, toast, type MenuEntry } from "../../ui";
-import type { Home } from "./state";
+import { Button, ContextMenu, cx, Input, onPhone, toast, type MenuEntry } from "../../ui";
+import { KeyRow } from "./keys";
+import { phoneText, type Home } from "./state";
 
 /** What an area asks of the terminal in front. */
 export interface PaneRef {
   focus(): void;
   find(): void;
   clear(): void;
+  paste(): void;
+  selectAll(): void;
+  restart(): void;
 }
 
 function FindBar(props: { found: TerminalFind; onQuery: (query: string) => void; onStep: (older: boolean) => void; onClose: () => void; ref: (input: InputRef) => void }) {
@@ -94,6 +98,7 @@ export function Pane(props: {
   const view = signal<TerminalViewRef | null>(null);
   const state = signal<TerminalState>({ status: "connecting", exitCode: null, signal: null, message: null });
   const selected = signal(false);
+  const held = signal<TerminalHeld>({ ctrl: false, alt: false });
   const finding = signal(false);
   const found = signal<TerminalFind>({ current: 0, count: 0 });
   // A shell usually answers faster than a word can be read.
@@ -136,6 +141,9 @@ export function Pane(props: {
     focus: () => untracked(view)?.focus(),
     find: openFind,
     clear: () => untracked(view)?.clear(),
+    paste: () => untracked(view)?.paste(),
+    selectAll: () => untracked(view)?.selectAll(),
+    restart: () => untracked(view)?.restart(),
   });
 
   const open = async (link: TerminalLink) => {
@@ -162,6 +170,9 @@ export function Pane(props: {
       lineEnd: part.lastLine,
       text: part.text.slice(0, contextLimits.excerpt),
     });
+    if (!onPhone()) return;
+    untracked(view)?.deselect();
+    toast({ type: "success", title: "Added to your message" });
   };
 
   const menu = (): MenuEntry[] => [
@@ -178,32 +189,33 @@ export function Pane(props: {
     { label: "Close", icon: "trash-2", destructive: true, onSelect: () => props.onClose() },
   ];
 
+  const screen = (
+    <View class="min-h-0 flex-1">
+      <TerminalView
+        class="min-h-0 flex-1"
+        ref={view.set}
+        server={props.home.server}
+        thread={props.home.thread}
+        project={props.home.project}
+        terminal={props.terminal}
+        fontFamily={terminalFont().fontFamily ?? null}
+        fontSize={onPhone() ? phoneText.now().size : terminalFont().fontSize}
+        accessibilityLabel={props.label}
+        onState={state.set}
+        onLink={(link) => void open(link)}
+        onSelection={(event) => selected.set(event.selected)}
+        onHeld={held.set}
+        onFind={found.set}
+        onFindRequest={openFind}
+        onFailure={(event) => toast({ type: "error", title: event.title, description: event.message })}
+      />
+    </View>
+  );
+
   return (
     <View class="min-h-0 min-w-0 flex-1" onLayout={(event) => placed.set(event.bounds.size.height > 0)}>
-      <ContextMenu
-        items={menu()}
-        trigger={
-          <View class="min-h-0 flex-1">
-            <TerminalView
-              class="min-h-0 flex-1"
-              ref={view.set}
-              server={props.home.server}
-              thread={props.home.thread}
-              project={props.home.project}
-              terminal={props.terminal}
-              fontFamily={terminalFont().fontFamily ?? null}
-              fontSize={terminalFont().fontSize}
-              accessibilityLabel={props.label}
-              onState={state.set}
-              onLink={(link) => void open(link)}
-              onSelection={(event) => selected.set(event.selected)}
-              onFind={found.set}
-              onFindRequest={openFind}
-              onFailure={(event) => toast({ type: "error", title: event.title, description: event.message })}
-            />
-          </View>
-        }
-      />
+      {/* A finger that rests on a terminal selects; what can be done is in the row of keys and the header. */}
+      {onPhone() ? screen : <ContextMenu items={menu()} trigger={screen} />}
       <If when={slow() && starting()}>
         <View class="pointer-events-none absolute inset-0 items-center justify-center">
           <Text class="text-sm text-muted-foreground">{state().status === "connecting" ? "Connecting…" : "Starting the shell…"}</Text>
@@ -227,6 +239,18 @@ export function Pane(props: {
           onQuery={(query) => view()?.find(query)}
           onStep={(older) => view()?.findNext(older)}
           onClose={closeFind}
+        />
+      </If>
+      <If when={onPhone() && !over()}>
+        <KeyRow
+          view={view()}
+          held={held()}
+          selected={selected()}
+          onHold={(next) => {
+            held.set(next);
+            untracked(view)?.hold(next.ctrl, next.alt);
+          }}
+          onAddToChat={() => void addToChat()}
         />
       </If>
     </View>

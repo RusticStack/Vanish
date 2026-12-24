@@ -87,7 +87,8 @@ const ACTIVE_BODIES: &str = "SELECT s.body FROM threads t JOIN shell s ON s.thre
     WHERE t.deleted_at IS NULL AND t.archived_at IS NULL ORDER BY t.updated_at, t.id";
 const ARCHIVED_BODIES: &str = "SELECT s.body FROM threads t JOIN shell s ON s.thread_id = t.id
     WHERE t.deleted_at IS NULL AND t.archived_at IS NOT NULL ORDER BY t.updated_at, t.id";
-const ACTIVE_WIRE: &str = "SELECT s.wire, s.slots FROM threads t JOIN shell s ON s.thread_id = t.id
+const ACTIVE_WIRE: &str =
+    "SELECT s.wire, s.slots FROM threads t JOIN shell_wire s ON s.thread_id = t.id
     WHERE t.deleted_at IS NULL AND t.archived_at IS NULL ORDER BY t.updated_at, t.id";
 
 /// Every thread that is not deleted, the archived ones apart.
