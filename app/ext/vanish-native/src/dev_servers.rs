@@ -99,11 +99,19 @@ impl DevServers {
     /// browser of this computer finds it. It stays open until [`Self::close_here`], or until the
     /// app ends.
     pub async fn open_here(server: String, url: String) -> Result<String, String> {
-        let (scheme, rest) = url.split_once("://").ok_or("This is no address of a server.")?;
+        let (scheme, rest) = url
+            .split_once("://")
+            .ok_or("This is no address of a server.")?;
         let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
         let (authority, path) = rest.split_at(end);
-        let usual = if scheme.eq_ignore_ascii_case("https") { 443 } else { 80 };
-        let port = authority.rsplit_once(':').and_then(|(_, port)| port.parse().ok());
+        let usual = if scheme.eq_ignore_ascii_case("https") {
+            443
+        } else {
+            80
+        };
+        let port = authority
+            .rsplit_once(':')
+            .and_then(|(_, port)| port.parse().ok());
         let port = port.unwrap_or(usual);
         let opened = live::command(|client| client.open_port(ServerKey::new(server), port)).await?;
         Ok(format!("{scheme}://localhost:{}{path}", opened.local_port))

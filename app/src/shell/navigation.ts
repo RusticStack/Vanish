@@ -15,12 +15,10 @@ export const settingsPages = [
 ] as const;
 export type SettingsPage = (typeof settingsPages)[number];
 
-/** Pages that come with a feature still to be built. Take a page out here and it is back everywhere. */
-const toCome: readonly SettingsPage[] = ["devices"];
 /** What only one of the two forms of the app has. */
 const deskOnly: readonly SettingsPage[] = ["keybindings", "snapshots", "orca"];
 const phoneOnly: readonly SettingsPage[] = ["notifications"];
-export const hasSettingsPage = (page: SettingsPage) => !toCome.includes(page) && !(onPhone() ? deskOnly : phoneOnly).includes(page);
+export const hasSettingsPage = (page: SettingsPage) => !(onPhone() ? deskOnly : phoneOnly).includes(page);
 
 export type Route =
   | { name: "home" }

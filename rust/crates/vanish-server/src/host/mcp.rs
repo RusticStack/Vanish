@@ -15,11 +15,12 @@ use vanish_core::dispatch::launch::LaunchHost;
 use vanish_core::model::BoxFuture;
 use vanish_core::pulls::PullRequests;
 use vanish_core::sessions::Sessions;
+use vanish_device::Devices;
 use vanish_github::pull::{PullRef, PullRequest};
 use vanish_mcp::elsewhere::Others;
 use vanish_mcp::host::{
-    AgentConfig, Bridge, Browser, BrowserAnswer, ConfigFormat, Fresh, Host, PagePicture, PageShot,
-    PictureError, Saved, SecretError,
+    AgentConfig, Bridge, Browser, ConfigFormat, Devices as DeviceTools, Fresh, Host, HostAnswer,
+    PagePicture, PageShot, PictureError, Saved, SecretError,
 };
 use vanish_mcp::token::Origin;
 use vanish_preview::{Preview, ToolCaller, ToolContent};
@@ -43,6 +44,7 @@ pub(crate) struct ToolHost {
     pub(crate) machine: Arc<Machine>,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) preview: Preview,
+    pub(crate) devices: Devices,
     pub(crate) starts: mpsc::UnboundedSender<mcp_starts::Event>,
     /// As it was at the start; only the name can change.
     pub(crate) descriptor: ExecutionEnvironmentDescriptor,
@@ -63,7 +65,7 @@ impl Browser for ToolHost {
         origin: &'a Origin,
         tool: &'a str,
         input: Value,
-    ) -> BoxFuture<'a, BrowserAnswer> {
+    ) -> BoxFuture<'a, HostAnswer> {
         let caller = ToolCaller {
             environment_id: self.environment.id.clone(),
             thread_id: origin.thread_id.clone(),
@@ -79,7 +81,7 @@ impl Browser for ToolHost {
                     json!({"type": "image", "data": png, "mimeType": "image/png"})
                 }
             };
-            BrowserAnswer {
+            HostAnswer {
                 content: answer.content.into_iter().map(part).collect(),
                 structured: answer.structured,
                 is_error: answer.is_error,
@@ -88,8 +90,37 @@ impl Browser for ToolHost {
     }
 }
 
+impl DeviceTools for ToolHost {
+    fn call<'a>(
+        &'a self,
+        origin: &'a Origin,
+        tool: &'a str,
+        input: Value,
+    ) -> BoxFuture<'a, HostAnswer> {
+        use vanish_device::ToolContent;
+        Box::pin(async move {
+            let answer = self.devices.tool(&origin.thread_id, tool, &input).await;
+            let part = |part| match part {
+                ToolContent::Text(text) => json!({"type": "text", "text": text}),
+                ToolContent::Jpeg(data) => {
+                    json!({"type": "image", "data": data, "mimeType": "image/jpeg"})
+                }
+            };
+            HostAnswer {
+                content: answer.content.into_iter().map(part).collect(),
+                structured: None,
+                is_error: answer.is_error,
+            }
+        })
+    }
+}
+
 impl Host for ToolHost {
     fn browser(&self) -> Option<&dyn Browser> {
+        Some(self)
+    }
+
+    fn devices(&self) -> Option<&dyn DeviceTools> {
         Some(self)
     }
 

@@ -3,7 +3,7 @@
 //! the connection to a page.
 
 mod commands;
-mod memory;
+pub(crate) mod memory;
 mod sample;
 mod tabs;
 mod view;

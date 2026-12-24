@@ -1,4 +1,5 @@
-// Quitting: whether the server of this computer goes on without the window.
+// Quitting: whether the server of this computer, and those in its WSL distributions, go on without
+// the window.
 import { signal, untracked } from "nsh";
 import { Application, currentWindow, Window, windows } from "nsh/desktop";
 import type { QuitEffects } from "vanish-native";
@@ -7,40 +8,39 @@ import { client } from "./client";
 import { noteQuitReason } from "./session";
 import { setting } from "./settings";
 
-type Agents = "keep" | "stop";
-
-/** What would end with the server, while the user is asked. */
-const asking = signal<QuitEffects | null>(null);
+/** The servers that quitting can end, while the user is asked. */
+const asking = signal<readonly QuitEffects[] | null>(null);
 let finishing = false;
 
-const WAIT = 1_000;
-const nothing: QuitEffects = { unknown: false, service: false, agents: 0, schedules: 0, workflows: 0, watches: 0, devices: 0 };
-
-/** Without a connection to it the server cannot be asked, and what the list shows last counts. */
-async function effects(): Promise<QuitEffects> {
-  const silent = new Promise<QuitEffects>((done) => setTimeout(() => done({ ...nothing, unknown: true }), WAIT));
-  return (await Promise.race([client().quitEffects(), silent])) ?? { ...nothing, agents: untracked(() => client().working()) };
+/** Without a connection to it the server of this computer cannot be asked, and what the list shows last counts. */
+async function effects(): Promise<readonly QuitEffects[]> {
+  const all = await client().quitEffects();
+  const known = all.some((ends) => !ends.distribution);
+  const seen = { server: "local", unknown: false, service: false, schedules: 0, workflows: 0, watches: 0, devices: 0 };
+  const servers = known ? all : [{ ...seen, agents: untracked(() => client().working()) }, ...all];
+  // The system started a service, not the app.
+  return servers.filter((ends) => !ends.service);
 }
 
-/** What to do without asking, or null when only the user can say. */
-function decided(ends: QuitEffects): Agents | null {
-  // The system started it, not the app.
-  if (ends.service) return "keep";
+const isBusy = (ends: QuitEffects) => ends.unknown || ends.agents + ends.schedules + ends.workflows + ends.watches + ends.devices > 0;
+const idle = (servers: readonly QuitEffects[]) => servers.filter((ends) => !isBusy(ends));
+
+/** Which servers to end without asking, or null when only the user can say. */
+function decided(servers: readonly QuitEffects[]): readonly QuitEffects[] | null {
   const choice = untracked(() => setting("agentsOnQuit"));
-  if (choice !== "ask") return choice;
-  if (ends.unknown) return null;
-  return ends.agents + ends.schedules + ends.workflows + ends.watches + ends.devices === 0 ? "stop" : null;
+  if (choice === "keep") return [];
+  return choice === "stop" || !servers.some(isBusy) ? servers : null;
 }
 
-async function finish(agents: Agents) {
+async function finish(ending: readonly QuitEffects[]) {
   if (finishing) return;
   finishing = true;
   asking.set(null);
   try {
-    if (agents === "stop") {
-      // The server saves for a moment; no window waits for that.
+    if (ending.length > 0) {
+      // A server saves for a moment; no window waits for that.
       for (const window of windows()) window.hide();
-      await client().stopLocalServer();
+      await Promise.allSettled(ending.map(({ server }) => client().endServer(server)));
     }
   } finally {
     Application.quit();
@@ -49,11 +49,11 @@ async function finish(agents: Agents) {
 
 async function request() {
   const main = Window.get("main");
-  const ends = await effects();
-  const agents = decided(ends);
-  if (agents || !main) return void finish(agents ?? "keep");
+  const servers = await effects();
+  const ending = decided(servers);
+  if (ending || !main) return void finish(ending ?? idle(servers));
   main.focus();
-  asking.set(ends);
+  asking.set(servers);
 }
 
 const AGAIN = 2_000;
@@ -80,7 +80,7 @@ Application.on("quitRequest", () => {
   noteQuitReason("quit asked for by the user or the system");
   void request();
 });
-Application.on("lastWindowClosed", () => void effects().then((ends) => finish(decided(ends) ?? "keep")));
+Application.on("lastWindowClosed", () => void effects().then((servers) => finish(decided(servers) ?? idle(servers))));
 
 /** Call once in the main window: closing it asks first when something would stop. */
 export function useQuit() {
@@ -92,24 +92,35 @@ export function useQuit() {
 
 const several = (count: number, one: string, more: string) => (count === 0 ? [] : [count === 1 ? `1 ${one}` : `${count} ${more}`]);
 
-function heading({ agents, unknown }: QuitEffects) {
-  if (unknown) return "Something may still be running";
-  if (agents === 0) return "Vanish still has something to do";
-  return agents === 1 ? "An agent is still working" : `${agents} agents are still working`;
+function heading(servers: readonly QuitEffects[]) {
+  const agents = servers.reduce((sum, ends) => sum + ends.agents, 0);
+  if (agents > 0) return agents === 1 ? "An agent is still working" : `${agents} agents are still working`;
+  return servers.some((ends) => ends.unknown) ? "Something may still be running" : "Vanish still has something to do";
 }
 
-function explanation(ends: QuitEffects) {
-  if (ends.unknown) return "The server on this computer did not say what it is doing. It can go on without the window.";
-  const waiting = [
+/** What needs one server. The heading has counted the agents; `named` says also how many are its own. */
+function needs(ends: QuitEffects, named: boolean) {
+  const place = ends.distribution ? `in ${ends.distribution}` : "on this computer";
+  if (ends.unknown) return `The server ${place} did not say what it is doing.`;
+  const parts = [
+    ...(named ? several(ends.agents, "agent", "agents") : []),
     ...several(ends.schedules, "scheduled task", "scheduled tasks"),
     ...several(ends.workflows, "workflow run", "workflow runs"),
     ...several(ends.watches, "chat that goes on later", "chats that go on later"),
     ...several(ends.devices, "connected device", "connected devices"),
   ];
-  const others = waiting.length > 1 ? `${waiting.slice(0, -1).join(", ")} and ${waiting.at(-1)}` : waiting[0];
+  if (parts.length === 0) return "";
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]!;
+  return `${!named && ends.agents > 0 ? "Also " : ""}${list} ${parts.length === 1 && list.startsWith("1 ") ? "needs" : "need"} the server ${place}.`;
+}
+
+function explanation(servers: readonly QuitEffects[]) {
+  const busy = servers.filter(isBusy);
+  const named = busy.some((ends) => ends.distribution);
   return [
-    others && `${ends.agents > 0 ? `Also ${others}` : others} ${waiting.length === 1 && waiting[0]!.startsWith("1 ") ? "needs" : "need"} the server on this computer.`,
-    "It can go on without the window. Open Vanish again to see what happened.",
+    ...busy.map((ends) => needs(ends, named)),
+    `${busy.length > 1 ? "They" : "It"} can go on without the window.`,
+    busy.some((ends) => !ends.unknown) && "Open Vanish again to see what happened.",
   ]
     .filter(Boolean)
     .join(" ");
@@ -132,8 +143,8 @@ export function QuitDialog() {
       footer={
         <>
           <Button variant="outline" label="Cancel" onPress={cancel} />
-          <Button variant="destructive-outline" label="Stop and quit" onPress={() => void finish("stop")} />
-          <Button label="Keep running and quit" onPress={() => void finish("keep")} />
+          <Button variant="destructive-outline" label="Stop and quit" onPress={() => void finish(asking() ?? [])} />
+          <Button label="Keep running and quit" onPress={() => void finish(idle(asking() ?? []))} />
         </>
       }
     />

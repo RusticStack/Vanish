@@ -84,12 +84,17 @@ async fn search(page: &Page, query: &str, step: i32) -> Found {
             let in_frame: InFrame = world.call(FIND, vec![query.into(), left.into()]).await?;
             Ok::<_, PageError>((world, in_frame))
         };
-        if let Ok(Ok((world, in_frame))) = tokio::time::timeout(FRAME_TIMEOUT, asked).await {
-            // Whatever the page made of our script, the sum stays in bounds.
-            found.count = (found.count + in_frame.count).min(MOST);
-            found.more |= in_frame.more;
-            worlds.push(world);
-            frames.push(in_frame);
+        match tokio::time::timeout(FRAME_TIMEOUT, asked).await {
+            Ok(Ok((world, in_frame))) => {
+                // Whatever the page made of our script, the sum stays in bounds.
+                found.count = (found.count + in_frame.count).min(MOST);
+                found.more |= in_frame.more;
+                worlds.push(world);
+                frames.push(in_frame);
+            }
+            // The frame is gone.
+            Ok(Err(_)) => {}
+            Err(_) => found.more = true,
         }
     }
     let Some((number, index)) = next(&frames, step) else {

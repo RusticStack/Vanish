@@ -73,7 +73,7 @@ shown. `agy` reports only a summary of a call, so its bridge asks for the result
 
 ## Later
 
-`device_*`; signing in to the user's MCP servers for agents where the server has no address (the
+Signing in to the user's MCP servers for agents where the server has no address (the
 bridge); servers that are programs, started only when they are used.
 
 ## Decisions

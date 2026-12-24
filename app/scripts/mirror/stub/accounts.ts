@@ -54,7 +54,7 @@ export interface MachinesModule {
   save(alias: string, hostname: string, username: string, port: string, label: string): Promise<SavedSsh>;
   setEnabled(id: string, enabled: boolean): Promise<void>; setPinned(id: string, pinned: boolean): Promise<void>; rename(id: string, label: string): Promise<void>; renameThis(name: string): Promise<void>; setIcon(id: string, icon: string | null): Promise<void>;
   setWeight(id: string, weight: number): Promise<void>; setLoadBalancing(enabled: boolean): Promise<void>; retry(id: string): Promise<void>; update(id: string): Promise<void>;
-  stop(id: string): Promise<void>; remove(id: string, uninstall: boolean): Promise<void>; answer(prompt: string, text: string): void; dismiss(prompt: string): void;
+  stop(id: string): Promise<void>; end(id: string): Promise<void>; remove(id: string, uninstall: boolean): Promise<void>; answer(prompt: string, text: string): void; dismiss(prompt: string): void;
 }
 export const Machines = new Proxy({}, { get: () => { throw new Error("Machines is not in the stand-in"); } }) as MachinesModule;
 

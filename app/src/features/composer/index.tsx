@@ -39,9 +39,9 @@ import { AttachmentStrip } from "./attachments";
 import { composing, provideComposing, type Files, type ModelSelection, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
 import { Field, type FieldHandle, type OpenTrigger } from "./field";
 import { fixtureComposing } from "./fixture";
-import { AttachButton, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
+import { AttachButton, MoreMenu, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
 import { forgetLater, isSentLater } from "./later";
-import { deliveryFor, LARGE_PASTE, tokenText, tooLong } from "./logic";
+import { deliveryFor, footerStep, LARGE_PASTE, modelRoom, tokenText, tooLong } from "./logic";
 import { ModelPicker } from "./model-picker";
 import { nativeComposing } from "./native";
 import { editKey, outbox, sideChatStarted, type Intent } from "./outbox";
@@ -417,6 +417,12 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     if (approvals().length === 0) return "Ask anything. @ files, $ skills, / commands";
     return approvals()[0]!.approval!.supportsFeedback ? "Decline and say what to do instead" : "Decline and send a message instead";
   };
+  /** The lines above the text have no room for all they tell. */
+  const narrow = () => width() > 0 && width() < 480;
+  /** The room that the buttons take which stand there only for now. */
+  const guests = (stop: boolean) => (stop ? (onPhone() ? 48 : 36) : 0) + (offersCompaction() ? 32 : 0) + (data.stashed().length > 0 ? 44 : 0);
+  // As if Stop and the button that sends were both there: typing moves nothing.
+  const step = computed(() => (width() === 0 ? 0 : footerStep(width() - guests(running()), onPhone())));
   const button = computed((): { icon: Parameters<typeof RoundButton>[0]["icon"]; label: string; hint: string; disabled: boolean } | null => {
     const flow = question();
     if (flow) return { icon: flow.last() ? "check" : "arrow-right", label: flow.last() ? (flow.count() > 1 ? "Submit answers" : "Submit answer") : "Next question", hint: flow.last() ? "Send the answer" : "Next question", disabled: !flow.complete() || state.answered().has(front()!.id) || !data.connected() };
@@ -519,8 +525,8 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
       <View class={cx("w-full", chatWidths[setting("chatWidth")])}>
         <Notices notices={notices()} onAct={act} />
         <If when={!question()}>
-          <GoalLine data={data} />
-          <Queue data={data} server={target.server} editing={state.editing()?.runId ?? null} onEdit={edit} />
+          <GoalLine data={data} brief={narrow()} />
+          <Queue data={data} server={target.server} editing={state.editing()?.runId ?? null} brief={narrow()} onEdit={edit} />
         </If>
         <Requests data={data} state={state} requests={waiting()} fieldFocused={fieldFocused()} onCard={(made) => (card = made)} />
         <If when={target.chat}>{(chat) => <BranchNotice chat={chat()} typed={hasContent()} />}</If>
@@ -590,10 +596,10 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
               />
             )}
           </Each>
-          <If when={length()}>
+          <If when={length() ?? (target.chat ? null : data.blocked())}>
             <View class="flex-row items-center gap-1.5 px-4 pt-1" role="alert">
               <Icon name="circle-alert" size="sm" tone="destructive" />
-              <Text class="min-w-0 flex-1 text-xs text-destructive-foreground">{length()}</Text>
+              <Text class="min-w-0 flex-1 text-xs text-destructive-foreground">{length() ?? data.blocked()}</Text>
             </View>
           </If>
           <View class={cx("min-h-11 flex-row items-center px-2 pb-2 pt-1", !onPhone() && "gap-1")}>
@@ -601,7 +607,12 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
               <AttachButton data={data} ref={(view) => (afterField = view)} disabled={false} onFiles={attach} onSecret={question() ? null : () => addingSecret.set("new")} onClosed={backToField} />
             </If>
             <If when={!question()}>
-              <If when={severalModels(target).length === 0}><PlanSwitch data={data} disabled={false} /></If>
+              <If
+                when={step() < 3}
+                else={<MoreMenu data={data} plan={severalModels(target).length === 0} permissions={target.chat !== null} usage={step() === 4} onClosed={backToField} />}
+              >
+                <If when={severalModels(target).length === 0}><PlanSwitch data={data} words={step() === 0 && !onPhone()} disabled={false} /></If>
+              </If>
               <StashButton data={data} onTake={(entry) => void unstash(entry)} onDrop={(entry) => clearContexts(stashKey(entry.id))} onClosed={backToField} />
             </If>
             <If when={(question()?.index() ?? 0) > 0}>
@@ -609,18 +620,18 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
             </If>
             <View class="min-w-0 flex-1" />
             <If when={!question()}>
-              <UsageMeter data={data} />
+              <If when={step() < 4}><UsageMeter data={data} words={step() === 0 && !onPhone()} /></If>
               <View class="min-w-0 shrink">
-                <ModelPicker data={data} message={state.editing() ? editedModel : null} several={target.chat === null && target.projectId !== null ? { models: () => severalModels(target), set: (models) => setSeveralModels(target, models) } : null} disabled={false} onClosed={backToField} />
+                <ModelPicker data={data} words={step() < 2} room={modelRoom(width(), step(), guests(running()), onPhone())} message={state.editing() ? editedModel : null} several={target.chat === null && target.projectId !== null ? { models: () => severalModels(target), set: (models) => setSeveralModels(target, models) } : null} disabled={false} onClosed={backToField} />
               </View>
-              {target.chat ? <PermissionMenu data={data} size="sm" disabled={false} onClosed={backToField} /> : null}
+              <If when={target.chat !== null && step() < 3}><PermissionMenu data={data} size="sm" words={step() === 0 && !onPhone() && data.runtimeMode() !== "full-access"} disabled={false} onClosed={backToField} /></If>
             </If>
             <If when={offersCompaction()}>
               <Button
                 variant="ghost-muted"
-                size="sm"
+                size={step() === 0 ? "sm" : "icon-sm"}
                 icon="minimize-2"
-                label={`${state.keepHistory() ? "Keep" : "Compact"} ${tokenText(data.compaction() ?? 0)}`}
+                label={step() === 0 ? `${state.keepHistory() ? "Keep" : "Compact"} ${tokenText(data.compaction() ?? 0)}` : undefined}
                 selected={!state.keepHistory()}
                 accessibilityLabel={`Compact ${tokenText(data.compaction() ?? 0)} tokens of history before sending`}
                 hint={state.keepHistory() ? "The next message sends the whole history. Press to summarize it first." : "The next message summarizes the history first, which uses less of your limit. Press to keep all of it."}
@@ -667,7 +678,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
           </View>
         </View>
         <If when={target.chat === null || (setting("persistComposerContextStrip") && !props.embedded)}>
-          <Strip target={target} data={data} several={severalModels(target).length > 0} onClosed={backToField} />
+          <Strip target={target} data={data} several={severalModels(target).length > 0} words={step() < 2} onClosed={backToField} />
         </If>
       </View>
       <PictureDialog

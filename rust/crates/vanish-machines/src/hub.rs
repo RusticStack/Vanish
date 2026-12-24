@@ -932,10 +932,15 @@ pub(crate) async fn update(hub: Rc<Hub>, id: String) -> Result<(), MachineError>
     Ok(())
 }
 
-pub(crate) async fn stop(hub: Rc<Hub>, id: String) -> Result<(), MachineError> {
+pub(crate) async fn end(hub: Rc<Hub>, id: String) -> Result<(), MachineError> {
     let target = hub.target(&id)?;
     hub.with(|state| state.links.remove(&id));
     hub.ssh.stop(&target).await?;
+    Ok(())
+}
+
+pub(crate) async fn stop(hub: Rc<Hub>, id: String) -> Result<(), MachineError> {
+    end(hub.clone(), id.clone()).await?;
     change(hub, id, |machine| machine.enabled = false).await
 }
 
