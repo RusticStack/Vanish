@@ -25,7 +25,7 @@ It began as a port of T3 Code. Nothing of that program is left in the repository
 | `app/ext/vanish-native` | What TSX gets from Rust. A Cargo workspace of its own |
 | `rust/crates/vanish-client` | Connections and live state of the app, without any UI |
 | `rust/crates/vanish-server` | The program `vanish`: puts the other crates together |
-| `rust/crates/vanish-core` | Commands, events, stored state, effects, provider sessions. `DESIGN.md` first |
+| `rust/crates/vanish-core` | Commands, events, stored state, effects, provider sessions. Its README first |
 | `rust/crates/vanish-contracts`, `vanish-rpc` | What goes over the wire, and how |
 | `rust/crates/vanish-{claude,codex,acp}` | The vendors' programs. `vanish-claude/worker` is the only Node code that ships |
 | `docs/user` | For users. Every sentence is true for the app as it is |
