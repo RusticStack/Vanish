@@ -20,6 +20,7 @@ mod trim;
 pub mod mcp;
 pub mod notification;
 pub mod presentation;
+pub mod replay;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -46,6 +47,7 @@ use self::release::Reason;
 use self::run::{Deps, Run};
 use self::shared::{Entry, Key, Shared};
 use crate::Env;
+use crate::effects::Launches;
 #[cfg(doc)]
 use crate::model::ProviderErrorKind;
 use crate::model::{
@@ -121,6 +123,7 @@ impl Sessions {
             batcher: Batcher::new(env.store.clone(), ingest.clone()),
             ingest,
             git: Arc::default(),
+            launches: Arc::default(),
         };
         let (continuations, requests) = mpsc::unbounded_channel();
         Arc::new(Self {
@@ -134,6 +137,11 @@ impl Sessions {
     /// Lets ingestion see that git renamed a branch while a child thread was being created.
     pub fn use_git(&self, git: GitDriver) {
         let _ = self.shared.deps.git.set(git);
+    }
+
+    /// Where runs report how delegated starts went and which errors their accounts answered with.
+    pub fn use_launches(&self, launches: Arc<Launches>) {
+        let _ = self.shared.deps.launches.set(launches);
     }
 
     /// Tells which threads a client has open: their updates are written first, and their token
@@ -190,6 +198,37 @@ impl Sessions {
         } else {
             Vec::new()
         }
+    }
+
+    /// Whether one of these instances has a session that is opening, has a turn running, or
+    /// still has background work or a running command.
+    pub async fn are_working(&self, instance_ids: &[ProviderInstanceId]) -> bool {
+        let open: Vec<(Arc<dyn ProviderSession>, mpsc::UnboundedSender<Command>)> = {
+            let registry = self.shared.registry();
+            if registry.opening.values().any(|id| instance_ids.contains(id)) {
+                return true;
+            }
+            registry
+                .sessions
+                .values()
+                .filter(|entry| instance_ids.contains(&entry.instance_id))
+                .map(|entry| (Arc::clone(&entry.session), entry.commands.clone()))
+                .collect()
+        };
+        for (session, commands) in open {
+            let (reply, turn) = oneshot::channel();
+            // A session that is closing does not answer and has no turn left.
+            if commands.send(Command::Working(reply)).is_ok() && turn.await == Ok(true) {
+                return true;
+            }
+            let work = tokio::time::timeout(PROBE, session.has_pending_background_work()).await;
+            let server = tokio::time::timeout(PROBE, session.has_running_detached_command()).await;
+            // A probe that does not answer counts as work.
+            if !matches!(work, Ok(false)) || !matches!(server, Ok(None)) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Releases every open session of these instances, as a sign-in change does.
@@ -303,6 +342,7 @@ impl Sessions {
         }
         let key = key(&request.provider_session_id, &request.thread_id);
         let _lock = self.shared.lock(key.clone()).await;
+        let _opening = self.shared.opening(key.clone(), instance_id.clone());
         if let Some(open) = self.reusable(&key, instance_id, adapter.driver(), &request).await? {
             return Ok(open);
         }
@@ -575,6 +615,7 @@ impl Sessions {
             return Ok(());
         };
         let run_id = turn.run_id.clone();
+        let attempt_id = turn.attempt_id.clone();
         let (reply, registered) = oneshot::channel();
         commands
             .send(Command::Start(Box::new(run), reply))
@@ -587,9 +628,16 @@ impl Sessions {
         } else {
             session.start_turn(turn).await
         };
+        let launches = self.shared.deps.launches.get();
         let Err(error) = started else {
+            if let Some(launches) = launches {
+                launches.accepted(&attempt_id);
+            }
             return Ok(());
         };
+        if let Some(launches) = launches {
+            launches.finish(&attempt_id, false);
+        }
         let run = take(&commands, run_id).await;
         match error.kind {
             Kind::ResumeThread | Kind::SessionStopped => Err(error.into()),

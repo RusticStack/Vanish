@@ -4,7 +4,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -23,7 +22,7 @@ use super::isolation::{SHARED_WORKSPACE_RESTORE_MESSAGE, restore_isolated};
 use super::{Effects, Failure};
 use crate::decide::thread_state::provider_turn_for_run;
 use crate::model::{
-    DomainEvent, Effect, Error, EventBody, OpenSession, PolicyInput, RollbackTarget, Write,
+    DomainEvent, Effect, Error, EventBody, OpenSession, RollbackTarget, Write,
 };
 use crate::store::reads;
 
@@ -566,21 +565,19 @@ impl Effects {
             .provider_session_id
             .clone()
             .ok_or_else(|| invalid_target(thread_id, rewind))?;
-        let id = context.thread.clone();
-        let policy_input = Arc::clone(&self.inner.policy);
-        let policy = self
+        let project_id = context.thread.project_id.clone();
+        let project = self
             .inner
             .env
             .store
-            .read(move |conn| {
-                let project = reads::project(conn, &id.project_id)?;
-                policy_input.resolve(PolicyInput {
-                    thread: &id,
-                    model_selection: &id.model_selection,
-                    project: project.as_ref(),
-                    include_workspace: true,
-                })
-            })
+            .read(move |conn| reads::project(conn, &project_id))
+            .await?;
+        let policy = self
+            .runtime_policy(
+                context.thread.clone(),
+                context.thread.model_selection.clone(),
+                project,
+            )
             .await?;
         let session = self
             .inner
