@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 
 use vanish_client::chat::Mentions;
 
-use super::links::{ChatFileLink, file_link, has_drive};
+use super::links::{self, ChatFileLink, file_link, has_drive};
 use super::quotes::QUOTE;
 use super::rows::shared;
 
@@ -65,6 +65,10 @@ pub fn marked(text: &str, names: &Mentions) -> Option<String> {
     for chip in &found {
         out.push_str(&text[at..chip.from]);
         at = chip.to;
+        if chip.kind == WORDS {
+            out.push_str(chip.label.unwrap_or_default());
+            continue;
+        }
         let label = match &chip.file {
             Some(file) => called(
                 file,
@@ -72,7 +76,7 @@ pub fn marked(text: &str, names: &Mentions) -> Option<String> {
                     .get(name(&file.path))
                     .is_some_and(|same| same.len() > 1),
             ),
-            None => chip.label.unwrap_or_default().to_owned(),
+            None => unescaped(chip.label.unwrap_or_default()),
         };
         out.push(START);
         for (at, part) in [chip.kind, &label, &chip.target, &text[chip.from..chip.to]]
@@ -231,6 +235,15 @@ fn in_line<'a>(
                         target: Cow::Borrowed(target),
                         file: None,
                     });
+                } else if !image && links::thread(target).is_some() {
+                    found.push(Found {
+                        from: at,
+                        to: end,
+                        kind: "chat",
+                        label: Some(label),
+                        target: Cow::Borrowed(target),
+                        file: None,
+                    });
                 } else if target.starts_with(QUOTE) {
                     found.push(Found {
                         from: at,
@@ -254,6 +267,53 @@ fn in_line<'a>(
                     });
                 }
                 at = end;
+            }
+            b'<' => {
+                let length = text[at + 1..to].find('>');
+                let target = length.map(|length| &text[at + 1..at + 1 + length]);
+                let Some(target) = target.filter(|target| links::thread(target).is_some()) else {
+                    at += 1;
+                    continue;
+                };
+                let end = at + target.len() + 2;
+                found.push(Found {
+                    from: at,
+                    to: end,
+                    kind: "chat",
+                    label: None,
+                    target: Cow::Borrowed(target),
+                    file: None,
+                });
+                at = end;
+            }
+            b':' if text[at..to].starts_with(FOLLOW_UP) => {
+                let label = at + FOLLOW_UP.len() - 1;
+                let Some((words, end)) = follow_up(text, label, to) else {
+                    at = label;
+                    continue;
+                };
+                found.push(Found {
+                    from: at,
+                    to: end,
+                    kind: WORDS,
+                    label: Some(words),
+                    target: Cow::Borrowed(""),
+                    file: None,
+                });
+                at = end;
+            }
+            b':' if text[from..at].trim().is_empty() && text[at..to].starts_with(TEMPLATE) => {
+                if let Some((name, target)) = template(&text[at..to]) {
+                    found.push(Found {
+                        from: at,
+                        to,
+                        kind: "template",
+                        label: Some(name),
+                        target: Cow::Owned(target),
+                        file: None,
+                    });
+                }
+                at = to;
             }
             b':' if text[at..to].starts_with(CITATION) => {
                 let inner = at + CITATION.len();
@@ -384,14 +444,58 @@ fn model_slug(slug: &str) -> &str {
 /// How Codex names a file: `:codex-file-citation{path="a.rs" line_range_start=3}`.
 const CITATION: &str = ":codex-file-citation{";
 
-fn cited(fields: &str) -> Option<ChatFileLink> {
-    let field = |name: &str| {
-        let (_, after) = fields.split_once(&format!("{name}="))?;
-        Some(match after.strip_prefix('"') {
-            Some(quoted) => quoted.split_once('"')?.0,
-            None => after.split_whitespace().next()?,
-        })
+/// What Codex may be asked next: `:codex-followup[Run the tests]{prompt="…"}`. Only its words show.
+const FOLLOW_UP: &str = ":codex-followup[";
+
+/// The kind of a stretch that becomes its label, as Markdown.
+const WORDS: &str = "words";
+
+/// A line that offers a template of Codex: `::artifact-template{artifact_kind="document" …}`.
+const TEMPLATE: &str = "::artifact-template{";
+
+/// The value of `name` among `a="b" c=d`.
+fn field<'a>(fields: &'a str, name: &str) -> Option<&'a str> {
+    let mut from = 0;
+    let after = loop {
+        let at = from + fields[from..].find(name)?;
+        from = at + name.len();
+        let begins = fields[..at]
+            .chars()
+            .next_back()
+            .is_none_or(char::is_whitespace);
+        if let Some(value) = fields[from..].strip_prefix('=').filter(|_| begins) {
+            break value;
+        }
     };
+    match after.strip_prefix('"') {
+        Some(quoted) => Some(quoted.split_once('"')?.0),
+        None => after.split_whitespace().next(),
+    }
+}
+
+/// The words of a follow-up whose `[` is at `open`, and where it ends.
+fn follow_up(text: &str, open: usize, to: usize) -> Option<(&str, usize)> {
+    let close = open + text[open..to].find("]{")?;
+    let end = close + 2 + text[close + 2..to].find('}')? + 1;
+    let words = &text[open + 1..close];
+    let prompt = field(&text[close + 2..end - 1], "prompt")?;
+    (!words.trim().is_empty() && !prompt.trim().is_empty()).then_some((words, end))
+}
+
+/// A template's name, and `kind/skill`.
+fn template(line: &str) -> Option<(&str, String)> {
+    let fields = line.strip_prefix(TEMPLATE)?.strip_suffix('}')?;
+    let name = field(fields, "display_name").map(str::trim)?;
+    let skill = field(fields, "skill_name")?;
+    let folder = field(fields, "skill_directory")?;
+    let kind = field(fields, "artifact_kind")?;
+    let is_absolute = folder.starts_with('/') || folder.starts_with(r"\\") || has_drive(folder);
+    (!name.is_empty() && is_absolute && skill.starts_with("artifact-template-"))
+        .then(|| (name, format!("{kind}/{skill}")))
+}
+
+fn cited(fields: &str) -> Option<ChatFileLink> {
+    let field = |name| field(fields, name);
     let line = |name| field(name)?.parse().ok().filter(|line| *line > 0);
     let path = field("path").filter(|path| !path.is_empty())?;
     Some(ChatFileLink {
@@ -509,6 +613,25 @@ fn link(text: &str, at: usize, to: usize) -> Option<(&str, &str, usize)> {
     None
 }
 
+/// A text with only the words of its links.
+pub(super) fn unlinked(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut from = 0;
+    while let Some(at) = text[from..].find('[').map(|at| from + at) {
+        let before = &text[from..at];
+        if let Some((label, _, end)) = link(text, at, text.len()) {
+            out.push_str(before.strip_suffix('!').unwrap_or(before));
+            out.push_str(&unescaped(label));
+            from = end;
+        } else {
+            out.push_str(&text[from..=at]);
+            from = at + 1;
+        }
+    }
+    out.push_str(&text[from..]);
+    out
+}
+
 /// Whether a link's text only repeats the file it leads to. Words of its own stay a link.
 fn repeats(label: &str, file: &ChatFileLink) -> bool {
     let label = label.trim().trim_matches('`');
@@ -524,13 +647,24 @@ fn repeats(label: &str, file: &ChatFileLink) -> bool {
     ends(label.replace('\\', "/")) || label.contains('\\') && ends(unescaped(label))
 }
 
-/// `my\_file` as Markdown shows it.
+/// `my\_file` and `my&#95;file` as Markdown shows them.
 fn unescaped(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        let escaped = chars.next_if(|next| c == '\\' && next.is_ascii_punctuation());
-        out.push(escaped.unwrap_or(c));
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let sign = rest
+            .strip_prefix("&#")
+            .and_then(|rest| rest.split_once(';'))
+            .and_then(|(code, after)| Some((char::from_u32(code.parse().ok()?)?, after)));
+        let escaped = rest[c.len_utf8()..].chars().next();
+        let escaped = escaped.filter(|next| c == '\\' && next.is_ascii_punctuation());
+        let (shown, after) = match (sign, escaped) {
+            (Some(sign), _) => sign,
+            (None, Some(next)) => (next, &rest[2..]),
+            (None, None) => (c, &rest[c.len_utf8()..]),
+        };
+        out.push(shown);
+        rest = after;
     }
     out
 }
@@ -671,6 +805,11 @@ mod tests {
                 &["file|a.rs · L3–9|src/a.rs:3-9"],
             ),
             (
+                "::artifact-template{artifact_kind=\"document\" display_name=\"Weekly report\" skill_directory=\"/home/a/skills/artifact-template-weekly\" skill_name=\"artifact-template-weekly\"}",
+                &["template|Weekly report|document/artifact-template-weekly"],
+            ),
+            ("::artifact-template{display_name=\"No skill\"}", &[]),
+            (
                 "[a.rs](one/a.rs) [a.rs](two/a.rs)",
                 &["file|a.rs · one|one/a.rs", "file|a.rs · two|two/a.rs"],
             ),
@@ -678,6 +817,14 @@ mod tests {
                 "Look at [Terminal 1](t3-context://v1/terminal/7) now",
                 &["terminal|Terminal 1|t3-context://v1/terminal/7"],
             ),
+            (
+                r"See [Fix \*the\* C:&#92;parser](vanish-thread://v2/home/thread%3A1) or <t3-thread://v1/7>.",
+                &[
+                    r"chat|Fix *the* C:\parser|vanish-thread://v2/home/thread%3A1",
+                    "chat||t3-thread://v1/7",
+                ],
+            ),
+            ("See [x](vanish-thread://v3/a/b) and <b>.", &[]),
             (
                 "Use $nsh, **$nsh** and `$nsh`, not $HOME, $nsh$ or $20.",
                 &[
@@ -700,12 +847,35 @@ mod tests {
     }
 
     #[test]
+    fn a_follow_up_shows_its_words() {
+        let text = "Next: :codex-followup[**Run** the tests]{prompt=\"Run them\"}, or :codex-followup[x]{}.";
+        assert_eq!(
+            marked(text, &Mentions::default()).as_deref(),
+            Some("Next: **Run** the tests, or :codex-followup[x]{}.")
+        );
+    }
+
+    #[test]
+    fn a_line_keeps_the_words_of_its_links() {
+        for (text, words) in [
+            (
+                "Fix [it](a.md) and ![shot](t3-context://v1/image/1)",
+                "Fix it and shot",
+            ),
+            ("[ ] open [x\\_y](<a b.md>)", "[ ] open x_y"),
+        ] {
+            assert_eq!(unlinked(text), words);
+        }
+    }
+
+    #[test]
     fn a_text_without_chips_stays_as_it_is() {
         for text in [
             "",
             "Plain words.",
             "A `word` and [a link](https://a.b).",
             "Unclosed [x](src/a.rs and `y",
+            "Less a/b < c/d > e/f",
         ] {
             assert_eq!(marked(text, &Mentions::default()), None, "{text}");
         }

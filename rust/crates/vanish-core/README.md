@@ -178,7 +178,56 @@ that doubles from 5 seconds to 5 minutes. No account is ever changed.
 Proof: `tests/reactions` runs the whole core (store, dispatcher, effects, sessions, reactions,
 recovery) over a scripted provider, each reaction live and after a restart.
 
-Still missing: pull request watch and link sync, the auto-settle sweep.
+## Pull requests of chats (`pulls`)
+
+`PullRequests::new(env, commands, github, source)` once per server, then `run()` beside the
+reactions after the recovery; dropping the future stops it. It finds the pull request of a chat's
+branch, links those an agent creates, keeps their state on the chat, and tells an agent what
+happened to one it watches: checks, comments and reviews, conflicts, the end.
+
+One loop reads all of them together, 25 in a request, and reads one in full only when a watch or a
+workflow follows it and its counters moved.
+
+| What | Read again after |
+|---|---|
+| Watched, checks pending | 30 s |
+| Watched | 2 min |
+| Open, somebody has the app in front of them | 1 min, 5 min when nothing changed for 30 min, 15 min after a day |
+| Open, nobody has looked for 10 min | 15 min |
+| Merged without a time, closed less than a day ago, or not readable | a look at the app, at most every 15 min |
+| Anything else, or a settled chat | never |
+
+With nothing open and nothing watched there is no timer and no request. A failed read waits 60 s,
+doubling to 15 min; a rate limit pauses its host. A branch is looked up when a chat gets one, when
+its run ends, and on a look for a pull request that somebody else opened.
+
+- `somebody_looks()`: call it whenever a client reports that it is in front. It is cheap.
+- `refresh(pulls)`: read these soon. `read(pull)`: the state now, for a caller who waits.
+- `follow(pull)`: every reading of one, for `Host::follow_pull_request` of vanish-workflows.
+- `checks_running()`: whether checks of a watched one run, for keeping the PC awake.
+
+## Chats that settle by themselves (`settling`)
+
+`Settling::open(env, commands, pulls, host)`, then `run()` like the above. A chat settles after its
+quiet days, after its pull request was merged or closed, when its run only looked and said nothing,
+and a delegate when its work is done. Each open chat has the next time at which it can become due;
+the loop sleeps until the earliest and looks at a chat again when something happens to it. A snooze
+that ends is such a time too.
+
+- `settings_changed()`: after every change of the settings.
+- `script_waits(thread)`: whether cleanup must leave the chat's worktree alone.
+- `Host`: whether a program runs in a chat's terminals, closing them, and running the project's
+  settle script. A row of `settle_scripts` is written with the settlement and goes when the script's
+  command has reached its shell, so a restart in between loses none. The last open chat of a worktree
+  decides when it runs, and it runs once for all of them.
+
+Differences from the TypeScript, both parts: no sweep every minute; an open pull request nobody
+looks at is read every 15 min; a closed one is read again only on a look; stacks come from branches
+only; the state of a branch's pull request is stored with it (`branchPullRequest.snapshot`), so
+settling needs no request; no lines added and deleted, no author picture.
+
+Proof: `tests/pulls.rs` and `tests/settling.rs` with a fake `gh` and a clock the tests move, and the
+rules in `settling/rules.rs`. 30 open pull requests of 4 repositories in 50 chats take 2 requests.
 
 ## Starts of delegated turns (`effects::launches`)
 

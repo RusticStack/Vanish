@@ -14,9 +14,12 @@ export { focusWithin, keyContext, provideKeyContext, type KeyContext } from "./k
 export { shortcutFor } from "./keys/engine";
 export { modHeld, shiftHeld } from "./keys/held";
 export { canGoBack, canGoForward, currentChat, goBack, goForward, hasSettingsPage, navigate, replace, route, settingsPages, type Route, type SettingsPage } from "./navigation";
-export { activateSurface, closeSurface, keepSurface, markUnsaved, openSurface, setPanelOpen, setTerminalOpen, type OpenSurfaceOptions, type Surface, type SurfaceKind } from "./panels";
+export { activateSurface, closeSurface, keepSurface, markUnsaved, openSurface, panel, panelKey, setPanelOpen, setTerminalOpen, syncSurfaces, type OpenSurfaceOptions, type Surface, type SurfaceKind } from "./panels";
+export { browserProfileName, browserProfiles, DEFAULT_PROFILE, firstBrowserProfile, INCOGNITO_PROFILE } from "./browser-profiles";
+export { fitPageSize, PageSizeFields, pageSizeOf, pageSizeOption, pageSizeOptions, turnedPage, type Box } from "./browser-sizes";
 export { Placeholder } from "./Placeholder";
 export { attempt, liveList, liveText, liveValue, type LiveList } from "./live";
+export { chatInFront } from "./front";
 export { focusRegion, registerRegion, type Region } from "./regions";
 export { clockTime, timeAgo } from "./time";
 export { chatWidths, codeFont, promptFont, terminalFont, type TextFont } from "./appearance";

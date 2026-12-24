@@ -66,12 +66,8 @@ fn picture(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// A copy among the files of the message fields, ready to be attached.
-pub async fn fetch(
-    chat: &ChatKey,
-    resource: AssetResource,
-    name: &str,
-) -> Result<Prepared, String> {
+/// A place among the files of the message fields, with nothing there yet.
+fn place(name: &str) -> Result<Copies, String> {
     let id = vanish_client::new_id().to_string();
     let mut path = composer::files_folder()?;
     std::fs::create_dir_all(&path).map_err(|error| error.to_string())?;
@@ -82,8 +78,7 @@ pub async fn fetch(
     } else {
         id.clone()
     });
-    save(chat, resource, path.clone()).await?;
-    let mut copy = Copies(vec![Prepared {
+    Ok(Copies(vec![Prepared {
         id,
         name: name.to_owned(),
         kind: FileKind::File,
@@ -92,7 +87,11 @@ pub async fn fetch(
         owned: true,
         size: 0,
         digest: None,
-    }]);
+    }]))
+}
+
+/// Fills in what the file at the place is.
+fn known(mut copy: Copies) -> Result<Prepared, String> {
     let file = &mut copy.0[0];
     let mut start = [0; 16];
     let read = std::fs::File::open(&file.path).and_then(|mut opened| {
@@ -107,27 +106,51 @@ pub async fn fetch(
     copy.0.pop().ok_or_else(|| "The file is gone.".to_owned())
 }
 
+/// A copy among the files of the message fields, ready to be attached.
+pub async fn fetch(
+    chat: &ChatKey,
+    resource: AssetResource,
+    name: &str,
+) -> Result<Prepared, String> {
+    let copy = place(name)?;
+    save(chat, resource, copy.0[0].path.clone()).await?;
+    known(copy)
+}
+
 /// A picture as an address that has all of it, which the clipboard takes.
+pub fn data_url_of(bytes: &[u8]) -> Result<String, String> {
+    let mime = picture(bytes).ok_or("Only PNG, JPEG, GIF and WebP pictures can be copied.")?;
+    Ok(format!("data:{mime};base64,{}", BASE64.encode(bytes)))
+}
+
+/// The same for one of the server.
 pub async fn data_url(chat: &ChatKey, resource: AssetResource) -> Result<String, String> {
     let copy = Copies(vec![fetch(chat, resource, "picture").await?]);
-    let file = &copy.0[0];
-    if file.kind != FileKind::Image {
-        return Err("Only PNG, JPEG, GIF and WebP pictures can be copied.".to_owned());
+    let bytes = std::fs::read(&copy.0[0].path).map_err(|error| error.to_string())?;
+    data_url_of(&bytes)
+}
+
+fn room(chat: &ChatKey) -> Result<(), String> {
+    if composer::has_room(chat, 1) {
+        Ok(())
+    } else {
+        Err("This message has as many attachments as it can take.".to_owned())
     }
-    let bytes = std::fs::read(&file.path).map_err(|error| error.to_string())?;
-    Ok(format!(
-        "data:{};base64,{}",
-        file.mime,
-        BASE64.encode(bytes)
-    ))
 }
 
 /// Puts a copy into the chat's message field.
 pub async fn attach(chat: &ChatKey, resource: AssetResource, name: &str) -> Result<(), String> {
-    if !composer::has_room(chat, 1) {
-        return Err("This message has as many attachments as it can take.".to_owned());
-    }
+    room(chat)?;
     let copy = fetch(chat, resource, name).await?;
     composer::give_back(chat, vec![copy]);
+    Ok(())
+}
+
+/// The same for something that is here already.
+pub fn attach_bytes(chat: &ChatKey, bytes: &[u8], name: &str) -> Result<(), String> {
+    room(chat)?;
+    let copy = place(name)?;
+    std::fs::write(&copy.0[0].path, bytes).map_err(|error| error.to_string())?;
+    composer::give_back(chat, vec![known(copy)?]);
     Ok(())
 }

@@ -25,7 +25,9 @@ export interface ChatFile {
   kind: ChatFileKind;
   size: string;
   pasted?: boolean;
+  shot?: ChatShot | null;
 }
+export interface ChatShot { app: string; window: string; icon?: string | null; text?: string | null; tree: boolean; read: boolean }
 export type ChatFileKind = "image" | "video" | "audio" | "file";
 export interface ChatDelivery {
   steer: boolean;
@@ -79,6 +81,7 @@ export interface ChatWork {
   lines: (ChatLine)[];
   grouped: boolean;
   thoughts: boolean;
+  thinking: boolean;
 }
 export interface ChatLogo {
   url: string;
@@ -113,7 +116,7 @@ export interface ChatFailure {
   retryRun?: string | null;
 }
 /** The script of an agent's workflow. */
-export interface ChatScript { id: string; text: string }
+export interface ChatScript { id: string; text: string; modelSwitch: string | null; fresh: boolean }
 
 export interface ChatTakenBack { text: string; parts: string[]; kept: string[] }
 
@@ -139,6 +142,7 @@ export interface ChatGroup {
 }
 export interface ChatThinking {
   label?: string | null;
+  preview?: string | null;
   group?: string | null;
   open: boolean;
 }
@@ -339,6 +343,7 @@ export interface ChatTodo {
 export interface ChatField {
   name: string;
   value: string;
+  json: boolean;
 }
 export interface ChatTool {
   item: string;
@@ -373,6 +378,7 @@ export interface ChatOrigin {
 export interface ChatState {
   loaded: boolean;
   live: boolean;
+  clockAhead: number;
   deleted: boolean;
   error?: string | null;
   hasEarlier: boolean;
@@ -386,7 +392,7 @@ export interface ChatState {
   problem?: string | null;
   missing?: ChatMissingFolder | null;
   origin?: ChatOrigin | null;
-  lastPrompt?: string | null;
+  sent?: string | null;
   lastSaid?: string | null;
   names: number;
   queued: number;
@@ -406,6 +412,7 @@ export interface ChatLiveOutput {
   started: boolean;
   error?: string | null;
 }
+export interface ChatLinked { server: string | null; thread: string }
 export interface ChatFileLink {
   path: string;
   line?: number | null;
@@ -415,7 +422,11 @@ export interface ChatFileLink {
 export interface ChatLinksModule {
   fileLink(url: string): ChatFileLink | null;
 }
-export type ChatPromptContextKind = "picture" | "attachment" | "terminal" | "element" | "annotation" | "review" | "excerpt" | "mention" | "skill" | "thread" | "environment" | "response" | "other";
+export type ChatPromptContextKind = "picture" | "attachment" | "terminal" | "element" | "annotation" | "review" | "excerpt" | "pullRequest" | "mention" | "skill" | "thread" | "environment" | "response" | "other";
+export interface ChatPointedPart { name: string; place?: string | null; html?: string | null; styles?: string | null }
+export interface ChatPointed { address?: string | null; parts: ChatPointedPart[]; changes: number }
+export type ChatPullState = "open" | "draft" | "merged" | "closed";
+export interface ChatPull { number: number; state: ChatPullState; url: string; head: string; base: string }
 export interface ChatPromptContext {
   id: string;
   kind: ChatPromptContextKind;
@@ -425,6 +436,9 @@ export interface ChatPromptContext {
   text?: string | null;
   code?: string | null;
   language?: string | null;
+  line?: number | null;
+  page?: ChatPointed | null;
+  pull?: ChatPull | null;
   target?: string | null;
   server?: string | null;
   loose: boolean;
@@ -483,7 +497,10 @@ export interface ChatTask {
   needs?: string | null;
   command?: ChatCommand | null;
   link?: string | null;
+  agent?: ChatAgent | null;
+  pull?: ChatWatched | null;
 }
+export interface ChatWatched { number: number; repository: string; title: string; state: ChatPullState; head: string; base: string; author?: string | null; additions?: number | null; deletions?: number | null; checks?: string | null; conflict: boolean; review?: string | null }
 export interface ChatWaiting {
   title: string;
   detail?: string | null;
@@ -543,7 +560,7 @@ function lineOf(item: Json): ChatLine | null {
       return base(item, "Updated the to-do list", "list-todo", { kind: "todo", data: { steps: item.steps.map((step: Json) => ({ text: step.text, state: states[step.status] })) } });
     }
     case "dynamic_tool":
-      return base(item, item.toolName, "wrench", { kind: "tool", data: { item: item.id, input: Object.entries(item.input).map(([name, value]) => ({ name, value: String(value) })), output: JSON.stringify(item.output, null, 2), json: true, image: null, images: 0, cut: false, loading: false } }, failed);
+      return base(item, item.toolName, "wrench", { kind: "tool", data: { item: item.id, input: Object.entries(item.input).map(([name, value]) => ({ name, value: typeof value === "object" ? JSON.stringify(value, null, 2) : String(value), json: typeof value === "object" && value !== null })), output: JSON.stringify(item.output, null, 2), json: true, image: null, images: 0, cut: false, loading: false } }, failed);
     default:
       return null;
   }
@@ -562,7 +579,7 @@ export class ChatFeed {
   private changes = new Set<Listen<ListChange>>();
   private states = new Set<Listen<ChatState>>();
   private setupRow: ChatSetup | null = null;
-  private now: ChatState = { loaded: true, live: true, deleted: false, error: null, hasEarlier: false, loadingEarlier: false, earlierError: null, working: false, runningRun: null, turn: null, problem: null, origin: null, lastPrompt: null, lastSaid: null, names: 0, queued: 0, waiting: null };
+  private now: ChatState = { loaded: true, live: true, clockAhead: 0, deleted: false, error: null, hasEarlier: false, loadingEarlier: false, earlierError: null, working: false, runningRun: null, turn: null, problem: null, origin: null, sent: null, lastSaid: null, names: 0, queued: 0, waiting: null };
 
   constructor(_server: string, _thread: string) {}
   static sample(json: string): ChatFeed {
@@ -602,7 +619,7 @@ export class ChatFeed {
           const grouped = lines.length > 2;
           const open = this.opened.has(group);
           if (grouped) add(group, 0, { kind: "group", data: { group, label: `${lines.at(-1)!.label} · ${lines.length} steps`, icon: lines.at(-1)!.icon, time: lines.at(-1)!.time!, failed: false, open } });
-          if (!grouped || open) add(`work-${tools[0]!.id}`, 0, { kind: "work", data: { lines, grouped, thoughts: false } });
+          if (!grouped || open) add(`work-${tools[0]!.id}`, 0, { kind: "work", data: { lines, grouped, thoughts: false, thinking: false } });
           tools = [];
         };
         for (const item of before) {
@@ -635,7 +652,7 @@ export class ChatFeed {
     const splices = same ? [] : [{ at: head, removed: old.length - head - tail, keys: keys.slice(head, keys.length - tail) }];
     if (splices.length > 0 || changed.length > 0) for (const listener of this.changes) listener({ splices, changed });
     const run = this.runs.at(-1);
-    const next: ChatState = { ...this.now, working: run?.status === "running", runningRun: run?.status === "running" ? run.id : null, lastPrompt: this.items.filter((item) => item.type === "user_message").at(-1)?.id ?? null };
+    const next: ChatState = { ...this.now, working: run?.status === "running", runningRun: run?.status === "running" ? run.id : null };
     this.say(next);
   }
   private say(next: ChatState) {
@@ -680,6 +697,9 @@ export class ChatFeed {
   }
   async saveAsset(_kind: ChatAssetKind, _at: string, _index: number | null, _to: string) {}
   async picture(_kind: ChatAssetKind, _at: string, _index: number | null): Promise<string> { return "data:image/png;base64,"; }
+  static async saveBytes(_bytes: Uint8Array, _to: string) {}
+  static pictureOf(_bytes: Uint8Array): string { return "data:image/png;base64,"; }
+  async attachBytes(_bytes: Uint8Array, _name: string) {}
   async attach(_kind: ChatAssetKind, _at: string, _index: number | null, _name: string) {}
   async findsFolder(_path: string): Promise<boolean> { return false; }
   async changeFolder(_path: string | null, _ofProject: boolean): Promise<void> { this.say({ ...this.now, missing: null }); }
@@ -715,7 +735,7 @@ export class ChatFeed {
     const hidden = (part: string) => part.replace(/[ -/:-@[-`{-~]/g, (c) => String.fromCharCode(0xe100 + c.charCodeAt(0)));
     const chip = (...parts: string[]) => `\uE000${parts.map(hidden).join("\uE001")}\uE002`;
     const marked = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (all, label: string, target: string) => {
-      const context = /^t3-context:\/\/v1\/([^/]+)\//.exec(target);
+      const context = /^vanish-context:\/\/v1\/([^/]+)\//.exec(target);
       if (context) return chip(context[1]!, label, target, all);
       const [path, line] = target.split(":");
       if (/^https?:/.test(target) || !path!.endsWith(label)) return all;
@@ -724,6 +744,7 @@ export class ChatFeed {
     return marked === text ? null : marked;
   }
   quote(_address: string): ChatQuote | null { return null; }
+  linkedChat(_address: string): ChatLinked | null { return null; }
   async signIn(_name: string, _place: string): Promise<string | null> { return "https://example.com/approve"; }
   async finishSignIn(_name: string, _place: string, _address: string) {}
   withoutSignIn(_name: string): ChatWithoutSignIn { return "turnOff"; }
@@ -801,7 +822,7 @@ function events(): ChatRow[] {
   const bodies: ChatRowBody[] = [
     prompt("p-long", long),
     prompt("p-files", "Look at these.", { files: [{ id: "f1", name: "screenshot.png", mime: "image/png", kind: "image", size: "PNG · 1.2 MB" }, { id: "f2", name: "error-report-of-last-night.pdf", mime: "application/pdf", kind: "file", size: "PDF · 340 KB" }], modelSwitch: "Switched to Claude Opus 5.5" }),
-    prompt("p-contexts", "Why does [Terminal 1 lines 3 to 5](t3-context://v1/terminal/c1) fail since [queue.rs](t3-context://v1/mention/c2)? See [Seed the database](t3-context://v1/thread/c4) and [an old excerpt](t3-context://v1/terminal/gone).", {
+    prompt("p-contexts", "Why does [Terminal 1 lines 3 to 5](vanish-context://v1/terminal/c1) fail since [queue.rs](vanish-context://v1/mention/c2)? See [Seed the database](vanish-context://v1/thread/c4) and [an old excerpt](vanish-context://v1/terminal/gone).", {
       contexts: [
         { id: "c1", kind: "terminal", label: "Terminal 1 lines 3 to 5", title: "Terminal 1", note: "Lines 3–5", code: "error[E0308]: mismatched types\n  --> src/queue.rs:41:9\n   | expected `usize`, found `u32`", loose: false },
         { id: "c2", kind: "mention", label: "queue.rs", title: "src/queue.rs", target: "src/queue.rs", loose: false },
@@ -814,7 +835,7 @@ function events(): ChatRow[] {
     prompt("p-agent", "The migration is ready.\n\nI changed **three** files and ran the tests.", { author: "agent", sender: { thread: "flaky", title: "Migrate the store" }, summary: "The migration is ready." }),
     { kind: "live", data: { group: "g1", label: "Running bun test", spoken: "Running bun test", icon: "terminal", failed: false, active: true, open: false, thought: "The test waits for a port that the last run still holds." } },
     { kind: "thinking", data: { label: null, group: null, open: false } },
-    { kind: "work", data: { grouped: false, thoughts: false, lines: [
+    { kind: "work", data: { grouped: false, thoughts: false, thinking: false, lines: [
       { ...base({ id: "w1", startedAt: "2026-12-23T09:41:00Z" }, "Asked: Which database?", "message-circle", { kind: "question", data: { questions: [{ files: [], question: "Which database should the tests use?", options: ["SQLite", "Postgres"], answer: "SQLite" }] } }), answer: "SQLite" },
       { ...base({ id: "w2", startedAt: "2026-12-23T09:41:00Z" }, "Command approval declined", "x", null), look: "notice" },
       { ...base({ id: "w3", startedAt: "2026-12-23T09:41:00Z" }, "The model is busy, trying again in 20 s", "circle-alert", null), look: "warning" },

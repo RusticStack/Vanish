@@ -13,6 +13,7 @@ pub(crate) mod orca;
 pub(crate) mod projects;
 pub(crate) mod records;
 pub(crate) mod secret_requests;
+pub(crate) mod settling;
 pub(crate) mod source;
 pub(crate) mod task_folders;
 pub(crate) mod terminals;

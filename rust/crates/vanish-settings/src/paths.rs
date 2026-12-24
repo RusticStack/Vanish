@@ -12,7 +12,7 @@ use crate::files;
 
 /// Names the data folder. `T3CODE_HOME` is deliberately not read.
 pub const HOME_ENV: &str = "VANISH_HOME";
-const DEFAULT_FOLDER: &str = ".vanish";
+pub const DEFAULT_FOLDER: &str = ".vanish";
 
 #[derive(Debug, thiserror::Error)]
 pub enum DataFolderError {

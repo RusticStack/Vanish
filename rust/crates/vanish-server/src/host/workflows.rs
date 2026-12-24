@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use tokio::sync::mpsc::UnboundedReceiver;
 use vanish_contracts::{
     CommandId, DateTimeUtc, EnvironmentId, MessageId, ModelSelection, OrchestrationV2Actor,
     OrchestrationV2CreationSource, OrchestrationV2ThreadLaunchInput,
@@ -13,9 +14,11 @@ use vanish_contracts::{
 };
 use vanish_core::dispatch::launch::{InitialMessage, LaunchInput, Launches, WorkspaceStrategy};
 use vanish_core::model::SettingsSource as _;
+use vanish_core::pulls::{PullRequests, Reading};
 use vanish_core::react::NextRun;
 use vanish_core::store::reads;
 use vanish_core::threads::{Delivery, Send, SendMode, Threads};
+use vanish_github::pull::PullRef;
 use vanish_github::repo;
 use vanish_workflows::host::{
     AgentEnd, AgentStart, AgentTurn, Host, HostError, HostFuture, HostResult, Launch, Message,
@@ -32,6 +35,7 @@ use super::{agents, turns};
 pub(crate) struct WorkflowHost {
     pub(crate) records: Records,
     pub(crate) source: Arc<GitHost>,
+    pub(crate) pulls: PullRequests,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) threads: Threads,
     pub(crate) environment_id: EnvironmentId,
@@ -293,6 +297,10 @@ impl Host for WorkflowHost {
                 host: locator.host,
             }))
         })
+    }
+
+    fn follow_pull_request(&self, pull: PullRef) -> UnboundedReceiver<Reading> {
+        self.pulls.follow(pull)
     }
 
     fn thread<'a>(&'a self, id: &'a ThreadId) -> HostResult<'a, Option<Thread>> {

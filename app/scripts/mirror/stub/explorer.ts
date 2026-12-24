@@ -149,7 +149,7 @@ export const Files = {
   /** One folder, for the menus of the path above a file. */
   async list(_server: string, folder: string, path: string): Promise<FolderList> { await wait(5); if (path === "deploy") throw new Error("The folder could not be read."); const { folders, leaves } = childrenOf(disk(folder), path ? path + "/" : ""); return { entries: [...folders.map((at) => ({ path: at, name: at.split("/").pop()!, folder: true, ignored: ignoredIn(at) })), ...leaves.map((at) => ({ path: at, name: at.split("/").pop()!, folder: false, ignored: ignoredIn(at) }))], more: false }; },
   /** An address the app can load an image from. */
-  async url(_server: string, folder: string, path: string): Promise<string> { await wait(5); if (path === "assets/harbor.ttf") return "file:///C:/Windows/Fonts/georgia.ttf"; if (path === "assets/horn.wav") return "file:///C:/Windows/Media/Alarm01.wav"; const content = disk(folder)[path]; if (!content?.base64) throw new Error("The file could not be loaded."); return "data:image/png;base64," + content.base64; },
+  async url(_server: string, folder: string, path: string): Promise<string> { await wait(5); if (path === "assets/harbor.ttf") return "asset:/assets/fonts/Inter-Bold.ttf"; if (path === "assets/horn.wav") return "file:///C:/Windows/Media/Alarm01.wav"; const content = disk(folder)[path]; if (!content?.base64) throw new Error("The file could not be loaded."); return "data:image/png;base64," + content.base64; },
 };
 export const Editors = {
   async list(_server: string): Promise<EditorChoice[]> { await wait(5); return [{ id: "vscode", name: "VS Code" }, { id: "zed", name: "Zed" }, { id: "file-manager", name: "File Explorer" }]; },

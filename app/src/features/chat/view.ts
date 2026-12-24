@@ -44,6 +44,8 @@ export interface ChatView {
   gallery: Signal<Gallery | null>;
   /** The turn the user wants to go back before, while the question stands. */
   rewinding: Signal<{ message: string; turn: number } | null>;
+  /** The background work that was told to stop, until it has or time is up. */
+  stopped: Signal<readonly string[] | null>;
 }
 
 // What a chat keeps while the app runs: which long messages are unfolded, which lines wrap.
@@ -81,6 +83,7 @@ export function openView(chat: ChatRef | null, feed: ChatFeed, embedded: boolean
     refind: signal(0),
     gallery: signal<Gallery | null>(null),
     rewinding: signal<{ message: string; turn: number } | null>(null),
+    stopped: signal<readonly string[] | null>(null),
   };
   return view;
 }

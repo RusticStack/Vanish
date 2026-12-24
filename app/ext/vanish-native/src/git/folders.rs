@@ -316,6 +316,16 @@ impl FolderStatus {
         })
     }
 
+    /// The status with its files. None: one of them did not arrive yet.
+    pub fn whole(&self) -> Option<Status> {
+        with(&self.folder, |state| {
+            let files = state.present_files()?.to_vec();
+            let mut status = state.status.clone()?;
+            status.local.files = files;
+            Some(status)
+        })
+    }
+
     /// Why the status cannot be read.
     pub fn error(&self) -> Option<String> {
         with(&self.folder, |state| state.error.clone())

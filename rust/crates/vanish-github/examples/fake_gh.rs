@@ -56,12 +56,39 @@ fn main() -> ExitCode {
         return answer(status, &route["headers"], &route["body"]);
     }
     let asked: Value = serde_json::from_str(&body).unwrap_or_default();
+    if asked["variables"].get("h0").is_some() {
+        let world = read("world.json");
+        return answer(200, &Value::Null, &heads(&world, &asked["variables"]));
+    }
     if asked["variables"].get("o0").is_some() {
         let world = read("world.json");
         return answer(200, &Value::Null, &batch(&world, &asked["variables"]));
     }
     eprintln!("fake gh: nothing answers {call}");
     ExitCode::from(9)
+}
+
+/// The pull requests of several head branch names.
+fn heads(world: &Value, variables: &Value) -> Value {
+    let mut data = Map::new();
+    for i in 0.. {
+        let Some(owner) = variables[format!("o{i}")].as_str() else {
+            break;
+        };
+        let name = variables[format!("n{i}")].as_str().unwrap_or_default();
+        let repository = &world["repositories"][format!("{owner}/{name}")];
+        let nodes: Vec<&Value> = repository
+            .as_object()
+            .into_iter()
+            .flat_map(Map::values)
+            .filter(|pull| pull["headRefName"] == variables[format!("h{i}")])
+            .collect();
+        data.insert(
+            format!("b{i}"),
+            json!({ "pullRequests": { "nodes": nodes } }),
+        );
+    }
+    json!({ "data": data })
 }
 
 fn batch(world: &Value, variables: &Value) -> Value {
