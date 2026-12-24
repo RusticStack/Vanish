@@ -75,8 +75,9 @@ fn installed(printed: &str) -> Vec<String> {
 pub(crate) fn command(target: &SshTarget, remote: &[String]) -> Command {
     let mut command = Command::new(system_program("wsl.exe"));
     command
-        .args(["-d", target.host(), "--cd", "~", "--exec", "sh", "-c"])
-        .arg(remote.join(" "))
+        .args(["-d", target.host(), "--exec", "sh", "-c"])
+        // It starts in this program's folder otherwise, which is slow to reach from there.
+        .arg(format!("cd; {}", remote.join(" ")))
         .env("WSL_UTF8", "1");
     process::prepare(&mut command);
     command

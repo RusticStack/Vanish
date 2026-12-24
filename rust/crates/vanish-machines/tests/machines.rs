@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
@@ -35,12 +35,18 @@ fn wait<T>(answer: impl Future<Output = T>) -> T {
 }
 
 fn start(folder: &Path) -> (Machines, Receiver<()>) {
+    start_with(folder, None)
+}
+
+/// With the server program for Linux, the WSL distributions of this computer are listed too.
+fn start_with(folder: &Path, linux: Option<PathBuf>) -> (Machines, Receiver<()>) {
     let (changed, changes) = channel();
+    let wsl = linux.is_some();
     let machines = Machines::start(Options {
         file: folder.join("machines.json"),
         binaries: ServerBinaries {
             version: "0.1.0".to_owned(),
-            linux_x64: None,
+            linux_x64: linux,
             linux_arm64: None,
         },
         ssh: SshOptions {
@@ -50,7 +56,7 @@ fn start(folder: &Path) -> (Machines, Receiver<()>) {
         askpass: None,
         home: Some(folder.to_owned()),
         tailscale: Some(folder.join("no-tailscale")),
-        wsl: false,
+        wsl,
         on_change: Box::new(move || {
             let _ = changed.send(());
         }),
@@ -180,4 +186,46 @@ fn a_computer_without_tailscale_says_so() {
         machines.snapshot().tailscale,
         Some((TailscalePhase::Missing, None))
     );
+}
+
+/// In a distribution that is there for such tests, see `vanish-ssh/tests/real_wsl.rs`.
+#[test]
+#[ignore = "needs VANISH_TEST_DISTRIBUTION and VANISH_SERVER_BIN"]
+fn a_distribution_is_off_until_it_is_chosen() {
+    let name = std::env::var("VANISH_TEST_DISTRIBUTION").unwrap();
+    let program = PathBuf::from(std::env::var_os("VANISH_SERVER_BIN").unwrap());
+    let folder = tempfile::tempdir().unwrap();
+    let until = |machines: &Machines, changes: &Receiver<()>, wanted: &Way| {
+        loop {
+            let snapshot = machines.snapshot();
+            let row = snapshot
+                .machines
+                .iter()
+                .find(|row| row.kind == MachineKind::Wsl && row.address == name);
+            if let Some(row) = row.filter(|row| row.way == *wanted) {
+                return row.clone();
+            }
+            println!("{:?}", row.map(|row| row.way.clone()));
+            changes.recv_timeout(Duration::from_secs(120)).unwrap();
+        }
+    };
+    let (machines, changes) = start_with(folder.path(), Some(program.clone()));
+    let row = until(&machines, &changes, &Way::Off);
+    assert!(!row.enabled && row.url.is_none());
+    assert!(
+        !folder.path().join("machines.json").exists(),
+        "nobody chose"
+    );
+
+    wait(machines.set_enabled(row.id.clone(), true)).unwrap();
+    let row = until(&machines, &changes, &Way::Open);
+    assert!(row.managed && row.url.unwrap().starts_with("ws://127.0.0.1:"));
+    assert_eq!(row.version.as_deref(), Some("0.1.0"));
+    drop(machines);
+
+    // The next start of the app opens the way by itself.
+    let (machines, changes) = start_with(folder.path(), Some(program));
+    let row = until(&machines, &changes, &Way::Open);
+    wait(machines.remove(row.id.clone(), true)).unwrap();
+    assert!(!until(&machines, &changes, &Way::Off).enabled);
 }
