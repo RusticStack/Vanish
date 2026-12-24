@@ -78,13 +78,13 @@ function Task(props: { server: string; task: TaskRow; onEdit: () => void; onRequ
           <View class="flex-row flex-wrap items-center gap-x-2 gap-y-1">
             <Text class="text-xs text-foreground">{`${props.task.schedule} · ${next()}`}</Text>
             <Text class="text-xs text-muted-foreground">{props.task.projectTitle}</Text>
-            {state() ? <Badge variant={state()!.variant} label={state()!.label} /> : null}
-            {props.task.chat ? (
-              <Button size="xs" variant="link" label={props.task.chat.title} accessibilityLabel={`Open the thread ${props.task.chat.title}`} onPress={() => navigate({ name: "chat", chat: { server: props.server, thread: props.task.chat!.thread } })} />
-            ) : null}
-            {props.task.madeIn ? (
-              <Button size="xs" variant="link" label={`Scheduled by ${props.task.madeIn.title}`} onPress={() => navigate({ name: "chat", chat: { server: props.server, thread: props.task.madeIn!.thread } })} />
-            ) : null}
+            <If when={state()}><Badge variant={state()!.variant} label={state()!.label} /></If>
+            <If when={props.task.chat}>
+              <Button size="xs" variant="link" label={props.task.chat!.title} accessibilityLabel={`Open the thread ${props.task.chat!.title}`} onPress={() => navigate({ name: "chat", chat: { server: props.server, thread: props.task.chat!.thread } })} />
+            </If>
+            <If when={props.task.madeIn}>
+              <Button size="xs" variant="link" label={`Scheduled by ${props.task.madeIn!.title}`} onPress={() => navigate({ name: "chat", chat: { server: props.server, thread: props.task.madeIn!.thread } })} />
+            </If>
           </View>
           {props.task.error ? <Text class="text-xs text-destructive-foreground">{props.task.error}</Text> : null}
         </View>
@@ -172,16 +172,14 @@ function ServerTasks(props: { server: string; onEdit: (id: string) => void; onRe
       <SettingsGroup title={several() ? serverName(props.server) : undefined}>
         <If when={list()} else={<LoadingRows rows={2} />}>
           {(state) =>
-            state().error ? (
-              <FailedRow title="Could not load the scheduled tasks" error={state().error!} onRetry={() => settingsData().Tasks.now(props.server)} />
-            ) : (
+            <If when={!state().error} else={<FailedRow title="Could not load the scheduled tasks" error={state().error!} onRetry={() => settingsData().Tasks.now(props.server)} />}>
               <View>
-                {shown().length === 0 ? <SettingsRow title="No scheduled tasks" description={state().tasks.length === 0 ? "New task makes the first one." : "None belongs to this project."} /> : null}
+                <If when={shown().length === 0}><SettingsRow title="No scheduled tasks" description={state().tasks.length === 0 ? "New task makes the first one." : "None belongs to this project."} /></If>
                 <Each of={shown()} key={(task) => task.id}>
                   {(task) => <Task server={props.server} task={task()} onEdit={() => props.onEdit(task().id)} onRequests={() => props.onRequests(task())} />}
                 </Each>
               </View>
-            )
+            </If>
           }
         </If>
       </SettingsGroup>

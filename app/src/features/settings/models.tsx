@@ -135,9 +135,9 @@ export function ModelPicker(props: {
           if (model) props.onChange({ instanceId: model.instanceId, model: model.model });
         }}
       />
-      {props.selection && chosen() && chosen()!.options.length > 0 ? (
-        <Traits model={chosen()!} selection={props.selection} label={props.label} disabled={props.disabled ?? false} onChange={props.onChange} />
-      ) : null}
+      <If when={props.selection && chosen() && chosen()!.options.length > 0}>
+        <Traits model={chosen()!} selection={props.selection!} label={props.label} disabled={props.disabled ?? false} onChange={props.onChange} />
+      </If>
     </View>
   );
 }

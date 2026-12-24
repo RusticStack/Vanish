@@ -87,26 +87,29 @@ export function History(props: { server: string }) {
         {(shown) => (
           <View>
             {shown().error || history.error() ? <Text class="border-b border-border px-4 py-2 text-xs text-warning-foreground">{history.error() ?? shown().error}</Text> : null}
-            {shown().buckets.length === 0 ? (
+            <If
+              when={shown().buckets.length === 0}
+              else={
+                <View class="flex-row flex-wrap border-b border-border">
+                  <Bars
+                    title="CPU"
+                    most={`Highest: ${percent(most((bucket) => bucket.peak))}`}
+                    buckets={shown().buckets}
+                    series={[{ name: "Average", color: "bg-info", of: (bucket) => bucket.cpu }, { name: "Peak", color: "bg-info/40", of: (bucket) => bucket.peak }]}
+                    label={(bucket) => `${clock(bucket.at)}: ${percent(bucket.cpu)} on average, ${percent(bucket.peak)} at most`}
+                  />
+                  <Bars
+                    title="Reads and writes"
+                    most={`Highest: ${bytesText(most((bucket) => Math.max(bucket.read, bucket.write)))}`}
+                    buckets={shown().buckets}
+                    series={[{ name: "Read", color: "bg-success", of: (bucket) => bucket.read }, { name: "Written", color: "bg-warning", of: (bucket) => bucket.write }]}
+                    label={(bucket) => `${clock(bucket.at)}: ${bytesText(bucket.read)} read, ${bytesText(bucket.write)} written`}
+                  />
+                </View>
+              }
+            >
               <None>Nothing was measured in this time yet.</None>
-            ) : (
-              <View class="flex-row flex-wrap border-b border-border">
-                <Bars
-                  title="CPU"
-                  most={`Highest: ${percent(most((bucket) => bucket.peak))}`}
-                  buckets={shown().buckets}
-                  series={[{ name: "Average", color: "bg-info", of: (bucket) => bucket.cpu }, { name: "Peak", color: "bg-info/40", of: (bucket) => bucket.peak }]}
-                  label={(bucket) => `${clock(bucket.at)}: ${percent(bucket.cpu)} on average, ${percent(bucket.peak)} at most`}
-                />
-                <Bars
-                  title="Reads and writes"
-                  most={`Highest: ${bytesText(most((bucket) => Math.max(bucket.read, bucket.write)))}`}
-                  buckets={shown().buckets}
-                  series={[{ name: "Read", color: "bg-success", of: (bucket) => bucket.read }, { name: "Written", color: "bg-warning", of: (bucket) => bucket.write }]}
-                  label={(bucket) => `${clock(bucket.at)}: ${bytesText(bucket.read)} read, ${bytesText(bucket.write)} written`}
-                />
-              </View>
-            )}
+            </If>
             <Heads cols={cols} />
             {shown().rows.length === 0 ? <None>No process was measured in this time.</None> : null}
             <Each of={shown().rows} key={(row) => row.key}>

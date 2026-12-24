@@ -105,7 +105,14 @@ export function McpForm(props: McpFormProps) {
             onChange={(value) => change({ command: value === "command" })}
           />
         ) : null}
-        {draft().command ? (
+        <If
+          when={draft().command}
+          else={
+            <Field label="URL" error={at("url")}>
+              <Input accessibilityLabel="URL" placeholder="https://" value={draft().url} invalid={at("url") !== undefined} onChange={(url) => change({ url })} onSubmit={() => void submit()} />
+            </Field>
+          }
+        >
           <View class="gap-4">
             <Field label="Command" error={at("program")}>
               <Input accessibilityLabel="Command" placeholder="npx" value={draft().program} invalid={at("program") !== undefined} onChange={(program) => change({ program })} onSubmit={() => void submit()} />
@@ -114,17 +121,13 @@ export function McpForm(props: McpFormProps) {
               <Input multiline accessibilityLabel="Arguments, one per line" value={draft().args} onChange={(args) => change({ args })} />
             </Field>
           </View>
-        ) : (
-          <Field label="URL" error={at("url")}>
-            <Input accessibilityLabel="URL" placeholder="https://" value={draft().url} invalid={at("url") !== undefined} onChange={(url) => change({ url })} onSubmit={() => void submit()} />
-          </Field>
-        )}
+        </If>
         <View class="gap-2">
           <View class="flex-row items-center gap-2">
             <Text class="min-w-0 flex-1 text-sm font-medium text-foreground">{draft().command ? "Environment variables" : "Headers"}</Text>
             <Button size="sm" variant="outline" icon="plus" label={draft().command ? "Add variable" : "Add header"} onPress={() => change({ variables: [...draft().variables, newVariable()] })} />
           </View>
-          <Each of={draft().variables}>
+          <Each of={draft().variables} key="index">
             {(variable, index) => (
               <VariableRow
                 variable={variable()}
@@ -137,7 +140,7 @@ export function McpForm(props: McpFormProps) {
           </Each>
           <Text class="text-xs text-muted-foreground">{`Write ${REFERENCE} to read a value from the server's variables instead of saving it here.`}</Text>
         </View>
-        {draft().command ? null : (
+        <If when={!draft().command}>
           <View class="gap-3">
             <View class="flex-row items-center gap-3">
               <Text class="min-w-0 flex-1 text-sm font-medium text-foreground">Client registration</Text>
@@ -173,7 +176,7 @@ export function McpForm(props: McpFormProps) {
               )}
             </If>
           </View>
-        )}
+        </If>
         {props.draft.dropped.length > 0 ? <Text class="text-xs text-muted-foreground">{`Vanish does not take over these settings: ${props.draft.dropped.join(", ")}.`}</Text> : null}
         {failure() ? <Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="polite">{failure()}</Text> : null}
       </ScrollArea>

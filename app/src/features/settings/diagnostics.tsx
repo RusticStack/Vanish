@@ -13,8 +13,8 @@ export function DiagnosticsPage() {
   const shown = () => client().connections().filter((server) => server.server === oneServer());
   return (
     <PageColumn wide>
-      {client().connections().length > 1 ? <ScopeBar one /> : null}
-      {shown().length === 0 ? <EmptyState icon="activity" title="No server" description="Connect a server under Environments to see what it does." /> : null}
+      <If when={client().connections().length > 1}><ScopeBar one /></If>
+      <If when={shown().length === 0}><EmptyState icon="activity" title="No server" description="Connect a server under Environments to see what it does." /></If>
       <Each of={shown()} key={(server) => server.server}>
         {(server) => (
           <If

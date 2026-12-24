@@ -81,7 +81,12 @@ export function Processes(props: { server: string }) {
                 <View class="min-h-9 flex-row items-center gap-3 border-t border-border px-4 hover:bg-muted" role="group" accessibilityLabel={`${row().name}, ${row().kind}`}>
                   <View class={cellClass(cols[0]!)} style={{ paddingLeft: Math.min(row().depth, 7) * 12 }}>
                     <View class="flex-row items-center gap-1">
-                      {row().children ? (
+                      <If
+                        when={row().children}
+                        else={
+                          <View class="w-6" />
+                        }
+                      >
                         <Button
                           size="icon-xs"
                           variant="ghost-muted"
@@ -90,9 +95,7 @@ export function Processes(props: { server: string }) {
                           accessibilityLabel={`Processes of ${row().name}`}
                           onPress={() => mark(folded, row().key, !folded().has(row().key))}
                         />
-                      ) : (
-                        <View class="w-6" />
-                      )}
+                      </If>
                       <Text class="min-w-0 flex-1 text-xs font-medium text-foreground truncate" tooltip={tooltip(row().command)}>{row().name}</Text>
                     </View>
                   </View>
@@ -105,12 +108,12 @@ export function Processes(props: { server: string }) {
                   {number(5, () => rate(row().write))}
                   {number(6, () => String(row().pid))}
                   <View class={cellClass(cols[7]!)}>
-                    {row().canStop ? (
+                    <If when={row().canStop}>
                       <View class="flex-row">
                         <Button size="xs" variant="ghost-muted" label="Stop" accessibilityLabel={`Stop ${row().name} ${row().pid}`} disabled={stopping().has(row().key)} onPress={() => void stop(row(), false)} />
                         <Button size="xs" variant="ghost-destructive" label="Kill" accessibilityLabel={`Kill ${row().name} ${row().pid}`} disabled={stopping().has(row().key)} onPress={() => void stop(row(), true)} />
                       </View>
-                    ) : null}
+                    </If>
                   </View>
                 </View>
               )}

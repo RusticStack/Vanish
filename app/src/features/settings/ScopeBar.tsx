@@ -18,29 +18,32 @@ export function ScopeBar(props: { projects?: boolean; one?: boolean }) {
   return (
     <View class="flex-row flex-wrap items-center gap-2 px-1" role="group" accessibilityLabel="Whose settings these are">
       <Text class="text-sm text-muted-foreground">{props.one ? "Showing" : "Applying settings for"}</Text>
-      {props.one ? null : props.projects === false ? (
+      <If
+        when={props.one ? null : props.projects === false}
+        else={
+          <Select
+            size="compact"
+            class="max-w-64"
+            accessibilityLabel="Project"
+            value={scope().project ? `${scope().server}/${scope().project}` : ALL}
+            options={[
+              { value: ALL, label: "All projects" },
+              ...projects().map((project) => ({
+                value: `${project.server}/${project.id}`,
+                label: project.title,
+                description: several() ? label(project.server) : undefined,
+              })),
+            ]}
+            onChange={(value) => {
+              const project = projects().find((entry) => `${entry.server}/${entry.id}` === value);
+              setScope(project ? { server: project.server, project: project.id } : {});
+            }}
+          />
+        }
+      >
         <Text class="text-sm text-foreground">all projects</Text>
-      ) : (
-        <Select
-          size="compact"
-          class="max-w-64"
-          accessibilityLabel="Project"
-          value={scope().project ? `${scope().server}/${scope().project}` : ALL}
-          options={[
-            { value: ALL, label: "All projects" },
-            ...projects().map((project) => ({
-              value: `${project.server}/${project.id}`,
-              label: project.title,
-              description: several() ? label(project.server) : undefined,
-            })),
-          ]}
-          onChange={(value) => {
-            const project = projects().find((entry) => `${entry.server}/${entry.id}` === value);
-            setScope(project ? { server: project.server, project: project.id } : {});
-          }}
-        />
-      )}
-      {several() ? (
+      </If>
+      <If when={several()}>
         <View class="flex-row items-center gap-2">
           <Text class="text-sm text-muted-foreground">{props.one ? "the server" : scope().server ? "on" : "across"}</Text>
           <Select
@@ -55,7 +58,7 @@ export function ScopeBar(props: { projects?: boolean; one?: boolean }) {
             onChange={(value) => setScope(value === ALL ? {} : { server: value })}
           />
         </View>
-      ) : null}
+      </If>
     </View>
   );
 }
