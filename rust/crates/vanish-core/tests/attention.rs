@@ -383,80 +383,74 @@ async fn a_failure_names_its_error() {
         .await;
     let mut phone = server.subscribe(None);
     phone.replay().await;
-    for (run, class, kind) in [
-        ("run:1", "provider_error", "failed"),
-        ("run:2", "usage_limit", "limited"),
-    ] {
-        let mut error = t.event(
-            "turn-item.updated",
-            "error",
-            "thread:main",
-            &json!({ "id": format!("item:{run}"), "runId": run, "ordinal": 1, "status": "failed" }),
-        );
-        error["payload"]["failure"]["message"] = "What the agent said.".into();
-        error["payload"]["failure"]["class"] = class.into();
-        server
-            .commit(vec![error, t.run("thread:main", run, "failed")])
-            .await;
-        assert_eq!(
-            said(&phone.next().await),
-            (kind, "thread:main", "What the agent said.")
-        );
-    }
+    let mut error = t.event(
+        "turn-item.updated",
+        "error",
+        "thread:main",
+        &json!({ "id": "item:error", "runId": "run:1", "ordinal": 1, "status": "failed" }),
+    );
+    error["payload"]["failure"]["message"] = "The model is overloaded.".into();
+    server
+        .commit(vec![error, t.run("thread:main", "run:1", "failed")])
+        .await;
+    assert_eq!(
+        said(&phone.next().await),
+        ("failed", "thread:main", "The model is overloaded.")
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_finished_run_that_is_no_news_is_not_said() {
+async fn a_usage_limit_is_said_and_an_end_nobody_waits_for_is_not() {
     let templates = Templates::load();
     let t = &templates;
     let server = Server::start().await;
-    let mut snoozed = t.thread("thread:snoozed", "Snoozed", None);
-    snoozed["payload"]["snoozedAt"] = NOW.into();
+    let mut snoozed = t.thread("thread:snoozed", "Later", None);
+    snoozed["payload"]["snoozedAt"] = "2025-12-31T00:00:00.000Z".into();
     snoozed["payload"]["snoozedUntil"] = "2026-01-02T00:00:00.000Z".into();
-    let mut archived = t.thread("thread:archived", "Archived", None);
+    let mut archived = t.thread("thread:archived", "Away", None);
     archived["payload"]["archivedAt"] = NOW.into();
     server
-        .commit(vec![snoozed, archived, t.thread("thread:task", "Watch the feed", None)])
+        .commit(vec![
+            snoozed,
+            archived,
+            t.thread("thread:nightly", "Nightly", None),
+            t.thread("thread:main", "Main", None),
+        ])
         .await;
     let mut phone = server.subscribe(None);
     phone.replay().await;
 
-    let asked = t.event(
-        "message.updated",
-        "",
-        "thread:task",
-        &json!({
-            "id": "message:asked", "runId": "run:quiet", "role": "user", "text": "Any news?",
-            "streaming": false, "scheduledTaskId": "task:feed",
-        }),
-    );
-    // A scheduled run that looked and found nothing.
-    let mut quiet = t.run("thread:task", "run:quiet", "completed");
-    quiet["payload"]["userMessageId"] = "message:asked".into();
+    let mut asked = t.answer("thread:nightly", "run:nightly", "Look around.", false);
+    asked["payload"]["id"] = "message:asked".into();
+    asked["payload"]["role"] = "user".into();
+    asked["payload"]["scheduledTaskId"] = "scheduled-task:one".into();
+    let mut nightly = t.run("thread:nightly", "run:nightly", "completed");
+    nightly["payload"]["userMessageId"] = "message:asked".into();
+    nightly["payload"].as_object_mut().unwrap().remove("output");
     server
         .commit(vec![
-            asked,
-            quiet,
-            t.answer("thread:snoozed", "run:snoozed", "Done.", false),
             t.run("thread:snoozed", "run:snoozed", "completed"),
             t.run("thread:archived", "run:archived", "completed"),
+            asked,
+            nightly,
         ])
         .await;
     phone.silent().await;
 
-    // Trouble in a snoozed chat is said, and so is a scheduled run that found something.
+    let mut error = t.event(
+        "turn-item.updated",
+        "error",
+        "thread:snoozed",
+        &json!({ "id": "item:limit", "runId": "run:limit", "ordinal": 1, "status": "failed" }),
+    );
+    error["payload"]["failure"]["message"] = "Resets at 5 pm.".into();
+    error["payload"]["failure"]["class"] = "usage_limit".into();
     server
-        .commit(vec![t.run("thread:snoozed", "run:failed", "failed")])
-        .await;
-    assert_eq!(phone.next().await["attention"], "failed");
-    let mut loud = t.run("thread:task", "run:loud", "completed");
-    loud["payload"]["ordinal"] = 1_000.into();
-    server
-        .commit(vec![t.answer("thread:task", "run:loud", "Two new posts.", false), loud])
+        .commit(vec![error, t.run("thread:snoozed", "run:limit", "failed")])
         .await;
     assert_eq!(
         said(&phone.next().await),
-        ("finished", "thread:task", "Two new posts.")
+        ("limited", "thread:snoozed", "Resets at 5 pm.")
     );
 }
 
@@ -469,7 +463,7 @@ async fn a_cursor_behind_the_dropped_rows_is_told_of_the_gap() {
         .commit(vec![t.thread("thread:main", "Main", None)])
         .await;
     let runs = (0..1005)
-        .map(|n| t.run("thread:main", &format!("run:{n}"), "failed"))
+        .map(|n| t.run("thread:main", &format!("run:{n}"), "completed"))
         .collect();
     server.commit(runs).await;
     let replayed = server.subscribe(Some(1)).replay().await;

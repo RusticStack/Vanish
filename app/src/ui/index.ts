@@ -30,6 +30,7 @@ export * from "./panel-row";
 export * from "./popover";
 export * from "./progress";
 export * from "./editor-icon";
+export * from "./language-icon";
 export * from "./provider-icon";
 export * from "./radio";
 export * from "./row";

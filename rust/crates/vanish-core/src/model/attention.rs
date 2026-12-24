@@ -18,7 +18,7 @@ pub const ATTENTION_QUEUE: usize = 64;
 pub enum AttentionKind {
     Finished,
     Failed,
-    /// Failed because the account's usage limit is reached.
+    /// A run ended at a usage limit.
     Limited,
     Approval,
     Question,

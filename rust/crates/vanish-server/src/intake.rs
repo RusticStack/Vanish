@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use indexmap::IndexMap;
 use serde_json::Value;
-use vanish_assets::{Assets, ClaimError};
+use vanish_assets::{Assets, ClaimError, extracted_text_path};
 use vanish_contracts::{
     ChatAttachment, CommandId, ComposerContextRecord, OrchestrationMessageContext,
     OrchestrationV2Actor, OrchestrationV2Command as Client, OrchestrationV2DomainEvent,
@@ -430,10 +430,17 @@ impl Intake {
                 } else {
                     "file"
                 };
+                let text = extracted_text_path(&path)
+                    .filter(|text| text.exists())
+                    .map(|text| {
+                        let text = quoted(&text.to_string_lossy());
+                        format!(" (text extracted to: {text})")
+                    });
                 references.push(format!(
-                    "Attached {kind} {}: {}",
+                    "Attached {kind} {}: {}{}",
                     quoted(name_of(file)),
-                    quoted(&path)
+                    quoted(&path),
+                    text.unwrap_or_default()
                 ));
             }
             if references.is_empty() {
