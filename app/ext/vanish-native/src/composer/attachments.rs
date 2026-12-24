@@ -376,7 +376,7 @@ impl Shared {
                     told.show_attachments();
                 }
             });
-            // The upload is dropped, and so ended, with this task.
+            // The reply is dropped, and the upload ended, with this task.
             let result = (&mut upload.reply).await;
             progress.cancel();
             let stage = match result {

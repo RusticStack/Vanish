@@ -3,6 +3,9 @@ import { computed, effect, setTheme, type Theme } from "nsh";
 import theme from "../../theme.json";
 import { setting } from "./settings";
 
+/** How wide the rows of a chat and its composer get, by the setting. */
+export const chatWidths = { comfortable: "max-w-184", wide: "max-w-[1152px]", full: "max-w-none" } as const;
+
 type Rgba = [r: number, g: number, b: number, a: number];
 
 const BLACK: Rgba = [0, 0, 0, 1];

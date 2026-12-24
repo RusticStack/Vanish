@@ -72,7 +72,7 @@ export interface ComposerUsageWindow {
 
 export interface ComposerProvider {
   instanceId: string;
-  driver: Provider;
+  driver?: Provider | null;
   label: string;
   problem?: string | null;
   models: (ComposerModel)[];
