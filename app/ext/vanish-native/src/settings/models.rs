@@ -126,10 +126,7 @@ impl ModelChoices {
     }
 
     /// Hears every later list.
-    pub fn on_change(
-        server: String,
-        #[args(models)] listener: Callback<Vec<ModelChoice>>,
-    ) -> Stop {
+    pub fn on_change(server: String, #[args(models)] listener: Callback<Vec<ModelChoice>>) -> Stop {
         area::on_change(&MODELS, At::server(server), listener)
     }
 }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use nsh_core::prelude::*;
 use serde_json::{Map, Value, json};
 use vanish_client::contracts::{
-    FilesystemBrowseInput, ProjectEntryKind, ProjectId, ProjectIconOverride, ProjectMutation,
+    FilesystemBrowseInput, ProjectEntryKind, ProjectIconOverride, ProjectId, ProjectMutation,
     ProjectSearchEntriesInput, WorkspaceApproveLayoutCommandsInput,
     WorkspaceApproveLayoutCommandsInputApprovalsItem as Approval, WorkspaceFolderState,
     WorkspaceLayoutCommandsInput, WorkspaceListFoldersInput, WorkspaceScanFoldersInput,
@@ -221,9 +221,8 @@ fn threads<'a>(
     threads: impl Iterator<Item = &'a Arc<ThreadShell>>,
     project: &str,
 ) -> impl Iterator<Item = &'a Arc<ThreadShell>> {
-    threads.filter(move |thread| {
-        thread.project_id.as_str() == project && thread.archived_at.is_none()
-    })
+    threads
+        .filter(move |thread| thread.project_id.as_str() == project && thread.archived_at.is_none())
 }
 
 /// The address of the picture a project brings along. When nobody asked for it yet, the server is
@@ -317,10 +316,9 @@ async fn folders(server: String, project: &str) -> Result<Vec<ProjectFolder>, St
     let scan = WorkspaceScanFoldersInput {
         workspace_root: root.clone(),
     };
-    let listed = live::command(|client| {
-        client.call::<methods::WorkspaceListFolders>(server.clone(), &list)
-    })
-    .await?;
+    let listed =
+        live::command(|client| client.call::<methods::WorkspaceListFolders>(server.clone(), &list))
+            .await?;
     let scanned =
         live::command(|client| client.call::<methods::WorkspaceScanFolders>(server, &scan)).await?;
     Ok(projects::folders(&root, listed.folders, scanned)
@@ -531,7 +529,11 @@ impl ProjectDetails {
             client.call::<methods::WorkspaceLayoutCommands>(ServerKey::new(server), &input)
         })
         .await?;
-        Ok(found.commands.into_iter().map(LayoutCommand::from).collect())
+        Ok(found
+            .commands
+            .into_iter()
+            .map(LayoutCommand::from)
+            .collect())
     }
 
     /// Lets such a command run, or no longer. Send the text on screen, so that a command that
@@ -557,6 +559,10 @@ impl ProjectDetails {
             client.call::<methods::WorkspaceApproveLayoutCommands>(ServerKey::new(server), &input)
         })
         .await?;
-        Ok(found.commands.into_iter().map(LayoutCommand::from).collect())
+        Ok(found
+            .commands
+            .into_iter()
+            .map(LayoutCommand::from)
+            .collect())
     }
 }

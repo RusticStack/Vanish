@@ -148,7 +148,10 @@ pub fn plain<T: 'static>(
 }
 
 /// What TSX sees now: the default without a client.
-pub fn now<S: Default + 'static, T: Clone + Default + 'static>(area: &'static LocalKey<Area<S, T>>, at: &At) -> T {
+pub fn now<S: Default + 'static, T: Clone + Default + 'static>(
+    area: &'static LocalKey<Area<S, T>>,
+    at: &At,
+) -> T {
     area.with(|area| {
         if let Some(open) = area.entries.borrow().get(at) {
             return open.shown.clone();
@@ -158,11 +161,7 @@ pub fn now<S: Default + 'static, T: Clone + Default + 'static>(area: &'static Lo
 }
 
 /// Hears every later value. The subscriptions run from the first listener to the last.
-pub fn on_change<S, T>(
-    area: &'static LocalKey<Area<S, T>>,
-    at: At,
-    listener: Callback<T>,
-) -> Stop
+pub fn on_change<S, T>(area: &'static LocalKey<Area<S, T>>, at: At, listener: Callback<T>) -> Stop
 where
     S: Default + 'static,
     T: JsValue + Clone + PartialEq + Default + 'static,
@@ -176,7 +175,9 @@ where
             let state = S::default();
             let client = live::client();
             Open {
-                sources: client.as_ref().map_or_else(Vec::new, |client| (this.open)(client, &at)),
+                sources: client
+                    .as_ref()
+                    .map_or_else(Vec::new, |client| (this.open)(client, &at)),
                 shown: client.map_or_else(T::default, |client| (this.view)(&client, &at, &state)),
                 state,
                 listeners: Vec::new(),
@@ -191,7 +192,11 @@ where
             let mut entries = this.entries.borrow_mut();
             let open = entries.get_mut(&at)?;
             open.listeners.retain(|(held, _)| *held != id);
-            if open.listeners.is_empty() { entries.remove(&at) } else { None }
+            if open.listeners.is_empty() {
+                entries.remove(&at)
+            } else {
+                None
+            }
         });
         drop(ended);
     })
@@ -239,11 +244,8 @@ impl<S: 'static, T: JsValue + Clone + PartialEq + 'static> Open<S, T> {
 
 /// Changes the state for what did not come from a subscription, such as a command's answer, and
 /// shows it. Nothing happens while no page listens.
-pub fn change<S, T>(
-    area: &'static LocalKey<Area<S, T>>,
-    at: &At,
-    work: impl FnOnce(&mut S),
-) where
+pub fn change<S, T>(area: &'static LocalKey<Area<S, T>>, at: &At, work: impl FnOnce(&mut S))
+where
     S: 'static,
     T: JsValue + Clone + PartialEq + 'static,
 {

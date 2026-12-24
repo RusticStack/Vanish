@@ -117,7 +117,10 @@ mod tests {
         assert!(NOTICES.rows.len() > 100);
         for (row, text) in &NOTICES.rows {
             assert!(
-                NOTICES.texts.get(*text).is_some_and(|text| !text.is_empty()),
+                NOTICES
+                    .texts
+                    .get(*text)
+                    .is_some_and(|text| !text.is_empty()),
                 "{} has no notice",
                 row.key
             );

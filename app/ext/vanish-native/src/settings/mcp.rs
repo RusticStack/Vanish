@@ -11,8 +11,8 @@ use nsh_core::prelude::*;
 use vanish_client::contracts::{
     AgentMcpServer, Empty, McpGatewayServer, McpGatewayServerInput, McpGatewayServers,
     McpGatewayServersInput, McpGatewaySignInCompleteInput, McpGatewaySignOutInput,
-    McpStartupFailureDefinedBy, McpStartupFailureSignIn, ProjectId,
-    ProviderMcpSignInCompleteInput, ProviderMcpSignInStartInput, methods,
+    McpStartupFailureDefinedBy, McpStartupFailureSignIn, ProjectId, ProviderMcpSignInCompleteInput,
+    ProviderMcpSignInStartInput, methods,
 };
 use vanish_client::settings::mcp;
 use vanish_client::{Changes, Client, Pending, Phase, ServerKey};
@@ -648,8 +648,8 @@ fn opened(at: At) {
 /// The pages show what comes of it.
 fn ask_all(at: At) {
     let servers = ask(at.clone());
-    spawn(async move { drop(servers.await) });
-    spawn(async move { drop(ask_found(at).await) });
+    live::keep_running(async move { drop(servers.await) });
+    live::keep_running(async move { drop(ask_found(at).await) });
 }
 
 fn heard(client: &Client, changes: &Changes) {
@@ -675,7 +675,7 @@ fn heard(client: &Client, changes: &Changes) {
             ask_all(at);
         } else if changed.config && basis(client, &at) != old {
             let servers = ask(at);
-            spawn(async move { drop(servers.await) });
+            live::keep_running(async move { drop(servers.await) });
         }
     }
 }
@@ -843,10 +843,9 @@ impl Mcp {
             provider_thread_id: place.provider_thread_id,
             server: name,
         };
-        let started = live::command(|client| {
-            client.call::<methods::ProviderMcpSignInStart>(server, &input)
-        })
-        .await?;
+        let started =
+            live::command(|client| client.call::<methods::ProviderMcpSignInStart>(server, &input))
+                .await?;
         Ok(started.authorization_url)
     }
 
@@ -890,7 +889,7 @@ impl Mcp {
             .await?;
         }
         // The dialog closes now; the rows follow when the servers were looked at.
-        spawn(async move { ask_again(&server).await });
+        live::keep_running(async move { ask_again(&server).await });
         Ok(())
     }
 

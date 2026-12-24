@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use nsh_core::prelude::*;
 use vanish_client::contracts::{OrchestrationV2GetArchivedShellSnapshotInput, methods};
 use vanish_client::settings::archive::{self, Archived, Place, Row};
-use vanish_client::{ChatKey, Changes, Client, Phase, ServerKey, ServerSnapshot, ThreadCommand};
+use vanish_client::{Changes, ChatKey, Client, Phase, ServerKey, ServerSnapshot, ThreadCommand};
 
 use super::SettingsScope;
 use super::projects::{self, ChosenMark};
@@ -114,7 +114,7 @@ fn ask(client: &Client, server: &ServerKey) {
     let input = OrchestrationV2GetArchivedShellSnapshotInput::default();
     let answer = client.call::<methods::GetArchivedShellSnapshot>(server.clone(), &input);
     let server = server.clone();
-    spawn(async move {
+    live::keep_running(async move {
         let answer = answer.await.map(Archived::read);
         let stale = with(|state| {
             let Some(held) = state.servers.get_mut(&server) else {
@@ -197,11 +197,7 @@ fn is_live(server: &ServerSnapshot, thread: &str) -> bool {
     row.is_some_and(|row| row.archived_at.is_none())
 }
 
-fn has_tag(
-    server: &ServerSnapshot,
-    thread: &str,
-    tags: &std::collections::HashSet<&str>,
-) -> bool {
+fn has_tag(server: &ServerSnapshot, thread: &str, tags: &std::collections::HashSet<&str>) -> bool {
     let row = server.chats.threads.get(thread);
     row.and_then(|row| row.tags.as_ref())
         .is_some_and(|own| own.0.iter().any(|tag| tags.contains(tag.trim())))
@@ -286,9 +282,8 @@ fn take(client: &Client, changes: &Changes) {
             || with(|state| {
                 let held = state.servers.get(key);
                 let archived = held.and_then(|held| held.archived.as_ref());
-                archived.is_some_and(|archived| {
-                    what.chats.iter().any(|thread| archived.has(thread))
-                })
+                archived
+                    .is_some_and(|archived| what.chats.iter().any(|thread| archived.has(thread)))
             });
     }
     if changes.server_list {
@@ -375,7 +370,7 @@ impl Archive {
                 state.watchers.is_empty()
             });
             if ended {
-                spawn(async {
+                live::keep_running(async {
                     // The listener's end cannot stop the client's own listening in its call.
                     let ended = with(|state| {
                         if !state.watchers.is_empty() {

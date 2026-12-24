@@ -896,10 +896,7 @@ impl Tasks {
     }
 
     /// Hears every later list.
-    pub fn on_change(
-        server: String,
-        #[args(list)] listener: Callback<Option<TaskList>>,
-    ) -> Stop {
+    pub fn on_change(server: String, #[args(list)] listener: Callback<Option<TaskList>>) -> Stop {
         let at = At::server(server);
         retry(&at);
         area::on_change(&TASKS, at, listener)

@@ -298,7 +298,7 @@ impl ProjectActions {
         let at = At::new(server, project);
         let stop = area::on_change(&ACTIONS, at.clone(), listener);
         if let Some(project) = at.project.clone() {
-            spawn(async move {
+            live::keep_running(async move {
                 // Without its file a project has the actions of its list.
                 if let Ok(file) = project_file::read(at.server.clone(), &project).await {
                     area::change(&ACTIONS, &at, |held| *held = file);
@@ -323,9 +323,11 @@ impl ProjectActions {
             return problem(ActionField::Command, "Enter a command.");
         }
         let preview = draft.preview.trim().to_lowercase();
-        let is_page = ["http://", "https://"]
-            .iter()
-            .any(|start| preview.strip_prefix(start).is_some_and(|rest| !rest.is_empty()));
+        let is_page = ["http://", "https://"].iter().any(|start| {
+            preview
+                .strip_prefix(start)
+                .is_some_and(|rest| !rest.is_empty())
+        });
         if !preview.is_empty() && !is_page {
             return problem(
                 ActionField::Preview,
@@ -366,11 +368,7 @@ impl ProjectActions {
     }
 
     /// Deletes an action, and its shortcut when no other list has it.
-    pub async fn remove(
-        server: String,
-        project: Option<String>,
-        id: String,
-    ) -> Result<(), String> {
+    pub async fn remove(server: String, project: Option<String>, id: String) -> Result<(), String> {
         let at = At::new(server, project);
         let known = known(&at)?;
         let project = known.project.as_deref();

@@ -4,8 +4,7 @@
 use nsh_core::prelude::*;
 use vanish_client::contracts::{
     Empty, ObservabilitySettings, OtlpEndpointCheckInput, OtlpSignal, ResourceTelemetryHistory,
-    ResourceTelemetrySnapshot, ServerTraceDiagnosticsResult,
-    ServerUpdateSettingsInput, methods,
+    ResourceTelemetrySnapshot, ServerTraceDiagnosticsResult, ServerUpdateSettingsInput, methods,
 };
 use vanish_client::settings::diagnostics;
 use vanish_client::{FeedEvent, ServerKey};
@@ -294,12 +293,15 @@ pub struct LogReport {
 impl From<ServerTraceDiagnosticsResult> for LogReport {
     fn from(report: ServerTraceDiagnosticsResult) -> Self {
         let note = diagnostics::log_note(&report);
-        let failures = report.latest_failures.into_iter().map(|failure| FailedSpan {
-            name: failure.name,
-            cause: failure.cause,
-            ms: failure.duration_ms,
-            at: failure.ended_at.epoch_millis() as f64,
-        });
+        let failures = report
+            .latest_failures
+            .into_iter()
+            .map(|failure| FailedSpan {
+                name: failure.name,
+                cause: failure.cause,
+                ms: failure.duration_ms,
+                at: failure.ended_at.epoch_millis() as f64,
+            });
         let common = report
             .common_failures
             .into_iter()
@@ -486,10 +488,8 @@ impl ServerDiagnostics {
     pub async fn history(server: String, minutes: f64) -> Result<UseHistory, String> {
         let input = diagnostics::history_input(minutes);
         let history = live::command(|client| {
-            client.call::<methods::ServerGetResourceTelemetryHistory>(
-                ServerKey::new(server),
-                &input,
-            )
+            client
+                .call::<methods::ServerGetResourceTelemetryHistory>(ServerKey::new(server), &input)
         })
         .await?;
         Ok(UseHistory::from(&history))
@@ -544,10 +544,9 @@ impl ServerDiagnostics {
             signal: signal.into(),
             url: address.to_owned(),
         };
-        let result = live::command(|client| {
-            client.call::<methods::ServerCheckOtlpEndpoint>(server, &input)
-        })
-        .await?;
+        let result =
+            live::command(|client| client.call::<methods::ServerCheckOtlpEndpoint>(server, &input))
+                .await?;
         let (ok, text) = diagnostics::checked(&result);
         Ok(ExportCheck { ok, text })
     }

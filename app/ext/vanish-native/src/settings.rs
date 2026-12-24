@@ -269,8 +269,7 @@ fn read_files(client: &Client) {
         let mut wanted = Vec::new();
         for (server, project) in scopes {
             let known = client.server(server);
-            let connected =
-                known.is_some_and(|server| server.connection.phase == Phase::Connected);
+            let connected = known.is_some_and(|server| server.connection.phase == Phase::Connected);
             if connected && files.insert((server.clone(), project.clone())) {
                 wanted.push((server.clone(), project.clone()));
             }
@@ -278,7 +277,7 @@ fn read_files(client: &Client) {
         wanted
     });
     for (server, project) in wanted {
-        spawn(async move {
+        live::keep_running(async move {
             let file = project_file::read(server.clone(), &project).await;
             with(|state| match file {
                 Ok(ProjectFile::Read(file)) => {
