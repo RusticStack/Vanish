@@ -1,6 +1,6 @@
 // Where the user writes to the agents, and where the agents' requests are answered.
 import { computed, cleanup, effect, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
-import { Button, cx, Icon, toast } from "../../ui";
+import { Button, cx, editableFocus, Icon, toast } from "../../ui";
 import {
   attempt,
   draft,
@@ -16,12 +16,13 @@ import {
   shortcutFor,
   type ChatProps,
 } from "../../shell/api";
+import { AddSecretDialog } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
 import { composing, provideComposing, type NewFile, type Notice, type QueuedMessage, type Stashed, type Suggestion, type Target } from "./data";
 import { Field, type FieldHandle } from "./field";
 import { fixtureComposing } from "./fixture";
 import { AttachButton, PermissionMenu, PlanSwitch, RoundButton, StopButton, UsageMeter } from "./footer";
-import { deliveryFor, LARGE_PASTE, tooLong } from "./logic";
+import { deliveryFor, LARGE_PASTE, tokenText, tooLong } from "./logic";
 import { ModelPicker } from "./model-picker";
 import { editKey, outbox, type Intent } from "./outbox";
 import { questionFlow } from "./question";
@@ -109,12 +110,19 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     out.send(intent);
   };
 
+  // An open chat is ready to be written to, or its request to be answered.
+  queueMicrotask(() => {
+    if (untracked(editableFocus)) return;
+    if (card && untracked(front)) card.focus();
+    else focusField();
+  });
+
   const attach = (files: readonly NewFile[]) => {
     if (question()) {
       toast({ type: "info", title: "This question takes text only" });
       return;
     }
-    void attempt("Could not attach the file", data.attach(files));
+    void attempt("Could not attach the file", data.attach(files).then((links) => links && field?.insert(`${links} `)));
   };
   /** A pasted key never stands in the text: a private file does. */
   const secure = async (pasted: string) => {
@@ -144,6 +152,16 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
     return true;
   };
 
+  const addingSecret = signal(false);
+  const addSecret = async (name: string, value: string): Promise<string | null> => {
+    try {
+      field?.insert(`${await data.storeSecret(name, value)} `);
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  };
+
   const choose = (suggestion: Suggestion) => {
     const trigger = untracked(menu.trigger);
     menu.close();
@@ -159,6 +177,9 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
       case "fork":
         void out.fork();
         break;
+      case "secret":
+        addingSecret.set(true);
+        return;
     }
     focusField();
   };
@@ -224,6 +245,13 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
   const stopping = () => data.turn().phase === "stopping" && !data.turn().stopTimedOut;
   const hasContent = () => (literal() ? text().trim() !== "" : out.hasContent());
   const refuses = () => approvals().length > 0 && draft(key).trim() !== "";
+  const offersCompaction = () => data.compaction() !== null && !literal() && !state.fresh() && !running();
+  const hint = () => {
+    const asked = front();
+    if (asked?.plan) return "Say what to change in the plan";
+    if (approvals().length === 0) return "Ask anything. @ files, $ skills, / commands";
+    return approvals()[0]!.approval!.supportsFeedback ? "Decline and say what to do instead" : "Decline and send a message instead";
+  };
   const button = computed((): { icon: Parameters<typeof RoundButton>[0]["icon"]; label: string; hint: string; disabled: boolean } | null => {
     const flow = question();
     if (flow) return { icon: flow.last() ? "check" : "arrow-right", label: flow.last() ? (flow.count() > 1 ? "Submit answers" : "Submit answer") : "Next question", hint: flow.last() ? "Send the answer" : "Next question", disabled: !flow.complete() || state.answered().has(front()!.id) || !data.connected() };
@@ -238,7 +266,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
       const reason = approvals()[0]!.approval!.supportsFeedback;
       return { icon: "arrow-up", label: reason ? "Decline with this reason" : "Decline and send", hint: reason ? "Declines the request and tells the agent why" : "Declines the request and sends your message", disabled };
     }
-    if (!running()) return { icon: "arrow-up", label: "Send", hint: why ?? "Send", disabled };
+    if (!running()) return { icon: "arrow-up", label: out.compacts() ? "Compact and send" : "Send", hint: why ?? (out.compacts() ? `Summarizes ${tokenText(data.compaction()!)} tokens of history, then sends` : "Send"), disabled };
     const delivery = deliveryFor(data.turn(), data.followUp(), false);
     if (delivery === "queue") return { icon: "list-plus", label: "Queue message", hint: why ?? (data.turn().canSteer ? "Send after this turn. Ctrl-click sends it into the running turn." : "Send after this turn"), disabled };
     return { icon: "corner-up-right", label: "Steer", hint: why ?? "Send into the running turn. Ctrl-click sends it after the turn.", disabled };
@@ -314,7 +342,7 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
                   field = made;
                   if (made && focused) queueMicrotask(made.focus);
                 }}
-                placeholder={question()?.placeholder() ?? "Ask anything. @ files, $ skills, / commands"}
+                placeholder={question()?.placeholder() ?? hint()}
                 accessibilityLabel={question() ? "Your answer" : "Message"}
                 readOnly={question() !== null && !question()!.question().allowCustomAnswer}
                 requiresModifier={setting("composerRequiresModifier")}
@@ -373,8 +401,32 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
               </View>
               {target.chat ? <PermissionMenu data={data} size="sm" disabled={false} onClosed={focusField} /> : null}
             </If>
+            {offersCompaction() ? (
+              <Button
+                variant="ghost-muted"
+                size="sm"
+                icon="minimize-2"
+                label={`${state.keepHistory() ? "Keep" : "Compact"} ${tokenText(data.compaction()!)}`}
+                selected={!state.keepHistory()}
+                accessibilityLabel={`Compact ${tokenText(data.compaction()!)} tokens of history before sending`}
+                hint={state.keepHistory() ? "The next message sends the whole history. Press to summarize it first." : "The next message summarizes the history first, which uses less of your limit. Press to keep all of it."}
+                onPress={() => state.keepHistory.update((on) => !on)}
+              />
+            ) : null}
             {running() ? <StopButton stopping={stopping()} disabled={stopping() || !data.connected()} onPress={stop} /> : null}
-            {button() ? (
+            {button() && question() ? (
+              <Button
+                variant="default"
+                size="sm"
+                label={state.answered().has(front()!.id) ? "Submitting…" : button()!.label}
+                hint={button()!.disabled ? undefined : button()!.hint}
+                disabled={button()!.disabled}
+                onPress={() => {
+                  send("send");
+                  focusField();
+                }}
+              />
+            ) : button() ? (
               <RoundButton
                 icon={button()!.icon}
                 label={button()!.label}
@@ -392,6 +444,14 @@ function ChatComposer(props: { composerKey: string; target: Target }) {
         </View>
         {target.chat === null ? <Strip target={target} data={data} onClosed={focusField} /> : null}
       </View>
+      <AddSecretDialog
+        open={addingSecret()}
+        onAdd={addSecret}
+        onClose={() => {
+          addingSecret.set(false);
+          queueMicrotask(focusField);
+        }}
+      />
       <SuggestionList suggestions={menu} anchor={box()} width={width()} onChoose={choose} />
     </View>
   );

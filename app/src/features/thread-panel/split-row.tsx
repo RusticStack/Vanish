@@ -2,7 +2,7 @@
 import { Text, View, type JSX } from "nsh";
 import { cx, focusRing, Icon, Menu, type IconName, type MenuEntry } from "../../ui";
 
-const cell = "min-h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent disabled:opacity-64";
+const cell = "min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent disabled:opacity-64";
 
 export function SplitRow(props: {
   icon: IconName;
@@ -25,7 +25,7 @@ export function SplitRow(props: {
         onPress={() => props.onPress()}
       >
         <Icon name={props.icon} size="sm" />
-        <Text class="min-w-0 flex-1 truncate text-sm text-foreground">{props.label}</Text>
+        <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{props.label}</Text>
       </View>
       <Menu
         align="end"

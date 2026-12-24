@@ -323,6 +323,10 @@ impl Translator {
         });
     }
 
+    pub(crate) fn echoes_early(&self) -> bool {
+        self.echoes_early
+    }
+
     pub(crate) fn interrupting(&mut self) {
         self.turn.interrupted = true;
     }

@@ -74,9 +74,9 @@ export function Scripts(props: { chat: ChatRef; scripts: readonly Script[] }) {
       <If
         when={props.scripts[0]}
         else={
-          <View class={cx("min-h-7 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)} role="button" focusable accessible accessibilityLabel="Add project script" onPress={() => editing.set(null)}>
+          <View class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)} role="button" focusable accessible accessibilityLabel="Add project script" onPress={() => editing.set(null)}>
             <Icon name="plus" size="sm" />
-            <Text class="text-sm text-foreground">Add project script</Text>
+            <Text class="text-sm font-medium text-foreground">Add project script</Text>
           </View>
         }
       >

@@ -50,6 +50,7 @@ CREATE TABLE outbox (
 );
 CREATE INDEX outbox_pending ON outbox (lane, available_at) WHERE status = 'pending';
 CREATE INDEX outbox_open ON outbox (thread_id) WHERE status IN ('pending', 'running');
+CREATE INDEX outbox_failed ON outbox (thread_id) WHERE status = 'failed';
 CREATE INDEX outbox_settled ON outbox (completed_at) WHERE status IN ('succeeded', 'cancelled');
 CREATE INDEX outbox_command ON outbox (command_id);
 CREATE INDEX outbox_steers ON outbox (thread_id) WHERE type = 'provider-turn.steer';
@@ -89,6 +90,9 @@ CREATE INDEX threads_live ON threads (updated_at)
 CREATE INDEX threads_settled ON threads (settled_at) WHERE settled_at IS NOT NULL;
 CREATE INDEX threads_parent ON threads (parent_id) WHERE parent_id IS NOT NULL;
 CREATE INDEX threads_origin ON threads (origin) WHERE origin IS NOT NULL;
+-- Usage-limit recovery looks for the threads with one armed.
+CREATE INDEX threads_limit_recovery ON threads (id)
+  WHERE json_extract(body, '$.limitRecovery') IS NOT NULL;
 
 -- The thread's shell row, derived after every write that can change it.
 CREATE TABLE shell (
@@ -117,6 +121,9 @@ CREATE TABLE runs (
   body TEXT NOT NULL
 );
 CREATE INDEX runs_owing ON runs (thread_id) WHERE owes = 1;
+-- A restart continuation whose start failed, and may still need its retry.
+CREATE INDEX runs_failed_continuation ON runs (thread_id)
+  WHERE status = 'failed' AND json_extract(body, '$.restartContinuationOfRunId') IS NOT NULL;
 CREATE INDEX runs_thread ON runs (thread_id, ordinal);
 CREATE INDEX runs_ended ON runs (thread_id, completed_at, ordinal);
 CREATE INDEX runs_hidden ON runs (thread_id, status)
@@ -143,6 +150,9 @@ CREATE INDEX items_thread_run ON items (thread_id, run_id);
 CREATE INDEX items_open ON items (thread_id, ordinal)
   WHERE status IN ('pending', 'running', 'waiting');
 CREATE INDEX items_user ON items (thread_id, ordinal) WHERE type = 'user_message';
+-- A steer no agent confirmed reading, whose sender is still to be told.
+CREATE INDEX items_dropped ON items (thread_id, run_id)
+  WHERE type = 'user_message' AND status = 'cancelled';
 CREATE INDEX items_node ON items (node_id) WHERE node_id IS NOT NULL;
 CREATE INDEX items_message ON items (thread_id, json_extract(body, '$.messageId'), ordinal)
   WHERE type IN ('user_message', 'assistant_message');
@@ -168,6 +178,10 @@ CREATE TABLE messages (
 );
 CREATE INDEX messages_thread ON messages (thread_id, created_at, id);
 CREATE INDEX messages_run ON messages (run_id) WHERE run_id IS NOT NULL;
+-- The wakes already sent for a run's delegated tasks.
+CREATE INDEX messages_completion ON messages
+  (thread_id, json_extract(body, '$.delegatedCompletion.parentRunId'))
+  WHERE json_extract(body, '$.delegatedCompletion.parentRunId') IS NOT NULL;
 CREATE INDEX messages_user ON messages (thread_id, json_extract(body, '$.updatedAt'), id)
   WHERE json_extract(body, '$.role') = 'user';
 
@@ -229,6 +243,8 @@ CREATE INDEX subagents_open ON subagents (thread_id)
 CREATE INDEX subagents_owing ON subagents (child_thread_id) WHERE owes = 1;
 CREATE INDEX subagents_thread ON subagents (thread_id);
 CREATE INDEX subagents_child ON subagents (child_thread_id) WHERE child_thread_id IS NOT NULL;
+CREATE INDEX subagents_provider_thread ON subagents (provider_thread_id)
+  WHERE provider_thread_id IS NOT NULL;
 CREATE INDEX subagents_remote ON subagents (thread_id)
   WHERE remote = 1 AND status IN ('pending', 'starting', 'running', 'waiting', 'idle');
 

@@ -70,7 +70,7 @@ FullAccess = "full-access",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderApprovalOption {
     pub decision: ProviderApprovalDecision,
@@ -90,7 +90,7 @@ pub struct ProviderApprovalOption {
     pub scope: Option<lit::Project>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderApprovalPushHooks {
     pub branch: String,
@@ -98,14 +98,14 @@ pub struct ProviderApprovalPushHooks {
     pub commands: Vec<ProviderApprovalPushHooksCommandsItem>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderApprovalPushHooksCommandsItem {
     pub name: String,
     pub command: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UserInputAttachmentAnswerPayload {
     #[serde(deserialize_with = "de_string")]

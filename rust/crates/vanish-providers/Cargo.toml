@@ -11,17 +11,21 @@ workspace = true
 getrandom = "0.4.4"
 indexmap = "2"
 regex-lite = "0.1"
+saphyr-parser = "0.4.1"
+sha2 = "0.11.0"
+tempfile = "3.27.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }
 thiserror = "2.0.24"
 tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "process", "rt", "sync", "time"] }
 tracing = "0.1.45"
+url = "2.5.9"
 vanish-claude = { path = "../vanish-claude" }
 vanish-codex = { path = "../vanish-codex" }
 vanish-acp = { path = "../vanish-acp" }
+vanish-ansi = { path = "../vanish-ansi" }
 vanish-contracts = { path = "../vanish-contracts" }
 vanish-settings = { path = "../vanish-settings" }
 
 [dev-dependencies]
-tempfile = "3.27.0"
 tokio = { version = "1.55.0", features = ["rt-multi-thread"] }

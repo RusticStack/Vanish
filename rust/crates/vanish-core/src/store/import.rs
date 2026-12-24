@@ -3,15 +3,13 @@
 
 use vanish_contracts::{
     ApplicationProjectCreatedEvent, ApplicationProjectCreatedPayload, ApplicationProjectEvent,
-    DateTimeUtc, EventId, OrchestrationV2AppThread,
-    OrchestrationV2DomainEventThreadArchivedType, ThreadId,
+    DateTimeUtc, EventId, OrchestrationV2AppThread, OrchestrationV2DomainEventThreadArchivedType,
+    ThreadId,
 };
 use vanish_db::rusqlite::{Connection, params};
 
 use super::{Tx, commit, load, project, reads, rows};
-use crate::model::{
-    Error, EventBody, EventMeta, Imported, ImportedThread, ProjectRecord, Records,
-};
+use crate::model::{Error, EventBody, EventMeta, Imported, ImportedThread, ProjectRecord, Records};
 
 fn invalid(error: impl std::fmt::Display) -> Error {
     Error::StoredRecord {
@@ -128,9 +126,12 @@ fn project_created(
     record: &ProjectRecord,
     now: DateTimeUtc,
 ) -> Result<ApplicationProjectEvent, Error> {
-    let event_id =
-        EventId::new(format!("event:import:{}:{}", record.project_id.as_str(), now.epoch_millis()))
-            .map_err(invalid)?;
+    let event_id = EventId::new(format!(
+        "event:import:{}:{}",
+        record.project_id.as_str(),
+        now.epoch_millis()
+    ))
+    .map_err(invalid)?;
     Ok(ApplicationProjectEvent::ProjectCreated(Box::new(
         ApplicationProjectCreatedEvent {
             sequence: 0,
