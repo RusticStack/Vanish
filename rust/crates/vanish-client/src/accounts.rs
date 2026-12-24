@@ -463,9 +463,10 @@ pub fn models(config: &ServerConfig, found: &ServerProvider) -> Vec<Model> {
         if !model.is_custom || wanted.is_empty() {
             return None;
         }
-        let same = found.models.iter().find(|other| {
-            !other.is_custom && descriptors(other.capabilities.as_ref()) == wanted
-        });
+        let same = found
+            .models
+            .iter()
+            .find(|other| !other.is_custom && descriptors(other.capabilities.as_ref()) == wanted);
         same.map(|other| other.slug.clone())
     };
     let mut models: Vec<Model> = known
@@ -560,7 +561,11 @@ pub fn add(
     };
     let mut number = 1_u32;
     let (id, folder) = loop {
-        let suffix = if number == 1 { String::new() } else { format!("_{number}") };
+        let suffix = if number == 1 {
+            String::new()
+        } else {
+            format!("_{number}")
+        };
         let room = MAX_ID - agent.driver().len() - 1 - suffix.len();
         let slug = slug.get(..room).unwrap_or(&slug);
         let id = format!("{}_{slug}{suffix}", agent.driver());
@@ -569,7 +574,9 @@ pub fn add(
             .map(|(key, parent)| (key, format!("{parent}/{slug}{suffix}")));
         let is_free = provider(config, &id).is_none()
             && saved(config, &id).is_none()
-            && !folder.as_ref().is_some_and(|(_, folder)| is_folder_used(config, folder));
+            && !folder
+                .as_ref()
+                .is_some_and(|(_, folder)| is_folder_used(config, folder));
         if is_free {
             break (id, folder);
         }
@@ -597,7 +604,10 @@ pub fn add(
         instance_id: id.clone(),
         instance,
     });
-    Ok((id, request(ClientServerSettingsPatch::default(), Some(create))))
+    Ok((
+        id,
+        request(ClientServerSettingsPatch::default(), Some(create)),
+    ))
 }
 
 fn kept_environment(
@@ -789,10 +799,16 @@ pub fn change_models(
         ModelChange::Move { slug, down } => {
             let at = models.iter().position(|model| model.slug == slug);
             let at = at.ok_or(AccountError::ModelGone)?;
-            let to = if down { at.checked_add(1) } else { at.checked_sub(1) };
+            let to = if down {
+                at.checked_add(1)
+            } else {
+                at.checked_sub(1)
+            };
             let mut slugs: Vec<String> = models.iter().map(|model| model.slug.clone()).collect();
             if let Some(to) = to
-                && models.get(to).is_some_and(|other| group(other) == group(&models[at]))
+                && models
+                    .get(to)
+                    .is_some_and(|other| group(other) == group(&models[at]))
             {
                 slugs.swap(at, to);
             }
@@ -803,10 +819,18 @@ pub fn change_models(
             if models.iter().any(|model| model.slug == slug) {
                 return Err(AccountError::ModelExists);
             }
-            let entry = CustomModelEntry { slug, name: None, capabilities: None };
+            let entry = CustomModelEntry {
+                slug,
+                name: None,
+                capabilities: None,
+            };
             Some(own.into_iter().chain([entry]).collect())
         }
-        ModelChange::Edit { slug, name, options_from } => {
+        ModelChange::Edit {
+            slug,
+            name,
+            options_from,
+        } => {
             let mut own = own;
             let entry = own.iter_mut().find(|entry| entry.slug == slug);
             let entry = entry.ok_or(AccountError::ModelGone)?;
@@ -815,7 +839,10 @@ pub fn change_models(
             let before = models.iter().find(|model| model.slug == slug);
             if before.is_none_or(|model| model.options_from != options_from) {
                 let from = options_from.as_deref();
-                let from = found.models.iter().find(|model| Some(model.slug.as_str()) == from);
+                let from = found
+                    .models
+                    .iter()
+                    .find(|model| Some(model.slug.as_str()) == from);
                 entry.capabilities = from.and_then(|model| model.capabilities.clone());
             }
             Some(own)
@@ -917,9 +944,8 @@ pub fn update(found: &ServerProvider) -> Option<Update> {
             command,
             required: is_broken,
             stage,
-            message: progress.or_else(|| {
-                is_broken.then(|| "Files it needs to start are missing.".to_owned())
-            }),
+            message: progress
+                .or_else(|| is_broken.then(|| "Files it needs to start are missing.".to_owned())),
             target: None,
         });
     }

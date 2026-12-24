@@ -16,6 +16,7 @@ mod lifecycle;
 mod logs;
 mod methods;
 mod replay;
+mod repositories;
 mod routes;
 mod rpc;
 mod stopping;
