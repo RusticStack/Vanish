@@ -6,7 +6,7 @@ import { Button, SettingsGroup, toast, tooltip } from "../../../ui";
 import { bytesText } from "../bytes";
 import { LoadingRows, serverValue } from "../servers";
 import { settingsData } from "../source";
-import { cellClass, Facts, Heads, None, type Col } from "./table";
+import { cellClass, Facts, Heads, None, Wide, type Col } from "./table";
 import { percent, rate } from "./words";
 
 const cols: readonly Col[] = [
@@ -74,51 +74,53 @@ export function Processes(props: { server: string }) {
               ]}
             />
             <If when={now().error}><Text class="border-b border-border px-4 py-2 text-xs text-warning-foreground">{now().error}</Text></If>
-            <Heads cols={cols} />
-            <If when={rows().length === 0}><None>No processes.</None></If>
-            <List each={rows()} viewport="parent" keyExtractor={(row) => row.key} accessibilityLabel="Processes">
-              {(row) => (
-                <View class="min-h-9 flex-row items-center gap-3 border-t border-border px-4 hover:bg-muted" role="group" accessibilityLabel={`${row().name}, ${row().kind}`}>
-                  <View class={cellClass(cols[0]!)} style={{ paddingLeft: Math.min(row().depth, 7) * 12 }}>
-                    <View class="flex-row items-center gap-1">
-                      <If
-                        when={row().children}
-                        else={
-                          <View class="w-6" />
-                        }
-                      >
-                        <Button
-                          size="icon-xs"
-                          variant="ghost-muted"
-                          icon={folded().has(row().key) ? "chevron-right" : "chevron-down"}
-                          class="aria-expanded:bg-transparent hover:bg-accent"
-                          expanded={!folded().has(row().key)}
-                          accessibilityLabel={`Processes of ${row().name}`}
-                          onPress={() => mark(folded, row().key, !folded().has(row().key))}
-                        />
+            <Wide>
+              <Heads cols={cols} />
+              <If when={rows().length === 0}><None>No processes.</None></If>
+              <List each={rows()} viewport="parent" keyExtractor={(row) => row.key} accessibilityLabel="Processes">
+                {(row) => (
+                  <View class="min-h-9 flex-row items-center gap-3 border-t border-border px-4 hover:bg-muted" role="group" accessibilityLabel={`${row().name}, ${row().kind}`}>
+                    <View class={cellClass(cols[0]!)} style={{ paddingLeft: Math.min(row().depth, 7) * 12 }}>
+                      <View class="flex-row items-center gap-1">
+                        <If
+                          when={row().children}
+                          else={
+                            <View class="w-6" />
+                          }
+                        >
+                          <Button
+                            size="icon-xs"
+                            variant="ghost-muted"
+                            icon={folded().has(row().key) ? "chevron-right" : "chevron-down"}
+                            class="aria-expanded:bg-transparent hover:bg-accent"
+                            expanded={!folded().has(row().key)}
+                            accessibilityLabel={`Processes of ${row().name}`}
+                            onPress={() => mark(folded, row().key, !folded().has(row().key))}
+                          />
+                        </If>
+                        <Text class="min-w-0 flex-1 text-xs font-medium text-foreground truncate" tooltip={tooltip(row().command)}>{row().name}</Text>
+                      </View>
+                    </View>
+                    <View class={cellClass(cols[1]!)}>
+                      <Text class="text-xs text-muted-foreground truncate">{row().kind}</Text>
+                    </View>
+                    {number(2, () => percent(row().cpu))}
+                    {number(3, () => bytesText(row().memory))}
+                    {number(4, () => rate(row().read))}
+                    {number(5, () => rate(row().write))}
+                    {number(6, () => String(row().pid))}
+                    <View class={cellClass(cols[7]!)}>
+                      <If when={row().canStop}>
+                        <View class="flex-row">
+                          <Button size="xs" variant="ghost-muted" label="Stop" accessibilityLabel={`Stop ${row().name} ${row().pid}`} disabled={stopping().has(row().key)} onPress={() => void stop(row(), false)} />
+                          <Button size="xs" variant="ghost-destructive" label="Kill" accessibilityLabel={`Kill ${row().name} ${row().pid}`} disabled={stopping().has(row().key)} onPress={() => void stop(row(), true)} />
+                        </View>
                       </If>
-                      <Text class="min-w-0 flex-1 text-xs font-medium text-foreground truncate" tooltip={tooltip(row().command)}>{row().name}</Text>
                     </View>
                   </View>
-                  <View class={cellClass(cols[1]!)}>
-                    <Text class="text-xs text-muted-foreground truncate">{row().kind}</Text>
-                  </View>
-                  {number(2, () => percent(row().cpu))}
-                  {number(3, () => bytesText(row().memory))}
-                  {number(4, () => rate(row().read))}
-                  {number(5, () => rate(row().write))}
-                  {number(6, () => String(row().pid))}
-                  <View class={cellClass(cols[7]!)}>
-                    <If when={row().canStop}>
-                      <View class="flex-row">
-                        <Button size="xs" variant="ghost-muted" label="Stop" accessibilityLabel={`Stop ${row().name} ${row().pid}`} disabled={stopping().has(row().key)} onPress={() => void stop(row(), false)} />
-                        <Button size="xs" variant="ghost-destructive" label="Kill" accessibilityLabel={`Kill ${row().name} ${row().pid}`} disabled={stopping().has(row().key)} onPress={() => void stop(row(), true)} />
-                      </View>
-                    </If>
-                  </View>
-                </View>
-              )}
-            </List>
+                )}
+              </List>
+            </Wide>
           </View>
         )}
       </If>
