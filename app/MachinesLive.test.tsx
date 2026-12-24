@@ -36,7 +36,8 @@ async function leave(title: string) {
 async function goOnThere(app: App) {
   await app.waitFor("role:dialog", { state: "gone", ...LONG });
   await app.waitFor("Moving to Laptop", LONG);
-  await app.waitFor("Moving to Laptop", { state: "gone", ...LONG });
+  // Only the thread on the other computer says this.
+  await app.waitFor("Thread moved", LONG);
   await app.waitFor("text:/codex heard Remember the number 42/", LONG);
   await app.waitUntil(() => app.value("label:Message") === "Go on there", LONG);
   // The script looks up on which of the two computers this message arrives.
