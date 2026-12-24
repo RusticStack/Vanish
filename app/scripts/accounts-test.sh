@@ -38,7 +38,7 @@ clean() {
 }
 clean "$program" serve --base-dir "$(windows "$folder/data")" --port "$port" > "$folder/server.log" 2>&1 &
 trap 'curl -s -X POST -H "x-vanish-app: 1" "http://127.0.0.1:$port/api/shutdown" > /dev/null || true; wait; [ -n "${KEEP:-}" ] && echo "kept: $folder" || rm -rf "$folder"' EXIT
-for _ in $(seq 100); do curl -s -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.1; done
+for _ in $(seq 600); do curl -s -o /dev/null "http://127.0.0.1:$port/" && break; sleep 0.2; done
 [ -n "${ONLY_SERVER:-}" ] && { sleep "$ONLY_SERVER"; cat "$folder/server.log"; exit; }
 
 # The app reads ~/.ssh/config, asks Tailscale and saves its list of computers: all in the invented

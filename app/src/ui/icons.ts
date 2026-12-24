@@ -97,6 +97,7 @@ import icon_folder_input from "./icons/folder-input.svg";
 import icon_folder_open from "./icons/folder-open.svg";
 import icon_folder_plus from "./icons/folder-plus.svg";
 import icon_folder_tree from "./icons/folder-tree.svg";
+import icon_folder_x from "./icons/folder-x.svg";
 import icon_gamepad_2 from "./icons/gamepad-2.svg";
 import icon_gauge from "./icons/gauge.svg";
 import icon_gift from "./icons/gift.svg";
@@ -128,6 +129,7 @@ import icon_layers_3 from "./icons/layers-3.svg";
 import icon_leaf from "./icons/leaf.svg";
 import icon_lightbulb from "./icons/lightbulb.svg";
 import icon_link from "./icons/link.svg";
+import icon_linux from "./icons/linux.svg";
 import icon_list_checks from "./icons/list-checks.svg";
 import icon_list_filter from "./icons/list-filter.svg";
 import icon_list_plus from "./icons/list-plus.svg";
@@ -149,6 +151,7 @@ import icon_message_square from "./icons/message-square.svg";
 import icon_message_square_plus from "./icons/message-square-plus.svg";
 import icon_message_square_text from "./icons/message-square-text.svg";
 import icon_messages_square from "./icons/messages-square.svg";
+import icon_mini_pc from "./icons/mini-pc.svg";
 import icon_minimize_2 from "./icons/minimize-2.svg";
 import icon_minus from "./icons/minus.svg";
 import icon_monitor from "./icons/monitor.svg";
@@ -237,6 +240,7 @@ import icon_volume_2 from "./icons/volume-2.svg";
 import icon_volume_x from "./icons/volume-x.svg";
 import icon_whole_word from "./icons/whole-word.svg";
 import icon_workflow from "./icons/workflow.svg";
+import icon_workstation from "./icons/workstation.svg";
 import icon_wrap_text from "./icons/wrap-text.svg";
 import icon_wrench from "./icons/wrench.svg";
 import icon_x from "./icons/x.svg";
@@ -341,6 +345,7 @@ export const icons = {
   "folder-open": icon_folder_open,
   "folder-plus": icon_folder_plus,
   "folder-tree": icon_folder_tree,
+  "folder-x": icon_folder_x,
   "gamepad-2": icon_gamepad_2,
   "gauge": icon_gauge,
   "gift": icon_gift,
@@ -372,6 +377,7 @@ export const icons = {
   "leaf": icon_leaf,
   "lightbulb": icon_lightbulb,
   "link": icon_link,
+  "linux": icon_linux,
   "list-checks": icon_list_checks,
   "list-filter": icon_list_filter,
   "list-plus": icon_list_plus,
@@ -393,6 +399,7 @@ export const icons = {
   "message-square-plus": icon_message_square_plus,
   "message-square-text": icon_message_square_text,
   "messages-square": icon_messages_square,
+  "mini-pc": icon_mini_pc,
   "minimize-2": icon_minimize_2,
   "minus": icon_minus,
   "monitor": icon_monitor,
@@ -481,6 +488,7 @@ export const icons = {
   "volume-x": icon_volume_x,
   "whole-word": icon_whole_word,
   "workflow": icon_workflow,
+  "workstation": icon_workstation,
   "wrap-text": icon_wrap_text,
   "wrench": icon_wrench,
   "x": icon_x,

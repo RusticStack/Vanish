@@ -64,6 +64,8 @@ export interface Account {
   /** Hex, chosen by the owner. */
   color: string | null;
   enabled: boolean;
+  /** The projects that do without it. */
+  offIn: readonly string[];
   /** The model new chats start with, when they start with this account; null for the other accounts. */
   defaultModel: string | null;
   /** The provider's own first account: always there, so it is reset and not removed. */
@@ -161,6 +163,8 @@ export interface AccountsData {
   add(server: string, account: NewAccount): Promise<string>;
   change(server: string, id: string, change: AccountChange): Promise<void>;
   changeModels(server: string, id: string, change: ModelChange): Promise<void>;
+  /** Lets a project use the account like all others, or do without it. */
+  useInProject(server: string, id: string, project: string, used: boolean): Promise<void>;
   /** One account for all new chats of the server, whatever its provider; null lets Vanish choose.
    *  A model comes with it: the one in use when the provider stays the same, else the account's first favorite or shown one. */
   setDefault(server: string, id: string | null): Promise<void>;

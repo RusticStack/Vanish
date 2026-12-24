@@ -90,10 +90,10 @@ pub fn spec(client: &Client, key: &Key, project: Option<&str>) -> TerminalSpec {
     let worktree = thread.and_then(|thread| thread.worktree_path.clone());
     let mut env = indexmap::IndexMap::new();
     if let Some(root) = &root {
-        env.insert("T3CODE_PROJECT_ROOT".to_owned(), root.clone());
+        env.insert("VANISH_PROJECT_ROOT".to_owned(), root.clone());
     }
     if let Some(worktree) = &worktree {
-        env.insert("T3CODE_WORKTREE_PATH".to_owned(), worktree.clone());
+        env.insert("VANISH_WORKTREE_PATH".to_owned(), worktree.clone());
     }
     TerminalSpec {
         thread: key.thread.as_str().into(),

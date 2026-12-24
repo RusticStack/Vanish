@@ -12,7 +12,9 @@ use std::time::Duration;
 
 use indexmap::IndexMap;
 use serde_json::{Value, json};
-use vanish_acp::{Agent, ApiKey, Error, Home, Incoming, Launch, Profile, SessionInfo, SessionOptions, SignIn};
+use vanish_acp::{
+    Agent, ApiKey, Error, Home, Incoming, Launch, Profile, SessionInfo, SessionOptions, SignIn,
+};
 use vanish_contracts::{
     AntigravityAuthMethod, AntigravitySettings, ModelCapabilities, ProviderOptionChoice,
     ProviderOptionDescriptor, RuntimeMode, SelectProviderOptionDescriptor,
@@ -37,16 +39,23 @@ const MAX_FOLDERS: usize = 32;
 const MAX_CHOICES: usize = 64;
 /// The model a chat asks for when the user left the choice to the account.
 const DEFAULT_MODEL: &str = "antigravity-default";
-const WITHOUT_AUTO: [RuntimeMode; 3] =
-    [RuntimeMode::ApprovalRequired, RuntimeMode::AutoAcceptEdits, RuntimeMode::FullAccess];
-const REFRESH_FAILED: &str = "Could not refresh Antigravity models. The previous model list is unchanged.";
+const WITHOUT_AUTO: [RuntimeMode; 3] = [
+    RuntimeMode::ApprovalRequired,
+    RuntimeMode::AutoAcceptEdits,
+    RuntimeMode::FullAccess,
+];
+const REFRESH_FAILED: &str =
+    "Could not refresh Antigravity models. The previous model list is unchanged.";
 
 /// Whose folder the account is.
 #[derive(Debug)]
 enum Place {
     Own(Profile),
     /// The user's own `agy`, used in place.
-    Shared { gemini_dir: PathBuf, app_data_dir: String },
+    Shared {
+        gemini_dir: PathBuf,
+        app_data_dir: String,
+    },
     Unusable(String),
 }
 
@@ -148,13 +157,19 @@ fn thinking(info: &SessionInfo) -> Option<SelectProviderOptionDescriptor> {
     let usable = |id: &str| !id.is_empty() && id == id.trim() && id.chars().count() <= 256;
     let id = option["id"].as_str().filter(|id| usable(id))?;
     let current = option["currentValue"].as_str();
-    let listed = option["options"].as_array()?.iter().flat_map(|entry| match entry["options"].as_array() {
-        Some(group) => group.iter().collect(),
-        None => vec![entry],
-    });
+    let listed =
+        option["options"]
+            .as_array()?
+            .iter()
+            .flat_map(|entry| match entry["options"].as_array() {
+                Some(group) => group.iter().collect(),
+                None => vec![entry],
+            });
     let mut options: Vec<ProviderOptionChoice> = Vec::new();
     for entry in listed {
-        let Some(value) = entry["value"].as_str().filter(|value| usable(value)) else { continue };
+        let Some(value) = entry["value"].as_str().filter(|value| usable(value)) else {
+            continue;
+        };
         if options.iter().any(|known| known.id == value)
             || (options.len() >= MAX_CHOICES && current != Some(value))
         {
@@ -175,7 +190,9 @@ fn thinking(info: &SessionInfo) -> Option<SelectProviderOptionDescriptor> {
         label: bounded(&option["name"], 256).unwrap_or_else(|| id.to_owned()),
         description: bounded(&option["description"], 1024),
         r#type: lit::Select,
-        current_value: current.filter(|value| options.iter().any(|known| known.id == *value)).map(str::to_owned),
+        current_value: current
+            .filter(|value| options.iter().any(|known| known.id == *value))
+            .map(str::to_owned),
         options,
         prompt_injected_values: None,
         role: Some(SelectProviderOptionDescriptorRole::Reasoning),
@@ -185,24 +202,37 @@ fn thinking(info: &SessionInfo) -> Option<SelectProviderOptionDescriptor> {
 fn commands(list: &Value) -> Vec<ServerProviderSlashCommand> {
     let mut commands: Vec<ServerProviderSlashCommand> = Vec::new();
     for command in list.as_array().into_iter().flatten() {
-        let Some(name) = command["name"].as_str().filter(|name| !name.trim().is_empty()) else { continue };
+        let Some(name) = command["name"]
+            .as_str()
+            .filter(|name| !name.trim().is_empty())
+        else {
+            continue;
+        };
         if commands.iter().any(|known| known.name == name) {
             continue;
         }
         let text = |value: &Value| {
-            value.as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned)
+            value
+                .as_str()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned)
         };
         commands.push(ServerProviderSlashCommand {
             name: name.to_owned(),
             description: text(&command["description"]),
-            input: text(&command["input"]["hint"]).map(|hint| ServerProviderSlashCommandInput { hint }),
+            input: text(&command["input"]["hint"])
+                .map(|hint| ServerProviderSlashCommandInput { hint }),
         });
     }
     commands
 }
 
 /// `agy` leaves most of the skills it brings inactive and lists the others as commands.
-fn offered(mut skills: Vec<ServerProviderSkill>, commands: &[ServerProviderSlashCommand]) -> Vec<ServerProviderSkill> {
+fn offered(
+    mut skills: Vec<ServerProviderSkill>,
+    commands: &[ServerProviderSlashCommand],
+) -> Vec<ServerProviderSkill> {
     skills.retain(|skill| {
         skill.scope.as_deref() != Some("system")
             || commands.iter().any(|command| command.name == skill.name)
@@ -217,7 +247,11 @@ fn runtime_modes(info: &SessionInfo) -> Vec<RuntimeMode> {
         .into_iter()
         .flatten()
         .any(|mode| mode["id"] == "auto");
-    if auto { RuntimeMode::ALL.to_vec() } else { WITHOUT_AUTO.to_vec() }
+    if auto {
+        RuntimeMode::ALL.to_vec()
+    } else {
+        WITHOUT_AUTO.to_vec()
+    }
 }
 
 impl Known {
@@ -226,9 +260,14 @@ impl Known {
     fn learn(&mut self, info: &SessionInfo, own_choices: bool) {
         let models = info.models();
         if !models.is_empty() {
-            self.models = models.into_iter().map(|model| (model.id, model.name)).collect();
+            self.models = models
+                .into_iter()
+                .map(|model| (model.id, model.name))
+                .collect();
         }
-        let Some(current) = info.current_model().filter(|model| !model.is_empty()) else { return };
+        let Some(current) = info.current_model().filter(|model| !model.is_empty()) else {
+            return;
+        };
         let mut levels = thinking(info);
         if !own_choices && let Some(levels) = &mut levels {
             // A level this chat chose is not the model's default.
@@ -247,7 +286,11 @@ impl Known {
             .iter()
             .map(|(id, name)| {
                 // Two models can have one name.
-                let shown = if names.contains(&name.as_str()) { format!("{name} ({id})") } else { name.clone() };
+                let shown = if names.contains(&name.as_str()) {
+                    format!("{name} ({id})")
+                } else {
+                    name.clone()
+                };
                 names.push(name);
                 let is_default = self.default_model.as_ref() == Some(id);
                 let levels = self.thinking.get(id).cloned().flatten();
@@ -257,7 +300,10 @@ impl Known {
                     aliases: is_default.then(|| vec![DEFAULT_MODEL.to_owned()]),
                     capabilities: Some(ModelCapabilities {
                         option_descriptors: Some(
-                            levels.into_iter().map(ProviderOptionDescriptor::Select).collect(),
+                            levels
+                                .into_iter()
+                                .map(ProviderOptionDescriptor::Select)
+                                .collect(),
                         ),
                         ..ModelCapabilities::default()
                     }),
@@ -283,19 +329,32 @@ impl AntigravityAccount {
         let home = env::home(base);
         let id = instance.id.as_str();
         let place = match instance.shared_antigravity(&home) {
-            Some((gemini_dir, app_data_dir)) => Place::Shared { gemini_dir, app_data_dir },
-            None if !instance.enabled => Place::Unusable("Antigravity is disabled in Vanish settings.".to_owned()),
+            Some((gemini_dir, app_data_dir)) => Place::Shared {
+                gemini_dir,
+                app_data_dir,
+            },
+            None if !instance.enabled => {
+                Place::Unusable("Antigravity is disabled in Vanish settings.".to_owned())
+            }
             None => sign_in(settings)
-                .and_then(|sign_in| Profile::create(profiles, id, sign_in).map_err(|error| {
+                .and_then(|sign_in| {
+                    Profile::create(profiles, id, sign_in).map_err(|error| {
                     tracing::warn!(instance = id, %error, "could not set up an Antigravity folder");
                     "Could not set up the folder of this Antigravity account.".to_owned()
-                }))
+                })
+                })
                 .map_or_else(Place::Unusable, Place::Own),
         };
         // Accounts of one folder continue each other's chats.
         let key = match &place {
-            Place::Shared { gemini_dir, app_data_dir } => {
-                format!("antigravity:home:{}", gemini_dir.join(app_data_dir).display())
+            Place::Shared {
+                gemini_dir,
+                app_data_dir,
+            } => {
+                format!(
+                    "antigravity:home:{}",
+                    gemini_dir.join(app_data_dir).display()
+                )
             }
             _ => format!("antigravity:instance:{id}"),
         };
@@ -317,7 +376,9 @@ impl AntigravityAccount {
             },
             binary: match binary {
                 "" => "agy".to_owned(),
-                binary => env::expand_home(binary, &home).to_string_lossy().into_owned(),
+                binary => env::expand_home(binary, &home)
+                    .to_string_lossy()
+                    .into_owned(),
             },
             method: settings.auth_method,
             folder: folder.to_owned(),
@@ -377,7 +438,10 @@ impl AntigravityAccount {
     pub fn data_folder(&self) -> Option<PathBuf> {
         match &self.place {
             Place::Own(profile) => Some(profile.directory().join("antigravity-acp")),
-            Place::Shared { gemini_dir, app_data_dir } => Some(gemini_dir.join(app_data_dir)),
+            Place::Shared {
+                gemini_dir,
+                app_data_dir,
+            } => Some(gemini_dir.join(app_data_dir)),
             Place::Unusable(_) => None,
         }
     }
@@ -390,10 +454,19 @@ impl AntigravityAccount {
     pub fn launch(&self) -> Result<Launch, String> {
         let home = match &self.place {
             Place::Own(profile) => Home::Profile(profile),
-            Place::Shared { gemini_dir, app_data_dir } => Home::Shared { gemini_dir, app_data_dir },
+            Place::Shared {
+                gemini_dir,
+                app_data_dir,
+            } => Home::Shared {
+                gemini_dir,
+                app_data_dir,
+            },
             Place::Unusable(reason) => return Err(reason.clone()),
         };
-        let env = self.env.iter().map(|(name, value)| (name.into(), value.into()));
+        let env = self
+            .env
+            .iter()
+            .map(|(name, value)| (name.into(), value.into()));
         Ok(vanish_acp::launch(self.executable(), env, home))
     }
 
@@ -420,20 +493,31 @@ impl AntigravityAccount {
             }
             (_, true) => "Sign in with Google to use Antigravity.".to_owned(),
             (_, false) => {
-                format!("Connect with {} to use Antigravity and load models.", label(self.method))
+                format!(
+                    "Connect with {} to use Antigravity and load models.",
+                    label(self.method)
+                )
             }
         }
     }
 
     fn auth(&self, status: Auth) -> ServerProviderAuth {
-        ServerProviderAuth { r#type: Some(self.method.as_str().to_owned()), ..snapshot::auth(status) }
+        ServerProviderAuth {
+            r#type: Some(self.method.as_str().to_owned()),
+            ..snapshot::auth(status)
+        }
     }
 
     fn blank(&self, mut provider: ServerProvider) -> ServerProvider {
         Presentation {
             interaction_mode_toggle: Some(false),
             conversation_rollback: Some(true),
-            runtime_modes: Some(self.lock().modes.clone().unwrap_or_else(|| WITHOUT_AUTO.to_vec())),
+            runtime_modes: Some(
+                self.lock()
+                    .modes
+                    .clone()
+                    .unwrap_or_else(|| WITHOUT_AUTO.to_vec()),
+            ),
             ..Presentation::default()
         }
         .apply(&mut provider);
@@ -476,7 +560,10 @@ impl AntigravityAccount {
                 tracing::warn!(%error, "agy --version failed");
                 let missing = matches!(error, RunError::NotFound);
                 let message = match error {
-                    RunError::NotFound => "Antigravity is not installed or its executable could not be found.".to_owned(),
+                    RunError::NotFound => {
+                        "Antigravity is not installed or its executable could not be found."
+                            .to_owned()
+                    }
                     RunError::Timeout => format!(
                         "Antigravity did not respond to its local health check within {} seconds.",
                         VERSION_LIMIT.as_secs()
@@ -488,9 +575,14 @@ impl AntigravityAccount {
         };
         let version = version::first_in(&format!("{}\n{}", output.stdout, output.stderr));
         let Some(version) = version.filter(|_| output.code == Some(0)) else {
-            return (true, None, Some("Antigravity could not complete its local health check.".to_owned()));
+            return (
+                true,
+                None,
+                Some("Antigravity could not complete its local health check.".to_owned()),
+            );
         };
-        let old = vanish_acp::parse_version(&version).is_some_and(|version| version < vanish_acp::MINIMUM_VERSION);
+        let old = vanish_acp::parse_version(&version)
+            .is_some_and(|version| version < vanish_acp::MINIMUM_VERSION);
         let error = old.then(|| {
             let [major, minor, patch] = vanish_acp::MINIMUM_VERSION;
             format!(
@@ -533,7 +625,8 @@ impl AntigravityAccount {
             // Older releases listed each thinking level as its own model.
             catalog.apply(&mut models, |slug| {
                 let families = listed.iter().filter(|known| {
-                    slug.strip_prefix(known.as_str()).is_some_and(|rest| rest.starts_with('-'))
+                    slug.strip_prefix(known.as_str())
+                        .is_some_and(|rest| rest.starts_with('-'))
                 });
                 match families.map(String::len).max() {
                     Some(family) if !listed.iter().any(|known| known == slug) => &slug[..family],
@@ -551,14 +644,21 @@ impl AntigravityAccount {
                 },
                 None,
             ),
-            Some(false) => (State::Warning, self.auth(Auth::Unauthenticated), Some(self.sign_in_message())),
+            Some(false) => (
+                State::Warning,
+                self.auth(Auth::Unauthenticated),
+                Some(self.sign_in_message()),
+            ),
             None => (
                 State::Warning,
                 self.auth(Auth::Unknown),
                 Some(if self.uses_google() {
                     "Antigravity is installed. Google account access is not checked yet.".to_owned()
                 } else {
-                    format!("Antigravity is installed. Connect with {} to load models.", label(self.method))
+                    format!(
+                        "Antigravity is installed. Connect with {} to load models.",
+                        label(self.method)
+                    )
                 }),
             ),
         };
@@ -641,17 +741,24 @@ impl AntigravityAccount {
         let folder = tempfile::Builder::new()
             .prefix("vanish-antigravity-")
             .tempdir()
-            .map_err(|error| failed("Could not create an Antigravity setup workspace.".to_owned(), Some(error.into())))?;
+            .map_err(|error| {
+                failed(
+                    "Could not create an Antigravity setup workspace.".to_owned(),
+                    Some(error.into()),
+                )
+            })?;
         match tokio::time::timeout(MODELS_LIMIT, self.read_models(launch, folder.path())).await {
             Ok(Ok(())) => Ok(()),
             Ok(Err(error @ Error::AuthRequired(_))) => {
                 self.signed_out();
-                let message = "Sign in to Antigravity in provider settings before refreshing models.";
+                let message =
+                    "Sign in to Antigravity in provider settings before refreshing models.";
                 Err(failed(message.to_owned(), Some(error)))
             }
             Ok(Err(error)) => Err(failed(REFRESH_FAILED.to_owned(), Some(error))),
             Err(_) => {
-                let message = "Antigravity model refresh timed out. Try again or check Google sign-in.";
+                let message =
+                    "Antigravity model refresh timed out. Try again or check Google sign-in.";
                 Err(failed(message.to_owned(), None))
             }
         }
@@ -661,14 +768,24 @@ impl AntigravityAccount {
         let (mut agent, mut info) = Agent::start(&SessionOptions::new(launch, folder)).await?;
         self.session_started(None, &info, false);
         let current = info.current_model().map(str::to_owned);
-        let option = info.option("model").and_then(|option| option["id"].as_str()).map(str::to_owned);
+        let option = info
+            .option("model")
+            .and_then(|option| option["id"].as_str())
+            .map(str::to_owned);
         if let (Some(current), Some(option)) = (current, option) {
             // The levels of a model are reported only while the session is on it.
-            let others = info.models().into_iter().map(|model| model.id).filter(|id| *id != current);
+            let others = info
+                .models()
+                .into_iter()
+                .map(|model| model.id)
+                .filter(|id| *id != current);
             for model in others {
-                let params = json!({"sessionId": info.session_id, "configId": option, "value": model});
+                let params =
+                    json!({"sessionId": info.session_id, "configId": option, "value": model});
                 let id = agent.request("session/set_config_option", params)?;
-                if answered(&mut agent, &mut info, id).await? && info.current_model() == Some(&model) {
+                if answered(&mut agent, &mut info, id).await?
+                    && info.current_model() == Some(&model)
+                {
                     self.lock().learn(&info, true);
                 }
             }
@@ -679,11 +796,19 @@ impl AntigravityAccount {
     }
 
     /// The skills and commands of a folder, as far as sessions listed any.
-    pub(crate) async fn scan(&self, cwd: &Path) -> Result<(Vec<ServerProviderSkill>, Vec<ServerProviderSlashCommand>), ScanError> {
+    pub(crate) async fn scan(
+        &self,
+        cwd: &Path,
+    ) -> Result<(Vec<ServerProviderSkill>, Vec<ServerProviderSlashCommand>), ScanError> {
         let (sources, folder) = (self.sources.clone(), cwd.to_owned());
         let skills = tokio::task::spawn_blocking(move || sources.skills(&folder))
             .await
-            .unwrap_or_else(|error| Err(ScanError::Unreadable { path: cwd.to_owned(), source: error.into() }))?;
+            .unwrap_or_else(|error| {
+                Err(ScanError::Unreadable {
+                    path: cwd.to_owned(),
+                    source: error.into(),
+                })
+            })?;
         let known = self.lock();
         let commands = known.folders.get(cwd).unwrap_or(&known.commands).clone();
         Ok((offered(skills, &commands), commands))
@@ -706,7 +831,9 @@ async fn answered(agent: &mut Agent, info: &mut SessionInfo, request: i64) -> Re
             Incoming::Notification { params, .. } => info.apply(&params["update"]),
             Incoming::Request { id, .. } => agent.respond_error(&id, -32601, "Method not found")?,
             Incoming::Closed(reason) => {
-                return Err(Error::Transport(reason.unwrap_or_else(|| "Antigravity stopped.".to_owned())));
+                return Err(Error::Transport(
+                    reason.unwrap_or_else(|| "Antigravity stopped.".to_owned()),
+                ));
             }
         }
     }

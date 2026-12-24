@@ -13,6 +13,20 @@ const wait = (ms) => new Promise((go) => setTimeout(go, ms));
 const code = (name, lines) => Array.from({ length: lines }, (_, i) => `export const ${name}${i} = (value: number) => value * ${i} + 1; // line ${i + 1}\n`).join("");
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC";
 
+const example = (name) => readFileSync(new URL(`../ext/vanish-native/src/files/invented/${name}`, import.meta.url));
+/** A second of a deep tone. */
+const tone = () => {
+  const samples = Buffer.from(Array.from({ length: 8000 }, (_, i) => 128 + Math.round(60 * Math.sin(i / 12))));
+  const head = Buffer.alloc(44);
+  head.write("RIFF", 0);
+  head.writeUInt32LE(36 + samples.length, 4);
+  head.write("WAVEfmt ", 8);
+  for (const [value, place, size] of [[16, 16, 4], [1, 20, 2], [1, 22, 2], [8000, 24, 4], [8000, 28, 4], [1, 32, 2], [8, 34, 2]]) head.writeUIntLE(value, place, size);
+  head.write("data", 36);
+  head.writeUInt32LE(samples.length, 40);
+  return Buffer.concat([head, samples]);
+};
+
 const harbor = repository("harbor", {
   ".gitignore": "dist/\n",
   "README.md": "# Harbor\n\nWhat the board shows.\n\n- [ ] Draw the map\n- [x] List the berths\n\n![Logo](assets/logo.png)\n",
@@ -20,6 +34,13 @@ const harbor = repository("harbor", {
   "data/tides.csv": "station,height\n" + Array.from({ length: 2000 }, (_, i) => `station ${i},${i % 7}\n`).join(""),
   "data/raw.bin": randomBytes(4000),
   "docs/notes.md": "One\nTwo\nThree\n",
+  "docs/arrival.mmd": "flowchart LR\n  Ship --> Berth\n  Berth --> Unload\n",
+  "more/release.zip": example("release.zip"),
+  "more/private.zip": example("private.zip"),
+  "more/harbor.sqlite": example("harbor.sqlite"),
+  "more/tides.ipynb": example("tides.ipynb"),
+  "more/horn.wav": tone(),
+  "more/letters.ttf": readFileSync(new URL("../assets/fonts/Inter-Regular.ttf", import.meta.url)),
   "src/deep/only/inner.ts": code("inner", 5),
   "src/berths.ts": code("berth", 60),
   "src/tides.ts": code("tide", 40),
@@ -52,9 +73,9 @@ try {
   await server.chat("thread-harbor", "harbor", "Work in harbor", { branch: "work" });
   await server.chat("thread-wide", "wide", "Work in many files", { branch: "main" });
   await server.chat("thread-plain", "plain", "Work in a plain folder");
-  await server.chat("thread-agent", "agent", "Work with an agent", { branch: "main", model: "slow" });
+  await server.chat("thread-agent", "agent", "Work with an agent", { branch: "main", model: "bench-stream" });
   await turn("thread-agent", agent, { "src/a.ts": code("a", 33), "src/c.ts": code("c", 4) });
-  await wait(9_000);
+  await wait(12_000);
 
   // What the app writes into a file here asks for something to happen outside of it.
   const signal = `${agent}/signal.txt`;
@@ -67,7 +88,7 @@ try {
     if (asked.includes("disk")) writeFileSync(`${agent}/src/a.ts`, "// another program was here\n" + readFileSync(`${agent}/src/a.ts`, "utf8"));
   });
   console.log(`server ${server.url}, process ${server.pid}`);
-  result = await test("FilesLive.test.tsx", server.url, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
+  result = await test("FilesLive.test.tsx", server, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
   unwatchFile(signal);
 
   const read = (...path) => (existsSync(at("work", ...path)) ? readFileSync(at("work", ...path), "utf8") : null);

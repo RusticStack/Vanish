@@ -65,6 +65,7 @@ use crate::host::secret_requests::SecretRequests;
 use crate::host::source::Source;
 use crate::host::task_folders;
 use crate::host::terminals::TerminalHost;
+use crate::host::texts::Texts;
 use crate::host::usage::UsageHost;
 use crate::host::workflows::WorkflowHost;
 use crate::intake::Intake;
@@ -149,6 +150,7 @@ pub(crate) struct Server {
     pub(crate) disk: Disk,
     pub(crate) background: Arc<Background>,
     pub(crate) source: Arc<Source>,
+    pub(crate) texts: Arc<Texts>,
     pub(crate) terminals: TerminalManager,
     #[cfg(target_os = "linux")]
     pub(crate) scopes: Arc<vanish_terminal::process::AgentScopes>,
@@ -384,6 +386,13 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &paths.state_dir,
         &paths.secrets_dir,
     );
+    let texts = Arc::new(Texts::new(
+        providers.clone(),
+        Arc::clone(&settings),
+        disk.git.clone(),
+        github.clone(),
+        &paths,
+    ));
     let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
     let repositories = Arc::new(Repositories::new(Arc::clone(&identities)));
     let core = Core::new(
@@ -513,6 +522,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         runner: Arc::clone(&disk.runner),
         source: Arc::clone(&source.host),
         broadcaster: source.broadcaster.clone(),
+        texts: Arc::clone(&texts),
         assets: assets.clone(),
         terminals: terminals.clone(),
         scheduled: scheduled.clone(),
@@ -573,6 +583,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         task_folders: Arc::clone(&disk.task_folders),
         clones: clones.clone(),
         managed: Arc::clone(workspaces.folders()),
+        texts: Arc::clone(&texts),
         setup_scripts,
         terminals: terminals.clone(),
         providers: providers.clone(),
@@ -619,6 +630,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         disk,
         background,
         source: Arc::new(source),
+        texts,
         terminals,
         #[cfg(target_os = "linux")]
         scopes,
