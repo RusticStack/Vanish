@@ -1,15 +1,10 @@
-//! The state of one tool call, merged from its updates, and the event it becomes.
+//! The state of one tool call, merged from its updates.
 //!
 //! Replaces the tool parts of `runtimeModel.ts`, `adapter.ts` and
 //! `AntigravityProtocol.ts`.
 
-use std::sync::LazyLock;
-
-use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::event::{FileChange, FileOperation, Tool};
-use crate::patch::display_patch;
 use crate::policy::ChangedPaths;
 
 /// Longest text kept from one tool field.
@@ -39,14 +34,6 @@ const READ_PATH_KEYS: [&str; 5] = [
     "File",
     "DirectoryPath",
 ];
-const SUBAGENT_TITLES: [&str; 5] = [
-    "Running start_subagent",
-    "Run start_subagent?",
-    "Running invoke_subagent",
-    "Run invoke_subagent?",
-    "Run invoke_subagent",
-];
-
 /// The last `limit` characters of `text`, marked when something was cut.
 pub(crate) fn keep_tail(text: &str, limit: usize) -> String {
     if text.starts_with(TRUNCATED) && text.len() <= limit + TRUNCATED.len() {
@@ -542,179 +529,6 @@ impl ToolState {
             .collect()
     }
 
-    fn file_changes(&self) -> Vec<FileChange> {
-        let changes: Vec<FileChange> = self
-            .diffs()
-            .into_iter()
-            .filter_map(|diff| {
-                let path = first_text(Some(diff), &["path"])?.to_owned();
-                let new = diff.get("newText").and_then(Value::as_str);
-                let old = diff.get("oldText").and_then(Value::as_str);
-                let (operation, diff) = match (old, new) {
-                    // ACP v1 marks a new file by leaving out the old text.
-                    (None, Some(new)) => (FileOperation::Add, new.to_owned()),
-                    (Some(old), Some(new)) => (FileOperation::Update, unified(old, new)),
-                    (_, None) => (FileOperation::Update, String::new()),
-                };
-                Some(FileChange {
-                    path,
-                    operation,
-                    move_path: None,
-                    diff,
-                })
-            })
-            .collect();
-        if !changes.is_empty() {
-            return changes;
-        }
-        // A full-access edit can report only a path.
-        let kind = self.kind();
-        if !matches!(kind, Some("edit" | "delete" | "move")) {
-            return Vec::new();
-        }
-        let path = self
-            .path()
-            .or_else(|| self.text_field("title").map(str::to_owned));
-        path.map(|path| FileChange {
-            path,
-            operation: if kind == Some("delete") {
-                FileOperation::Delete
-            } else {
-                FileOperation::Update
-            },
-            move_path: None,
-            diff: String::new(),
-        })
-        .into_iter()
-        .collect()
-    }
-
-    fn web_search(&self) -> Option<Tool> {
-        static TITLE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-            Regex::new(r"(?i)^\s*(?:web search|search the web|(?:run(?:ning)?\s+)?(?:web_search|search_web)\s*$)")
-                .ok()
-        });
-        let variant = first_text(self.input(), &["variant"]).map(str::to_ascii_lowercase);
-        let titled = TITLE
-            .as_ref()
-            .zip(self.text_field("title"))
-            .is_some_and(|(regex, title)| regex.is_match(title));
-        let named = variant.is_some_and(|variant| {
-            [
-                "xsearch",
-                "websearch",
-                "web_search",
-                "search_web",
-                "web-search",
-            ]
-            .contains(&variant.as_str())
-        });
-        (titled || named).then(|| Tool::WebSearch {
-            queries: first_text(self.input(), &["query", "search_query", "q"])
-                .map(|query| query.trim().to_owned())
-                .into_iter()
-                .collect(),
-        })
-    }
-
-    /// What this call does, as the client shows it.
-    pub(crate) fn tool(&self, id: &str) -> Tool {
-        if id.starts_with("acp-compaction:") {
-            return Tool::Compaction;
-        }
-        let input = self.input().cloned().unwrap_or_else(|| json!({}));
-        let output = self
-            .fields
-            .get("rawOutput")
-            .or_else(|| self.fields.get("content"))
-            .cloned();
-        let title = self.text_field("title");
-        let kind = self.kind();
-        if let Some((server, tool, input)) = self.mcp() {
-            return Tool::Mcp {
-                server,
-                tool,
-                input,
-                output,
-            };
-        }
-        if let Some(title) = title
-            && SUBAGENT_TITLES.contains(&title)
-            && matches!(kind, None | Some("other"))
-            && !self.meta_flag("is_mcp_tool_call")
-        {
-            return Tool::Subagent {
-                name: title
-                    .trim_start_matches("Running ")
-                    .trim_start_matches("Run ")
-                    .trim_end_matches('?')
-                    .to_owned(),
-                prompt: first_text(Some(&input), &["Prompt", "prompt"]).map(str::to_owned),
-                thread_ids: Vec::new(),
-            };
-        }
-        if !self.diffs().is_empty() || matches!(kind, Some("edit" | "delete" | "move")) {
-            let changes = self.file_changes();
-            if !changes.is_empty() {
-                return Tool::FileChange {
-                    patch: display_patch(&changes),
-                    changes,
-                };
-            }
-        }
-        match kind {
-            Some("execute") => {
-                let output = self
-                    .fields
-                    .get("rawOutput")
-                    .and_then(output_text)
-                    .filter(|text| !text.is_empty())
-                    .or_else(|| self.fields.get("content").and_then(content_text))
-                    .map(|text| keep_tail(&text, TEXT_LIMIT));
-                let cwd = first_text(
-                    self.input(),
-                    &[
-                        "Cwd",
-                        "WorkingDirectory",
-                        "working_dir",
-                        "workingDir",
-                        "cwd",
-                    ],
-                )
-                .or_else(|| {
-                    first_text(self.fields.get("rawOutput"), &["workingDir", "working_dir"])
-                })
-                .map(|cwd| cwd.trim().to_owned());
-                return Tool::Command {
-                    command: self.command().unwrap_or_default(),
-                    cwd,
-                    output,
-                    exit_code: self.exit_code().and_then(|code| i32::try_from(code).ok()),
-                };
-            }
-            Some("search") => {
-                if let Some(search) = self.web_search() {
-                    return search;
-                }
-            }
-            Some("fetch") => {
-                return Tool::WebSearch {
-                    queries: self.path().into_iter().collect(),
-                };
-            }
-            _ => {}
-        }
-        let name = match kind {
-            Some("read") => "Read",
-            _ => title.or(kind).unwrap_or("tool"),
-        };
-        Tool::Other {
-            name: name.to_owned(),
-            input,
-            output,
-        }
-    }
-
     /// What an approval card shows for this call: the command, the paths or the title.
     #[must_use]
     pub fn approval_prompt(&self, request_kind: &str) -> Option<String> {
@@ -753,19 +567,6 @@ impl ToolState {
         }
         self.text_field("title").map(str::to_owned)
     }
-}
-
-/// The text of `content` entries, joined.
-fn content_text(content: &Value) -> Option<String> {
-    let parts: Vec<&str> = content
-        .as_array()?
-        .iter()
-        .filter(|entry| entry["type"] == "content")
-        .filter_map(|entry| entry["content"]["text"].as_str())
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .collect();
-    (!parts.is_empty()).then(|| parts.join("\n"))
 }
 
 /// The hunks that turn `old` into `new`.

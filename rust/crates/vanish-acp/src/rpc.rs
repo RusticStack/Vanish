@@ -108,6 +108,8 @@ pub(crate) fn connect(
                 break;
             }
         }
+        // An agent in this process keeps the other direction open; the end has to be said.
+        let _ = input.shutdown().await;
     });
     tokio::spawn(async move {
         let mut output = BufReader::new(output);
