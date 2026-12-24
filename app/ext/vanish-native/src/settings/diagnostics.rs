@@ -1,16 +1,14 @@
 //! What a server does now, what it used, what its logs tell, and where it sends its telemetry. The
 //! words and rules are in `vanish_client::settings::diagnostics`.
 
-use std::sync::Arc;
-
 use nsh_core::prelude::*;
 use vanish_client::contracts::{
     Empty, ObservabilitySettings, OtlpEndpointCheckInput, OtlpSignal, ResourceTelemetryHistory,
-    ResourceTelemetrySnapshot, ServerConfig, ServerTraceDiagnosticsResult,
+    ResourceTelemetrySnapshot, ServerTraceDiagnosticsResult,
     ServerUpdateSettingsInput, methods,
 };
 use vanish_client::settings::diagnostics;
-use vanish_client::{FeedEvent, ServerKey, ServerSnapshot};
+use vanish_client::{FeedEvent, ServerKey};
 
 use super::area::{self, Area, At};
 use crate::live;
@@ -443,20 +441,6 @@ fn take(view: &mut Option<ProcessView>, event: FeedEvent<ResourceTelemetrySnapsh
     }
 }
 
-fn known(server: &ServerKey) -> Result<Arc<ServerSnapshot>, String> {
-    live::client()
-        .and_then(|client| client.server(server))
-        .ok_or_else(|| "Not connected to a server.".to_owned())
-}
-
-fn config(server: &ServerKey) -> Result<Arc<ServerConfig>, String> {
-    let known = known(server)?;
-    known
-        .config
-        .clone()
-        .ok_or_else(|| format!("{} has not said yet how it is set up.", known.label))
-}
-
 /// The saved addresses, asked from the server: right after they are saved, the client's own
 /// settings may still be the old ones.
 async fn saved(server: &ServerKey) -> Result<ObservabilitySettings, String> {
@@ -525,7 +509,7 @@ impl ServerDiagnostics {
     /// Shows the folder of the logs in the file manager.
     pub async fn open_logs(server: String) -> Result<(), String> {
         let server = ServerKey::new(server);
-        let input = diagnostics::open_logs_input(&known(&server)?)?;
+        let input = diagnostics::open_logs_input(&area::known(&server)?)?;
         live::command(|client| client.call::<methods::ShellOpenInEditor>(server, &input)).await
     }
 
@@ -533,7 +517,7 @@ impl ServerDiagnostics {
     pub async fn exports(server: String) -> Result<Vec<ExportAddress>, String> {
         let server = ServerKey::new(server);
         let saved = saved(&server).await?;
-        let config = config(&server)?;
+        let config = area::config(&server)?;
         let exports = diagnostics::exports(&saved, &config.observability);
         Ok(exports
             .into_iter()

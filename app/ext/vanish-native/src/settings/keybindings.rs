@@ -6,7 +6,7 @@ use vanish_client::settings::keys::{self, Rule};
 use vanish_client::{Client, ServerKey};
 
 use super::area::{self, Area, At};
-use crate::live;
+use crate::live::{self, LiveValue};
 
 /// A command and its shortcut.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
@@ -50,6 +50,22 @@ pub struct KeybindingsState {
 
 thread_local! {
     static RULES: Area<(), Option<KeybindingsState>> = area::plain(|changes| changes.config, read);
+    static IN_USE: LiveValue<Option<Vec<KeyRule>>> = LiveValue::new(
+        |changes| changes.server_list || changes.servers.values().any(|server| server.config),
+        in_use,
+    );
+}
+
+/// The app listens to one server's shortcuts: this computer's, or else the first one's.
+fn in_use(client: &Client) -> Option<Vec<KeyRule>> {
+    let servers = client.servers();
+    let mut told: Vec<_> = servers
+        .iter()
+        .filter_map(|server| Some((server.this_machine, server.config.as_ref()?)))
+        .collect();
+    told.sort_by_key(|(this_machine, _)| !this_machine);
+    let (_, config) = told.first()?;
+    Some(keys::rules(config).into_iter().map(KeyRule::from).collect())
 }
 
 fn read(client: &Client, at: &At, _: &()) -> Option<KeybindingsState> {
@@ -67,6 +83,16 @@ pub struct Keybindings;
 
 #[module]
 impl Keybindings {
+    /// The shortcuts the app itself listens to, or null while no server has said its own.
+    pub fn in_use() -> Option<Vec<KeyRule>> {
+        IN_USE.with(LiveValue::now)
+    }
+
+    /// Hears when those change.
+    pub fn on_in_use(#[args(rules)] listener: Callback<Option<Vec<KeyRule>>>) -> Stop {
+        IN_USE.with(|rules| rules.on_change(listener))
+    }
+
     /// The shortcuts, or null while the server has not said them.
     pub fn now(server: String) -> Option<KeybindingsState> {
         area::now(&RULES, &At::server(server))

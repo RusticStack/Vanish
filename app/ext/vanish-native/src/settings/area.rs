@@ -120,7 +120,7 @@ pub struct Area<S: 'static, T: 'static> {
     next: Cell<u64>,
 }
 
-impl<S, T> Area<S, T> {
+impl<S: 'static, T: 'static> Area<S, T> {
     /// `touches` says which changes of the server alter the view, `open` starts the
     /// subscriptions, `view` builds what TSX sees.
     pub fn new(
@@ -140,7 +140,7 @@ impl<S, T> Area<S, T> {
 }
 
 /// An area without subscriptions, read from the client's state.
-pub fn plain<T>(
+pub fn plain<T: 'static>(
     touches: fn(&ServerChanges) -> bool,
     view: fn(&Client, &At, &()) -> T,
 ) -> Area<(), T> {
@@ -148,7 +148,7 @@ pub fn plain<T>(
 }
 
 /// What TSX sees now: the default without a client.
-pub fn now<S: Default, T: Clone + Default>(area: &'static LocalKey<Area<S, T>>, at: &At) -> T {
+pub fn now<S: Default + 'static, T: Clone + Default + 'static>(area: &'static LocalKey<Area<S, T>>, at: &At) -> T {
     area.with(|area| {
         if let Some(open) = area.entries.borrow().get(at) {
             return open.shown.clone();
@@ -199,6 +199,7 @@ where
 
 fn follow<S, T>(area: &'static LocalKey<Area<S, T>>, this: &Area<S, T>)
 where
+    S: 'static,
     T: JsValue + Clone + PartialEq + 'static,
 {
     if this.hears.borrow().is_some() {
@@ -224,7 +225,7 @@ where
     this.hears.replace(Some(hears));
 }
 
-impl<S, T: JsValue + Clone + PartialEq + 'static> Open<S, T> {
+impl<S: 'static, T: JsValue + Clone + PartialEq + 'static> Open<S, T> {
     fn show(&mut self, value: T) {
         if self.shown == value {
             return;
@@ -243,6 +244,7 @@ pub fn change<S, T>(
     at: &At,
     work: impl FnOnce(&mut S),
 ) where
+    S: 'static,
     T: JsValue + Clone + PartialEq + 'static,
 {
     let Some(client) = live::client() else {
@@ -259,7 +261,7 @@ pub fn change<S, T>(
 /// Starts the subscriptions anew, after one failed for good.
 pub fn again<S, T>(area: &'static LocalKey<Area<S, T>>, at: &At)
 where
-    S: Default,
+    S: Default + 'static,
     T: JsValue + Clone + PartialEq + 'static,
 {
     let Some(client) = live::client() else {
@@ -277,7 +279,7 @@ where
 }
 
 /// Reads `S` as it is, for a command that needs what the page knows.
-pub fn with_state<S: Default, T, R>(
+pub fn with_state<S: Default + 'static, T: 'static, R>(
     area: &'static LocalKey<Area<S, T>>,
     at: &At,
     look: impl FnOnce(&S) -> R,
