@@ -7,6 +7,11 @@
 //! reply with a `usage_update`, takes a second prompt as steering and goes on by itself after
 //! background work; [`turns`], [`steer`] and [`late`] turn that into runs.
 //!
+//! What needs which `agy`: everything here 1.5.0 (`agy acp`, steering by a second prompt), replies
+//! after a turn 1.5.10, copies of a chat 1.5.23 (announced as `session/fork`, see
+//! `canForkThread` of an open session), accounts of their own 1.5.30. Releases older than
+//! [`vanish_acp::MINIMUM_VERSION`] are refused, because they share one sign-in between profiles.
+//!
 //! [`super::replay`] uses the same bridge with an agent that lives in this process.
 #![warn(unused_variables, dead_code)]
 
@@ -16,6 +21,7 @@ mod late;
 mod open;
 mod plans;
 mod process;
+mod reads;
 mod records;
 mod requests;
 mod session;

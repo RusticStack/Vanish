@@ -1270,7 +1270,29 @@ fn the_replay_provider_plays_every_scene() {
 }
 
 /// Tests whose recorded behavior the bridge leaves out on purpose, by a part of the name.
-const LEFT_OUT: &[(&str, &str)] = &[];
+const LEFT_OUT: &[(&str, &str)] = &[
+    ("negotiates native goals (true)", "no goals of other ACP agents"),
+    ("serves confined reads and leaves edits", PARTIAL),
+    ("a silent prompt whose session log", PRIVATE_FILES),
+    ("html_render pages", PRIVATE_FILES),
+    ("classifies an agy exit after", PRIVATE_FILES),
+    ("while a woken swarm worker makes progress", SUBAGENT_FILES),
+    ("keeps a detached subagent running until", SUBAGENT_FILES),
+    ("subagent transcript thinking, typed tools", SUBAGENT_FILES),
+    ("subagent's closing assistant reply", SUBAGENT_FILES),
+    ("reactivates a parked swarm worker", SUBAGENT_FILES),
+    ("adopts a parked worker", SUBAGENT_FILES),
+    ("a reactivated swarm worker parks", SUBAGENT_FILES),
+    ("records the model agy's transcript reports", PRIVATE_FILES),
+    ("native session belongs to another checkout", PRIVATE_FILES),
+    ("once the native log finishes", PRIVATE_FILES),
+    ("on 1.5.1, which does not advertise", "releases before 1.5.30 are refused"),
+];
+
+const PRIVATE_FILES: &str = "read from agy's own files, which are not a documented interface";
+const SUBAGENT_FILES: &str =
+    "the work of a running subagent is only in agy's own files; a listed loss";
+const PARTIAL: &str = "recorded in part: this PC may not create symbolic links";
 
 #[test]
 fn replays_the_antigravity_adapter_tests() {

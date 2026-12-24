@@ -11,8 +11,8 @@ use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use vanish_acp::{
-    Agent, Disposition, Form, Incoming, OwnMcpTools, RpcError, SessionInfo, permission_disposition,
-    question, read_text_file,
+    Agent, Disposition, Form, Incoming, OwnMcpTools, RpcError, SessionInfo,
+    is_forwarded_child_call, permission_disposition, question, read_text_file,
 };
 use vanish_contracts::{
     ModelSelection, OrchestrationV2ProviderFailureClass, OrchestrationV2ProviderThread,
@@ -23,6 +23,7 @@ use super::Shared;
 use super::input::{Memory, Message};
 use super::late::{self, Late, MAX_REQUESTS};
 use super::plans::Plans;
+use super::reads::Reads;
 use super::records::{Records, read};
 use super::requests::{Asked, Place, cancelled, selected};
 use super::settings;
@@ -108,6 +109,7 @@ pub(super) struct State {
     turn: Option<Turn>,
     had_turn: bool,
     late: Late,
+    reads: Reads,
     plans: Plans,
     calls: HashMap<i64, oneshot::Sender<Result<Value, RpcError>>>,
     /// Stopped: what still arrives belongs to nothing.
@@ -158,6 +160,7 @@ impl State {
             turn: None,
             had_turn: false,
             late: Late::default(),
+            reads: Reads::default(),
             plans: Plans::new(),
             calls: HashMap::new(),
             quarantined: false,
@@ -317,7 +320,7 @@ impl State {
         match incoming {
             Incoming::Notification { method, params } => {
                 if method == "session/update" {
-                    self.session_update(&params);
+                    self.session_update(params);
                 }
             }
             Incoming::Request { id, method, params } => self.agent_request(id, method, params),
@@ -362,13 +365,17 @@ impl State {
 
     // Updates of the agent
 
-    fn session_update(&mut self, params: &Value) {
-        let update = &params["update"];
+    fn session_update(&mut self, mut params: Value) {
         if params["sessionId"] != self.info.session_id.as_str()
             || params["_meta"]["isReplay"] == true
         {
             return;
         }
+        self.reads.repair(&mut params["update"]);
+        self.update(&params["update"]);
+    }
+
+    fn update(&mut self, update: &Value) {
         self.info.apply(update);
         let kind = update["sessionUpdate"].as_str().unwrap_or_default();
         if matches!(kind, "available_commands_update" | "config_option_update") {
@@ -489,21 +496,35 @@ impl State {
     }
 
     fn read_file(&mut self, rpc: Value, params: Value) {
+        let path = params["path"].as_str().unwrap_or_default().to_owned();
         let cwd = self.cwd.clone();
         let mut roots = self.policy.extra_roots.clone();
         roots.extend(self.read_roots.iter().cloned());
         self.spawn(async move {
             let result = read_text_file(params, cwd, roots).await;
-            Box::new(move |state: &mut State| match result {
-                Ok(content) => state.respond(&rpc, content),
-                Err((code, message)) => {
-                    if let Some(agent) = &state.agent {
-                        // As above.
-                        let _ = agent.respond_error(&rpc, code, &message);
+            Box::new(move |state: &mut State| {
+                state.read_answered(&path, result.is_ok());
+                match result {
+                    Ok(content) => state.respond(&rpc, content),
+                    Err((code, message)) => {
+                        if let Some(agent) = &state.agent {
+                            // As above.
+                            let _ = agent.respond_error(&rpc, code, &message);
+                        }
                     }
                 }
             }) as Job
         });
+    }
+
+    fn read_answered(&mut self, path: &str, served: bool) {
+        if let Some(id) = self.reads.answered(path, served)
+            && !is_forwarded_child_call(&id, &self.info.session_id)
+        {
+            self.update(&json!({
+                "sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed",
+            }));
+        }
     }
 
     /// Keeps a request until a run can show it. False when nobody will.
@@ -719,6 +740,7 @@ impl State {
             .ok_or(GONE)?
             .request("session/prompt", params)
             .map_err(|error| error.to_string())?;
+        self.reads.reset();
         let mut turn = self.new_turn(input);
         turn.prompted(rpc, delivery, None);
         self.open_turn(turn);
@@ -828,6 +850,7 @@ impl State {
         let rpc = agent
             .request("session/prompt", params)
             .map_err(|error| SteerRefusal::Failed(error.to_string()))?;
+        self.reads.reset();
         let message_id = &input.message.message_id;
         let waits = turn.steered(message_id, now);
         turn.prompted(rpc, delivery, Some(message_id.clone()));
