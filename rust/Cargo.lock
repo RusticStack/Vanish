@@ -2209,7 +2209,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "indexmap",
- "memchr",
  "parking_lot",
  "regex",
  "serde",
@@ -2294,6 +2293,7 @@ dependencies = [
  "vanish-core",
  "vanish-db",
  "vanish-git",
+ "vanish-github",
  "vanish-rpc",
 ]
 
