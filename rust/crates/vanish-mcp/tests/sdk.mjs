@@ -28,7 +28,7 @@ const stopper = new AbortController();
 setTimeout(() => stopper.abort(), 300);
 const stopped = await all
   .callTool(
-    { name: "vanish_thread_wait", arguments: { threadId: "thread:limited", timeoutMs: 60000 } },
+    { name: "vanish_thread_wait", arguments: { threadId: "thread:limited", timeoutMs: 40000 } },
     undefined,
     { signal: stopper.signal, timeout: 60_000 },
   )
