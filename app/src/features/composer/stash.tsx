@@ -1,7 +1,7 @@
 // Prompts put aside for later. They are the same in every chat.
 import { signal, Text, View } from "nsh";
 import { Button as Press } from "nsh/base";
-import { Button, cx, focusRing, Icon, Popover, ScrollArea } from "../../ui";
+import { Button, cx, focusRing, Icon, onPhone, Popover, ScrollArea } from "../../ui";
 import { attempt, shortcutFor } from "../../shell/api";
 import type { Composing, Stashed } from "./data";
 
@@ -28,7 +28,7 @@ export function StashButton(props: { data: Composing; onTake: (entry: Stashed) =
         placement="top"
         align="start"
         padding="none"
-        class="w-96 p-1"
+        class={onPhone() ? "p-2" : "w-96 p-1"}
         trigger={
           <Button variant="ghost-muted" size="sm" icon="bookmark" label={String(entries().length)} accessibilityLabel={`Stash, ${entries().length} ${entries().length === 1 ? "prompt" : "prompts"}`} hint="Prompts put aside" keys={shortcutFor("composer.stash")} />
         }
@@ -40,7 +40,7 @@ export function StashButton(props: { data: Composing; onTake: (entry: Stashed) =
               {(entry) => (
                 <View class="flex-row items-center gap-1 rounded-md hover:bg-accent">
                   <Press
-                    class={cx("h-9 min-w-0 flex-1 flex-row items-center gap-2 rounded-md px-2", focusRing)}
+                    class={cx(onPhone() ? "h-12" : "h-9", "min-w-0 flex-1 flex-row items-center gap-2 rounded-md px-2", focusRing)}
                     accessibilityLabel={`Take back: ${entry().snippet || fileCount(entry().files)}`}
                     onPress={() => {
                       open.set(false);

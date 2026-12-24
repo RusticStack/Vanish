@@ -2,7 +2,7 @@
 import { signal, Text, View } from "nsh";
 import { clearContexts, navigate, setDraft, setting } from "../../shell/api";
 import { setDraftGroup } from "../../shell/draft-group";
-import { Button, ContextMenu, cx, focusRing, Icon, markBackground, ProjectIcon } from "../../ui";
+import { Button, ContextMenu, cx, focusRing, Icon, markBackground, phone, ProjectIcon } from "../../ui";
 import { sidebarData, type DraftRow, type FolderRow, type GroupRow, type MoreRow, type ShelfRow } from "./data";
 import { DropLine, folderDrag, rowDrag, takes } from "./drag";
 import { draftIn, findEntry, folderEntries, groupEntries, projectEntries } from "./menus";
@@ -20,7 +20,7 @@ function Group(props: { id: string; row: GroupRow }) {
       items={groupEntries(props.id, props.row)}
       trigger={
         <View
-          class={cx("min-h-9 flex-row items-center gap-1.5 px-2.5", press, focusRing, tint(props.row.icon), props.row.collapsed && props.row.active && "bg-sidebar-active")}
+          class={cx("min-h-9 flex-row items-center gap-1.5 px-2.5", phone("min-h-12 px-4"), press, focusRing, tint(props.row.icon), props.row.collapsed && props.row.active && "bg-sidebar-active")}
           role="button"
           focusable
           accessible
@@ -55,7 +55,7 @@ function Folder(props: { id: string; row: FolderRow }) {
       items={folderEntries(props.row)}
       trigger={
         <View
-          class={cx("group min-h-8 flex-row items-center gap-2.5 px-2.5", press, focusRing, takes(props.id) && "bg-sidebar-active")}
+          class={cx("group min-h-8 flex-row items-center gap-2.5 px-2.5", phone("min-h-12 px-4"), press, focusRing, takes(props.id) && "bg-sidebar-active")}
           role="button"
           focusable
           accessible
@@ -90,7 +90,7 @@ function Shelf(props: { row: ShelfRow }) {
   return (
     <View style={{ paddingTop: props.row.first ? shelfPush() : 0 }}>
       <View
-        class={cx("min-h-8 flex-row items-center gap-2 px-2.5", press, focusRing)}
+        class={cx("min-h-8 flex-row items-center gap-2 px-2.5", phone("min-h-12 px-4"), press, focusRing)}
         role="button"
         focusable
         accessible
@@ -132,7 +132,7 @@ function Draft(props: { row: DraftRow }) {
       items={[...projectEntries(props.row), { label: "Discard draft", icon: "trash-2", destructive: true, onSelect: discard }]}
       trigger={
         <View
-          class={cx("group my-0.5 min-h-15 justify-center gap-0.5 rounded-md px-2.5 py-2", props.row.open ? "bg-sidebar-active" : "bg-warning/4 hover:bg-sidebar-hover", focusRing)}
+          class={cx("group my-0.5 min-h-15 justify-center gap-0.5 rounded-md px-2.5 py-2", phone("px-4 py-2.5"), props.row.open ? "bg-sidebar-active" : "bg-warning/4 hover:bg-sidebar-hover", focusRing)}
           role="button"
           focusable
           accessible
@@ -148,7 +148,7 @@ function Draft(props: { row: DraftRow }) {
               <Button size="icon-micro" variant="ghost-muted" icon="x" hint="Discard draft" onPress={discard} />
             </View>
           </View>
-          <Text class="truncate text-sm font-medium text-sidebar-foreground">{props.row.preview}</Text>
+          <Text class={cx("truncate text-sm font-medium text-sidebar-foreground", phone("text-base"))}>{props.row.preview}</Text>
         </View>
       }
     />
@@ -167,7 +167,7 @@ export function RowView(props: { id: string }) {
       <If when={row().more}>{(more) => <More row={more()} />}</If>
       <If when={row().draft}>{(draft) => <Draft row={draft()} />}</If>
       <If when={row().kind === "divider"}>
-        <View class="mx-2.5 my-2 h-px bg-sidebar-border" />
+        <View class={cx("mx-2.5 my-2 h-px bg-sidebar-border", phone("mx-4"))} />
       </If>
     </>
   );

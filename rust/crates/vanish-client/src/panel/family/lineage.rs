@@ -296,13 +296,15 @@ impl<'a> Rows<'a, '_> {
             stop: progress.and_then(|progress| self.stop(relative, &progress, driver)),
             ..Row::new(key.clone(), 0, kind, self.title(relative, chat))
         });
-        if let (true, Some(workflow), Some(agent)) = (open, &relative.workflow, agent) {
+        if let (true, Some(workflow), Some(agent), Some(account)) =
+            (open, &relative.workflow, agent, account)
+        {
             let below = Below {
                 around: &self.around,
                 toggled: self.toggled,
                 key: &key,
                 agent,
-                account: agent.provider_instance_id.as_str(),
+                account,
                 driver,
                 depth: 1,
                 detail: member_detail,

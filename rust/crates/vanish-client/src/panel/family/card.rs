@@ -78,7 +78,7 @@ fn choice(value: &Value) -> Option<&str> {
 }
 
 /// The settings of a model with several choices.
-fn settings(model: Option<&ServerProviderModel>) -> impl Iterator<Item = &Select> + Clone {
+fn settings(model: Option<&ServerProviderModel>) -> impl Iterator<Item = &Select> {
     model
         .and_then(|model| model.capabilities.as_ref())
         .and_then(|can| can.option_descriptors.as_ref())
@@ -90,22 +90,34 @@ fn settings(model: Option<&ServerProviderModel>) -> impl Iterator<Item = &Select
         })
 }
 
-/// The effort among the `chosen` options, as the model calls it.
+/// The settings that can hold the effort, the likeliest first.
+fn effort_ids(model: Option<&ServerProviderModel>) -> impl Iterator<Item = &str> {
+    settings(model)
+        .filter(|setting| setting.role == Some(Role::Reasoning))
+        .map(|setting| setting.id.as_str())
+        .chain(REASONING_IDS)
+}
+
+/// What a model calls the choice `value` of its setting `id`.
+fn choice_name<'a>(
+    model: Option<&'a ServerProviderModel>,
+    id: &str,
+    value: &str,
+) -> Option<&'a str> {
+    settings(model)
+        .filter(|setting| setting.id == id)
+        .flat_map(|setting| &setting.options)
+        .find(|option| option.id == value)
+        .map(|option| option.label.as_str())
+}
+
+/// The effort among the `chosen` options, as it was written when the model has no name for it.
 fn effort<'a>(
     model: Option<&'a ServerProviderModel>,
     chosen: impl Fn(&str) -> Option<&'a str>,
 ) -> Option<String> {
-    let mut ids = settings(model)
-        .filter(|setting| setting.role == Some(Role::Reasoning))
-        .map(|setting| setting.id.as_str())
-        .chain(REASONING_IDS);
-    let (id, value) = ids.find_map(|id| Some((id, known(chosen(id))?)))?;
-    let label = settings(model)
-        .filter(|setting| setting.id == id)
-        .flat_map(|setting| &setting.options)
-        .find(|option| option.id == value)
-        .map_or(value, |option| option.label.as_str());
-    Some(label.to_owned())
+    let (id, value) = effort_ids(model).find_map(|id| Some((id, known(chosen(id))?)))?;
+    Some(choice_name(model, id, value).unwrap_or(value).to_owned())
 }
 
 fn last_folder(path: &str) -> String {
@@ -186,14 +198,15 @@ impl<'a> Around<'a> {
         let reported = reported.filter(|reported| {
             (&reported.instance_id, &reported.model) == (&chosen.instance_id, &chosen.model)
         });
-        let chosen_option = |id: &str| {
-            // Options of the model before can still be there.
-            settings(model).find(|setting| setting.id == id)?;
-            choice(option(Some(chosen), id).or_else(|| option(reported, id))?)
-        };
+        let listed = model.filter(|model| model.slug == chosen.model);
+        // Options of the model before can still be there: only what this one has a name for counts.
+        let effort = effort_ids(listed).find_map(|id| {
+            let value = option(Some(chosen), id).or_else(|| option(reported, id))?;
+            choice_name(listed, id, choice(value)?)
+        });
         Card {
             model: Some(name(model, provider, &chosen.model)),
-            effort: effort(model, chosen_option),
+            effort: effort.map(str::to_owned),
             places: Vec::new(),
         }
     }

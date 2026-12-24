@@ -56,7 +56,7 @@ export function fixtureTasks(scenario: TasksScenario = {}): TasksModule {
         listeners.delete(entry);
       };
     },
-    draft(server, id, project) {
+    draft(server, id = null, project = null) {
       if (id === null) return empty(project);
       const task = now(server).tasks.find((entry) => entry.id === id);
       return task ? { ...empty(task.project), id, title: task.title, prompt: task.prompt, enabled: task.enabled, kind: task.webhook ? "webhook" : "time", time: /(\d\d:\d\d)/.exec(task.schedule)?.[1] ?? "09:00" } : null;

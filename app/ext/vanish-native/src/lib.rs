@@ -18,6 +18,7 @@ mod android;
 mod ask;
 mod chat;
 mod composer;
+mod computers;
 mod connections;
 mod dev_servers;
 mod editors;
@@ -26,6 +27,7 @@ mod files;
 mod git;
 pub mod live;
 mod log;
+mod machine_load;
 mod machines;
 mod new_project;
 mod orca;
@@ -65,6 +67,7 @@ fn native(registry: &mut Registry) {
         .module::<Diagnostics>()
         .module::<Live>()
         .module::<alerts::Alerts>()
+        .module::<computers::Computers>()
         .module::<connections::Connections>()
         .module::<machines::Machines>()
         .module::<projects::Projects>()
@@ -75,6 +78,8 @@ fn native(registry: &mut Registry) {
         .module::<sidebar::Sidebar>()
         .class::<thread_panel::ThreadPanelFeed>()
         .class::<dev_servers::DevServers>()
+        .class::<machine_load::MachineLoad>()
+        .module::<machine_load::MachineWarnings>()
         .class::<family::FamilyFeed>()
         .class::<family::AgentsFeed>()
         .class::<family::SideThreadFeed>()
@@ -91,8 +96,6 @@ fn native(registry: &mut Registry) {
     terminal::register(registry);
     usage::register(registry);
     workflows::register(registry);
-    #[cfg(target_os = "android")]
-    registry.module::<android::Background>();
 }
 
 #[cfg(not(target_os = "android"))]
@@ -134,9 +137,8 @@ impl Live {
             cache_dir: folder(nsh_core::cache_dir()).map(|dir| dir.join("client")),
             ..Options::default()
         })?;
-        if cfg!(target_os = "android") {
-            // A phone runs no server of its own; android.rs connects to the one that was named.
-            machines::do_without();
+        if computers::on_phone() {
+            computers::start(&client);
             return Ok(());
         }
         let named = asked("VANISH_SERVER");

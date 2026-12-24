@@ -29,7 +29,7 @@ export function followSide(chat: Accessor<ChatRef | null>): Side {
   effect(() => {
     const followed = feed();
     if (!followed) return;
-    const stop = followed.onChange(state.set);
+    const stop = followed.onChange(() => state.set(followed.now()));
     cleanup(() => {
       stop();
       followed.dispose();
