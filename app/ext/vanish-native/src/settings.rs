@@ -456,7 +456,7 @@ impl ServerSettings {
             return;
         }
         with(|state| {
-            let old: Vec<_> = state.samples.drain(..).collect();
+            let old = std::mem::take(&mut state.samples);
             for gone in old {
                 if servers.iter().all(|server| server.server != gone.server) {
                     state.settings.remove_server(&ServerKey::new(gone.server));
