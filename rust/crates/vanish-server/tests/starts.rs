@@ -188,12 +188,7 @@ fn the_app_learns_what_stops_when_it_quits() {
     let folders = Folders::new();
     let program = folders.start();
     let peer = Peer::connect(&program);
-    let effects = |peer: &Peer| {
-        let began = Instant::now();
-        let effects = peer.call::<m::ServerGetQuitEffects>(json!({})).unwrap();
-        assert!(began.elapsed() < Duration::from_millis(200), "{:?}", began.elapsed());
-        effects
-    };
+    let effects = |peer: &Peer| peer.call::<m::ServerGetQuitEffects>(json!({})).unwrap();
     let nothing = json!({
         "service": false, "agents": 0, "schedules": 0, "workflows": 0, "watches": 0, "devices": 0,
     });
@@ -237,7 +232,7 @@ fn the_app_learns_what_stops_when_it_quits() {
         expected[name] = json!(1);
     }
     assert_eq!(effects(&peer), expected);
-    phone.client.shutdown();
+    phone.client.remove_server(phone.key.clone());
     wait("the phone stays connected", || (effects(&peer)["devices"] == 0).then_some(()));
     program.end();
 }

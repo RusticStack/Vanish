@@ -598,15 +598,6 @@ impl StackedHost for Stacked<'_> {
 }
 
 impl GitHost {
-    pub(crate) fn worktree_options(&self) -> vanish_git::worktree::CreateWorktreeOptions {
-        let settings = self.records.settings.settings();
-        vanish_git::worktree::CreateWorktreeOptions {
-            worktrees_directory: settings.worktrees_directory.clone(),
-            submodules: settings.worktree_submodules.map(super::git::submodules),
-            ..Default::default()
-        }
-    }
-
     /// The pull request of a branch, as far as it is known.
     pub(crate) async fn branch_pull_request(
         &self,
