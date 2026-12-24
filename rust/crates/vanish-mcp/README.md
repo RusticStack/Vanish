@@ -54,9 +54,9 @@ agents (the gateway). `user_tools` hands these servers to the programs as they a
 
 ## Tests
 
-`tests/calls.rs` makes every call again that `tests/record` made with the TypeScript server, over
-HTTP on a real database and repository, and compares answers and commands; then once more with every
-named request sent twice. `tests/catalog.rs` holds the texts to the originals and to a size.
+`tests/calls.rs` makes every recorded call (`tests/fixtures/calls`) again, over HTTP on a real
+database and repository, and compares answers and commands; then once more with every named request
+sent twice. `tests/catalog.rs` holds the texts to the originals and to a size.
 `tests/work.rs` covers secrets and the queue, which the recordings could not reach.
 `tests/sessions.rs` checks what a program is told to connect to and the bridge, and has a client of
 the official SDK, by hand:

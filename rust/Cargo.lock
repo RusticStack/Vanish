@@ -3508,7 +3508,6 @@ dependencies = [
  "vanish-github",
  "vanish-http",
  "vanish-projects",
- "vanish-recordings",
  "vanish-rpc",
  "vanish-settings",
  "vanish-setup",
