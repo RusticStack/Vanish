@@ -10,7 +10,7 @@ import { Overview } from "./overview";
 import { PriceDialog } from "./prices";
 import { days, filter, metric, openModel, openPrices, periods, setDays, setMetric, source, type Days, type Metric } from "./state";
 
-export { UsageBar } from "./bar";
+export { MetricTabs, UsageBar } from "./bar";
 
 function Loading() {
   return (

@@ -1,7 +1,7 @@
 // What the agent asks, above the text field: one request in front, the others a step away.
 import { cleanup, computed, createMotion, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { Button as Press } from "nsh/base";
-import { Button, cx, focusRing, Icon } from "../../ui";
+import { Button, cx, focusRing, Icon, phone } from "../../ui";
 import { navigate, type ChatRef } from "../../shell/api";
 import { ApprovalCard } from "./approval";
 import type { AgentRequest, Composing } from "./data";
@@ -83,7 +83,7 @@ export function Requests(props: {
           </If>
           <If when={folded()}>
             <Press
-              class={cx("min-h-9 flex-row items-center gap-2 px-3 hover:bg-accent", focusRing)}
+              class={cx("min-h-9 flex-row items-center gap-2 px-3 hover:bg-accent", phone("min-h-12"), focusRing)}
               expanded={false}
               accessibilityLabel={`${kindName(request())}, show`}
               onPress={() => props.state.folded.set(null)}

@@ -1,7 +1,10 @@
 //! The two directions between this library and Java: calls into the service's class, and
 //! what the service reports.
 
-#![allow(unsafe_code, reason = "JNI exports and NSH's context are unsafe by nature")]
+#![allow(
+    unsafe_code,
+    reason = "JNI exports and NSH's context are unsafe by nature"
+)]
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -84,7 +87,8 @@ fn app() -> Option<&'static App> {
 
 fn call(f: impl FnOnce(&mut JNIEnv<'_>, &App, &JClass<'_>) -> Result<()>) -> io::Result<()> {
     let app = app().ok_or_else(|| io::Error::other("no context"))?;
-    nsh::with_env(|env| f(env, app, <&JClass>::from(app.service.as_obj()))).map_err(io::Error::other)
+    nsh::with_env(|env| f(env, app, <&JClass>::from(app.service.as_obj())))
+        .map_err(io::Error::other)
 }
 
 fn log_failure(what: &str, done: io::Result<()>) {
@@ -113,7 +117,10 @@ pub fn service(on: bool) -> bool {
             &[(&package).into(), (&class).into()],
         )?;
         let (method, signature) = if on {
-            ("startForegroundService", "(Landroid/content/Intent;)Landroid/content/ComponentName;")
+            (
+                "startForegroundService",
+                "(Landroid/content/Intent;)Landroid/content/ComponentName;",
+            )
         } else {
             ("stopService", "(Landroid/content/Intent;)Z")
         };
@@ -141,7 +148,7 @@ pub fn update(text: &str) {
 }
 
 /// A notification about a thread; pressing it opens `link`. `tag` names the thread.
-pub fn notice(tag: &str, title: &str, text: &str, link: &str) {
+pub fn notice(tag: &str, title: &str, text: &str, link: &str, sound: bool) {
     let done = call(|env, app, class| {
         let strings = [tag, title, text, link].map(|s| string(env, s));
         let [tag, title, text, link] = strings;
@@ -149,13 +156,14 @@ pub fn notice(tag: &str, title: &str, text: &str, link: &str) {
         env.call_static_method(
             class,
             "notice",
-            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V",
             &[
                 app.context.as_obj().into(),
                 JValue::from(&tag),
                 JValue::from(&title),
                 JValue::from(&text),
                 JValue::from(&link),
+                JValue::from(sound),
             ],
         )?;
         Ok(())
@@ -188,6 +196,7 @@ extern "system" fn Java_dev_rusticstack_vanish_KeepAliveService_nativeStart<'a>(
     init(&mut env, &context);
     let mut host = lock();
     host.network = network != 0;
+    host.kept = true;
     host.shown.clear();
     host.start();
     host.say();

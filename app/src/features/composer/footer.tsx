@@ -1,7 +1,7 @@
 // The row under the text: what goes with the message and the button that sends it.
 import { Picker, signal, Text, View, type ViewRef } from "nsh";
 import { Button as Press } from "nsh/base";
-import { Button, cx, focusRing, Icon, Popover, press, Progress, Spinner, toast, tooltip, type IconName, type IconTone } from "../../ui";
+import { Button, cx, focusRing, Icon, onPhone, phone, Popover, press, Progress, Spinner, toast, tooltip, type IconName, type IconTone } from "../../ui";
 import { attempt, registerCommands, shortcutFor } from "../../shell/api";
 import type { Composing, NewFile, RuntimeMode, UsageWindow } from "./data";
 import { tokenText, untilText } from "./logic";
@@ -42,9 +42,9 @@ export function PlanSwitch(props: { data: Composing; disabled: boolean }) {
     <If when={offered()}>
       <Button
         variant="ghost-muted"
-        size="sm"
+        size={onPhone() && !planning() ? "icon-sm" : "sm"}
         icon={planning() ? "list-todo" : "hammer"}
-        label={planning() ? "Plan" : "Build"}
+        label={planning() ? "Plan" : onPhone() ? undefined : "Build"}
         selected={planning()}
         disabled={props.disabled}
         accessibilityLabel={planning() ? "Mode: plan" : "Mode: build"}
@@ -76,13 +76,13 @@ export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; disa
       placement="top"
       align="end"
       padding="none"
-      class="w-80 p-1"
+      class={onPhone() ? "p-2" : "w-80 p-1"}
       trigger={
         <Button
           variant="ghost-muted"
-          size={props.size}
+          size={onPhone() && props.size === "sm" ? "icon-sm" : props.size}
           icon={mode().icon}
-          label={props.size === "sm" && usual() ? undefined : mode().label}
+          label={props.size === "sm" && (usual() || onPhone()) ? undefined : mode().label}
           accessibilityLabel={`Permissions: ${mode().label}`}
           hint={`Permissions: ${mode().label}`}
           keys={shortcutFor("composer.mode")}
@@ -97,7 +97,7 @@ export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; disa
         <Each of={offered()} key={(value) => value}>
           {(value) => (
             <Press
-              class={cx("flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent", focusRing)}
+              class={cx("flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent", phone("min-h-14 gap-4 px-3 active:bg-accent"), focusRing)}
               role="radio"
               ref={(view: ViewRef) => {
                 if (value() === props.data.runtimeMode()) queueMicrotask(() => view.focus());
@@ -156,9 +156,9 @@ export function UsageMeter(props: { data: Composing }) {
         align="end"
         width="md"
         trigger={
-          <Button variant="ghost-muted" size="sm" accessibilityLabel={summary()} hint={summary()} testID="usage">
+          <Button variant="ghost-muted" size={onPhone() ? "icon-sm" : "sm"} accessibilityLabel={summary()} hint={summary()} testID="usage">
             <Icon name="gauge" tone={iconTone(worst())} />
-            <If when={percent() !== null}><Text class="text-xs text-muted-foreground">{`${percent()}%`}</Text></If>
+            <If when={!onPhone() && percent() !== null}><Text class="text-xs text-muted-foreground">{`${percent()}%`}</Text></If>
           </Button>
         }
       >
@@ -198,7 +198,7 @@ export function RoundButton(props: {
   return (
     // A view: a button does not tell the modifiers of a press.
     <View
-      class={cx("size-8 shrink-0 items-center justify-center rounded-full bg-primary", props.disabled ? "opacity-40" : cx("hover:bg-primary/90", press), focusRing)}
+      class={cx("size-8 shrink-0 items-center justify-center rounded-full bg-primary", phone("size-10"), props.disabled ? "opacity-40" : cx("hover:bg-primary/90", press), focusRing)}
       role="button"
       accessibilityLabel={props.label}
       accessibilityState={{ disabled: props.disabled, busy: props.busy }}
@@ -218,7 +218,7 @@ export function RoundButton(props: {
 export function StopButton(props: { stopping: boolean; disabled: boolean; onPress: () => void }) {
   return (
     <Press
-      class={cx("size-8 shrink-0 items-center justify-center rounded-full bg-destructive hover:bg-destructive/90 disabled:opacity-64", press, focusRing)}
+      class={cx("size-8 shrink-0 items-center justify-center rounded-full", phone("size-10"), "bg-destructive hover:bg-destructive/90 disabled:opacity-64", press, focusRing)}
       disabled={props.disabled}
       accessibilityLabel={props.stopping ? "Stopping" : "Stop"}
       tooltip={tooltip(props.stopping ? "Stopping…" : "Stop the agent", shortcutFor("thread.stop"), "top")}
