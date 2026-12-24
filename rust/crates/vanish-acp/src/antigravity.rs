@@ -314,16 +314,21 @@ pub(crate) fn session_meta(
     (!antigravity.is_empty()).then(|| json!({"antigravity": antigravity}))
 }
 
-/// The `agy` session mode that matches a runtime mode.
+/// The session modes that match a runtime mode, the best first: `agy` gave them other names over
+/// time. None allows more than the runtime mode.
 #[must_use]
-pub fn session_mode(mode: RuntimeMode) -> &'static str {
+pub fn session_modes(mode: RuntimeMode) -> &'static [&'static str] {
     match mode {
-        RuntimeMode::FullAccess => "yolo",
-        RuntimeMode::AutoAcceptEdits => "auto_edit",
-        RuntimeMode::Auto => "auto",
-        RuntimeMode::ApprovalRequired => "default",
+        // Without `yolo` the agent still asks for commands, and the policy allows them.
+        RuntimeMode::FullAccess => &["yolo", "accept-edits", "auto_edit"],
+        RuntimeMode::AutoAcceptEdits => &["accept-edits", "auto_edit"],
+        RuntimeMode::Auto => &["auto"],
+        RuntimeMode::ApprovalRequired => &[ASKS_FIRST],
     }
 }
+
+/// The session mode that asks before every edit and command.
+pub(crate) const ASKS_FIRST: &str = "default";
 
 /// The app's own MCP server. Its tools check their caller, so Auto and Auto-accept edits run
 /// them without asking.
