@@ -72,7 +72,7 @@ export function TerminalArea(props: {
   const focus = () => wanted.update((n) => n + 1);
 
   if (drawer) {
-    registerRegion("terminal", focus);
+    registerRegion("terminal", focus, area.focused);
     // A drawer that hides while one types in it hands the keyboard to the composer.
     cleanup(() => {
       if (untracked(area.focused)) requestAnimationFrame(() => focusRegion("composer"));
