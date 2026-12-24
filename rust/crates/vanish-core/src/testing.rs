@@ -247,6 +247,24 @@ impl Fixture {
                 other => return Err(LoadError(format!("unknown question {other:?}"))),
             }
         }
+        // The fixture leaves out the column that says whose request it is; the store asks its node.
+        let owner = &case["command"]["threadId"];
+        for request in &state.runtime_requests {
+            let open = request.status == vanish_contracts::OrchestrationV2RuntimeRequestStatus::Pending;
+            if open && owner.is_string() && state.nodes.iter().all(|node| node.id != request.node_id) {
+                state.nodes.push(decode(
+                    &json!({
+                        "id": request.node_id, "threadId": owner, "runId": null,
+                        "parentNodeId": null, "rootNodeId": request.node_id,
+                        "kind": "approval_request", "status": "waiting", "countsForRun": false,
+                        "providerThreadId": null, "providerTurnId": null, "nativeItemRef": null,
+                        "runtimeRequestId": request.id, "checkpointScopeId": null,
+                        "startedAt": null, "completedAt": null,
+                    }),
+                    "a request's node",
+                )?);
+            }
+        }
         let facts = Facts {
             settings: self.settings(case)?,
             providers,

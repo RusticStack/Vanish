@@ -388,12 +388,8 @@ fn apply_one(
             )?;
             rows::provider_thread(conn, provider_thread.as_ref().unwrap_or(&event.payload))?;
             let next = &event.payload;
-            // A placeholder of a queued message does not take over from the running one.
-            let placeholder = next.status == OrchestrationV2ProviderThreadStatus::NotLoaded
-                && next.first_run_ordinal.is_none()
-                && next.native_thread_ref.is_none()
-                && next.provider_session_id.is_none();
-            if let Some(app_thread_id) = next.app_thread_id.as_ref().filter(|_| !placeholder)
+            if let Some(app_thread_id) =
+                next.app_thread_id.as_ref().filter(|_| !is_placeholder(next))
                 && let Some(thread) = threads.get(conn, app_thread_id)?
             {
                 thread.active_provider_thread_id = Some(next.id.clone());
@@ -455,6 +451,34 @@ fn apply_one(
         thread.updated_at = event.occurred_at();
     }
     Ok(())
+}
+
+/// The thread as an event of it leaves it, for the later steps of the decision that planned it.
+/// Events that hold the whole thread are not for this.
+pub(crate) fn touch_thread(thread: &mut OrchestrationV2AppThread, event: &DomainEvent) {
+    match event {
+        DomainEvent::ThreadPullRequestLinkUpdated(event) => {
+            update_pull_request(thread, &event.payload);
+        }
+        DomainEvent::ProviderThreadUpdated(event)
+            if event.payload.app_thread_id.as_ref() == Some(&thread.id)
+                && !is_placeholder(&event.payload) =>
+        {
+            thread.active_provider_thread_id = Some(event.payload.id.clone());
+        }
+        _ => {}
+    }
+    if !cleanup(event) {
+        thread.updated_at = event.occurred_at();
+    }
+}
+
+/// A placeholder of a queued message does not take over from the running provider thread.
+fn is_placeholder(thread: &OrchestrationV2ProviderThread) -> bool {
+    thread.status == OrchestrationV2ProviderThreadStatus::NotLoaded
+        && thread.first_run_ordinal.is_none()
+        && thread.native_thread_ref.is_none()
+        && thread.provider_session_id.is_none()
 }
 
 /// Recovery and purges write without moving the thread in the lists.

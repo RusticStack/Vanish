@@ -1,7 +1,7 @@
 //! The database: one commit writes receipt, events, rows and outbox, and only then is it
 //! published. No clock and no decisions here. Package A.
 
-mod apply;
+pub(crate) mod apply;
 pub(crate) mod attachments;
 mod commit;
 mod import;

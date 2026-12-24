@@ -200,6 +200,9 @@ impl Error {
             }
             | Self::CommandRejected {
                 cause: Some(cause), ..
+            }
+            | Self::Projection {
+                cause: Some(cause), ..
             } => cause.clone(),
             _ => self.to_string(),
         }
