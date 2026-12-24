@@ -12,6 +12,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use rustix::process::{Pid, Signal, kill_process_group};
+
 /// `vanish login-shell PROGRAM ARGUMENTS` runs a program in a session of its own: an interactive
 /// shell in the background of a terminal would be stopped by the system.
 pub(crate) const COMMAND: &str = "login-shell";
@@ -149,6 +151,11 @@ fn ask(shell: &OsStr, wanted: &Variables, limit: Duration) -> Option<Variables> 
         .spawn()
         .ok()?;
     let text = text(&mut child, limit);
+    // Also what the profile waits for. What it left running after an answer stays.
+    let session = i32::try_from(child.id()).ok().and_then(Pid::from_raw);
+    if let (None, Some(session)) = (&text, session) {
+        let _ = kill_process_group(session, Signal::KILL);
+    }
     let _ = child.kill();
     let _ = child.wait();
     variables(&text?)

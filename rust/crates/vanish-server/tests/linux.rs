@@ -132,6 +132,12 @@ fn an_agent_behind_a_socket_file_uses_the_tools_and_sigterm_leaves_nothing() {
 
     // The agent's turn is still open.
     assert!(processes_of(folders.root.path()).len() > 1);
+    // What vanish-ssh asks before it starts a newer server: this one stays until the turn is over.
+    let socket_name = socket.to_str().unwrap();
+    let ask = || folders.command(&["end-when-idle", socket_name]).status();
+    assert!(ask().unwrap().success());
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(program.child.try_wait().unwrap().is_none());
     let took = end_with_sigterm(&mut program.child);
     println!("ended after {took:?}");
     assert!(
@@ -139,6 +145,7 @@ fn an_agent_behind_a_socket_file_uses_the_tools_and_sigterm_leaves_nothing() {
         "vanish-ssh gives up after 10 s, this took {took:?}"
     );
     assert!(!socket.exists());
+    assert!(!ask().unwrap().success(), "nobody is there to be asked");
     assert_eq!(processes_of(folders.root.path()), Vec::<String>::new());
 }
 
