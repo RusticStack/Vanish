@@ -784,6 +784,8 @@ async fn an_imported_chat_resumes_the_programs_conversation() {
         assert_eq!(started["resume"], NATIVE);
         assert_eq!(started["cwd"], cwd.as_str());
         assert_eq!(started["configDir"], ACCOUNT);
+        // `/clear` keeps the task list.
+        assert_eq!(started["taskList"], THREAD);
         if copy {
             assert_eq!(started["forkSession"], true);
             assert_ne!(stored, NATIVE);

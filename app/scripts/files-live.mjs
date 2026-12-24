@@ -7,6 +7,8 @@ import { serve, test, world } from "./live-world.mjs";
 const [program, folder] = process.argv.slice(2);
 if (!program || !folder) throw new Error("files-live.mjs <vanish program> <empty folder>");
 const here = world(folder);
+// Long enough that files change while the agent still works.
+here.env.VANISH_REPLAY_PAUSE = "400";
 const { at, git, put, repository } = here;
 const wait = (ms) => new Promise((go) => setTimeout(go, ms));
 
@@ -88,7 +90,7 @@ try {
     if (asked.includes("disk")) writeFileSync(`${agent}/src/a.ts`, "// another program was here\n" + readFileSync(`${agent}/src/a.ts`, "utf8"));
   });
   console.log(`server ${server.url}, process ${server.pid}`);
-  result = await test("FilesLive.test.tsx", server.url, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
+  result = await test("FilesLive.test.tsx", server, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
   unwatchFile(signal);
 
   const read = (...path) => (existsSync(at("work", ...path)) ? readFileSync(at("work", ...path), "utf8") : null);

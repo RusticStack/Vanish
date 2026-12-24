@@ -1,5 +1,5 @@
-// The composer with the real server and its replay agent: `bash scripts/server-test.sh
-// src/features/composer/server.test.tsx`. A plain `nsh test` skips it.
+// The composer with the real server and its replay agent, as scripts/server-test.sh starts them.
+// A plain `nsh test` skips it.
 import { expect, open, test, type OpenOptions } from "nsh/test";
 import { Live } from "vanish-native";
 
@@ -10,12 +10,14 @@ const start = (options: OpenOptions = {}) =>
 type App = Awaited<ReturnType<typeof start>>;
 
 const message = "id:message";
+const REPLY = "Repeats the message";
 const stop = "role:button[Stop]";
-const logFile = "label:pasted-text.txt, 86 KB";
+const allow = "role:button[Allow once]";
+const logFile = "label:pasted-text.txt, 82 KB";
 const queued = (text: string) => `role:group[${text}]`;
 const top = (app: App, selector: string) => app.layout(selector)!.y;
 
-/** A new chat with one of the replay agent's models, such as Reply, which repeats the message, or Long stream. */
+/** A new chat with one of the replay agent's models. */
 async function newChat(app: App, model: string) {
   await app.waitFor(message);
   await app.keyboard.press("mod+n");
@@ -37,7 +39,7 @@ async function send(app: App, text: string, key = "enter") {
 
 real("a first message makes the chat and is answered; the choices stay with the chat", async () => {
   const app = await start();
-  await newChat(app, "Reply");
+  await newChat(app, REPLY);
   await app.press("role:button[Permissions: Full access]");
   await app.press("role:radio[Supervised]");
   const hello = `Hello at ${Date.now()}`;
@@ -57,9 +59,10 @@ real("a first message makes the chat and is answered; the choices stay with the 
 
 real("waiting messages are edited, moved, removed and sent in order", async () => {
   const app = await start();
-  await newChat(app, "Long stream");
+  // It runs until its question is answered.
+  await newChat(app, "Write approval");
   await send(app, "Take your time");
-  await app.waitFor(stop);
+  await app.waitFor(allow);
   for (const text of ["queued one", "queued two", "queued three"]) {
     await send(app, text);
     await app.waitFor(queued(text));
@@ -73,17 +76,12 @@ real("waiting messages are edited, moved, removed and sent in order", async () =
   await app.type(message, ", edited");
   await app.keyboard.press("enter");
   await app.waitFor(queued("queued one, edited"));
-  // What waits stays after a stop until the user goes on.
-  await app.press(stop);
-  await app.press("role:button[Resume]");
+  await app.press(allow);
   await app.waitUntil(() => !app.shows(queued("queued one, edited")));
   expect(app.shows(queued("queued three"))).toBe(true);
-  await app.waitFor(stop);
-  await app.press(stop);
-  await app.press("role:button[Resume]");
+  await app.waitFor(allow);
+  await app.press(allow);
   await app.waitUntil(() => !app.shows(queued("queued three")));
-  await app.waitFor(stop);
-  await app.press(stop);
 });
 
 real("Stop ends the turn, and a message steers a running one", async () => {
@@ -93,8 +91,12 @@ real("Stop ends the turn, and a message steers a running one", async () => {
   await app.waitFor(stop);
   await send(app, "Go left instead", "mod+enter");
   await app.waitUntil(() => app.value(message) === "" && !app.shows(queued("Go left instead")));
+  await send(app, "and later this");
+  await app.waitFor(queued("and later this"));
   await app.keyboard.press("escape");
-  await app.waitUntil(() => !app.shows(stop));
+  // What waits stays after a stop until the user goes on.
+  await app.waitFor("role:button[Resume]");
+  expect(app.shows(queued("and later this"))).toBe(true);
   expect(app.value(message)).toBe("");
 });
 
@@ -108,7 +110,7 @@ real("an approval is answered with one key, and what was typed stays", async () 
   await app.wait(1_600);
   await app.keyboard.press("alt+1");
   await app.waitFor("Created the requested probe file.");
-  await app.waitUntil(() => !app.shows("role:button[Allow once]") && !app.shows(stop));
+  await app.waitUntil(() => !app.shows(allow) && !app.shows(stop));
   expect(app.value(message)).toBe("and then");
 });
 
@@ -125,11 +127,11 @@ real("a question is answered and the agent goes on", async () => {
 
 real("files, threads and commands come from the server", async () => {
   const app = await start();
-  await newChat(app, "Reply");
-  await app.type(message, "@notes");
-  await app.waitFor("label:notes.md");
+  await newChat(app, REPLY);
+  await app.type(message, "@math");
+  await app.waitFor("label:math.ts");
   await app.keyboard.press("tab");
-  await app.waitUntil(() => app.value(message)?.includes("docs/notes.md") === true);
+  await app.waitUntil(() => app.value(message)?.includes("src/math.ts") === true);
   await app.clear(message);
   await app.type(message, "/");
   await app.waitFor("label:Suggestions");
@@ -137,7 +139,7 @@ real("files, threads and commands come from the server", async () => {
 
 real("a file goes up, is still there in another run and arrives with the message", async () => {
   const first = await start();
-  await newChat(first, "Reply");
+  await newChat(first, REPLY);
   await first.paste(message, { text: "a long line of a log\n".repeat(4_000) });
   await first.waitFor(logFile);
   await first.type(message, "Read this log");
@@ -153,7 +155,7 @@ real("a file goes up, is still there in another run and arrives with the message
 
 real("a prompt put aside comes back in another run", async () => {
   const app = await start();
-  await newChat(app, "Reply");
+  await newChat(app, REPLY);
   await app.type(message, "for later");
   await app.keyboard.press("mod+s");
   await app.waitUntil(() => app.value(message) === "");
@@ -167,7 +169,7 @@ real("a prompt put aside comes back in another run", async () => {
 
 real("a side chat answers beside its chat", async () => {
   const app = await start();
-  await newChat(app, "Reply");
+  await newChat(app, REPLY);
   await send(app, "The main thing");
   await app.waitFor("You wrote: The main thing");
   await app.waitUntil(() => !app.shows(stop));
