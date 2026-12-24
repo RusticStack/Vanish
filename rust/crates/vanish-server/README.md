@@ -94,14 +94,13 @@ capability is announced only when its methods work (`environment`).
 
 | Methods | |
 | --- | --- |
-| `preview.*`, `subscribePreviewEvents` | come with the browser |
-| `provider.chatgpt.*` | later: a second ChatGPT profile |
+| `provider.chatgpt.handoff.subscribe` | nobody asks for it |
 | `server.listTextGeneratorModels` | dropped with the text generators that need a key |
 | `server.checkSecretSource` | dropped with secrets from password managers |
-| `tools.agentMcpServers` | dropped: the files it reads can hold keys |
 | `mcpApps.*`, `subscribeHtmlPreviewTheme`, `device.*`, `subscribeDeviceState` | dropped: widgets and devices |
 | `peerLinks.*`, `threadHandoff.adopt`, `agentSessions.*` | dropped: linking computers, old imports |
 | `server.updateServer*`, `server.commitDesktopUpdate`, `server.getNpmRelease` | dropped: the app updates the server |
+| `server.getDatabaseStorage`, `server.reclaimDatabaseSpace` | dropped: the database gives its space back by itself |
 | `server.getTraceDiagnostics`, `server.checkOtlpEndpoint`, `server.prepareTriage`, `provider.uploadFeedback` | dropped: telemetry and triage |
 | `sourceControl.star`, `sourceControl.starred`, `workflows.about` | dropped with sign-in to GitHub, issues and pull request pages |
 

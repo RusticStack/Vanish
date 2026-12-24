@@ -3,11 +3,9 @@
 
 use std::time::Duration;
 
-use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
-use vanish_contracts::{DatabaseStorageStatus, DateTimeUtc};
+use vanish_contracts::DateTimeUtc;
 use vanish_core::model::Error;
-use vanish_db::rusqlite::Connection;
 
 use crate::host::records::{Records, now};
 
@@ -22,54 +20,15 @@ const BETWEEN_WRITES: Duration = Duration::from_millis(20);
 
 pub(crate) struct DatabaseCare {
     records: Records,
-    status: watch::Sender<Option<DatabaseStorageStatus>>,
-}
-
-fn sizes(conn: &Connection) -> Result<(f64, f64), Error> {
-    let number = |name: &str| conn.query_row(&format!("PRAGMA {name}"), [], |row| row.get(0));
-    let (page, pages, free): (f64, f64, f64) = (
-        number("page_size")?,
-        number("page_count")?,
-        number("freelist_count")?,
-    );
-    Ok((pages * page, free * page))
 }
 
 impl DatabaseCare {
     pub(crate) fn new(records: Records) -> Self {
-        Self {
-            records,
-            status: watch::Sender::new(None),
-        }
-    }
-
-    pub(crate) fn subscribe(&self) -> watch::Receiver<Option<DatabaseStorageStatus>> {
-        self.status.subscribe()
-    }
-
-    pub(crate) async fn measure(&self) {
-        match self.records.store.read(sizes).await {
-            Ok((database_bytes, reclaimable_bytes)) => {
-                let next = Some(DatabaseStorageStatus {
-                    database_bytes,
-                    reclaimable_bytes,
-                    incremental_vacuum_enabled: true,
-                    compact_command: String::new(),
-                    can_reclaim: Some(reclaimable_bytes > 0.0),
-                    reclaim_failure: None,
-                });
-                self.status.send_if_modified(|status| {
-                    let changed = *status != next;
-                    *status = next;
-                    changed
-                });
-            }
-            Err(error) => tracing::warn!(%error, "could not measure the database"),
-        }
+        Self { records }
     }
 
     /// Gives the free pages back to the disk.
-    pub(crate) async fn reclaim(&self, stop: &CancellationToken) -> Result<(), Error> {
+    async fn reclaim(&self, stop: &CancellationToken) -> Result<(), Error> {
         while !stop.is_cancelled() {
             let freed = self.records.store.transact(|tx| {
                 let mut statement = tx
@@ -87,7 +46,6 @@ impl DatabaseCare {
             }
             tokio::time::sleep(BETWEEN_WRITES).await;
         }
-        self.measure().await;
         Ok(())
     }
 

@@ -178,8 +178,6 @@ pub(crate) fn call(
         Method::ServerGetStorageCleanupReport => {
             many!(ServerGetStorageCleanupReport, storage::reports)
         }
-        Method::ServerGetDatabaseStorage => many!(ServerGetDatabaseStorage, storage::database),
-        Method::ServerReclaimDatabaseSpace => one!(ServerReclaimDatabaseSpace, storage::reclaim),
         Method::SubscribeWorktreeSetup => many!(SubscribeWorktreeSetup, setup::watch),
         Method::WorktreeSetupCancel => one!(WorktreeSetupCancel, setup::cancel),
         Method::AssetsCreateUrl => one!(AssetsCreateUrl, assets::create_url),
