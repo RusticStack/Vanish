@@ -5,14 +5,15 @@ use nsh_core::prelude::*;
 use vanish_client::chat::ChatData;
 use vanish_client::contracts::{
     OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem as Item,
-    OrchestrationV2TurnItemStatus,
+    OrchestrationV2TurnItemStatus, PullRequestMergeability, PullRequestState,
 };
 use vanish_client::sidebar::snooze::INDEFINITE;
 use vanish_client::{ServerSnapshot, ThreadShell};
 use vanish_timeline::{BackgroundKind, BackgroundTask, Timeline, command_text};
 
+use super::contexts::ChatPullState;
 use super::detail::{ChatCommand, ChatOutputText};
-use super::rows::{agent_title, number, one_line, shared, wire};
+use super::rows::{ChatAgent, agent_title, number, one_line, shared, subagent, wire};
 
 /// A chat the user can open from here.
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -74,6 +75,28 @@ pub struct ChatTask {
     pub command: Option<ChatCommand>,
     /// The pull request on GitHub.
     pub link: Option<SharedString>,
+    pub agent: Option<ChatAgent>,
+    pub pull: Option<ChatWatched>,
+}
+
+/// A pull request the agent waits for, as far as it is known.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatWatched {
+    pub number: f64,
+    pub repository: SharedString,
+    pub title: SharedString,
+    pub state: ChatPullState,
+    pub head: SharedString,
+    pub base: SharedString,
+    pub author: Option<SharedString>,
+    pub additions: Option<f64>,
+    pub deletions: Option<f64>,
+    /// `passing`, `failing` or `pending`, while it is open.
+    pub checks: Option<SharedString>,
+    /// It is open and does not fit onto its base.
+    pub conflict: bool,
+    /// `approved`, `changes-requested` or `review-required`, while it is open.
+    pub review: Option<SharedString>,
 }
 
 /// Work that goes on after the turn ended.
@@ -153,7 +176,45 @@ fn named(task: &BackgroundTask) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-fn task(timeline: &Timeline, server: Option<&ServerSnapshot>, task: &BackgroundTask) -> ChatTask {
+fn watched(thread: &ThreadShell, address: &str) -> Option<ChatWatched> {
+    let links = thread.pull_requests.as_deref()?;
+    let link = links.iter().find(|link| link.url == address)?;
+    let now = link.snapshot.as_ref()?;
+    let is_open = now.state == PullRequestState::Open;
+    #[expect(clippy::cast_precision_loss, reason = "counts of lines")]
+    let number = |value: u64| value as f64;
+    let flat = |value: Option<String>| value.filter(|_| is_open).map(shared);
+    Some(ChatWatched {
+        number: number(link.number),
+        repository: shared(&link.repository),
+        title: shared(&now.title),
+        state: match now.state {
+            PullRequestState::Open if now.is_draft => ChatPullState::Draft,
+            PullRequestState::Open => ChatPullState::Open,
+            PullRequestState::Merged => ChatPullState::Merged,
+            PullRequestState::Closed => ChatPullState::Closed,
+        },
+        head: shared(&now.head_branch),
+        base: shared(&now.base_branch),
+        author: (now.author.as_ref().and_then(Option::as_ref)).map(|author| shared(&author.login)),
+        additions: now.additions.map(number),
+        deletions: now.deletions.map(number),
+        checks: flat(now.checks_state.flatten().map(|state| wire(&state))),
+        conflict: is_open && now.mergeability == Some(PullRequestMergeability::Conflicting),
+        review: flat(now.review_decision.flatten().map(|state| wire(&state))),
+    })
+}
+
+/// Where a chat stands.
+#[derive(Clone, Copy)]
+pub struct Around<'a> {
+    pub server: Option<&'a ServerSnapshot>,
+    pub thread: &'a str,
+    pub server_of: &'a dyn Fn(&str) -> Option<SharedString>,
+}
+
+fn task(timeline: &Timeline, around: Around, task: &BackgroundTask) -> ChatTask {
+    let server = around.server;
     let item = timeline.task_item(task).map(|source| &source.item);
     let started = item.and_then(|item| serde_json::to_value(item).ok());
     let started = started
@@ -181,6 +242,12 @@ fn task(timeline: &Timeline, server: Option<&ServerSnapshot>, task: &BackgroundT
         Some(Item::Subagent(agent)) => Some(agent),
         _ => None,
     };
+    let threads = server.map(|server| &server.chats.threads);
+    let watcher = task.source_thread_id.as_deref().unwrap_or(around.thread);
+    let pull = task.link.as_deref().and_then(|address| {
+        let own = threads?.get(watcher)?;
+        watched(own, address)
+    });
     let of_item = agent.and_then(|agent| agent.child_thread_id.as_ref());
     let child = task
         .child_thread_id
@@ -220,25 +287,32 @@ fn task(timeline: &Timeline, server: Option<&ServerSnapshot>, task: &BackgroundT
         needs: needs.map(Into::into),
         command,
         link: task.link.as_deref().map(shared),
+        agent: item.and_then(|item| {
+            let needs = needs.map(|needs| match needs {
+                "question" => "Needs input",
+                _ => "Needs approval",
+            });
+            let mut agent = subagent(item, needs, around.server_of)?;
+            agent.thread = child.map(shared).or(agent.thread);
+            Some(agent)
+        }),
+        pull,
     }
 }
 
 /// Work in the background: what only the user can finish, and the rest.
-pub fn waiting(
-    timeline: &Timeline,
-    server: Option<&ServerSnapshot>,
-) -> (Option<ChatWaiting>, Option<ChatWaiting>) {
+pub fn waiting(timeline: &Timeline, around: Around) -> (Option<ChatWaiting>, Option<ChatWaiting>) {
     let work = timeline.background_work();
     let (yours, others): (Vec<_>, Vec<_>) = work.into_iter().partition(|task| task.needs_user);
     (
-        waiting_on(timeline, server, &yours, true),
-        waiting_on(timeline, server, &others, false),
+        waiting_on(timeline, around, &yours, true),
+        waiting_on(timeline, around, &others, false),
     )
 }
 
 fn waiting_on(
     timeline: &Timeline,
-    server: Option<&ServerSnapshot>,
+    around: Around,
     work: &[BackgroundTask],
     yours: bool,
 ) -> Option<ChatWaiting> {
@@ -253,7 +327,8 @@ fn waiting_on(
     let commands = work
         .iter()
         .all(|task| !matches!(task.kind, BackgroundKind::Subagent));
-    let mut tasks: Vec<ChatTask> = work.iter().map(|one| task(timeline, server, one)).collect();
+    let tasks = work.iter().map(|one| task(timeline, around, one));
+    let mut tasks: Vec<ChatTask> = tasks.collect();
     let names = || {
         let names: Vec<&str> = tasks.iter().map(|task| task.title.as_str()).collect();
         shared(names.join(", "))
@@ -380,8 +455,13 @@ pub fn needs(server: &ServerSnapshot, thread: &str) -> Option<ChatNeeds> {
     })
 }
 
-/// The last stop, until the run ends. Of a run that is over, only one its background work ignores.
-pub fn stop(data: &ChatData, server: Option<&ServerSnapshot>) -> Option<ChatStop> {
+/// The last stop, until the run ends. Of a run that is over, only one that its background work
+/// ignores, while there still `is_background` work.
+pub fn stop(
+    data: &ChatData,
+    server: Option<&ServerSnapshot>,
+    is_background: bool,
+) -> Option<ChatStop> {
     let started = data
         .runs
         .values()
@@ -409,7 +489,7 @@ pub fn stop(data: &ChatData, server: Option<&ServerSnapshot>) -> Option<ChatStop
     }
     let request = found?;
     let unresponsive = request.unresponsive_at.is_some();
-    if over && !unresponsive {
+    if over && !(unresponsive && is_background) {
         return None;
     }
     let at = request.started_at.as_ref().unwrap_or(&request.updated_at);

@@ -1,4 +1,4 @@
-import { expect, open, test } from "nsh/test";
+import { expect, open, test, type LayoutTreeNode } from "nsh/test";
 
 const shown = (name: string) => open("./samples/now.tsx", { platform: "windows", width: 800, height: 600, storage: { case: name } });
 
@@ -31,6 +31,34 @@ test("work in the background unfolds and stops", async () => {
   await app.waitFor("Open approval", { state: "gone" });
   await app.press("role:button[Stop]");
   await app.waitFor("Waiting on 1 subagent and 1 command", { state: "gone" });
+});
+
+test("a subagent and a pull request show how they stand", async () => {
+  const app = await shown("watched");
+  await app.press("role:button[Show background work]");
+  await app.waitFor("Idle · resumable");
+  await app.waitFor("Close idle connections");
+  await app.waitFor("Changes requested");
+  expect(app.shows("label:Checks failing")).toBe(true);
+  expect(app.shows("+21")).toBe(true);
+});
+
+/** The height of the box above the handle that changes it. */
+const height = (nodes: readonly LayoutTreeNode[]): number | null => {
+  for (const node of nodes) {
+    const found = node.children.some((child) => child.testID === "grip") ? node.children[0]!.frame.height : height(node.children);
+    if (found !== null) return found;
+  }
+  return null;
+};
+
+test("output is as high as the user drags it", async () => {
+  const app = await shown("background");
+  await app.press("role:button[Show background work]");
+  await app.waitFor("text:/Listening on 3000/");
+  const before = height(app.layoutTree())!;
+  await app.drag("id:grip", { y: 80 });
+  expect(height(app.layoutTree())!).toBeGreaterThan(before + 60);
 });
 
 test("one task without output has nothing to unfold", async () => {

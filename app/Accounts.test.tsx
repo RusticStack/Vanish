@@ -1,11 +1,12 @@
 // The pages for accounts, computers and Orca on the real server, with invented vendor programs,
 // an invented Orca and an invented home folder: `scripts/accounts-test.sh` makes them and runs this
-// file. A plain `nsh test` skips it, since it would act on the real ones.
+// file. A plain `nsh test` skips it, since it would act on the real ones. TERM says which it is:
+// a test may read hardly any other variable.
 import { expect, open, test } from "nsh/test";
 
 /** Real programs answer, on a PC that may be busy. */
 const slow = { timeout: 60_000 };
-const live = (name: string, body: () => Promise<void>) => (process.env.VANISH_INVENTED_HOME ? test : test.skip)(name, body, 300_000);
+const live = (name: string, body: () => Promise<void>) => (process.env.TERM === "vanish-invented" ? test : test.skip)(name, body, 300_000);
 
 async function settings(page: string, ready: string) {
   const app = await open("./App.tsx", {
@@ -20,6 +21,11 @@ async function settings(page: string, ready: string) {
   return app;
 }
 const providers = () => settings("providers", "role:button[Add account]");
+
+live("no computer of whoever runs this is found", async () => {
+  const app = await settings("connections", "role:button[Get Tailscale]");
+  expect(app.shows("Your other computers")).toBe(false);
+});
 
 live("an account of Claude is added, signed in with a code, kept, signed out and removed", async () => {
   const app = await providers();
@@ -74,7 +80,8 @@ live("Codex shows its plan, its models and how much is used", async () => {
   await app.waitFor("41% used", slow);
   await app.waitFor("22% used", slow);
   await app.press("role:switch[Show GPT-6-ASTRA in the model picker]");
-  await app.waitFor("Hidden from the picker", slow);
+  // Its row stays where it is until the page is opened again.
+  await app.waitFor("4 models · 1 hidden", slow);
   await app.press("role:button[Use for new chats]");
   await app.waitFor("role:button[Let Vanish choose]", slow);
 });
@@ -92,7 +99,7 @@ live("Orca is moved over, a chat that is open there as a copy, and a second time
   // Another start of the app has all of it: the server is in the list and stays off.
   const later = await settings("connections", "role:button[Add server]");
   await later.waitFor("build", slow);
-  await later.waitFor("ada@build.harbor.example:2222", slow);
+  await later.waitFor("Off · ada@build.harbor.example:2222", slow);
   await later.openWithUrl("vanish://settings/providers");
   await later.waitFor("role:button[ada@harbor.example, Not signed in]", slow);
 });

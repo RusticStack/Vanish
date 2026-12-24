@@ -1,8 +1,9 @@
 // What the agent says.
 import { Text, View } from "nsh";
 import type { ChatAnswer, ChatAnswerMeta, ChatSent } from "vanish-native";
-import { attempt, currentChat, draft, draftKey, navigate, sameChat, setDraft, type ChatRef } from "../../shell/api";
-import { Button, cx } from "../../ui";
+import { attempt, currentChat, draft, draftKey, navigate, runCommand, sameChat, setDraft, type ChatRef } from "../../shell/api";
+import { Button, cx, toast } from "../../ui";
+import { takesMessages } from "./alone";
 import { Markdown } from "./markdown";
 import { CopyButton, onHover, Time } from "./parts";
 import { once, type ChatView } from "./view";
@@ -13,6 +14,29 @@ export function quote(chat: ChatRef | null, text: string) {
   const key = draftKey({ chat, server: chat.server, projectId: null });
   const quoted = text.trim().split("\n").map((line) => `> ${line}`).join("\n");
   setDraft(key, [once(() => draft(key)).trimEnd(), quoted, ""].filter((part, at) => at > 0 || part).join("\n\n"));
+}
+
+/** Whether the open chat can be written to. If not, it says so. */
+function ready(view: ChatView, doing: string) {
+  if (view.chat && takesMessages(view.chat)) return true;
+  toast({ type: "warning", title: "The composer is not ready", description: `Try ${doing} after the connection or pending input is resolved.` });
+  return false;
+}
+
+/** The same in the open chat, which may be one that nobody can write to. */
+export function quoteHere(view: ChatView, text: string, doing: "citing the selection" | "replying") {
+  if (!ready(view, doing)) return false;
+  quote(view.chat, text);
+  return true;
+}
+
+/** Puts a sentence to go on with behind what is typed already. */
+export function appendHere(view: ChatView, sentence: string) {
+  if (!ready(view, "using the template") || !view.chat) return;
+  const key = draftKey({ chat: view.chat, server: view.chat.server, projectId: null });
+  const typed = once(() => draft(key));
+  if (!typed.trimEnd().endsWith(sentence)) setDraft(key, typed && !/\s$/.test(typed) ? `${typed} ${sentence}` : typed + sentence);
+  runCommand("composer.focus");
 }
 
 const START = 300;
@@ -51,7 +75,7 @@ export function Meta(props: { view: ChatView; meta: ChatAnswerMeta; always?: boo
             hint="Reply to this response"
             onPress={() => {
               const said = text();
-              quote(props.view.chat, said.length > START ? `${said.slice(0, START).trimEnd()}…` : said);
+              quoteHere(props.view, said.length > START ? `${said.slice(0, START).trimEnd()}…` : said, "replying");
             }}
           />
         </If>

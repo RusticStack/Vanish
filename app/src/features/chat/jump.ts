@@ -11,6 +11,9 @@ const ABOVE_QUOTE = 120;
 /** How long a quote stays marked. */
 const MARKED = 2700;
 
+/** Only the letters and digits: a quote has no Markdown signs, the answer has. */
+const bare = (text: string) => text.replace(/\]\([^)\s]*\)/g, "]").replace(/[^\p{L}\p{N}]+/gu, "");
+
 /** Follows what the chat is asked to show. */
 export function jumps(view: ChatView) {
   let loaded: string | null = null;
@@ -42,7 +45,12 @@ export function jumps(view: ChatView) {
     view.kept(`message:${item}`, false).set(true);
     view.kept(`plan:${item}`, false).set(true);
     view.goTo(row, { above: quote === undefined ? ABOVE : ABOVE_QUOTE, animated: quote !== undefined });
-    if (quote === undefined || untracked(view.finding)) return;
+    if (quote === undefined) return;
+    if (!bare(untracked(() => view.feed.text(item)) ?? "").includes(bare(quote))) {
+      toast({ type: "warning", title: "The quoted text has changed", description: "Showing the source response. The saved quote is unchanged." });
+      return;
+    }
+    if (untracked(view.finding)) return;
     unmark();
     view.found.set({ query: quote, item, occurrence: 0 });
     timer = setTimeout(() => {
