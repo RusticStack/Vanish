@@ -580,26 +580,57 @@ impl FamilyFeed {
 
     /// Ends the processes of the chat's agent. The next message starts them again.
     pub async fn disconnect(this: Instance<Self>) -> Result<(), String> {
-        let chat = this.with(|feed| feed.source.chat.clone());
-        let sessions: Vec<Id> = live::client()
-            .and_then(|client| client.chat(&chat))
-            .and_then(|chat| Some(chat.data.as_ref()?.provider_sessions.keys().cloned().collect()))
-            .unwrap_or_default();
-        for session in sessions {
-            dispatch(
-                &chat.server,
-                json!({
-                    "type": "provider-session.detach",
-                    "commandId": &*vanish_client::new_id(),
-                    "threadId": &*chat.thread,
-                    "providerSessionId": &*session,
-                    "reason": "client-requested",
-                }),
-            )
-            .await?;
-        }
-        Ok(())
+        detach(this.with(|feed| feed.source.chat.clone())).await
     }
+
+    /// Lets the next message of a chat start its agent anew, with the skills, plugins and tools
+    /// that are there now.
+    pub async fn restart(server: String, thread: String) -> Result<(), String> {
+        let chat = ChatKey::new(ServerKey::new(server), thread);
+        detach(chat.clone()).await?;
+        let Some(input) = live::client()
+            .and_then(|client| client.server(&chat.server))
+            .and_then(|server| {
+                let shell = server.chats.threads.get(&chat.thread)?;
+                let project = server.chats.projects.get(shell.project_id.as_str())?;
+                let folder = shell.worktree_path.as_ref();
+                Some(json!({
+                    "instanceId": shell.provider_instance_id,
+                    "cwd": folder.unwrap_or(&project.workspace_root),
+                    "fresh": true,
+                }))
+            })
+        else {
+            return Ok(());
+        };
+        let input = serde_json::from_value(input).map_err(|error| error.to_string())?;
+        live::command(|client| {
+            client.call::<methods::ServerRefreshProviders>(chat.server.clone(), &input)
+        })
+        .await
+        .map(drop)
+    }
+}
+
+async fn detach(chat: ChatKey) -> Result<(), String> {
+    let sessions: Vec<Id> = live::client()
+        .and_then(|client| client.chat(&chat))
+        .and_then(|chat| Some(chat.data.as_ref()?.provider_sessions.keys().cloned().collect()))
+        .unwrap_or_default();
+    for session in sessions {
+        dispatch(
+            &chat.server,
+            json!({
+                "type": "provider-session.detach",
+                "commandId": &*vanish_client::new_id(),
+                "threadId": &*chat.thread,
+                "providerSessionId": &*session,
+                "reason": "client-requested",
+            }),
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 /// The agents a chat started, for the tab Subagents.

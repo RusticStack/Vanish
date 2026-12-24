@@ -68,7 +68,7 @@ impl DevServers {
             &SubscribeDiscoveredLocalServersInput {
                 configured_urls: None,
             },
-            move |state, event| match event {
+            move |state: &mut Vec<DevServer>, event| match event {
                 FeedEvent::Value(list) => {
                     let stops = can_stop(&key);
                     *state = list

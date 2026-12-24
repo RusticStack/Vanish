@@ -926,6 +926,7 @@ export class FamilyFeed {
   stop(_key: string): Promise<void> { return no(); }
   mergeBack(): Promise<void> { return no(); }
   disconnect(): Promise<void> { return no(); }
+  static restart(_server: string, _thread: string): Promise<void> { return no(); }
   dispose() {}
 }
 
