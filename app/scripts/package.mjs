@@ -39,6 +39,9 @@ const windows = target === "windows";
 const exe = windows ? ".exe" : "";
 const { version, build } = readVersion();
 const name = values.trial ? "VanishTrial" : "Vanish";
+// NSH would build the app in one piece, which takes about 15 GB of memory and most of an hour.
+process.env.CARGO_PROFILE_RUNNER_LTO ??= "thin";
+process.env.CARGO_PROFILE_RUNNER_CODEGEN_UNITS ??= "16";
 
 function run(program, args, cwd = app) {
   const shown = [program, ...args].join(" ");

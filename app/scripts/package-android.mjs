@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import "./android-jar.mjs";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
 const config = join(app, "nsh.json");
