@@ -6,8 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use vanish_contracts::{
-    OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom, OrchestrationV2TurnItem,
-    ThreadId,
+    OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom, OrchestrationV2TurnItem, ThreadId,
 };
 use vanish_db::rusqlite::Connection;
 
@@ -37,7 +36,10 @@ fn resolve(path: &str) -> PathBuf {
             break cursor;
         }
     };
-    trailing.into_iter().rev().fold(resolved, |path, name| path.join(name))
+    trailing
+        .into_iter()
+        .rev()
+        .fold(resolved, |path, name| path.join(name))
 }
 
 fn overlap(left: &Path, right: &Path) -> bool {
@@ -108,11 +110,18 @@ fn stopped_peer(
     let Some(OrchestrationV2AppThreadForkedFrom::Node(forked)) = &peer.forked_from else {
         return Ok(false);
     };
-    if !stopped || active || background || !reads::pending_runtime_requests(conn, peer_id)?.is_empty()
+    if !stopped
+        || active
+        || background
+        || !reads::pending_runtime_requests(conn, peer_id)?.is_empty()
     {
         return Ok(false);
     }
-    let origin = if native { "provider_native" } else { "app_owned" };
+    let origin = if native {
+        "provider_native"
+    } else {
+        "app_owned"
+    };
     let Some(task) = reads::subagent(conn, &forked.node_id)?.filter(|task| {
         &task.thread_id == parent_id
             && task.child_thread_id.as_ref() == Some(peer_id)
@@ -128,15 +137,21 @@ fn stopped_peer(
     let unsettled = reads::open_turn_items(conn, peer_id)?
         .iter()
         .any(|item| touches_files(item) || matches!(item, OrchestrationV2TurnItem::Subagent(_)));
-    if unsettled || providers.iter().any(|provider| wire(&provider.status) == "active") {
+    if unsettled
+        || providers
+            .iter()
+            .any(|provider| wire(&provider.status) == "active")
+    {
         return Ok(false);
     }
     // Claude can keep a child's unattributed background commands on an ancestor session.
     for ancestor in ancestors {
-        let held = reads::provider_threads(conn, ancestor)?.iter().any(|provider| {
-            provider.provider_instance_id == task.provider_instance_id
-                && !provider.pending_background_tasks.is_empty()
-        });
+        let held = reads::provider_threads(conn, ancestor)?
+            .iter()
+            .any(|provider| {
+                provider.provider_instance_id == task.provider_instance_id
+                    && !provider.pending_background_tasks.is_empty()
+            });
         if held {
             return Ok(false);
         }

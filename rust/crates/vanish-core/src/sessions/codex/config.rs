@@ -139,7 +139,10 @@ pub(super) fn thread_config(
             );
         }
         let mut headers = Map::new();
-        headers.insert("Authorization".to_owned(), mcp.authorization.expose().as_str().into());
+        headers.insert(
+            "Authorization".to_owned(),
+            mcp.authorization.expose().as_str().into(),
+        );
         for (name, value) in &mcp.headers {
             headers.insert(name.clone(), value.as_str().into());
         }

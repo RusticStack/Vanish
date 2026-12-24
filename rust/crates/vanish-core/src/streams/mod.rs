@@ -18,11 +18,11 @@ use serde_json::Value;
 use vanish_contracts::lit;
 use vanish_contracts::{
     OrchestrationSearchThreadsError as SearchThreadsError,
-    OrchestrationV2SearchThreadsResult as SearchThreadsResult,
     OrchestrationV2CommandOutputError as CommandOutputError,
     OrchestrationV2GetShellSnapshotError as ShellError,
     OrchestrationV2GetThreadProjectionError as ProjectionError,
-    OrchestrationV2SearchThreadError as FindError, ThreadId,
+    OrchestrationV2SearchThreadError as FindError,
+    OrchestrationV2SearchThreadsResult as SearchThreadsResult, ThreadId,
 };
 use vanish_rpc::{Exit, Pacing, Request, Service, Sink};
 
@@ -180,11 +180,7 @@ impl CoreStreams {
         }
     }
 
-    async fn command_output<O: Outlet>(
-        &self,
-        payload: &str,
-        out: &mut O,
-    ) -> Result<Exit, Failure> {
+    async fn command_output<O: Outlet>(&self, payload: &str, out: &mut O) -> Result<Exit, Failure> {
         let input: vanish_contracts::OrchestrationV2SubscribeCommandOutputInput = decoded(payload)?;
         let failed = |message: &str, error: Option<Value>| {
             Exit::fail(&CommandOutputError {
@@ -206,7 +202,9 @@ impl CoreStreams {
             Ok(Ok(())) | Err(Stop::Gone) => Exit::void(),
             Ok(Err(output::NoSuchCommand)) => failed("No such command.", None),
             Err(Stop::Behind) => failed("Lost the thread's event stream.", None),
-            Err(Stop::Failed(error)) => failed("Failed to read command output.", Some(cause(&error))),
+            Err(Stop::Failed(error)) => {
+                failed("Failed to read command output.", Some(cause(&error)))
+            }
         })
     }
 
@@ -418,7 +416,8 @@ impl Service for CoreStreams {
     }
 
     async fn call(self: Arc<Self>, request: Request, mut sink: Sink) -> Exit {
-        self.respond(&request.tag, request.payload.get(), &mut sink).await
+        self.respond(&request.tag, request.payload.get(), &mut sink)
+            .await
     }
 }
 
@@ -448,10 +447,7 @@ pub mod testing {
         streams: Arc<CoreStreams>,
         tag: &str,
         payload: &serde_json::Value,
-    ) -> (
-        tokio::task::JoinHandle<Exit>,
-        mpsc::UnboundedReceiver<Json>,
-    ) {
+    ) -> (tokio::task::JoinHandle<Exit>, mpsc::UnboundedReceiver<Json>) {
         let (sender, receiver) = mpsc::unbounded_channel();
         let (tag, payload) = (tag.to_owned(), payload.to_string());
         let task = tokio::spawn(async move {

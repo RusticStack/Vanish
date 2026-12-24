@@ -434,10 +434,7 @@ impl Worker {
     async fn settle_success(&self, effect: &Effect) {
         let id = effect.id.clone();
         let now = self.clock.now();
-        if let Err(error) = self
-            .settle(move |tx| tx.succeed(&id, now))
-            .await
-        {
+        if let Err(error) = self.settle(move |tx| tx.succeed(&id, now)).await {
             self.recover_unsettled(effect, &describe(&error)).await;
         }
     }
@@ -499,7 +496,9 @@ impl Worker {
         let now = self.clock.now();
         let bound = effect.request.effect_type().is_process_bound();
         let message = if bound {
-            format!("Worker failed to settle a process-bound effect after execution started: {cause}")
+            format!(
+                "Worker failed to settle a process-bound effect after execution started: {cause}"
+            )
         } else {
             format!("Worker failed before settling the claimed effect: {cause}")
         };
@@ -546,8 +545,12 @@ fn resend_of(effect: &Effect) -> bool {
 }
 
 fn retry_delay(attempt: u32) -> Duration {
-    let factor = 1_u32.checked_shl(attempt.saturating_sub(1)).unwrap_or(u32::MAX);
-    Duration::from_millis(100).saturating_mul(factor).min(MAX_RETRY_DELAY)
+    let factor = 1_u32
+        .checked_shl(attempt.saturating_sub(1))
+        .unwrap_or(u32::MAX);
+    Duration::from_millis(100)
+        .saturating_mul(factor)
+        .min(MAX_RETRY_DELAY)
 }
 
 fn millis(duration: Duration) -> i64 {

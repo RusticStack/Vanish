@@ -26,8 +26,8 @@ use crate::store::reads;
 
 use super::checkpoint::record;
 use super::delivery::{self, BACKGROUND_WORK, Refused, native_thread_id, wire};
-use super::start_context::{self, Load, Loaded, Native, after_run_rows, signal_item_id};
 use super::launches::Admission;
+use super::start_context::{self, Load, Loaded, Native, after_run_rows, signal_item_id};
 use super::{Effects, Failure, LaunchSlot, prompt};
 
 /// Longest prompt a provider accepts, counted as today in UTF-16 units.
@@ -180,7 +180,8 @@ impl Effects {
             .read(move |conn| reads::run(conn, &run_id))
             .await?;
         Ok(run.is_some_and(|run| {
-            run.active_attempt_id.as_ref() == Some(&loaded.attempt.id) && wire(&run.status) == status
+            run.active_attempt_id.as_ref() == Some(&loaded.attempt.id)
+                && wire(&run.status) == status
         }))
     }
 
@@ -196,17 +197,21 @@ impl Effects {
         // A delegated turn waits for room on its account, before it holds any lease.
         let mut admission = self.admission(&thread, run_id, slot).await?;
         // Storage cleanup removes worktrees under the same lease; only the start holds it.
-        let cwd = thread
-            .worktree_path
-            .clone()
-            .or_else(|| project.as_ref().map(|project| project.workspace_root.clone()));
+        let cwd = thread.worktree_path.clone().or_else(|| {
+            project
+                .as_ref()
+                .map(|project| project.workspace_root.clone())
+        });
         let project = project.filter(|_| thread.worktree_path.is_none());
         loop {
             let started = {
                 let _lease = match &cwd {
-                    Some(cwd) => {
-                        Some(self.inner.host.lease_turn_start(cwd, project.as_ref()).await)
-                    }
+                    Some(cwd) => Some(
+                        self.inner
+                            .host
+                            .lease_turn_start(cwd, project.as_ref())
+                            .await,
+                    ),
                     None => None,
                 };
                 self.start_leased(thread_id, run_id, will_retry, admission.as_ref())
@@ -370,7 +375,9 @@ impl Effects {
         if !handoffs.active_side_chat.is_empty()
             && loaded.run.fresh_context == Some(true)
             && !loaded.is_scheduled_fresh()
-            && !self.retire_side_chat(&loaded, &handoffs.active_side_chat).await?
+            && !self
+                .retire_side_chat(&loaded, &handoffs.active_side_chat)
+                .await?
         {
             return Ok(());
         }
@@ -384,12 +391,19 @@ impl Effects {
             .as_ref()
             .and_then(|(_, message_id)| loaded.messages.get(message_id))
             .cloned();
-        let provider_message = unsent_message.clone().unwrap_or_else(|| loaded.message.clone());
-        if self.refuse_before_opening(&loaded, &provider_message).await? {
+        let provider_message = unsent_message
+            .clone()
+            .unwrap_or_else(|| loaded.message.clone());
+        if self
+            .refuse_before_opening(&loaded, &provider_message)
+            .await?
+        {
             return Ok(());
         }
-        let compaction = is_compaction_command(&provider_message.text, !provider_message.attachments.is_empty())
-            && provider_message.idle_compaction.is_none()
+        let compaction = is_compaction_command(
+            &provider_message.text,
+            !provider_message.attachments.is_empty(),
+        ) && provider_message.idle_compaction.is_none()
             && !(wire(&provider_message.created_by) == "agent"
                 && wire(&provider_message.creation_source) == "server");
         if let Err(failure) = self
@@ -430,7 +444,10 @@ impl Effects {
         if !self.still(&loaded, "starting").await? {
             return Ok(());
         }
-        if !self.recover_abandoned_turns(&loaded, &session_id, will_retry).await? {
+        if !self
+            .recover_abandoned_turns(&loaded, &session_id, will_retry)
+            .await?
+        {
             return Ok(());
         }
         let start = Start {
@@ -447,18 +464,28 @@ impl Effects {
         };
         let request = send::Request {
             provider_message,
-            unsent: unsent.filter(|_| unsent_message.is_some()).map(|(id, _)| id),
+            unsent: unsent
+                .filter(|_| unsent_message.is_some())
+                .map(|(id, _)| id),
             manual_resume,
         };
         self.run_start(start, handoffs, request, admission).await
     }
 
     /// The row that ends a start without a provider turn, or notes something before it.
-    async fn write_before_start(&self, loaded: &Loaded, outcome: Outcome<'_>) -> Result<bool, Error> {
+    async fn write_before_start(
+        &self,
+        loaded: &Loaded,
+        outcome: Outcome<'_>,
+    ) -> Result<bool, Error> {
         let now = self.inner.env.clock.now();
         let run = &loaded.run;
         let status = outcome.status;
-        let item_status = if status == "starting" { "completed" } else { status };
+        let item_status = if status == "starting" {
+            "completed"
+        } else {
+            status
+        };
         let mut item = json!({
             "id": signal_item_id(&run.id, outcome.signal),
             "threadId": run.thread_id,
@@ -509,7 +536,14 @@ impl Effects {
             events.push(meta()?.event(EventBody::ProviderThreadUpdated(Box::new(thread))));
         }
         let written = self
-            .write_if_current(&run.thread_id, &run.id, &loaded.attempt.id, "starting", events, None)
+            .write_if_current(
+                &run.thread_id,
+                &run.id,
+                &loaded.attempt.id,
+                "starting",
+                events,
+                None,
+            )
             .await?;
         if written && status != "starting" {
             self.inner.launches.finish(&loaded.attempt.id, false);
@@ -577,8 +611,15 @@ impl Effects {
             meta.provider_instance_id = Some(run.provider_instance_id.clone());
             events.push(meta.event(EventBody::ContextHandoffUpdated(Box::new(retired))));
         }
-        self.write_if_current(&run.thread_id, &run.id, &loaded.attempt.id, "starting", events, None)
-            .await
+        self.write_if_current(
+            &run.thread_id,
+            &run.id,
+            &loaded.attempt.id,
+            "starting",
+            events,
+            None,
+        )
+        .await
     }
 
     /// Requests that end here: too long, a sign-out typed as a command, nothing to compact.
@@ -655,7 +696,10 @@ impl Effects {
             Some(handled)
         };
         let failed = match &signed_out {
-            None => Some(("validation_error", "Start a conversation before compacting this thread.".to_owned())),
+            None => Some((
+                "validation_error",
+                "Start a conversation before compacting this thread.".to_owned(),
+            )),
             Some(Err(detail)) => Some(("permission_error", detail.clone())),
             Some(Ok(())) => None,
         };
@@ -687,7 +731,11 @@ impl Effects {
             loaded,
             Outcome {
                 signal,
-                status: if failed.is_some() { "failed" } else { "completed" },
+                status: if failed.is_some() {
+                    "failed"
+                } else {
+                    "completed"
+                },
                 item_provider_thread_id: Some(
                     native
                         .map_or(&loaded.provider_thread.id, |thread| &thread.id)
@@ -759,7 +807,14 @@ impl Effects {
             events.push(meta.event(EventBody::ProviderTurnUpdated(Box::new(stopped))));
         }
         Ok(self
-            .write_if_current(thread_id, &loaded.run.id, &loaded.attempt.id, "starting", events, None)
+            .write_if_current(
+                thread_id,
+                &loaded.run.id,
+                &loaded.attempt.id,
+                "starting",
+                events,
+                None,
+            )
             .await?)
     }
 
@@ -773,14 +828,21 @@ impl Effects {
             .read(move |conn| {
                 let run = &loaded.run;
                 let mut owners: Vec<Option<RunId>> = Vec::new();
-                let mut earlier = loaded.runs.iter().rev().filter(|other| other.ordinal < run.ordinal);
+                let mut earlier = loaded
+                    .runs
+                    .iter()
+                    .rev()
+                    .filter(|other| other.ordinal < run.ordinal);
                 for ordinal in (0..run.ordinal).rev() {
                     let Some(previous) = earlier.next().filter(|run| run.ordinal == ordinal) else {
                         break;
                     };
                     let status = wire(&previous.status);
                     if status == "cancelled" && previous.checkpoint_id.is_none() {
-                        let prompt = reads::turn_item(conn, &ids::user_turn_item(&previous.user_message_id))?;
+                        let prompt = reads::turn_item(
+                            conn,
+                            &ids::user_turn_item(&previous.user_message_id),
+                        )?;
                         if let Some(OrchestrationV2TurnItem::UserMessage(prompt)) = prompt
                             && wire(&prompt.input_intent) == "promoted_queued_to_steer"
                         {
@@ -789,7 +851,9 @@ impl Effects {
                         }
                     }
                     let owned = !owners.is_empty()
-                        && owners.iter().all(|owner| owner.as_ref() == Some(&previous.id))
+                        && owners
+                            .iter()
+                            .all(|owner| owner.as_ref() == Some(&previous.id))
                         && matches!(status.as_str(), "completed" | "interrupted" | "cancelled");
                     let checkpoint = match previous.checkpoint_id.as_ref().filter(|_| owned) {
                         Some(id) => reads::checkpoint(conn, id)?,
@@ -837,7 +901,8 @@ impl Effects {
             .as_ref()
             .is_some_and(|origin| wire(origin) == "v1_import")
             && !loaded.turns.iter().any(|turn| {
-                turn.provider_thread_id == loaded.provider_thread.id && start_context::delivered(turn)
+                turn.provider_thread_id == loaded.provider_thread.id
+                    && start_context::delivered(turn)
             })
             && !loaded.handoffs.iter().any(|handoff| {
                 handoff.to_provider_thread_id == loaded.provider_thread.id
@@ -912,7 +977,9 @@ impl Effects {
     async fn load_thread(&self, start: &Start) -> Result<Option<Opened>, Failure> {
         let loaded = &start.loaded;
         if let Some(cwd) = &start.policy.cwd
-            && !tokio::fs::metadata(cwd).await.is_ok_and(|found| found.is_dir())
+            && !tokio::fs::metadata(cwd)
+                .await
+                .is_ok_and(|found| found.is_dir())
         {
             self.refuse(
                 loaded,
@@ -936,7 +1003,10 @@ impl Effects {
         let broken = wire(&stored.status) == "error";
         let native = native_thread_id(&stored);
         if native.is_none() {
-            return match self.open(start, Self::open_request(start, Some(stored), None)).await {
+            return match self
+                .open(start, Self::open_request(start, Some(stored), None))
+                .await
+            {
                 Ok(session) => Ok(Some(Opened::plain(session))),
                 Err(error) => {
                     self.open_failed(start, error).await?;
@@ -950,7 +1020,10 @@ impl Effects {
                 .sessions
                 .adapter(&loaded.run.provider_instance_id)
                 .is_some_and(|adapter| {
-                    adapter.capabilities().checkpointing.provider_can_rollback_conversation
+                    adapter
+                        .capabilities()
+                        .checkpointing
+                        .provider_can_rollback_conversation
                 })
             && loaded.native_session_misses_kept_turns();
         let unprompted = lacks_kept && loaded.native_session_unprompted();
@@ -986,7 +1059,14 @@ impl Effects {
         if lacks_kept {
             let recovery = self.recovery(start).await?;
             if !self
-                .write_if_current(&loaded.thread.id, &loaded.run.id, &loaded.attempt.id, "starting", recovery.events, None)
+                .write_if_current(
+                    &loaded.thread.id,
+                    &loaded.run.id,
+                    &loaded.attempt.id,
+                    "starting",
+                    recovery.events,
+                    None,
+                )
                 .await?
             {
                 return Ok(None);
@@ -1052,7 +1132,10 @@ impl Effects {
         let retry = self.retry_handoff(start, &resumed, false).await?;
         let mut handoffs = start.handoffs.clone();
         handoffs.extend(retry.handoff);
-        if self.fits(start, &handoffs, &resumed, start.slash_command).await? {
+        if self
+            .fits(start, &handoffs, &resumed, start.slash_command)
+            .await?
+        {
             return Ok(true);
         }
         let mut fresh = resumed.clone();
@@ -1080,7 +1163,14 @@ impl Effects {
         let native = Native::of(&start.loaded, target);
         let injects = target.driver.as_str() == "codex";
         Ok(!matches!(
-            delivery::prepare(handoffs, target, budget, defer_inline, injects, &native.delivered_items),
+            delivery::prepare(
+                handoffs,
+                target,
+                budget,
+                defer_inline,
+                injects,
+                &native.delivered_items
+            ),
             Err(Refused::Budget)
         ))
     }
@@ -1103,7 +1193,14 @@ impl Effects {
             meta.provider_instance_id = Some(stored.provider_instance_id.clone());
             let events = vec![meta.event(EventBody::ProviderThreadUpdated(Box::new(abandoned)))];
             if !self
-                .write_if_current(&loaded.thread.id, &loaded.run.id, &loaded.attempt.id, "starting", events, None)
+                .write_if_current(
+                    &loaded.thread.id,
+                    &loaded.run.id,
+                    &loaded.attempt.id,
+                    "starting",
+                    events,
+                    None,
+                )
                 .await?
             {
                 return Ok(None);
@@ -1112,7 +1209,10 @@ impl Effects {
         self.forget(start).await?;
         let mut blank = stored.clone();
         blank.native_thread_ref = None;
-        let session = match self.open(start, Self::open_request(start, Some(blank), None)).await {
+        let session = match self
+            .open(start, Self::open_request(start, Some(blank), None))
+            .await
+        {
             Ok(session) => session,
             Err(error) => {
                 self.load_failed(start, error).await?;
@@ -1140,7 +1240,14 @@ impl Effects {
         }
         let recovery = self.recovery(start).await?;
         if !self
-            .write_if_current(&loaded.thread.id, &loaded.run.id, &loaded.attempt.id, "starting", recovery.events, None)
+            .write_if_current(
+                &loaded.thread.id,
+                &loaded.run.id,
+                &loaded.attempt.id,
+                "starting",
+                recovery.events,
+                None,
+            )
             .await?
         {
             return Ok(None);
@@ -1193,13 +1300,19 @@ impl Effects {
             .map(|adapter| adapter.capabilities());
         let busy_fork = capabilities.is_some_and(|capabilities| {
             capabilities.threads.can_fork_while_source_running == Some(true)
-                && (source.turn.as_ref().is_some_and(|turn| turn.native_turn_ref.is_some())
+                && (source
+                    .turn
+                    .as_ref()
+                    .is_some_and(|turn| turn.native_turn_ref.is_some())
                     || !capabilities.turns.exposes_native_turn_id)
         });
         if (status == "completed" || status == "waiting") && (!busy || busy_fork) {
             let mut unopened = blank.clone();
             unopened.native_thread_ref = None;
-            let session = match self.open(start, Self::open_request(start, Some(unopened), None)).await {
+            let session = match self
+                .open(start, Self::open_request(start, Some(unopened), None))
+                .await
+            {
                 Ok(session) => session,
                 Err(error) => {
                     self.open_failed(start, error).await?;
@@ -1242,14 +1355,18 @@ impl Effects {
         }
         let handoff = self.fork_handoff(start, transfer, &source).await?;
         blank.native_thread_ref = None;
-        let session = match self.open(start, Self::open_request(start, Some(blank), None)).await {
+        let session = match self
+            .open(start, Self::open_request(start, Some(blank), None))
+            .await
+        {
             Ok(session) => session,
             Err(error) => {
                 self.load_failed(start, error).await?;
                 return Ok(None);
             }
         };
-        self.write_portable_fork(start, transfer, &handoff, failure).await?;
+        self.write_portable_fork(start, transfer, &handoff, failure)
+            .await?;
         Ok(Some(Opened {
             extra: Some(handoff),
             portable_fork: true,
@@ -1263,7 +1380,10 @@ fn is_slash(message: &OrchestrationV2ConversationMessage) -> bool {
 }
 
 fn background_work() -> Error {
-    Error::Provider(ProviderError::new(ProviderErrorKind::TurnStart, BACKGROUND_WORK))
+    Error::Provider(ProviderError::new(
+        ProviderErrorKind::TurnStart,
+        BACKGROUND_WORK,
+    ))
 }
 
 /// Delivery ranks later handoffs as newer history: pending handoffs of earlier runs predate the
@@ -1275,7 +1395,11 @@ fn with_recovery(
     let Some(recovery) = recovery else {
         return start.handoffs.clone();
     };
-    if start.rewound.as_ref().is_some_and(|rewound| rewound.id == recovery.id) {
+    if start
+        .rewound
+        .as_ref()
+        .is_some_and(|rewound| rewound.id == recovery.id)
+    {
         return start.handoffs.clone();
     }
     let run_id = &start.loaded.run.id;

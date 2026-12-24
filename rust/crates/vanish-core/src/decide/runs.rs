@@ -137,9 +137,7 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
             OrchestrationV2Command::PreparedRunRelease(command) => prepared::release(plan, command),
             OrchestrationV2Command::PreparedRunFail(command) => prepared::fail(plan, command),
             OrchestrationV2Command::PreparedRunRetry(command) => prepared::retry(plan, command),
-            OrchestrationV2Command::CheckpointRollback(command) => {
-                rollback::request(plan, command)
-            }
+            OrchestrationV2Command::CheckpointRollback(command) => rollback::request(plan, command),
             OrchestrationV2Command::ProviderSessionDetach(command) => detach(plan, command),
             _ => Ok(()),
         },

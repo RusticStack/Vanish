@@ -1,19 +1,18 @@
 //! `thread.delete` (`ThreadDeletion.ts`), for a thread and what works for it.
 
 use vanish_contracts::{
-    OrchestrationV2CommandThreadDelete, OrchestrationV2Command,
+    OrchestrationV2Command, OrchestrationV2CommandThreadDelete,
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
-    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ProviderSessionStatus,
-    OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus as TurnStatus,
+    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent,
+    OrchestrationV2ProviderSessionStatus, OrchestrationV2ProviderTurn,
+    OrchestrationV2ProviderTurnStatus as TurnStatus,
 };
 
 use super::archive::{cancel_attempts_and_nodes, cancel_runs, cascaded};
 use crate::decide::delegation::{self, Disposal};
 use crate::decide::thread_change::{Change, missing_thread};
 use crate::decide::{PlanBuilder, requests};
-use crate::model::{
-    Command, EffectCancellation, EffectRequest, EffectType, Error, EventBody,
-};
+use crate::model::{Command, EffectCancellation, EffectRequest, EffectType, Error, EventBody};
 use crate::store::{attachments, reads};
 
 const REASON: &str = "Thread deleted.";
@@ -105,7 +104,10 @@ fn delete_one(plan: &mut PlanBuilder<'_>, change: &Change) -> Result<(), Error> 
     }
     // Older finished runs without open tasks go with the purge and are not read.
     let open_tasks = view.active_subagents(thread_id)?;
-    let named: Vec<_> = open_tasks.iter().filter_map(|task| task.run_id.as_ref()).collect();
+    let named: Vec<_> = open_tasks
+        .iter()
+        .filter_map(|task| task.run_id.as_ref())
+        .collect();
     let mut parents = view.run_window(thread_id, &named)?;
     parents.extend(view.owing_runs(thread_id)?);
     parents.sort_by_key(|run| (run.delegated_completion.is_none(), run.ordinal));
@@ -124,7 +126,11 @@ fn delete_one(plan: &mut PlanBuilder<'_>, change: &Change) -> Result<(), Error> 
         )?;
     }
     change.detach(plan, &sessions, REASON, true)?;
-    change.effect(plan, "scheduled-tasks.cleanup", EffectRequest::ScheduledTasksCleanup);
+    change.effect(
+        plan,
+        "scheduled-tasks.cleanup",
+        EffectRequest::ScheduledTasksCleanup,
+    );
     change.effect(plan, "terminal.cleanup", EffectRequest::TerminalCleanup);
     change.effect(plan, "preview.cleanup", EffectRequest::PreviewCleanup);
     if !attachment_ids.is_empty() {
@@ -137,6 +143,10 @@ fn delete_one(plan: &mut PlanBuilder<'_>, change: &Change) -> Result<(), Error> 
             },
         );
     }
-    change.effect(plan, "thread-content.purge", EffectRequest::ThreadContentPurge);
+    change.effect(
+        plan,
+        "thread-content.purge",
+        EffectRequest::ThreadContentPurge,
+    );
     Ok(())
 }

@@ -20,26 +20,26 @@ pub mod worker;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use vanish_git::Git;
 use vanish_contracts::{ModelSelection, OrchestrationV2AppThread, RunId, ThreadId};
+use vanish_git::Git;
 use vanish_git::checkpoint::Checkpoints;
 
 pub use checkpoint::nested_paths as nested_checkpoint_paths;
-pub use launches::Launches;
 pub use host::{
     Hold, Host, PromptCommandResult, RepositoryFolder, TitleForkSource, TitleRequest,
     WorkspaceFailure,
 };
+pub use launches::Launches;
 pub use worker::{Failure, LaunchSlot};
 
 use crate::Env;
 use crate::dispatch::CommandSink;
-use crate::{react, recovery};
 use crate::model::{
     BoxFuture, Command, Effect, EffectLane, EffectRequest, Error, PolicyInput, ProjectRecord,
     ResolveRuntimePolicy, RuntimePolicy,
 };
 use crate::sessions::Sessions;
+use crate::{react, recovery};
 
 /// The folder of the refs a checkpoint scope's turns are kept under, ending in `/`.
 #[must_use]
@@ -92,6 +92,8 @@ struct Inner {
 
 impl Effects {
     #[must_use]
+    // What the server hands over once, at start.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         env: Env,
         sessions: Arc<Sessions>,
@@ -227,7 +229,7 @@ impl Effects {
                 )
                 .await
             }
-            EffectRequest::ThreadContentPurge {} => self.purge(thread_id).await,
+            EffectRequest::ThreadContentPurge => self.purge(thread_id).await,
             EffectRequest::AttachmentCleanup {
                 attachment_ids,
                 skip_referenced,
@@ -275,13 +277,13 @@ impl Effects {
                     .recover_delegated(thread_id, None, Some(run_id))
                     .await?)
             }
-            EffectRequest::ScheduledTasksCleanup {} => {
+            EffectRequest::ScheduledTasksCleanup => {
                 Ok(self.inner.host.cleanup_scheduled_tasks(thread_id).await?)
             }
-            EffectRequest::TerminalCleanup {} => {
+            EffectRequest::TerminalCleanup => {
                 Ok(self.inner.host.cleanup_terminals(thread_id).await?)
             }
-            EffectRequest::PreviewCleanup {} => {
+            EffectRequest::PreviewCleanup => {
                 Ok(self.inner.host.cleanup_previews(thread_id).await?)
             }
         }

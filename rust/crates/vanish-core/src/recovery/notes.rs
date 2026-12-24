@@ -14,15 +14,13 @@ use vanish_contracts::{
     OrchestrationV2RestartCancelledBackgroundWork as Work,
     OrchestrationV2RestartCancelledBackgroundWorkKind as WorkKind, OrchestrationV2Run,
     OrchestrationV2RunAttempt, OrchestrationV2RunStatus as RunStatus, OrchestrationV2Subagent,
-    OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemStatus, OrchestrationV2TurnItemSubagent, ProviderThreadId, RunId, ThreadPullRequestLink,
+    OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus,
+    OrchestrationV2TurnItemSubagent, ProviderThreadId, RunId, ThreadPullRequestLink,
     ThreadPullRequestLinkSource,
 };
 
 use crate::decide::background::{holds_completion_tasks, subagent_holds_completion};
-use crate::decide::restart_note::{
-    continuation_failed_before_prompt, is_awaited, is_note_source,
-};
+use crate::decide::restart_note::{continuation_failed_before_prompt, is_awaited, is_note_source};
 use crate::decide::text::grapheme_prefix;
 use crate::decide::thread_state;
 
@@ -80,13 +78,7 @@ fn title_or<'a>(title: Option<&'a str>, other: &'a str) -> &'a str {
         .unwrap_or(other)
 }
 
-fn work(
-    kind: WorkKind,
-    label: String,
-    id: String,
-    awaited: bool,
-    run_id: Option<RunId>,
-) -> Work {
+fn work(kind: WorkKind, label: String, id: String, awaited: bool, run_id: Option<RunId>) -> Work {
     Work {
         kind,
         label,
@@ -143,7 +135,10 @@ pub(crate) fn cancelled_turn_item_work(
             item.run_id.clone(),
         )),
         OrchestrationV2TurnItem::DynamicTool(item) => {
-            let persistent = item.input.get("persistent").and_then(serde_json::Value::as_bool);
+            let persistent = item
+                .input
+                .get("persistent")
+                .and_then(serde_json::Value::as_bool);
             Some(work(
                 if persistent == Some(true) {
                     WorkKind::Monitor
@@ -153,9 +148,7 @@ pub(crate) fn cancelled_turn_item_work(
                 item.title
                     .as_deref()
                     .and_then(|title| compact_label(title, MAX_LABEL_LENGTH))
-                    .or_else(|| {
-                        compact_label(item.tool_name.as_deref()?, MAX_LABEL_LENGTH)
-                    })
+                    .or_else(|| compact_label(item.tool_name.as_deref()?, MAX_LABEL_LENGTH))
                     .unwrap_or_else(|| "background tool".to_owned()),
                 item.id.as_str().to_owned(),
                 false,
@@ -334,7 +327,9 @@ fn last_completed_turn_request(
         .filter(|run| {
             run.provider_thread_id.as_ref() == provider_thread_id
                 && run.status != RunStatus::RolledBack
-                && !history.compaction_message_ids.contains(&run.user_message_id)
+                && !history
+                    .compaction_message_ids
+                    .contains(&run.user_message_id)
                 && runs.contains(&run.id)
         })
         .map(|run| run.requested_at)
@@ -423,9 +418,10 @@ pub(crate) fn pending_stopped_pull_request_watches<'a>(
     pull_requests: &'a [ThreadPullRequestLink],
 ) -> Vec<&'a ThreadPullRequestLink> {
     let ended = |link: &ThreadPullRequestLink| {
-        let snapshot_ended = link.snapshot.as_ref().is_some_and(|snapshot| {
-            matches!(snapshot.state.as_str(), "merged" | "closed")
-        });
+        let snapshot_ended = link
+            .snapshot
+            .as_ref()
+            .is_some_and(|snapshot| matches!(snapshot.state.as_str(), "merged" | "closed"));
         link.watch.is_none()
             && link.source != ThreadPullRequestLinkSource::StackDismissed
             && !snapshot_ended
@@ -485,8 +481,7 @@ pub(crate) fn previous_turn_interrupted_on_failure(
     runs: &[OrchestrationV2Run],
     provider_turns: &[OrchestrationV2ProviderTurn],
 ) -> bool {
-    let others: Vec<&OrchestrationV2Run> =
-        runs.iter().filter(|other| other.id != run.id).collect();
+    let others: Vec<&OrchestrationV2Run> = runs.iter().filter(|other| other.id != run.id).collect();
     latest_started(&others, run.provider_thread_id.as_ref()).is_some_and(|previous| {
         previous.status == RunStatus::Failed
             && thread_state::latest_provider_turn_for_attempt(
@@ -571,8 +566,7 @@ pub(crate) fn delegated_task_runs<'a>(
     while grew {
         grew = false;
         for message in messages {
-            let (Some(run_id), Some(completion)) =
-                (&message.run_id, &message.delegated_completion)
+            let (Some(run_id), Some(completion)) = (&message.run_id, &message.delegated_completion)
             else {
                 continue;
             };
@@ -712,7 +706,12 @@ pub(crate) fn delegated_delivery_start_retry(
         {
             continue;
         }
-        for task in tasks_by_message.get(&run.user_message_id).into_iter().copied().flatten() {
+        for task in tasks_by_message
+            .get(&run.user_message_id)
+            .into_iter()
+            .copied()
+            .flatten()
+        {
             *failed.entry(task).or_default() += 1;
         }
     }
@@ -738,10 +737,9 @@ pub(crate) fn latest_restart_continuation<'a>(
 ) -> &'a OrchestrationV2Run {
     let mut current = run;
     for _ in 0..runs.len() {
-        match runs
-            .iter()
-            .find(|candidate| candidate.restart_continuation_of_run_id.as_ref() == Some(&current.id))
-        {
+        match runs.iter().find(|candidate| {
+            candidate.restart_continuation_of_run_id.as_ref() == Some(&current.id)
+        }) {
             Some(next) => current = next,
             None => break,
         }
@@ -769,7 +767,12 @@ pub(crate) fn restart_continuation_note(
         .map(|attempt| &attempt.run_id)
         .collect();
     let mut current = source;
-    let mut groups = vec![current.restart_cancelled_background_work.as_deref().unwrap_or_default()];
+    let mut groups = vec![
+        current
+            .restart_cancelled_background_work
+            .as_deref()
+            .unwrap_or_default(),
+    ];
     let mut visited = BTreeSet::from([&current.id]);
     while let Some(of) = &current.restart_continuation_of_run_id
         && !completed_runs.contains(&current.id)
@@ -785,7 +788,12 @@ pub(crate) fn restart_continuation_note(
             break;
         }
         current = previous;
-        groups.push(current.restart_cancelled_background_work.as_deref().unwrap_or_default());
+        groups.push(
+            current
+                .restart_cancelled_background_work
+                .as_deref()
+                .unwrap_or_default(),
+        );
     }
     groups.reverse();
     (
@@ -836,7 +844,9 @@ pub(crate) fn pending_restart_cancelled_background_work(
         })
         .collect();
     let compaction = |run: &OrchestrationV2Run| {
-        history.compaction_message_ids.contains(&run.user_message_id)
+        history
+            .compaction_message_ids
+            .contains(&run.user_message_id)
     };
     if sources.is_empty() || compaction(run) {
         return Vec::new();

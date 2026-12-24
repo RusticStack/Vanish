@@ -3,9 +3,7 @@
 
 use std::sync::Arc;
 
-use vanish_contracts::{
-    ChatAttachment, OrchestrationMessageContext, ProjectId, ThreadId,
-};
+use vanish_contracts::{ChatAttachment, OrchestrationMessageContext, ProjectId, ThreadId};
 use vanish_git::GitDriver;
 use vanish_workspace::taskfolders::TaskFolders;
 
@@ -96,8 +94,11 @@ pub trait LaunchHost: Send + Sync + 'static {
     ) -> BoxFuture<'_, Result<Option<SetupScript>, String>>;
 
     /// Closes the terminal of a cancelled setup and forgets its history.
-    fn close_terminal<'a>(&'a self, thread_id: &'a ThreadId, terminal_id: &'a str)
-    -> BoxFuture<'a, ()>;
+    fn close_terminal<'a>(
+        &'a self,
+        thread_id: &'a ThreadId,
+        terminal_id: &'a str,
+    ) -> BoxFuture<'a, ()>;
 
     /// The setup script may have linked new skills into the folder.
     fn rescan_workspace<'a>(&'a self, cwd: &'a str) -> BoxFuture<'a, ()>;

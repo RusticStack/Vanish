@@ -418,7 +418,10 @@ pub(super) fn restart_handoff(
     )
 }
 
-pub(super) fn transfer_id(plan: &PlanBuilder<'_>, thread_id: &ThreadId) -> Result<ContextTransferId, Error> {
+pub(super) fn transfer_id(
+    plan: &PlanBuilder<'_>,
+    thread_id: &ThreadId,
+) -> Result<ContextTransferId, Error> {
     let id = plan.allocate(IdRequest::ContextTransfer {
         source_thread_id: thread_id,
         target_thread_id: thread_id,

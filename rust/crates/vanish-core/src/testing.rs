@@ -254,8 +254,12 @@ impl Fixture {
         // The fixture leaves out the column that says whose request it is; the store asks its node.
         let owner = &case["command"]["threadId"];
         for request in &state.runtime_requests {
-            let open = request.status == vanish_contracts::OrchestrationV2RuntimeRequestStatus::Pending;
-            if open && owner.is_string() && state.nodes.iter().all(|node| node.id != request.node_id) {
+            let open =
+                request.status == vanish_contracts::OrchestrationV2RuntimeRequestStatus::Pending;
+            if open
+                && owner.is_string()
+                && state.nodes.iter().all(|node| node.id != request.node_id)
+            {
                 state.nodes.push(decode(
                     &json!({
                         "id": request.node_id, "threadId": owner, "runId": null,
@@ -281,7 +285,9 @@ impl Fixture {
         let mut ids = case["ids"].as_array().cloned().unwrap_or_default();
         // The marker's event is made outside the recorded id allocator.
         if cancelled_task.is_some()
-            && let Some(event) = case["out"]["events"].as_array().and_then(|events| events.last())
+            && let Some(event) = case["out"]["events"]
+                .as_array()
+                .and_then(|events| events.last())
         {
             ids.push(json!({"kind": "event", "id": event["id"]}));
         }
@@ -308,7 +314,9 @@ impl Fixture {
 fn cancelled_task(
     case: &Value,
 ) -> Result<Option<Box<vanish_contracts::OrchestrationV2Subagent>>, LoadError> {
-    let last = case["out"]["events"].as_array().and_then(|events| events.last());
+    let last = case["out"]["events"]
+        .as_array()
+        .and_then(|events| events.last());
     match last {
         Some(event)
             if case["command"]["type"] == "thread.stop"
@@ -730,11 +738,8 @@ pub async fn decide_case(store: &Store, case: DecisionCase) -> Result<Result<Pla
         .transact(move |tx| {
             tx.load(&case.state)?;
             let view = View::new(tx.conn());
-            let context = match crate::dispatch::decide_context(
-                &view,
-                &case.command,
-                &case.options,
-            ) {
+            let context = match crate::dispatch::decide_context(&view, &case.command, &case.options)
+            {
                 Ok(context) => crate::model::DecideContext {
                     restore_shares_workspace: case.restore_shares_workspace,
                     ..context

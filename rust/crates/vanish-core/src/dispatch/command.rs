@@ -13,8 +13,8 @@ use super::locks::KeyedGuard;
 use super::{Dispatcher, StartQueued};
 use crate::decide::{self, Decision, View, items::TurnItemExt, metadata, policy};
 use crate::model::{
-    Command, Commit, CommandReceipt, DispatchOptions, DispatchResult, DomainEvent, Error,
-    EventExt, ReceiptStatus, Rejection, ServerCommand,
+    Command, CommandReceipt, Commit, DispatchOptions, DispatchResult, DomainEvent, Error, EventExt,
+    ReceiptStatus, Rejection, ServerCommand,
 };
 use crate::store::reads;
 
@@ -138,7 +138,11 @@ impl Dispatcher {
                         // A deleted source keeps its files only for its live forks.
                         locked.deletion = Some(self.state.deletion.clone().lock_owned().await);
                     }
-                    let source = self.state.threads.lock(fork.source_thread_id.as_str()).await;
+                    let source = self
+                        .state
+                        .threads
+                        .lock(fork.source_thread_id.as_str())
+                        .await;
                     locked.keys.push(source);
                 }
             }
@@ -151,20 +155,24 @@ impl Dispatcher {
             || matches!(client(command), Some(Client::ThreadMetadataUpdate(update))
                 if update.continuation.is_some());
         if message {
-            locked.keys.push(self.state.intake.lock(thread_id.as_str()).await);
+            locked
+                .keys
+                .push(self.state.intake.lock(thread_id.as_str()).await);
         }
         // Follow-up intake and Stop serialize on the parent before they take the child's lock.
         if (message || matches!(client(command), Some(Client::RuntimeRequestRespond(_))))
             && let Some(parent) = self.subagent_parent(&thread_id).await?
         {
-            locked.keys.push(self.state.threads.lock(parent.as_str()).await);
+            locked
+                .keys
+                .push(self.state.threads.lock(parent.as_str()).await);
         }
-        locked.keys.push(self.state.threads.lock(thread_id.as_str()).await);
+        locked
+            .keys
+            .push(self.state.threads.lock(thread_id.as_str()).await);
         let cascades = matches!(
             client(command),
-            Some(
-                Client::ThreadDelete(_) | Client::ThreadArchive(_) | Client::ThreadUnarchive(_)
-            )
+            Some(Client::ThreadDelete(_) | Client::ThreadArchive(_) | Client::ThreadUnarchive(_))
         );
         if cascades {
             let command = command.clone();
@@ -242,9 +250,9 @@ impl Dispatcher {
             .env
             .store
             .read(move |conn| {
-                Ok(View::new(conn).thread(&thread_id)?.map(|thread| {
-                    (thread.runtime_mode.clone(), thread.interaction_mode.clone())
-                }))
+                Ok(View::new(conn)
+                    .thread(&thread_id)?
+                    .map(|thread| (thread.runtime_mode.clone(), thread.interaction_mode.clone())))
             })
             .await?;
         match thread {
@@ -449,9 +457,7 @@ impl Dispatcher {
                 return Err(Error::Dispatch {
                     command_id: command.command_id().clone(),
                     command_type: command.type_name(),
-                    cause: Some(
-                        "Conflicting receipt is not a thread command receipt.".to_owned(),
-                    ),
+                    cause: Some("Conflicting receipt is not a thread command receipt.".to_owned()),
                 });
             }
         }
@@ -525,10 +531,10 @@ impl Dispatcher {
         let follows_up = matches!(client(command), Some(Client::MessageDispatch(message))
             if message.steer_follow_up_of_run_id.is_some())
             || matches!(server(command), Some(ServerCommand::ThreadHandoffUpdate { expected, handoff, .. })
-                if expected.as_deref() == Some("pending")
-                    && handoff.as_deref().is_none_or(|handoff| {
-                        decide::handoff::state_name(Some(handoff)) == Some("failed")
-                    }));
+            if expected.as_deref() == Some("pending")
+                && handoff.as_deref().is_none_or(|handoff| {
+                    decide::handoff::state_name(Some(handoff)) == Some("failed")
+                }));
         if follows_up {
             let why = StartQueued {
                 latest_run_ended: true,
@@ -586,7 +592,12 @@ impl Dispatcher {
     }
 
     async fn offer_completions(&self, parent_thread_id: &ThreadId) -> Result<(), Error> {
-        match self.state.completions.get().and_then(std::sync::Weak::upgrade) {
+        match self
+            .state
+            .completions
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+        {
             Some(completions) => completions.offer(parent_thread_id).await,
             None => Ok(()),
         }
