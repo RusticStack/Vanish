@@ -688,7 +688,7 @@ impl Context<'_> {
             author: match message.author {
                 timeline::Author::You => ChatAuthor::You,
                 timeline::Author::Agent => ChatAuthor::Agent,
-                timeline::Author::T3Code => ChatAuthor::Vanish,
+                timeline::Author::Vanish => ChatAuthor::Vanish,
                 timeline::Author::Automation => ChatAuthor::Automation,
             },
             sender: None,
@@ -1254,7 +1254,7 @@ fn icon(icon: timeline::Icon) -> ChatIcon {
         Icon::Eye => ChatIcon::Eye,
         Icon::Globe => ChatIcon::Globe,
         Icon::Hammer => ChatIcon::Hammer,
-        Icon::MessageCircle | Icon::T3Code => ChatIcon::MessageCircle,
+        Icon::MessageCircle | Icon::Vanish => ChatIcon::MessageCircle,
         Icon::Search => ChatIcon::Search,
         Icon::SquarePen => ChatIcon::SquarePen,
         Icon::Terminal => ChatIcon::Terminal,

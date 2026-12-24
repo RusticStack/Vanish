@@ -86,6 +86,15 @@ pub fn latest(timeline: &Timeline) -> (Option<SharedString>, Option<SharedString
     found
 }
 
+/// The first message at or below a row.
+pub fn message_from(timeline: &Timeline, row: &str) -> Option<String> {
+    let mut rows = timeline.rows().iter().skip_while(|one| *one.key != *row);
+    rows.find_map(|row| match &row.kind {
+        RowKind::Message(message) => Some(message.source.source_item_id.as_str().to_owned()),
+        _ => None,
+    })
+}
+
 /// Asks the server, which searches the whole chat, also what is not loaded here.
 pub async fn search(chat: ChatKey, query: &str, from: Option<&(String, u64)>, step: i64) -> Result<ChatHit, String> {
     let start = from.map(|(item, occurrence)| serde_json::json!({ "entryId": item, "occurrence": occurrence }));

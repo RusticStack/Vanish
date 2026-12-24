@@ -13,15 +13,21 @@ export interface Asset {
   /** Which picture of an output. */
   index?: number;
   name: string;
+  /** Left out for a picture. */
+  media?: "video" | "audio";
 }
+
+const played: Record<string, Asset["media"]> = { mp4: "video", m4v: "video", mov: "video", webm: "video", mkv: "video", mp3: "audio", m4a: "audio", wav: "audio", ogg: "audio", flac: "audio" };
+const mediaOf = (address: string) => played[/\.(\w+)(?:[?#].*)?$/.exec(address)?.[1]?.toLowerCase() ?? ""];
 
 const web = /^(https?:|data:image\/)/i;
 
 /** What an address in a message names. */
 export function assetAt(address: string, name: string): Asset {
-  if (web.test(address)) return { kind: "web", at: address, name };
+  const media = mediaOf(address);
+  if (web.test(address)) return { kind: "web", at: address, name, media };
   const path = address.replace(/^(sandbox:|file:\/\/)/i, "").replace(/^\/([a-z]:)/i, "$1");
-  return { kind: "file", at: address === path ? path : decodeURIComponent(path), name };
+  return { kind: "file", at: address === path ? path : decodeURIComponent(path), name, media };
 }
 
 // Asked again this long before an address ends.

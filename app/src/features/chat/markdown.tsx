@@ -2,9 +2,12 @@
 import { Clipboard, computed, effect, signal, Text, View } from "nsh";
 import { TextView, type TextViewClasses, type TextViewCodeBlock, type TextViewRange, type TextViewRef, type TextViewTable } from "nsh/base";
 import { Button, cx, Menu, toast } from "../../ui";
-import { setting } from "../../shell/api";
+import { attempt, setting } from "../../shell/api";
+import { runInTerminal } from "../../shell/terminals";
+import { ChatLinks, type ChatPromptContext } from "vanish-native";
 import { assetAt } from "./assets";
-import { Picture } from "./images";
+import { Chip, extensions } from "./chips";
+import { Media } from "./images";
 import { openLink } from "./links";
 import { CopyButton } from "./parts";
 import { asCsv, asMarkdown, asText } from "./table";
@@ -40,7 +43,7 @@ const parts: TextViewClasses = {
 const shell = /^(sh|bash|zsh|fish|shell|powershell|pwsh)$/i;
 
 /** Code of a message: its language, and what can be done with it. */
-function Code(props: { block: TextViewCodeBlock }) {
+function Code(props: { view: ChatView; block: TextViewCodeBlock; runs: boolean }) {
   const wrapped = signal<boolean | null>(null);
   const wrap = () => wrapped() ?? setting("wordWrap");
   return (
@@ -56,6 +59,16 @@ function Code(props: { block: TextViewCodeBlock }) {
           hint={wrap() ? "Disable line wrap" : "Wrap lines"}
           onPress={() => wrapped.set(!wrap())}
         />
+        <If when={props.runs && runnable(props.block)}>
+          <Button
+            variant="ghost-muted"
+            size="icon-xs"
+            icon="square-terminal"
+            accessibilityLabel="Run in terminal"
+            hint="Run in terminal"
+            onPress={() => void attempt("Unable to run the command", runInTerminal(props.view.chat, props.block.code.trim()))}
+          />
+        </If>
         <CopyButton text={() => props.block.code} label="Copy code" />
       </View>
       <TextView
@@ -88,41 +101,56 @@ function TableActions(props: { table: TextViewTable }) {
 }
 
 /** A shell command of one line can be run. */
-export const runnable = (block: TextViewCodeBlock) => shell.test(block.language ?? "") && !/[\n\r]|\\$/.test(block.code) && block.code.trim() !== "";
+const runnable = (block: TextViewCodeBlock) => shell.test(block.language ?? "") && !/[\n\r]|\\$/.test(block.code) && block.code.trim() !== "";
 
 /** Where a text has what find looks for, in its plain text. Any space is like any other. */
-function matches(markdown: string, query: string): TextViewRange[] {
+function matches(markdown: string, query: string, options: Parameters<typeof TextView.parse>[1]): TextViewRange[] {
   const words = query.trim().split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("'", "['‘’]").replaceAll('"', '["“”]'));
-  const found = TextView.plainText(TextView.parse(markdown)).matchAll(new RegExp(words.join("\\s+"), "giu"));
+  const found = TextView.plainText(TextView.parse(markdown, options, extensions)).matchAll(new RegExp(words.join("\\s+"), "giu"));
   return Array.from(found, (match) => ({ start: match.index, end: match.index + match[0].length }));
 }
 
-export function Markdown(props: { view: ChatView; text: string; voice: Voice; streaming?: boolean; class?: string; /** The message find knows it by. */ item?: string }) {
+export function Markdown(props: {
+  view: ChatView;
+  text: string;
+  voice: Voice;
+  streaming?: boolean;
+  class?: string;
+  /** The message find knows it by. */
+  item?: string;
+  /** Commands in it can be run; those of a plan are the agent's to run. */
+  runs?: boolean;
+  /** What the text may name. */
+  contexts?: readonly ChatPromptContext[];
+}) {
   let shown: TextViewRef | null = null;
-  const hits = computed(() => (props.item && props.view.found() ? matches(props.text, props.view.found()!.query) : []));
-  const current = computed(() => (props.view.found()?.item === props.item && hits().length > 0 ? Math.min(props.view.found()!.occurrence, hits().length - 1) : null));
-  effect(() => {
-    const at = current();
-    if (at !== null) shown?.revealRange(hits()[at]!);
-  });
   const options = computed(() =>
     props.voice === "user"
       ? { html: false, math: false, preserveLineBreaks: true }
       : { math: setting("mathRenderingEnabled"), streaming: props.streaming ?? false },
   );
+  const text = computed(() => ChatLinks.marked(props.text) ?? props.text);
+  const hits = computed(() => (props.item && props.view.found() ? matches(text(), props.view.found()!.query, options()) : []));
+  const current = computed(() => (props.view.found()?.item === props.item && hits().length > 0 ? Math.min(props.view.found()!.occurrence, hits().length - 1) : null));
+  effect(() => {
+    const at = current();
+    if (at !== null) shown?.revealRange(hits()[at]!);
+  });
   return (
     <TextView
       ref={(node: TextViewRef) => (shown = node)}
-      markdown={props.text}
+      markdown={text()}
       searchMatches={hits()}
       currentSearchMatch={current()}
       options={options()}
+      extensions={extensions}
+      renderCustom={(node) => <Chip view={props.view} node={node} contexts={props.contexts} />}
       class={cx("w-full gap-2.5 text-sm leading-relaxed", props.voice === "thought" ? "text-muted-foreground" : "text-foreground", props.class)}
       classes={{ ...parts, table: "group" }}
       codeBlockLanguageLabel={false}
-      renderCodeBlock={(block) => <Code block={block} />}
+      renderCodeBlock={(block) => <Code view={props.view} block={block} runs={props.runs ?? props.voice === "agent"} />}
       renderTableActions={(table) => <TableActions table={table} />}
-      renderImage={(image) => <Picture view={props.view} asset={assetAt(image.src, image.alt ?? "")} />}
+      renderImage={(image) => <Media view={props.view} asset={assetAt(image.src, image.alt ?? "")} />}
       contextMenu={[{ id: "openLink", label: "Open link" }, { id: "copyLink", label: "Copy link" }]}
       onLinkPress={(event) => openLink(props.view, event.url)}
     />

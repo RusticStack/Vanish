@@ -1,11 +1,11 @@
-//! T3 MCP tool names, row labels and group summaries
+//! Vanish MCP tool names, row labels and group summaries
 //! (`shared/t3McpToolPresentation` and `client-runtime/t3ToolSummary`).
 
 use std::collections::HashSet;
 
 use serde_json::{Map, Value};
 
-use super::t3_table::{MCP_SERVER_REMOVE, SERVER_ALIASES, TOOLS};
+use super::own_table::{MCP_SERVER_REMOVE, SERVER_ALIASES, TOOLS};
 use crate::row::{Icon, ToolStatus};
 use crate::text::trimmed;
 
@@ -77,7 +77,7 @@ pub(crate) fn without_completed(label: &str) -> &str {
     label.trim()
 }
 
-/// The T3 tool a raw tool name stands for, across the providers' spellings.
+/// The Vanish tool a raw tool name stands for, across the providers' spellings.
 pub(crate) fn tool_id(name: &str) -> Option<&'static str> {
     let label = without_completed(name);
     // `mcp__server__tool`
@@ -368,7 +368,7 @@ fn read_input(value: &Value) -> Option<Map<String, Value>> {
     Some(input)
 }
 
-/// One clause for several calls of a T3 action, and how many of them failed.
+/// One clause for several calls of an own action, and how many of them failed.
 #[allow(clippy::too_many_lines)]
 pub(crate) fn summarize(action: &str, calls: &[Call<'_>]) -> (String, usize) {
     let results: Vec<Read> = calls
@@ -655,7 +655,7 @@ pub(crate) fn summarize(action: &str, calls: &[Call<'_>]) -> (String, usize) {
         "html-preview" => things("Previewed", "preview", "HTML page", "HTML pages", n),
         "html-render" => things("Rendered", "render", "HTML page", "HTML pages", n),
         "send-to-user" => things("Sent", "send", "message", "messages", n),
-        "tool-search" => times("Searched T3 tools", "search T3 tools", n),
+        "tool-search" => times("Searched Vanish tools", "search Vanish tools", n),
         "thread-list" => times("Listed threads", "list threads", n),
         "task-status" => times("Checked task status", "check task status", n),
         "background-wait" => times("Updated background waits", "update background waits", n),

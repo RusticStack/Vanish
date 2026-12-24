@@ -855,16 +855,26 @@ impl ChatFeed {
         overview::marks(&self.shared.open.borrow().timeline)
     }
 
-    /// Looks for a text in the whole chat: the match `step` after the one of an item.
+    /// Looks for a text in the whole chat: the match `step` after the one of an item, or the first
+    /// one from a row on.
     pub async fn find(
         this: Instance<Self>,
         query: String,
         item: Option<String>,
         occurrence: f64,
         step: f64,
+        row: Option<String>,
     ) -> Result<ChatHit, String> {
+        let from_row = |row: String| {
+            this.with(|feed| overview::message_from(&feed.shared.open.borrow().timeline, &row))
+        };
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let (from, step) = (item.map(|item| (item, occurrence as u64)), step as i64);
+        let from = match item {
+            Some(item) => Some((item, occurrence as u64)),
+            None => row.and_then(from_row).map(|item| (item, 0)),
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let step = step as i64;
         let chat = this.with(|feed| feed.shared.open.borrow().chat.clone());
         match chat {
             Some(chat) => overview::search(chat, &query, from.as_ref(), step).await,
@@ -951,8 +961,9 @@ impl ChatFeed {
         this.with(ChatFeed::command)?.send(command).await
     }
 
-    /// Makes a new chat that goes on after a turn, or after the newest one, and gives its id.
-    pub async fn fork(this: Instance<Self>, run: Option<String>) -> Result<String, String> {
+    /// Makes a new chat that goes on after a turn, or after the newest one, and gives its id. An
+    /// `aside` stays beside this one.
+    pub async fn fork(this: Instance<Self>, run: Option<String>, aside: bool) -> Result<String, String> {
         let chat = this.with(ChatFeed::command)?.0;
         let target = vanish_client::new_id();
         let point = run.map_or_else(
@@ -967,6 +978,7 @@ impl ChatFeed {
             "sourceThreadId": &*chat.thread,
             "targetThreadId": &*target,
             "sourcePoint": point,
+            "sideChat": aside,
         });
         let command: OrchestrationV2Command =
             serde_json::from_value(command).map_err(|error| error.to_string())?;

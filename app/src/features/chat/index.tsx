@@ -127,7 +127,7 @@ function Open(props: { chat: ChatRef; embedded: boolean }) {
           </>
         )}
       </If>
-      {finding() ? <Find view={view} onClose={() => finding.set(false)} /> : null}
+      {finding() ? <Find view={view} first={() => position()?.first() ?? null} onClose={() => finding.set(false)} /> : null}
       <SelectionBar of={selected} width={width()} height={height()} />
       <ErrorBanner view={view} />
       <GalleryDialog view={view} />

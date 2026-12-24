@@ -59,7 +59,7 @@ pub enum Role {
 pub enum Author {
     You,
     Agent,
-    T3Code,
+    Vanish,
     Automation,
 }
 
@@ -163,7 +163,7 @@ pub enum Icon {
     SquarePen,
     Terminal,
     PullRequest,
-    T3Code,
+    Vanish,
     Wrench,
     X,
     Zap,

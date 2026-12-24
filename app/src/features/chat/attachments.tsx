@@ -6,7 +6,7 @@ import { loading, save, type Asset } from "./assets";
 import { show } from "./images";
 import { act, once, type ChatView } from "./view";
 
-const assetOf = (file: ChatFile): Asset => ({ kind: "attachment", at: file.id, name: file.name });
+const assetOf = (file: ChatFile): Asset => ({ kind: "attachment", at: file.id, name: file.name, media: file.kind === "video" || file.kind === "audio" ? file.kind : undefined });
 
 function Tile(props: { view: ChatView; file: ChatFile; files: readonly ChatFile[]; class: string; alone?: boolean }) {
   const picture = loading(props.view, assetOf(once(() => props.file)));
@@ -78,9 +78,13 @@ function Card(props: { view: ChatView; file: ChatFile }) {
   };
   return (
     <View class="w-64 flex-row items-center gap-3 rounded-2xl bg-message-surface py-2 pl-2 pr-1" tooltip={tooltip(props.file.name)}>
-      <View class="size-9 items-center justify-center rounded-lg bg-background/60">
-        <Icon name={icons[props.file.kind]} />
-      </View>
+      {assetOf(once(() => props.file)).media ? (
+        <Button variant="secondary" size="icon" icon="play" accessibilityLabel={`Play ${props.file.name}`} hint="Play" onPress={() => show(props.view, assetOf(props.file))} />
+      ) : (
+        <View class="size-9 items-center justify-center rounded-lg bg-background/60">
+          <Icon name={icons[props.file.kind]} />
+        </View>
+      )}
       <View class="min-w-0 flex-1">
         <Text class="truncate text-sm font-medium text-foreground">{props.file.name}</Text>
         <Text class="truncate text-xs text-muted-foreground">{props.file.size}</Text>

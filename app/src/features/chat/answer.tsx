@@ -1,16 +1,16 @@
 // What the agent says.
 import { Text, View } from "nsh";
 import type { ChatAnswer, ChatAnswerMeta, ChatPlan, ChatSent } from "vanish-native";
-import { draftKey, draft, navigate, setDraft } from "../../shell/api";
+import { draftKey, draft, navigate, setDraft, type ChatRef } from "../../shell/api";
 import { Button, cx, Menu } from "../../ui";
 import { Markdown } from "./markdown";
 import { CopyButton, onHover, Time } from "./parts";
 import { act, once, type ChatView } from "./view";
 
 /** Puts a quoted text under what is typed already. */
-export function quote(view: ChatView, text: string) {
-  if (!view.chat || !text.trim()) return;
-  const key = draftKey({ chat: view.chat, server: view.chat.server, projectId: null });
+export function quote(chat: ChatRef | null, text: string) {
+  if (!chat || !text.trim()) return;
+  const key = draftKey({ chat, server: chat.server, projectId: null });
   const quoted = text.trim().split("\n").map((line) => `> ${line}`).join("\n");
   setDraft(key, [once(() => draft(key)).trimEnd(), quoted, ""].filter((part, at) => at > 0 || part).join("\n\n"));
 }
@@ -21,7 +21,7 @@ export function Meta(props: { view: ChatView; meta: ChatAnswerMeta; always?: boo
   const text = () => props.view.feed.text(props.meta.id) ?? "";
   const fork = async (run: string) => {
     let made = "";
-    const done = act(props.view, "Failed to fork this response.", props.view.feed.fork(run).then((thread) => (made = thread)));
+    const done = act(props.view, "Failed to fork this response.", props.view.feed.fork(run, false).then((thread) => (made = thread)));
     if ((await done) && made && props.view.chat) navigate({ name: "chat", chat: { server: props.view.chat.server, thread: made } });
   };
   return (
@@ -47,7 +47,7 @@ export function Meta(props: { view: ChatView; meta: ChatAnswerMeta; always?: boo
             hint="Reply to this response"
             onPress={() => {
               const said = text();
-              quote(props.view, said.length > START ? `${said.slice(0, START).trimEnd()}…` : said);
+              quote(props.view.chat, said.length > START ? `${said.slice(0, START).trimEnd()}…` : said);
             }}
           />
         </If>
@@ -95,12 +95,12 @@ export function Plan(props: { view: ChatView; plan: ChatPlan }) {
           <Menu
             align="end"
             trigger={<Button variant="outline" size="icon-xs" icon="ellipsis" accessibilityLabel="Plan actions" />}
-            items={[{ label: "Quote in the composer", icon: "quote", onSelect: () => quote(props.view, props.plan.title) }]}
+            items={[{ label: "Quote in the composer", icon: "quote", onSelect: () => quote(props.view.chat, props.plan.title) }]}
           />
         </View>
         <View class="overflow-hidden" style={{ maxHeight: cut() ? FOLDED : undefined }}>
           <View class="shrink-0">
-            <Markdown view={props.view} text={props.plan.text} voice="agent" streaming={props.plan.streaming} item={props.plan.id} />
+            <Markdown view={props.view} text={props.plan.text} voice="agent" runs={false} streaming={props.plan.streaming} item={props.plan.id} />
           </View>
           <If when={cut()}><View class="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-card to-card/0" /></If>
         </View>

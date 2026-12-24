@@ -1,8 +1,9 @@
 // What the user wrote, and what other chats and automations wrote in the user's place.
-import { Scroll, signal, Text, View } from "nsh";
+import { computed, Scroll, signal, Text, View } from "nsh";
 import type { ChatPrompt } from "vanish-native";
 import { Button, cx, Icon, tooltip } from "../../ui";
 import { Files } from "./attachments";
+import { Contexts } from "./chips";
 import { openChat } from "./links";
 import { Markdown } from "./markdown";
 import { CopyButton, onHover, TextButton, Time } from "./parts";
@@ -66,7 +67,7 @@ function Bubble(props: { view: ChatView; prompt: ChatPrompt }) {
         style={{ maxHeight: cut() ? LONG / 2 : undefined }}
       >
         <View class="shrink-0" onLayout={(event) => full.set(event.bounds.size.height)}>
-          <Markdown view={props.view} text={props.prompt.text} voice="user" item={props.prompt.id} />
+          <Markdown view={props.view} text={props.prompt.text} voice="user" item={props.prompt.id} contexts={props.prompt.contexts} />
         </View>
         <If when={cut()}><View class="pointer-events-none absolute inset-x-0 bottom-0 h-7 bg-gradient-to-t from-message-surface to-message-surface/0" /></If>
       </View>
@@ -112,7 +113,7 @@ function Relayed(props: { view: ChatView; prompt: ChatPrompt }) {
       </View>
       <If when={open()()}>
         <Scroll class="max-h-96" contentClass="px-3 pb-3">
-          <Markdown view={props.view} text={props.prompt.text} voice="user" />
+          <Markdown view={props.view} text={props.prompt.text} voice="user" contexts={props.prompt.contexts} />
         </Scroll>
       </If>
     </View>
@@ -123,6 +124,7 @@ const names: Record<ChatPrompt["author"], string> = { you: "You", agent: "Agent"
 
 export function Prompt(props: { view: ChatView; prompt: ChatPrompt }) {
   const relayed = () => props.prompt.author === "agent" || props.prompt.author === "automation";
+  const loose = computed(() => props.prompt.contexts.filter((context) => context.loose));
   return (
     <View class="group w-full items-end gap-1" role="group" accessibilityLabel={names[props.prompt.author]}>
       <If when={props.prompt.fresh}>
@@ -134,6 +136,7 @@ export function Prompt(props: { view: ChatView; prompt: ChatPrompt }) {
       <If when={props.prompt.author === "vanish"}><Text class="select-none pr-1 text-2xs text-muted-foreground/70">Sent by Vanish</Text></If>
       <Delivery prompt={props.prompt} />
       <If when={props.prompt.files.length > 0}><Files view={props.view} prompt={props.prompt} /></If>
+      <If when={loose().length > 0}><Contexts view={props.view} contexts={loose()} /></If>
       <If
         when={relayed()}
         else={

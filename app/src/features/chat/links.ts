@@ -1,6 +1,6 @@
 // Where a link in a message leads.
 import { openUrl } from "nsh";
-import { ChatLinks } from "vanish-native";
+import { ChatLinks, type ChatFileLink } from "vanish-native";
 import { openFile } from "../../shell/files";
 import { parseLink } from "../../shell/links";
 import { navigate, openSurface, setting, type ChatRef } from "../../shell/api";
@@ -15,6 +15,8 @@ export async function openWeb(url: string) {
   if (!opened) toast({ type: "error", title: "Unable to open link in browser", description: url });
 }
 
+export const placeOf = (file: ChatFileLink | null) => ({ line: file?.line ?? undefined, endLine: file?.endLine ?? undefined, column: file?.column ?? undefined });
+
 export function openLink(view: ChatView, url: string) {
   if (url.startsWith("#")) return;
   if (safe.test(url)) {
@@ -27,7 +29,7 @@ export function openLink(view: ChatView, url: string) {
     return;
   }
   const file = ChatLinks.fileLink(url);
-  if (file) openFile(view.chat, file.path, { line: file.line ?? undefined, endLine: file.endLine ?? undefined, column: file.column ?? undefined });
+  if (file) void openFile(view.chat, file.path, placeOf(file));
 }
 
 /** Another chat of the same server, where the setting says; `other` takes the other place. */

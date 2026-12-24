@@ -245,7 +245,8 @@ fn main() {
         let mut started = call.clone();
         started["sourceItemId"] = format!("bench-start-{round}").into();
         started["item"]["id"] = format!("bench-start-{round}").into();
-        started["item"]["ordinal"] = (answer["item"]["ordinal"].as_u64().unwrap() + 10 + round).into();
+        started["item"]["ordinal"] =
+            (answer["item"]["ordinal"].as_u64().unwrap() + 10 + round).into();
         let item: Item = serde_json::from_value(started).unwrap();
         let mut next = context.clone();
         next.has_more_history = round % 2 == 0;

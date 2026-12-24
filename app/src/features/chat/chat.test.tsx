@@ -62,10 +62,10 @@ test("find goes from match to match and opens what hides one", async () => {
   const app = await chat(finished);
   await app.keyboard.press("mod+f");
   await app.type("role:search[Find in thread]", "slider");
+  await app.waitFor("1/2");
+  await app.submit("role:search[Find in thread]");
   await app.waitFor("2/2");
   await app.waitFor("The slider clamps by hand in two places. I replace both.");
-  await app.submit("role:search[Find in thread]");
-  await app.waitFor("1/2");
   await app.type("role:search[Find in thread]", "zzz");
   await app.waitFor("0/0");
   await app.keyboard.press("escape");
@@ -121,4 +121,28 @@ test("a chat opens at the last message when the settings say so", async () => {
   const last = "text:/^Why does message 699 wait/";
   await app.waitFor(last);
   expect(app.layout(last)!.y - app.layout("label:Conversation")!.y < 60).toBe(true);
+});
+
+test("files and what was attached are chips in the text", async () => {
+  const app = await chat("Add rate limits to the public routes");
+  await app.wheel("label:Conversation", { y: -6000 });
+  await app.press("role:button[Terminal excerpt, Terminal 1 lines 3 to 5. Show details]");
+  await app.waitFor("Lines 3–5");
+  await app.keyboard.press("escape");
+  await app.press("role:button[Review comment, worker.rs L12 to L15. Show details]");
+  await app.waitFor("Unstaged · L12 to L15");
+  await app.keyboard.press("escape");
+  await app.waitFor("Unstaged · L12 to L15", { state: "gone" });
+  expect(app.shows("label:Unavailable context, an old excerpt")).toBe(true);
+  await app.press("role:link[Open queue.rs]");
+  await app.waitFor("role:tab[queue.rs]");
+});
+
+test("find shows a match in turns that are not loaded yet", async () => {
+  const app = await chat(long);
+  await app.waitFor("Go on with part 698.");
+  await app.keyboard.press("mod+f");
+  await app.type("role:search[Find in thread]", "part 1.");
+  await app.waitFor("1/1");
+  await app.waitFor("Go on with part 1.");
 });

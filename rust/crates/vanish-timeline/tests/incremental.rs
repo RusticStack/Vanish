@@ -152,8 +152,14 @@ fn check(model: &Model, timeline: &Timeline, before: &[Arc<Row>], update: &Updat
         {
             let (scope, id) = timeline.rewind_target(u64::from(turn)).unwrap();
             let checkpoints = &model.context.checkpoints;
-            let found = checkpoints.iter().find(|checkpoint| checkpoint.id.as_str() == id);
-            assert_eq!(found.map(|checkpoint| checkpoint.scope_id.as_str()), Some(&*scope), "{what}");
+            let found = checkpoints
+                .iter()
+                .find(|checkpoint| checkpoint.id.as_str() == id);
+            assert_eq!(
+                found.map(|checkpoint| checkpoint.scope_id.as_str()),
+                Some(&*scope),
+                "{what}"
+            );
         }
     }
 }
@@ -449,7 +455,9 @@ fn replay(projection: &Value, seed: u64, name: &str) -> usize {
             let gone = random
                 .chance(50)
                 .then(|| model.items.remove(random.below(model.items.len())).value);
-            let gone_id = gone.as_ref().map(|gone| gone["sourceItemId"].as_str().unwrap().to_owned());
+            let gone_id = gone
+                .as_ref()
+                .map(|gone| gone["sourceItemId"].as_str().unwrap().to_owned());
             removed.extend(gone);
             step(&model, &mut timeline, "batch", &mut |t| {
                 let batch = t.begin();

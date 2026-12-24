@@ -3,11 +3,12 @@ import { signal, Text, View, type ViewRef } from "nsh";
 import { runCommand, type Command } from "../../shell/api";
 import { Button } from "../../ui";
 import { quote } from "./answer";
-import { once, type ChatView } from "./view";
+import { openChat } from "./links";
+import { act, once, type ChatView } from "./view";
 
 /** Longer texts are not quoted. */
 const LONGEST = 8000;
-const BAR = { width: 150, height: 36, gap: 6, edge: 8 };
+const BAR = { width: 230, height: 36, gap: 6, edge: 8 };
 
 interface Box {
   origin: { x: number; y: number };
@@ -36,12 +37,22 @@ export function selection(view: ChatView, area: () => ViewRef | null) {
   const cite = () => {
     const said = once(text);
     if (said === null || said.length > LONGEST) return;
-    quote(view, said);
+    quote(view.chat, said);
     area()?.clearSelection();
     runCommand("composer.focus");
   };
+  /** A chat of its own beside this one that knows it and starts with the quote. */
+  const aside = async () => {
+    const said = once(text);
+    if (said === null || said.length > LONGEST || !view.chat) return;
+    area()?.clearSelection();
+    let thread = "";
+    if (!(await act(view, "Could not start a side chat.", view.feed.fork(null, true).then((made) => (thread = made))))) return;
+    quote({ server: view.chat.server, thread }, said);
+    openChat(view, thread, "Side chat", true);
+  };
   const command: Command = { id: "chat.citeSelection", title: "Cite selection in composer", icon: "quote", enabled: () => text() !== null, run: cite };
-  return { selected, text, cite, command };
+  return { selected, text, cite, aside, command };
 }
 
 export function SelectionBar(props: { of: ReturnType<typeof selection>; width: number; height: number }) {
@@ -71,6 +82,9 @@ export function SelectionBar(props: { of: ReturnType<typeof selection>; width: n
             disabled={long()}
             onPress={props.of.cite}
           />
+          <If when={!long()}>
+            <Button variant="ghost" size="sm" icon="messages-square" label="Ask in side chat" onPress={() => void props.of.aside()} />
+          </If>
         </View>
       )}
     </If>

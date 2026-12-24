@@ -18,7 +18,7 @@ use crate::message::{self, IdleCompaction};
 use crate::row::*;
 use crate::text::wire;
 use crate::tool::activity;
-use crate::tool::{output, t3};
+use crate::tool::{output, own};
 use crate::work::{self, Action, Paths, Work};
 use crate::{FoldRef, subagent, summary, time};
 
@@ -205,7 +205,7 @@ fn without_delegation_rows(entries: Vec<Entry>) -> Vec<Entry> {
             let delegation = !work.entry.failed
                 && matches!(v.status, Status::Running | Status::Completed)
                 && v.tool_name.as_deref().is_some_and(|name| {
-                    t3::definition(name, &serde_json::Value::Null)
+                    own::definition(name, &serde_json::Value::Null)
                         .is_some_and(|definition| definition.summary == "delegate")
                 });
             if !delegation {

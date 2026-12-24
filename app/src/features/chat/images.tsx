@@ -1,13 +1,19 @@
 // Pictures in messages, and the large view of them.
-import { Image, keymap, signal, Text, View } from "nsh";
+import { Image, keymap, signal, Text, Video, View } from "nsh";
 import { Dialog as Base } from "nsh/base";
 import { Button, cx, Icon, tooltip } from "../../ui";
-import { loading, type Asset } from "./assets";
-import { once, type ChatView } from "./view";
+import { loading, save, type Asset } from "./assets";
+import { act, once, type ChatView } from "./view";
 
 /** Opens a picture large, with those beside it. */
 export function show(view: ChatView, asset: Asset, beside: readonly Asset[] = [asset]) {
   view.gallery.set({ images: beside, at: Math.max(0, beside.findIndex((other) => other.at === asset.at && other.index === asset.index)) });
+}
+
+/** A picture of a text, or what plays one of its videos and sounds. */
+export function Media(props: { view: ChatView; asset: Asset }) {
+  if (!props.asset.media) return <Picture view={props.view} asset={props.asset} />;
+  return <Button variant="outline" size="sm" icon="play" class="self-start" label={props.asset.name || props.asset.at.split(/[\\/]/).at(-1)} onPress={() => show(props.view, props.asset)} />;
 }
 
 export function Picture(props: { view: ChatView; asset: Asset; beside?: readonly Asset[]; class?: string; size?: { width: number; height: number } | null }) {
@@ -38,14 +44,20 @@ export function Picture(props: { view: ChatView; asset: Asset; beside?: readonly
   );
 }
 
-/** The picture of the large view. */
+/** What the large view shows. */
 function Large(props: { view: ChatView; asset: Asset; twice: boolean; onPress: () => void }) {
   const picture = loading(props.view, once(() => props.asset));
   return (
-    <If when={!picture.failed()} else={<Text class="text-sm text-white">Image unavailable. The file may have been moved or deleted.</Text>}>
-      <View class={cx("h-full w-full transition-transform duration-200 motion-reduce:transition-none", props.twice && "scale-200")} onPress={props.onPress}>
-        <If when={picture.src()}>{(src) => <Image src={src()} class="h-full w-full object-contain" onError={picture.onError} />}</If>
-      </View>
+    <If when={!picture.failed()} else={<Text class="text-sm text-white">{`${props.asset.media ? "File" : "Image"} unavailable. The file may have been moved or deleted.`}</Text>}>
+      {props.asset.media ? (
+        <View class={props.asset.media === "audio" ? "h-20 w-full max-w-140" : "h-full w-full"} onPress={() => {}}>
+          <If when={picture.src()}>{(src) => <Video src={src()} controls class="h-full w-full object-contain" onError={picture.onError} />}</If>
+        </View>
+      ) : (
+        <View class={cx("h-full w-full transition-transform duration-200 motion-reduce:transition-none", props.twice && "scale-200")} onPress={props.onPress}>
+          <If when={picture.src()}>{(src) => <Image src={src()} class="h-full w-full object-contain" onError={picture.onError} />}</If>
+        </View>
+      )}
     </If>
   );
 }
@@ -93,6 +105,9 @@ export function GalleryDialog(props: { view: ChatView }) {
             <Button variant="ghost" size="icon" icon="chevron-left" accessibilityLabel="Previous media" onPress={() => step(-1)} />
             <Button variant="ghost" size="icon" icon="chevron-right" accessibilityLabel="Next media" onPress={() => step(1)} />
           </View>
+        </If>
+        <If when={shown() && shown()!.kind !== "web"}>
+          <Button variant="ghost" size="icon" icon="download" accessibilityLabel="Save a copy" hint="Save a copy" onPress={() => void act(props.view, "Could not save the file", save(props.view, shown()!))} />
         </If>
         <Button variant="ghost" size="icon" icon="x" accessibilityLabel="Close image preview" onPress={close} />
       </View>

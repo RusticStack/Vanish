@@ -9,7 +9,7 @@ const LONGEST = 200;
 
 type Status = "idle" | "searching" | "failed";
 
-export function Find(props: { view: ChatView; onClose: () => void }) {
+export function Find(props: { view: ChatView; /** The first row in view. */ first: () => string | null; onClose: () => void }) {
   const view = props.view;
   const query = signal("");
   const status = signal<Status>("idle");
@@ -17,6 +17,19 @@ export function Find(props: { view: ChatView; onClose: () => void }) {
   const focused = signal(false);
   let input: InputRef | null = null;
   let asked = 0;
+
+  // A match can be in turns that are not loaded: they are, up to it.
+  const wanted = signal<string | null>(null);
+  effect(() => {
+    const item = wanted();
+    if (!item) return;
+    const now = view.state();
+    if (now.loadingEarlier) return;
+    const row = once(() => view.feed.reveal(item));
+    if (!row && now.hasEarlier && now.earlierError == null) return view.feed.loadEarlier();
+    wanted.set(null);
+    if (row) view.goTo(row);
+  });
 
   /** Looks for the query and shows a match: the first from what is in view, or one further on. */
   const search = async (step: number) => {
@@ -32,7 +45,7 @@ export function Find(props: { view: ChatView; onClose: () => void }) {
     try {
       const now = once(view.found);
       const from = now && step !== 0 ? { item: now.item, occurrence: now.occurrence } : null;
-      const hit = await view.feed.find(text, from?.item ?? null, from?.occurrence ?? 0, step);
+      const hit = await view.feed.find(text, from?.item ?? null, from?.occurrence ?? 0, step, from ? null : once(props.first));
       if (mine !== asked) return;
       status.set("idle");
       count.set({ total: hit.total, at: hit.index });
@@ -41,8 +54,7 @@ export function Find(props: { view: ChatView; onClose: () => void }) {
         return;
       }
       view.found.set({ query: text, item: hit.item, occurrence: hit.occurrence });
-      const row = view.feed.reveal(hit.item);
-      if (row) view.goTo(row);
+      wanted.set(hit.item);
     } catch {
       if (mine === asked) status.set("failed");
     }

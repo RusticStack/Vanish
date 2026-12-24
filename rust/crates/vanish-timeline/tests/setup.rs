@@ -24,8 +24,14 @@ impl Templates {
     fn new() -> Self {
         let (cases, _) = common::cases();
         let of_type = |kind: &str| {
-            let items = cases.iter().flat_map(|case| case.projection["visibleTurnItems"].as_array().unwrap());
-            items.into_iter().find(|item| item["item"]["type"] == kind).unwrap().clone()
+            let items = cases
+                .iter()
+                .flat_map(|case| case.projection["visibleTurnItems"].as_array().unwrap());
+            items
+                .into_iter()
+                .find(|item| item["item"]["type"] == kind)
+                .unwrap()
+                .clone()
         };
         Self {
             user: of_type("user_message"),
@@ -98,9 +104,19 @@ fn setup(phase: &str, ended: Option<&str>, stages: &[Value]) -> WorktreeSetupSna
 }
 
 /// The kinds of the rows; a message by its id, the card with whether it is embedded.
-fn rows(items: &[Value], runs: &[Value], setup: WorktreeSetupSnapshot, sending: bool, zen: bool) -> Vec<String> {
+fn rows(
+    items: &[Value],
+    runs: &[Value],
+    setup: WorktreeSetupSnapshot,
+    sending: bool,
+    zen: bool,
+) -> Vec<String> {
     let mut timeline = Timeline::new(Settings {
-        tool_call_visibility: if zen { ToolCallVisibility::Zen } else { ToolCallVisibility::ShowAll },
+        tool_call_visibility: if zen {
+            ToolCallVisibility::Zen
+        } else {
+            ToolCallVisibility::ShowAll
+        },
         ..Settings::default()
     })
     .unwrap();
@@ -111,9 +127,15 @@ fn rows(items: &[Value], runs: &[Value], setup: WorktreeSetupSnapshot, sending: 
         ..ClientState::default()
     });
     timeline.load(
-        items.iter().map(|item| serde_json::from_value(item.clone()).unwrap()).collect(),
+        items
+            .iter()
+            .map(|item| serde_json::from_value(item.clone()).unwrap())
+            .collect(),
         ChatContext {
-            runs: runs.iter().map(|run| serde_json::from_value(run.clone()).unwrap()).collect(),
+            runs: runs
+                .iter()
+                .map(|run| serde_json::from_value(run.clone()).unwrap())
+                .collect(),
             ..ChatContext::default()
         },
     );
@@ -122,7 +144,11 @@ fn rows(items: &[Value], runs: &[Value], setup: WorktreeSetupSnapshot, sending: 
         RowKind::WorktreeSetup(card) if card.embedded => "setup, embedded".to_owned(),
         RowKind::WorktreeSetup(_) => "setup".to_owned(),
         RowKind::Working(_) => "working".to_owned(),
-        kind => format!("{kind:?}").split(['(', ' ']).next().unwrap().to_lowercase(),
+        kind => format!("{kind:?}")
+            .split(['(', ' '])
+            .next()
+            .unwrap()
+            .to_lowercase(),
     };
     timeline.rows().iter().map(name).collect()
 }
@@ -131,11 +157,20 @@ fn rows(items: &[Value], runs: &[Value], setup: WorktreeSetupSnapshot, sending: 
 fn before_the_agent_starts_the_card_follows_the_working_line() {
     let templates = Templates::new();
     let user = templates.user("user-1", 1, START);
-    assert_eq!(rows(&[], &[], setup("running", None, &[]), true, false), ["working", "setup"]);
+    assert_eq!(
+        rows(&[], &[], setup("running", None, &[]), true, false),
+        ["working", "setup"]
+    );
 
     // The agent has the prompt, but its turn has not begun.
     let handing_over = [stage("setup-script", "running"), stage("agent", "done")];
-    let found = rows(std::slice::from_ref(&user), &[], setup("running", None, &handing_over), true, false);
+    let found = rows(
+        std::slice::from_ref(&user),
+        &[],
+        setup("running", None, &handing_over),
+        true,
+        false,
+    );
     assert_eq!(found, ["user-1", "working", "setup"]);
     let done = [stage("setup-script", "done"), stage("agent", "done")];
     let found = rows(&[user], &[], setup("done", None, &done), true, false);
@@ -147,7 +182,13 @@ fn a_failed_setup_stays_under_the_prompt() {
     let templates = Templates::new();
     let user = templates.user("user-1", 1, START);
     let answer = templates.answer("assistant-1", "turn-1", 2, "2026-01-01T00:00:30.000Z", true);
-    let found = rows(&[user, answer], &[], setup("failed", None, &[]), true, false);
+    let found = rows(
+        &[user, answer],
+        &[],
+        setup("failed", None, &[]),
+        true,
+        false,
+    );
     assert_eq!(found, ["user-1", "setup", "working", "assistant-1"]);
 }
 
@@ -168,9 +209,20 @@ fn a_working_turn_takes_the_place_of_the_card() {
         assert_eq!(found, ["user-1", "working", "thinking"], "script {script}");
     }
     // Once the turn is over the script that still runs has its card again.
-    let over = templates.run("turn-1", "completed", "2026-01-01T00:00:11.000Z", Some("2026-01-01T00:00:20.000Z"));
+    let over = templates.run(
+        "turn-1",
+        "completed",
+        "2026-01-01T00:00:11.000Z",
+        Some("2026-01-01T00:00:20.000Z"),
+    );
     let stages = [stage("setup-script", "running"), stage("agent", "done")];
-    let found = rows(&[user], &[over], setup("running", None, &stages), false, false);
+    let found = rows(
+        &[user],
+        &[over],
+        setup("running", None, &stages),
+        false,
+        false,
+    );
     assert_eq!(found, ["user-1", "setup, embedded"]);
 }
 
@@ -179,23 +231,60 @@ fn a_setup_that_ended_late_stands_after_the_turn_it_ended_in() {
     let templates = Templates::new();
     let items = [
         templates.user("user-1", 1, START),
-        templates.answer("assistant-1", "turn-1", 2, "2026-01-01T00:00:30.000Z", false),
+        templates.answer(
+            "assistant-1",
+            "turn-1",
+            2,
+            "2026-01-01T00:00:30.000Z",
+            false,
+        ),
         templates.user("user-2", 3, "2026-01-01T00:01:00.000Z"),
-        templates.answer("assistant-2", "turn-2", 4, "2026-01-01T00:01:20.000Z", false),
+        templates.answer(
+            "assistant-2",
+            "turn-2",
+            4,
+            "2026-01-01T00:01:20.000Z",
+            false,
+        ),
     ];
-    let run = templates.run("turn-2", "completed", "2026-01-01T00:01:10.000Z", Some("2026-01-01T00:01:30.000Z"));
+    let run = templates.run(
+        "turn-2",
+        "completed",
+        "2026-01-01T00:01:10.000Z",
+        Some("2026-01-01T00:01:30.000Z"),
+    );
     let stages = [stage("setup-script", "failed"), stage("agent", "done")];
     let order = |ended: &str| {
-        let mut found = rows(&items, std::slice::from_ref(&run), setup("done", Some(ended), &stages), false, false);
-        found.retain(|row| row.starts_with("user") || row.starts_with("assistant-") || row.starts_with("setup"));
+        let mut found = rows(
+            &items,
+            std::slice::from_ref(&run),
+            setup("done", Some(ended), &stages),
+            false,
+            false,
+        );
+        found.retain(|row| {
+            row.starts_with("user") || row.starts_with("assistant-") || row.starts_with("setup")
+        });
         found
     };
     assert_eq!(
         order("2026-01-01T00:02:00.000Z"),
-        ["user-1", "assistant-1", "user-2", "assistant-2", "setup, embedded"]
+        [
+            "user-1",
+            "assistant-1",
+            "user-2",
+            "assistant-2",
+            "setup, embedded"
+        ]
     );
     assert_eq!(
         order("2026-01-01T00:00:40.000Z"),
-        ["user-1", "setup, embedded", "assistant-1", "user-2", "assistant-2"]
+        [
+            "user-1",
+            "setup, embedded",
+            "assistant-1",
+            "user-2",
+            "assistant-2"
+        ]
     );
 }

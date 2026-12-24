@@ -38,6 +38,7 @@ export interface ChatPrompt {
   text: string;
   summary: string;
   files: (ChatFile)[];
+  contexts: (ChatPromptContext)[];
   time: ChatTime;
   delivery?: ChatDelivery | null;
   rewindTo?: number | null;
@@ -345,6 +346,20 @@ export interface ChatFileLink {
 }
 export interface ChatLinksModule {
   fileLink(url: string): ChatFileLink | null;
+  marked(text: string): string | null;
+}
+export type ChatPromptContextKind = "attachment" | "terminal" | "element" | "annotation" | "review" | "mention" | "skill" | "thread" | "environment" | "response" | "other";
+export interface ChatPromptContext {
+  id: string;
+  kind: ChatPromptContextKind;
+  label: string;
+  title: string;
+  note?: string | null;
+  text?: string | null;
+  code?: string | null;
+  language?: string | null;
+  target?: string | null;
+  loose: boolean;
 }
 export interface ChatMark {
   key: string;
@@ -468,6 +483,8 @@ const duration = (ms: number) => (ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : `
 export class ChatFeed {
   private items: Json[] = [];
   private runs: Json[] = [];
+  /** The first turn that is loaded. */
+  private from = 0;
   private opened = new Set<string>();
   private rows = new Map<string, ChatRow>();
   private order: string[] = [];
@@ -482,6 +499,8 @@ export class ChatFeed {
     const chat = JSON.parse(json);
     feed.items = chat.turnItems;
     feed.runs = chat.runs;
+    if (feed.runs.length > 500) feed.from = feed.runs.length - 300;
+    feed.now = { ...feed.now, hasEarlier: feed.from > 0 };
     feed.build();
     return feed;
   }
@@ -489,12 +508,14 @@ export class ChatFeed {
   private build() {
     const rows: ChatRow[] = [];
     const add = (key: string, gap: number, body: ChatRowBody) => rows.push({ key, gap, body });
-    for (const run of this.runs) {
-      const items = this.items.filter((item) => item.runId === run.id);
+    const byRun = new Map<string, Json[]>();
+    for (const item of this.items) byRun.get(item.runId)?.push(item) ?? byRun.set(item.runId, [item]);
+    for (const run of this.runs.slice(this.from)) {
+      const items = byRun.get(run.id)!;
       const user = items[0]!;
       const running = run.status === "running";
       const failed = run.status === "failed";
-      add(user.id, 16, { kind: "user", data: { id: user.id, author: "you", sender: null, text: user.text, summary: user.text.split("\n")[0], files: [], time: time(user.startedAt), delivery: null, rewindTo: run.ordinal - 1, modelSwitch: null, fresh: false, groupedWithNext: false, groupedWithPrevious: false } });
+      add(user.id, 16, { kind: "user", data: { id: user.id, author: "you", sender: null, text: user.text, summary: user.text.split("\n")[0], files: [], contexts: [], time: time(user.startedAt), delivery: null, rewindTo: run.ordinal - 1, modelSwitch: null, fresh: false, groupedWithNext: false, groupedWithPrevious: false } });
       const rest = items.slice(1);
       const last = rest.at(-1);
       const final = !running && last?.type === "assistant_message" ? last : null;
@@ -563,11 +584,20 @@ export class ChatFeed {
   }
   reveal(item: string) {
     const run = this.items.find((held) => held.id === item)?.runId;
+    if (this.runs.findIndex((one) => one.id === run) < this.from) return null;
     if (!this.rows.has(item) && run) this.toggle("turn", run);
     return this.rows.has(item) ? item : null;
   }
   async fetch(_line: string) {}
-  loadEarlier() {}
+  loadEarlier() {
+    if (this.from === 0 || this.now.loadingEarlier) return;
+    this.say({ ...this.now, loadingEarlier: true });
+    setTimeout(() => {
+      this.from = Math.max(0, this.from - 200);
+      this.now = { ...this.now, hasEarlier: this.from > 0, loadingEarlier: false };
+      this.build();
+    }, 50);
+  }
   reload() {}
   async asset(_kind: ChatAssetKind, at: string, _index: number | null): Promise<ChatAddress> {
     if (at.includes("missing")) throw new Error("The file does not exist.");
@@ -580,19 +610,21 @@ export class ChatFeed {
   async cancelSetup() { if (this.setupRow) this.setupRow = { ...this.setupRow, phase: "cancelled" }; this.build(); }
   text(item: string) { return this.items.find((held) => held.id === item)?.text ?? null; }
   marks(): ChatMark[] {
-    return this.runs.map((run) => {
+    return this.runs.slice(this.from).map((run) => {
       const items = this.items.filter((item) => item.runId === run.id);
       return { key: items[0]!.id, text: items[0]!.text, answer: items.filter((item) => item.type === "assistant_message").at(-1)?.text.replace(/[#*`>|]/g, "").slice(0, 300) ?? null };
     });
   }
-  async find(query: string, item: string | null, occurrence: number, step: number): Promise<ChatHit> {
+  async find(query: string, item: string | null, occurrence: number, step: number, row: string | null): Promise<ChatHit> {
     const hits = this.items.flatMap((held) => {
       const text = held.type === "user_message" || held.type === "assistant_message" ? held.text.replace(/[*`]/g, "").toLowerCase() : "";
       return Array.from({ length: text.split(query.toLowerCase()).length - 1 }, (_, at) => ({ item: held.id as string, occurrence: at }));
     });
     if (hits.length === 0) return { total: 0, index: 0, item: null, occurrence: 0 };
     const at = hits.findIndex((hit) => hit.item === item && hit.occurrence === occurrence);
-    const index = at < 0 ? hits.length - 1 : (at + step + hits.length) % hits.length;
+    const below = item || !row ? -1 : this.items.findIndex((held) => held.id === row);
+    const next = below < 0 ? -1 : hits.findIndex((hit) => this.items.findIndex((held) => held.id === hit.item) >= below);
+    const index = at >= 0 ? (at + step + hits.length) % hits.length : next >= 0 ? next : hits.length - 1;
     return { total: hits.length, index, ...hits[index]! };
   }
   async retry(_run: string) { throw new Error("The server is not connected."); }
@@ -602,7 +634,7 @@ export class ChatFeed {
     this.items = this.items.filter((item) => !gone.has(item.runId));
     this.build();
   }
-  async fork(_run: string | null) { return "queue"; }
+  async fork(_run: string | null, _aside: boolean) { return "queue"; }
   append(item: string, text: string) {
     const held = this.items.find((one) => one.id === item);
     if (held) held.text += text;
@@ -661,6 +693,18 @@ export const ChatLinks: ChatLinksModule = {
     const found = /^([^:]+?)(?::(\d+))?$/.exec(url);
     return found ? { path: found[1]!, line: found[2] ? Number(found[2]) : null, endLine: null, column: null } : null;
   },
+  marked(text) {
+    const hidden = (part: string) => part.replace(/[ -/:-@[-`{-~]/g, (c) => String.fromCharCode(0xe100 + c.charCodeAt(0)));
+    const chip = (...parts: string[]) => `\uE000${parts.map(hidden).join("\uE001")}\uE002`;
+    const marked = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (all, label: string, target: string) => {
+      const context = /^t3-context:\/\/v1\/([^/]+)\//.exec(target);
+      if (context) return chip(context[1]!, label, target, all);
+      const [path, line] = target.split(":");
+      if (/^https?:/.test(target) || !path!.endsWith(label)) return all;
+      return chip("file", path!.split("/").at(-1)! + (line ? ` · L${line}` : ""), target, all);
+    });
+    return marked === text ? null : marked;
+  },
 };
 
 /** A small drawing of a window. */
@@ -670,7 +714,7 @@ const PICTURE = "iVBORw0KGgoAAAANSUhEUgAAAHgAAABLCAIAAAA06NSGAAAA3ElEQVR42u3bMRG
 const EVENTS = "Show every kind of event.";
 const at: ChatTime = { short: "09:41", full: "Dec 23, 2026, 09:41:12" };
 const marker = (icon: ChatIcon, label: string, rest: Partial<ChatMarker> = {}): ChatRowBody => ({ kind: "marker", data: { icon, label, detail: null, failed: false, chat: null, action: null, card: false, retryRun: null, ...rest } });
-const prompt = (id: string, text: string, rest: Partial<ChatPrompt> = {}): ChatRowBody => ({ kind: "user", data: { id, author: "you", sender: null, text, summary: text.split("\n")[0]!, files: [], time: at, delivery: null, rewindTo: null, modelSwitch: null, fresh: false, groupedWithNext: false, groupedWithPrevious: false, ...rest } });
+const prompt = (id: string, text: string, rest: Partial<ChatPrompt> = {}): ChatRowBody => ({ kind: "user", data: { id, author: "you", sender: null, text, summary: text.split("\n")[0]!, files: [], contexts: [], time: at, delivery: null, rewindTo: null, modelSwitch: null, fresh: false, groupedWithNext: false, groupedWithPrevious: false, ...rest } });
 const agent = (id: string, title: string, rest: Partial<ChatAgent>): ChatAgent => ({ id, title, provider: "claude", state: "running", needs: null, detail: null, startedAt: Date.now() - 65_000, endedAt: null, thread: id, ...rest });
 
 function events(): ChatRow[] {
@@ -678,6 +722,14 @@ function events(): ChatRow[] {
   const bodies: ChatRowBody[] = [
     prompt("p-long", long),
     prompt("p-files", "Look at these.", { files: [{ id: "f1", name: "screenshot.png", mime: "image/png", kind: "image", size: "PNG · 1.2 MB" }, { id: "f2", name: "error-report-of-last-night.pdf", mime: "application/pdf", kind: "file", size: "PDF · 340 KB" }], modelSwitch: "Switched to Claude Opus 5.5" }),
+    prompt("p-contexts", "Why does [Terminal 1 lines 3 to 5](t3-context://v1/terminal/c1) fail since [queue.rs](t3-context://v1/mention/c2)? See [Seed the database](t3-context://v1/thread/c4) and [an old excerpt](t3-context://v1/terminal/gone).", {
+      contexts: [
+        { id: "c1", kind: "terminal", label: "Terminal 1 lines 3 to 5", title: "Terminal 1", note: "Lines 3–5", code: "error[E0308]: mismatched types\n  --> src/queue.rs:41:9\n   | expected `usize`, found `u32`", loose: false },
+        { id: "c2", kind: "mention", label: "queue.rs", title: "src/queue.rs", target: "src/queue.rs", loose: false },
+        { id: "c3", kind: "review", label: "worker.rs L12 to L15", title: "src/worker.rs", note: "Unstaged · L12 to L15", text: "Drop this **whole** branch.", code: "@@ -12,2 +12,1 @@\n-    drain_all();\n     next();", language: "diff", target: "src/worker.rs", loose: true },
+        { id: "c4", kind: "thread", label: "Seed the database", title: "Seed the database with sample orchards", target: "t-6", loose: false },
+      ],
+    }),
     prompt("p-steer", "Stop at the first failure.", { delivery: { steer: true, note: "waiting to be read", failed: false, hint: "The agent reads it at its next step." } }),
     prompt("p-failed", "And now the other one.", { delivery: { steer: false, note: "Not sent", failed: true, hint: "The server did not answer." } }),
     prompt("p-agent", "The migration is ready.\n\nI changed **three** files and ran the tests.", { author: "agent", sender: { thread: "flaky", title: "Migrate the store" }, summary: "The migration is ready." }),

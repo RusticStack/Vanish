@@ -178,7 +178,11 @@ impl Timeline {
 
     /// What a change returns: inside a batch only the end of it tells.
     fn told(&self, update: Update) -> Update {
-        if self.pass == Pass::Now { update } else { Update::default() }
+        if self.pass == Pass::Now {
+            update
+        } else {
+            Update::default()
+        }
     }
 
     #[must_use]
