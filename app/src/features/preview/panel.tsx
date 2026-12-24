@@ -27,7 +27,6 @@ function Opening(props: { session: Session; surface: Surface }) {
   const failed = signal(false);
   let asked = false;
   const open = async () => {
-    failed.set(false);
     const { session, surface } = untracked(() => ({ session: props.session, surface: props.surface }));
     if (!(await newTab(session, {}, surface.id))) failed.set(true);
   };
@@ -36,6 +35,11 @@ function Opening(props: { session: Session; surface: Surface }) {
     asked = true;
     void open();
   });
+  const again = () => {
+    if (!untracked(failed)) return props.session.retry();
+    failed.set(false);
+    void open();
+  };
   const error = () => (failed() ? "The server did not open a tab." : props.session.list().error);
   return (
     <If
@@ -51,7 +55,7 @@ function Opening(props: { session: Session; surface: Surface }) {
           icon="globe"
           title="Unable to open browser"
           description={error()}
-          actions={<Button variant="outline" size="sm" label="Try again" onPress={() => (failed() ? void open() : props.session.retry())} />}
+          actions={<Button variant="outline" size="sm" label="Try again" onPress={again} />}
         />
       )}
     </If>
@@ -161,7 +165,7 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
     "separator",
     { label: "Hard reload", icon: "refresh-cw", disabled: !ours() || !opened(), onSelect: () => adjust({ hardReload: true }) },
     { label: "Find on page", icon: "text-search", keys: "mod+f", disabled: !ours() || !opened(), onSelect: props.actions.find },
-    { label: props.page.state().recording ? "Stop recording" : "Record the page", icon: props.page.state().recording ? "square" : "film", disabled: !props.page.state().canOperate || !opened(), onSelect: () => record() },
+    { label: props.page.state().recording ? "Stop recording" : "Record the page", icon: props.page.state().recording ? "circle-stop" : "film", disabled: !props.page.state().canOperate || !opened(), onSelect: () => record() },
     { label: props.tab.size ? "Hide device toolbar" : "Show device toolbar", icon: "smartphone", disabled: !ours(), onSelect: () => props.actions.toggleSize() },
     {
       label: "Appearance",
@@ -248,7 +252,7 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
         onPress={() => props.page.view()?.shoot()}
       />
       <If when={props.page.state().recording}>
-        <Button variant="ghost" size="icon-xs" icon="square" selected accessibilityLabel="Stop recording" hint="Stop recording the page" onPress={record} />
+        <Button variant="ghost" size="icon-xs" icon="circle-stop" selected accessibilityLabel="Stop recording" hint="Stop recording the page" onPress={record} />
       </If>
       <Button variant="ghost" size="icon-xs" icon="external-link" accessibilityLabel="Open in system browser" hint="Open in system browser" disabled={!opened()} onPress={() => void openOutside(props.tab.url)} />
       <Button

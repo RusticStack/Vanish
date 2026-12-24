@@ -187,7 +187,16 @@ test("a closed panel leaves its page floating, and closing its tab ends the page
   await app.waitFor("Recently used");
 });
 
-test("links open in the browser of the app where the setting says", async () => {
+test("a link to the computer of another server opens in the browser there", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  // Its last word is the link. The setting says that links open outside the app.
+  await app.drag("The old helper stays until the next release.", { x: 0, y: 0 });
+  await app.waitFor("You have control");
+  expect(app.openedUrls()).toEqual([]);
+});
+
+test("the settings of the browser", async () => {
   const app = await start();
   await app.press("role:button[Settings]");
   await app.press("role:button[Browser]");

@@ -113,7 +113,7 @@ fn path(url: &str) -> &str {
 
 /// The invented server is this computer, but for one address.
 pub fn is_only_there(url: &str) -> bool {
-    path(url) == "elsewhere"
+    path(url) == "notes"
 }
 
 fn state(url: &str) -> BrowserPageState {

@@ -130,7 +130,8 @@ export function startSession(home: Home): Session {
   const seen = new Map<string, string>();
   const remember = (now: BrowserTabList) => {
     for (const tab of now.tabs) {
-      if (tab.phase !== "loaded" || tab.profile === INCOGNITO_PROFILE) continue;
+      // The address of a file on the server is good for a while only.
+      if (tab.phase !== "loaded" || tab.profile === INCOGNITO_PROFILE || tab.url.includes("/api/assets/")) continue;
       const page = JSON.stringify([tab.url, tab.title]);
       if (seen.get(tab.id) === page) continue;
       if (counting) visited(history, tab.url, tab.title);

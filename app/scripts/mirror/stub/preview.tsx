@@ -162,7 +162,7 @@ export const Browser = {
   visit(address: string): BrowserVisit | null {
     return /^https?:/i.test(address) ? { url: address, key: address.replace("127.0.0.1", "localhost"), label: address.replace(/^https?:\/\//, "").replace(/\/$/, "") } : null;
   },
-  isOnlyThere: (_server: string, url: string) => /^https?:\/\/[^/]+\/elsewhere/.test(url),
+  isOnlyThere: (_server: string, url: string) => /^https?:\/\/[^/]+\/notes/.test(url),
   async reportProfiles(_server: string, _profiles: BrowserProfileRow[], _first: string, _frameRate: number): Promise<void> {},
   async clearProfile(_server: string, _profile: string): Promise<void> {},
   async saveFile(_server: string, _thread: string, _tab: string, _file: string, _target: string): Promise<void> {},

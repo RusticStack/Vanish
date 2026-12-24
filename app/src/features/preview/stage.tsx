@@ -1,6 +1,6 @@
 // One page of the browser as it is drawn, with everything the page asks over it. The panel and the
 // floating player both show it.
-import { computed, effect, signal, Text, untracked, View, type JSX } from "nsh";
+import { cleanup, computed, signal, Text, untracked, View, type JSX } from "nsh";
 import { FileDialog } from "nsh/desktop";
 import { Browser, BrowserPageView, type BrowserDialog, type BrowserDownload, type BrowserMenu, type BrowserNote, type BrowserPageState, type BrowserPageViewRef, type BrowserPointer, type BrowserShot } from "vanish-native";
 import { attempt } from "../../shell/api";
@@ -219,25 +219,12 @@ function Trouble(props: { page: Page }) {
 const CURSOR = 700;
 
 /** Where an agent points. It is gone soon after the agent rests. */
-function AgentCursor(props: { at: BrowserPointer | null }) {
-  const seen = signal(false);
-  // Kept while it fades.
-  const last = signal<BrowserPointer | null>(null);
-  effect(() => {
-    if (!props.at) {
-      seen.set(false);
-      return;
-    }
-    last.set(props.at);
-    seen.set(true);
-    const timer = setTimeout(() => seen.set(false), CURSOR);
-    return () => clearTimeout(timer);
-  });
+function AgentCursor(props: { at: BrowserPointer | null; seen: boolean }) {
   return (
-    <If when={last()}>
+    <If when={props.at}>
       {(at) => (
         <View
-          class={`pointer-events-none absolute left-0 top-0 transition duration-150 motion-reduce:transition-none ${seen() ? "opacity-100" : "opacity-0"}`}
+          class={`pointer-events-none absolute left-0 top-0 transition duration-150 motion-reduce:transition-none ${props.seen ? "opacity-100" : "opacity-0"}`}
           style={{ transform: [{ translateX: at().x }, { translateY: at().y }, { scale: at().click ? 0.85 : 1 }] }}
           accessibilityElementsHidden
         >
@@ -271,8 +258,20 @@ export function Stage(props: {
   onLeave: () => void;
 }) {
   const editable = trackEditable();
-  const pointer = signal<BrowserPointer | null>(null);
   const state = () => props.page.state();
+  // Where the agent points stays while the pointer fades.
+  const pointer = signal<BrowserPointer | null>(null);
+  const pointing = signal(false);
+  let rests: ReturnType<typeof setTimeout> | undefined;
+  const pointed = (at: BrowserPointer | null) => {
+    clearTimeout(rests);
+    if (at) {
+      pointer.set(at);
+      rests = setTimeout(() => pointing.set(false), CURSOR);
+    }
+    pointing.set(at !== null);
+  };
+  cleanup(() => clearTimeout(rests));
   const downloaded = (file: BrowserDownload) =>
     toast({ title: `Downloaded ${file.name}`, actions: [{ label: "Save", onPress: () => saveDownload(props.home, props.tab, file) }] });
   return (
@@ -285,7 +284,7 @@ export function Stage(props: {
         tab={props.tab}
         followSize={props.followSize}
         onState={props.page.hear}
-        onPointer={pointer.set}
+        onPointer={pointed}
         onPopup={(event) => props.onPopup(event.tab)}
         onDownload={downloaded}
         onNote={(note) => props.onNote?.(note)}
@@ -293,7 +292,7 @@ export function Stage(props: {
         onProblem={(event) => toast({ type: "error", title: "The page could not be captured", description: event.message })}
         onLeave={() => props.onLeave()}
       />
-      <AgentCursor at={props.page.ours() ? null : pointer()} />
+      <AgentCursor at={pointer()} seen={pointing() && !props.page.ours()} />
       <Trouble page={props.page} />
       <If when={props.page.ours() ? state().menu : null}>{(menu) => <Options menu={menu()} page={props.page} />}</If>
       <If when={state().chooser}>{(chooser) => <Chooser home={props.home} tab={props.tab} chooser={chooser()} page={props.page} />}</If>
