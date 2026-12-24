@@ -2,11 +2,14 @@
 import { List, Text, View } from "nsh";
 import { Button as Press } from "nsh/base";
 import { findThread } from "../../shell/api";
-import { cx, focusRing, Icon, ProviderIcon } from "../../ui";
+import { cx, focusRing, Icon, onPhone, phone, ProviderIcon } from "../../ui";
 import type { RunStory, WorkflowAgent, WorkflowLine, WorkflowLineTone } from "./data";
 import { agentChat } from "./open";
 import { Chip } from "./parts";
 import { duration, lasted, stepTime, wholeSeconds } from "./words";
+
+/** The middle of a step's row, where its mark sits on the rail. */
+const MIDDLE = onPhone() ? 22 : 16;
 
 const rings: Record<WorkflowLineTone, string> = {
   working: "border-info",
@@ -89,7 +92,7 @@ function Line(props: {
   const bright = () => props.picked || props.current || tone() === "working" || tone() === "input";
   return (
     <Press
-      class={cx("group w-full flex-row items-center gap-2.5 rounded-lg pr-2", focusRing, props.line.inside ? "min-h-7 pl-6" : "min-h-8")}
+      class={cx("group w-full flex-row items-center gap-2.5 rounded-lg pr-2", focusRing, props.line.inside ? cx("min-h-7 pl-6", phone("min-h-10")) : cx("min-h-8", phone("min-h-11")))}
       disabled={props.line.kind === "fork"}
       selected={props.picked}
       accessibilityLabel={[props.line.name, verb() ?? props.line.note, time()].filter(Boolean).join(", ")}
@@ -97,16 +100,16 @@ function Line(props: {
     >
       <View class={cx("absolute inset-y-0 left-6 right-0 rounded-lg", props.picked ? "bg-accent" : props.line.kind !== "fork" && "group-hover:bg-accent/60")} />
       <If when={!(props.first && props.last)}>
-        <View class="absolute left-[9px] w-0.5 bg-border" style={props.last ? { top: 0, height: props.line.inside ? 8 : 16 } : { top: props.first ? 16 : 0, bottom: 0 }} />
+        <View class="absolute left-[9px] w-0.5 bg-border" style={props.last ? { top: 0, height: props.line.inside ? 8 : MIDDLE } : { top: props.first ? MIDDLE : 0, bottom: 0 }} />
       </If>
       <If when={props.line.inside} else={<Mark tone={tone()} />}>
-        <View class="absolute left-[9px] top-0 h-[15px] w-5 rounded-bl-md border-b-2 border-l-2 border-border" />
+        <View class={cx("absolute left-[9px] top-0 h-[15px] w-5 rounded-bl-md border-b-2 border-l-2 border-border", phone("h-[21px]"))} />
         <View class="size-5 shrink-0 items-center justify-center">
           <View class={cx("size-2.5 rounded-full border-2", small[tone()])} />
         </View>
       </If>
       <View class="min-w-0 flex-1 flex-row items-center gap-2">
-        <View class="min-w-0 max-w-[60%] shrink-0 flex-row items-center gap-1.5">
+        <View class={cx("min-w-0 flex-row items-center gap-1.5", props.line.note ? "max-w-[60%] shrink-0" : "shrink")}>
           <If when={provider()}>{(name) => <ProviderIcon provider={name()} size="sm" />}</If>
           <If when={props.line.workflow}>{(name) => <Chip workflow={name()} />}</If>
           <Text class={cx("min-w-0 shrink truncate text-sm", bright() ? "font-medium text-foreground" : "text-foreground/75")}>{props.line.name}</Text>
@@ -139,7 +142,7 @@ export function Timeline(props: {
   return (
     <List
       each={keys()}
-      estimatedItemSize={32}
+      estimatedItemSize={onPhone() ? 44 : 32}
       viewport={props.flat ? "parent" : "own"}
       class={props.class}
       contentClass={props.flat ? "" : "py-4 pl-5 pr-3"}
