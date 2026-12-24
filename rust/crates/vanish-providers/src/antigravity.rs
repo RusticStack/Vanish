@@ -68,6 +68,7 @@ pub struct AntigravityAccount {
     key: String,
     sources: Sources,
     folder: PathBuf,
+    gates: PathBuf,
     setup: ServerProviderSetup,
     known: Mutex<Known>,
 }
@@ -306,6 +307,22 @@ impl Known {
     }
 }
 
+/// Where running sessions have the folders that make them ask first: see [`Launch::gates`].
+/// Beside the accounts, because every folder in there is one.
+fn gates(profiles: &Path) -> PathBuf {
+    profiles.with_file_name("antigravity-asks-first")
+}
+
+/// Removes what sessions of an earlier server left behind when it was killed.
+pub(crate) fn tidy(profiles: &Path) {
+    match std::fs::remove_dir_all(gates(profiles)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            tracing::warn!(%error, "could not remove the folders of earlier Antigravity sessions");
+        }
+        _ => {}
+    }
+}
+
 impl AntigravityAccount {
     /// `profiles` is where the folders of the accounts are.
     pub(crate) fn new(
@@ -374,6 +391,7 @@ impl AntigravityAccount {
             },
             method: settings.auth_method,
             folder: folder.to_owned(),
+            gates: gates(profiles),
             known: Mutex::default(),
             env,
             place,
@@ -459,7 +477,10 @@ impl AntigravityAccount {
             .env
             .iter()
             .map(|(name, value)| (name.into(), value.into()));
-        Ok(vanish_acp::launch(self.executable(), env, home))
+        Ok(Launch {
+            gates: Some(self.gates.clone()),
+            ..vanish_acp::launch(self.executable(), env, home)
+        })
     }
 
     /// The model a new session is on, once one has started.

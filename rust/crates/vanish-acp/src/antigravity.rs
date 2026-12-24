@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::ask::{ApprovalOption, Decision, Question, QuestionOption};
 use crate::error::Error;
-use crate::policy::{ApprovalPolicy, Disposition, RuntimeMode, RuntimePolicy};
+use crate::policy::{ApprovalPolicy, ChangedPaths, Disposition, RuntimeMode, RuntimePolicy};
 use crate::process::Launch;
 
 /// Environment variables that would make `agy` use a key or project the user did not choose
@@ -241,6 +241,8 @@ pub fn launch(
         auth_method: sign_in
             .filter(|sign_in| **sign_in != SignIn::Google)
             .map(SignIn::method),
+        own_files: Some(gemini_dir.join(app_data_dir).join("brain")),
+        gates: None,
     }
 }
 
@@ -400,6 +402,25 @@ pub fn permission_disposition(
         return Disposition::Ask;
     }
     base
+}
+
+/// Whether a call changes nothing but what belongs to the conversation: `agy` writes its plans or
+/// looks after its own background tasks. It asks for these too when it has to ask first, because
+/// that goes by the names of tools.
+#[must_use]
+pub fn is_housekeeping(
+    policy: &RuntimePolicy,
+    kind: &str,
+    changed: &ChangedPaths,
+    tool_call: &Value,
+) -> bool {
+    let own_file = matches!(kind, "edit" | "delete" | "move") && policy.keeps_to_own_files(changed);
+    let own_task = tool_call["name"] == "manage_task"
+        && matches!(
+            tool_call["rawInput"]["Action"].as_str(),
+            Some("list" | "status" | "kill")
+        );
+    own_file || own_task
 }
 
 /// Native questions share the permission method, but their choices are not approvals.
@@ -601,5 +622,42 @@ impl UpdateSteps {
                 })
                 .collect(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_plans_and_own_tasks_are_housekeeping() {
+        let folder = tempfile::tempdir().unwrap();
+        let brain = folder.path().join("brain");
+        let policy = RuntimePolicy {
+            cwd: Some(folder.path().join("work")),
+            own_files: Some(brain.clone()),
+            ..RuntimePolicy::default()
+        };
+        let edits = |paths: &[&Path]| {
+            let paths = paths.iter().map(|path| path.to_string_lossy().into_owned());
+            is_housekeeping(
+                &policy,
+                "edit",
+                &ChangedPaths::Known(paths.collect()),
+                &json!({"name": "write_file"}),
+            )
+        };
+        let plan = brain.join("s1").join("plan.md");
+        assert!(edits(&[&plan]));
+        assert!(!edits(&[&plan, &folder.path().join("work/a.txt")]));
+        assert!(!edits(&[&brain.join("..").join("settings.json")]));
+        assert!(!edits(&[]));
+
+        let task = |action: &str| {
+            let call = json!({"name": "manage_task", "rawInput": {"Action": action}});
+            is_housekeeping(&policy, "other", &ChangedPaths::default(), &call)
+        };
+        assert!(task("list") && task("status") && task("kill"));
+        assert!(!task("send_input") && !task(""));
     }
 }
