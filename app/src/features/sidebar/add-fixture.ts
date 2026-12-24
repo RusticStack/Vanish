@@ -42,6 +42,9 @@ export function fixtureAdding(): Adding {
   };
 }
 
+/** What is chosen in the dialog of the system. */
+export const fixtureFolder = async () => "C:/work/orchard";
+
 const ignored = [".env", ".env.local", "apps/web/.dev.vars", "coverage.json", "fixtures/tides-2026.sqlite", "logs/worker.log"];
 
 export const fixtureElsewhere = (): typeof Elsewhere => ({

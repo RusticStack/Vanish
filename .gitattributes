@@ -1,11 +1,12 @@
-# git autocrlf=true converts LF to CRLF on Windows, causing issues with oxfmt
+# The same bytes on every system: tests compare files, and scripts run on Linux too.
 * text=auto eol=lf
-# Batch files need CRLF for cmd.exe to parse them reliably.
+# cmd.exe reads batch files reliably only with CRLF.
 *.cmd text eol=crlf
 *.bat text eol=crlf
-# GitHub's, Linear's and Expo's GraphQL schemas and the operations graphqlgen writes from them.
-packages/source-control-github/schema/** linguist-generated
-packages/issue-tracker-linear/schema/** linguist-generated
-apps/server/schema/** linguist-generated
-**/*.graphql.ts linguist-generated
-packages/shared/src/htmlRender/assets.generated.ts linguist-generated
+*.gz binary
+
+# Written by a program or recorded: folded in reviews.
+rust/crates/*/tests/fixtures/** linguist-generated
+rust/crates/*/tests/recorded/** linguist-generated
+app/ext/vanish-native/src/settings/licenses.json linguist-generated
+app/src/ui/icons.ts linguist-generated

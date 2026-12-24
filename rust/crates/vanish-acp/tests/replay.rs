@@ -446,7 +446,11 @@ async fn a_resumed_session_keeps_its_settings() {
         server: "vanish".into(),
         tools: ["link_pull_request".to_owned()].into(),
     });
+    let gates = fake.folder.path().join("gates");
+    options.launch.gates = Some(gates.clone());
     let (mut agent, info) = Agent::start(&options).await.unwrap();
+    let count = || std::fs::read_dir(&gates).unwrap().count();
+    assert_eq!(count(), 1);
     assert_eq!(info.session_id, SESSION);
     // Reported before the session was there.
     assert_eq!(info.current_model(), Some("gemini-b"));
@@ -454,6 +458,7 @@ async fn a_resumed_session_keeps_its_settings() {
     let end = answered(&mut agent, turn).await.unwrap();
     assert_eq!(end["stopReason"], "max_tokens");
     agent.stop().await;
+    assert_eq!(count(), 0);
     fake.check();
 }
 

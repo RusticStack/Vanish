@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -46,14 +47,20 @@ const WITHOUT_AUTO: [RuntimeMode; 3] = [
 const REFRESH_FAILED: &str =
     "Could not refresh Antigravity models. The previous model list is unchanged.";
 
+/// The account every server has.
+const DEFAULT_ACCOUNT: &str = "antigravity";
+
 /// Whose folder the account is.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Place {
     Own(Profile),
     /// The user's own `agy`, used in place.
     Shared {
         gemini_dir: PathBuf,
         app_data_dir: String,
+        /// Used because it was there and not because the settings say so. A sign-in here gives
+        /// the account a folder of its own.
+        found: bool,
     },
     Unusable(String),
 }
@@ -64,11 +71,14 @@ pub struct AntigravityAccount {
     env: Env,
     binary: String,
     method: AntigravityAuthMethod,
-    place: Place,
-    key: String,
-    sources: Sources,
+    id: String,
+    place: Mutex<Place>,
+    home: PathBuf,
     folder: PathBuf,
-    setup: ServerProviderSetup,
+    profiles: PathBuf,
+    can_install: bool,
+    /// Whether the models were asked for without the user, which happens once.
+    asked_for_models: AtomicBool,
     known: Mutex<Known>,
 }
 
@@ -306,6 +316,38 @@ impl Known {
     }
 }
 
+fn no_folder(error: impl std::fmt::Display) -> String {
+    tracing::warn!(%error, "could not set up an Antigravity folder");
+    "Could not set up the folder of this Antigravity account.".to_owned()
+}
+
+fn replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    if to.exists() {
+        std::fs::remove_dir_all(to)?;
+    }
+    std::fs::rename(from, to)
+}
+
+fn own_folder(profiles: &Path, id: &str, sign_in: SignIn) -> Result<Profile, String> {
+    Profile::create(profiles, id, sign_in).map_err(no_folder)
+}
+
+/// Where running sessions have the folders that make them ask first: see [`Launch::gates`].
+/// Beside the accounts, because every folder in there is one.
+fn gates(profiles: &Path) -> PathBuf {
+    profiles.with_file_name("antigravity-asks-first")
+}
+
+/// Removes what sessions of an earlier server left behind when it was killed.
+pub(crate) fn tidy(profiles: &Path) {
+    match std::fs::remove_dir_all(gates(profiles)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            tracing::warn!(%error, "could not remove the folders of earlier Antigravity sessions");
+        }
+        _ => {}
+    }
+}
+
 impl AntigravityAccount {
     /// `profiles` is where the folders of the accounts are.
     pub(crate) fn new(
@@ -318,54 +360,43 @@ impl AntigravityAccount {
         let variables = instance.config.environment.as_deref().unwrap_or_default();
         let mut env = env::for_instance(base, variables);
         env::add_vendor_folders(&mut env);
+        // Else any start may first replace the program, which takes longer than a check waits.
+        env::set(
+            &mut env,
+            "AGY_CLI_DISABLE_AUTO_UPDATE",
+            Some("true".to_owned()),
+        );
         let home = env::home(base);
         let id = instance.id.as_str();
         let place = match instance.shared_antigravity(&home) {
             Some((gemini_dir, app_data_dir)) => Place::Shared {
                 gemini_dir,
                 app_data_dir,
+                found: false,
             },
             None if !instance.enabled => {
                 Place::Unusable("Antigravity is disabled in Vanish settings.".to_owned())
             }
-            None => sign_in(settings)
-                .and_then(|sign_in| {
-                    Profile::create(profiles, id, sign_in).map_err(|error| {
-                    tracing::warn!(instance = id, %error, "could not set up an Antigravity folder");
-                    "Could not set up the folder of this Antigravity account.".to_owned()
-                })
-                })
-                .map_or_else(Place::Unusable, Place::Own),
-        };
-        // Accounts of one folder continue each other's chats.
-        let key = match &place {
-            Place::Shared {
-                gemini_dir,
-                app_data_dir,
-            } => {
-                format!(
-                    "antigravity:home:{}",
-                    gemini_dir.join(app_data_dir).display()
-                )
+            None if id == DEFAULT_ACCOUNT
+                && settings.auth_method == AntigravityAuthMethod::OauthPersonal
+                && home.join(".gemini").join(Home::USER_DATA_DIR).is_dir()
+                && !Profile::is_used(profiles, id) =>
+            {
+                Place::Shared {
+                    gemini_dir: home.join(".gemini"),
+                    app_data_dir: Home::USER_DATA_DIR.to_owned(),
+                    found: true,
+                }
             }
-            _ => format!("antigravity:instance:{id}"),
+            None => sign_in(settings)
+                .and_then(|sign_in| own_folder(profiles, id, sign_in))
+                .map_or_else(Place::Unusable, Place::Own),
         };
         let binary = settings.binary_path.trim();
         Self {
-            sources: Sources {
-                profile: match &place {
-                    Place::Own(profile) => profile.directory().to_owned(),
-                    Place::Shared { gemini_dir, .. } => gemini_dir.clone(),
-                    Place::Unusable(_) => PathBuf::new(),
-                },
-                home: home.clone(),
-                expands_home: true,
-            },
-            setup: ServerProviderSetup {
-                can_authenticate: matches!(place, Place::Own(_)),
-                can_install: matches!(binary, "" | "agy"),
-                documentation_url: None,
-            },
+            id: id.to_owned(),
+            can_install: matches!(binary, "" | "agy"),
+            asked_for_models: AtomicBool::new(false),
             binary: match binary {
                 "" => "agy".to_owned(),
                 binary => env::expand_home(binary, &home)
@@ -374,11 +405,19 @@ impl AntigravityAccount {
             },
             method: settings.auth_method,
             folder: folder.to_owned(),
+            profiles: profiles.to_owned(),
             known: Mutex::default(),
             env,
-            place,
-            key,
+            place: Mutex::new(place),
+            home,
         }
+    }
+
+    fn place(&self) -> Place {
+        self.place
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     fn lock(&self) -> MutexGuard<'_, Known> {
@@ -412,15 +451,24 @@ impl AntigravityAccount {
     }
 
     pub(crate) fn can_authenticate(&self) -> bool {
-        self.setup.can_authenticate
+        matches!(
+            self.place(),
+            Place::Own(_) | Place::Shared { found: true, .. }
+        )
+    }
+
+    /// Whether the account runs on the sign-in of the user's own `agy`, which is not for this app
+    /// to end.
+    pub(crate) fn is_shared(&self) -> bool {
+        matches!(self.place(), Place::Shared { .. })
     }
 
     /// The folder with the `config` of this account. `None` when the account cannot be started.
     #[must_use]
     pub fn gemini_folder(&self) -> Option<PathBuf> {
-        match &self.place {
+        match self.place() {
             Place::Own(profile) => Some(profile.directory().to_owned()),
-            Place::Shared { gemini_dir, .. } => Some(gemini_dir.clone()),
+            Place::Shared { gemini_dir, .. } => Some(gemini_dir),
             Place::Unusable(_) => None,
         }
     }
@@ -428,11 +476,12 @@ impl AntigravityAccount {
     /// The folder with the chats of this account. `None` when the account cannot be started.
     #[must_use]
     pub fn data_folder(&self) -> Option<PathBuf> {
-        match &self.place {
+        match self.place() {
             Place::Own(profile) => Some(profile.directory().join("antigravity-acp")),
             Place::Shared {
                 gemini_dir,
                 app_data_dir,
+                ..
             } => Some(gemini_dir.join(app_data_dir)),
             Place::Unusable(_) => None,
         }
@@ -444,22 +493,82 @@ impl AntigravityAccount {
     ///
     /// What the user has to change in the settings first.
     pub fn launch(&self) -> Result<Launch, String> {
-        let home = match &self.place {
-            Place::Own(profile) => Home::Profile(profile),
+        match &self.place() {
+            Place::Own(profile) => Ok(self.launch_in(Home::Profile(profile))),
             Place::Shared {
                 gemini_dir,
                 app_data_dir,
-            } => Home::Shared {
+                ..
+            } => Ok(self.launch_in(Home::Shared {
                 gemini_dir,
                 app_data_dir,
-            },
-            Place::Unusable(reason) => return Err(reason.clone()),
-        };
+            })),
+            Place::Unusable(reason) => Err(reason.clone()),
+        }
+    }
+
+    fn launch_in(&self, home: Home<'_>) -> Launch {
         let env = self
             .env
             .iter()
             .map(|(name, value)| (name.into(), value.into()));
-        Ok(vanish_acp::launch(self.executable(), env, home))
+        Launch {
+            gates: Some(gates(&self.profiles)),
+            ..vanish_acp::launch(self.executable(), env, home)
+        }
+    }
+
+    /// How to start `agy`'s sign-in. An account that uses the user's own `agy` signs in to a new
+    /// folder and changes to it in [`Self::signed_in_here`], so that an attempt that fails changes
+    /// nothing and the user's own sign-in is never replaced.
+    pub(crate) fn sign_in_launch(&self) -> Result<Launch, String> {
+        if !self.is_shared() {
+            return self.launch();
+        }
+        let attempt = self.attempt();
+        if let Err(error) = std::fs::remove_dir_all(&attempt)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!(%error, "an earlier sign-in left its folder");
+        }
+        let profile = own_folder(&attempt, &self.id, SignIn::Google)?;
+        Ok(self.launch_in(Home::Profile(&profile)))
+    }
+
+    /// The sign-in of [`Self::sign_in_launch`] worked.
+    pub(crate) async fn signed_in_here(&self) -> Result<(), String> {
+        let from = match self.place() {
+            Place::Own(profile) => return profile.mark_used().map_err(no_folder),
+            Place::Shared { .. } => own_folder(&self.attempt(), &self.id, SignIn::Google)?,
+            Place::Unusable(reason) => return Err(reason),
+        };
+        from.mark_used().map_err(no_folder)?;
+        // The present one, if any, was never signed in to: see `Place::Shared`.
+        let to = own_folder(&self.profiles, &self.id, SignIn::Google)?;
+        let mut tries = 0;
+        while let Err(error) = replace(from.directory(), to.directory()) {
+            tries += 1;
+            if tries == 10 {
+                return Err(no_folder(error));
+            }
+            // On Windows a virus scanner may still read what `agy` just wrote.
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        // Empty by now.
+        let _ = std::fs::remove_dir(self.attempt());
+        *self.place.lock().unwrap_or_else(PoisonError::into_inner) = Place::Own(to);
+        self.signed_out();
+        Ok(())
+    }
+
+    /// Where a sign-in goes on that may not succeed. No account has this folder's name.
+    fn attempt(&self) -> PathBuf {
+        self.profiles.join("new")
+    }
+
+    /// Whether to ask for the models now, because no sign-in here did it. True once.
+    pub(crate) fn wants_models(&self) -> bool {
+        self.is_shared() && !self.asked_for_models.swap(true, Ordering::Relaxed)
     }
 
     /// The model a new session is on, once one has started.
@@ -470,7 +579,18 @@ impl AntigravityAccount {
 
     #[must_use]
     pub fn continuation_key(&self) -> String {
-        self.key.clone()
+        // Accounts of one folder continue each other's chats.
+        match self.place() {
+            Place::Shared {
+                gemini_dir,
+                app_data_dir,
+                ..
+            } => format!(
+                "antigravity:home:{}",
+                gemini_dir.join(app_data_dir).display()
+            ),
+            _ => format!("antigravity:instance:{}", self.id),
+        }
     }
 
     /// Whether the account signs in with a Google account and not with a key.
@@ -479,8 +599,8 @@ impl AntigravityAccount {
     }
 
     fn sign_in_message(&self) -> String {
-        match (&self.place, self.uses_google()) {
-            (Place::Shared { .. }, _) => {
+        match (self.place(), self.uses_google()) {
+            (Place::Shared { found: false, .. }, _) => {
                 "Sign in to Antigravity in your terminal with `agy`, then try again.".to_owned()
             }
             (_, true) => "Sign in with Google to use Antigravity.".to_owned(),
@@ -513,7 +633,11 @@ impl AntigravityAccount {
             ..Presentation::default()
         }
         .apply(&mut provider);
-        provider.setup = Some(self.setup.clone());
+        provider.setup = Some(ServerProviderSetup {
+            can_authenticate: self.can_authenticate(),
+            can_install: self.can_install,
+            documentation_url: None,
+        });
         provider.supports_text_generation = Some(false);
         provider.auth = self.auth(Auth::Unknown);
         let known = self.lock();
@@ -540,8 +664,8 @@ impl AntigravityAccount {
     }
 
     async fn look(&self) -> (bool, Option<String>, Option<String>) {
-        if let Place::Unusable(reason) = &self.place {
-            return (true, None, Some(reason.clone()));
+        if let Place::Unusable(reason) = self.place() {
+            return (true, None, Some(reason));
         }
         let env = env::for_probe(&self.env);
         let program = process::find(&self.binary, &env);
@@ -794,7 +918,12 @@ impl AntigravityAccount {
         &self,
         cwd: &Path,
     ) -> Result<(Vec<ServerProviderSkill>, Vec<ServerProviderSlashCommand>), ScanError> {
-        let (sources, folder) = (self.sources.clone(), cwd.to_owned());
+        let sources = Sources {
+            profile: self.gemini_folder().unwrap_or_default(),
+            home: self.home.clone(),
+            expands_home: true,
+        };
+        let folder = cwd.to_owned();
         let skills = tokio::task::spawn_blocking(move || sources.skills(&folder))
             .await
             .unwrap_or_else(|error| {
