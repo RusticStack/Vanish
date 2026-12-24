@@ -267,7 +267,7 @@ impl Sessions {
     ) -> bool {
         let key = key(session_id, thread_id);
         let _lock = self.shared.lock(key.clone()).await;
-        let Some((session, commands)) = self.handle(session_id, thread_id) else {
+        let Some((session, commands, _)) = self.handle(session_id, thread_id) else {
             return true;
         };
         let work = tokio::time::timeout(PROBE, session.has_pending_background_work()).await;
