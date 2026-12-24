@@ -3,6 +3,7 @@ import { signal } from "nsh";
 import type { ChatRef } from "../../shell/api";
 import type { Details, MenuState, Options, ProjectEntry, Row, SidebarData, ThreadRow } from "./data";
 import { fixtureSidebar } from "./fixture";
+import type { Machines, MachineWarning } from "./machines";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -105,5 +106,30 @@ export function sampleSidebar(): SidebarData {
     setOptions: options.set,
     menu: (chats) => ({ ...state, count: chats.length, pinned: chats.filter((chat) => chat.thread === "pin").length }),
     details: () => details,
+  };
+}
+
+/** Two computers that are short, with their largest agents. */
+export function sampleMachines(): Machines {
+  const warning = signal<MachineWarning | null>({
+    title: "2 machines need attention",
+    problems: [
+      { title: "Low on memory", text: "Agents may be slow or end by themselves. Stopping a large agent helps." },
+      { title: "Almost out of disk space", text: "Agents may fail to save their work. Free up space on the disk." },
+    ],
+    machines: [
+      {
+        server: "local", label: "This computer", problems: "Low on memory", canStop: true,
+        agents: [{ thread: "run", name: "Fix the flaky upload test", usage: "6.42 GB" }, { thread: "replay", name: "Replay last week's traffic", usage: "2.05 GB" }, { thread: null, name: "Codex (shared)", usage: "1.10 GB" }],
+      },
+      { server: "studio", label: "Studio", problems: "Almost out of disk space", canStop: false, agents: [] },
+    ],
+    ends: true,
+  });
+  return {
+    warning,
+    note: (chat) => (warning() && chat.thread === "run" ? "Using 6.42 GB while this machine is low on memory. Stopping it helps the rest." : undefined),
+    hide: () => warning.set(null),
+    stop: async () => null,
   };
 }
