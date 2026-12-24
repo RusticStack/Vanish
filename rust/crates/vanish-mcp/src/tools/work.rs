@@ -25,6 +25,8 @@ use crate::text::{first_line, prefix};
 const TITLE: usize = 80;
 /// Runs in a list nobody asked a page of.
 const RUNS: usize = 500;
+/// What an agent reads before it writes a workflow file: the skill that ships with Vanish.
+const WORKFLOW_FORMAT: &str = include_str!("../../../../../skills/vanish-workflows/SKILL.md");
 
 fn failed(what: &str, error: &TaskError) -> Failure {
     Failure::new(
@@ -100,6 +102,7 @@ enum WorkflowAction {
     Resume,
     Cancel,
     Withdraw,
+    Format,
 }
 
 #[derive(Deserialize)]
@@ -440,6 +443,23 @@ impl Call<'_> {
         let workflows = &self.mcp.workflows;
         let needs = |value: Option<String>, name: &str| super::required(value, name);
         match input.action {
+            WorkflowAction::Format => {
+                self.reads().await?;
+                // A file saved a moment ago may not be loaded yet.
+                workflows.reload().await?;
+                let files = workflows.definitions();
+                let (mut loaded, mut problems) = (Vec::new(), files.problems);
+                for file in files.files {
+                    loaded.extend(file.workflows);
+                    problems.extend(file.problems);
+                }
+                return Ok(json!({
+                    "format": WORKFLOW_FORMAT,
+                    "folder": files.directory,
+                    "workflows": loaded,
+                    "problems": problems,
+                }));
+            }
             WorkflowAction::Questions => {
                 self.reads().await?;
                 let mut questions = workflows.questions().await?;
@@ -488,7 +508,14 @@ impl Call<'_> {
                     ..Start::default()
                 };
                 let values = input.input.unwrap_or_else(|| json!({}));
-                workflows.start(&name, values, start).await?
+                workflows.reload().await?;
+                match workflows.start(&name, values, start).await {
+                    Err(
+                        error
+                        @ (workflow::Error::UnknownWorkflow(_) | workflow::Error::NoneDefined),
+                    ) => return Err(self.no_workflow(&error).into()),
+                    started => started?,
+                }
             }
             WorkflowAction::Signal => return self.signal(input).await,
             WorkflowAction::Withdraw => {
@@ -524,6 +551,15 @@ impl Call<'_> {
             Some(id) => format!("thread {id}"),
             None => "an MCP client outside Vanish".to_owned(),
         }
+    }
+
+    /// A name nothing loaded may be that of a file with a mistake.
+    fn no_workflow(&self, error: &workflow::Error) -> Failure {
+        let broken = self.mcp.workflows.definition_state().problem;
+        let broken = broken.map(|text| format!("\n{text}")).unwrap_or_default();
+        Failure::invalid(format!(
+            "{error}{broken}\nAction \"format\" tells how a workflow file looks and where it goes."
+        ))
     }
 
     async fn signal(&self, input: WorkflowInput) -> Answer {
