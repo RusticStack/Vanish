@@ -1,7 +1,7 @@
 // One terminal: its screen, what it says when its shell ended, the search over it, its menu.
 import { computed, effect, keymap, signal, Text, untracked, View, type InputRef } from "nsh";
 import { TerminalView, type TerminalFind, type TerminalLink, type TerminalState, type TerminalViewRef } from "vanish-native";
-import { contextId, contextLimits, draftKey, focusWithin, putContext, shiftHeld, terminalFont } from "../../shell/api";
+import { contextId, contextLimits, draftKey, focusWithin, putContext, shiftHeld, terminalFont, type ChatRef } from "../../shell/api";
 import { openWebLink } from "../../shell/browser";
 import { openFile } from "../../shell/files";
 import { Button, ContextMenu, cx, Input, toast, type MenuEntry } from "../../ui";
@@ -78,10 +78,14 @@ function ending(state: TerminalState): { text: string; again: string } | null {
 
 export function Pane(props: {
   home: Home;
+  /** The chat as it is now: `home` can be from before it was sent. */
+  chat: ChatRef | null;
   terminal: string;
   label: string;
-  /** Not 0 for the terminal in front; it takes the keyboard whenever this grows. */
+  /** Not 0 while the terminal in front should take the keyboard, and more at each request. */
   wanted: number;
+  /** It took the keyboard. */
+  onFocused: () => void;
   ref: (pane: PaneRef) => void;
   /** The search came up or went, over the corner that the area's buttons use. */
   onFinding: (open: boolean) => void;
@@ -105,10 +109,12 @@ export function Pane(props: {
     return () => clearTimeout(timer);
   });
 
-  // Held apart: a new layout alone must not take the keyboard back from another area.
   const wanted = computed(() => props.wanted);
   effect(() => {
-    if (wanted() > 0) view()?.focus();
+    const here = view();
+    if (wanted() === 0 || !here) return;
+    here.focus();
+    untracked(() => props.onFocused());
   });
 
   const openFind = () => {
@@ -132,7 +138,7 @@ export function Pane(props: {
 
   const open = async (link: TerminalLink) => {
     if (link.kind === "file") {
-      openFile(props.home.chat, link.target, { line: link.line ?? undefined, column: link.column ?? undefined });
+      openFile(props.chat, link.target, { line: link.line ?? undefined, column: link.column ?? undefined });
       return;
     }
     // What a program printed: only web pages are opened. Ctrl is what makes it a link here.
@@ -144,7 +150,7 @@ export function Pane(props: {
     const part = await untracked(view)?.selection();
     if (!part?.text.trim()) return;
     const lines = part.firstLine === part.lastLine ? `line ${part.firstLine}` : `lines ${part.firstLine}-${part.lastLine}`;
-    putContext(draftKey({ chat: props.home.chat, server: props.home.server, projectId: props.home.project }), {
+    putContext(draftKey({ chat: props.chat, server: props.home.server, projectId: props.home.project }), {
       kind: "terminal",
       id: contextId(),
       label: `${props.label} ${lines}`,

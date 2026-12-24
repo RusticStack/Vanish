@@ -48,6 +48,12 @@ export interface TerminalExcerpt {
   lastLine: number;
 }
 
+export interface TerminalCommand {
+  text: string;
+  action: boolean;
+  stopOnSettle: boolean;
+}
+
 export interface TerminalViewRef {
   focus(): void;
   copy(): void;
@@ -130,7 +136,7 @@ export const Terminals = {
     chatOf(server, thread).delete(terminal);
     tell();
   },
-  run: async (server: string, thread: string, _project: string | null, terminal: string, command: string) => enter(open(server, thread, terminal), command),
+  run: async (server: string, thread: string, _project: string | null, terminal: string, command: TerminalCommand) => enter(open(server, thread, terminal), command.text),
 };
 
 export function TerminalView(props: {
