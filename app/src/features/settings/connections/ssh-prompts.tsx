@@ -27,7 +27,7 @@ function Question(props: { prompt: SshPrompt }) {
         </>
       }
     >
-      <Field label={props.prompt.prompt}>
+      <Field label={props.prompt.prompt} error={props.prompt.attempt > 1 ? "The last answer was not accepted. Try again." : undefined}>
         <Input
           accessibilityLabel={props.prompt.prompt}
           masked={props.prompt.masked && !shown()}

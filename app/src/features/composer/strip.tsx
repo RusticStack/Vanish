@@ -6,6 +6,7 @@ import { BranchPicker, WorkspacePicker } from "../../shell/git";
 import { AddProjectDialog } from "../../shell/projects";
 import type { Composing, Machine, Target } from "./data";
 import { PermissionMenu } from "./footer";
+import { hasKeys } from "./state";
 
 function MachineMenu(props: { target: Target; data: Composing; onClosed: () => void }) {
   const open = signal(false);
@@ -35,7 +36,7 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
     props.onClosed();
   };
 
-  registerCommands([{ id: "composer.host", title: "Choose the machine to run on", icon: "monitor", enabled: () => machines().length > 1, run: () => open.set(true) }]);
+  registerCommands([{ id: "composer.host", title: "Choose the machine to run on", icon: "monitor", enabled: () => machines().length > 1, run: () => open.set(true) }], hasKeys(props.data));
   const items = (): MenuEntry[] =>
     machines().map((machine) => ({
       label: !machine.connected
