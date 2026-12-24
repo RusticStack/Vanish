@@ -32,11 +32,13 @@ fn a_chat_settled_while_away_is_settled_later_unless_it_went_on() {
     let client = Client::start(options()).unwrap();
     client.add_server(target(host.address));
     until("the list", || {
-        let server = client.server(&server_key()).unwrap();
-        server.chats.status == SyncStatus::Live
+        let server = client.server(&server_key());
+        server.is_some_and(|server| server.chats.status == SyncStatus::Live)
     });
-    client.wake(Wake::Offline);
-    until("offline", || phase(&client) == Some(Phase::Offline));
+    drop(host);
+    until("the lost connection", || {
+        phase(&client).is_some_and(|phase| phase != Phase::Connected)
+    });
 
     let run = |thread, command| client.thread_command(chat(thread), command).wait();
     assert!(!run("thread-1", ThreadCommand::Settle).unwrap().cancelled);
