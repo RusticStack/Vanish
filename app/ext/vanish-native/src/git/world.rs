@@ -152,6 +152,23 @@ pub fn left(server: &ServerKey, thread: &str) -> Option<String> {
     })
 }
 
+/// Where a chat changes files: its own folder, and the other repositories it already changed.
+pub fn folders_of(chat: &ChatKey) -> Vec<Folder> {
+    let at = At::of(&GitPlace {
+        server: chat.server.to_string(),
+        thread: Some(chat.thread.to_string()),
+        project: None,
+        worktree: None,
+        folder: None,
+    });
+    let others = touched(&chat.server, &chat.thread).into_iter();
+    let others = others.map(|item| Folder {
+        server: chat.server.clone(),
+        path: item.folder,
+    });
+    at.folder.into_iter().chain(others).collect()
+}
+
 /// The repositories a chat changed.
 pub fn touched(server: &ServerKey, thread: &str) -> Vec<Touched> {
     let Some(client) = live::client() else {

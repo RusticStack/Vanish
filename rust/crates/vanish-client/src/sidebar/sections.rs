@@ -6,6 +6,7 @@ use super::model::{ListOptions, Millis};
 use super::projects::Directory;
 use super::snooze::INDEFINITE;
 use super::sort::{self, ActiveOrder};
+use super::thread::Thread;
 use super::world::{Index, World};
 
 /// Two machines' clocks differ a little, so an end just ahead of now still counts as just now.
@@ -48,16 +49,14 @@ impl Sections {
             .collect();
         let has_shelf = has_working_shelf(options);
         let mut sections = Self::default();
-        for (index, thread) in world.listed() {
-            if hidden[thread.server]
-                || scope.is_some_and(|scope| {
-                    directory
-                        .group_of(thread)
-                        .is_none_or(|group| !scope.contains(&group))
-                })
-            {
-                continue;
-            }
+        let is_in_scope = |thread: &Thread| {
+            let is_in = |scope: &HashSet<usize>| {
+                let group = directory.group_of(thread);
+                group.is_some_and(|group| scope.contains(&group))
+            };
+            !hidden[thread.server] && scope.is_none_or(is_in)
+        };
+        for (index, thread) in world.listed(is_in_scope) {
             if thread.group.is_some() {
                 sections.grouped.push(index);
             }

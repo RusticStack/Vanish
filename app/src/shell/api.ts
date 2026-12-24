@@ -21,7 +21,7 @@ export { Placeholder } from "./Placeholder";
 export { attempt, liveList, liveText, liveValue, type LiveList } from "./live";
 export { focusRegion, registerRegion, type Region } from "./regions";
 export { clockTime, timeAgo } from "./time";
-export { codeFont, promptFont, terminalFont, type TextFont } from "./appearance";
+export { chatWidths, codeFont, promptFont, terminalFont, type TextFont } from "./appearance";
 export { settingsDetails, settingsLabel, settingsNav } from "./settings-nav";
 export { deviceDefaults, setSetting, setting, ZOOM, type DeviceSettings } from "./settings";
 

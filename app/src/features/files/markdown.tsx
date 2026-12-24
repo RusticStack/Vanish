@@ -1,5 +1,5 @@
 // A Markdown file as it reads.
-import { computed, Image, signal, Text, untracked, View, effect, type ScrollRef, Scroll } from "nsh";
+import { computed, Image, linkedSignal, signal, Text, untracked, View, effect, type ScrollRef, Scroll } from "nsh";
 import { TextView, type TextViewClasses, type TextViewRange, type TextViewRef } from "nsh/base";
 import { Files } from "vanish-native";
 import { CodeBlock, emptyQuery, FindBar, focusKeys, Icon, toast, type FindQuery } from "../../ui";
@@ -205,17 +205,16 @@ export function MarkdownView(props: {
 
 /** An image of the text: from the web, or a file beside the document. */
 function Picture(props: { src: string; name: string; document: string; server: string; folder: string }) {
-  const url = signal<string | null>(null);
-  const failed = signal(false);
+  const direct = computed(() => /^(https?:|data:image\/)/i.test(props.src));
+  const path = computed(() => (direct() ? null : linkedFrom(props.document, props.src)));
+  const url = linkedSignal<string | null>(() => (direct() ? props.src : null));
+  const failed = linkedSignal(() => !direct() && path() === null);
   effect(() => {
-    const { src, server, folder, document } = props;
-    failed.set(false);
-    if (/^(https?:|data:image\/)/i.test(src)) return url.set(src);
-    url.set(null);
-    const path = linkedFrom(document, src);
-    if (path === null) return failed.set(true);
+    const { server, folder } = props;
+    const linked = path();
+    if (linked === null) return;
     let over = false;
-    Files.url(server, folder, path).then(
+    Files.url(server, folder, linked).then(
       (found) => !over && url.set(found),
       () => !over && failed.set(true),
     );

@@ -8,7 +8,7 @@ import { TerminalDrawer } from "../features/terminal";
 import { ScriptCommands, ThreadPanel } from "../features/thread-panel";
 import { UsageBar, UsagePage } from "../features/usage";
 import { WorkflowsBar, WorkflowsPage } from "../features/workflows";
-import { Button, ContextMenu, ProjectIcon, Split, SplitPanel } from "../ui";
+import { Button, ContextMenu, Split, SplitPanel } from "../ui";
 import { client, findProject, findThread, sameChat, type ChatRef } from "./client";
 import { runCommand } from "./commands";
 import { GalleryPage } from "./GalleryPage";
@@ -17,7 +17,7 @@ import { PullRequestBadge } from "./PullRequestBadge";
 import { commandEntry } from "./menu";
 import { currentChat, route } from "./navigation";
 import { panel } from "./panels";
-import { hasNoProjects, NewThreadHero, NoProjects } from "./projects";
+import { hasNoProjects, NewThreadHero, NoProjects, ProjectMark } from "./projects";
 import { Reply } from "./Reply";
 import { ServerNotice } from "./ServerNotice";
 import { setSetting, setting } from "./settings";
@@ -35,6 +35,9 @@ const chatTarget = computed<{ chat: ChatRef | null; server: string; projectId: s
   const project = client().projects()[0];
   return { chat: null, server: project?.server ?? client().connections()[0]?.server ?? "local", projectId: project?.id ?? null };
 }, { equals: (a, b) => a === b || (a !== null && b !== null && sameChat(a.chat, b.chat) && a.server === b.server && a.projectId === b.projectId) });
+
+/** Nothing to write to yet; a chat without a project has a route of its own. */
+const bare = computed(() => route().name === "home" && hasNoProjects());
 
 const pageTitles = { workflows: "Workflows", usage: "Usage", gallery: "Control gallery" } as const;
 
@@ -77,9 +80,7 @@ function Title() {
           <If when={lead()}>
             {(name) => (
               <View class="shrink-0 flex-row items-center gap-2">
-                <If when={at().name !== "settings"}>
-                  <ProjectIcon name={name()} size="xs" />
-                </If>
+                <If when={project()}>{(shown) => <ProjectMark server={shown().server} project={shown().id} title={shown().title} />}</If>
                 <Text class="text-sm text-muted-foreground">{name()}</Text>
                 <Text class="text-sm text-muted-foreground">/</Text>
               </View>
@@ -128,7 +129,7 @@ function TopBar(props: { rightmost: boolean }) {
         <View class="flex-1" />
       </If>
       <If when={settingsPage()}>{(page) => <SettingsActions page={page()} />}</If>
-      <If when={currentChat() !== null && !panel().open}>
+      <If when={chatTarget() !== null && !bare() && !panel().open}>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -178,9 +179,7 @@ function Page(): JSX.Element {
 const THREAD_PANEL = 280;
 
 function Body() {
-  const card = () => Boolean(chatTarget()?.chat) && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100;
-  // Nothing to write to yet; a chat without a project has a route of its own.
-  const bare = computed(() => route().name === "home" && hasNoProjects());
+  const card = () => chatTarget() !== null && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100;
   return (
     <If when={bare() ? null : chatTarget()} else={<If when={bare()} else={<Page />}><NoProjects /></If>}>
       {(target) => (
@@ -207,11 +206,11 @@ function Body() {
           <If when={target().chat === null}>
             <View class="flex-1" />
           </If>
-          <If when={target().chat}>{(chat) => <ScriptCommands chat={chat()} />}</If>
+          <ScriptCommands chat={target().chat} server={target().server} projectId={target().projectId} />
           <If when={card()}>
-            <View class="absolute right-3 top-2">
+            <View class="absolute bottom-2 right-3 top-2">
               <Slot name="Thread panel">
-                <ThreadPanel chat={target().chat!} />
+                <ThreadPanel chat={target().chat} server={target().server} projectId={target().projectId} />
               </Slot>
             </View>
           </If>

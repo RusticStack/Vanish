@@ -190,7 +190,7 @@ fn place(
             ThreadEvent::ThreadTagsUpdated
         }
         Client::ThreadInteractionModeSet(command) => {
-            thread.interaction_mode = command.interaction_mode.clone();
+            thread.interaction_mode = command.interaction_mode;
             thread.updated_at = now;
             ThreadEvent::ThreadInteractionModeUpdated
         }
@@ -294,7 +294,7 @@ fn set_runtime_mode(
         change.ensure_no_background_work(plan, &replaced)?;
     }
     let mut thread = (*change.thread).clone();
-    thread.runtime_mode = mode.clone();
+    thread.runtime_mode = *mode;
     thread.updated_at = plan.decision().now;
     change.commit(plan, ThreadEvent::ThreadRuntimeModeUpdated, thread)?;
     change.detach(plan, &replaced, "Runtime mode changed.", false)
@@ -358,7 +358,7 @@ fn complete_title(
         if let Some(outcome) = &command.outcome {
             thread.last_title_regeneration =
                 Some(Some(OrchestrationV2AppThreadLastTitleRegeneration {
-                    status: outcome.status.clone(),
+                    status: outcome.status,
                     message: outcome.message.clone(),
                     request_id: command.request_id.clone(),
                     completed_at: now,
