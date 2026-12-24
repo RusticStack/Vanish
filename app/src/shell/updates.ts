@@ -36,7 +36,7 @@ export interface UpdateSource {
 }
 
 let source: UpdateSource = {
-  installed: () => shellInfo().version,
+  installed: () => shellInfo().version ?? null,
   async look() {
     if (!Updates.prepare()) throw new Error("No computer with Vanish is connected.");
     const found = await checkForUpdate();
