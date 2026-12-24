@@ -5,7 +5,7 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
@@ -878,7 +878,7 @@ impl Execute for Slow {
     ) -> BoxFuture<'a, Result<(), Failure>> {
         Box::pin(async move {
             let is_first = {
-                let mut started = self.started.lock().expect("started");
+                let mut started = self.started.lock().unwrap_or_else(PoisonError::into_inner);
                 started.push(effect.id.clone());
                 started.len() == 1
             };
