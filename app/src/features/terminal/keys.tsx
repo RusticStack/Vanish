@@ -89,7 +89,7 @@ export function KeyRow(props: {
         when={props.selected}
         else={
           <>
-            <Scroll horizontal scrollbar={false} class="min-w-0 flex-1" contentClass="flex-row items-center px-1" role="toolbar" accessibilityLabel="Terminal keys">
+            <Scroll horizontal keyboardShouldPersistTaps="handled" scrollbar={false} class="min-w-0 flex-1" contentClass="flex-row items-center px-1" role="toolbar" accessibilityLabel="Terminal keys">
               {caps(KEYS)}
               <Cap label="ctrl" held={props.held.ctrl} onPress={() => props.onHold({ ...untracked(() => props.held), ctrl: !untracked(() => props.held.ctrl) })} />
               <Cap label="alt" held={props.held.alt} onPress={() => props.onHold({ ...untracked(() => props.held), alt: !untracked(() => props.held.alt) })} />

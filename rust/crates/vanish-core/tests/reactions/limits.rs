@@ -1,6 +1,6 @@
 //! A turn stopped by its account's usage limit goes on by itself once the limit resets, when the
 //! user turned that on: at the reset and never before, once, and on the account that reached it.
-//! Mirrors `UsageLimitRecoveryWorker.test.ts` over the whole core.
+//! Runs over the whole core.
 
 use std::time::Duration;
 

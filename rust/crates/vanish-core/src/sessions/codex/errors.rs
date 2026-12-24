@@ -1,5 +1,5 @@
-//! What a failed turn is: Codex's error values, the service codes it wraps
-//! (`CodexManagedErrors.ts`) and when a used-up limit resets.
+//! What a failed turn is: Codex's error values, the service codes it wraps and when a used-up limit
+//! resets.
 
 use serde_json::Value;
 use vanish_codex::{FailureClass, active_limit, error_code, needs_evidence, reset_from_message};

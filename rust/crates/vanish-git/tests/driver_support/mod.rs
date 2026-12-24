@@ -160,7 +160,7 @@ pub async fn compare(
             Step::Call(op, args) => {
                 let answer = dispatch(&driver, op, &substitute(args, &root)).await;
                 let answer = support::normalized(&root, &answer);
-                let step = format!("{op} {args}");
+                let step = support::step_name(op, args);
                 scenario.answer(&step, &answer);
                 driver.finish_index_refreshes().await;
                 scenario.state(&step, snapshot(&root));

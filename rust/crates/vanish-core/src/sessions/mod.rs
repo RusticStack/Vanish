@@ -1,6 +1,4 @@
-//! Open provider sessions and what comes out of them (`ProviderSessionManager.ts`,
-//! `RunExecutionService.ts`, `ProviderEventIngestor.ts`, `ProviderCommitBatch.ts`), and the
-//! bridges to the provider crates. Package F.
+//! Open provider sessions and what comes out of them, and the bridges to the provider crates.
 
 pub mod acp;
 pub mod attachments;

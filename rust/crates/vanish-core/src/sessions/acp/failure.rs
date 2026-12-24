@@ -152,7 +152,7 @@ pub(super) fn of_error(text: &str, worked: bool, now: DateTimeUtc) -> Option<Cut
 pub(super) fn quota(text: &str, now: DateTimeUtc) -> Cut {
     let reset = PATTERNS
         .as_ref()
-        .and_then(|patterns| Some((reset_at(patterns, text, now), api_error(patterns, text))));
+        .map(|patterns| (reset_at(patterns, text, now), api_error(patterns, text)));
     let (reset, error) = reset.unwrap_or_default();
     Cut::reusable(&Failure {
         class: Some(FailureClass::UsageLimit),
@@ -380,7 +380,9 @@ mod tests {
     }
 
     /// Class, code, whether another try can help, the time of the reset and the aftermath.
-    fn told(text: &str) -> Option<(String, Option<String>, Option<bool>, Value, Aftermath)> {
+    type Told = (String, Option<String>, Option<bool>, Value, Aftermath);
+
+    fn told(text: &str) -> Option<Told> {
         let cut = of_message(text, false, now())?;
         let failure = serde_json::to_value(&cut.failure).unwrap();
         Some((

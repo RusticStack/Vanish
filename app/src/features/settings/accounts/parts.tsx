@@ -1,5 +1,6 @@
 // What the pages of this area are made of besides the app's controls.
 import { cleanup, Clipboard, openUrl, signal, Text, View, type JSX } from "nsh";
+import { useClock } from "../../../shell/time";
 import { ScrollArea, toast } from "../../../ui";
 import { isWebAddress } from "./words";
 
@@ -41,13 +42,8 @@ export function Section(props: { title: string; description?: string; actions?: 
   );
 }
 
-/** The time, for "3m ago" and "resets in 2h": it moves twice a minute, and only while the caller lives. */
-export function useNow() {
-  const now = signal(Date.now());
-  const timer = setInterval(() => now.set(Date.now()), 30_000);
-  cleanup(() => clearInterval(timer));
-  return now;
-}
+/** The time, for "3m ago" and "resets in 2h". */
+export const useNow = () => useClock(30_000);
 
 /** Runs a command and says so when it fails. Resolves true when it worked. */
 export async function attempt(failure: string, action: () => Promise<unknown>): Promise<boolean> {

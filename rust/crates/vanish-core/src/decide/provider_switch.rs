@@ -1,6 +1,5 @@
-//! Changing a thread's provider, instance or model (today's `ProviderSwitchService.ts`,
-//! `ProviderSessionTransitionPolicy.ts` and the `provider.switch` and
-//! `thread.model-selection.set` commands). Package D.
+//! Changing a thread's provider, instance or model (the commands `provider.switch` and
+//! `thread.model-selection.set`).
 
 use vanish_contracts::{
     CommandId, ModelSelection, OrchestrationV2Command,

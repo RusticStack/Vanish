@@ -104,6 +104,8 @@ export function liveSidebar(): SidebarData {
     messages,
     setProjectPinned: Sidebar.setProjectPinned,
     moveToProject: ({ server, thread }, project) => Sidebar.moveToProject(server, thread, project),
+    places: ({ server, thread }) => Sidebar.places(server, thread),
+    moveAway: ({ server, thread }, environment, project) => Sidebar.moveAway(server, thread, environment, project),
     becomeProject: ({ server, thread }) => Sidebar.becomeProject(server, thread),
   };
 }

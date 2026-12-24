@@ -1,6 +1,5 @@
-//! The model-facing text every bridge adds to what the agent is told
-//! (`orchestrationInstructions.ts` and `runtimeInstructions.ts`). The text is what the models
-//! were evaluated with: change it only together with the evals.
+//! The model-facing text every bridge adds to what the agent is told. The models were evaluated
+//! with this text: after a change, look at what agents do with it.
 
 use serde::Deserialize;
 
@@ -276,12 +275,12 @@ mod tests {
         }
     }
 
-    /// The texts as the TypeScript functions gave them, without the features that are gone. Those
-    /// about devices are new: the tools are.
+    /// The texts as the original gave them, without the features that are gone. Those about devices
+    /// are new: the tools are.
     #[test]
-    fn matches_the_typescript_text() -> Result<(), serde_json::Error> {
-        let recorded = include_str!("../../tests/fixtures/instructions.json");
-        let recorded: Value = serde_json::from_str(&crate::testing::renamed(recorded))?;
+    fn matches_the_recorded_text() -> Result<(), serde_json::Error> {
+        let recorded: Value =
+            serde_json::from_str(include_str!("../../tests/fixtures/instructions.json"))?;
         let text = |key: &str| recorded[key].as_str().unwrap_or_default().to_owned();
         assert_eq!(PULL_REQUEST_LINKING_INSTRUCTIONS, text("linking"));
         assert_eq!(BROWSER_TOOL_INSTRUCTIONS, text("browser"));

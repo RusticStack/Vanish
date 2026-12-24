@@ -1,13 +1,12 @@
 //! Decisions: command, state view, facts, clock and ids in; events, effects and effects to
 //! cancel out, or an error. Pure: nothing here writes, calls a provider or reads a clock.
 //!
-//! | Package C | Package D |
+//! | One thread | Several threads |
 //! |---|---|
-//! | [`view`], [`plan`], [`policy`], [`project`] | |
 //! | [`metadata`], [`messages`], [`queue`], [`runs`], [`requests`], [`stop`] | [`delegation`], [`fork`], [`handoff`], [`provider_switch`], [`settlement`] |
 //!
-//! Package D plans with C's [`PlanBuilder`], and reuses C's commands by calling the module's
-//! `decide` with a command it builds, or the helpers in [`queue`].
+//! All plan with [`PlanBuilder`]. Those of the second column reuse the commands of the first by
+//! calling the module's `decide` with a command they build, or the helpers in [`queue`].
 
 pub mod background;
 pub mod citations;

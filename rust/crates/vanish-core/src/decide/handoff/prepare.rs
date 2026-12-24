@@ -1,4 +1,4 @@
-//! Building the handoff records (today's `ContextHandoffService.ts`).
+//! Building the handoff records.
 
 use std::borrow::Cow;
 use std::collections::BTreeSet;

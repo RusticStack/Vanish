@@ -1,5 +1,5 @@
-//! The recorded subscriptions of `ws.ts`: the same events, applied while the same subscriptions
-//! are open, give the same items.
+//! The recorded subscriptions: the same events, applied while the same subscriptions are open, give
+//! the same items.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
@@ -157,7 +157,7 @@ fn without_null_identity(value: &mut Value) {
 /// Both through the contract type, so that absent and empty read the same.
 fn canonical(name: &str, item: &Value) -> Result<Value, String> {
     let mut item = item.clone();
-    // Accepted: `ws.ts` writes `repositoryIdentity: null` for a folder without a repository, the
+    // Accepted: the recording has `repositoryIdentity: null` for a folder without a repository, the
     // core leaves the key out, and clients read both as none.
     without_null_identity(&mut item);
     let item = &item;
@@ -171,7 +171,7 @@ fn canonical(name: &str, item: &Value) -> Result<Value, String> {
     value.map_err(|error| error.to_string())
 }
 
-/// Three places where the recording shows when TypeScript happened to run, not what it does. Each
+/// Three places where the recording shows when the original happened to run, not what it does. Each
 /// is brought to what the replay, which lets every commit arrive before the next, must see.
 fn untimed(case: usize, name: &str, expected: &mut Vec<Value>, actual: &mut Vec<Value>) {
     let at = |items: &[Value], sequence: u64| {
@@ -181,11 +181,12 @@ fn untimed(case: usize, name: &str, expected: &mut Vec<Value>, actual: &mut Vec<
             .unwrap_or_else(|| panic!("case {case} {name}: no item {sequence}"))
     };
     match (case, name) {
-        // The next commit came before TypeScript's 50 ms window closed, so seq 5 went with seq 8.
+        // The next commit came before the recorded 50 ms window closed, so seq 5 went with seq 8.
         (62, "shell") => {
             actual.remove(at(actual, 5));
         }
-        // TypeScript read the row for seq 3 after seq 4 was committed; seq 4 then changed nothing.
+        // The original read the row for seq 3 after seq 4 was committed; seq 4 then changed
+        // nothing.
         (67, "shell") => {
             let late = actual.remove(at(actual, 4));
             let index = at(actual, 3);

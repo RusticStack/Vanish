@@ -4,6 +4,9 @@
 //! beside it, so there is never a second one for a folder, whoever starts them at the same time.
 //! Everything here blocks: call it off the UI thread.
 
+mod power;
+pub mod service;
+
 use std::fs::{File, TryLockError};
 use std::io::{self, Read as _, Write as _};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
@@ -13,9 +16,8 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-mod power;
-
 pub use power::saves_power;
+use service::Service;
 
 /// Where clients on other devices look for a server.
 pub const PORT: u16 = 8264;
@@ -24,6 +26,10 @@ const READY_WITHIN: Duration = Duration::from_secs(60);
 /// It gives its background work two seconds and then closes the database.
 const ENDED_WITHIN: Duration = Duration::from_secs(10);
 const LOOK_EVERY: Duration = Duration::from_millis(40);
+/// So long may the service of this computer take until its server has the folder.
+const SERVICE_WITHIN: Duration = Duration::from_secs(15);
+/// Windows ignores a call while it still takes the last run of a task for a running one.
+const CALL_SERVICE_EVERY: Duration = Duration::from_secs(2);
 
 #[derive(Debug, thiserror::Error)]
 pub enum LaunchError {
@@ -74,6 +80,12 @@ impl Launch {
         self.base_dir.join("userdata")
     }
 
+    /// The server as a part of this computer, if its person wants that.
+    #[must_use]
+    pub fn service(&self) -> Service<'_> {
+        Service(self)
+    }
+
     /// The server of this folder, if one runs and is ready.
     #[must_use]
     pub fn running(&self) -> Option<Running> {
@@ -85,7 +97,8 @@ impl Launch {
     }
 
     /// The running server, or a new one once it is ready. The process is given back too, for
-    /// whoever has to notice that it ended.
+    /// whoever has to notice that it ended. Where the server is a service of this computer, the
+    /// service starts it, because it also comes back after a crash then.
     ///
     /// # Errors
     /// If there is no server and none can be started.
@@ -93,6 +106,7 @@ impl Launch {
         let deadline = Instant::now() + READY_WITHIN;
         let mut port = self.port;
         let mut child: Option<Child> = None;
+        let mut service = self.service().is_chosen().then(ServiceCalls::default);
         loop {
             // After a crash the record is the old one's until the new server has written its own.
             if let Some(running) = self.running().filter(answers) {
@@ -114,14 +128,22 @@ impl Launch {
             })?;
             // While another process holds the folder it is starting or ending.
             if !taken && ended {
-                if port == 0 || TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok() {
+                if port == 0 || is_free(port) {
                     return Err(LaunchError::Ended(self.last_words()));
                 }
                 port = 0;
                 child = None;
             }
             if !taken && child.is_none() {
-                child = Some(self.spawn(port)?);
+                if service
+                    .as_mut()
+                    .is_some_and(|calls| calls.wait_on(self.service()))
+                {
+                    std::thread::sleep(LOOK_EVERY);
+                    continue;
+                }
+                service = None;
+                child = Some(self.spawn(port, false)?);
             }
             std::thread::sleep(LOOK_EVERY);
         }
@@ -156,7 +178,8 @@ impl Launch {
     /// will. Whoever wants the new one after an update calls [`Self::ensure`] once it is gone.
     #[must_use]
     pub fn stop_when_idle(&self) -> bool {
-        self.running().is_some_and(|running| ask_to_stop(&running, "?when=idle").is_ok())
+        self.running()
+            .is_some_and(|running| ask_to_stop(&running, "?when=idle").is_ok())
     }
 
     fn words_path(&self) -> PathBuf {
@@ -172,7 +195,7 @@ impl Launch {
         }
     }
 
-    fn spawn(&self, port: u16) -> Result<Child, LaunchError> {
+    fn spawn(&self, port: u16, is_service: bool) -> Result<Child, LaunchError> {
         if !self.program.is_file() {
             return Err(LaunchError::Missing(self.program.clone()));
         }
@@ -188,6 +211,7 @@ impl Launch {
         command
             .args(["serve", "--port", &port.to_string(), "--base-dir"])
             .arg(&self.base_dir)
+            .args(is_service.then_some("--service"))
             // Not the app's folder, which an update has to replace.
             .current_dir(&self.base_dir)
             .stdin(Stdio::null())
@@ -196,6 +220,34 @@ impl Launch {
         apart(&mut command);
         command.spawn().map_err(LaunchError::Start)
     }
+}
+
+/// The calls for a server of the service.
+#[derive(Default)]
+struct ServiceCalls {
+    first: Option<Instant>,
+    last: Option<Instant>,
+}
+
+impl ServiceCalls {
+    /// Calls it when it is time. False once waiting for it makes no sense any more.
+    fn wait_on(&mut self, service: Service<'_>) -> bool {
+        if self.first.get_or_insert_with(Instant::now).elapsed() > SERVICE_WITHIN {
+            return false;
+        }
+        if self
+            .last
+            .is_some_and(|last| last.elapsed() < CALL_SERVICE_EVERY)
+        {
+            return true;
+        }
+        self.last = Some(Instant::now());
+        service.start().is_ok()
+    }
+}
+
+fn is_free(port: u16) -> bool {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
 }
 
 /// Whether somebody listens where the record says.
@@ -228,14 +280,16 @@ fn ask_to_stop(server: &Running, when: &str) -> io::Result<()> {
     }
 }
 
+/// A console without a window: programs the server starts share it and open none either.
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
 /// Lets the server outlive the app and the terminal the app was started from.
 #[cfg(windows)]
 fn apart(command: &mut Command) {
     use std::os::windows::process::CommandExt as _;
 
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-    // A console without a window: programs the server starts share it and open none either.
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     command.creation_flags(CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW);
     keep_output();
 }

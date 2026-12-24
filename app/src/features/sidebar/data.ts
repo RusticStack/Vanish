@@ -1,12 +1,13 @@
 // What the sidebar reads and asks for. Rust groups, sorts and searches (vanish-client's
 // `sidebar`), and its types come from there; this file only names them. Tests and pictures
 // bring their own.
-import { Live, type SidebarAction, type SidebarChat, type SidebarDetails, type SidebarDrop, type SidebarGroupVerb, type SidebarHit, type SidebarMark, type SidebarMenu, type SidebarName, type SidebarOptions, type SidebarProject, type SidebarRow, type SidebarSnooze, type SidebarSummary } from "vanish-native";
+import { Live, type ComposerHandoffPlace as ThreadPlace, type SidebarAction, type SidebarChat, type SidebarDetails, type SidebarDrop, type SidebarGroupVerb, type SidebarHit, type SidebarMark, type SidebarMenu, type SidebarName, type SidebarOptions, type SidebarProject, type SidebarRow, type SidebarSnooze, type SidebarSummary } from "vanish-native";
 import { client, findProject } from "../../shell/api";
 import { fixtureSidebar } from "./fixture";
 import { liveSidebar } from "./live-data";
 
 export type {
+  ComposerHandoffPlace as ThreadPlace,
   SidebarAction as Action,
   SidebarDetails as Details,
   SidebarDraft as DraftRow,
@@ -85,6 +86,10 @@ export interface SidebarData {
   setProjectPinned(project: string, pinned: boolean): Promise<void>;
   /** `project` is a member's id on the thread's server. */
   moveToProject(chat: SidebarChat, project: string): Promise<void>;
+  /** The computers a thread could go on on, and why not on some of them. */
+  places(chat: SidebarChat): Promise<readonly ThreadPlace[]>;
+  /** Starts the move. The thread itself tells how it goes. */
+  moveAway(chat: SidebarChat, environment: string, project: string | null): Promise<void>;
   /** Makes a project of the folder in which a thread without one works. */
   becomeProject(chat: SidebarChat): Promise<void>;
 }

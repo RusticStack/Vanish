@@ -1,4 +1,4 @@
-//! The pull request of a thread's branch (`ThreadPullRequestService.ts`).
+//! The pull request of a thread's branch.
 //!
 //! Looked up when a thread gets another branch or worktree, when its run ends, and, for one
 //! opened elsewhere, now and then while somebody has the app in front of them. Lookups wait for

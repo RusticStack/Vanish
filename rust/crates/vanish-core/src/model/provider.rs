@@ -1,5 +1,4 @@
-//! What a provider bridge offers the core (today's `ProviderAdapter` and
-//! `ProviderAdapterV2SessionRuntime`), and the updates it sends.
+//! What a provider bridge offers the core, and the updates it sends.
 //!
 //! A session is one native thread. Its update stream ends every started turn with exactly one
 //! [`Update::TurnTerminal`]. An error in the stream ends the session.
@@ -91,7 +90,7 @@ impl ProviderErrorKind {
     }
 }
 
-/// A provider failure. `message` is today's text for the kind; it is shown to people.
+/// A provider failure. `message` is the text for the kind; it is shown to people.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 #[error("{message}")]
 pub struct ProviderError {
@@ -539,8 +538,8 @@ pub struct TurnTerminal {
     pub retained_runtime_request_ids: Option<Vec<RuntimeRequestId>>,
 }
 
-/// The agent went on by itself after background work. The session holds its output until the
-/// turn of a continuation run starts (today's `ProviderContinuationRequest`).
+/// The agent went on by itself after background work. The session holds its output until the turn
+/// of a continuation run starts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContinuationRequest {

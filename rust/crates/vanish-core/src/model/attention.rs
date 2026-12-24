@@ -1,5 +1,5 @@
-//! `orchestration.subscribeAttention` (DESIGN.md): what a client in the background is told.
-//! `vanish-contracts` does not have these types yet.
+//! `orchestration.subscribeAttention`: what a client in the background is told. `vanish-contracts`
+//! does not have these types.
 
 use serde::{Deserialize, Serialize};
 use vanish_contracts::{DateTimeUtc, EnvironmentId, ThreadId};

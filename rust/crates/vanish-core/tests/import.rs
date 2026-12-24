@@ -1,5 +1,5 @@
-//! Chats from another program, and what leaves the database again: deleted content and old
-//! events. There is no TypeScript recording of these, so the cases are written here.
+//! Chats from another program, and what leaves the database again: deleted content and old events.
+//! There is no recording of these, so the cases are written here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use serde_json::{Value, json};
@@ -30,7 +30,7 @@ fn origin() -> ImportOrigin {
     }
 }
 
-/// The events today's session importer writes for one chat.
+/// The recorded events of one imported chat.
 fn recorded() -> Vec<Value> {
     let fixture = Fixture::load("writes").unwrap();
     fixture.cases[0]["events"].as_array().unwrap().clone()

@@ -7,11 +7,11 @@ use vanish_client::contracts::{
     OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
     OrchestrationV2AppThreadSettledOverride as Settled,
     OrchestrationV2PendingRuntimeRequestSummaryKind as RequestKind,
-    OrchestrationV2ShellThreadStatus as Status,
+    OrchestrationV2ShellThreadStatus as Status, OrchestrationV2ThreadHandoff as Handoff,
 };
 use vanish_client::{
-    Changes, ChatKey, Client, SendMessage, ServerConfig, ServerKey, ThreadCommand, ThreadShell,
-    sidebar,
+    Changes, ChatKey, Client, SendMessage, ServerConfig, ServerKey, ServerSnapshot, ThreadCommand,
+    ThreadShell, sidebar,
 };
 
 use crate::live::{self, ListChange, LiveList, LiveValue, Rows, Same};
@@ -120,6 +120,8 @@ pub struct Thread {
     pub attention: Option<Attention>,
     /// The pull request linked to it.
     pub pull_request: Option<PullRequestState>,
+    /// The key of the thread in which it goes on on another computer, once that one is here.
+    pub moved_to: Option<String>,
 }
 
 /// What a row is made from, cheap to hold for thousands of threads.
@@ -128,6 +130,7 @@ struct Row {
     server: ServerKey,
     thread: Same<ThreadShell>,
     config: Option<Same<ServerConfig>>,
+    moved_to: Option<String>,
 }
 
 thread_local! {
@@ -152,9 +155,23 @@ fn listed(thread: &ThreadShell) -> bool {
         && thread.lineage.relationship_to_parent != Some(Relationship::Subagent)
 }
 
+fn moved_to(servers: &[Arc<ServerSnapshot>], thread: &ThreadShell) -> Option<String> {
+    let Some(Handoff::Departed(moved)) = &thread.handoff else {
+        return None;
+    };
+    let server = servers.iter().find(|server| {
+        let config = server.config.as_ref();
+        config.is_some_and(|config| config.environment.environment_id == moved.environment_id)
+    })?;
+    let id = moved.thread_id.as_str();
+    let there = server.chats.threads.get(id)?;
+    listed(there).then(|| format!("{}/{id}", server.key))
+}
+
 fn read(client: &Client) -> Rows<Row> {
     let mut rows = Rows::new();
-    for server in client.servers() {
+    let servers = client.servers();
+    for server in &servers {
         rows.reserve(server.chats.threads.len());
         let config = server.config.clone().map(Same);
         for (id, thread) in server.chats.threads.iter() {
@@ -165,6 +182,7 @@ fn read(client: &Client) -> Rows<Row> {
                         server: server.key.clone(),
                         thread: Same(thread.clone()),
                         config: config.clone(),
+                        moved_to: moved_to(&servers, thread),
                     },
                 );
             }
@@ -263,6 +281,7 @@ impl From<&Row> for Thread {
             unread: unread(thread),
             attention: attention(thread),
             pull_request: sidebar::pull_request(thread).map(PullRequestState::from),
+            moved_to: row.moved_to.clone(),
         }
     }
 }

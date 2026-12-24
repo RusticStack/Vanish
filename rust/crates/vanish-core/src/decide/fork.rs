@@ -1,5 +1,4 @@
-//! Fork and merge back (`dispatchThreadFork`, `dispatchThreadMergeBack`, `ThreadForkService.ts`).
-//! Package D.
+//! Fork and merge back.
 
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom as ForkedFrom,

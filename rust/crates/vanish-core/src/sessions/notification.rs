@@ -1,5 +1,4 @@
-//! The wording of a "background work finished" notice (`notification.ts`), shared by the
-//! bridges.
+//! The wording of a "background work finished" notice, shared by the bridges.
 
 use vanish_contracts::{
     CommandNotificationSource, MonitorNotificationSourcePullRequestSectionOutcome as Outcome,

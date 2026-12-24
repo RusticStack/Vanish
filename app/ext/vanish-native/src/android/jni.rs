@@ -108,6 +108,24 @@ pub fn dir() -> Option<PathBuf> {
     Some(app()?.dir.clone())
 }
 
+/// Whether the phone's battery saver is on.
+pub fn saves_power() -> Option<bool> {
+    let saves = nsh::with_env(|env| {
+        let name = string(env, "power")?;
+        let manager = env
+            .call_method(
+                context()?,
+                "getSystemService",
+                "(Ljava/lang/String;)Ljava/lang/Object;",
+                &[(&name).into()],
+            )?
+            .l()?;
+        env.call_method(&manager, "isPowerSaveMode", "()Z", &[])?
+            .z()
+    });
+    saves.ok()
+}
+
 /// Starts or stops the foreground service that keeps the process, and so the socket.
 pub fn service(on: bool) -> bool {
     let done = call(|env, app, _| {

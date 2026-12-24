@@ -1,6 +1,5 @@
-//! The text a provider reads for a message: composer context records
-//! (`composerContextReferences.ts`), the sender note (`withMessageSenderNote`) and Codex's
-//! message references (`NotificationMailbox.ts`).
+//! The text a provider reads for a message: composer context records, the sender note and Codex's
+//! message references.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
