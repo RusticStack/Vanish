@@ -316,7 +316,12 @@ fn quick_steps_fold_and_steps_at_once_stand_together() {
     assert_eq!(story.lines()[7].wakes_at, Some(START + 600_000));
     assert_eq!(story.head().shown.as_deref(), Some("step:nap"));
 
-    assert!(!story.evidence().iter().any(|step| step.name == "@pool:review"));
+    assert!(
+        !story
+            .evidence()
+            .iter()
+            .any(|step| step.name == "@pool:review")
+    );
 
     let quick = story.card("quick:checkout").unwrap();
     assert_eq!(quick.steps.len(), 3);
