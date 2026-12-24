@@ -15,7 +15,7 @@ use vanish_contracts::{TerminalAttachStreamEvent, TerminalSessionSnapshot, Termi
 use vanish_rpc::Json;
 
 use super::frame::Theme;
-use super::screen::{Screen, Size};
+use super::screen::{Screen, Size, pieces};
 use super::wire::{self, Input};
 use crate::errors::CommandError;
 use crate::{Client, Id, ServerKey};
@@ -326,15 +326,15 @@ impl Inner {
         if goes_on {
             let known = matches!((snapshot.sequence, self.sequence), (Some(new), Some(old)) if new <= old);
             if !known {
-                self.screen.feed(snapshot.history.as_bytes());
+                self.screen.feed(&snapshot.history);
             }
         } else {
             self.screen.reset();
-            self.screen.feed(snapshot.history.as_bytes());
+            self.screen.feed(&snapshot.history);
             self.sequence = None;
         }
         self.screen
-            .feed(unfinished(snapshot.history_sequence_state).as_bytes());
+            .feed(unfinished(snapshot.history_sequence_state));
         // Questions in old output were answered when it was new.
         self.screen.take_replies(&self.theme, self.cell);
         self.generation = snapshot.session_generation;
@@ -373,7 +373,7 @@ impl Inner {
             TerminalAttachStreamEvent::Cleared(event) => {
                 self.screen.reset();
                 if let Some(pending) = event.pending_control_sequence {
-                    self.screen.feed(pending.as_bytes());
+                    self.screen.feed(&pending);
                 }
                 self.generation = None;
                 self.sequence = None;
@@ -486,7 +486,7 @@ async fn take(shared: &Shared, message: Message, replies: &mpsc::UnboundedSender
             continue;
         };
         let mut first = true;
-        for slice in output.data.as_bytes().chunks(SLICE) {
+        for slice in pieces(&output.data, SLICE) {
             let answer = {
                 let mut inner = shared.lock();
                 if inner.attempt != message.attempt || (first && !inner.advance(output.sequence)) {
