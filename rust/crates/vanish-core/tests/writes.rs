@@ -180,6 +180,11 @@ async fn recorded_writes_store_the_recorded_events() {
         "{} of {} cases differ:\n{}",
         failures.len(),
         fixture.cases.len(),
-        failures.iter().take(30).cloned().collect::<Vec<_>>().join("\n")
+        failures
+            .iter()
+            .take(30)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
     );
 }

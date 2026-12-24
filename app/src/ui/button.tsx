@@ -1,4 +1,4 @@
-import { Text, type JSX } from "nsh";
+import { Text, type JSX, type ViewRef } from "nsh";
 import { Button as Base } from "nsh/base";
 import { cx, focusRing, press } from "./cx";
 import { Icon, type IconName, type IconTone } from "./icon";
@@ -82,6 +82,7 @@ export interface ButtonProps {
   testID?: string;
   /** Layout only: margins, width, alignment. */
   class?: string;
+  ref?: (view: ViewRef) => void;
   onPress?: () => void;
 }
 
@@ -90,6 +91,7 @@ export function Button(props: ButtonProps) {
   const size = () => sizes[props.size ?? "default"];
   return (
     <Base
+      ref={(view: ViewRef) => props.ref?.(view)}
       class={cx(
         "shrink-0 flex-row items-center justify-center border disabled:opacity-64",
         press,

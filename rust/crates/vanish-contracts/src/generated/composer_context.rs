@@ -37,7 +37,7 @@ Response(Box<ResponseContextRecord>) = Some("response"),
 other Unknown(UnknownContextRecord);
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageContextRecord {
     pub version: lit::N1,
@@ -57,7 +57,7 @@ pub struct ImageContextRecord {
     pub source: Option<SnapShotSource>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct FileContextRecord {
     pub version: lit::N1,
@@ -75,7 +75,7 @@ pub struct FileContextRecord {
     pub size_bytes: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalContextRecord {
@@ -97,7 +97,7 @@ pub struct TerminalContextRecord {
 }
 checked!(TerminalContextRecord, check_terminal_context_record);
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ElementContextRecord {
     pub version: lit::N1,
@@ -123,7 +123,7 @@ pub struct ElementContextRecord {
     pub styles: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ElementContextSource {
     #[serde(deserialize_with = "de_option_string")]
@@ -136,7 +136,7 @@ pub struct ElementContextSource {
     pub column_number: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAnnotationContextRecord {
     pub version: lit::N1,
@@ -194,7 +194,7 @@ pub struct PreviewAnnotationContextRecord {
     pub screenshot_context_id: Option<ComposerContextId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ElementContextDetails {
     #[serde(deserialize_with = "de_string_6")]
@@ -215,7 +215,7 @@ pub struct ElementContextDetails {
     pub styles: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PreviewAnnotationContextRecordStyleChangeDetailsItem {
     #[serde(deserialize_with = "de_string_6")]
@@ -230,7 +230,7 @@ pub struct PreviewAnnotationContextRecordStyleChangeDetailsItem {
     pub value: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewCommentContextRecord {
@@ -273,7 +273,7 @@ checked!(
     check_review_comment_context_record
 );
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct PullRequestContextMetadata {
     #[serde(deserialize_with = "de_u64_2")]
@@ -290,7 +290,7 @@ pub struct PullRequestContextMetadata {
     pub is_draft: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MentionContextRecord {
     pub version: lit::N1,
@@ -302,7 +302,7 @@ pub struct MentionContextRecord {
     pub path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct SkillContextRecord {
     pub version: lit::N1,
@@ -314,7 +314,7 @@ pub struct SkillContextRecord {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadContextRecord {
     pub version: lit::N1,
@@ -328,7 +328,7 @@ pub struct ThreadContextRecord {
     pub title: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentContextRecord {
     pub version: lit::N1,
@@ -339,7 +339,7 @@ pub struct EnvironmentContextRecord {
     pub environment_id: EnvironmentId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResponseContextRecord {
     pub version: lit::N1,
@@ -357,7 +357,7 @@ pub struct ResponseContextRecord {
     pub subagents: Option<Vec<ResponseContextRecordSubagentsItem>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ResponseContextRecordSubagentsItem {
     pub thread_id: ThreadId,
@@ -367,7 +367,7 @@ pub struct ResponseContextRecordSubagentsItem {
     pub environment_id: Option<EnvironmentId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct UnknownContextRecord {
     pub version: lit::N1,
@@ -406,7 +406,7 @@ Response(Box<ResponseContextRecord>) = Some("response"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct OrchestrationMessageContext {
     pub version: lit::N1,

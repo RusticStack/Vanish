@@ -1,7 +1,7 @@
 // The command palette: commands, new threads, threads and settings pages.
 import { computed, signal, untracked } from "nsh";
 import { CommandPalette, type PaletteItem } from "../ui";
-import { chatKey, client, findProject } from "./client";
+import { client } from "./client";
 import { command, listedCommands, runCommand } from "./commands";
 import { shortcutFor } from "./keys/engine";
 import { navigate } from "./navigation";
@@ -42,15 +42,19 @@ const items = computed<PaletteItem[]>(() => {
     if (hidden.has(found.id)) continue;
     actions.push({ id: `command:${found.id}`, label: found.title!, icon: found.icon, keywords: found.keywords, keys: shortcutFor(found.id), group: "Actions" });
   }
+  const projects = new Map(client().projects().map((project) => [`${project.server}/${project.id}`, project.title]));
   const threads = client()
-    .threads()
-    .map((thread) => ({
-      id: `thread:${thread.server}/${thread.id}`,
-      label: thread.title,
-      detail: findProject(thread.server, thread.projectId)?.title,
-      icon: "message-square" as const,
-      group: "Threads",
-    }));
+    .threads.keys()
+    .map((key) => {
+      const thread = client().threads.row(key);
+      return {
+        id: `thread:${key}`,
+        label: thread.title,
+        detail: projects.get(`${thread.server}/${thread.projectId}`),
+        icon: "message-square" as const,
+        group: "Threads",
+      };
+    });
   const settings = settingsNav.flatMap((group) =>
     group.items.map((item) => ({ id: `settings:${item.page}`, label: item.label, detail: "Settings", icon: item.icon, group: "Settings" })),
   );
@@ -66,7 +70,7 @@ function choose(id: string) {
   if (kind === "command") return void runCommand(rest);
   if (kind === "settings") return navigate({ name: "settings", page: rest as never });
   if (kind === "thread") {
-    const thread = client().threads().find((item) => chatKey({ server: item.server, thread: item.id }) === rest);
+    const thread = client().threads.find(rest);
     if (thread) navigate({ name: "chat", chat: { server: thread.server, thread: thread.id } });
     return;
   }

@@ -11,28 +11,26 @@ use serde_json::Value;
 use vanish_contracts::{
     ContextTransferId, DateTimeUtc, MessageId, NodeId, OrchestrationV2Actor,
     OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom,
-    OrchestrationV2AppThreadForkedFromNode,
-    OrchestrationV2AppThreadLineage, OrchestrationV2AppThreadLineageRelationshipToParent,
-    OrchestrationV2Command as ClientCommand, OrchestrationV2CommandDelegatedTaskRequest,
+    OrchestrationV2AppThreadForkedFromNode, OrchestrationV2AppThreadLineage,
+    OrchestrationV2AppThreadLineageRelationshipToParent, OrchestrationV2Command as ClientCommand,
+    OrchestrationV2CommandDelegatedTaskRequest,
     OrchestrationV2CommandDelegatedTaskRequestCompletionWake as CompletionWake,
     OrchestrationV2CommandMessageDispatch, OrchestrationV2CommandThreadCreatedRecord,
     OrchestrationV2ContextTransfer, OrchestrationV2ContextTransferStatus,
     OrchestrationV2ContextTransferType, OrchestrationV2ConversationMessage,
     OrchestrationV2ConversationMessageDelegatedCompletion, OrchestrationV2CreationSource,
-    OrchestrationV2NotificationSource,
     OrchestrationV2DelegatedCompletionCohort,
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
-    OrchestrationV2DelegatedCompletionDelivery,
-    OrchestrationV2DelegatedCompletionTaskDelivery,
+    OrchestrationV2DelegatedCompletionDelivery, OrchestrationV2DelegatedCompletionTaskDelivery,
     OrchestrationV2DelegatedCompletionTaskDeliveryState as DeliveryState,
-    OrchestrationV2ExecutionNode, OrchestrationV2ExecutionNodeKind,
-    OrchestrationV2ExecutionNodeStatus as NodeStatus, OrchestrationV2ProviderThread,
-    OrchestrationV2ProviderTurn, OrchestrationV2RemoteTaskChild, OrchestrationV2Run,
-    OrchestrationV2RunAttempt, OrchestrationV2RunStatus as RunStatus, OrchestrationV2Subagent,
-    OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as
-    ItemStatus, OrchestrationV2TurnItemSubagent, OrchestrationV2TurnItemThreadCreated,
-    ProviderDriverKind, ProviderInstanceId, RunId, ThreadId, TurnItemId,
-    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent,
+    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ExecutionNode,
+    OrchestrationV2ExecutionNodeKind, OrchestrationV2ExecutionNodeStatus as NodeStatus,
+    OrchestrationV2NotificationSource, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
+    OrchestrationV2RemoteTaskChild, OrchestrationV2Run, OrchestrationV2RunAttempt,
+    OrchestrationV2RunStatus as RunStatus, OrchestrationV2Subagent, OrchestrationV2SubagentOrigin,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as ItemStatus,
+    OrchestrationV2TurnItemSubagent, OrchestrationV2TurnItemThreadCreated, ProviderDriverKind,
+    ProviderInstanceId, RunId, ThreadId, TurnItemId,
 };
 
 use super::background::{BACKGROUND_ITEM_TYPES, Background, task_holds_completion};
@@ -47,7 +45,10 @@ const DELEGATED_RESULT_INLINE_BYTES: usize = 16_000;
 pub(crate) fn is_terminal_task(status: ItemStatus) -> bool {
     matches!(
         status,
-        ItemStatus::Completed | ItemStatus::Failed | ItemStatus::Cancelled | ItemStatus::Interrupted
+        ItemStatus::Completed
+            | ItemStatus::Failed
+            | ItemStatus::Cancelled
+            | ItemStatus::Interrupted
     )
 }
 
@@ -64,7 +65,9 @@ fn is_app_owned(task: &OrchestrationV2Subagent) -> bool {
 }
 
 fn delivery_state(task: &OrchestrationV2Subagent) -> Option<DeliveryState> {
-    task.completion_delivery.as_ref().map(|delivery| delivery.state)
+    task.completion_delivery
+        .as_ref()
+        .map(|delivery| delivery.state)
 }
 
 fn delivery(state: DeliveryState) -> OrchestrationV2DelegatedCompletionTaskDelivery {
@@ -85,7 +88,10 @@ pub(crate) fn completion_wake_detail(
     for task_id in task_ids {
         let task = tasks.iter().find(|task| task.id == *task_id);
         let label = match task {
-            None => format!("Delegated task {} reached a terminal state", task_id.as_str()),
+            None => format!(
+                "Delegated task {} reached a terminal state",
+                task_id.as_str()
+            ),
             Some(task) => {
                 let mut label = "Delegated task ".to_owned();
                 let title = task.title.as_deref().map(text::collapse_whitespace);
@@ -198,6 +204,10 @@ pub(crate) fn subagent_child_thread(
     }
 }
 
+mod finalize;
+
+pub(crate) use finalize::is_unread_steer;
+
 // Reads.
 
 fn thread(
@@ -286,7 +296,13 @@ fn run_turn(
     plan: &PlanBuilder<'_>,
     thread_id: &ThreadId,
     run: &OrchestrationV2Run,
-) -> Result<(Vec<OrchestrationV2ProviderTurn>, Vec<OrchestrationV2RunAttempt>), Error> {
+) -> Result<
+    (
+        Vec<OrchestrationV2ProviderTurn>,
+        Vec<OrchestrationV2RunAttempt>,
+    ),
+    Error,
+> {
     let view = plan.decision().view;
     let mut turns: Vec<OrchestrationV2ProviderTurn> =
         view.run_records(thread_id, "provider_turn", &run.id)?;
@@ -304,7 +320,7 @@ fn run_turn(
     Ok((turns, attempts))
 }
 
-fn provider_turn_id(
+pub(super) fn provider_turn_id(
     plan: &PlanBuilder<'_>,
     thread_id: &ThreadId,
     run: &OrchestrationV2Run,
@@ -354,7 +370,10 @@ fn push_task(
     with_instance: bool,
     at: DateTimeUtc,
 ) -> Result<(), Error> {
-    let mut meta = plan.meta(&task.thread_id)?.node(&task.id).driver(&task.driver);
+    let mut meta = plan
+        .meta(&task.thread_id)?
+        .node(&task.id)
+        .driver(&task.driver);
     if let Some(run_id) = &task.run_id {
         meta = meta.run(run_id);
     }
@@ -425,8 +444,6 @@ pub(crate) struct CompletionPlan {
     pub task: OrchestrationV2Subagent,
     pub parent_run: Option<OrchestrationV2Run>,
     pub message: Option<OrchestrationV2ConversationMessage>,
-    /// The delivery still needs to be offered to the parent's provider.
-    pub offer: bool,
 }
 
 impl CompletionPlan {
@@ -435,7 +452,6 @@ impl CompletionPlan {
             task,
             parent_run: None,
             message: None,
-            offer: false,
         }
     }
 
@@ -553,7 +569,6 @@ pub(crate) fn plan_completion_delivery(
             task: updated,
             parent_run: Some(parent_run),
             message,
-            offer: !queued,
         });
     }
 
@@ -572,7 +587,6 @@ pub(crate) fn plan_completion_delivery(
         task: updated,
         parent_run: Some(parent_run),
         message: None,
-        offer: true,
     })
 }
 
@@ -986,10 +1000,14 @@ pub(super) fn record_followup(
         return Ok(());
     };
     let decision = plan.decision();
-    let command_id = decision.context.command_id.clone().ok_or_else(|| Error::Projection {
-        thread_id: parent_id.clone(),
-        cause: Some("a follow-up needs its command id".to_owned()),
-    })?;
+    let command_id = decision
+        .context
+        .command_id
+        .clone()
+        .ok_or_else(|| Error::Projection {
+            thread_id: parent_id.clone(),
+            cause: Some("a follow-up needs its command id".to_owned()),
+        })?;
     let driver = decision
         .facts
         .providers
@@ -1106,8 +1124,7 @@ fn latest_followup(
            AND json_extract(body, '$.delegatedTaskId') IS NOT NULL ORDER BY ordinal DESC",
         [child_id.as_str()],
     )?;
-    let provider_threads: Rc<[OrchestrationV2ProviderThread]> =
-        view.provider_threads(child_id)?;
+    let provider_threads: Rc<[OrchestrationV2ProviderThread]> = view.provider_threads(child_id)?;
     let holds_work = |run: &OrchestrationV2Run| {
         provider_threads
             .iter()
@@ -1215,9 +1232,7 @@ fn new_task_item(
 pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<(), Error> {
     match command {
         Command::Client(client) => match client.as_ref() {
-            ClientCommand::DelegatedTaskRequest(request) => {
-                request_task(plan, command, request)
-            }
+            ClientCommand::DelegatedTaskRequest(request) => request_task(plan, command, request),
             ClientCommand::DelegatedTaskWakePolicy(policy) => set_wake_policy(
                 plan,
                 command,
@@ -1225,15 +1240,13 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
                 &policy.task_id,
                 policy.completion_wake,
             ),
-            ClientCommand::DelegatedTaskCompletionDeliveryAcknowledge(resolve) => {
-                resolve_delivery(
-                    plan,
-                    command,
-                    &resolve.parent_thread_id,
-                    &resolve.task_id,
-                    Some(resolve.observed_by_run_id.as_ref()),
-                )
-            }
+            ClientCommand::DelegatedTaskCompletionDeliveryAcknowledge(resolve) => resolve_delivery(
+                plan,
+                command,
+                &resolve.parent_thread_id,
+                &resolve.task_id,
+                Some(resolve.observed_by_run_id.as_ref()),
+            ),
             ClientCommand::DelegatedTaskCompletionDeliveryDispose(resolve) => resolve_delivery(
                 plan,
                 command,
@@ -1241,7 +1254,9 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
                 &resolve.task_id,
                 None,
             ),
-            ClientCommand::ThreadCreatedRecord(record) => record_created_thread(plan, command, record),
+            ClientCommand::ThreadCreatedRecord(record) => {
+                record_created_thread(plan, command, record)
+            }
             _ => Err(refused(command, "Not a delegated task command.")),
         },
         Command::Server(server) => match server.as_ref() {
@@ -1279,6 +1294,29 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
                 };
                 owe_remote_stop(plan, task)
             }
+            ServerCommand::DelegatedTaskFinalize {
+                parent_thread_id,
+                child_thread_id,
+                sync_run_id,
+                settled_continuation_of,
+                ..
+            } => finalize::finalize(
+                plan,
+                parent_thread_id,
+                child_thread_id,
+                sync_run_id.as_ref(),
+                settled_continuation_of.as_ref(),
+            ),
+            ServerCommand::DelegatedTaskDeliverySettle {
+                parent_thread_id,
+                run_id,
+                ..
+            } => finalize::settle_delivery(plan, parent_thread_id, run_id),
+            ServerCommand::DelegatedTaskDeliveryReopen {
+                parent_thread_id,
+                run_id,
+                ..
+            } => finalize::reopen_unread(plan, parent_thread_id, run_id),
             _ => Err(refused(command, "Not a delegated task command.")),
         },
     }
@@ -1352,7 +1390,10 @@ fn request_task(
     let not_active = || {
         refused(
             command,
-            format!("Parent run {} is not active.", request.parent_run_id.as_str()),
+            format!(
+                "Parent run {} is not active.",
+                request.parent_run_id.as_str()
+            ),
         )
     };
     let parent_run = find_run(plan, parent_id, &request.parent_run_id)?.ok_or_else(not_active)?;
@@ -1361,7 +1402,11 @@ fn request_task(
     {
         return Err(not_active());
     }
-    if plan.decision().view.stop_reached(parent_id, &parent_run.id)? {
+    if plan
+        .decision()
+        .view
+        .stop_reached(parent_id, &parent_run.id)?
+    {
         return Err(refused(
             command,
             format!("Parent run {} is stopping.", request.parent_run_id.as_str()),
@@ -1487,7 +1532,9 @@ fn request_task(
 
     let dispatch_mode = match &request.workspace_strategy {
         None => serde_json::json!({ "type": "start_immediately" }),
-        Some(strategy) => serde_json::json!({ "type": "defer_start", "workspaceStrategy": strategy }),
+        Some(strategy) => {
+            serde_json::json!({ "type": "defer_start", "workspaceStrategy": strategy })
+        }
     };
     let child_message: Command = serde_json::from_value(serde_json::json!({
         "type": "message.dispatch",
@@ -1508,7 +1555,10 @@ fn request_task(
     let Some(child_run) = plan.runs(&child_id)?.into_iter().next() else {
         return Err(refused(
             command,
-            format!("Delegated child thread {} did not create a run.", child_id.as_str()),
+            format!(
+                "Delegated child thread {} did not create a run.",
+                child_id.as_str()
+            ),
         ));
     };
     let transfer_id = plan.allocate(IdRequest::ContextTransfer {
@@ -1652,13 +1702,8 @@ fn resolve_delivery(
         {
             return Ok(());
         }
-        let mut completion = plan_completion_delivery(
-            plan,
-            &parent,
-            parent_run.as_ref(),
-            &task,
-            task.clone(),
-        )?;
+        let mut completion =
+            plan_completion_delivery(plan, &parent, parent_run.as_ref(), &task, task.clone())?;
         if delivery_state(&completion.task) == Some(DeliveryState::Pending) {
             return Ok(());
         }
@@ -2148,8 +2193,8 @@ fn complete_remote_task(
     let now = plan.decision().now;
     let parent = thread(plan, &task.thread_id)?;
     // The interrupted wake's end reserves pending results in its own run.
-    let other_run = interrupted_parent_run_id.is_none()
-        || task.run_id.as_ref() != interrupted_parent_run_id;
+    let other_run =
+        interrupted_parent_run_id.is_none() || task.run_id.as_ref() != interrupted_parent_run_id;
     let completion = if delivery_state(&task) != Some(DeliveryState::Disposed) && other_run {
         let parent_run = match &task.run_id {
             Some(run_id) => find_run(plan, &task.thread_id, run_id)?,
@@ -2212,8 +2257,7 @@ fn complete_remote(
         ));
     };
     let stopped_there = stopped_there.as_deref();
-    if stopped_there == Some("stopped")
-        && stop_count.unwrap_or(0) != remote.stop_count.unwrap_or(0)
+    if stopped_there == Some("stopped") && stop_count.unwrap_or(0) != remote.stop_count.unwrap_or(0)
     {
         return Ok(());
     }
@@ -2228,10 +2272,8 @@ fn complete_remote(
         if stopped_there.is_none() {
             return owe_remote_stop(plan, task);
         }
-        let owes_stop = matches!(
-            task.status,
-            ItemStatus::Cancelled | ItemStatus::Interrupted
-        ) || remote.stopped_there == Some(false);
+        let owes_stop = matches!(task.status, ItemStatus::Cancelled | ItemStatus::Interrupted)
+            || remote.stopped_there == Some(false);
         if remote.stopped_there == Some(true) || (owes_stop && stopped_there != Some("stopped")) {
             return Ok(());
         }

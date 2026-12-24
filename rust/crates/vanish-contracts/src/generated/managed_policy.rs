@@ -26,7 +26,7 @@ Off = "off",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedPolicySummary {
     #[serde(deserialize_with = "de_string")]
@@ -46,7 +46,7 @@ pub struct ManagedPolicySummary {
     pub limits: Option<ManagedPolicySummaryLimits>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedPolicySummaryLimits {
     #[serde(
@@ -105,7 +105,7 @@ pub struct ManagedPolicySummaryLimits {
     pub updates: Option<ManagedPolicySummaryLimitsUpdates>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedPolicySummaryLimitsProviders {
     #[serde(
@@ -122,7 +122,7 @@ pub struct ManagedPolicySummaryLimitsProviders {
     pub locked_instance_fields: Option<IndexMap<ProviderDriverKind, Vec<String>>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedPolicySummaryLimitsUpdates {
     pub mode: ManagedUpdatesMode,
@@ -134,7 +134,7 @@ pub struct ManagedPolicySummaryLimitsUpdates {
     pub allow_nightly: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(remote = "Self")]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedPolicyDocument {
@@ -168,14 +168,14 @@ pub struct ManagedPolicyDocument {
 }
 checked!(ManagedPolicyDocument, check_managed_policy_document);
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedPolicySetting {
     pub value: Value,
     pub locked: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedPolicyLimits {
     #[serde(
@@ -234,7 +234,7 @@ pub struct ManagedPolicyLimits {
     pub updates: Option<ManagedUpdatesPolicy>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedProviderLimits {
     #[serde(
@@ -251,7 +251,7 @@ pub struct ManagedProviderLimits {
     pub instances: Option<IndexMap<ProviderDriverKind, ManagedProviderInstance>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedProviderInstance {
     pub locked: bool,
@@ -275,7 +275,7 @@ pub struct ManagedProviderInstance {
     pub launch_args: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedProviderInstanceEnvironmentItem {
     #[serde(deserialize_with = "de_string_2")]
@@ -283,7 +283,7 @@ pub struct ManagedProviderInstanceEnvironmentItem {
     pub value: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedUpdatesPolicy {
     pub mode: ManagedUpdatesMode,
@@ -301,7 +301,7 @@ pub struct ManagedUpdatesPolicy {
     pub allow_nightly: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedPolicyRemote {
     #[serde(deserialize_with = "de_string_3")]

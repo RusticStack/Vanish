@@ -1,0 +1,890 @@
+//! What the diff panel shows: which files, which of them are open, what still has to be read,
+//! and where a line of the view belongs. The binding reads from the server and draws.
+
+use std::sync::Arc;
+
+use regex::{Regex, RegexBuilder};
+
+use super::kind::{self, Kind};
+use super::order;
+use super::patch::{Drawing, Drawn, Excerpt, FileDiff, Open, Place, Row, Side, Status};
+
+/// The most files and changed lines the server is asked for at once.
+const GROUP_FILES: usize = 32;
+const GROUP_LINES: u32 = 3_000;
+/// The most reads under way at once.
+const READS: usize = 4;
+/// The most hits a search gives.
+const HITS: usize = 100_000;
+
+/// A changed file as the server lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Listed {
+    pub path: String,
+    pub previous: Option<String>,
+    pub status: Status,
+    pub added: u32,
+    pub deleted: u32,
+    /// Differs when the change does.
+    pub version: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+enum Reading {
+    #[default]
+    Idle,
+    UnderWay,
+    Failed(String),
+}
+
+#[derive(Debug, Clone, Default)]
+struct File {
+    listed: Listed,
+    diff: Option<Arc<FileDiff>>,
+    reading: Reading,
+    /// Its lines are older than the list.
+    stale: bool,
+    /// Too large to show in full.
+    cut: bool,
+    open: bool,
+    /// Shown although tests are hidden: someone asked for it.
+    asked_for: bool,
+}
+
+/// What the header of a file shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Header {
+    pub path: String,
+    pub previous: Option<String>,
+    pub status: Status,
+    pub added: u32,
+    pub deleted: u32,
+    pub open: bool,
+    pub cut: bool,
+    /// Why its lines could not be read.
+    pub failure: Option<String>,
+    /// More than the changes is shown.
+    pub whole: bool,
+}
+
+/// A read to send: files to ask for together.
+pub type Group = Vec<Listed>;
+
+/// The answer for one file of a group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    pub path: String,
+    pub diff: FileDiff,
+    pub cut: bool,
+}
+
+/// Lines of one kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Part {
+    pub kind: Kind,
+    pub added: u32,
+    pub deleted: u32,
+}
+
+/// What to look for.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Query {
+    pub text: String,
+    pub case: bool,
+    pub word: bool,
+    pub regex: bool,
+}
+
+impl Query {
+    /// Fails with what is wrong in the expression.
+    fn compile(&self) -> Result<Regex, String> {
+        let text = if self.regex {
+            self.text.clone()
+        } else {
+            regex::escape(&self.text)
+        };
+        let text = if self.word {
+            format!(r"\b(?:{text})\b")
+        } else {
+            text
+        };
+        RegexBuilder::new(&text)
+            .case_insensitive(!self.case)
+            .build()
+            .map_err(|error| {
+                let said = error.to_string();
+                said.lines().last().unwrap_or_default().to_owned()
+            })
+    }
+}
+
+/// A place where the text was found: columns count in UTF-16 units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hit {
+    /// The file among the shown ones.
+    pub file: usize,
+    pub place: Place,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// What opening a gap came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Opened {
+    Done,
+    /// The whole file has to be read first: then `complete` and ask again.
+    Needs(Listed),
+    /// There is nothing to open.
+    Nothing,
+}
+
+/// The files of one comparison.
+#[derive(Debug, Clone, Default)]
+pub struct Diff {
+    files: Vec<File>,
+    /// Places in `files` of those that are shown.
+    shown: Vec<usize>,
+    hide_tests: bool,
+    /// How a file that was not there before starts.
+    open: bool,
+    /// The server can give the whole files.
+    expandable: bool,
+    drawing: Drawing,
+}
+
+impl Diff {
+    /// `open`: files start open. `expandable`: the lines around the changes can be read.
+    #[must_use]
+    pub fn new(open: bool, expandable: bool, hide_tests: bool) -> Self {
+        Self {
+            open,
+            expandable,
+            hide_tests,
+            ..Self::default()
+        }
+    }
+
+    /// Takes the changed files. What was read of a file that did not change again stays; what
+    /// was read of one that did stays until it is read anew.
+    pub fn list(&mut self, listed: Vec<Listed>) {
+        let mut before = std::mem::take(&mut self.files);
+        self.files = listed
+            .into_iter()
+            .map(|listed| {
+                let known = before
+                    .iter()
+                    .position(|file| file.listed.path == listed.path)
+                    .map(|at| before.swap_remove(at));
+                match known {
+                    Some(file) => File {
+                        stale: file.stale
+                            || listed.version.is_none()
+                            || listed.version != file.listed.version,
+                        listed,
+                        ..file
+                    },
+                    None => File {
+                        listed,
+                        open: self.open,
+                        ..File::default()
+                    },
+                }
+            })
+            .collect();
+        self.arrange();
+    }
+
+    /// Takes a comparison that came in one piece.
+    pub fn whole(&mut self, diffs: Vec<FileDiff>) {
+        let mut before = std::mem::take(&mut self.files);
+        self.files = diffs
+            .into_iter()
+            .map(|diff| {
+                let (added, deleted) = diff.totals();
+                let known = before
+                    .iter()
+                    .position(|file| file.listed.path == diff.path)
+                    .map(|at| before.swap_remove(at));
+                File {
+                    listed: Listed {
+                        path: diff.path.clone(),
+                        previous: diff.previous.clone(),
+                        status: diff.status,
+                        added,
+                        deleted,
+                        version: None,
+                    },
+                    diff: Some(Arc::new(diff)),
+                    open: known.as_ref().map_or(self.open, |file| file.open),
+                    asked_for: known.is_some_and(|file| file.asked_for),
+                    ..File::default()
+                }
+            })
+            .collect();
+        self.arrange();
+    }
+
+    fn arrange(&mut self) {
+        self.files
+            .sort_by(|a, b| order::files(&a.listed.path, &b.listed.path));
+        self.show();
+    }
+
+    fn show(&mut self) {
+        self.shown = (0..self.files.len())
+            .filter(|at| {
+                let file = &self.files[*at];
+                !self.hide_tests || file.asked_for || !kind::is_test(&file.listed.path)
+            })
+            .collect();
+    }
+
+    /// How many files are shown.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.shown.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.shown.is_empty()
+    }
+
+    fn file(&self, index: usize) -> Option<&File> {
+        self.files.get(*self.shown.get(index)?)
+    }
+
+    fn file_mut(&mut self, index: usize) -> Option<&mut File> {
+        self.files.get_mut(*self.shown.get(index)?)
+    }
+
+    /// The paths of the shown files, in order.
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        self.shown
+            .iter()
+            .map(|at| self.files[*at].listed.path.as_str())
+    }
+
+    #[must_use]
+    pub fn index_of(&self, path: &str) -> Option<usize> {
+        self.paths().position(|shown| shown == path)
+    }
+
+    #[must_use]
+    pub fn header(&self, index: usize) -> Option<Header> {
+        let file = self.file(index)?;
+        Some(Header {
+            path: file.listed.path.clone(),
+            previous: file.listed.previous.clone(),
+            status: file.listed.status,
+            added: file.listed.added,
+            deleted: file.listed.deleted,
+            open: file.open,
+            cut: file.cut,
+            failure: match &file.reading {
+                Reading::Failed(why) => Some(why.clone()),
+                Reading::Idle | Reading::UnderWay => None,
+            },
+            whole: file.diff.as_ref().is_some_and(|diff| diff.is_whole()),
+        })
+    }
+
+    /// Lines added and deleted in the shown files.
+    #[must_use]
+    pub fn totals(&self) -> (u32, u32) {
+        self.shown.iter().fold((0, 0), |(added, deleted), at| {
+            let listed = &self.files[*at].listed;
+            (added + listed.added, deleted + listed.deleted)
+        })
+    }
+
+    /// How many of all files are tests.
+    #[must_use]
+    pub fn tests(&self) -> usize {
+        self.files
+            .iter()
+            .filter(|file| kind::is_test(&file.listed.path))
+            .count()
+    }
+
+    pub fn set_hide_tests(&mut self, hide: bool) {
+        self.hide_tests = hide;
+        if hide {
+            for file in &mut self.files {
+                file.asked_for = false;
+            }
+        }
+        self.show();
+    }
+
+    pub fn set_open(&mut self, index: usize, open: bool) {
+        if let Some(file) = self.file_mut(index) {
+            file.open = open;
+        }
+    }
+
+    /// Opens or closes every shown file.
+    pub fn set_all_open(&mut self, open: bool) {
+        for at in &self.shown {
+            self.files[*at].open = open;
+        }
+    }
+
+    #[must_use]
+    pub fn any_open(&self) -> bool {
+        self.shown.iter().any(|at| self.files[*at].open)
+    }
+
+    /// Opens the file at `path`, also when it is a hidden test. Its index.
+    pub fn reveal(&mut self, path: &str) -> Option<usize> {
+        let file = self
+            .files
+            .iter_mut()
+            .find(|file| file.listed.path == path)?;
+        file.open = true;
+        if self.hide_tests && kind::is_test(path) {
+            file.asked_for = true;
+            self.show();
+        }
+        self.index_of(path)
+    }
+
+    /// Reads everything again that was read.
+    pub fn refresh(&mut self) {
+        for file in &mut self.files {
+            file.stale = true;
+            if matches!(file.reading, Reading::Failed(_)) {
+                file.reading = Reading::Idle;
+            }
+        }
+    }
+
+    /// Reads a file again after it failed.
+    pub fn retry(&mut self, index: usize) {
+        if let Some(file) = self.file_mut(index) {
+            file.reading = Reading::Idle;
+            file.stale = true;
+        }
+    }
+
+    /// The reads to send now, those from the shown file `near` on first. They count as under way
+    /// until `answered` or `failed`.
+    pub fn reads(&mut self, near: usize) -> Vec<Group> {
+        let under_way = self
+            .files
+            .iter()
+            .filter(|file| file.reading == Reading::UnderWay)
+            .count();
+        let mut left = READS.saturating_sub(under_way.div_ceil(GROUP_FILES));
+        let mut groups = Vec::new();
+        let start = near.min(self.shown.len());
+        let mut wanted: Vec<usize> = self.shown[start..]
+            .iter()
+            .chain(&self.shown[..start])
+            .copied()
+            .filter(|at| {
+                let file = &self.files[*at];
+                file.reading == Reading::Idle
+                    && if file.diff.is_none() {
+                        file.open || self.fits_one_read()
+                    } else {
+                        file.stale
+                    }
+            })
+            .collect();
+        while left > 0 && !wanted.is_empty() {
+            // Git takes much longer for a renamed file: the others do not wait for one.
+            let renamed = self.files[wanted[0]].listed.previous.is_some();
+            let mut lines = 0;
+            let mut group = Vec::new();
+            wanted.retain(|at| {
+                let listed = &self.files[*at].listed;
+                let more = lines + listed.added + listed.deleted;
+                let fits = group.is_empty() || (group.len() < GROUP_FILES && more <= GROUP_LINES);
+                if listed.previous.is_some() != renamed || !fits {
+                    return true;
+                }
+                lines = more;
+                group.push(*at);
+                false
+            });
+            for at in &group {
+                self.files[*at].reading = Reading::UnderWay;
+            }
+            groups.push(
+                group
+                    .iter()
+                    .map(|at| self.files[*at].listed.clone())
+                    .collect(),
+            );
+            left -= 1;
+        }
+        groups
+    }
+
+    /// Everything is small enough to be read before anybody opens a file.
+    fn fits_one_read(&self) -> bool {
+        let lines: u32 = self
+            .files
+            .iter()
+            .map(|file| file.listed.added + file.listed.deleted)
+            .sum();
+        self.files.len() <= GROUP_FILES && lines <= GROUP_LINES
+    }
+
+    /// Takes the answer to a group. A file it has nothing about has no lines to show.
+    pub fn answered(&mut self, group: &Group, answers: Vec<Answer>) {
+        let mut answers = answers;
+        for asked in group {
+            let answer = answers
+                .iter()
+                .position(|answer| answer.path == asked.path)
+                .map(|at| answers.swap_remove(at));
+            let Some(file) = self.asked(asked) else {
+                continue;
+            };
+            let (diff, cut) = answer.map_or_else(
+                || (without_lines(asked), false),
+                |answer| (answer.diff, answer.cut),
+            );
+            // The list may have moved on while this was read.
+            file.stale = file.listed.version != asked.version;
+            file.reading = Reading::Idle;
+            file.cut = cut;
+            file.diff = Some(Arc::new(diff));
+        }
+    }
+
+    pub fn failed(&mut self, group: &Group, why: &str) {
+        for asked in group {
+            if let Some(file) = self.asked(asked) {
+                file.reading = Reading::Failed(why.to_owned());
+            }
+        }
+    }
+
+    fn asked(&mut self, asked: &Listed) -> Option<&mut File> {
+        self.files
+            .iter_mut()
+            .find(|file| file.listed.path == asked.path)
+    }
+
+    /// Every open file as one text for the view. Closed ones are only named in it, so that a
+    /// large comparison costs what is open.
+    pub fn draw(&mut self) -> &str {
+        let names: Vec<FileDiff> = self
+            .shown
+            .iter()
+            .map(|at| without_lines(&self.files[*at].listed))
+            .collect();
+        self.drawing = Drawing::new(self.shown.iter().zip(&names).map(|(at, name)| {
+            let file = &self.files[*at];
+            let bare = Drawn {
+                diff: name,
+                tail: false,
+                note: None,
+            };
+            if !file.open {
+                return bare;
+            }
+            match (&file.diff, &file.reading) {
+                (Some(diff), _) => Drawn {
+                    diff,
+                    tail: self.expandable && !file.cut,
+                    note: diff.lines().is_empty().then(|| nothing(diff)),
+                },
+                (None, Reading::Failed(why)) => Drawn {
+                    note: Some(why),
+                    ..bare
+                },
+                (None, Reading::Idle | Reading::UnderWay) => Drawn {
+                    note: Some(LOADING),
+                    ..bare
+                },
+            }
+        }));
+        &self.drawing.text
+    }
+
+    /// Row `index` of those without code, as the view counts them.
+    #[must_use]
+    pub fn row(&self, index: usize) -> Option<&Row> {
+        self.drawing.row(index)
+    }
+
+    /// Where line `line` of `side` of the whole view is.
+    #[must_use]
+    pub fn place(&self, side: Side, line: usize) -> Option<(usize, Place)> {
+        let (file, line) = self.drawing.file_line(side, line)?;
+        Some((file, self.lines(file)?.place(side, line)?))
+    }
+
+    /// The line of the view that shows `place` of a file, when it shows it.
+    #[must_use]
+    pub fn view_line(&self, file: usize, place: Place) -> Option<usize> {
+        self.file(file)?.open.then_some(())?;
+        Some(self.drawing.above(place.side, file)? + self.lines(file)?.index(place)?)
+    }
+
+    /// The lines of a shown file, once they were read.
+    #[must_use]
+    pub fn lines(&self, index: usize) -> Option<&FileDiff> {
+        self.file(index)?.diff.as_deref()
+    }
+
+    /// Opens lines at row `index`.
+    pub fn open_gap(&mut self, index: usize, open: Open) -> Opened {
+        let Some(Row::Gap { file, gap }) = self.drawing.row(index) else {
+            return Opened::Nothing;
+        };
+        let (file, before) = (*file, gap.before);
+        self.with_whole(file, |diff| diff.open(before, open))
+    }
+
+    /// Shows the whole file, or only its changes again.
+    pub fn show_whole(&mut self, index: usize, whole: bool) -> Opened {
+        if whole {
+            self.with_whole(index, FileDiff::open_all)
+        } else {
+            if let Some(diff) = self.file_mut(index).and_then(|file| file.diff.as_mut()) {
+                Arc::make_mut(diff).close();
+            }
+            Opened::Done
+        }
+    }
+
+    fn with_whole(&mut self, index: usize, act: impl FnOnce(&mut FileDiff)) -> Opened {
+        let expandable = self.expandable;
+        let Some(file) = self.file_mut(index).filter(|file| !file.cut) else {
+            return Opened::Nothing;
+        };
+        let Some(diff) = &mut file.diff else {
+            return Opened::Nothing;
+        };
+        if !diff.is_complete() {
+            return if expandable {
+                Opened::Needs(file.listed.clone())
+            } else {
+                Opened::Nothing
+            };
+        }
+        act(Arc::make_mut(diff));
+        Opened::Done
+    }
+
+    /// Takes the text of a whole file. Fails when it is not the one of the comparison.
+    pub fn complete(&mut self, path: &str, text: &str) -> Result<(), &'static str> {
+        let file = self.files.iter_mut().find(|file| file.listed.path == path);
+        let Some(diff) = file.and_then(|file| file.diff.as_mut()) else {
+            return Ok(());
+        };
+        if Arc::make_mut(diff).complete(text) {
+            Ok(())
+        } else {
+            Err("This file changed since the diff was loaded. Refresh the diff to expand it.")
+        }
+    }
+
+    /// Follows a quote to where its lines are now.
+    #[must_use]
+    pub fn relocate(
+        &self,
+        path: &str,
+        diff: &str,
+        first: usize,
+        last: usize,
+    ) -> Option<(usize, Excerpt)> {
+        let index = self.index_of(path)?;
+        let found = self.lines(index)?.relocate(diff, first, last)?;
+        Some((index, found))
+    }
+
+    /// Looks in every file that was read, also in closed ones. The second value says that there
+    /// are more hits than these.
+    pub fn find(&self, query: &Query) -> Result<(Vec<Hit>, bool), String> {
+        let mut hits = Vec::new();
+        if query.text.is_empty() {
+            return Ok((hits, false));
+        }
+        let regex = query.compile()?;
+        for (index, at) in self.shown.iter().enumerate() {
+            let Some(diff) = self.files[*at].diff.as_deref() else {
+                continue;
+            };
+            for line in diff.lines() {
+                let text = diff.text(line);
+                for found in regex.find_iter(text).filter(|found| !found.is_empty()) {
+                    if hits.len() == HITS {
+                        return Ok((hits, true));
+                    }
+                    let side = if line.on(Side::New) {
+                        Side::New
+                    } else {
+                        Side::Old
+                    };
+                    let start = text[..found.start()].encode_utf16().count();
+                    hits.push(Hit {
+                        file: index,
+                        place: Place {
+                            side,
+                            line: line.number(side).unwrap_or_default(),
+                        },
+                        start,
+                        end: start + found.as_str().encode_utf16().count(),
+                    });
+                }
+            }
+        }
+        Ok((hits, false))
+    }
+
+    /// Lines by the kind of their file, only the kinds there are.
+    #[must_use]
+    pub fn parts(&self) -> Vec<Part> {
+        parts(self.files.iter().map(|file| &file.listed))
+    }
+}
+
+/// Stands in for lines that are on their way.
+pub const LOADING: &str = "Loading diff…";
+
+fn without_lines(listed: &Listed) -> FileDiff {
+    FileDiff::named(listed.path.clone(), listed.previous.clone(), listed.status)
+}
+
+fn nothing(diff: &FileDiff) -> &'static str {
+    if diff.binary {
+        "Binary file"
+    } else if diff.status == Status::Renamed {
+        "Renamed without changes"
+    } else if diff.status == Status::Added || diff.status == Status::Deleted {
+        "Empty file"
+    } else {
+        "No lines to show"
+    }
+}
+
+/// Counts changed lines by the kind of their file.
+#[must_use]
+pub fn parts<'a>(files: impl IntoIterator<Item = &'a Listed>) -> Vec<Part> {
+    let mut parts = Kind::ALL.map(|kind| Part {
+        kind,
+        added: 0,
+        deleted: 0,
+    });
+    for file in files {
+        let kind = kind::of(&file.path);
+        if let Some(part) = parts.iter_mut().find(|part| part.kind == kind) {
+            part.added += file.added;
+            part.deleted += file.deleted;
+        }
+    }
+    parts
+        .into_iter()
+        .filter(|part| part.added + part.deleted > 0)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::patch;
+    use super::*;
+
+    fn listed(path: &str, added: u32) -> Listed {
+        Listed {
+            path: path.to_owned(),
+            added,
+            version: Some("1".to_owned()),
+            ..Listed::default()
+        }
+    }
+
+    fn one(path: &str, text: &str) -> FileDiff {
+        let patch = format!("diff --git a/{path} b/{path}\n@@ -5,3 +5,4 @@\n a\n+{text}\n b\n c\n");
+        patch::read(&patch).unwrap().remove(0)
+    }
+
+    fn answer(path: &str, text: &str) -> Answer {
+        Answer {
+            path: path.to_owned(),
+            diff: one(path, text),
+            cut: false,
+        }
+    }
+
+    fn many() -> Diff {
+        let mut diff = Diff::new(false, true, false);
+        diff.list((0..100).map(|n| listed(&format!("f{n}"), 100)).collect());
+        diff
+    }
+
+    #[test]
+    fn a_large_comparison_reads_only_what_is_open() {
+        let mut diff = many();
+        assert!(diff.reads(0).is_empty());
+        assert_eq!(diff.draw().lines().count(), 100);
+        diff.set_open(2, true);
+        let groups = diff.reads(0);
+        assert_eq!(groups, [vec![listed("f2", 100)]]);
+        assert!(diff.draw().contains(LOADING));
+        diff.answered(&groups[0], vec![answer("f2", "x")]);
+        assert!(diff.draw().contains("\n+x\n"));
+        assert!(diff.reads(0).is_empty());
+        diff.set_all_open(true);
+        let sizes: Vec<_> = diff.reads(50).iter().map(Vec::len).collect();
+        assert_eq!(sizes, [30, 30, 30, 9]);
+    }
+
+    #[test]
+    fn a_small_comparison_is_read_before_anyone_opens_it() {
+        let mut diff = Diff::new(false, true, false);
+        let renamed = Listed {
+            previous: Some("old".to_owned()),
+            ..listed("new", 1)
+        };
+        diff.list(vec![listed("b", 1), renamed, listed("a", 1)]);
+        let groups = diff.reads(0);
+        assert_eq!(groups[0], [listed("a", 1), listed("b", 1)]);
+        assert_eq!(groups[1].len(), 1);
+        diff.failed(&groups[1], "gone");
+        assert_eq!(diff.header(2).unwrap().failure.as_deref(), Some("gone"));
+        assert!(diff.reads(0).is_empty());
+        diff.retry(2);
+        assert_eq!(diff.reads(0).len(), 1);
+    }
+
+    #[test]
+    fn a_new_list_keeps_what_did_not_change() {
+        let mut diff = Diff::new(true, true, false);
+        diff.list(vec![listed("a", 1), listed("b", 1)]);
+        let groups = diff.reads(0);
+        diff.answered(&groups[0], vec![answer("a", "x"), answer("b", "y")]);
+        diff.set_open(0, false);
+        let changed = Listed {
+            version: Some("2".to_owned()),
+            ..listed("b", 2)
+        };
+        diff.list(vec![changed.clone(), listed("a", 1), listed("c", 1)]);
+        assert!(!diff.header(0).unwrap().open && diff.header(2).unwrap().open);
+        // The old lines stay until the new ones are there.
+        assert!(diff.draw().contains("\n+y\n"));
+        assert_eq!(diff.reads(0), [vec![changed, listed("c", 1)]]);
+    }
+
+    #[test]
+    fn hidden_tests_come_back_when_asked_for() {
+        let mut diff = Diff::new(false, true, true);
+        diff.list(vec![listed("a.ts", 1), listed("a.test.ts", 5)]);
+        assert_eq!((diff.len(), diff.tests(), diff.totals()), (1, 1, (1, 0)));
+        assert_eq!(diff.reveal("a.test.ts"), Some(0));
+        assert!(diff.header(0).unwrap().open);
+        diff.set_hide_tests(true);
+        assert_eq!(diff.len(), 1);
+        assert_eq!(diff.parts().len(), 2);
+    }
+
+    #[test]
+    fn lines_of_the_view_belong_to_files() {
+        let mut diff = Diff::new(true, true, false);
+        diff.whole(vec![one("b", "y"), one("a", "x")]);
+        diff.set_open(0, false);
+        diff.draw();
+        let place = Place {
+            side: Side::New,
+            line: 6,
+        };
+        assert_eq!(diff.place(Side::New, 1), Some((1, place)));
+        assert_eq!(diff.view_line(1, place), Some(1));
+        assert_eq!(diff.view_line(0, place), None);
+        diff.set_open(0, true);
+        diff.draw();
+        assert_eq!(diff.view_line(1, place), Some(5));
+    }
+
+    #[test]
+    fn a_gap_opens_once_the_file_is_there() {
+        let mut diff = Diff::new(true, true, false);
+        diff.whole(vec![one("a", "x")]);
+        diff.draw();
+        assert_eq!(
+            diff.open_gap(0, Open::All),
+            Opened::Needs(Listed {
+                version: None,
+                ..listed("a", 1)
+            })
+        );
+        assert!(diff.complete("a", "1\n2\n3\n4\nother\n").is_err());
+        diff.complete("a", "1\n2\n3\n4\na\nx\nb\nc\n9\n").unwrap();
+        assert_eq!(diff.open_gap(0, Open::All), Opened::Done);
+        assert!(diff.draw().contains("@@ -1,7 +1,8 @@\n 1\n"));
+        assert!(diff.draw().contains(" 1 unmodified line\n"));
+        assert_eq!(diff.show_whole(0, false), Opened::Done);
+        assert_eq!(diff.lines(0).unwrap().lines().len(), 4);
+    }
+
+    #[test]
+    fn a_search_looks_in_closed_files_too() {
+        let mut diff = Diff::new(false, true, false);
+        diff.whole(vec![one("a", "é foo Food"), one("b", "none")]);
+        let query = |text: &str, case, word, regex| Query {
+            text: text.to_owned(),
+            case,
+            word,
+            regex,
+        };
+        let (hits, more) = diff.find(&query("foo", false, false, false)).unwrap();
+        assert_eq!((hits.len(), more), (2, false));
+        assert_eq!((hits[0].start, hits[0].end, hits[0].place.line), (2, 5, 6));
+        assert_eq!(
+            diff.find(&query("foo", false, true, false))
+                .unwrap()
+                .0
+                .len(),
+            1
+        );
+        assert_eq!(
+            diff.find(&query("fo+d", true, false, true))
+                .unwrap()
+                .0
+                .len(),
+            0
+        );
+        assert_eq!(diff.find(&query("", true, false, true)).unwrap().0.len(), 0);
+        assert!(diff.find(&query("(", true, false, true)).is_err());
+    }
+
+    /// 500 files and 50,000 changed lines: `cargo test --release -- --ignored --nocapture large`.
+    #[test]
+    #[ignore = "measures"]
+    fn large() {
+        let mut patch = String::new();
+        for file in 0..500 {
+            patch.push_str(&format!(
+                "diff --git a/src/f{file}.rs b/src/f{file}.rs\n@@ -1,50 +1,50 @@\n"
+            ));
+            for line in 0..50 {
+                patch.push_str(&format!("-    let value{line} = load(\"retry\", {line}, false);\n+    let value{line} = load(\"retry\", {line}, true);\n"));
+            }
+        }
+        let clock = std::time::Instant::now();
+        let files = patch::read(&patch).unwrap();
+        println!("read {} bytes in {:?}", patch.len(), clock.elapsed());
+        let mut diff = Diff::new(true, true, false);
+        diff.whole(files);
+        let clock = std::time::Instant::now();
+        println!("drew {} bytes in {:?}", diff.draw().len(), clock.elapsed());
+        let clock = std::time::Instant::now();
+        let query = Query {
+            text: "value4".to_owned(),
+            ..Query::default()
+        };
+        println!(
+            "found {} in {:?}",
+            diff.find(&query).unwrap().0.len(),
+            clock.elapsed()
+        );
+        let clock = std::time::Instant::now();
+        let place = diff.place(Side::New, 24_999);
+        println!("placed {place:?} in {:?}", clock.elapsed());
+    }
+}

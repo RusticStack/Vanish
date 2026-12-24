@@ -1,0 +1,342 @@
+import { expect, open, test, type OpenOptions } from "nsh/test";
+import type { FixtureChange } from "./fixture";
+
+const settled = { "vanish.settings": JSON.stringify({ introSeen: true }) };
+const start = (options: OpenOptions = {}) =>
+  open("../../../App.tsx", { platform: "windows", width: 1280, height: 800, storage: settled, host: {}, ...options });
+type App = Awaited<ReturnType<typeof start>>;
+
+const message = "id:message";
+const text = (app: App) => app.value(message);
+
+async function openChat(app: App, title: string) {
+  await app.waitFor(`role:button[${title}]`);
+  await app.press(`role:button[${title}]`);
+  await app.waitFor(message);
+}
+
+/** The commands that went out, in order. */
+const sent = (app: App): { command: string; value: any }[] => JSON.parse(app.storage()["fixture.composer.sent"] ?? "[]");
+const sentOf = (app: App, command: string) => sent(app).filter((entry) => entry.command === command).map((entry) => entry.value);
+const change = (app: App, what: FixtureChange) => app.host.send("composer", what);
+
+test("what is typed stays with its chat and outlives the app", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "half a thought");
+  await openChat(app, "Seed the database with sample orchards");
+  expect(text(app)).toBe("");
+  await openChat(app, "Refactor the event queue");
+  expect(text(app)).toBe("half a thought");
+  await app.waitUntil(() => JSON.stringify(app.storage()).includes("half a thought"));
+  const again = await start({ storage: app.storage() });
+  await openChat(again, "Refactor the event queue");
+  await again.waitUntil(() => text(again) === "half a thought");
+});
+
+test("Enter sends once, and a message that fails is back in the field", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "first");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "send").length === 1);
+  expect(sentOf(app, "send")[0].text).toBe("first");
+  expect(text(app)).toBe("");
+  await change(app, { thread: "queue", fail: "The server is out of space." });
+  await app.type(message, "second");
+  await app.keyboard.press("enter");
+  await app.waitFor("The server is out of space.");
+  expect(text(app)).toBe("second");
+});
+
+test("Shift and Enter makes a line and goes on with a list", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "- one");
+  await app.keyboard.press("shift+enter");
+  await app.type(message, "two");
+  expect(text(app)).toBe("- one\n- two");
+  await app.keyboard.press("shift+enter");
+  await app.keyboard.press("shift+enter");
+  expect(text(app)).toBe("- one\n- two\n");
+  expect(sentOf(app, "send").length).toBe(0);
+});
+
+test("a digit is text in the field, and answers a request outside it", async () => {
+  const app = await start();
+  await openChat(app, "Add rate limits to the public routes");
+  await app.waitFor("id:request");
+  await app.type(message, "1 more thing");
+  expect(sentOf(app, "decide").length).toBe(0);
+  await app.wait(500);
+  await app.keyboard.press("alt+1");
+  await app.waitUntil(() => sentOf(app, "decide").length === 1);
+  expect(sentOf(app, "decide")[0].value.decision).toBe("accept");
+  expect(text(app)).toBe("1 more thing");
+});
+
+test("a key pressed twice answers one request, not the next", async () => {
+  const app = await start();
+  await openChat(app, "Add rate limits to the public routes");
+  await app.waitFor("1 of 2 waiting");
+  await app.wait(500);
+  await app.keyboard.press("1");
+  await app.keyboard.press("1");
+  await app.wait(100);
+  expect(sentOf(app, "decide").map((entry) => entry.request)).toEqual(["ask-command"]);
+});
+
+test("an answer that fails can be given again", async () => {
+  const app = await start();
+  await openChat(app, "Add rate limits to the public routes");
+  await app.waitFor("id:request");
+  await change(app, { thread: "limits", fail: "The request is gone." });
+  await app.wait(500);
+  await app.keyboard.press("1");
+  await app.waitUntil(() => sentOf(app, "decide").length === 1);
+  await app.waitFor("The request is gone.");
+});
+
+test("a request that arrives while typing waits for a pause", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "write");
+  await change(app, { thread: "queue", ask: "command" });
+  expect(app.shows("id:request")).toBe(false);
+  await app.type(message, " 1");
+  await app.waitFor("id:request", { timeout: 4000 });
+  expect(text(app)).toBe("write 1");
+  expect(sentOf(app, "decide").length).toBe(0);
+});
+
+test("a question takes a choice by key and a typed answer, and the draft comes back", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "my draft");
+  await app.wait(1600);
+  await change(app, { thread: "queue", ask: "question" });
+  await app.waitFor("id:request");
+  expect(text(app)).toBe("");
+  await app.wait(500);
+  await app.keyboard.press("alt+1");
+  await app.waitFor("2/2");
+  await app.type(message, "all of them");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "answer").length === 1);
+  await app.waitUntil(() => text(app) === "my draft");
+});
+
+test("while the agent runs Enter steers, Control and Enter queues", async () => {
+  const app = await start();
+  await openChat(app, "Fix the flaky upload test");
+  await app.type(message, "look at the log");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "send").length === 1);
+  await app.type(message, "then tidy up");
+  await app.keyboard.press("ctrl+enter");
+  await app.waitUntil(() => sentOf(app, "send").length === 2);
+  expect(sentOf(app, "send").map((value) => value.delivery)).toEqual(["steer", "queue"]);
+});
+
+test("a waiting message is edited in the field and the draft is kept", async () => {
+  const app = await start();
+  await openChat(app, "Fix the flaky upload test");
+  await app.type(message, "draft");
+  await app.press("id:queue >> label:Edit >> nth=0");
+  await app.waitUntil(() => text(app) === "Then run the whole suite twice");
+  await app.type(message, " more");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "editQueued").length === 1);
+  expect(sentOf(app, "editQueued")[0].text).toBe("Then run the whole suite twice more");
+  await app.waitUntil(() => text(app) === "draft");
+});
+
+test("Escape stops the agent only when nothing is typed", async () => {
+  const app = await start();
+  await openChat(app, "Fix the flaky upload test");
+  await app.type(message, "x");
+  await app.keyboard.press("escape");
+  expect(sentOf(app, "stop").length).toBe(0);
+  await app.keyboard.press("backspace");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => sentOf(app, "stop").length === 1);
+});
+
+test("the list after @ inserts a file and gives the keys back", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "see @work");
+  await app.waitFor("id:suggestions");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => !app.shows("id:suggestions"));
+  expect(text(app)).toContain("worker.ts");
+  expect(sentOf(app, "send").length).toBe(0);
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "send").length === 1);
+});
+
+test("a long paste becomes a file, a short one text", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.paste(message, { text: "short" });
+  expect(text(app)).toBe("short");
+  await app.paste(message, { text: "long ".repeat(8000) });
+  await app.waitFor("pasted-text.txt");
+  expect(text(app)).toBe("short");
+});
+
+test("the arrow brings back what was sent before", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.keyboard.press("up");
+  await app.waitUntil(() => text(app)!.startsWith("Add `clamp`"));
+  await app.keyboard.press("up");
+  await app.waitUntil(() => text(app) === "What does the queue do on shutdown?");
+  await app.keyboard.press("down");
+  await app.keyboard.press("down");
+  await app.waitUntil(() => text(app) === "");
+});
+
+test("without a connection nothing is sent and the text stays", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await change(app, { thread: "queue", set: { connected: false } });
+  await app.type(message, "keep me");
+  await app.keyboard.press("enter");
+  await app.waitFor("Not connected: message not sent");
+  expect(text(app)).toBe("keep me");
+  expect(sentOf(app, "send").length).toBe(0);
+});
+
+test("a prompt put aside comes back", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "for later");
+  await app.keyboard.press("ctrl+s");
+  await app.waitUntil(() => text(app) === "");
+  await app.press("label:Stash, 1 prompt");
+  await app.press("label:Take back: for later");
+  await app.waitUntil(() => text(app) === "for later");
+});
+
+test("the first message makes the chat, opens it and carries where it works", async () => {
+  const app = await start();
+  await app.waitFor("id:strip");
+  await app.type(message, "Write the setup guide");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "send").length === 1);
+  expect(sentOf(app, "send")[0].workspace).not.toBe(null);
+  await app.waitUntil(() => !app.shows("id:strip"));
+  expect(text(app)).toBe("");
+});
+
+test("a pasted key stays out of the message", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.paste(message, { text: "OPENAI_API_KEY=sk-abcdefghijklmnop1234" });
+  await app.waitUntil(() => text(app)!.includes("key-1"));
+  expect(text(app)).not.toContain("sk-abcdefghijklmnop1234");
+});
+
+test("a request folds away and comes back with its keys", async () => {
+  const app = await start();
+  await openChat(app, "Add rate limits to the public routes");
+  await app.waitFor("Allow once");
+  await app.press("label:Fold away");
+  await app.waitUntil(() => !app.shows("Allow once"));
+  await app.wait(500);
+  await app.keyboard.press("alt+1");
+  expect(sentOf(app, "decide").length).toBe(0);
+  await app.press("label:Command approval, show");
+  await app.waitFor("Allow once");
+});
+
+test("a plan starts in a new chat by its key", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await change(app, { thread: "queue", ask: "plan" });
+  await app.waitFor("Implement in a new chat");
+  await app.wait(500);
+  await app.keyboard.press("alt+2");
+  await app.waitUntil(() => sentOf(app, "implement").length === 1);
+  expect(sentOf(app, "implement")[0].value.newChat).toBe(true);
+});
+
+test("a secret goes out once and never through the text", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await change(app, { thread: "queue", ask: "secret" });
+  await app.waitFor("Save securely");
+  await app.type("label:STRIPE_TEST_KEY", "hunter22");
+  await app.press("role:button[Save securely]");
+  await app.waitUntil(() => sentOf(app, "answerSecret").length === 1);
+  expect(JSON.stringify(app.storage())).not.toContain("hunter22");
+  expect(text(app)).toBe("");
+});
+
+test("dropped files are attached and Tab leaves the field", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.dropFiles("id:composer", ["file:///C:/work/shot.png", "file:///C:/work/notes.txt"]);
+  await app.waitFor("notes.txt");
+  await app.keyboard.press("tab");
+  await app.keyboard.press("x");
+  expect(text(app)).toBe("");
+});
+
+test("a digit in another field or a menu answers nothing", async () => {
+  const app = await start();
+  await openChat(app, "Add rate limits to the public routes");
+  await app.waitFor("Allow once");
+  await app.wait(500);
+  await app.press("id:model");
+  await app.waitFor("label:Models");
+  await app.keyboard.press("1");
+  await app.keyboard.press("alt+1");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("label:Models"));
+  await app.press("id:permissions");
+  await app.waitFor("Supervised");
+  await app.keyboard.press("1");
+  await app.wait(100);
+  expect(sentOf(app, "decide").length).toBe(0);
+});
+
+test("a dropped folder is named in the text, a secret is added under its name", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.dropFiles("id:composer", ["file:///C:/work/assets"]);
+  await app.waitUntil(() => text(app)!.startsWith("[assets](C:/work/assets) "));
+  await app.type(message, "/secret");
+  await app.waitFor("id:suggestions");
+  await app.keyboard.press("enter");
+  await app.type("label:Name", "DEPLOY_KEY");
+  await app.type("label:Value", "hunter22");
+  await app.press("role:button[Add to message]");
+  await app.waitUntil(() => text(app)!.includes("DEPLOY_KEY (saved in"));
+  expect(JSON.stringify(app.storage())).not.toContain("hunter22");
+});
+
+test("a long history is summarized first unless it is to be kept", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await change(app, { thread: "queue", set: { compaction: 240_000 } });
+  await app.type(message, "go on");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "send").length === 1);
+  await app.press("label:Compact 240k tokens of history before sending");
+  await app.type(message, "and on");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sentOf(app, "send").length === 2);
+  expect(sentOf(app, "send").map((value) => value.compactFirst)).toEqual([true, false]);
+});
+
+test("Enter ends a composition and does not send", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.type(message, "ab");
+  await app.compose(message, "か");
+  await app.keyboard.press("enter");
+  await app.wait(100);
+  expect(sentOf(app, "send").length).toBe(0);
+});

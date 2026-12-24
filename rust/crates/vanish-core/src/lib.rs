@@ -11,6 +11,7 @@
 //! | D across threads, reactions, recovery | [`decide`] (`delegation`, `fork`, `handoff`, `provider_switch`, `settlement`), [`react`], [`recovery`] |
 //! | E effects | [`effects`] |
 //! | F providers | [`sessions`] |
+//! | M chats for agents, workflows and the server | [`threads`] |
 
 pub mod decide;
 pub mod dispatch;
@@ -25,6 +26,7 @@ pub mod store;
 pub mod streams;
 #[cfg(feature = "testing")]
 pub mod testing;
+pub mod threads;
 
 use std::sync::Arc;
 

@@ -11,6 +11,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep_until, timeout};
 
+use crate::agent;
 use crate::antigravity::{self, OwnMcpTools};
 use crate::elicitation::{Answers, Form};
 use crate::error::Error;
@@ -83,6 +84,8 @@ pub struct SessionOptions {
     pub client: ClientInfo,
     /// The session to continue instead of starting one.
     pub resume: Option<String>,
+    /// The session to copy into a new one. Needs [`SessionInfo::can_fork`].
+    pub fork: Option<String>,
     /// ACP `McpServer` objects, passed to the agent as they are.
     pub mcp_servers: Vec<Value>,
     pub own_mcp_tools: Option<OwnMcpTools>,
@@ -104,6 +107,7 @@ impl SessionOptions {
             launch,
             client: ClientInfo::default(),
             resume: None,
+            fork: None,
             mcp_servers: Vec::new(),
             own_mcp_tools: None,
             system_prompt_append: None,
@@ -141,7 +145,21 @@ pub struct SessionInfo {
 }
 
 impl SessionInfo {
-    fn option(&self, id_or_category: &str) -> Option<&Value> {
+    /// The agent's release, when it names one.
+    #[must_use]
+    pub fn version(&self) -> Option<[u32; 3]> {
+        antigravity::parse_version(self.agent["agentInfo"]["version"].as_str()?)
+    }
+
+    /// Whether the agent can copy a session: `agy` 1.5.23 and later.
+    #[must_use]
+    pub fn can_fork(&self) -> bool {
+        !self.agent["agentCapabilities"]["sessionCapabilities"]["fork"].is_null()
+    }
+
+    /// The option with this id, or else the first of this category.
+    #[must_use]
+    pub fn option(&self, id_or_category: &str) -> Option<&Value> {
         let options = self.config_options.as_array()?;
         options
             .iter()
@@ -179,7 +197,8 @@ impl SessionInfo {
         self.option("model")?["currentValue"].as_str()
     }
 
-    fn apply(&mut self, update: &Value) {
+    /// Takes over the settings a `session/update` reports.
+    pub fn apply(&mut self, update: &Value) {
         match update["sessionUpdate"].as_str() {
             Some("config_option_update") => {
                 self.config_options = update["configOptions"].clone();
@@ -199,7 +218,8 @@ impl SessionInfo {
 
     /// The request that puts the session in `wanted` mode, or `default` where it has no such
     /// mode. `None` when it is already there.
-    fn mode_request(&self, wanted: &str) -> Option<(&'static str, Value)> {
+    #[must_use]
+    pub fn mode_request(&self, wanted: &str) -> Option<(&'static str, Value)> {
         let option = self.config_options.as_array().and_then(|options| {
             options
                 .iter()
@@ -239,7 +259,7 @@ impl SessionInfo {
 }
 
 /// The `(value, name)` pairs of a select option, with groups flattened.
-fn select_values(option: &Value) -> impl Iterator<Item = (&str, &str)> {
+pub fn select_values(option: &Value) -> impl Iterator<Item = (&str, &str)> {
     option["options"]
         .as_array()
         .into_iter()
@@ -468,90 +488,6 @@ enum Stop {
     Failed(String),
 }
 
-pub(crate) fn initialize_params(client: &ClientInfo, serves_files: bool) -> Value {
-    let info = json!({"name": client.name, "title": client.title, "version": client.version});
-    // `info` and `capabilities` are how a protocol 2 agent reads the same request.
-    json!({
-        "protocolVersion": 2,
-        "info": info,
-        "capabilities": {"elicitation": {"form": {}}},
-        "clientCapabilities": {
-            "fs": {"readTextFile": serves_files, "writeTextFile": false},
-            "terminal": false,
-            "session": {"notices": {}, "compaction": {}},
-            "elicitation": {"form": {}},
-        },
-        "clientInfo": info,
-    })
-}
-
-fn startup_error(error: RpcError) -> Error {
-    if error.code == AUTH_REQUIRED {
-        Error::AuthRequired(error.message)
-    } else {
-        error.into()
-    }
-}
-
-/// Sends a request and reads until its response, handling what arrives in between.
-async fn call(
-    writer: &mut Writer,
-    incoming: &mut mpsc::Receiver<Incoming>,
-    held: &mut VecDeque<Value>,
-    method: &'static str,
-    params: Value,
-    limit: Duration,
-) -> Result<Value, Error> {
-    let id = writer.request(method, params).await?;
-    let response = async {
-        loop {
-            match incoming.recv().await {
-                Some(Incoming::Response { id: got, result }) if got == id => {
-                    return result.map_err(startup_error);
-                }
-                Some(Incoming::Notification { method, params }) => {
-                    // Settings reported before the session exists are applied once it does.
-                    let setting = matches!(
-                        params["update"]["sessionUpdate"].as_str(),
-                        Some(
-                            "current_mode_update"
-                                | "config_option_update"
-                                | "available_commands_update"
-                        )
-                    );
-                    if method == "session/update" && setting {
-                        if held.len() == 32 {
-                            held.pop_front();
-                        }
-                        held.push_back(params);
-                    }
-                }
-                Some(Incoming::Request { id, method, .. }) => {
-                    if method == "session/request_permission" {
-                        writer
-                            .respond(&id, json!({"outcome": {"outcome": "cancelled"}}))
-                            .await?;
-                    } else {
-                        writer
-                            .respond_error(&id, METHOD_NOT_FOUND, "Method not found")
-                            .await?;
-                    }
-                }
-                Some(Incoming::Response { .. }) => {}
-                Some(Incoming::Closed(Some(reason))) => return Err(Error::Protocol(reason)),
-                Some(Incoming::Closed(None)) | None => {
-                    return Err(Error::Transport(
-                        "Antigravity stopped before the session was ready.".into(),
-                    ));
-                }
-            }
-        }
-    };
-    timeout(limit, response)
-        .await
-        .map_err(|_| Error::Timeout(method))?
-}
-
 impl Actor {
     async fn open(
         options: SessionOptions,
@@ -562,90 +498,7 @@ impl Actor {
         launch.cwd = Some(options.cwd.clone());
         let spawned = process::spawn(&launch)?;
         let (mut writer, mut incoming) = rpc::connect(spawned.stdout, spawned.stdin);
-        let mut held = VecDeque::new();
-        let limit = options.timeouts.startup;
-        let agent = call(
-            &mut writer,
-            &mut incoming,
-            &mut held,
-            "initialize",
-            initialize_params(&options.client, options.serves_files),
-            limit,
-        )
-        .await?;
-
-        if let Some(method) = launch.auth_method {
-            let params = json!({ "methodId": method });
-            call(
-                &mut writer,
-                &mut incoming,
-                &mut held,
-                "authenticate",
-                params,
-                limit,
-            )
-            .await
-            .map_err(|error| match error {
-                Error::Transport(_) | Error::Timeout(_) => error,
-                // The agent's own message could repeat the key, so it is dropped.
-                _ => Error::Invalid(
-                    "Antigravity did not accept the sign-in. Check the API key or project in \
-                     the provider settings."
-                        .into(),
-                ),
-            })?;
-        }
-
-        let eager: Vec<String> = options
-            .own_mcp_tools
-            .iter()
-            .map(|own| own.server.clone())
-            .collect();
-        let mut params = json!({
-            "cwd": options.cwd.to_string_lossy(),
-            "mcpServers": options.mcp_servers,
-        });
-        if let Some(meta) =
-            antigravity::session_meta(&agent, options.system_prompt_append.as_deref(), &eager)
-        {
-            params["_meta"] = meta;
-        }
-        let capabilities = &agent["agentCapabilities"];
-        let method = match &options.resume {
-            None => "session/new",
-            Some(session) => {
-                params["sessionId"] = session.as_str().into();
-                // Loading replays the history; resuming does not.
-                if !capabilities["sessionCapabilities"]["resume"].is_null() {
-                    "session/resume"
-                } else if capabilities["loadSession"] == true {
-                    "session/load"
-                } else {
-                    return Err(Error::Invalid(
-                        "ACP agent does not advertise session/load or session/resume support"
-                            .into(),
-                    ));
-                }
-            }
-        };
-        let setup = call(&mut writer, &mut incoming, &mut held, method, params, limit).await?;
-        let session_id = setup["sessionId"]
-            .as_str()
-            .or(options.resume.as_deref())
-            .ok_or_else(|| Error::Protocol("The agent did not name the session.".into()))?
-            .to_owned();
-        let mut info = SessionInfo {
-            session_id,
-            agent,
-            config_options: setup["configOptions"].clone(),
-            modes: setup["modes"].clone(),
-            commands: Value::Null,
-        };
-        for params in held {
-            if params["sessionId"] == info.session_id.as_str() {
-                info.apply(&params["update"]);
-            }
-        }
+        let info = agent::handshake(&mut writer, &mut incoming, &options).await?;
         Ok(Self {
             options,
             process: spawned.process,
@@ -866,14 +719,11 @@ impl Actor {
     }
 
     async fn request(&mut self, method: &str, params: Value) -> Result<i64, Stop> {
-        self.writer
-            .request(method, params)
-            .await
-            .map_err(broken_pipe)
+        self.writer.request(method, params).map_err(broken_pipe)
     }
 
     async fn respond(&mut self, id: &Value, result: Value) -> Result<(), Stop> {
-        self.writer.respond(id, result).await.map_err(broken_pipe)
+        self.writer.respond(id, result).map_err(broken_pipe)
     }
 
     async fn config_option(&mut self, id: String, value: String, reply: Reply) -> Result<(), Stop> {
@@ -939,7 +789,6 @@ impl Actor {
         let cancel = json!({"sessionId": self.info.session_id});
         self.writer
             .notify("session/cancel", cancel)
-            .await
             .map_err(broken_pipe)?;
         let limit = self.options.timeouts.cancel;
         if let Some(turn) = &mut self.turn {
@@ -1123,7 +972,6 @@ impl Actor {
             _ => self
                 .writer
                 .respond_error(&id, METHOD_NOT_FOUND, "Method not found")
-                .await
                 .map_err(broken_pipe),
         }
     }
@@ -1142,7 +990,6 @@ impl Actor {
             Err((code, message)) => self
                 .writer
                 .respond_error(&id, code, &message)
-                .await
                 .map_err(broken_pipe),
         }
     }

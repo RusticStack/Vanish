@@ -122,9 +122,15 @@ impl Launch {
     }
 
     pub(crate) fn command(&self) -> Command {
+        self.program(self.arguments())
+    }
+
+    /// Another command of the same program for the same account, such as `--version`. Its
+    /// standard streams are piped and it is killed when dropped.
+    pub fn program<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(&self, arguments: I) -> Command {
         let mut command = Command::new(self.executable());
         command
-            .args(self.arguments())
+            .args(arguments)
             .current_dir(&self.cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -202,7 +208,8 @@ pub fn at_least(version: &str, minimum: (u64, u64, u64)) -> bool {
 }
 
 /// Splits launch arguments the way a shell would, without expanding anything.
-pub(crate) fn tokenize(input: &str) -> Vec<String> {
+#[must_use]
+pub fn tokenize(input: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let mut current = String::new();
     let mut quote = None;
