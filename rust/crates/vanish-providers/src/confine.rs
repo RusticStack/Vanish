@@ -3,10 +3,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use vanish_contracts::CodexSettingsSetupMode;
-
 use crate::env::{self, Env};
-use crate::instances::{Driver, DriverSettings, Instance};
+use crate::instances::{Driver, Instance};
 use crate::process;
 
 /// What leads a program to a home folder or a sign-in.
@@ -65,12 +63,6 @@ pub(crate) fn refusal(instance: &Instance, base: &Env, folder: &Path) -> Option<
         if setting(name).is_some_and(|path| !is_inside(&path, &folder)) {
             return refused(name);
         }
-    }
-    // A sign-in with ChatGPT talks to OpenAI without any program.
-    if matches!(&instance.settings, DriverSettings::Codex(settings)
-        if settings.setup_mode == Some(CodexSettingsSetupMode::Managed))
-    {
-        return refused("setupMode");
     }
     let usual = match instance.driver {
         Driver::Codex => "codex",
@@ -170,7 +162,5 @@ mod tests {
                 "{key}"
             );
         }
-        let managed = json!({ "driver": "codex", "config": { "setupMode": "managed" } });
-        assert!(refusal(managed, &inside).is_some());
     }
 }

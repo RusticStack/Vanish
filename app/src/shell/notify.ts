@@ -135,7 +135,8 @@ export function useNotifications() {
     const chat = currentChat();
     if (chat) dismissToast(toastId(chat));
   });
-  const wanted = computed(() => (setting("notificationMode") !== "off" && !onPhone()) || setting("inAppNotificationsEnabled"));
+  // A phone's service notifies also while the app is visible behind the list of recent apps, and hears it here.
+  const wanted = computed(() => onPhone() || setting("notificationMode") !== "off" || setting("inAppNotificationsEnabled"));
   effect(() => {
     if (wanted()) cleanup(client().onAlerts((alerts) => alerts.forEach(tell)));
   });

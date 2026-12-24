@@ -1,5 +1,7 @@
 //! What is on the screen, as services for blind people read it.
 
+use std::time::{Duration, Instant};
+
 use quick_xml::Reader;
 use quick_xml::XmlVersion;
 use quick_xml::events::{BytesStart, Event};
@@ -12,8 +14,8 @@ use crate::settings::screen;
 
 const MOST: usize = 500;
 const LONGEST_LABEL: usize = 300;
-/// How often it is asked again while an app opens: until its window has the focus there is no tree.
-const TRIES: usize = 4;
+/// How long it is asked again while an app opens: until its window has the focus there is no tree.
+const OPENS_WITHIN: Duration = Duration::from_secs(15);
 
 impl Devices {
     pub async fn elements(&self, device: &str) -> Result<DeviceElements, DeviceError> {
@@ -25,15 +27,15 @@ impl Devices {
 pub(crate) async fn read(target: &Target) -> Result<DeviceElements, DeviceError> {
     const WHAT: &str = "read the elements of the screen";
     let command = "uiautomator dump /dev/tty";
-    let mut text = String::new();
-    for _ in 0..TRIES {
+    let began = Instant::now();
+    let text = loop {
         let output = target.adb.exec(&target.serial, command).await;
         let output = output.map_err(|error| failed(WHAT, &error))?;
-        text = String::from_utf8_lossy(&output).into_owned();
-        if !text.contains("null root node") {
-            break;
+        let text = String::from_utf8_lossy(&output).into_owned();
+        if !text.contains("null root node") || began.elapsed() > OPENS_WITHIN {
+            break text;
         }
-    }
+    };
     // It waits until nothing moves: the screen may have turned meanwhile.
     let screen = screen(target).await;
     let Some(start) = text.find("<?xml") else {

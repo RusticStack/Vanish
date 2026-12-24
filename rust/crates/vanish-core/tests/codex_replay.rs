@@ -749,9 +749,7 @@ impl Replay {
                     env: Vec::new(),
                     clear_env: false,
                     version: None,
-                    overrides: Vec::new(),
                 },
-                subscription_sharing: false,
                 continuation_key: "codex:home:/rec/home/.codex".to_owned(),
                 enabled: true,
             };
@@ -1105,9 +1103,11 @@ impl Replay {
             "unloadThread" => {
                 let archive = args["archive"] == true;
                 if archive && self.test.contains("whose rollout Codex no longer finds") {
-                    return Err("skip: a thread Codex cannot archive is unsubscribed and closed \
+                    return Err(
+                        "skip: a thread Codex cannot archive is unsubscribed and closed \
                                 without an error"
-                        .to_owned());
+                            .to_owned(),
+                    );
                 }
                 let session = match self.session(s, &args["providerThread"]).await {
                     Err(_) if archive => {

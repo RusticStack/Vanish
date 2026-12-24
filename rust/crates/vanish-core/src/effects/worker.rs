@@ -276,7 +276,8 @@ impl Worker {
             .read(move |conn| reads::running_effects(conn, lane))
             .await?;
         for effect in lost {
-            self.recover_unsettled(&effect, "The worker panicked.").await;
+            self.recover_unsettled(&effect, "The worker panicked.")
+                .await;
         }
         Ok(())
     }

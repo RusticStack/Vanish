@@ -4,7 +4,6 @@ import { attempt, confirm, setting, timeAgo } from "../../shell/api";
 import { useClock } from "../../shell/time";
 import { Badge, Button, cx, Icon, ProviderIcon, toast } from "../../ui";
 import { usage, type UsageLimitAccount, type UsageLimits, type UsageLimitWindow } from "./data";
-import { openPage } from "./open";
 import { duration, evenPercent, pace, paceWords, plural, providerOf, resets } from "./words";
 
 const barColors = { calm: "bg-primary", high: "bg-warning", full: "bg-destructive" };
@@ -96,9 +95,6 @@ function Account(props: { account: UsageLimitAccount; now: number; servers: numb
           <Text class="min-w-0 flex-1 text-sm text-muted-foreground">{props.account.problem ?? ""}</Text>
           <If when={props.account.needsAccess}>
             <Button size="xs" variant="outline" label="Allow usage access" loading={saving()} onPress={() => void allow()} />
-          </If>
-          <If when={props.account.page}>
-            {(page) => <Button size="xs" variant="outline" trailingIcon="external-link" label={page().label} onPress={() => void openPage(page().url)} />}
           </If>
         </View>
       </If>

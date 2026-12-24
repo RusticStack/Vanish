@@ -188,7 +188,7 @@ impl Retention {
 enum Sink {
     Viewer {
         key: Key,
-        viewer: Option<String>,
+        viewer: String,
         queue: Arc<Queue>,
         retention: Retention,
     },
@@ -256,11 +256,7 @@ impl State {
                     if queue.push(next) {
                         return true;
                     }
-                    if let Some(viewer) = viewer
-                        && let Some(viewer) = viewers
-                            .get_mut(key)
-                            .and_then(|v| v.get_mut(viewer.as_str()))
-                    {
+                    if let Some(viewer) = viewers.get_mut(key).and_then(|v| v.get_mut(viewer)) {
                         viewer.behind_streams += 1;
                     }
                     false
@@ -319,18 +315,13 @@ enum Due {
     Overflowed,
 }
 
-enum Kind {
-    Attach { viewer: String },
-    Observe,
-}
-
 /// The events of one terminal for one viewer. Send each batch as one message, waiting for the
 /// link (`Pacing::Bytes`); output that piles up meanwhile is bounded, and on overflow is
 /// replaced by a fresh snapshot.
 pub struct OutputStream {
     inner: Arc<Inner>,
     input: ObserveInput,
-    kind: Kind,
+    viewer: String,
     queue: Arc<Queue>,
     subscription: u64,
     /// No batch is due before this, unless one is urgent.
@@ -383,9 +374,6 @@ impl OutputStream {
     /// Records what has been handed to the socket, so that only queries never delivered are
     /// sent again.
     fn track(&mut self, batch: &[AttachEvent]) {
-        let Kind::Attach { viewer } = &self.kind else {
-            return;
-        };
         for next in batch {
             if let Some(snapshotted) = self.snapshotted.take() {
                 self.delivered = Some(snapshotted);
@@ -429,7 +417,7 @@ impl OutputStream {
             .state()
             .viewers
             .get_mut(&key)
-            .and_then(|v| v.get_mut(viewer))
+            .and_then(|v| v.get_mut(&self.viewer))
         {
             viewer.delivered = self.delivered.clone();
         }
@@ -441,18 +429,13 @@ impl OutputStream {
         let mut state = self.inner.state();
         state.subscribers.retain(|s| s.id != self.subscription);
         *self.queue.items() = Default::default();
-        if let Kind::Attach { viewer } = &self.kind
-            && let Some(viewer) = state.viewers.get_mut(&key).and_then(|v| v.get_mut(viewer))
-        {
+        let viewers = state.viewers.get_mut(&key);
+        if let Some(viewer) = viewers.and_then(|v| v.get_mut(&self.viewer)) {
             viewer.behind_streams = viewer.behind_streams.saturating_sub(1);
         }
-        let viewer = match &self.kind {
-            Kind::Attach { viewer } => Some(viewer.clone()),
-            Kind::Observe => None,
-        };
         self.subscription = state.connect(
             &self.input,
-            viewer,
+            self.viewer.clone(),
             Arc::clone(&self.queue),
             Initial::Full,
             self.delivered.as_ref(),
@@ -465,9 +448,7 @@ impl Drop for OutputStream {
         let key = key_of(&self.input.thread_id, &self.input.terminal_id);
         let mut state = self.inner.state();
         state.subscribers.retain(|s| s.id != self.subscription);
-        let Kind::Attach { viewer } = &self.kind else {
-            return;
-        };
+        let viewer = &self.viewer;
         if self.queue.items().overflowed
             && let Some(viewer) = state.viewers.get_mut(&key).and_then(|v| v.get_mut(viewer))
         {
@@ -491,7 +472,7 @@ impl State {
     fn connect(
         &mut self,
         input: &ObserveInput,
-        viewer: Option<String>,
+        viewer: String,
         queue: Arc<Queue>,
         initial: Initial,
         delivered: Option<&Delivered>,
@@ -609,9 +590,7 @@ impl TerminalManager {
         let mut stream = OutputStream {
             inner: Arc::clone(&self.inner),
             input: observe,
-            kind: Kind::Attach {
-                viewer: viewer_id.to_owned(),
-            },
+            viewer: viewer_id.to_owned(),
             queue: Arc::default(),
             subscription: 0,
             deadline: Instant::now(),
@@ -622,7 +601,7 @@ impl TerminalManager {
         let initial = self.open_for_attach(input, &key).await?;
         stream.subscription = self.inner.state().connect(
             &stream.input,
-            Some(viewer_id.to_owned()),
+            viewer_id.to_owned(),
             Arc::clone(&stream.queue),
             initial,
             None,
@@ -686,33 +665,6 @@ impl TerminalManager {
             inner.resize_session(&mut state, key, grid)?;
         }
         Ok(Initial::ForAttach)
-    }
-
-    /// Streams an existing terminal without owning a part of its size.
-    pub async fn observe(&self, input: ObserveInput) -> Result<OutputStream, TerminalError> {
-        let _thread = self.inner.lock_thread(&input.thread_id).await;
-        let key = key_of(&input.thread_id, &input.terminal_id);
-        let queue: Arc<Queue> = Arc::default();
-        let subscription = {
-            let mut state = self.inner.state();
-            if !state.sessions.contains_key(&key) {
-                return Err(TerminalError::SessionLookup {
-                    thread_id: key.0,
-                    terminal_id: key.1,
-                });
-            }
-            state.connect(&input, None, Arc::clone(&queue), Initial::ForAttach, None)
-        };
-        Ok(OutputStream {
-            inner: Arc::clone(&self.inner),
-            input,
-            kind: Kind::Observe,
-            queue,
-            subscription,
-            deadline: Instant::now(),
-            delivered: None,
-            snapshotted: None,
-        })
     }
 
     /// Calls `listener` for every event of every terminal. It runs under the manager's lock, so

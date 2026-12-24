@@ -321,8 +321,7 @@ fn shown(entries: &Map<String, Value>) -> BTreeMap<String, String> {
         .filter_map(|(key, value)| {
             let text = match value {
                 value if is_secret(key) => (value.as_str() != Some("")).then(|| SAVED.to_owned()),
-                // How the account was made is not the user's to change.
-                Value::String(text) if key != "setupMode" => Some(text.clone()),
+                Value::String(text) => Some(text.clone()),
                 _ => None,
             };
             Some((key.clone(), text?))
@@ -596,9 +595,6 @@ pub fn add(
     };
 
     let mut settings = Map::new();
-    if agent == Agent::Codex {
-        settings.insert("setupMode".to_owned(), "existing".into());
-    }
     if let Some((key, folder)) = folder {
         settings.insert(key.to_owned(), folder.into());
     }

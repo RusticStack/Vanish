@@ -357,26 +357,6 @@ error_message!(SourceControlRepositoryError, |this, f| {
 error_message!(OrchestrationDispatchCommandError, |this, f| {
     f.write_str(&this.message)
 });
-error_message!(OrchestrationGetWorkflowScriptError, |this, f| {
-    f.write_str(match this.reason {
-        OrchestrationGetWorkflowScriptErrorReason::InvalidPath => {
-            "Workflow scripts must be absolute .js paths."
-        }
-        OrchestrationGetWorkflowScriptErrorReason::RootUnavailable => "Script root unavailable.",
-        OrchestrationGetWorkflowScriptErrorReason::NotFound => "Script not found.",
-        OrchestrationGetWorkflowScriptErrorReason::OutsideRoot => {
-            "Script path is outside the workflow scripts root."
-        }
-        OrchestrationGetWorkflowScriptErrorReason::NotJs => "Resolved script is not a .js file.",
-        OrchestrationGetWorkflowScriptErrorReason::NotRegularFile => {
-            "Script is not a regular file."
-        }
-        OrchestrationGetWorkflowScriptErrorReason::ChangedDuringRead => {
-            "Script changed between resolution and open."
-        }
-        OrchestrationGetWorkflowScriptErrorReason::ReadFailed => "Script read failed.",
-    })
-});
 error_message!(OrchestrationV2CheckpointUnavailableError, |this, f| {
     write!(
         f,

@@ -9,7 +9,7 @@ use regex::Regex;
 use serde_json::Value;
 use vanish_core::sessions::instructions::{
     DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, PULL_REQUEST_LINKING_INSTRUCTIONS,
-    orchestration_instructions, orchestration_sections,
+    orchestration_instructions,
 };
 use vanish_core::sessions::presentation::VANISH_TOOLS;
 use vanish_mcp::catalog::{Audience, Catalog, When};
@@ -144,7 +144,6 @@ fn every_tool_a_text_names_exists() {
         }
     };
     check(&orchestration_instructions(), false);
-    check(&orchestration_sections(false).concat(), false);
     check(DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, false);
     for tool in catalog.all() {
         check(tool.wire.get(), true);

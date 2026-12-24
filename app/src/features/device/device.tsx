@@ -50,11 +50,11 @@ function Ready(props: { session: Session; device: Device }) {
   };
 
   let area: { focus(): void } | null = null;
-  // A screen that is turned has its elements elsewhere.
+  // A screen that is turned has its elements elsewhere. In another size its ratio is rounded another way.
   let ratio = untracked(screen.ratio);
   effect(() => {
     const now = screen.ratio();
-    if (now !== ratio) elements.set(none);
+    if (Math.abs(now / ratio - 1) > 0.05) elements.set(none);
     ratio = now;
   });
 

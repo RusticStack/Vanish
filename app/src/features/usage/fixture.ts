@@ -178,7 +178,7 @@ function limits(filter: UsageFilter): UsageLimits {
   const server = first?.server ?? "local";
   const account = (key: string, driver: string, name: string, more: Partial<UsageLimitAccount>): UsageLimitAccount => ({
     key, driver, name, plan: null, color: null, servers: [first?.label ?? "This computer"], server, instance: key, checkedAt: now - 3 * MINUTE, windows: [],
-    problem: null, needsAccess: false, resets: 0, resetsExpireAt: null, page: null, ...more,
+    problem: null, needsAccess: false, resets: 0, resetsExpireAt: null, ...more,
   });
   const waits = asks === true && !allowed().has("claude-home");
   return {
@@ -202,9 +202,6 @@ function limits(filter: UsageFilter): UsageLimits {
       }),
       account("claude-home", "claudeAgent", "Night shift", {
         plan: "Pro", needsAccess: waits, problem: waits ? "Allow usage access to show this account's limits." : "Could not read limits.",
-      }),
-      account("antigravity", "antigravity", "Antigravity", {
-        problem: "Antigravity shows its limits on its own page.", page: { label: "Antigravity usage", url: "https://antigravity.google/usage" },
       }),
     ],
     notes: [],

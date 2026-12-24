@@ -10,9 +10,7 @@ use vanish_client::contracts::{
 };
 use vanish_client::preview::Picture;
 
-use super::devices::{
-    DeviceChange, DeviceFacts, DevicePart, DeviceParts, DeviceText, DeviceTheme,
-};
+use super::devices::{DeviceChange, DeviceFacts, DevicePart, DeviceParts, DeviceText, DeviceTheme};
 use super::view::{DeviceLink, DeviceScreenState};
 
 const SCREEN: &[u8] = include_bytes!("sample.jpeg");
@@ -56,10 +54,34 @@ fn first() -> DeviceServiceState {
         listed: true,
         problem: None,
         devices: vec![
-            device("Pixel_9", Emulator, "Pixel 9", Some("Android 16"), DeviceState::Ready),
-            device("Tablet", Emulator, "Tablet", Some("Android 15"), DeviceState::Stopped),
-            device("R5CX10ABCDE", Phone, "Galaxy S24", Some("Android 16"), DeviceState::Ready),
-            device("2B031JEGR04", Phone, "2B031JEGR04", None, DeviceState::Unauthorized),
+            device(
+                "Pixel_9",
+                Emulator,
+                "Pixel 9",
+                Some("Android 16"),
+                DeviceState::Ready,
+            ),
+            device(
+                "Tablet",
+                Emulator,
+                "Tablet",
+                Some("Android 15"),
+                DeviceState::Stopped,
+            ),
+            device(
+                "R5CX10ABCDE",
+                Phone,
+                "Galaxy S24",
+                Some("Android 16"),
+                DeviceState::Ready,
+            ),
+            device(
+                "2B031JEGR04",
+                Phone,
+                "2B031JEGR04",
+                None,
+                DeviceState::Unauthorized,
+            ),
         ],
         sessions: Vec::new(),
     }

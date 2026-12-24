@@ -35,6 +35,7 @@ Pages are untrusted. Each line names its test.
 | No debugging port: only this process holds the pipes | `protect::no_switch_weakens_the_browser` |
 | Only http and https addresses, from agents, the address bar and pages, also after a redirect | `protect::a_page_reaches_no_file_and_no_page_of_the_browser`, `tools` |
 | The server's own port: a page cannot use it, because the server asks for its Host, its Origin and the app's header; files it shows are in a sandbox | `vanish-http`, `vanish-assets` |
+| Only a page that comes from this computer reaches the servers on it: a website cannot call a dev server on 127.0.0.1 | `page::only_a_page_of_this_computer_reaches_its_servers` |
 | The browser that is installed is the pinned one, and its archive writes nothing outside its folder | `install::*` |
 | The user's own Chrome and its profiles are never looked for | `browsers` knows only its own folder |
 | An agent acts only in its own tabs of its own chat, and not while the user has control | `protect::an_agent_acts_only_in_its_own_tabs`, `stream::the_user_clicks_types_scrolls_and_navigates` |

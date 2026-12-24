@@ -141,7 +141,12 @@ fn rule(resolved: &ResolvedKeybindingRule) -> Rule {
 /// The rule exactly as the server has it: more than one of its names can read the same here.
 fn kept(config: Option<&ServerConfig>, wanted: &Rule) -> Result<KeybindingRule, String> {
     let found = config
-        .and_then(|config| config.keybindings.iter().find(|entry| rule(entry) == *wanted))
+        .and_then(|config| {
+            config
+                .keybindings
+                .iter()
+                .find(|entry| rule(entry) == *wanted)
+        })
         .map(|entry| KeybindingRule {
             key: server_text(&entry.shortcut),
             command: entry.command.clone(),
@@ -260,7 +265,12 @@ mod tests {
             ("arrowup", &["alt"][..], "alt+up", "alt+arrowup"),
             ("=", &["mod"], "mod+plus", "mod+="),
             ("-", &["mod"], "mod+minus", "mod+-"),
-            (" ", &["ctrl", "shift"], "ctrl+shift+space", "ctrl+shift+space"),
+            (
+                " ",
+                &["ctrl", "shift"],
+                "ctrl+shift+space",
+                "ctrl+shift+space",
+            ),
             ("k", &["meta"], "cmd+k", "meta+k"),
             ("escape", &[], "escape", "escape"),
         ] {
@@ -282,7 +292,9 @@ mod tests {
         let or = json!({ "type": "or", "left": node("a"), "right": node("b") });
         assert_eq!(read(or.clone()), "a || b");
         assert_eq!(
-            read(json!({ "type": "and", "left": or, "right": { "type": "not", "node": node("c") } })),
+            read(
+                json!({ "type": "and", "left": or, "right": { "type": "not", "node": node("c") } })
+            ),
             "(a || b) && !c"
         );
     }

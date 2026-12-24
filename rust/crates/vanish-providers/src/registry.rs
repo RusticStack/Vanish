@@ -58,8 +58,6 @@ pub struct Options {
     pub cache: PathBuf,
     /// Where the folders of Antigravity accounts are.
     pub profiles: PathBuf,
-    /// Where sign-ins with ChatGPT are kept.
-    pub plans: PathBuf,
     /// Offers the replay provider with these scenes, and no other. On development servers only.
     pub replay: Option<Vec<Scene>>,
     /// Refuses accounts that lead anywhere outside of this folder, and never looks for updates.
@@ -124,7 +122,7 @@ impl Account {
                     return Err("This server only runs the replay agent.".to_owned());
                 }
                 DriverSettings::Codex(settings) => Kind::Codex(
-                    CodexAccount::new(&instance, settings, env, folder, &options.plans)
+                    CodexAccount::new(&instance, settings, env, folder)
                         .map_err(|error| error.to_string())?,
                 ),
                 DriverSettings::Claude(settings) => Kind::Claude(ClaudeAccount::new(
@@ -1388,10 +1386,7 @@ impl Providers {
             .account(id)
             .filter(|account| account.enabled())
             .ok_or_else(unsupported)?;
-        let codex = account
-            .codex()
-            .filter(|codex| codex.plan().is_none())
-            .ok_or_else(unsupported)?;
+        let codex = account.codex().ok_or_else(unsupported)?;
         let failed = "Codex could not redeem the reset credit.";
         if account.missing_folder().await.is_some() {
             return Err(failed.to_owned());

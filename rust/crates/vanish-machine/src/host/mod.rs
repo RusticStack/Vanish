@@ -409,7 +409,15 @@ mod tests {
         // Not the temporary folder, which can be a disk in memory. Those are not listed.
         let folder = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let host = HostResources::new([folder.clone(), folder], || None);
-        let snapshot = host.read().await;
+        let mut snapshot = host.read().await;
+        for _ in 0..10 {
+            if snapshot.disks.is_some() {
+                break;
+            }
+            // Drives that answer too late are missing until the next reading.
+            host.shared.snapshot.lock().await.last = None;
+            snapshot = host.read().await;
+        }
         assert!(
             snapshot
                 .cpu_utilization

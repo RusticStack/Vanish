@@ -136,12 +136,6 @@ pub struct ExecutionEnvironmentCapabilities {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub vcs_branch_status: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub inline_message_context: Option<bool>,
     #[serde(
         default,

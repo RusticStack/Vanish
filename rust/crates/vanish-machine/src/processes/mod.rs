@@ -15,8 +15,7 @@ use vanish_contracts::{
     ResourceTelemetryHistoryInput, ResourceTelemetryIoSemantics, ResourceTelemetryProcess,
     ResourceTelemetryProcessCategory, ResourceTelemetryProcessIdentity,
     ResourceTelemetryRetryResult, ResourceTelemetrySnapshot, ResourceTelemetrySourceHealth,
-    ResourceTelemetrySourceStatus, ServerProcessDiagnosticsEntry, ServerProcessDiagnosticsResult,
-    ServerProcessDiagnosticsResultError, ServerProcessResourceHistoryBucket,
+    ResourceTelemetrySourceStatus, ServerProcessResourceHistoryBucket,
     ServerProcessResourceHistoryFailureTag, ServerProcessResourceHistoryInput,
     ServerProcessResourceHistoryResult, ServerProcessResourceHistoryResultError,
     ServerProcessResourceHistorySummary, ServerProcessSignal, ServerSignalProcessInput,
@@ -133,42 +132,6 @@ impl Processes {
                 publish.send_replace(Some(snapshot));
             }
         })
-    }
-
-    /// `server.getProcessDiagnostics`
-    pub async fn diagnostics(&self) -> ServerProcessDiagnosticsResult {
-        let (snapshot, _) = self.refresh().await;
-        let processes: Vec<ServerProcessDiagnosticsEntry> = snapshot
-            .processes
-            .iter()
-            .filter(|process| process.category != ResourceTelemetryProcessCategory::Server)
-            .map(|process| ServerProcessDiagnosticsEntry {
-                pid: process.identity.pid,
-                start_time_ms: process.identity.start_time_ms,
-                ppid: process.ppid,
-                pgid: EffectOption(None),
-                status: process.status.clone(),
-                cpu_percent: process.cpu_percent,
-                rss_bytes: process.resident_bytes,
-                elapsed: elapsed(process.run_time_ms),
-                command: display_name(&process.command),
-                name: Some(display_name(&process.command)),
-                depth: process.depth.saturating_sub(1),
-                child_pids: process.child_pids.clone(),
-            })
-            .collect();
-        ServerProcessDiagnosticsResult {
-            server_pid: self.shared.root.into(),
-            read_at: snapshot.read_at,
-            process_count: processes.len() as u64,
-            total_rss_bytes: processes.iter().map(|process| process.rss_bytes).sum(),
-            total_cpu_percent: processes.iter().map(|process| process.cpu_percent).sum(),
-            processes,
-            error: EffectOption(
-                self.error()
-                    .map(|message| ServerProcessDiagnosticsResultError { message }),
-            ),
-        }
     }
 
     /// Signals a process below this server, and never another one (`server.signalProcess`).
@@ -641,16 +604,6 @@ fn display_name(name: &str) -> String {
     if name.is_empty() { "unknown" } else { name }.to_owned()
 }
 
-fn elapsed(run_time_ms: u64) -> String {
-    let seconds = run_time_ms / 1_000;
-    let (hours, minutes, seconds) = (seconds / 3_600, seconds / 60 % 60, seconds % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{seconds:02}")
-    } else {
-        format!("{minutes}:{seconds:02}")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -737,16 +690,20 @@ mod tests {
         command.stdout(std::process::Stdio::null()).spawn().unwrap()
     }
 
+    async fn started(processes: &Processes, pid: u32) -> u64 {
+        let (snapshot, _) = processes.refresh().await;
+        let mut found = snapshot.processes.iter().map(|p| &p.identity);
+        found
+            .find(|p| p.pid == u64::from(pid))
+            .unwrap()
+            .start_time_ms
+    }
+
     #[tokio::test]
     async fn only_the_selected_process_below_this_server_can_be_ended() {
         let processes = Processes::new();
         let mut child = sleeper();
-        let listed = processes.diagnostics().await;
-        let entry = listed
-            .processes
-            .iter()
-            .find(|p| p.pid == u64::from(child.id()))
-            .unwrap();
+        let start_ms = started(&processes, child.id()).await;
         let input = |pid: u64, start_time_ms: u64| ServerSignalProcessInput {
             pid,
             start_time_ms,
@@ -759,27 +716,18 @@ mod tests {
             "Refusing to signal the Vanish server process."
         );
         let reused = processes
-            .signal(input(entry.pid, entry.start_time_ms + 1))
+            .signal(input(child.id().into(), start_ms + 1))
             .await;
         assert!(!reused.signaled && reused.message.0.unwrap().contains("no longer matches"));
         // Another tree sees the same process as a stranger.
         let other = Processes::below(child.id());
         let mut stranger = sleeper();
-        let start_ms = processes.diagnostics().await;
-        let start_ms = start_ms
-            .processes
-            .iter()
-            .find(|p| p.pid == u64::from(stranger.id()))
-            .unwrap();
-        let foreign = other
-            .signal(input(stranger.id().into(), start_ms.start_time_ms))
-            .await;
+        let stranger_ms = started(&processes, stranger.id()).await;
+        let foreign = other.signal(input(stranger.id().into(), stranger_ms)).await;
         assert!(!foreign.signaled && stranger.try_wait().unwrap().is_none());
         assert!(child.try_wait().unwrap().is_none());
 
-        let ended = processes
-            .signal(input(entry.pid, entry.start_time_ms))
-            .await;
+        let ended = processes.signal(input(child.id().into(), start_ms)).await;
         assert!(ended.signaled, "{:?}", ended.message);
         assert!(!child.wait().unwrap().success());
         stranger.kill().unwrap();

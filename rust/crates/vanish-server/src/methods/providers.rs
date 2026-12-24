@@ -11,13 +11,12 @@ use tokio::task::JoinHandle;
 use vanish_claude::{Claude, WorkerConfig};
 use vanish_contracts::{
     CodexMcpToolApproval, Never, ProviderAuthCancelInput, ProviderAuthCompleteInput,
-    ProviderAuthRemoveMethodInput, ProviderAuthRespondInput, ProviderAuthStartInput,
-    ProviderAuthState, ProviderConsumeResetCreditInput, ProviderConsumeResetCreditResult,
-    ProviderInstallCancelInput, ProviderInstallState, ProviderInstanceId,
-    ProviderRuntimeModeLimitsInput, ProviderRuntimeModeLimitsResult, ProviderSetupError,
-    ProviderSetupInput, ServerProviderUpdateError, ServerProviderUpdateInput,
-    ServerProviderUpdatedPayload, ServerRefreshProvidersInput, ServerSettingsPatch, ThreadId,
-    methods as m,
+    ProviderAuthRespondInput, ProviderAuthStartInput, ProviderAuthState,
+    ProviderConsumeResetCreditInput, ProviderConsumeResetCreditResult, ProviderInstallCancelInput,
+    ProviderInstallState, ProviderInstanceId, ProviderRuntimeModeLimitsInput,
+    ProviderRuntimeModeLimitsResult, ProviderSetupError, ProviderSetupInput,
+    ServerProviderUpdateError, ServerProviderUpdateInput, ServerProviderUpdatedPayload,
+    ServerRefreshProvidersInput, ServerSettingsPatch, ThreadId, methods as m,
 };
 use vanish_core::model::{BoxFuture, ProviderAdapter};
 use vanish_core::sessions::Sessions;
@@ -123,7 +122,6 @@ pub(crate) fn open(
         folder: home.to_owned(),
         cache: paths.provider_status_cache_dir.clone(),
         profiles: folder.join("antigravity"),
-        plans: folder.join("chatgpt"),
         replay: (*accounts == Accounts::Replay).then(replay::scenes),
         only_in: accounts.fakes().map(Path::to_owned),
     };
@@ -365,20 +363,6 @@ pub(super) async fn cancel_sign_in(
         .cancel_sign_in(&input.instance_id, &input.flow_id, USER)
 }
 
-/// Only the providers Vanish no longer has kept several sign-ins of one account.
-pub(super) async fn remove_sign_in_method(
-    _: Arc<Server>,
-    input: ProviderAuthRemoveMethodInput,
-) -> Result<ProviderAuthState, ProviderSetupError> {
-    Err(ProviderSetupError {
-        tag: Default::default(),
-        instance_id: input.instance_id,
-        operation: "removeMethod".to_owned(),
-        detail: "This provider does not support removing saved sign-in methods.".to_owned(),
-        cause: None,
-    })
-}
-
 pub(super) async fn sign_out(
     server: Arc<Server>,
     input: ProviderSetupInput,
@@ -412,13 +396,6 @@ pub(super) async fn cancel_install(
     server
         .providers
         .cancel_install(&input.instance_id, &input.operation_id)
-}
-
-pub(super) async fn remove_install(
-    server: Arc<Server>,
-    input: ProviderSetupInput,
-) -> Result<ProviderInstallState, ProviderSetupError> {
-    Err(server.providers.remove_install(&input.instance_id))
 }
 
 pub(super) async fn install_states(

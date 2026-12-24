@@ -179,13 +179,9 @@ impl Run<'_> {
         command.run(self.operation, deadline, self.stop).await
     }
 
-    /// The user's arguments a subcommand understands, then the settings the account needs.
+    /// The user's arguments a subcommand understands.
     fn arguments(&self, accepted: &Accepted) -> Vec<String> {
-        let mut arguments = accepted.keep(&self.launch.user_arguments());
-        for setting in &self.launch.overrides {
-            arguments.extend(["--config".to_owned(), setting.clone()]);
-        }
-        arguments
+        accepted.keep(&self.launch.user_arguments())
     }
 
     /// The names of the MCP servers that are on. No setting turns all of them off at once, and
@@ -279,8 +275,7 @@ pub(crate) async fn run(
     let effort = text_option(selection, "reasoningEffort")
         .filter(|_| !is_other)
         .unwrap_or(EFFORT);
-    // Plan sign-ins that our own token provider serves have no tiers.
-    let tier = service_tier(selection).filter(|_| !is_other && launch.overrides.is_empty());
+    let tier = service_tier(selection).filter(|_| !is_other);
 
     let run = Run {
         launch,

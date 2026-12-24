@@ -242,9 +242,10 @@ pub fn layout_words(kind: WorktreeLayoutCommandKind) -> (&'static str, &'static 
         WorktreeLayoutCommandKind::Create => {
             ("Create command", "Runs instead of Git to make a worktree.")
         }
-        WorktreeLayoutCommandKind::Remove => {
-            ("Remove command", "Runs instead of Git to remove a worktree.")
-        }
+        WorktreeLayoutCommandKind::Remove => (
+            "Remove command",
+            "Runs instead of Git to remove a worktree.",
+        ),
     }
 }
 
@@ -257,7 +258,10 @@ mod tests {
     fn a_folder_inside_the_project_is_shown_below_it_and_others_whole() {
         assert_eq!(shown("/work/api/clients/js", "/work/api"), "clients/js");
         assert_eq!(shown("/work/api-docs", "/work/api"), "/work/api-docs");
-        assert_eq!(shown(r"C:\Work\api\clients\js", r"c:\work\api\"), "clients/js");
+        assert_eq!(
+            shown(r"C:\Work\api\clients\js", r"c:\work\api\"),
+            "clients/js"
+        );
         assert_eq!(shown(r"D:\api", r"C:\work"), r"D:\api");
     }
 

@@ -222,8 +222,7 @@ async fn codex_accounts_look_as_recorded() {
                 panic!()
             };
             let account =
-                CodexAccount::new(&case.instance, settings, &case.env, &case.home, &case.home)
-                    .unwrap();
+                CodexAccount::new(&case.instance, settings, &case.env, &case.home).unwrap();
             if !case.instance.enabled {
                 return account.disabled(blank(&case.instance));
             }

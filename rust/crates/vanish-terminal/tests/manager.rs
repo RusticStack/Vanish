@@ -395,7 +395,6 @@ async fn reports_bad_folders_and_unknown_terminals() {
         f.manager.write(conditional, None).await,
         Err(TerminalError::ProcessChanged)
     ));
-    assert!(f.manager.observe(observe_input()).await.is_err());
 }
 
 #[tokio::test]
@@ -572,12 +571,17 @@ async fn a_reattaching_viewer_gets_only_what_it_missed() {
     })
     .await;
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let input = ObserveInput {
-        after_sequence: Some(after),
-        session_generation: Some(generation),
-        ..observe_input()
+    let input = AttachInput {
+        observe: ObserveInput {
+            after_sequence: Some(after),
+            session_generation: Some(generation),
+            ..observe_input()
+        },
+        cwd: Some(f.cwd()),
+        resume: true,
+        ..AttachInput::default()
     };
-    let mut again = f.manager.observe(input).await.unwrap();
+    let mut again = f.manager.attach(input, "a").await.unwrap();
     let events = until(&mut again, |e| snapshot_of(e).is_some()).await;
     let snapshot = snapshot_of(&events[0]).unwrap();
     assert!(snapshot.incremental);

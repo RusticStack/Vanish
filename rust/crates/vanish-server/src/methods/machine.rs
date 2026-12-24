@@ -5,10 +5,9 @@ use std::sync::Arc;
 use vanish_contracts::{
     DiscoveredLocalServerList, Empty, HostResourcesSnapshot, LaunchEditorInput, Never,
     PreviewStopLocalServerError, PreviewStopLocalServerInput, ResourceTelemetryHistory,
-    ResourceTelemetryHistoryInput, ResourceTelemetryRetryResult, ServerProcessDiagnosticsResult,
-    ServerProcessResourceHistoryInput, ServerProcessResourceHistoryResult,
-    ServerSignalProcessInput, ServerSignalProcessResult, ShellOpenInEditorError,
-    SubscribeDiscoveredLocalServersInput, methods as m,
+    ResourceTelemetryHistoryInput, ResourceTelemetryRetryResult, ServerProcessResourceHistoryInput,
+    ServerProcessResourceHistoryResult, ServerSignalProcessInput, ServerSignalProcessResult,
+    ShellOpenInEditorError, SubscribeDiscoveredLocalServersInput, methods as m,
 };
 use vanish_machine::{Editors, HostResources, LocalServers, Processes};
 
@@ -35,13 +34,6 @@ pub(super) async fn resources(
     _: Empty,
 ) -> Result<HostResourcesSnapshot, Never> {
     Ok(server.machine.resources.read().await)
-}
-
-pub(super) async fn diagnostics(
-    server: Arc<Server>,
-    _: Empty,
-) -> Result<ServerProcessDiagnosticsResult, Never> {
-    Ok(server.machine.processes.diagnostics().await)
 }
 
 pub(super) async fn signal(

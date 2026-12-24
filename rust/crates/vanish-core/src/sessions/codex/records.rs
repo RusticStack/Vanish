@@ -195,14 +195,11 @@ fn additional_context(
     input: &TurnInput,
     mcp: Option<&McpSession>,
     effort: Option<&str>,
-    sharing: bool,
 ) -> Option<Map<String, Value>> {
     let application = |value: String| json!({ "kind": "application", "value": value });
     let mut context = Map::new();
     if let Some(mcp) = mcp {
-        // A shared ChatGPT plan has no native subagents.
-        let sections = orchestration_sections(!sharing);
-        for (index, section) in sections.into_iter().enumerate() {
+        for (index, section) in orchestration_sections().into_iter().enumerate() {
             // Numbered keys: Codex writes entries in key order.
             let key = format!("vanish_orchestration_{:02}", index + 1);
             context.insert(key, application(section));
@@ -256,12 +253,11 @@ pub(super) fn turn(
     models: &[ServerProviderModel],
     mcp: Option<&McpSession>,
     reasoning_summary: Option<String>,
-    sharing: bool,
 ) -> Turn {
     let selection = &input.model_selection;
     let policy = &input.runtime_policy;
     let effort = reasoning_effort(models, selection);
-    let context = additional_context(input, mcp, effort.as_deref(), sharing);
+    let context = additional_context(input, mcp, effort.as_deref());
     let has_prompt = !items.is_empty();
     let mut options = TurnOptions::new(
         native_thread_id,
@@ -275,8 +271,7 @@ pub(super) fn turn(
         ProviderInteractionMode::Default => Mode::Default,
     };
     options.reasoning_effort = effort;
-    // A shared ChatGPT plan rejects service tiers.
-    options.service_tier = service_tier(selection).filter(|_| !sharing);
+    options.service_tier = service_tier(selection);
     options.cyber_access_program = cyber_access_program(models, selection);
     options.reasoning_summary = reasoning_summary;
     options.additional_context = context.clone().map(Value::Object);

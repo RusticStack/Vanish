@@ -101,20 +101,9 @@ pub struct ServerProviderUsageLimits {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_credits: Option<ServerProviderResetCredits>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub external_usage: Option<ServerProviderUsageLimitsExternalUsage>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs_usage_access: Option<lit::True>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unavailable: Option<ServerProviderUsageLimitsUnavailable>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerProviderUsageLimitsExternalUsage {
-    #[serde(deserialize_with = "de_string")]
-    pub label: String,
-    #[serde(deserialize_with = "de_string")]
-    pub url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

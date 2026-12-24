@@ -95,7 +95,10 @@ impl Answer {
 fn addressed(server: &ServerTarget, request: Builder) -> Result<(&str, Builder), HttpError> {
     let authority = authority(&server.url).ok_or(HttpError::Address)?;
     let (name, value) = crate::connection::APP_HEADER;
-    Ok((authority, request.header("host", authority).header(name, value)))
+    Ok((
+        authority,
+        request.header("host", authority).header(name, value),
+    ))
 }
 
 /// Every request has a connection of its own: they are few, and long ones must not wait.

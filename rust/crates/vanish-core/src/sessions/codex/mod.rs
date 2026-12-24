@@ -56,9 +56,6 @@ pub struct CodexConfig {
     pub instance_id: ProviderInstanceId,
     /// How to start the app-server: program, `CODEX_HOME`, launch arguments and variables.
     pub launch: Launch,
-    /// The instance runs on a ChatGPT plan signed in to this app: no service tiers and no
-    /// native subagents.
-    pub subscription_sharing: bool,
     /// Instances with the same key resume each other's threads: `codex:home:<shared home>`.
     pub continuation_key: String,
     /// False for an instance the user turned off.

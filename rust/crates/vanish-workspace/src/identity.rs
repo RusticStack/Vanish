@@ -543,7 +543,9 @@ impl RepositoryIdentities {
     #[must_use]
     pub fn is_fresh(&self, cwd: &str) -> bool {
         let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        cache.get(cwd).is_some_and(|found| found.until > Instant::now())
+        cache
+            .get(cwd)
+            .is_some_and(|found| found.until > Instant::now())
     }
 
     /// The next answer for `cwd` comes from Git.

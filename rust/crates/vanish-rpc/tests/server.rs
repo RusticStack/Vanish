@@ -68,7 +68,6 @@ async fn streams_wait_for_acks_within_their_window() {
         ("count", 1, 4, 8, 4),
         ("terminal.attach", 1, 4, 64, 1),
         ("terminal.attach", KIB64, 4, 1, 1),
-        ("terminal.observe", KIB64, 4, 1, 1),
     ];
     for (tag, size, ack_window, limit, released) in cases {
         let mut served = serve(&format!("ackWindow={ack_window}")).await;
@@ -96,22 +95,20 @@ async fn streams_wait_for_acks_within_their_window() {
 #[tokio::test(start_paused = true)]
 async fn byte_windows_count_bytes_across_large_chunks() {
     const K: usize = 1024;
-    for tag in ["terminal.attach", "terminal.observe"] {
-        let mut served = serve("ackWindow=4").await;
-        let raw = &mut served.raw;
-        let sizes = [1, 40 * K, 40 * K, 40 * K, 40 * K, 32 * K, 64 * K, 32 * K];
-        let payload = json!({ "sizes": sizes, "pause": 50 });
-        raw.send(&request(1, tag, payload)).await;
-        // Two 40 KiB chunks pass the 64 KiB budget; a slow reader gets one more per Ack.
-        assert_eq!(prompt_first_ack(raw).await.len(), 2, "{tag}");
-        for _ in 0..4 {
-            assert_eq!(slow_ack(raw).await.len(), 1, "{tag}");
-        }
-        // 32 KiB and 64 KiB are in flight: acknowledging only the small one releases nothing.
-        assert_eq!(slow_ack(raw).await.len(), 0, "{tag}");
-        let last = slow_ack(raw).await;
-        assert_eq!(last[0]["_tag"], "Chunk", "{tag}");
+    let mut served = serve("ackWindow=4").await;
+    let raw = &mut served.raw;
+    let sizes = [1, 40 * K, 40 * K, 40 * K, 40 * K, 32 * K, 64 * K, 32 * K];
+    let payload = json!({ "sizes": sizes, "pause": 50 });
+    raw.send(&request(1, "terminal.attach", payload)).await;
+    // Two 40 KiB chunks pass the 64 KiB budget; a slow reader gets one more per Ack.
+    assert_eq!(prompt_first_ack(raw).await.len(), 2);
+    for _ in 0..4 {
+        assert_eq!(slow_ack(raw).await.len(), 1);
     }
+    // 32 KiB and 64 KiB are in flight: acknowledging only the small one releases nothing.
+    assert_eq!(slow_ack(raw).await.len(), 0);
+    let last = slow_ack(raw).await;
+    assert_eq!(last[0]["_tag"], "Chunk");
 }
 
 /// Acknowledges the first chunk promptly, which shows the server a round trip of 10 ms, and

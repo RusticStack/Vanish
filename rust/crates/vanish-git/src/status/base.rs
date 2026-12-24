@@ -327,7 +327,11 @@ impl Status {
         cancel: &CancellationToken,
     ) -> Result<Option<Base>, GitCommandError> {
         let configured_ref = self
-            .config_value(cwd, &format!("branch.{ref_name}.vanish-merge-base-ref"), cancel)
+            .config_value(
+                cwd,
+                &format!("branch.{ref_name}.vanish-merge-base-ref"),
+                cancel,
+            )
             .await?;
         if let Some(configured) = configured_ref
             && (configured.starts_with("refs/heads/") || configured.starts_with("refs/remotes/"))
@@ -478,7 +482,9 @@ impl Status {
         branch: &str,
         cancel: &CancellationToken,
     ) -> Result<Option<(String, String)>, GitCommandError> {
-        let base = self.base_without_upstream(cwd, branch, true, cancel).await?;
+        let base = self
+            .base_without_upstream(cwd, branch, true, cancel)
+            .await?;
         Ok(base.map(|base| (base.base_ref, base.comparison_ref)))
     }
 

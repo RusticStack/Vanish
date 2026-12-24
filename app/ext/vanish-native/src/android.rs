@@ -126,6 +126,8 @@ pub fn on_screen(wake: impl Fn() + Send + 'static) -> Option<Arc<Client>> {
     // A client that starts with a screen follows everything from the first connection on.
     host.visible |= host.client.is_none();
     let client = host.start()?;
+    // The client says once that changes wait, and may have said it to a screen that is gone.
+    wake();
     host.screen = Some(Box::new(wake));
     host.visible(true);
     Some(client)
