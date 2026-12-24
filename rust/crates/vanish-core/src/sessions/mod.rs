@@ -51,9 +51,9 @@ use crate::effects::Launches;
 #[cfg(doc)]
 use crate::model::ProviderErrorKind;
 use crate::model::{
-    ContinuationRequest, Error, EventBody, EventMeta, IngestInput, OpenSession, Opened,
-    ProviderAdapter, ProviderError, ProviderErrorKind as Kind, ProviderFacts, ProviderSession,
-    SessionFacts, StoredEvent, TurnInput, Update, Write,
+    ContinuationRequest, Error, EventBody, EventMeta, ImportOrigin, IngestInput, OpenSession,
+    Opened, ProviderAdapter, ProviderError, ProviderErrorKind as Kind, ProviderFacts,
+    ProviderSession, SessionFacts, StoredEvent, TurnInput, Update, Write,
 };
 use crate::store::reads;
 use crate::streams::Live;
@@ -360,13 +360,23 @@ impl Sessions {
         {
             return Ok(open);
         }
-        let thread_id = request.thread_id.clone();
-        request.fork_native_session = self
-            .shared
-            .env
-            .store
-            .read(move |conn| reads::import_fork_pending(conn, &thread_id))
-            .await?;
+        let native = (request.provider_thread.as_deref())
+            .and_then(|thread| thread.native_thread_ref.as_ref()?.native_id.clone())
+            .or_else(|| request.initial_native_thread_id.clone());
+        request.fork_native_session = match native {
+            Some(native_session_id) => {
+                let origin = ImportOrigin {
+                    driver: adapter.driver().clone(),
+                    native_session_id,
+                };
+                let thread_id = request.thread_id.clone();
+                let store = &self.shared.env.store;
+                store
+                    .read(move |conn| reads::import_fork_pending(conn, &thread_id, &origin))
+                    .await?
+            }
+            None => false,
+        };
         let cwd = request.runtime_policy.cwd.clone();
         let forking = request.fork_native_session;
         let thread_id = request.thread_id.clone();

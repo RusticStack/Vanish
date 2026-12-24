@@ -4,9 +4,9 @@ import { cx } from "./cx";
 /** A titled box of settings rows. */
 export function SettingsGroup(props: { title?: string; description?: string; actions?: JSX.Element; children: JSX.Element; class?: string }) {
   return (
-    <View class={cx("gap-2", props.class)}>
+    <View class={cx("gap-3", props.class)}>
       <If when={props.title}>
-        <View class="flex-row items-end gap-3 px-1">
+        <View class="flex-row items-end gap-3 px-4">
           <View class="min-w-0 flex-1 gap-0.5">
             <Text class="text-base font-semibold text-foreground" role="header">
               {props.title}

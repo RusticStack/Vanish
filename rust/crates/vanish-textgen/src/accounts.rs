@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use vanish_contracts::{ModelSelection, ServerProvider, ServerSettings};
 use vanish_providers::registry::Providers;
-use vanish_settings::Settings;
+use vanish_settings::settings::Settings;
 
 use crate::{Accounts, Antigravity, Claude, Opened, Program};
 
@@ -36,7 +36,10 @@ impl Accounts for ServerAccounts {
         let missing = || format!("No provider instance registered for id '{id}'.");
         let account = self.providers.account(id).ok_or_else(missing)?;
         let program = if let Some(claude) = account.claude() {
-            let options = selection.options.as_ref().map_or(&[][..], |options| &options.0);
+            let options = selection
+                .options
+                .as_ref()
+                .map_or(&[][..], |options| options.0.as_slice());
             let model = claude.catalog(Some(cwd)).compile(&selection.model, options);
             let settings = claude.launch_settings(Some(project));
             Program::Claude(Claude {
@@ -49,8 +52,9 @@ impl Accounts for ServerAccounts {
                 ultracode: model.ultracode,
                 settings: settings.map_err(|error| error.to_string())?,
             })
-        } else if let Some(launch) = account.codex_launch(cwd) {
-            Program::Codex(launch)
+        } else if let Some(codex) = account.codex() {
+            let launch = codex.ready(cwd).await;
+            Program::Codex(launch.map_err(|error| error.to_string())?)
         } else if let Some(agy) = account.antigravity() {
             let unusable = || "This Antigravity account cannot be started.".to_owned();
             Program::Antigravity(Antigravity {

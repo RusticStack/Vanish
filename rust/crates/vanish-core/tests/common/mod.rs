@@ -5,10 +5,35 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 use vanish_contracts::{ApplicationProjectEvent, CommandId, DateTimeUtc, ProjectId};
-use vanish_core::model::{DomainEvent, EventExt as _, ProjectCommit, Write};
+use std::sync::Arc;
+
+use serde_json::json;
+use vanish_core::Env;
+use vanish_core::model::{DomainEvent, EventExt as _, IdRequest, IdSource, ProjectCommit, Write};
 use vanish_core::store::Store;
-use vanish_core::testing::decode;
+use vanish_core::testing::{FixedClock, FixedSettings, decode};
 use vanish_db::Database;
+
+struct NoIds;
+
+impl IdSource for NoIds {
+    fn allocate(&self, _: IdRequest<'_>) -> String {
+        "unused".to_owned()
+    }
+}
+
+/// What reading needs of an environment: the store.
+pub fn env(store: Store) -> Env {
+    let time = decode(&json!("2026-01-01T00:00:00.000Z"), "time").unwrap();
+    Env {
+        store,
+        clock: Arc::new(FixedClock(time)),
+        ids: Arc::new(NoIds),
+        settings: Arc::new(FixedSettings(Arc::new(
+            decode(&json!({}), "settings").unwrap(),
+        ))),
+    }
+}
 
 pub async fn empty_store() -> (tempfile::TempDir, Store) {
     let dir = tempfile::tempdir().unwrap();
