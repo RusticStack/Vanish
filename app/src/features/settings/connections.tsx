@@ -84,6 +84,7 @@ function LoadBalancing(props: { machines: readonly Machine[] }) {
 
 export function ConnectionsPage() {
   const data = connectionsData();
+  const phase = computed(() => data.phase());
   const adding = signal(false);
   const refreshing = signal(false);
   const of = (kind: Machine["kind"]) => pinnedFirst(data.machines().filter((machine) => machine.kind === kind));
@@ -98,7 +99,7 @@ export function ConnectionsPage() {
       title="Environments"
       description="The computers your projects and agents run on."
       actions={
-        data.phase() === "ready" ? (
+        phase() === "ready" ? (
           <View class="flex-row items-center gap-1">
             <Button size="icon-sm" variant="ghost-muted" icon="refresh-cw" loading={refreshing()} accessibilityLabel="Look for computers again" hint="Look again" onPress={() => void refresh()} />
             <Button size="sm" variant="outline" icon="plus" label="Add server" onPress={() => adding.set(true)} />
@@ -106,13 +107,13 @@ export function ConnectionsPage() {
         ) : undefined
       }
     >
-      {data.phase() === "loading" ? (
+      {phase() === "loading" ? (
         <View class="gap-3 rounded-2xl border border-border bg-card p-4" accessibilityLabel="Loading computers">
           <Skeleton class="h-4 w-40" />
           <Skeleton class="h-4 w-full" />
           <Skeleton class="h-4 w-2/3" />
         </View>
-      ) : data.phase() === "failed" ? (
+      ) : phase() === "failed" ? (
         <EmptyState class="min-h-80" icon="circle-alert" title="Computers could not be loaded" description={data.message() ?? undefined} actions={<Button variant="outline" icon="refresh-cw" label="Try again" loading={refreshing()} onPress={() => void refresh()} />} />
       ) : (
         <View class="gap-6">

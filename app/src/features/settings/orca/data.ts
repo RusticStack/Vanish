@@ -57,6 +57,10 @@ export interface OrcaScan {
   reasons: readonly string[];
   leftOut: readonly { what: string; reason: string }[];
   warnings: readonly string[];
+  /** Keys of what is in Vanish already. */
+  present?: readonly string[];
+  /** Keys of what was moved earlier and removed in Vanish since: it comes back only when asked for. */
+  removed?: readonly string[];
 }
 
 export interface OrcaChoices {
@@ -83,7 +87,7 @@ export interface OrcaData {
 
   /** Reads what Orca has. Forgets the last report. */
   look(): Promise<void>;
-  /** Moves what was chosen. Items that are in Vanish already are not added twice. */
+  /** Moves what was chosen. What is in Vanish already is not added twice; its chats are brought up to date. */
   move(choices: OrcaChoices): Promise<void>;
   /** Stops after the item at hand. What was moved stays, and the next time goes on from there. */
   stop(): void;

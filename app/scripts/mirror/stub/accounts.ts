@@ -1,0 +1,37 @@
+// Stands in for ext/vanish-native/src/accounts.rs: only the shapes, because the pages show the
+// invented accounts of features/settings/accounts/fixture.ts.
+type Agent = "claude" | "codex" | "antigravity";
+export interface AccountVariable { name: string; value: string; sensitive: boolean }
+export interface AccountSetting { key: string; value: string }
+export interface AccountModel { slug: string; name: string; isCustom: boolean; hidden: boolean; favorite: boolean; optionsFrom?: string | null; notes: string[] }
+export interface LimitWindow { id: string; kind: "session" | "weekly" | "monthly" | "other"; label: string; usedPercent: number; resetsAt?: number | null }
+export interface AccountLimits { checkedAt: number; windows: LimitWindow[]; needsUsageAccess: boolean; unavailable?: "unsupported" | "probeFailed" | null; message?: string | null }
+export interface ProgramUpdate { latestVersion?: string | null; canUpdate: boolean; command?: string | null; required: boolean; phase: "idle" | "running" | "failed"; message?: string | null }
+export interface Account {
+  id: string; provider: Agent; name?: string | null; color?: string | null; enabled: boolean; defaultModel?: string | null; builtIn: boolean; changed: boolean;
+  installed: boolean; canInstall: boolean; version?: string | null; status: "checking" | "ready" | "warning" | "error"; auth: "authenticated" | "unauthenticated" | "unknown";
+  email?: string | null; plan?: string | null; message?: string | null; usageAccess: boolean; models: AccountModel[]; environment: AccountVariable[]; settings: AccountSetting[];
+  limits?: AccountLimits | null; update?: ProgramUpdate | null;
+}
+export interface ServerAccounts { server: string; loaded: boolean; failure?: string | null; checkedAt?: number | null; accounts: Account[] }
+export interface AccountEdit { name?: string | null; color?: string | null; enabled?: boolean | null; usageAccess?: boolean | null; environment?: AccountVariable[] | null; settings?: AccountSetting[] | null }
+export interface AccountsModule {
+  now(): ServerAccounts[]; onChange(listener: (accounts: ServerAccounts[]) => void): () => void;
+  refresh(server: string): Promise<void>; add(server: string, provider: Agent, name: string, color: string | null): Promise<string>;
+  change(server: string, id: string, edit: AccountEdit): Promise<void>; remove(server: string, id: string): Promise<void>; setDefault(server: string, id: string | null): Promise<void>;
+  hideModels(server: string, id: string, slugs: string[], hidden: boolean): Promise<void>; setFavorite(server: string, id: string, slug: string, favorite: boolean): Promise<void>;
+  moveModel(server: string, id: string, slug: string, down: boolean): Promise<void>; addModel(server: string, id: string, slug: string): Promise<void>;
+  editModel(server: string, id: string, slug: string, name: string, optionsFrom: string | null): Promise<void>; removeModel(server: string, id: string, slug: string): Promise<void>;
+  startSignIn(server: string, id: string, method: string | null): Promise<void>; finishSignIn(server: string, id: string, flow: string, pasted: string): Promise<void>;
+  answerSignIn(server: string, id: string, flow: string, interaction: string, values: AccountSetting[]): Promise<void>; cancelSignIn(server: string, id: string, flow: string): Promise<void>; signOut(server: string, id: string): Promise<void>;
+  install(server: string, id: string): Promise<void>; cancelInstall(server: string, id: string, operation: string): Promise<void>; update(server: string, id: string): Promise<void>;
+}
+export interface SignInInteraction { step: "browser" | "deviceCode" | "credentials"; id: string; url: string; accepts?: "code" | "url" | null; code: string; fields: { name: string; label: string; secret: boolean }[] }
+export interface SignInState { phase: "idle" | "starting" | "waiting" | "verifying" | "succeeded" | "failed" | "cancelled"; flow?: string | null; message?: string | null; methods: { id: string; name: string; description?: string | null }[]; interaction?: SignInInteraction | null }
+export interface InstallState { phase: "idle" | "downloading" | "extracting" | "verifying" | "failed"; operation?: string | null; downloadedBytes: number; totalBytes?: number | null; message?: string | null }
+
+export const Accounts = new Proxy({}, { get: () => { throw new Error("Accounts is not in the stand-in"); } }) as AccountsModule;
+declare class Followed<T> { constructor(server: string, id: string); now(): T; onChange(listener: (state: T) => void): () => void; dispose(): void }
+const missing = class { constructor() { throw new Error("not in the stand-in"); } };
+export const SignIn = missing as unknown as typeof Followed<SignInState>;
+export const ProgramInstall = missing as unknown as typeof Followed<InstallState>;

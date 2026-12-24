@@ -1,26 +1,23 @@
 // The vendor's program on a computer: whether it is there, and getting or updating it.
-import { computed, Text, View } from "nsh";
-import { confirm } from "../../../shell/api";
-import { Button, Icon, Menu, Progress, SettingsRow } from "../../../ui";
-import type { Account } from "./data";
+import { computed, Text, untracked, View } from "nsh";
+import { Button, Icon, Progress, SettingsRow } from "../../../ui";
+import type { Account, ProgramUpdate } from "./data";
 import { attempt, openWebPage, useCopy } from "./parts";
 import { accountsData } from "./source";
-import { installText, isInstalling, programNames, versionLabel } from "./words";
+import { guides, isInstalling, programNames, programText, versionLabel } from "./words";
 
-/** Installed or not, with a download that can be cancelled. */
+/** Installed or not, with an installation that can be stopped. */
 export function ProgramRow(props: { server: string; account: Account }) {
   const data = accountsData();
-  const provider = () => props.account.provider;
-  const state = () => data.install(props.server, provider());
-  const name = () => programNames[provider()];
-  const install = () => void attempt(`Could not install ${name()}`, () => data.startInstall(props.server, provider()));
-  const remove = async () => {
-    const program = name();
-    if (!(await confirm({ title: `Remove ${program} from this computer?`, description: "Only the copy that Vanish downloaded. Accounts and chats stay.", confirmLabel: "Remove", destructive: true }))) return;
-    void attempt(`Could not remove ${program}`, () => data.removeProgram(props.server, provider()));
+  const state = data.install(untracked(() => props.server), untracked(() => props.account.id));
+  const name = () => programNames[props.account.provider];
+  const install = () => void attempt(`Could not install ${name()}`, () => data.startInstall(props.server, props.account.id));
+  const cancel = () => {
+    const { operation } = untracked(state);
+    if (operation) void attempt("Could not stop the installation", () => data.cancelInstall(props.server, props.account.id, operation));
   };
   const installing = computed(() => isInstalling(state()));
-  const installed = computed(() => state().phase === "installed");
+  const installable = computed(() => !props.account.installed && props.account.canInstall && props.account.status !== "checking");
   const share = () => {
     const { downloadedBytes, totalBytes, phase } = state();
     return phase === "downloading" && totalBytes ? (downloadedBytes / totalBytes) * 100 : undefined;
@@ -28,26 +25,16 @@ export function ProgramRow(props: { server: string; account: Account }) {
   return (
     <SettingsRow
       title={name()}
-      description={installText(state(), props.account.version)}
+      description={programText(props.account, state())}
       below={installing() ? <Progress accessibilityLabel={`Installing ${name()}`} value={share()} /> : undefined}
     >
       <View class="max-w-full flex-row flex-wrap items-center gap-2">
         {installing() ? (
-          <Button size="sm" variant="outline" label="Cancel" accessibilityLabel="Cancel installation" onPress={() => void attempt("Could not cancel the installation", () => data.cancelInstall(props.server, provider()))} />
-        ) : installed() ? (
-          <Menu
-            align="end"
-            trigger={<Button size="icon-sm" variant="ghost-muted" icon="ellipsis" accessibilityLabel={`More for ${name()}`} hint="More" />}
-            items={[
-              { label: "Reinstall", icon: "download", onSelect: install },
-              { label: "Open guide", icon: "external-link", onSelect: () => void openWebPage(state().documentationUrl) },
-              state().canRemove && { label: "Remove…", icon: "trash-2", destructive: true, onSelect: () => void remove() },
-            ]}
-          />
+          <Button size="sm" variant="outline" label="Cancel" accessibilityLabel="Cancel installation" onPress={cancel} />
         ) : (
           <>
-            <Button size="sm" variant="ghost-muted" icon="external-link" label="Guide" accessibilityLabel={`Installation guide for ${name()}`} onPress={() => void openWebPage(state().documentationUrl)} />
-            <Button size="sm" icon="download" label={state().phase === "failed" ? "Try again" : "Install"} accessibilityLabel={`Install ${name()}`} onPress={install} />
+            <Button size="sm" variant="ghost-muted" icon="external-link" label="Guide" accessibilityLabel={`Installation guide for ${name()}`} onPress={() => void openWebPage(guides[props.account.provider])} />
+            {installable() ? <Button size="sm" icon="download" label={state().phase === "failed" ? "Try again" : "Install"} accessibilityLabel={`Install ${name()}`} onPress={install} /> : null}
           </>
         )}
       </View>
@@ -63,18 +50,23 @@ export function UpdateRow(props: { server: string; account: Account }) {
   const { copied, copy } = useCopy();
   const command = computed(() => (update() && update()!.phase !== "running" ? update()!.command : null));
   const canUpdate = computed(() => update()?.canUpdate ?? false);
-  const start = () => void attempt(`Could not update ${name()}`, () => data.updateProgram(props.server, props.account.provider));
+  const versions = (found: ProgramUpdate) => {
+    const now = versionLabel(props.account.version) ?? "Unknown version";
+    const step = found.latestVersion ? `${now} → ${versionLabel(found.latestVersion)}` : now;
+    return found.required && found.message ? `${found.message} ${step}` : step;
+  };
+  const start = () => void attempt(`Could not update ${name()}`, () => data.updateProgram(props.server, props.account.id));
   return (
     <If when={update()}>
       {(found) => (
         <SettingsRow
-          title={found().required ? "This version is too old" : "Update available"}
+          title={found().required ? "This version does not work" : "Update available"}
           description={
             found().phase === "running"
-              ? `Updating to ${versionLabel(found().latestVersion)}…`
+              ? `Updating${found().latestVersion ? ` to ${versionLabel(found().latestVersion)}` : ""}…`
               : found().phase === "failed"
                 ? (found().message ?? "The update did not finish. The old version still works.")
-                : `${versionLabel(props.account.version) ?? "Unknown version"} → ${versionLabel(found().latestVersion)}`
+                : versions(found())
           }
           below={
             command() ? (

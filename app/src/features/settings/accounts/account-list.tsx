@@ -22,7 +22,7 @@ export function AccountList(props: { server: string; accounts: readonly Account[
   const data = accountsData();
   return (
     <View class={cx("shrink-0", props.class)} role="list" accessibilityLabel="Accounts">
-      <Each of={props.accounts} key={(account) => account.id}>
+      <Each of={props.accounts} key={(account) => `${props.server}/${account.id}`}>
         {(account) => (
           <View class={cx("min-h-16 flex-row items-center gap-3 border-b border-border pr-4", props.selected === account().id ? "bg-accent" : "hover:bg-accent")}>
             <Press
@@ -37,7 +37,7 @@ export function AccountList(props: { server: string; accounts: readonly Account[
                   <Text class="min-w-0 shrink text-sm font-medium text-foreground truncate">{account().name}</Text>
                   {account().version && account().enabled ? <Text class="text-2xs text-muted-foreground">{versionLabel(account().version)}</Text> : null}
                   {account().update && account().enabled ? (
-                    <View tooltip={tooltip(account().update!.required ? "This version is too old" : "Update available")}>
+                    <View tooltip={tooltip(account().update!.required ? "This version does not work" : "Update available")}>
                       <Icon name={account().update!.required ? "triangle-alert" : "circle-arrow-up"} size="xs" tone={account().update!.required ? "warning" : "info"} />
                     </View>
                   ) : null}

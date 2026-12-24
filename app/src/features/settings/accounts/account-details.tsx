@@ -96,7 +96,7 @@ export function AccountDetails(props: { server: string; account: Account; severa
   const resettable = computed(() => props.account.builtIn && props.account.changed);
   const reset = async () => {
     const { id, name } = props.account;
-    if (!(await confirm({ title: `Reset “${name}”?`, description: "Its name, color, program settings and variables go back to how they came, and it is turned off. The sign-in stays.", confirmLabel: "Reset", destructive: true }))) return;
+    if (!(await confirm({ title: `Reset “${name}”?`, description: "Its name, color, program settings and variables go back to how they came. The sign-in stays.", confirmLabel: "Reset", destructive: true }))) return;
     void attempt("Could not reset the account", () => data.reset(props.server, id));
   };
   const remove = async () => {
