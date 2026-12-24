@@ -4,7 +4,7 @@
 //! `AntigravityProtocol.ts` and the version parts of `AntigravityConfig.ts`.
 
 use std::collections::{BTreeMap, HashSet};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt::{self, Write as _};
 use std::path::{Path, PathBuf};
 
@@ -245,6 +245,25 @@ pub fn launch(
             .filter(|sign_in| **sign_in != SignIn::Google)
             .map(SignIn::method),
     }
+}
+
+/// The names of the MCP servers `agy` itself starts for `launch`, from the settings of its
+/// folder. Empty when there are none or they cannot be read.
+#[must_use]
+pub fn configured_mcp_servers(launch: &Launch) -> HashSet<String> {
+    let Some(home) = launch.env.get(OsStr::new("GEMINI_HOME")) else {
+        return HashSet::new();
+    };
+    let path = Path::new(home).join("config").join("mcp_config.json");
+    let config: Value = std::fs::read(path)
+        .ok()
+        .and_then(|text| serde_json::from_slice(&text).ok())
+        .unwrap_or_default();
+    let servers = config["mcpServers"].as_object().into_iter().flatten();
+    servers
+        .filter(|(_, server)| server["disabled"] != true)
+        .map(|(name, _)| name.clone())
+        .collect()
 }
 
 /// Older releases keep one Google sign-in for every profile of the computer, so two accounts

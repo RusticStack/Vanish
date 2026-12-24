@@ -12,7 +12,8 @@ Open `tasks::ScheduledTasks` and `workflow::Workflows` over the one database wit
 - keep the value of `Workflows::watch_files`;
 - send `/api/hooks/{id}/{token}` to `handle_hook`, with both parts percent-decoded once;
 - implement `host::Host` (projects, threads, sends, agent turns, secrets, settings, notifications);
-- pass the server's one `GitHub` in `workflow::Config`, so quota and pauses are shared;
+- answer `Host::follow_pull_request` from the sweep that reads the pull requests of chats
+  (`vanish_core::pulls::PullRequests::follow`), so a wait costs no request of its own;
 - call `delete_for_thread` and `move_thread_tasks` when threads go or move;
 - notify that `Notify` when a setting this crate reads changes.
 
@@ -39,13 +40,11 @@ that runs a command. TypeScript workflow files are reported as not loaded.
 - No run is ever `retired`: each keeps its file.
 - Every accepted task delivery survives a restart, not only coalesced ones.
 - JSON integers beyond 64 bits lose digits in webhook placeholders.
-- `wait_pull_request` looks once a minute for each wait with `GitHub::detail`, not through the pull
-  request watch's batched sweep.
 
 ## Not tested
 
-- `wait_pull_request` against GitHub. A stand-in `gh` covers one merged pull request; waiting on
-  checks, a second look a minute later and rate-limit pauses have no end-to-end test.
+- `wait_pull_request` against GitHub: the tests send the readings themselves, and vanish-core tests
+  that a follower gets them.
 - `run_now`, webhook delivery log listing, token rotation, thread-bound tasks with a busy thread,
   steering, `delete_for_thread`, `move_thread_tasks`, saving and deleting definitions, watchers.
 - Linux.

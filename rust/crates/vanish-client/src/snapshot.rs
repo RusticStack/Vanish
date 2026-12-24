@@ -16,6 +16,8 @@ pub struct ServerSnapshot {
     pub connection: ConnectionStatus,
     /// Server config and settings, once a connection or the cache delivered them.
     pub config: Option<Arc<ServerConfig>>,
+    /// How many milliseconds its clock is ahead of this computer's. 0 while both agree.
+    pub clock_ahead: i64,
     pub chats: ChatList,
     /// Why notifications cannot come from this server.
     pub notifications_error: Option<String>,
@@ -41,5 +43,7 @@ pub struct PendingMessage {
     pub text: String,
     /// The attachments as they were given to send.
     pub attachments: Arc<Vec<serde_json::Value>>,
+    /// What else the message carries, as it was given to send.
+    pub context: Option<Arc<serde_json::Value>>,
     pub created_at: vanish_contracts::DateTimeUtc,
 }

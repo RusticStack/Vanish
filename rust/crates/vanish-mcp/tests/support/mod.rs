@@ -165,7 +165,6 @@ impl World {
             wake,
             workflow::Config {
                 directory: state.join("workflows"),
-                github,
             },
         );
         let projects = Projects::new(vanish_projects::Deps {

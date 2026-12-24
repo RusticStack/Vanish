@@ -1,5 +1,5 @@
 // What an opened line of work shows.
-import { cleanup, computed, effect, Scroll, Text, View, type JSX } from "nsh";
+import { cleanup, computed, effect, Scroll, signal, Text, View, type JSX } from "nsh";
 import { DiffView, TextView } from "nsh/base";
 import { ChatOutput, type ChatCommand, type ChatDetail, type ChatEdit, type ChatField, type ChatMissing, type ChatOutputText, type ChatQuestions, type ChatRead, type ChatRun, type ChatSearch, type ChatTodo, type ChatTool, type ChatWeb } from "vanish-native";
 import { fileMenu, openDiff, openFile } from "../../shell/files";
@@ -8,7 +8,8 @@ import { Button, ContextMenu, cx, Icon, type IconName } from "../../ui";
 import type { Asset } from "./assets";
 import { AnswerFiles } from "./attachments";
 import { Picture } from "./images";
-import { openWeb } from "./links";
+import { Grip } from "./grip";
+import { openWeb } from "./web";
 import { Markdown } from "./markdown";
 import { CopyButton, Follow, Quiet, TextButton } from "./parts";
 import { dataOf, once, type ChatView } from "./view";
@@ -56,7 +57,13 @@ function Printed(props: { output: ChatOutputText }) {
   );
 }
 
-function Output(props: { output: ChatOutputText; running: boolean }) {
+function Output(props: { view: ChatView; line: string; output: ChatOutputText; running: boolean }) {
+  const chosen = () => props.view.kept<number | null>(`height:${props.line}`, null);
+  const shown = signal(0);
+  const resize = (height: number | null) => {
+    props.view.hold();
+    chosen().set(height);
+  };
   return (
     <If
       when={props.output.plain}
@@ -69,13 +76,14 @@ function Output(props: { output: ChatOutputText; running: boolean }) {
       }
     >
       <View class="group border-t border-border">
-        <Follow live={props.running} class="max-h-80" contentClass="px-3 py-1.5" label="Output">
+        <Follow live={props.running} class={chosen()() === null ? "max-h-80" : undefined} height={chosen()()} contentClass="px-3 py-1.5" label="Output" onHeight={shown.set}>
           <If when={props.output.cut}><Quiet>Earlier output not shown</Quiet></If>
           <Printed output={props.output} />
         </Follow>
         <View class="absolute right-2 top-1 select-none rounded-md bg-code opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
           <CopyButton label="Copy output" text={() => props.output.plain} />
         </View>
+        <Grip label="Resize command output" height={shown} onResize={resize} />
       </View>
     </If>
   );
@@ -133,22 +141,22 @@ export function Command(props: { view: ChatView; line: string; command: ChatComm
         </View>
       </View>
       <Each of={follows() ? [props.command.item] : []} key={(item) => item}>
-        {(item) => <Running server={props.view.chat!.server} thread={props.command.thread ?? props.view.chat!.thread} item={once(item)} before={props.command.output} />}
+        {(item) => <Running view={props.view} line={props.line} server={props.view.chat!.server} thread={props.command.thread ?? props.view.chat!.thread} item={once(item)} before={props.command.output} />}
       </Each>
       <If when={!follows()}><Absent view={props.view} line={props.line} detail={props.command} class="border-t border-border px-3 py-1.5" /></If>
-      <If when={!follows() && !props.command.loading && !props.command.missing}><Output output={props.command.output} running={props.command.running} /></If>
+      <If when={!follows() && !props.command.loading && !props.command.missing}><Output view={props.view} line={props.line} output={props.command.output} running={props.command.running} /></If>
     </View>
   );
 }
 
 /** What a command prints now. The row itself only learns the end of it. */
-function Running(props: { server: string; thread: string; item: string; before: ChatOutputText }) {
+function Running(props: { view: ChatView; line: string; server: string; thread: string; item: string; before: ChatOutputText }) {
   const source = new ChatOutput(props.server, props.thread, props.item);
   cleanup(() => source.dispose());
   const live = liveValue({ now: () => source.now(), onChange: (listener) => source.onChange(listener) });
   return (
     <If when={live().started || !live().error} else={<View class="border-t border-border px-3 py-1.5"><Quiet failed>{`Couldn't load output: ${live().error}`}</Quiet></View>}>
-      <Output output={live().started ? live().output : props.before} running />
+      <Output view={props.view} line={props.line} output={live().started ? live().output : props.before} running />
     </If>
   );
 }
@@ -284,7 +292,7 @@ function finder(pattern: string | null | undefined): RegExp | null {
   try {
     return new RegExp(pattern, "g");
   } catch {
-    return new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\function Search(props: { view: ChatView; search: ChatSearch }) {"), "g");
+    return new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, (sign) => `\\${sign}`), "g");
   }
 }
 
@@ -389,10 +397,20 @@ function Todo(props: { todo: ChatTodo }) {
 
 function Field(props: { field: ChatField }) {
   return (
-    <Text style={size()} class={mono}>
-      <Text class="text-muted-foreground">{`${props.field.name} `}</Text>
-      <Text class="text-foreground/85">{props.field.value}</Text>
-    </Text>
+    <If
+      when={props.field.json}
+      else={
+        <Text style={size()} class={mono}>
+          <Text class="text-muted-foreground">{`${props.field.name} `}</Text>
+          <Text class="text-foreground/85">{props.field.value}</Text>
+        </Text>
+      }
+    >
+      <View class="gap-0.5">
+        <If when={props.field.name}>{(name) => <Text style={size()} class={cx(mono, "text-muted-foreground")}>{name()}</Text>}</If>
+        <Box label={props.field.name || "Arguments"}><Code code={props.field.value} language="json" /></Box>
+      </View>
+    </If>
   );
 }
 

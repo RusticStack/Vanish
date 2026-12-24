@@ -113,6 +113,7 @@ impl Home {
                 threads: Arc::new(chats.collect()),
                 ..ChatList::default()
             },
+            clock_ahead: 0,
             notifications_error: None,
         }
     }

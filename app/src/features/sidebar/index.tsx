@@ -1,6 +1,6 @@
 // The list of projects and threads.
 import { computed, List, Text, untracked, View, type Bounds, type ListRef } from "nsh";
-import { registerRegion } from "../../shell/api";
+import { focusWithin, registerRegion } from "../../shell/api";
 import { Button, Skeleton } from "../../ui";
 import { lastUndo, undo } from "./actions";
 import { addProject } from "./add-project";
@@ -84,9 +84,10 @@ export function Sidebar() {
   const push = useShelfPush();
   useOptions();
   useRowMotion();
-  registerRegion("sidebar", () => (list ? list.focus() : focusSearch()));
+  const inside = focusWithin();
+  registerRegion("sidebar", () => (list ? list.focus() : focusSearch()), inside.focused);
   return (
-    <View class="min-h-0 flex-1">
+    <View class="min-h-0 flex-1" {...inside.handlers}>
       <Header />
       <RecentSearches />
       <If when={query().trim() === ""} else={<SearchResults />}>
