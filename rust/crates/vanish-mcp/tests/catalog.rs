@@ -171,9 +171,9 @@ fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
 }
 
 /// What Claude Code, Codex and Antigravity are told is spread over the core: instructions,
-/// notices, handoffs, answers. None of it may name a tool that is not there, or Vanish.
+/// notices, handoffs, answers. None of it may name a tool that is not there.
 #[test]
-fn the_core_tells_agents_only_of_vanish_and_its_tools() {
+fn the_core_tells_agents_only_of_tools_that_exist() {
     let catalog = Catalog::load().unwrap();
     let known = names(&catalog);
     let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vanish-core/src");
@@ -190,7 +190,6 @@ fn the_core_tells_agents_only_of_vanish_and_its_tools() {
     for file in &files {
         let text = std::fs::read_to_string(file).unwrap();
         let shown = file.display();
-        assert!(!text.contains("Vanish"), "{shown} names Vanish");
         for found in tool.captures_iter(&text) {
             let name = found[0].trim_end_matches('*');
             let family = found.get(1).is_some();

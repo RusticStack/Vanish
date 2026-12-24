@@ -62,10 +62,11 @@ fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
     let unknown = peer.call::<m::ToolsList>(json!({ "threadId": "nobody" })).unwrap_err();
     assert!(format!("{unknown:?}").contains("Couldn't read thread nobody."), "{unknown:?}");
 
-    // The tools of agents are there, for who has a chat's token.
+    // The tools of agents are there, also for a program of the user's without a chat's token,
+    // whose message only lacks its type here. A wrong token is refused.
     let app = "x-vanish-app: agent\r\n";
     assert_eq!(program.http("POST", "/mcp", "").0, 403);
-    assert_eq!(program.http("POST", "/mcp", app).0, 401);
+    assert_eq!(program.http("POST", "/mcp", app).0, 415);
     let forged = format!("{app}Authorization: Bearer forged\r\n");
     assert_eq!(program.http("POST", "/mcp", &forged).0, 401);
 

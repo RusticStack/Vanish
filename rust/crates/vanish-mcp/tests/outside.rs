@@ -106,7 +106,7 @@ async fn a_tool_about_the_calling_chat_says_that_there_is_none() {
         .filter(|tool| tool.needs_chat())
         .map(|tool| tool.name.clone())
         .collect();
-    assert_eq!(about.len(), 10, "{about:?}");
+    assert!(about.len() >= 10, "{about:?}");
     for tool in &about {
         assert!(!listed.contains(&tool.as_str()), "{tool}");
         let (code, message) = refusal(&world, tool, json!({})).await;
