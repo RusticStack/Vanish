@@ -137,9 +137,11 @@ async fn a_completed_run_releases_held_messages_of_agents() -> Outcome {
             ["interrupted", "queued", "queued"]
         );
 
-        server.write(&thread, "Something else.", json!({})).await?;
+        // The user's own message would let the whole queue go: they looked at it.
+        let by_agent = json!({ "createdBy": "agent", "creationSource": "mcp" });
+        server.write(&thread, "Something else.", by_agent).await?;
         let turn = server.turn().await;
-        assert_eq!(turn.text(), "Something else.");
+        assert!(turn.text().ends_with("Something else."), "{}", turn.text());
         if restart {
             server.stop_reacting();
         }
@@ -149,7 +151,8 @@ async fn a_completed_run_releases_held_messages_of_agents() -> Outcome {
             server = server.crash().await.start().await?;
         }
         let released = server.turn().await;
-        assert_eq!(released.text(), "From an agent.");
+        let text = released.text();
+        assert!(text.ends_with("From an agent."), "{text}");
         released.complete().await;
         server.stays_quiet().await;
         let queued = server.stored().await;

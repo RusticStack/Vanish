@@ -959,7 +959,8 @@ impl Server {
         }))
         .await?;
         let turn = self.turn().await;
-        assert_eq!(turn.text(), task);
+        // A line before it says which agent sent it.
+        assert!(turn.text().ends_with(task), "{}", turn.text());
         Ok(turn)
     }
 
@@ -999,7 +1000,9 @@ impl Server {
                 let quiet = tokio::time::timeout(SILENCE, published.recv())
                     .await
                     .is_err();
-                if quiet && self.open_effects().await == 0 {
+                // A start the test holds up stays open.
+                let held = i64::from(self.starts.try_lock().is_err());
+                if quiet && self.open_effects().await <= held {
                     return;
                 }
             }

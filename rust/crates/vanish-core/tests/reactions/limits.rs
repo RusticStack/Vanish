@@ -192,22 +192,20 @@ async fn a_refused_continuation_waits_and_gives_up() -> Outcome {
     let mut server = Server::new(resuming()).await?;
     let (thread, _) = limited(&mut server, "limited").await;
     server.skip(HOUR);
-    let mut continuations = 0;
-    loop {
+    for pause in [2 * MINUTE, 5 * MINUTE, 15 * MINUTE] {
         server.turn().await.reach_limit(None).await;
-        continuations += 1;
+        server.settled().await;
+        server.skip(pause - MINUTE);
         server.stays_quiet().await;
-        if server.stored().await.thread(&thread)["limitRecovery"]["runId"]
-            != server.stored().await.runs.last().expect("a run")["id"]
-        {
-            break;
-        }
-        assert!(continuations < 10, "never gives up");
-        server.skip(DAY);
+        server.skip(MINUTE);
     }
-    assert_eq!(continuations, 4, "the first one and three more");
-    server.skip(DAY);
-    server.stays_quiet().await;
+    server.turn().await.reach_limit(None).await;
+    for _ in 0..2 {
+        server.skip(DAY);
+        server.stays_quiet().await;
+    }
+    let again = [WORK, GO_ON, GO_ON, GO_ON, GO_ON];
+    assert_eq!(server.stored().await.sent(&thread), again);
     Ok(())
 }
 
