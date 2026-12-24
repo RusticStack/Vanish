@@ -47,10 +47,10 @@ impl Chooser<'_> {
     fn is_on(&self, id: &ProviderInstanceId) -> bool {
         let in_project = self.in_project(|o| o.provider_instances.as_ref()?.get(id)?.enabled);
         in_project.unwrap_or_else(|| {
-            self.settings.provider_instances.get(id).map_or_else(
-                || id.as_str() != ANTIGRAVITY,
-                is_enabled,
-            )
+            self.settings
+                .provider_instances
+                .get(id)
+                .map_or_else(|| id.as_str() != ANTIGRAVITY, is_enabled)
         })
     }
 
