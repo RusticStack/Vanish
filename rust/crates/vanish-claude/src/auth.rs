@@ -69,8 +69,7 @@ fn command(executable: &Path, account: &Account, args: &[&str], cwd: &Path) -> C
 
 /// Runs a short `claude auth` command; `None` when it cannot run or takes too long.
 async fn run(executable: &Path, account: &Account, args: &[&str]) -> Option<(bool, Vec<u8>)> {
-    let home = crate::account::expand_home("~");
-    let mut command = command(executable, account, args, &home);
+    let mut command = command(executable, account, args, &account.home());
     command.stdin(Stdio::null());
     let work = async {
         let mut child = command.spawn().ok()?;

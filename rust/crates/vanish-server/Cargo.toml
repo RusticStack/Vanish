@@ -49,6 +49,7 @@ vanish-projects = { path = "../vanish-projects" }
 vanish-setup = { path = "../vanish-setup" }
 vanish-settings = { path = "../vanish-settings" }
 vanish-terminal = { path = "../vanish-terminal" }
+vanish-textgen = { path = "../vanish-textgen" }
 vanish-usage = { path = "../vanish-usage" }
 vanish-workflows = { path = "../vanish-workflows" }
 vanish-workspace = { path = "../vanish-workspace" }

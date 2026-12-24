@@ -35,7 +35,7 @@ try {
   await server.project("harbor", here.repository("harbor", { "README.md": "# Harbor\n" }));
   await server.chat("thread-harbor", "harbor", "Look at the harbor", { branch: "main" });
   console.log(`server ${server.url}, process ${server.pid}`);
-  result = await test("BrowserLive.test.tsx", server.url, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
+  result = await test("BrowserLive.test.tsx", server, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
 } finally {
   await server.stop();
   site.close();

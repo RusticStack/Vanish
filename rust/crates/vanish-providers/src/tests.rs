@@ -980,6 +980,9 @@ async fn chats_run_on_the_accounts_of_the_settings() {
         keys.push(adapter.continuation_key().unwrap());
     }
     assert_eq!(keys[2], "antigravity:instance:antigravity");
+    // The home of the account's environment, not the one of whoever runs the server.
+    let own = setup.folder.path().file_name().unwrap().to_str().unwrap();
+    assert!(keys[1].contains(own), "{}", keys[1]);
 
     let mut other = codex();
     std::fs::create_dir(setup.path("other")).unwrap();

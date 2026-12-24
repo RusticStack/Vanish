@@ -18,6 +18,7 @@ use vanish_workspace::managed::ManagedFolders;
 use vanish_workspace::taskfolders::TaskFolders;
 
 use super::records::Records;
+use super::texts::Texts;
 use crate::rpc::blocking;
 
 pub(crate) struct ChatStarts {
@@ -26,6 +27,7 @@ pub(crate) struct ChatStarts {
     pub(crate) task_folders: Arc<TaskFolders>,
     pub(crate) clones: CloneTracker,
     pub(crate) managed: Arc<ManagedFolders>,
+    pub(crate) texts: Arc<Texts>,
     pub(crate) setup_scripts: SetupScripts,
     pub(crate) terminals: TerminalManager,
     pub(crate) providers: Providers,
@@ -130,11 +132,9 @@ impl LaunchHost for ChatStarts {
 
     fn generate_branch_name(
         &self,
-        _request: BranchNameRequest,
+        request: BranchNameRequest,
     ) -> BoxFuture<'_, Result<String, String>> {
-        Box::pin(std::future::ready(Err(
-            "Branch names are not generated yet.".to_owned()
-        )))
+        Box::pin(async move { self.texts.branch_name(&request).await })
     }
 
     fn start_setup_script(

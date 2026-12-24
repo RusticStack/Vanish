@@ -13,6 +13,8 @@ mod host;
 mod ids;
 mod intake;
 mod lifecycle;
+#[cfg(unix)]
+mod login;
 mod logs;
 mod methods;
 mod preview;
@@ -25,7 +27,6 @@ mod server;
 #[cfg(windows)]
 mod session_end;
 mod signals;
-mod tools;
 
 pub use server::{Options, Running, StartError, start};
 

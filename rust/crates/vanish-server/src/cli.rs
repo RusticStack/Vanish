@@ -36,6 +36,9 @@ Options of browser setup:
 enum Command {
     Serve { options: Options, with_parent: bool },
     BrowserSetup { base_dir: Option<PathBuf> },
+    /// Connects one agent to a server behind a socket file.
+    #[cfg(unix)]
+    McpBridge,
     Version,
     Help,
 }
@@ -48,6 +51,8 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
     match command.to_str() {
         Some("--version" | "-V" | "version") => return Ok(Command::Version),
         Some("--help" | "-h" | "help") => return Ok(Command::Help),
+        #[cfg(unix)]
+        Some("mcp-bridge") => return Ok(Command::McpBridge),
         Some("serve") => {}
         Some("browser") if args.next().is_some_and(|word| word == "setup") => {
             let base_dir = match args.next() {
@@ -113,10 +118,16 @@ pub fn main() -> ExitCode {
             print!("{HELP}");
             ExitCode::SUCCESS
         }
+        #[cfg(unix)]
+        Ok(Command::McpBridge) => mcp_bridge(),
         Ok(Command::Serve {
             options,
             with_parent,
-        }) => serve(options, with_parent),
+        }) => {
+            #[cfg(unix)]
+            crate::login::take_environment();
+            serve(options, with_parent)
+        }
         Ok(Command::BrowserSetup { base_dir }) => set_browser_up(base_dir),
         Err(message) => {
             eprintln!("{message}\n\n{HELP}");
@@ -173,6 +184,18 @@ fn set_browser_up(base_dir: Option<PathBuf>) -> ExitCode {
             })
         });
     match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(unix)]
+fn mcp_bridge() -> ExitCode {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+    match runtime.and_then(|runtime| runtime.block_on(vanish_mcp::bridge::run())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");

@@ -15,6 +15,7 @@ pub(crate) mod secret_requests;
 pub(crate) mod source;
 pub(crate) mod task_folders;
 pub(crate) mod terminals;
+pub(crate) mod texts;
 pub(crate) mod thread_folders;
 mod turns;
 pub(crate) mod usage;

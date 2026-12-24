@@ -1,7 +1,7 @@
 //! What the core's effects and policies ask of the rest of the server.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use serde_json::{Value, json};
@@ -18,6 +18,7 @@ use vanish_core::effects::{
 use vanish_core::model::{
     AppContextNote, BoxFuture, Error, ProjectRecord, SettingsSource as _,
 };
+use vanish_git::broadcaster::Broadcaster;
 use vanish_git::status::StatusHost as _;
 use vanish_preview::Preview;
 use vanish_providers::registry::Providers;
@@ -34,6 +35,7 @@ use vanish_workspace::taskfolders::TaskFolders;
 use super::records::Records;
 use super::source::GitHost;
 use super::terminals::restore_thread;
+use super::texts::Texts;
 use super::thread_folders::{self, ThreadFolders};
 use crate::rpc::blocking;
 
@@ -75,6 +77,8 @@ pub(crate) struct CoreHost {
     pub(crate) task_folders: Arc<TaskFolders>,
     pub(crate) runner: Arc<dyn WorkspaceGit>,
     pub(crate) source: Arc<GitHost>,
+    pub(crate) broadcaster: Broadcaster<GitHost>,
+    pub(crate) texts: Arc<Texts>,
     pub(crate) assets: Assets,
     pub(crate) terminals: TerminalManager,
     pub(crate) preview: Preview,
@@ -242,11 +246,9 @@ impl CoreHost {
 impl Host for CoreHost {
     fn generate_title<'a>(
         &'a self,
-        _request: &'a TitleRequest,
+        request: &'a TitleRequest,
     ) -> BoxFuture<'a, Result<String, String>> {
-        Box::pin(std::future::ready(Err(
-            "Titles are not generated yet.".to_owned()
-        )))
+        Box::pin(self.texts.title(request))
     }
 
     fn lease_turn_start<'a>(
@@ -405,10 +407,19 @@ impl Host for CoreHost {
 
     fn workspace_changed<'a>(&'a self, cwds: Vec<String>) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            for cwd in cwds.into_iter().map(PathBuf::from) {
-                self.source.changed(&cwd).await;
-                self.source.invalidate_change_requests(&cwd);
+            for cwd in &cwds {
+                self.source.changed(Path::new(cwd)).await;
+                self.source.invalidate_change_requests(Path::new(cwd));
             }
+            // A project can hold dozens of repositories; the next turn does not wait for them.
+            let broadcaster = self.broadcaster.clone();
+            tokio::spawn(async move {
+                for cwd in cwds {
+                    if let Err(error) = broadcaster.files_changed(&cwd).await {
+                        tracing::warn!(cwd, %error, "the status after a turn could not be read");
+                    }
+                }
+            });
         })
     }
 

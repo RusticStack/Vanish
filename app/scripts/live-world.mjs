@@ -7,12 +7,8 @@ import { delimiter, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const APP = "live-test";
-// Where a server or an app would find the accounts, computers and programs of whoever runs the test.
-const OWN = ["claude", "codex", "agy", "gh", "orca", "orca-ide", "tailscale"].flatMap((name) => ["", ".exe", ".cmd"].map((end) => name + end));
-const PROGRAMS = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"];
-const NSH_HOME = process.env.NSH_HOME ?? join(homedir(), ".nsh");
-/** The environment of the world: what is started in it finds nothing outside. */
-let inside = null;
+/** What would lead the server or the app to a person's own accounts. */
+const PERSONAL = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME", "ORCA_HOME", "GIT_CONFIG_GLOBAL", "VANISH_REAL_ACCOUNTS", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"];
 
 /** An empty folder with a home, data and room for repositories. */
 export function world(folder) {
@@ -23,15 +19,16 @@ export function world(folder) {
   for (const name of ["home", "data", "work", "remote", "programs"]) mkdirSync(at(name));
   writeFileSync(at("home", ".gitconfig"), "[user]\n  name = Test\n  email = test@example.invalid\n[init]\n  defaultBranch = main\n[core]\n  autocrlf = false\n");
 
-  // Windows takes the names in any case, and a second spelling would win over ours.
-  const replaced = new Set(["PATH", ...PROGRAMS].map((name) => name.toUpperCase()));
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !replaced.has(name.toUpperCase())));
-  env.PATH = process.env.PATH.split(delimiter).filter((dir) => !OWN.some((name) => existsSync(join(dir, name)))).join(delimiter);
-  for (const name of PROGRAMS) env[name] = resolve(root, "programs");
-  for (const name of ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"]) env[name] = at("home");
-  Object.assign(env, { VANISH_REPLAY: "1", VANISH_REPLAY_PAUSE: "8", GIT_TERMINAL_PROMPT: "0" });
-  inside = env;
-  for (const name of ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME", "ORCA_HOME", "GIT_CONFIG_GLOBAL", "VANISH_REAL_ACCOUNTS"]) delete env[name];
+  // Only the system's own programs and Git are found, so no vendor's program is ever started, and
+  // nobody's Tailscale tells its devices. That one is also looked for in the folder of all programs.
+  const vendors = ["claude", "codex", "agy", "gh", "orca", "orca-ide", "tailscale"].flatMap((name) => ["", ".exe", ".cmd"].map((end) => name + end));
+  const PATH = process.env.PATH.split(delimiter).filter((dir) => !vendors.some((name) => existsSync(join(dir, name)))).join(delimiter);
+  const home = at("home");
+  const programs = resolve(at("programs"));
+  const own = { PATH, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home, ProgramFiles: programs, "ProgramFiles(x86)": programs, ProgramW6432: programs, VANISH_REPLAY: "1", VANISH_REPLAY_PAUSE: "8", GIT_TERMINAL_PROMPT: "0" };
+  // Windows reads these names in any case, and Git Bash writes them in capitals.
+  const replaced = new Set([...Object.keys(own), ...PERSONAL].map((name) => name.toUpperCase()));
+  const env = { ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !replaced.has(name.toUpperCase()))), ...own };
 
   const git = (cwd, ...args) => execFileSync("git", args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   const put = (dir, files) => {
@@ -94,6 +91,7 @@ export async function serve({ at, env }, program) {
 
   return {
     url,
+    env,
     pid: server.pid,
     call,
     project: (id, folder) => call("projects.mutate", { type: "project.create", commandId: `p:${id}`, projectId: id, title: id, workspaceRoot: folder }),
@@ -108,9 +106,11 @@ export async function serve({ at, env }, program) {
   };
 }
 
-/** Runs one test file of the app against the server; the exit code. NSH names the program. */
-export async function test(file, url, args = []) {
+/** Runs one test file of the app against a server of `serve`, in the same world; the exit code. NSH names the program. */
+export async function test(file, { url, env }, args = []) {
   const app = fileURLToPath(new URL("..", import.meta.url));
-  const run = spawn(process.env.NSH ?? "nsh", ["test", file, ...args], { cwd: app, env: { ...inside, NSH_HOME, VANISH_SERVER: url }, stdio: "inherit" });
+  // What nsh and cargo keep in the home folder is no one's account.
+  const tools = Object.fromEntries([["NSH_HOME", ".nsh"], ["CARGO_HOME", ".cargo"], ["RUSTUP_HOME", ".rustup"]].map(([name, folder]) => [name, process.env[name] ?? join(homedir(), folder)]));
+  const run = spawn(process.env.NSH ?? "nsh", ["test", file, ...args], { cwd: app, env: { ...env, ...tools, VANISH_SERVER: url }, stdio: "inherit" });
   return new Promise((go, fail) => run.on("error", fail).on("exit", (code) => go(code ?? 1)));
 }
