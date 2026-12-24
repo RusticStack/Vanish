@@ -69,11 +69,26 @@ bench-heavy and bench-stream.
 
 Agents get Vanish's own tools at `/mcp` on 127.0.0.1 with a token of their chat. Behind a socket
 file there is no such address, and no other one is opened for it: agents then start
-`vanish mcp-bridge`, which passes their messages on to the socket.
+`vanish mcp-bridge`, which passes their messages on to the socket. A server of the user that does
+not start in an agent is shown with its account until it starts, is changed, or the user signs in to
+it (`mcp_starts.rs`).
 
 On Linux a server that no shell started, as from the desktop or by systemd, starts itself again
 with the environment of the user's login shell. `PATH` and the variables that MCP servers name are
 then the same as in a terminal.
+
+## Other computers
+
+What servers of the same person do for each other is in `vanish-peers`, below `/api/peer/`. The app
+of a computer calls `peers.offer` and `peers.passOn` on the server
+there: the first lends it the app's way to an SSH server, the second hands on what that server says
+needs the user, so that a phone hears it over the one connection it has.
+
+`GET /api/ports/<port>` with `Upgrade: vanish-port` passes bytes on to a dev server of this computer.
+Only ports in the list of `subscribeDiscoveredLocalServers` answer.
+
+`VANISH_OTHER_COMPUTERS=<file>` replaces Tailscale's list of devices by
+`[{"name", "host", "port", "online"?}]`; see `tests/moves.rs` and `tests/elsewhere.rs`.
 
 ## A method that is not there
 
@@ -87,7 +102,7 @@ capability is announced only when its methods work (`environment`).
 | `server.checkSecretSource` | left out: there are no secrets from password managers |
 | `tools.agentMcpServers` | left out: the files it reads can hold keys |
 | `mcpApps.*`, `subscribeHtmlPreviewTheme`, `device.*`, `subscribeDeviceState` | left out: widgets and devices |
-| `peerLinks.*`, `threadHandoff.*`, `agentSessions.*` | left out: other machines, imports other than Orca's |
+| `peerLinks.*`, `threadHandoff.adopt`, `agentSessions.*` | left out: linking computers, imports other than Orca's |
 | `server.updateServer*`, `server.commitDesktopUpdate`, `server.getNpmRelease` | left out: the app updates the server |
 | `server.getTraceDiagnostics`, `server.checkOtlpEndpoint`, `server.prepareTriage`, `provider.uploadFeedback` | left out: telemetry and triage |
 | `sourceControl.star`, `sourceControl.starred`, `workflows.about` | left out: there is no sign-in to GitHub and no issue or pull request page |

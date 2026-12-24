@@ -4,6 +4,7 @@ import type { SettingsPage } from "../../shell/api";
 import { Button, cx, ScrollArea, SettingsGroup } from "../../ui";
 import { catalogue } from "./catalogue";
 import type { Entry, Section } from "./catalogue/types";
+import { DamagedFiles } from "./damaged-file";
 import { revealed } from "./reveal";
 import { SettingRow } from "./row";
 import { ScopeBar } from "./ScopeBar";
@@ -77,6 +78,7 @@ export function CataloguePage(props: CataloguePageProps) {
   return (
     <PageColumn>
       <If when={props.scoped}><ScopeBar projects={props.scoped === "projects"} /></If>
+      <If when={props.scoped}><DamagedFiles /></If>
       {props.before}
       {sections.map((section) => (
         <CatalogueSection section={section} custom={props.custom} hidden={props.hidden} />

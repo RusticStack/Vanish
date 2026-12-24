@@ -139,6 +139,15 @@ impl Browser {
         })
     }
 
+    /// Whether an address names the server's own computer, and that is not this one: only the
+    /// server's browser gets there.
+    pub fn is_only_there(server: String, url: String) -> bool {
+        let elsewhere = live::client()
+            .and_then(|client| client.server(&ServerKey::new(server)))
+            .is_some_and(|server| !server.this_machine);
+        elsewhere && address::stays_on_computer(&url)
+    }
+
     /// Tells a server the profiles of this app, which agents can name, and how many pictures a
     /// second a recording has.
     pub async fn report_profiles(

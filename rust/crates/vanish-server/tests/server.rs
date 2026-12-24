@@ -421,11 +421,6 @@ fn projects_are_pulled_when_the_user_wants_it() {
         peer.call::<m::ServerUpdateSettings>(json!({ "patch": patch }))
             .unwrap();
     };
-    // The computer that runs the tests may be locked.
-    set(json!({ "backgroundActivity": {
-        "profile": "custom",
-        "overrides": { "pauseWhenHostLocked": false, "pauseWhenHostLowPower": false },
-    } }));
     let subject = || git(&project, &["log", "-1", "--format=%s"]);
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(subject(), "first", "nobody asked for it");
@@ -587,6 +582,37 @@ fn a_started_server_finds_the_repository_of_a_project() {
         assert!(began.elapsed() < Duration::from_secs(60), "no repository");
         std::thread::sleep(Duration::from_millis(20));
     }
+    program.end();
+}
+
+#[test]
+fn a_damaged_settings_file_is_told_until_it_is_repaired() {
+    let folders = Folders::new();
+    let state = folders.path("data").join("userdata");
+    std::fs::create_dir_all(&state).unwrap();
+    let file = state.join("settings.json");
+    std::fs::write(&file, "{ broken").unwrap();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let wait_until = |damaged: bool| {
+        let began = Instant::now();
+        loop {
+            let server = peer.client.server(&peer.key);
+            if let Some(config) = server.and_then(|server| server.config.clone())
+                && config.settings_file_failure.is_some() == damaged
+            {
+                break config;
+            }
+            assert!(began.elapsed() < Duration::from_secs(30), "damaged: {damaged}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let told = wait_until(true).settings_file_failure.clone().unwrap();
+    assert_eq!(told.path, file.to_string_lossy());
+    let patch = json!({ "patch": { "environmentName": "Desk" } });
+    assert!(peer.call::<m::ServerUpdateSettings>(patch).is_err());
+    std::fs::write(&file, "{}").unwrap();
+    wait_until(false);
     program.end();
 }
 

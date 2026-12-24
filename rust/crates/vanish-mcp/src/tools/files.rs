@@ -229,6 +229,7 @@ impl Call<'_> {
                 output_schema: None,
                 scheduled_task_id: None,
                 sender_thread_id: self.own_id().cloned(),
+                linked_sender: self.visitor_thread(),
                 created_by: Actor::Agent,
                 creation_source: Source::Mcp,
             })

@@ -14,19 +14,15 @@ use vanish_core::sessions::presentation::VANISH_TOOLS;
 use vanish_mcp::catalog::{Audience, Catalog, When};
 use vanish_mcp::exposure::{Exposure, TOOL_CALL, TOOL_SEARCH, list};
 
-/// The tools whose text says less than it did, for what this server does not have: another
-/// machine, the store of workflows, and the origins only other machines set.
-const SHORTER: [(&str, &[&str]); 10] = [
-    ("delegate_task", &["target"]),
+/// The tools whose text says less than it did, for what this server does not have: the store of
+/// workflows and the origins only other machines set.
+const SHORTER: [(&str, &[&str]); 6] = [
     ("create_threads", &["threads"]),
     ("vanish_thread_launch", &["delegatedFrom", "workflowRun"]),
     ("vanish_thread_group", &["description"]),
     ("vanish_workflow", &["description", "key", "action"]),
-    ("vanish_project_clone", &["description"]),
     ("vanish_environment_read", &["description"]),
-    ("orchestrator_capabilities", &[]),
-    // The way to show a result is not here yet, and every tab is a tab of this server.
-    ("preview_evaluate", &["description"]),
+    // Every tab is a tab of this server.
     ("vanish_preview_list", &["description"]),
 ];
 
@@ -76,7 +72,7 @@ fn names(catalog: &Catalog) -> BTreeSet<&str> {
 fn the_wording_is_kept() {
     let catalog = Catalog::load().unwrap();
     let old: Vec<Value> = serde_json::from_str(include_str!("fixtures/catalog.json")).unwrap();
-    assert_eq!(old.len() + 2, catalog.all().len());
+    assert_eq!(old.len() + 6, catalog.all().len());
     for old in old {
         let name = old["name"].as_str().unwrap();
         let tool = catalog
@@ -101,7 +97,7 @@ fn the_wording_is_kept() {
             .as_object()
             .unwrap_or(&empty);
         for (key, was) in before {
-            if key != "environmentId" && !shorter.contains(&key.as_str()) {
+            if !shorter.contains(&key.as_str()) {
                 assert_eq!(
                     plain(was.clone()),
                     now["inputSchema"]["properties"][key],
@@ -208,6 +204,7 @@ fn every_tool_does_something() {
         let own = [TOOL_SEARCH, TOOL_CALL].contains(&tool.name.as_str());
         assert!(
             own || tool.when == Some(When::Browser)
+                || tool.name == "html_preview"
                 || arms.contains(&format!("\"{}\" =>", tool.name)),
             "{}",
             tool.name
@@ -231,7 +228,8 @@ fn the_lists_stay_small() {
         bytes(Exposure::Proxy),
     );
     println!("all {all}, direct {direct}, proxy {proxy}");
-    assert!(all < 58_600, "{all}");
-    assert!(direct < 2_800, "{direct}");
-    assert!(proxy < 4_000, "{proxy}");
+    // 2 KB of it are `environmentId`, which 38 tools have.
+    assert!(all < 62_200, "{all}");
+    assert!(direct < 2_850, "{direct}");
+    assert!(proxy < 4_150, "{proxy}");
 }

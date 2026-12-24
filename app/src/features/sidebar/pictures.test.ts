@@ -132,3 +132,25 @@ test("the app: list, search, and an open chat with its thread panel", async () =
   await app.waitFor("role:button[Write the setup guide]");
   await app.screenshot(`${SHOTS}/search.png`);
 }, SLOW);
+
+test("the title's menu, a message left behind, the way back from settling, and the last chats", async () => {
+  const app = await open("../../../App.tsx", { platform: "windows", width: 1280, height: 800, storage: settings() });
+  await app.press("role:button[Fix the flaky upload test]");
+  await app.type("label:Message", "Also look at the retries");
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.press("role:header[Refactor the event queue]");
+  await app.waitFor("Regenerate title");
+  await app.wait(300);
+  await app.screenshot(`${SHOTS}/title-menu.png`);
+  await app.keyboard.press("escape");
+  await app.press("role:button[Write the setup guide]");
+  await app.keyboard.press("mod+shift+s");
+  await app.waitFor("Settled,");
+  await app.screenshot(`${SHOTS}/undo.png`);
+  await app.keyboard.down("ctrl");
+  await app.keyboard.press("tab");
+  await app.wait(400);
+  await app.screenshot(`${SHOTS}/recent.png`);
+  await app.keyboard.up("ctrl");
+}, SLOW);

@@ -260,7 +260,8 @@ impl Jobs for Upkeep {
     }
 
     async fn power(&self) -> PowerState {
-        blocking(vanish_machine::power_state).await
+        let background = Arc::clone(&self.background);
+        blocking(move || background.computer()).await
     }
 
     fn can_update(&self) -> bool {

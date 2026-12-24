@@ -162,7 +162,7 @@ after recovery, and `settings_changed` after a settings change.
 | Retry a restart continuation | its start failed | failed continuation that is the thread's newest run |
 | End a restart load | continuation ended with no retry | nothing: the load ends with its process |
 | Give a delegated task its result | child run, subagent or provider thread | `subagents.owes` |
-| Settle and offer a completion wake | delivery run ended, task finished | `runs.owes` |
+| Settle and offer a completion wake | delivery run ended, a run whose delivery is claimed | `runs.owes` |
 | Dismiss a stopped task's questions | task result | pending requests of child threads |
 | Release a finished delegate's session | task result | nothing: no session outlives the server |
 | Tell the parent of a child's question, and withdraw it | request, task, parent run | pending requests; queued question wakes |
@@ -170,6 +170,9 @@ after recovery, and `settings_changed` after a settings change.
 | Agent went on by itself | `Sessions::continuation_requests` | stored at once as a queued run |
 | Usage limit: note the reset, continue | run, request, session, error item, settings | limit error items and `limitRecovery` of threads |
 | Compact an idle thread before its prompt cache ends, unless its account is at its limit | run completed | nothing: a restart skips it, as before |
+
+A command never offers a wake itself: it holds the lock of the chat that the wake needs. Whatever
+claims one also writes the run, and the reaction follows from that.
 
 **The limit reaction starts a turn on the user's account by itself**, so it does so only when the
 setting is on when the limit is noted, at the reset the provider named, on the account the turn

@@ -1,6 +1,6 @@
 // Live data kept in Rust, as signals. Each area passes its own module of `vanish-native`;
 // see ext/vanish-native/README.md.
-import { batch, signal, untracked, type Accessor, type Signal } from "nsh";
+import { batch, cleanup, signal, untracked, type Accessor, type Signal } from "nsh";
 import type { ListChange } from "vanish-native";
 import { toast } from "../ui";
 
@@ -19,8 +19,11 @@ export interface LiveList<R> {
 /** A value kept in Rust. */
 export function liveValue<T>(source: { now(): T; onChange: Listen<T> }): Accessor<T> {
   const value = signal(source.now());
-  // The value that comes along may be an older one: nsh does not keep calls from Rust in order.
-  source.onChange(() => value.set(source.now()));
+  let over = false;
+  // The value that comes along may be an older one: nsh does not keep calls from Rust in order. And one that was on
+  // its way as the caller ended still arrives, when there may be nothing left to read.
+  source.onChange(() => over || value.set(source.now()));
+  cleanup(() => (over = true));
   return value;
 }
 

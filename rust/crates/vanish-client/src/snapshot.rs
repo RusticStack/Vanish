@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::chat::ChatData;
+use crate::ports::ForwardedPort;
 use crate::shell::ChatList;
 use crate::{ChatKey, ConnectionStatus, Id, ServerConfig, ServerKey, SyncStatus};
 
@@ -21,6 +22,8 @@ pub struct ServerSnapshot {
     pub chats: ChatList,
     /// Why notifications cannot come from this server.
     pub notifications_error: Option<String>,
+    /// Ports of its computer that are open here.
+    pub ports: Vec<ForwardedPort>,
 }
 
 #[derive(Debug, Clone)]

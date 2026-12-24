@@ -468,7 +468,7 @@ impl Supervisor {
     }
 }
 
-fn is_loopback(url: &str) -> bool {
+pub(crate) fn is_loopback(url: &str) -> bool {
     crate::http::authority(url).is_some_and(|authority| {
         authority.starts_with("127.")
             || authority.starts_with("[::1]")

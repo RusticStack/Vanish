@@ -49,6 +49,17 @@ pub struct StopPress {
     pub at: i64,
 }
 
+/// Whether what the provider expects next still fits: `run` is the last turn, and it is done.
+#[must_use]
+pub fn is_last_answer(data: &ChatData, run: &str) -> bool {
+    let last = data.runs.values().rev().find(|run| match run.status {
+        RunStatus::Queued | RunStatus::RolledBack => false,
+        RunStatus::Cancelled => run.started_at.is_some(),
+        _ => true,
+    });
+    last.is_some_and(|last| last.id.as_str() == run && last.status == RunStatus::Completed)
+}
+
 /// The last run the agent works on.
 pub(crate) fn active_run(data: &ChatData) -> Option<&Run> {
     let active = |run: &&Run| {

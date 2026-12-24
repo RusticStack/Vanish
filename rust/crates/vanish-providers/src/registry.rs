@@ -13,14 +13,15 @@ use std::time::Duration;
 use indexmap::IndexMap;
 use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
 use vanish_contracts::{
-    ProviderConsumeResetCreditOutcome, ProviderConsumeResetCreditResult, ProviderInstanceId,
-    ProviderSetupError, RuntimeMode, ServerProvider, ServerProviderAuth,
+    McpStartupFailure, ProviderConsumeResetCreditOutcome, ProviderConsumeResetCreditResult,
+    ProviderInstanceId, ProviderSetupError, RuntimeMode, ServerProvider, ServerProviderAuth,
     ServerProviderAuthStatus as Auth, ServerProviderContinuation, ServerProviderSkill,
     ServerProviderState as State, ServerProviderUpdateState, ServerProviderUpdateStatus,
     ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailableReason as UsageMissing,
     ServerProviderUsageWindow, ServerProviderVersionAdvisoryStatus,
     ServerProviderWorkspaceSnapshot, ServerSettings,
 };
+use vanish_core::sessions::codex::{CodexAdapter, WeakCodexAdapter};
 
 use crate::antigravity::AntigravityAccount;
 use crate::auth::{self, Flow, setup_error};
@@ -46,8 +47,11 @@ const REPEAT_AFTER: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 30
 #[derive(Debug, Clone)]
 pub struct Options {
     pub claude: vanish_claude::Claude,
-    /// The environment programs are started with. See [`Providers::use_environment`].
+    /// The environment programs are started with.
     pub env: Env,
+    /// Reads that environment again, with folders added to the `PATH` since the server started.
+    /// May take seconds. See [`Providers::look_again`].
+    pub read_again: Option<fn() -> Env>,
     /// Where checks run.
     pub folder: PathBuf,
     /// Where the last check of each account is kept.
@@ -245,6 +249,10 @@ impl Account {
         }
     }
 
+    fn has_program(&self) -> bool {
+        crate::process::locate(&self.program_name(), self.environment()).is_some()
+    }
+
     /// Whether the vendor's installer would provide the program this account starts.
     pub(crate) fn can_install(&self) -> bool {
         self.enabled() && self.driver() != Driver::Replay && {
@@ -407,6 +415,8 @@ struct Shown {
     accounts: IndexMap<ProviderInstanceId, Arc<Account>>,
     providers: Vec<ServerProvider>,
     updates: HashMap<ProviderInstanceId, Update>,
+    /// The MCP servers that did not start in the accounts' agents.
+    mcp_failures: HashMap<ProviderInstanceId, Vec<McpStartupFailure>>,
     /// Folders being read: the account, the folder, and a channel that closes at the end.
     scans: Vec<(Arc<Account>, String, watch::Receiver<()>)>,
     checks_for_updates: bool,
@@ -475,6 +485,8 @@ pub(crate) struct Inner {
     programs: [Arc<RwLock<()>>; 3],
     pub(crate) maintenance: Maintenance,
     sessions: OnceLock<Arc<dyn OpenSessions>>,
+    /// The Codex bridges that still have a chat, or may open one.
+    codex: Mutex<Vec<WeakCodexAdapter>>,
     redemptions: Mutex<HashMap<String, Arc<tokio::sync::Mutex<Option<String>>>>>,
     /// Held while the cache files are written.
     caching: Mutex<()>,
@@ -531,6 +543,7 @@ impl Providers {
             programs: Default::default(),
             maintenance: Maintenance::default(),
             sessions: OnceLock::new(),
+            codex: Mutex::default(),
             facts: watch::Sender::new(()),
             redemptions: Mutex::default(),
             caching: Mutex::default(),
@@ -591,6 +604,17 @@ impl Providers {
             .provider(id)
             .and_then(|provider| provider.supported_runtime_modes.clone())
             .unwrap_or_default()
+    }
+
+    /// Shows the MCP servers that did not start in the agents of the accounts.
+    pub fn show_mcp_failures(&self, failures: HashMap<ProviderInstanceId, Vec<McpStartupFailure>>) {
+        self.change(|shown| {
+            for provider in &mut shown.providers {
+                provider.mcp_startup_failures = failures.get(&provider.instance_id).cloned();
+            }
+            shown.mcp_failures = failures;
+            Vec::new()
+        });
     }
 
     pub(crate) fn program(&self, driver: Driver) -> Option<&Arc<RwLock<()>>> {
@@ -887,6 +911,32 @@ impl Providers {
         }
     }
 
+    pub(crate) fn keep_codex(&self, adapter: WeakCodexAdapter) {
+        let mut kept = lock(&self.0.codex);
+        kept.retain(|kept| kept.upgrade().is_some());
+        kept.push(adapter);
+    }
+
+    fn codex(&self) -> Vec<CodexAdapter> {
+        let kept = lock(&self.0.codex);
+        kept.iter().filter_map(WeakCodexAdapter::upgrade).collect()
+    }
+
+    /// The user stopped the command of this item outside a turn: its end wakes nobody. Only the
+    /// Codex chat that runs it takes note.
+    pub async fn command_stopped(&self, item_id: &str) {
+        for adapter in self.codex() {
+            adapter.command_stopped(item_id.to_owned()).await;
+        }
+    }
+
+    /// That stop did not happen: the command's end asks for a new turn again.
+    pub async fn command_stop_abandoned(&self, item_id: &str) {
+        for adapter in self.codex() {
+            adapter.command_stop_abandoned(item_id.to_owned()).await;
+        }
+    }
+
     pub(crate) async fn close_sessions(&self, ids: &[ProviderInstanceId], detail: &str) {
         if let Some(sessions) = self.0.sessions.get() {
             sessions.close(ids, detail).await;
@@ -912,34 +962,96 @@ impl Providers {
         false
     }
 
-    /// Uses another environment for programs started from now on, such as a `PATH` read again.
-    /// Accounts whose program is missing are looked for in it; the others keep what they have.
-    pub fn use_environment(&self, env: Env) {
+    /// Whether the last check of an account did not find its program.
+    fn is_missing(&self, account: &Account) -> bool {
+        account.enabled()
+            && account.is_checked()
+            && !account.sign_in.is_changing()
+            && self
+                .snapshot(account.id())
+                .is_some_and(|provider| !provider.installed)
+    }
+
+    /// Looks again for the programs that were missing, which may have been installed meanwhile.
+    /// Nothing does so by the clock: call it when the app comes to the front, and with `asked` when
+    /// the user waits for the program.
+    pub async fn look_again(&self, asked: bool) {
+        let Some(read) = self.0.options.read_again else {
+            return;
+        };
+        if !self
+            .accounts()
+            .iter()
+            .any(|account| self.is_missing(account))
+        {
+            return;
+        }
+        let providers = self.clone();
+        let work = tokio::task::spawn_blocking(move || {
+            // Elsewhere it takes a login shell, too much for every look at the app.
+            let env = if cfg!(windows) || asked {
+                read()
+            } else {
+                lock(&providers.0.env).clone()
+            };
+            providers.use_environment(env);
+        });
+        if let Err(error) = work.await {
+            tracing::error!(%error, "looking for installed programs failed");
+        }
+    }
+
+    /// Before a chat starts on an account.
+    pub(crate) async fn before_start(&self, id: &ProviderInstanceId) {
+        if self
+            .account(id)
+            .is_some_and(|account| self.is_missing(&account))
+        {
+            self.look_again(true).await;
+        }
+    }
+
+    /// A chat did not start: its program may be gone, or somewhere else by now.
+    pub(crate) fn start_failed(&self, account: &Arc<Account>) {
+        if self.0.options.read_again.is_none() || account.has_program() {
+            return;
+        }
+        let (providers, account) = (self.clone(), account.clone());
+        tokio::spawn(async move {
+            providers.check(&account, true).await;
+            providers.look_again(true).await;
+        });
+    }
+
+    /// Uses another environment for programs started from now on. Accounts whose missing program
+    /// is found in it are checked; the others keep what they have.
+    fn use_environment(&self, env: Env) {
         *lock(&self.0.env) = env.clone();
-        let options = &self.0.options;
+        let found: Vec<(Arc<Account>, Arc<Account>)> = self
+            .accounts()
+            .into_iter()
+            .filter(|account| self.is_missing(account))
+            .filter_map(|old| {
+                let new = Account::new(old.instance.clone(), &self.0.options, &env).ok()?;
+                new.has_program().then(|| (old, Arc::new(new)))
+            })
+            .collect();
         let mut replaced = Vec::new();
         self.change(|shown| {
-            let missing: Vec<Arc<Account>> = shown
-                .accounts
-                .values()
-                .filter(|account| {
-                    shown
-                        .provider(account.id())
-                        .is_some_and(|provider| provider.enabled && !provider.installed)
-                })
-                .cloned()
-                .collect();
-            for account in missing {
-                if let Ok(new) = Account::new(account.instance.clone(), options, &env) {
-                    let new = Arc::new(new);
-                    replaced.push(new.clone());
-                    shown.accounts.insert(account.id().clone(), new);
+            for (old, new) in found {
+                // The settings may have changed meanwhile.
+                if let Some(account) = shown.accounts.get_mut(old.id())
+                    && Arc::ptr_eq(account, &old)
+                {
+                    *account = new.clone();
+                    replaced.push(new);
                 }
             }
             Vec::new()
         });
         if !replaced.is_empty() {
             self.0.changed.send_modify(|count| *count += 1);
+            self.check_later(replaced);
         }
     }
 
@@ -1584,6 +1696,7 @@ impl Shown {
             .updates
             .get(&provider.instance_id)
             .map(|update| update.state.clone());
+        provider.mcp_startup_failures = self.mcp_failures.get(&provider.instance_id).cloned();
         match self
             .providers
             .iter_mut()

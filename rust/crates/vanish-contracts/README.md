@@ -42,6 +42,8 @@ The recordings leave these out:
 
 - Older forms are not read: boolean `confirmQuit`, string writing style, lucide + monogram icon.
 - Non-finite numbers (`"NaN"`, `"Infinity"`) are written but not read.
+- `settingsFileFailure` in `ServerConfig` and in `settingsUpdated`: the server cannot read its settings
+  file, runs on defaults and saves no setting.
 - Dates are read from ISO 8601 forms only. Integers written as `5.0` are rejected.
 - A lone surrogate becomes U+FFFD.
 - A record key that does not match its pattern is dropped only if its value has the right type.

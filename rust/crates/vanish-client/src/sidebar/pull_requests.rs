@@ -177,33 +177,91 @@ fn checks_of(snapshot: Option<&Snapshot>) -> Option<Checks> {
     })
 }
 
+/// The checks of a link: what its watch says, or else what the server last read.
+fn link_checks(link: &Link) -> Option<Checks> {
+    match &link.watch {
+        Some(watch) if !watch.failed_checks.is_empty() => Some(Checks::Failing),
+        Some(watch) if watch.passed => Some(Checks::Passing),
+        // Not pending and not passed: the repository has none.
+        Some(watch) => (watch.checks_pending != Some(false)).then_some(Checks::Pending),
+        None => checks_of(link.snapshot.as_ref()),
+    }
+}
+
+fn of_link(link: &Link) -> ThreadPullRequest {
+    ThreadPullRequest {
+        shown: PullRequest {
+            number: link.number,
+            url: link.url.clone(),
+        },
+        state: state_of(link.snapshot.as_ref()),
+        checks: link_checks(link),
+    }
+}
+
+fn of_reference(reference: &Reference) -> ThreadPullRequest {
+    let snapshot = reference.snapshot.as_ref();
+    ThreadPullRequest {
+        shown: PullRequest {
+            number: reference.number,
+            url: reference.url.clone(),
+        },
+        state: state_of(snapshot),
+        checks: checks_of(snapshot),
+    }
+}
+
 #[must_use]
 pub fn pull_request(shell: &ThreadShell) -> Option<ThreadPullRequest> {
     let links: Vec<&Link> = visible(shell).collect();
-    if let Some(link) = current(&links) {
-        return Some(ThreadPullRequest {
-            shown: PullRequest {
-                number: link.number,
-                url: link.url.clone(),
-            },
-            state: state_of(link.snapshot.as_ref()),
-            checks: match &link.watch {
-                Some(watch) if !watch.failed_checks.is_empty() => Some(Checks::Failing),
-                Some(watch) if watch.passed => Some(Checks::Passing),
-                // Not pending and not passed: the repository has none.
-                Some(watch) => (watch.checks_pending != Some(false)).then_some(Checks::Pending),
-                None => checks_of(link.snapshot.as_ref()),
-            },
+    let linked = current(&links).map(of_link);
+    linked.or_else(|| of_branch(shell).map(of_reference))
+}
+
+/// A pull request in the full list of a thread.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ListedPullRequest {
+    pub pull_request: ThreadPullRequest,
+    /// None until a server read it.
+    pub title: Option<String>,
+    /// The server tells the thread what happens to it.
+    pub watched: bool,
+    /// Host and repository of its link; none for one that only belongs to the thread's branch.
+    pub link: Option<(String, String)>,
+}
+
+fn title_of(snapshot: Option<&Snapshot>) -> Option<String> {
+    let title = snapshot?.title.trim();
+    (!title.is_empty()).then(|| title.to_owned())
+}
+
+/// Every pull request of a thread: the one it is about, then stack by stack, the last changed
+/// first and each from its top.
+#[must_use]
+pub fn pull_requests(shell: &ThreadShell) -> Vec<ListedPullRequest> {
+    let links: Vec<&Link> = visible(shell).collect();
+    let Some(current) = current(&links) else {
+        let branch = of_branch(shell).map(|branch| ListedPullRequest {
+            pull_request: of_reference(branch),
+            title: title_of(branch.snapshot.as_ref()),
+            watched: false,
+            link: None,
         });
-    }
-    of_branch(shell).map(|branch| ThreadPullRequest {
-        shown: PullRequest {
-            number: branch.number,
-            url: branch.url.clone(),
-        },
-        state: state_of(branch.snapshot.as_ref()),
-        checks: checks_of(branch.snapshot.as_ref()),
-    })
+        return branch.into_iter().collect();
+    };
+    let mut chains = chains(&links);
+    chains.sort_by_key(|chain| Reverse(chain.iter().map(|(link, _)| updated_at(link)).max()));
+    let mut seen = HashSet::new();
+    std::iter::once(current)
+        .chain(chains.iter().flat_map(|chain| from_top(chain)))
+        .filter(|link| seen.insert(Key::of(link)))
+        .map(|link| ListedPullRequest {
+            pull_request: of_link(link),
+            title: title_of(link.snapshot.as_ref()),
+            watched: link.watch.is_some() && is_open(link),
+            link: Some((link.host.clone(), link.repository.clone())),
+        })
+        .collect()
 }
 
 /// The state a server last read; what is not known yet counts as open.
@@ -449,6 +507,30 @@ mod tests {
         let threads = std::mem::take(&mut server.chats.threads);
         let found = pull_request(threads.values().next()?)?;
         Some((found.shown.number, found.state, found.checks))
+    }
+
+    #[test]
+    fn a_card_lists_the_current_one_first_and_each_once() {
+        let listed = |links: &[Value]| -> Vec<(u64, bool)> {
+            let mut server = home(&[("one", json!({ "pullRequests": links }))]);
+            let threads = std::mem::take(&mut server.chats.threads);
+            let shell = threads.values().next().expect("the thread is there");
+            let found = pull_requests(shell).into_iter();
+            found
+                .map(|one| (one.pull_request.shown.number, one.watched))
+                .collect()
+        };
+        let none = Value::Null;
+        assert_eq!(listed(&[]), []);
+        assert_eq!(
+            listed(&[
+                link(1, "merged", &none),
+                link(2, "open", &watch(&[], false)),
+                link(3, "merged", &watch(&[], true)),
+                link(3, "merged", &none),
+            ]),
+            [(2, true), (3, false), (1, false)]
+        );
     }
 
     #[test]

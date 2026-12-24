@@ -1033,7 +1033,7 @@ mod tests {
         let folder = |path: &str| {
             let folder = root.path().join(path);
             std::fs::create_dir_all(&folder).unwrap();
-            std::fs::write(folder.join(name), "").unwrap();
+            crate::process::write_empty_program(&folder.join(name));
             folder
         };
         let env = |folder: &Path| {
@@ -1075,7 +1075,7 @@ mod tests {
         let package = root.path().join(global).join("@anthropic-ai/claude-code");
         std::fs::create_dir_all(&package).unwrap();
         std::fs::write(package.join("package.json"), "{}").unwrap();
-        std::fs::write(package.join(name), "").unwrap();
+        crate::process::write_empty_program(&package.join(name));
         let path = if cfg!(windows) {
             folder("npm")
         } else {

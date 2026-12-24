@@ -62,7 +62,7 @@ export const DEFAULT_KEYBINDINGS: readonly KeyRule[] = [
   { keys: "mod+alt+n", command: "chat.newWithoutProject", when: "!terminalFocus" },
   { keys: "mod+f", command: "chat.find", when: "!terminalFocus && !previewFocus" },
   { keys: "mod+shift+m", command: "modelPicker.toggle", when: "!terminalFocus" },
-  { keys: "mod+shift+h", command: "composer.host", when: "!terminalFocus" },
+  { keys: "mod+shift+h", command: "composer.cycleHost", when: "!terminalFocus" },
   { keys: "mod+shift+e", command: "composer.effort", when: "!terminalFocus" },
   { keys: "ctrl+shift+,", command: "composer.decreaseEffort", when: "!terminalFocus && !previewFocus && (!editableFocus || composerFocus)" },
   { keys: "ctrl+shift+.", command: "composer.increaseEffort", when: "!terminalFocus && !previewFocus && (!editableFocus || composerFocus)" },

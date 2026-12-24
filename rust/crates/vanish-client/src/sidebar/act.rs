@@ -1,5 +1,7 @@
 //! What an action does to the chosen chats, and what takes it back.
 
+use std::iter;
+
 use crate::contracts::DateTimeUtc;
 use crate::{ChatKey, ServerSnapshot, ThreadCommand};
 
@@ -23,6 +25,8 @@ pub enum Act<'a> {
     Wake,
     /// Takes the news that a chat woke as seen.
     SeeWoke,
+    /// Whether the server settles it on its own after a while.
+    AutoSettle(bool),
     MarkUnread,
     Rename(&'a str),
     /// Asks the server to write a new title.
@@ -46,28 +50,56 @@ pub struct Plan {
     pub commands: Commands,
     /// Send each command only after the one before it was taken.
     pub in_order: bool,
-    /// Empty for an action that cannot be taken back. The commands on one chat follow each other;
+    /// Empty for what cannot be taken back. The commands on one chat follow each other;
     /// one that fails ends that chat's undo. A snooze whose time has passed by then is left out,
     /// or wakes the chat when it is the chat's first command.
     pub undo: Commands,
+}
+
+impl From<Commands> for Plan {
+    /// Commands that need no order and that nothing takes back.
+    fn from(commands: Commands) -> Self {
+        Self {
+            commands,
+            ..Self::default()
+        }
+    }
+}
+
+impl Plan {
+    /// Adds a command on a chat, with what goes along with it and what takes it back.
+    pub(super) fn add(
+        &mut self,
+        chat: &ChatKey,
+        thread: &Thread,
+        now: Millis,
+        command: ThreadCommand,
+    ) {
+        let undo = undo(thread, now, &command);
+        // A thread that is put away takes the news that it woke with it.
+        let is_put_away = matches!(command, ThreadCommand::Settle | ThreadCommand::Archive);
+        let news = is_put_away.then(|| see_woke(thread, now)).flatten();
+        let on_chat = |command| (chat.clone(), command);
+        self.commands
+            .extend(iter::once(command).chain(news).map(on_chat));
+        self.undo.extend(undo.into_iter().map(on_chat));
+    }
 }
 
 /// Plans an action. It takes only those of the chats it is for, as [`menu`](super::menu())
 /// counts them.
 #[must_use]
 pub fn act(servers: &[ServerSnapshot], chats: &[ChatKey], now: Millis, act: Act) -> Plan {
-    let commands = match act {
-        Act::Pin => pins::pin(servers, chats),
-        Act::Join(group) => groups::join(servers, chats, group),
-        Act::AddTo { name, new_id } => groups::add(servers, chats, name, new_id),
-        Act::Leave => groups::leave(servers, chats),
-        _ => return on_each(servers, chats, now, act),
-    };
-    Plan {
-        commands,
+    match act {
         // Each pin goes above the one before it.
-        in_order: act == Act::Pin,
-        undo: Vec::new(),
+        Act::Pin => Plan {
+            in_order: true,
+            ..pins::pin(servers, chats).into()
+        },
+        Act::Join(group) => groups::join(servers, chats, group).into(),
+        Act::AddTo { name, new_id } => groups::add(servers, chats, name, new_id).into(),
+        Act::Leave => groups::leave(servers, chats).into(),
+        _ => on_each(servers, chats, now, act),
     }
 }
 
@@ -79,85 +111,77 @@ fn on_each(servers: &[ServerSnapshot], chats: &[ChatKey], now: Millis, act: Act)
             continue;
         };
         let thread = &world.threads[index];
-        let commands = commands(thread, now, act);
-        if commands.is_empty() {
-            continue;
+        if let Some(command) = command(thread, now, act) {
+            plan.add(chat, thread, now, command);
         }
-        let on_chat = |command| (chat.clone(), command);
-        plan.commands.extend(commands.into_iter().map(on_chat));
-        plan.undo
-            .extend(undo(thread, now, act).into_iter().map(on_chat));
     }
     plan
 }
 
-/// Empty when the action is not for this thread.
-fn commands(thread: &Thread, now: Millis, act: Act) -> Vec<ThreadCommand> {
-    let seen = || {
-        let woke = thread.unseen_wake(now)?;
-        let visited_at = DateTimeUtc::from_epoch_millis(woke).ok()?;
-        Some(ThreadCommand::Visit {
-            visited_at,
-            opened: false,
-        })
-    };
-    let one = |is_for: bool, command: ThreadCommand| Vec::from_iter(is_for.then_some(command));
-    // A thread that is put away takes the news that it woke with it.
-    let away = |is_for: bool, command: ThreadCommand| {
-        let mut commands = one(is_for, command);
-        if is_for {
-            commands.extend(seen());
-        }
-        commands
-    };
-    match act {
-        Act::Unpin => one(thread.is_pinned(), ThreadCommand::Unpin),
-        Act::Settle => away(!thread.is_settled(), ThreadCommand::Settle),
-        Act::Unsettle => one(
+/// None when the action is not for this thread.
+fn command(thread: &Thread, now: Millis, act: Act) -> Option<ThreadCommand> {
+    let (is_for, command) = match act {
+        Act::Unpin => (thread.is_pinned(), ThreadCommand::Unpin),
+        Act::Settle => (!thread.is_settled(), ThreadCommand::Settle),
+        Act::Unsettle => (
             thread.is_settled(),
             ThreadCommand::Unsettle {
                 restore_unsettled_at: None,
             },
         ),
-        Act::Snooze(until) => DateTimeUtc::from_epoch_millis(until)
-            .ok()
-            .filter(|_| thread.can_snooze(now).0)
-            .map(|until| ThreadCommand::Snooze { until })
-            .into_iter()
-            .collect(),
-        Act::Wake => one(thread.is_snoozed(now), ThreadCommand::Unsnooze),
-        Act::SeeWoke => seen().into_iter().collect(),
-        Act::MarkUnread => one(
+        Act::Snooze(until) => (
+            thread.can_snooze(now).0,
+            ThreadCommand::Snooze {
+                until: DateTimeUtc::from_epoch_millis(until).ok()?,
+            },
+        ),
+        Act::Wake => (thread.is_snoozed(now), ThreadCommand::Unsnooze),
+        Act::SeeWoke => (true, see_woke(thread, now)?),
+        Act::AutoSettle(enabled) => (
+            enabled != thread.auto_settles(),
+            ThreadCommand::SetAutoSettle { enabled },
+        ),
+        Act::MarkUnread => (
             thread.can_mark_unread() && thread.can_archive(),
             ThreadCommand::MarkUnread,
         ),
         Act::Rename(typed) => {
             let title = typed.trim();
-            one(
+            (
                 !title.is_empty() && title != thread.shell.title,
                 ThreadCommand::Rename {
                     title: title.to_owned(),
                 },
             )
         }
-        Act::Retitle => one(!thread.is_retitling(), ThreadCommand::RegenerateTitle),
-        Act::Archive => away(
+        Act::Retitle => (!thread.is_retitling(), ThreadCommand::RegenerateTitle),
+        Act::Archive => (
             thread.can_archive() && !thread.is_archived(),
             ThreadCommand::Archive,
         ),
-        Act::Unarchive => one(thread.is_archived(), ThreadCommand::Unarchive),
-        Act::Delete => one(
+        Act::Unarchive => (thread.is_archived(), ThreadCommand::Unarchive),
+        Act::Delete => (
             true,
             ThreadCommand::Delete {
                 only_if_unused: false,
             },
         ),
-        Act::Pin | Act::Join(_) | Act::AddTo { .. } | Act::Leave => Vec::new(),
-    }
+        Act::Pin | Act::Join(_) | Act::AddTo { .. } | Act::Leave => return None,
+    };
+    is_for.then_some(command)
 }
 
-/// Puts a thread back where it is now.
-fn undo(thread: &Thread, now: Millis, act: Act) -> Vec<ThreadCommand> {
+/// None when there is no news that it woke.
+fn see_woke(thread: &Thread, now: Millis) -> Option<ThreadCommand> {
+    Some(ThreadCommand::Visit {
+        visited_at: DateTimeUtc::from_epoch_millis(thread.unseen_wake(now)?).ok()?,
+        opened: false,
+    })
+}
+
+/// Puts a thread back where it is now. Only what takes a thread out of sight or out of Pinned can
+/// be undone: a pin, a thread that comes back, a new place and a new group cannot.
+fn undo(thread: &Thread, now: Millis, command: &ThreadCommand) -> Vec<ThreadCommand> {
     let shell = thread.shell;
     let snooze = shell
         .snoozed_until
@@ -167,23 +191,22 @@ fn undo(thread: &Thread, now: Millis, act: Act) -> Vec<ThreadCommand> {
     let pin = ThreadCommand::Pin {
         order_key: shell.pin_order_key.clone().flatten(),
     };
-    match act {
-        Act::Snooze(_) => vec![snooze.unwrap_or(ThreadCommand::Unsnooze)],
-        Act::Unpin => [pin].into_iter().chain(snooze).collect(),
-        Act::Settle => {
+    match command {
+        ThreadCommand::Snooze { .. } => vec![snooze.unwrap_or(ThreadCommand::Unsnooze)],
+        ThreadCommand::Unpin => iter::once(pin).chain(snooze).collect(),
+        ThreadCommand::Settle => {
             let unsettle = ThreadCommand::Unsettle {
                 restore_unsettled_at: Some(shell.unsettled_at.flatten()),
             };
             let order_key = shell.active_order_key.clone().flatten();
             let place = order_key.map(|order_key| ThreadCommand::ReorderActive { order_key });
-            [unsettle]
-                .into_iter()
+            iter::once(unsettle)
                 .chain(place)
                 .chain(thread.is_pinned().then_some(pin))
                 .chain(snooze)
                 .collect()
         }
-        Act::Archive => vec![ThreadCommand::Unarchive],
+        ThreadCommand::Archive => vec![ThreadCommand::Unarchive],
         _ => Vec::new(),
     }
 }
@@ -361,6 +384,23 @@ mod tests {
             restore_unsettled_at: Some(None),
         };
         assert_eq!(undo(Act::Settle), [(chat("open"), unsettle)]);
+    }
+
+    #[test]
+    fn auto_settle_is_for_the_threads_it_changes() {
+        let off = json!({ "autoSettleDisabledAt": at(-HOUR) });
+        let servers = [home(&[("on", json!({})), ("off", off)])];
+        let chats = [chat("on"), chat("off")];
+        let commands = |enabled| act(&servers, &chats, NOW, Act::AutoSettle(enabled)).commands;
+        let set = |enabled| ThreadCommand::SetAutoSettle { enabled };
+        assert_eq!(commands(true), [(chat("off"), set(true))]);
+        assert_eq!(commands(false), [(chat("on"), set(false))]);
+        let is_on = |chat| {
+            let menu = menu(&servers, &[chat], NOW).unwrap();
+            menu.single.unwrap().auto_settles
+        };
+        assert!(is_on(chat("on")));
+        assert!(!is_on(chat("off")));
     }
 
     #[test]

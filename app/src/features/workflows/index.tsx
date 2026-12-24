@@ -1,6 +1,7 @@
 // Workflows: the runs and what they ask, and the files that define them.
 import { cleanup, Text, untracked, View } from "nsh";
 import { client, navigate, openSurface, type PanelProps } from "../../shell/api";
+import { openWebLink } from "../../shell/browser";
 import { Button, EmptyState, ScrollArea } from "../../ui";
 import { workflows, type RunList } from "./data";
 import { File, Files } from "./files";
@@ -10,6 +11,8 @@ import { Run } from "./run";
 import { list, place, server, serverLabel } from "./state";
 
 export { WorkflowsBar } from "./bar";
+
+const GUIDE = "https://github.com/RusticStack/Vanish/blob/main/docs/user/workflows.md";
 
 const definitions = () => place.set({ name: "files", everywhere: false });
 
@@ -55,7 +58,12 @@ function Runs(props: { server: string; list: RunList }) {
                   icon="workflow"
                   title="No workflow runs yet"
                   description="A workflow ties agents, code, schedules and questions to you into one run that survives restarts. Write one under Definitions, or ask an agent to."
-                  actions={<Button size="sm" variant="outline" icon="file-code" label="Definitions" onPress={definitions} />}
+                  actions={
+                    <>
+                      <Button size="sm" variant="outline" icon="file-code" label="Definitions" onPress={definitions} />
+                      <Button size="sm" variant="ghost" icon="external-link" label="Read the guide" onPress={() => void openWebLink(GUIDE)} />
+                    </>
+                  }
                 />
               );
             default:

@@ -2,17 +2,16 @@
 //!
 //! A group has no record of its own. Each thread carries the id, name and icon of its group, also
 //! across servers, so a change of a group is one command per thread. They depend on nothing but
-//! their own thread: send them all at once.
+//! their own thread: send them all at once, except where a [`Plan`] says otherwise.
 
 use std::collections::BTreeSet;
 
-use crate::contracts::{DateTimeUtc, ProjectIconOverride, ThreadGroup};
+use crate::contracts::{ProjectIconOverride, ThreadGroup};
 use crate::{ChatKey, ServerKey, ServerSnapshot, ThreadCommand};
 
-use super::act::Commands;
+use super::act::{Act, Commands, Plan, act};
 use super::menu::joinable_groups;
 use super::model::{GroupRow, Millis, Section};
-use super::pins;
 use super::thread::Thread;
 use super::world::World;
 
@@ -107,60 +106,48 @@ pub fn edit(
 
 /// Dissolves a group: its threads stay where they are, on their own.
 #[must_use]
-pub fn dissolve(servers: &[ServerSnapshot], group: &str) -> Commands {
+pub fn dissolve(servers: &[ServerSnapshot], group: &str) -> Plan {
     let world = World::new(servers);
-    everyone(&world, group, |_| true)
+    let commands: Commands = everyone(&world, group, |_| true)
         .into_iter()
         .map(|chat| (chat, ThreadCommand::SetGroup(None)))
-        .collect()
+        .collect();
+    commands.into()
 }
 
 /// Pins the threads under a heading, or unpins the group when the heading is in Pinned. Empty in
 /// Snoozed and Settled, where pinning is not offered: it would bring the threads back.
-///
-/// Send these one after another: each pin goes above the one before it.
 #[must_use]
 pub fn pin(
     servers: &[ServerSnapshot],
     hidden_servers: &BTreeSet<ServerKey>,
     heading: &GroupRow,
-) -> Commands {
+    now: Millis,
+) -> Plan {
     match heading.section {
         Section::Pinned => {
             // Also the pinned threads the list does not show, from other projects or snoozed: any
             // of them would bring the group back to Pinned.
             let world = World::new(servers);
-            let is_pinned = |thread: &Thread| {
-                thread.is_pinned()
-                    && thread.shell.archived_at.is_none()
-                    && !hidden_servers.contains(&world.servers[thread.server].key)
+            let can_list = |thread: &Thread| {
+                !thread.is_archived() && !hidden_servers.contains(&world.servers[thread.server].key)
             };
-            everyone(&world, &heading.group, is_pinned)
-                .into_iter()
-                .map(|chat| (chat, ThreadCommand::Unpin))
-                .collect()
+            let members = everyone(&world, &heading.group, can_list);
+            act(servers, &members, now, Act::Unpin)
         }
-        Section::Active | Section::Working => pins::pin(servers, &heading.members),
-        Section::Snoozed | Section::Settled => Vec::new(),
+        Section::Active | Section::Working => act(servers, &heading.members, now, Act::Pin),
+        Section::Snoozed | Section::Settled => Plan::default(),
     }
 }
 
 /// Settles the threads under a heading, or opens them again when the heading is in Settled.
 #[must_use]
-pub fn settle(servers: &[ServerSnapshot], heading: &GroupRow) -> Commands {
-    if heading.section == Section::Settled {
-        return each(heading, || ThreadCommand::Unsettle {
-            restore_unsettled_at: None,
-        });
-    }
-    let world = World::new(servers);
-    let is_open = |chat: &ChatKey| {
-        let index = world.find(chat);
-        index.is_some_and(|index| !world.threads[index].is_settled())
+pub fn settle(servers: &[ServerSnapshot], heading: &GroupRow, now: Millis) -> Plan {
+    let verb = match heading.section {
+        Section::Settled => Act::Unsettle,
+        _ => Act::Settle,
     };
-    let mut commands = each(heading, || ThreadCommand::Settle);
-    commands.retain(|(chat, _)| is_open(chat));
-    commands
+    act(servers, &heading.members, now, verb)
 }
 
 /// Whether every thread under a heading can be snoozed now.
@@ -174,19 +161,14 @@ pub fn can_snooze(servers: &[ServerSnapshot], heading: &GroupRow, now: Millis) -
 
 /// Snoozes the threads under a heading. Offer it only when [`can_snooze`] says so.
 #[must_use]
-pub fn snooze(heading: &GroupRow, until: DateTimeUtc) -> Commands {
-    each(heading, || ThreadCommand::Snooze { until })
+pub fn snooze(servers: &[ServerSnapshot], heading: &GroupRow, now: Millis, until: Millis) -> Plan {
+    act(servers, &heading.members, now, Act::Snooze(until))
 }
 
 /// Wakes the threads under a heading.
 #[must_use]
-pub fn wake(heading: &GroupRow) -> Commands {
-    each(heading, || ThreadCommand::Unsnooze)
-}
-
-fn each(heading: &GroupRow, command: impl Fn() -> ThreadCommand) -> Commands {
-    let members = heading.members.iter();
-    members.map(|chat| (chat.clone(), command())).collect()
+pub fn wake(servers: &[ServerSnapshot], heading: &GroupRow, now: Millis) -> Plan {
+    act(servers, &heading.members, now, Act::Wake)
 }
 
 /// Every thread of a group, whatever a filter hides: a change of the group covers them all.
@@ -286,7 +268,9 @@ mod tests {
         assert_eq!(threads(&commands), ["one", "two", "old"]);
         assert!(edit(&servers, "g", "Release", None).is_empty());
         assert!(edit(&servers, "g", " ", None).is_empty());
-        assert_eq!(threads(&dissolve(&servers, "g")), ["one", "two", "old"]);
+        let plan = dissolve(&servers, "g");
+        assert_eq!(threads(&plan.commands), ["one", "two", "old"]);
+        assert!(plan.undo.is_empty());
     }
 
     #[test]
@@ -294,11 +278,59 @@ mod tests {
         let servers = servers();
         let heading = heading(&servers);
         assert_eq!(heading.section, Section::Active);
-        let hidden = BTreeSet::new();
-        assert_eq!(pin(&servers, &hidden, &heading).len(), 2);
-        assert_eq!(settle(&servers, &heading).len(), 2);
+        let pin = pin(&servers, &BTreeSet::new(), &heading, NOW);
+        assert_eq!(pin.commands.len(), 2);
+        assert!(pin.in_order);
+        assert!(pin.undo.is_empty());
+        assert_eq!(settle(&servers, &heading, NOW).commands.len(), 2);
         assert!(can_snooze(&servers, &heading, NOW));
-        assert_eq!(snooze(&heading, at(HOUR)).len(), 2);
+        let snooze = snooze(&servers, &heading, NOW, NOW + HOUR);
+        assert_eq!(snooze.commands.len(), 2);
+    }
+
+    #[test]
+    fn a_group_goes_back_to_where_it_was() {
+        let pinned = |order_key: &str| {
+            json!({
+                "group": { "id": "g", "name": "Release" },
+                "pinnedAt": at(-HOUR),
+                "pinOrderKey": order_key,
+            })
+        };
+        let servers = [with_groups(home(&[
+            ("one", pinned("h")),
+            ("two", pinned("k")),
+        ]))];
+        let heading = heading(&servers);
+        assert_eq!(heading.section, Section::Pinned);
+        let pin_at = |order_key: &str| ThreadCommand::Pin {
+            order_key: Some(order_key.to_owned()),
+        };
+        let unsettle = ThreadCommand::Unsettle {
+            restore_unsettled_at: Some(None),
+        };
+        let unpin = pin(&servers, &BTreeSet::new(), &heading, NOW);
+        assert_eq!(threads(&unpin.commands), ["one", "two"]);
+        assert_eq!(
+            unpin.undo,
+            [(chat("one"), pin_at("h")), (chat("two"), pin_at("k"))]
+        );
+        assert_eq!(
+            settle(&servers, &heading, NOW).undo,
+            [
+                (chat("one"), unsettle.clone()),
+                (chat("one"), pin_at("h")),
+                (chat("two"), unsettle),
+                (chat("two"), pin_at("k")),
+            ]
+        );
+        assert_eq!(
+            snooze(&servers, &heading, NOW, NOW + HOUR).undo,
+            [
+                (chat("one"), ThreadCommand::Unsnooze),
+                (chat("two"), ThreadCommand::Unsnooze),
+            ]
+        );
     }
 
     #[test]
@@ -312,11 +344,14 @@ mod tests {
         let servers = [with_groups(home(&[("one", settled)]))];
         let heading = heading(&servers);
         assert_eq!(heading.section, Section::Settled);
-        assert!(pin(&servers, &BTreeSet::new(), &heading).is_empty());
+        let pin = pin(&servers, &BTreeSet::new(), &heading, NOW);
+        assert_eq!(pin, Plan::default());
         let open = ThreadCommand::Unsettle {
             restore_unsettled_at: None,
         };
-        assert_eq!(settle(&servers, &heading), [(chat("one"), open)]);
+        let plan = settle(&servers, &heading, NOW);
+        assert_eq!(plan.commands, [(chat("one"), open)]);
+        assert!(plan.undo.is_empty());
     }
 
     #[test]

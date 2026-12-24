@@ -2,6 +2,7 @@ import { Text, View, type JSX } from "nsh";
 import { Dialog as Base } from "nsh/base";
 import { Button, type ButtonVariant } from "./button";
 import { cx } from "./cx";
+import { CoversWindow } from "./focus";
 import { onPhone } from "./form";
 import { BottomSheet } from "./sheet";
 
@@ -59,6 +60,7 @@ function Window(props: DialogProps) {
       closeOnEscape={props.dismissible ?? true}
       closeOnBackdropPress={props.dismissible ?? true}
     >
+      <CoversWindow />
       <View class="flex-row items-start gap-3 px-6 pt-5">
         <View class="min-w-0 flex-1 gap-2">
           <Text class="text-lg font-semibold text-popover-foreground" role="header">
@@ -96,6 +98,7 @@ export function LargeDialog(props: { open: boolean; onClose: () => void; title: 
           : "m-auto h-[85%] max-h-224 w-256 max-w-[92%] overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-dialog"
       }
     >
+      <CoversWindow />
       <View class="flex-row items-center gap-1 px-3 py-2">
         <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground" role="header">
           {props.title}
@@ -135,6 +138,7 @@ export function AlertDialog(props: AlertDialogProps) {
       closeOnBackdropPress={false}
       class={cx("m-auto w-128", surface)}
     >
+      <CoversWindow />
       <View class="gap-2 p-6">
         <Text class="text-lg font-semibold text-popover-foreground" role="header">
           {props.title}

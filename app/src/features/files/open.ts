@@ -2,7 +2,7 @@
 import { Clipboard, openUrl, signal, untracked, type Signal } from "nsh";
 import { ChatFolder, Editors, Files, type ChatFolderState, type EditorChoice } from "vanish-native";
 import { attempt, findThread, openSurface, route, saveAs, setting, shareAs, type ChatRef } from "../../shell/api";
-import { openInBrowser } from "../../shell/browser";
+import { openServerFile } from "../../shell/browser";
 import { onPhone, toast, type MenuEntry } from "../../ui";
 import { fileName, insideOf, isAbsolute, wholePath } from "./paths";
 import { chooseEditor, chosenEditor } from "./state";
@@ -161,7 +161,7 @@ export const reveal = (server: string, path: string) => attempt("Unable to show 
 
 /** Opens a page in the app's own browser. */
 export const openPage = (server: string, folder: string, path: string) =>
-  attempt("Unable to open file in browser", Files.url(server, folder, path).then((url) => void openInBrowser(url)));
+  attempt("Unable to open file in browser", Files.url(server, folder, path).then((url) => void openServerFile(url)));
 
 /** Opens a whole path in an editor of its machine: a folder, or with a place a file. */
 export function openInEditor(server: string, path: string, editor: EditorChoice, place?: FilePlace) {

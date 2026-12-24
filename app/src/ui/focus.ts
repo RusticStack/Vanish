@@ -24,3 +24,15 @@ export function trackEditable() {
     onBlur: release,
   };
 }
+
+const dialogs = signal(0);
+
+/** Whether a dialog covers the window: Escape is then for that dialog alone. */
+export const dialogOpen = () => dialogs() > 0;
+
+/** In the content of a dialog that is not built on those of `ui`. */
+export function CoversWindow() {
+  dialogs.update((n) => n + 1);
+  cleanup(() => dialogs.update((n) => n - 1));
+  return null;
+}

@@ -16,6 +16,7 @@ use crate::activity::Looking;
 use crate::changes::{Changes, ChatChanges, ServerChanges};
 use crate::chat_sync::ChatEntry;
 use crate::mode::Mode;
+use crate::ports::{self, Forward};
 use crate::shell::{ChatList, ShellStore};
 use crate::snapshot::{ChatSnapshot, PendingMessage, ServerSnapshot};
 use crate::{ChatKey, ConnectionStatus, Id, ServerConfig, ServerKey, ServerTarget, Wake};
@@ -71,6 +72,8 @@ pub(crate) struct Server {
     /// Notifications up to this sequence were seen.
     pub attention_cursor: Option<u64>,
     pub notifications_error: Option<String>,
+    /// Ports of its computer that are open here.
+    pub forwards: Vec<Forward>,
     pub tasks: Vec<Task>,
 }
 
@@ -238,6 +241,12 @@ impl Core {
 }
 
 impl Server {
+    /// What the server calls itself, once it has answered.
+    pub fn environment_id(&self) -> Option<String> {
+        let config = self.config.as_ref()?;
+        Some(config.environment.environment_id.to_string())
+    }
+
     fn snapshot(&self) -> ServerSnapshot {
         ServerSnapshot {
             key: self.target.key.clone(),
@@ -249,6 +258,7 @@ impl Server {
             clock_ahead: self.clock_ahead,
             chats: ChatList::clone(&self.shell.view),
             notifications_error: self.notifications_error.clone(),
+            ports: ports::list(&self.target.key, &self.forwards),
         }
     }
 }

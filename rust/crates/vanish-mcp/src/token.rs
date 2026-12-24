@@ -7,6 +7,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest as _, Sha256};
 use vanish_contracts::{ProviderInstanceId, ThreadId};
 
+use crate::elsewhere::Visitor;
+
 /// Whose call it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Origin {
@@ -23,6 +25,8 @@ pub enum Asker {
     /// A program Vanish did not start, which has no chat. The session is the one `initialize`
     /// gave it, or empty.
     Outside { session: String },
+    /// An agent in a chat on another computer of the user, or a program from outside there.
+    Visitor(Box<Visitor>),
 }
 
 impl Asker {
@@ -30,7 +34,15 @@ impl Asker {
     pub fn chat(&self) -> Option<&Origin> {
         match self {
             Self::Chat(origin) => Some(origin),
-            Self::Outside { .. } => None,
+            Self::Outside { .. } | Self::Visitor(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn visitor(&self) -> Option<&Visitor> {
+        match self {
+            Self::Visitor(visitor) => Some(visitor),
+            Self::Chat(_) | Self::Outside { .. } => None,
         }
     }
 }
@@ -70,6 +82,11 @@ impl Tokens {
         match asker {
             Asker::Chat(origin) => format!("{}:{}", self.run, origin.thread_id),
             Asker::Outside { session } => format!("{}:outside:{session}", self.run),
+            // It names the run of the server that asks. One of this server's would let a
+            // repeated call start its work again after a restart here.
+            Asker::Visitor(visitor) => {
+                format!("from:{}:{}", visitor.environment_id, visitor.namespace)
+            }
         }
     }
 

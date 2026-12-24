@@ -447,6 +447,7 @@ pub fn read_cache(folder: &Path, id: &ProviderInstanceId) -> Option<ServerProvid
 pub fn write_cache(folder: &Path, provider: &ServerProvider) -> io::Result<()> {
     let mut provider = provider.clone();
     provider.update_state = None;
+    provider.mcp_startup_failures = None;
     provider.workspace_snapshots = None;
     provider.workspace_rescanned_at = None;
     let mut text = serde_json::to_string_pretty(&provider)?;
