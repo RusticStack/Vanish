@@ -10,12 +10,14 @@ mod folders;
 mod git;
 mod launch;
 pub(crate) mod machine;
+mod mcp;
 mod moves;
 mod orca;
 mod orchestration;
 mod preview;
 mod projects;
 pub(crate) mod providers;
+mod quit;
 mod secrets;
 mod setup;
 mod source_control;
@@ -262,8 +264,17 @@ pub(crate) fn call(
         Method::ThreadHandoffOptions => one!(ThreadHandoffOptions, moves::options),
         Method::ThreadHandoffStart => one!(ThreadHandoffStart, moves::start),
         Method::ThreadHandoffCancel => one!(ThreadHandoffCancel, moves::cancel),
+        Method::ServerGetQuitEffects => own!(ServerGetQuitEffects, quit::effects),
         Method::OrcaScan => one!(OrcaScan, orca::scan),
         Method::OrcaImport => many!(OrcaImport, orca::import),
+        Method::ToolsAgentMcpServers
+        | Method::McpServerIcons
+        | Method::McpGatewayServers
+        | Method::McpGatewaySignInStart
+        | Method::McpGatewaySignInComplete
+        | Method::McpGatewaySignOut
+        | Method::ProviderMcpSignInStart
+        | Method::ProviderMcpSignInComplete => mcp::call(&server, method, request),
         _ => Box::pin(std::future::ready(not_available(method))),
     }
 }

@@ -202,7 +202,8 @@ impl vanish_http::App for Door {
     }
 
     async fn route(&self, request: Request<Incoming>) -> Response<Body> {
-        if request.uri().path() == "/mcp" {
+        let path = request.uri().path();
+        if path == "/mcp" || path.starts_with(vanish_mcp::RELAY) {
             return self.0.clone().handle(request).await;
         }
         empty(StatusCode::NOT_FOUND)

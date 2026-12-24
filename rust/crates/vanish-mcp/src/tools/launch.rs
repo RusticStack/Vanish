@@ -11,10 +11,9 @@ use tokio_util::sync::CancellationToken;
 use vanish_contracts::{
     ChatAttachment, MessageId, ModelSelection, OrchestrationV2Actor as Actor,
     OrchestrationV2CreationSource as Source,
-    OrchestrationV2ThreadLaunchWorkspaceStrategy as Strategy,
-    OrchestrationV2ThreadReference as Reference, OrchestrationV2ThreadShell as Shell,
-    OrchestratorMcpFailureCode as Code, OrchestratorMcpInteractionMode, OrchestratorMcpRuntimeMode,
-    ProjectId, ProviderOptionSelections, RunId, ServerProvider, ThreadId,
+    OrchestrationV2ThreadLaunchWorkspaceStrategy as Strategy, OrchestratorMcpFailureCode as Code,
+    OrchestratorMcpInteractionMode, OrchestratorMcpRuntimeMode, ProjectId,
+    ProviderOptionSelections, RunId, ServerProvider, ThreadId,
 };
 use vanish_core::decide::runs::output_request_problem;
 use vanish_core::dispatch::launch::{InitialMessage, LaunchError, LaunchInput};
@@ -25,7 +24,7 @@ use vanish_github::pull::PullRef;
 
 use super::Answer;
 use super::files::{attachment_id, is_pending};
-use crate::caller::{Call, command};
+use crate::caller::{Acting, Call, command};
 use crate::error::Failure;
 use crate::host::Fresh;
 use crate::ids::{made, new_command};
@@ -232,23 +231,22 @@ impl Call<'_> {
     }
 
     fn check_model(
-        caller: &Shell,
+        caller: &Acting,
         providers: &[ServerProvider],
         asked: &ModelSelection,
     ) -> Result<ModelSelection, Failure> {
         let provider = providers
             .iter()
             .find(|provider| provider.instance_id == asked.instance_id);
-        let held = &caller.model_selection;
+        let held = caller
+            .chat()
+            .map(|chat| &chat.model_selection)
+            .filter(|held| held.instance_id == asked.instance_id);
         refuse_agent_mode(
             caller.runtime_mode,
             selections(asked),
             &provider.map(all_descriptors).unwrap_or_default(),
-            if held.instance_id == asked.instance_id {
-                selections(held)
-            } else {
-                &[]
-            },
+            held.map(selections).unwrap_or_default(),
         )?;
         let mut selection = asked.clone();
         if let Some(provider) = provider {
@@ -264,7 +262,7 @@ impl Call<'_> {
     /// configuration can add models.
     async fn launch_model(
         &self,
-        caller: &Shell,
+        caller: &Acting,
         folder: Option<&str>,
         asked: &ModelSelection,
     ) -> Result<ModelSelection, Failure> {
@@ -298,7 +296,7 @@ impl Call<'_> {
         let message = InitialMessage {
             message_id: Some(message_id.clone()),
             scheduled_task_id: None,
-            sender_thread_id: Some(self.thread_id().clone()),
+            sender_thread_id: self.own_id().cloned(),
             linked_sender: None,
             text: std::mem::take(&mut input.message),
             attachments: claimed.attachments,
@@ -363,12 +361,18 @@ impl Call<'_> {
         let thread_id = made(ThreadId::new(command_id.as_str()))?;
         let message_id = made(MessageId::new(command_id.as_str()))?;
         input.check()?;
+        if input.notify_on_completion == Some(true) && caller.chat().is_none() {
+            return Err(invalid(
+                "notifyOnCompletion wakes the calling thread, and this MCP client is not running inside a Vanish thread. Leave it out and follow with vanish_thread_wait. No thread was created.",
+            )
+            .into());
+        }
         let project_id = if input.scratch == Some(true) {
             let made = self.mcp.workspaces.ensure_scratch().await;
             made.map_err(|error| Failure::new(Code::OrchestrationError, error.to_string()))?
                 .project_id
         } else {
-            self.project(&caller, input.project_id.as_ref())
+            self.project(&caller, input.project_id.as_ref())?
         };
         // It keeps the model it started with and skips what only a new launch needs, which the
         // project may no longer pass.
@@ -404,10 +408,25 @@ impl Call<'_> {
                 };
                 self.launch_model(&caller, folder, asked).await?
             }
-            (None, None) => caller.model_selection.clone(),
+            (None, None) => match (caller.chat(), &project) {
+                (Some(chat), _) => Some(chat.model_selection.clone()),
+                (None, Some(project)) => self.default_model(project),
+                (None, None) => None,
+            }
+            .ok_or_else(|| {
+                invalid(
+                    "Pass modelSelection: the project has no default model. orchestrator_capabilities lists providers and models.",
+                )
+            })?,
+        };
+        // A caller without a chat has no mode to pass on either.
+        let inherited_mode = if caller.chat().is_none() && runtime_mode.is_none() {
+            self.default_runtime_mode(&project_id)
+        } else {
+            caller.runtime_mode
         };
         let runtime_mode = if again {
-            resolve_runtime_mode(caller.runtime_mode, runtime_mode, None)?
+            resolve_runtime_mode(inherited_mode, runtime_mode, None)?
         } else {
             self.check_worktree(&project_id, &strategy).await?;
             let providers = self.mcp.host.providers(None, Fresh::Known).await;
@@ -416,7 +435,7 @@ impl Call<'_> {
                 .find(|provider| provider.instance_id == model_selection.instance_id)
                 .and_then(|provider| provider.supported_runtime_modes.as_deref());
             resolve_runtime_mode(
-                caller.runtime_mode,
+                inherited_mode,
                 runtime_mode,
                 modes.map(|modes| (&model_selection.instance_id, modes)),
             )?
@@ -448,7 +467,7 @@ impl Call<'_> {
                 runtime_mode,
                 interaction_mode,
                 // A worker gets its caller's tools as they are now.
-                tool_overrides: caller.tool_overrides.clone(),
+                tool_overrides: caller.chat().and_then(|chat| chat.tool_overrides.clone()),
                 group: None,
                 workspace_strategy: strategy,
                 initial_message: message,
@@ -457,11 +476,7 @@ impl Call<'_> {
                 creation_source: Source::Mcp,
                 link_origin: None,
                 delegated_from: None,
-                launched_from: Some(Reference {
-                    thread_id: caller.id.clone(),
-                    environment_id: None,
-                    title: None,
-                }),
+                launched_from: self.reference(),
                 workflow_run: None,
             })
             .await;
@@ -476,8 +491,11 @@ impl Call<'_> {
             }
         })?;
         // A repeated call leaves the group to the user.
-        if !again && !done.resumed {
-            self.mcp.group_spawned(&caller.id, &done.thread_id).await;
+        if let Some(own) = self.own_id()
+            && !again
+            && !done.resumed
+        {
+            self.mcp.group_spawned(own, &done.thread_id).await;
         }
         let id = done.thread_id;
         let thread = self.shell(&id).await?.ok_or_else(Failure::unavailable)?;
@@ -486,13 +504,12 @@ impl Call<'_> {
             None => None,
         };
         let link = self.link(&id, &thread.title);
-        if let Some(run) = run
-            .as_ref()
-            .filter(|_| input.notify_on_completion == Some(true))
+        if let (Some(run), Some(own), Some(true)) =
+            (&run, self.own_id(), input.notify_on_completion)
         {
             let notice = Notice {
                 threads: self.mcp.threads.clone(),
-                caller: caller.id,
+                caller: own.clone(),
                 launched: id.clone(),
                 run: run.id.clone(),
                 link: link.clone(),
