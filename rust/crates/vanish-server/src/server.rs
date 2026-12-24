@@ -3,7 +3,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use http::{Request, Response};
@@ -184,6 +184,8 @@ pub(crate) struct Server {
     pub(crate) mcp: OnceLock<Arc<Mcp>>,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) asked_to_end: Notify,
+    /// Somebody waits already for the end of the agents' work.
+    ends_at_rest: AtomicBool,
     pub(crate) scheduled: ScheduledTasks,
     pub(crate) workflows: Workflows,
     /// Held by the import from Orca that runs.
@@ -204,6 +206,18 @@ impl Server {
                 () = work => {}
                 () = stop.cancelled() => {}
             }
+        });
+    }
+
+    /// Ends the server as soon as no agent works.
+    pub(crate) fn end_at_rest(self: &Arc<Self>) {
+        if self.ends_at_rest.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let server = Arc::clone(self);
+        self.spawn(async move {
+            crate::awake::at_rest(&server.records).await;
+            server.asked_to_end.notify_one();
         });
     }
 
@@ -658,6 +672,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         machine: Arc::new(machine),
         secrets,
         asked_to_end: Notify::new(),
+        ends_at_rest: AtomicBool::new(false),
         scheduled,
         workflows,
         orca: tokio::sync::Mutex::default(),
