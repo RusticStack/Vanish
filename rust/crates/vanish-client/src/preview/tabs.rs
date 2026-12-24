@@ -274,7 +274,7 @@ mod tests {
 
     fn event(kind: &str, revision: u64, epoch: &str, more: Value) -> PreviewEvent {
         let mut event = json!({
-            "type": kind, "threadId": "a", "tabId": "t1", "revision": revision,
+            "type": kind, "threadId": "a", "tabId": "tab1", "revision": revision,
             "serverEpoch": epoch, "createdAt": "2026-01-02T00:00:00.000Z",
         });
         for (key, value) in more.as_object().unwrap() {
@@ -307,63 +307,63 @@ mod tests {
     fn only_what_comes_after_the_first_list_is_shown_by_itself() {
         let shown = json!({ "reveal": true });
         let mut tabs = Tabs::new("a");
-        let first = happened(tabs.list(list(1, &[tab("t1", shown.clone())])));
+        let first = happened(tabs.list(list(1, &[tab("tab1", shown.clone())])));
         assert_eq!(first, Happened::default());
 
-        let next = happened(tabs.event(opened(2, &tab("t2", shown.clone()))));
+        let next = happened(tabs.event(opened(2, &tab("tab2", shown.clone()))));
         let reveal = |tab: &str, force| Reveal {
             tab: tab.to_owned(),
             force,
         };
-        assert_eq!(next.revealed, [reveal("t2", false)]);
+        assert_eq!(next.revealed, [reveal("tab2", false)]);
         let quiet = json!({ "reveal": false });
         assert!(
-            happened(tabs.event(opened(3, &tab("t3", quiet))))
+            happened(tabs.event(opened(3, &tab("tab3", quiet))))
                 .revealed
                 .is_empty()
         );
 
         // Asked for again, once each time.
         let asked = tab(
-            "t1",
+            "tab1",
             json!({ "reveal": true, "revealRequest": { "id": "r", "force": true } }),
         );
         let navigated = |revision| event("navigated", revision, "e1", json!({ "snapshot": asked }));
         assert_eq!(
             happened(tabs.event(navigated(4))).revealed,
-            [reveal("t1", true)]
+            [reveal("tab1", true)]
         );
         assert!(happened(tabs.event(navigated(5))).revealed.is_empty());
-        assert_eq!(ids(&tabs), ["t1", "t2", "t3"]);
+        assert_eq!(ids(&tabs), ["tab1", "tab2", "tab3"]);
 
         // A tab opened while the connection was gone is new as well.
         tabs.disconnected();
         assert_eq!(
-            tabs.event(opened(9, &tab("t4", shown.clone()))),
+            tabs.event(opened(9, &tab("tab4", shown.clone()))),
             Step::Nothing
         );
         assert_eq!(tabs.list(list(8, &[])), Step::Ask);
-        let after = happened(tabs.list(list(9, &[asked.clone(), tab("t4", shown)])));
-        assert_eq!(after.revealed, [reveal("t4", false)]);
+        let after = happened(tabs.list(list(9, &[asked.clone(), tab("tab4", shown)])));
+        assert_eq!(after.revealed, [reveal("tab4", false)]);
         assert_eq!(after.closed.len(), 2);
     }
 
     #[test]
     fn a_closed_popup_names_the_tab_it_came_from() {
         let mut tabs = Tabs::new("a");
-        let popup = tab("t2", json!({ "openerTabId": "t1" }));
-        happened(tabs.list(list(1, &[tab("t1", json!({})), popup])));
-        tabs.begin_close("t2");
-        assert_eq!(ids(&tabs), ["t1"]);
-        tabs.cancel_close("t2");
-        assert_eq!(ids(&tabs), ["t1", "t2"]);
-        tabs.begin_close("t2");
-        let gone = happened(tabs.event(event("closed", 2, "e1", json!({ "tabId": "t2" }))));
-        let opener = Some("t1".to_owned());
+        let popup = tab("tab2", json!({ "openerTabId": "tab1" }));
+        happened(tabs.list(list(1, &[tab("tab1", json!({})), popup])));
+        tabs.begin_close("tab2");
+        assert_eq!(ids(&tabs), ["tab1"]);
+        tabs.cancel_close("tab2");
+        assert_eq!(ids(&tabs), ["tab1", "tab2"]);
+        tabs.begin_close("tab2");
+        let gone = happened(tabs.event(event("closed", 2, "e1", json!({ "tabId": "tab2" }))));
+        let opener = Some("tab1".to_owned());
         assert_eq!(
             gone.closed,
             [Closed {
-                tab: "t2".to_owned(),
+                tab: "tab2".to_owned(),
                 opener
             }]
         );
@@ -374,7 +374,7 @@ mod tests {
     #[test]
     fn a_failure_keeps_the_tab_and_other_chats_and_servers_change_nothing() {
         let mut tabs = Tabs::new("a");
-        happened(tabs.list(list(5, &[tab("t1", json!({ "canGoBack": true }))])));
+        happened(tabs.list(list(5, &[tab("tab1", json!({ "canGoBack": true }))])));
         let failed = json!({
             "url": "http://localhost:1/", "title": "", "code": -102,
             "description": "ERR_CONNECTION_REFUSED",
@@ -395,6 +395,6 @@ mod tests {
             "it is old"
         );
         assert_eq!(tabs.event(event("closed", 1, "e2", json!({}))), Step::Ask);
-        assert_eq!(ids(&tabs), ["t1"], "until the new list is there");
+        assert_eq!(ids(&tabs), ["tab1"], "until the new list is there");
     }
 }

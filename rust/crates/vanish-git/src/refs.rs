@@ -1097,10 +1097,11 @@ mod tests {
 
     #[test]
     fn drops_only_checkpoint_refs() {
-        let listing = "1 refs/heads/a\n2 refs/t3/orchestration-v2/checkpoints/x\n3 refs/t3/other\n";
+        let listing =
+            "1 refs/heads/a\n2 refs/vanish/orchestration-v2/checkpoints/x\n3 refs/vanish/other\n";
         assert_eq!(
             without_checkpoint_refs(listing),
-            "1 refs/heads/a\n3 refs/t3/other\n"
+            "1 refs/heads/a\n3 refs/vanish/other\n"
         );
     }
 }

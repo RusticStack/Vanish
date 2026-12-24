@@ -502,7 +502,7 @@ error_message!(ExternalLauncherRevealTargetMissingError, |this, f| {
     write!(f, "No file or folder exists at {}", this.target)
 });
 error_message!(ExternalLauncherNoDesktopSessionError, |this, f| {
-    f.write_str("File Explorer cannot open because the T3 Code server runs outside the Windows desktop session")
+    f.write_str("File Explorer cannot open because the Vanish server runs outside the Windows desktop session")
 });
 error_message!(ProjectListEntriesError, |this, f| {
     f.write_str(&this.message)
@@ -642,7 +642,7 @@ error_message!(PreviewInvalidUrlError, |this, f| {
 error_message!(PreviewStopLocalServerError, |this, f| {
     f.write_str(match this.reason {
             PreviewStopLocalServerErrorReason::NotFound => "This server is no longer running.",
-            PreviewStopLocalServerErrorReason::SharedGroup => "This server shares a process group with T3 Code, an agent, or a terminal shell, so it can't be stopped on its own.",
+            PreviewStopLocalServerErrorReason::SharedGroup => "This server shares a process group with Vanish, an agent, or a terminal shell, so it can't be stopped on its own.",
             PreviewStopLocalServerErrorReason::Unsupported => "Stopping servers is not supported on this environment's platform.",
             PreviewStopLocalServerErrorReason::SignalFailed => "The server's processes could not be signaled.",
         })
@@ -668,7 +668,7 @@ error_message!(PreviewAutomationControlInterruptedError, |this, f| {
             Some(PreviewAutomationControlReason::HumanControl) => "A human controls this browser tab. Wait until they release control.",
             Some(PreviewAutomationControlReason::TabRequired) => "Multiple browser tabs belong to this session. Pass a tabId from preview_open or from the tabs listed by preview_status.",
             Some(PreviewAutomationControlReason::DialogPending) => "A browser dialog is pending. Read preview_status and resolve it with preview_dialog.",
-            Some(PreviewAutomationControlReason::TabLimit) => "Too many server browser tabs are open. Close one with t3_preview_close, or reuse a tabId from preview_status tabs.",
+            Some(PreviewAutomationControlReason::TabLimit) => "Too many server browser tabs are open. Close one with vanish_preview_close, or reuse a tabId from preview_status tabs.",
             Some(PreviewAutomationControlReason::Closed) => "This browser tab is closed. Call preview_open.",
             Some(PreviewAutomationControlReason::Interrupted) => "Browser control changed. Take a fresh snapshot before trying again.",
             None => {

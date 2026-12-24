@@ -1,4 +1,4 @@
-//! The checked-in `t3.json` at a project's root, and what its scripts run with.
+//! The checked-in `vanish.json` at a project's root, and what its scripts run with.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -9,7 +9,7 @@ use crate::blocking;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-pub const FILE_NAME: &str = "t3.json";
+pub const FILE_NAME: &str = "vanish.json";
 const MAX_SCRIPTS: usize = 50;
 const PATH_MAX: usize = 512;
 const COMMAND_MAX: usize = 4096;
@@ -247,7 +247,7 @@ pub fn strip_lenient_json(input: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Reads a `t3.json` text. `None` when it is not one the server accepts.
+/// Reads a `vanish.json` text. `None` when it is not one the server accepts.
 #[must_use]
 pub fn parse(text: &str) -> Option<ProjectFile> {
     let value: Value = serde_json::from_str(&strip_lenient_json(text)).ok()?;
@@ -266,7 +266,7 @@ pub fn parse(text: &str) -> Option<ProjectFile> {
     validate(&mut file).then_some(file)
 }
 
-/// The project's `t3.json`. A broken one is logged and counts as none.
+/// The project's `vanish.json`. A broken one is logged and counts as none.
 #[must_use]
 pub fn load(workspace_root: &str) -> Option<ProjectFile> {
     let path = Path::new(workspace_root).join(FILE_NAME);
@@ -275,14 +275,14 @@ pub fn load(workspace_root: &str) -> Option<ProjectFile> {
         Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
         Err(error) => {
             if error.kind() != io::ErrorKind::NotFound {
-                tracing::warn!(%error, path = %path.display(), "failed to read t3.json");
+                tracing::warn!(%error, path = %path.display(), "failed to read vanish.json");
             }
             return None;
         }
     };
     let file = parse(&text);
     if file.is_none() {
-        tracing::warn!(path = %path.display(), "failed to decode t3.json");
+        tracing::warn!(path = %path.display(), "failed to decode vanish.json");
     }
     file
 }
@@ -293,9 +293,9 @@ pub fn script_environment(
     project_root: &str,
     worktree_path: Option<&str>,
 ) -> BTreeMap<&'static str, String> {
-    let mut environment = BTreeMap::from([("T3CODE_PROJECT_ROOT", project_root.to_owned())]);
+    let mut environment = BTreeMap::from([("VANISH_PROJECT_ROOT", project_root.to_owned())]);
     if let Some(worktree) = worktree_path.filter(|path| !path.is_empty()) {
-        environment.insert("T3CODE_WORKTREE_PATH", worktree.to_owned());
+        environment.insert("VANISH_WORKTREE_PATH", worktree.to_owned());
     }
     environment
 }

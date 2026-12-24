@@ -219,8 +219,8 @@ impl TaskHost for Host {
         self.0.lock().unwrap().layout_runs.push(command.to_owned());
         let env: HashMap<_, _> = env.iter().cloned().collect();
         if command.starts_with("make") {
-            let path = &env["T3_WORKTREE_PROJECT_PATH"];
-            let branch = &env["T3_WORKTREE_BRANCH"];
+            let path = &env["VANISH_WORKTREE_PROJECT_PATH"];
+            let branch = &env["VANISH_WORKTREE_BRANCH"];
             run(folder, &["worktree", "add", "-b", branch, path, "main"]).map_err(|f| f.detail)?;
         }
         if command.ends_with("fail") {
@@ -470,7 +470,7 @@ fn a_layout_command_runs_only_once_its_exact_text_is_approved() {
     let (fixture, shop, _) = fixture();
     put(
         &shop,
-        "t3.json",
+        "vanish.json",
         r#"{"worktreeLayout":{"create":"make","remove":"tear down"}}"#,
     );
     let id = ProjectId::new("p").unwrap();
@@ -513,7 +513,7 @@ fn a_layout_command_runs_only_once_its_exact_text_is_approved() {
     // What a failed command checked out goes with it.
     put(
         &shop,
-        "t3.json",
+        "vanish.json",
         r#"{"worktreeLayout":{"create":"make then fail"}}"#,
     );
     fixture

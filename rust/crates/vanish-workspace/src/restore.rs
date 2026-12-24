@@ -20,7 +20,7 @@ use crate::types::Cancel;
 /// `git worktree remove` skips pnpm junctions on Windows, leaving these without a checkout.
 const LEFTOVERS: [&str; 2] = ["node_modules", ".next"];
 /// In the worktree's Git admin folder: it outlasts a restart and leaves with the worktree.
-const PENDING_SUBMODULES: &str = "t3-submodules-pending";
+const PENDING_SUBMODULES: &str = "vanish-submodules-pending";
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum RestoreError {

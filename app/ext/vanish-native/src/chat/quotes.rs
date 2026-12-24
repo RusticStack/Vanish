@@ -7,7 +7,7 @@ use super::links::decoded;
 use super::rows::shared;
 
 /// The protocol's address of a quote: `environment/thread/message?text=…` follows.
-pub const QUOTE: &str = "t3-citation://v1/";
+pub const QUOTE: &str = "vanish-citation://v1/";
 
 /// A quoted text and where it stands.
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -69,13 +69,16 @@ mod tests {
 
     #[test]
     fn the_address_of_a_quote_is_read() {
-        let address = "t3-citation://v1/env%201/t/m?text=two+words%2C+100%25&start=4&end=9&prefix=a&suffix=&comment=+why%3F";
+        let address = "vanish-citation://v1/env%201/t/m?text=two+words%2C+100%25&start=4&end=9&prefix=a&suffix=&comment=+why%3F";
         let quote = from_address(address, &|environment| Some(shared(environment))).unwrap();
         assert_eq!(quote.server.as_deref(), Some("env 1"));
         assert_eq!((&*quote.thread, &*quote.message), ("t", "m"));
         assert_eq!(&*quote.text, "two words, 100%");
         assert_eq!((&*quote.before, &*quote.after), ("a", ""));
         assert_eq!(quote.comment.as_deref(), Some("why?"));
-        assert_eq!(from_address("t3-citation://v1/e/t?text=a", &|_| None), None);
+        assert_eq!(
+            from_address("vanish-citation://v1/e/t?text=a", &|_| None),
+            None
+        );
     }
 }

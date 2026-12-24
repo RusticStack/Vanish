@@ -614,7 +614,7 @@ literal!(Superseded, "superseded");
 literal!(Synchronized, "synchronized");
 literal!(System, "system");
 literal!(SystemNotice, "system_notice");
-literal!(T3Launcher, "t3-launcher");
+literal!(VanishLauncher, "vanish-launcher");
 literal!(TaskFolderError, "TaskFolderError");
 literal!(Terminal, "terminal");
 literal!(TerminalCwdNotDirectoryError, "TerminalCwdNotDirectoryError");
