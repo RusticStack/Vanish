@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use vanish_acp::{
-    OwnMcpTools, SessionInfo, SessionOptions, configured_mcp_servers, select_values, session_mode,
+    OwnMcpTools, SessionInfo, SessionOptions, configured_mcp_servers, select_values, session_modes,
 };
 use vanish_contracts::{
     McpServerTransport, McpServerVariable, ModelSelection, ProviderInteractionMode,
@@ -250,14 +250,24 @@ pub(super) fn options(info: &SessionInfo, selection: &ModelSelection) -> Vec<Set
         .collect()
 }
 
-/// How much a mode lets the agent do without asking.
-fn freedom(mode: &str) -> Option<u8> {
-    match mode {
-        "default" | "plan" => Some(0),
-        "auto_edit" => Some(1),
-        "auto" => Some(2),
-        "yolo" => Some(3),
+/// The runtime mode that lets the agent do as much without asking as this session mode.
+fn runtime_mode(session_mode: &str) -> Option<vanish_acp::RuntimeMode> {
+    use vanish_acp::RuntimeMode::{ApprovalRequired, Auto, AutoAcceptEdits, FullAccess};
+    match session_mode {
+        "default" | "plan" => Some(ApprovalRequired),
+        "accept-edits" | "auto_edit" => Some(AutoAcceptEdits),
+        "auto" => Some(Auto),
+        "yolo" => Some(FullAccess),
         _ => None,
+    }
+}
+
+fn freedom(mode: vanish_acp::RuntimeMode) -> u8 {
+    match mode {
+        vanish_acp::RuntimeMode::ApprovalRequired => 0,
+        vanish_acp::RuntimeMode::AutoAcceptEdits => 1,
+        vanish_acp::RuntimeMode::Auto => 2,
+        vanish_acp::RuntimeMode::FullAccess => 3,
     }
 }
 
@@ -275,7 +285,6 @@ pub(super) fn mode(
     interaction: ProviderInteractionMode,
 ) -> Option<Setting> {
     let available = info.mode_ids();
-    let by_policy = session_mode(policy.runtime_mode);
     let (mode_option, _) = info.current_mode();
     let plan = (interaction == ProviderInteractionMode::Plan)
         .then(|| available.iter().copied().find(|mode| plans(mode)))
@@ -287,11 +296,13 @@ pub(super) fn mode(
             .and_then(|(_, value)| value.as_str().map(str::to_owned))
             .filter(|mode| available.contains(&mode.as_str()))
             .filter(|mode| {
-                freedom(mode).is_some_and(|freedom| Some(freedom) <= self::freedom(by_policy))
+                runtime_mode(mode).is_some_and(|mode| freedom(mode) <= freedom(policy.runtime_mode))
             })
     };
-    let wanted = plan.or_else(picked);
-    let (method, params) = info.mode_request(wanted.as_deref().unwrap_or(by_policy))?;
+    let (method, params) = match plan.or_else(picked) {
+        Some(wanted) => info.mode_request(&[&wanted])?,
+        None => info.mode_request(session_modes(policy.runtime_mode))?,
+    };
     Some(Setting { method, params })
 }
 
@@ -398,8 +409,7 @@ mod tests {
 
     #[test]
     fn a_picked_mode_never_allows_more_than_the_thread() {
-        let info = info();
-        let mode_of = |runtime_mode, pick: &str, interaction| {
+        let mode_of = |info: &SessionInfo, runtime_mode, pick: &str, interaction| {
             let policy = vanish_acp::RuntimePolicy {
                 runtime_mode,
                 ..vanish_acp::RuntimePolicy::default()
@@ -409,18 +419,45 @@ mod tests {
                 pick => json!([{"id": SESSION_MODE, "value": pick}]),
             };
             let selection = selection("a", options);
-            mode(&info, &selection, &policy, interaction)
+            mode(info, &selection, &policy, interaction)
                 .map(|setting| setting.params["modeId"].as_str().unwrap().to_owned())
         };
         let build = ProviderInteractionMode::Default;
-        use vanish_acp::RuntimeMode::{ApprovalRequired, FullAccess};
-        assert_eq!(mode_of(ApprovalRequired, "yolo", build), None);
-        assert_eq!(
-            mode_of(FullAccess, "auto_edit", build).as_deref(),
-            Some("auto_edit")
-        );
-        assert_eq!(mode_of(FullAccess, "", build).as_deref(), Some("yolo"));
         let plan = ProviderInteractionMode::Plan;
-        assert_eq!(mode_of(FullAccess, "", plan).as_deref(), Some("plan"));
+        use vanish_acp::RuntimeMode::{ApprovalRequired, Auto, AutoAcceptEdits, FullAccess};
+        let old = info();
+        assert_eq!(mode_of(&old, ApprovalRequired, "yolo", build), None);
+        for (runtime_mode, pick, interaction, expected) in [
+            (FullAccess, "auto_edit", build, "auto_edit"),
+            (FullAccess, "", build, "yolo"),
+            (AutoAcceptEdits, "yolo", build, "auto_edit"),
+            (FullAccess, "", plan, "plan"),
+        ] {
+            let sent = mode_of(&old, runtime_mode, pick, interaction);
+            assert_eq!(sent.as_deref(), Some(expected), "{runtime_mode:?} {pick}");
+        }
+
+        let offering = |modes: &[&str]| {
+            let modes: Vec<Value> = modes.iter().map(|id| json!({ "id": id })).collect();
+            SessionInfo {
+                modes: json!({"currentModeId": "other", "availableModes": modes}),
+                ..info()
+            }
+        };
+        let agy = offering(&["default", "accept-edits", "auto", "plan"]);
+        let without_auto = offering(&["default", "accept-edits", "plan"]);
+        for (info, runtime_mode, pick, expected) in [
+            (&agy, ApprovalRequired, "", "default"),
+            (&agy, ApprovalRequired, "accept-edits", "default"),
+            (&agy, AutoAcceptEdits, "", "accept-edits"),
+            (&agy, AutoAcceptEdits, "auto", "accept-edits"),
+            (&agy, Auto, "", "auto"),
+            (&agy, FullAccess, "", "accept-edits"),
+            // What is missing gives way to the mode that asks first.
+            (&without_auto, Auto, "", "default"),
+        ] {
+            let sent = mode_of(info, runtime_mode, pick, build);
+            assert_eq!(sent.as_deref(), Some(expected), "{runtime_mode:?} {pick}");
+        }
     }
 }

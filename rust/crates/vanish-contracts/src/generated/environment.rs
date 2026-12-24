@@ -214,12 +214,6 @@ pub struct ExecutionEnvironmentCapabilities {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub secret_source_check: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub project_worktree_cleanup: Option<bool>,
     #[serde(
         default,
@@ -287,12 +281,6 @@ pub struct ExecutionEnvironmentCapabilities {
         deserialize_with = "de::some"
     )]
     pub environment_themes: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub usage_limit_sources: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

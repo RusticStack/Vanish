@@ -16,46 +16,13 @@ AlreadyRedeemed = "alreadyRedeemed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct HttpQuotaAccount {
-    #[serde(deserialize_with = "de_string")]
-    pub id: String,
-    #[serde(deserialize_with = "de_string")]
-    pub label: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub provider_instance_id: Option<ProviderInstanceId>,
-    pub windows: Vec<HttpQuotaAccountWindowsItem>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct HttpQuotaAccountWindowsItem {
-    #[serde(deserialize_with = "de_string")]
-    pub id: String,
-    pub kind: HttpQuotaAccountWindowsItemKind,
-    #[serde(deserialize_with = "de_string")]
-    pub label: String,
-    #[serde(deserialize_with = "de_f64", serialize_with = "json::numbers")]
-    pub used_percent: f64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resets_at: Option<String>,
-}
-
 string_enum! {
-pub enum HttpQuotaAccountWindowsItemKind {
+pub enum UsageLimitWindowKind {
 Session = "session",
 Weekly = "weekly",
 Monthly = "monthly",
 Other = "other",
 }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct HttpQuotaResponse {
-    pub version: lit::N1,
-    pub accounts: Vec<HttpQuotaAccount>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
@@ -93,7 +60,7 @@ pub struct ProviderUsageLimitsUpdate {
 pub struct ServerProviderUsageWindow {
     #[serde(deserialize_with = "de_string")]
     pub id: String,
-    pub kind: HttpQuotaAccountWindowsItemKind,
+    pub kind: UsageLimitWindowKind,
     #[serde(deserialize_with = "de_string")]
     pub label: String,
     #[serde(deserialize_with = "de_f64", serialize_with = "json::numbers")]
@@ -169,82 +136,6 @@ ProbeFailed = "probeFailed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct UsageLimitSourceSnapshot {
-    pub id: UsageLimitSourceId,
-    pub kind: lit::Http,
-    #[serde(deserialize_with = "de_string")]
-    pub label: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub endpoint: Option<String>,
-    pub checked_at: String,
-    pub accounts: NoHubAccounts,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_plain_opt_option_vec_http_quota_account"
-    )]
-    pub quota_accounts: Option<Vec<HttpQuotaAccount>>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct UsageLimitsReport {
-    pub created_at: String,
-    pub accounts: Vec<UsageLimitsReportAccountsItem>,
-    pub notices: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct UsageLimitsReportAccountsItem {
-    #[serde(deserialize_with = "de_string")]
-    pub id: String,
-    pub driver: ProviderDriverKind,
-    #[serde(deserialize_with = "de_string")]
-    pub label: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub plan: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub email: Option<String>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub source_label: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub instance_id: Option<ProviderInstanceId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reset_credit_input: Option<ProviderConsumeResetCreditInput>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub display_name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub accent_color: Option<String>,
-    pub limits: ServerProviderUsageLimits,
-}
-
-pub type UsageLimitSourceSnapshots = Vec<UsageLimitSourceSnapshot>;
-
 fn check_string(v: &mut String) -> check::Checked {
     check::text(v, &[Rule::Trim, Rule::NonBlank])?;
     Ok(())
@@ -308,10 +199,4 @@ fn de_plain_vec_server_provider_usage_window<'de, D: Deserializer<'de>>(
     d: D,
 ) -> Result<Vec<ServerProviderUsageWindow>, D::Error> {
     Ok(<de::Readable<ServerProviderUsageWindow>>::deserialize(d)?.0)
-}
-
-fn de_plain_opt_option_vec_http_quota_account<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Vec<HttpQuotaAccount>>, D::Error> {
-    Ok(<Option<de::Readable<HttpQuotaAccount>>>::deserialize(d)?.map(|v| v.0))
 }

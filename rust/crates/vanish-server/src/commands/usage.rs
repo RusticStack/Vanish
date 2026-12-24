@@ -2,8 +2,8 @@
 
 use serde_json::{Value, json};
 use vanish_contracts::{
-    ServerConfigStreamEvent, ServerProvider, SubscribeServerConfigInput, UsageLimitSourceSnapshot,
-    UsageSummary, UsageSummaryInput, UsageTokenTotals, methods as m,
+    ServerConfigStreamEvent, ServerProvider, SubscribeServerConfigInput, UsageSummary,
+    UsageSummaryInput, UsageTokenTotals, methods as m,
 };
 use vanish_settings::ownership::iso_now;
 
@@ -83,52 +83,19 @@ fn account(provider: &ServerProvider) -> Option<Value> {
     Some(account)
 }
 
-fn source(source: &UsageLimitSourceSnapshot) -> Value {
-    let accounts = source.quota_accounts.iter().flatten().map(|account| {
-        let mut shown = json!(account);
-        shown["windows"] = account.windows.iter().map(window).collect();
-        shown
-    });
-    json!({
-        "id": source.id,
-        "label": source.label,
-        "checkedAt": source.checked_at,
-        "accounts": accounts.collect::<Vec<_>>(),
-    })
-}
-
 async fn limits(args: &Args) -> Outcome {
     let wire = Server::find(args)?.rpc().await?;
     let input = SubscribeServerConfigInput {
         omit_keybindings: Some(true),
-        usage_limit_sources: Some(true),
         ..SubscribeServerConfigInput::default()
     };
-    // The addresses the user added follow the config, when there are any.
-    let mut known: Option<Vec<Value>> = None;
-    let report = wire.first::<m::SubscribeServerConfig, _>(&input, |event| {
-        let sources = match event {
-            ServerConfigStreamEvent::Snapshot(snapshot) => {
-                let config = snapshot.config;
-                known = Some(config.providers.iter().filter_map(account).collect());
-                let asked = config
-                    .settings
-                    .usage_limit_sources
-                    .values()
-                    .any(|source| source.enabled);
-                config.usage_limit_sources.or((!asked).then(Vec::new))
-            }
-            ServerConfigStreamEvent::UsageLimitSourcesUpdated(update) => {
-                Some(update.payload.sources)
-            }
-            _ => None,
-        }?;
-        Some(json!({
+    let report = wire.first::<m::SubscribeServerConfig, _>(&input, |event| match event {
+        ServerConfigStreamEvent::Snapshot(snapshot) => Some(json!({
             "readAt": iso_now(),
             "cached": true,
-            "accounts": known.take()?,
-            "quotaSources": sources.iter().map(source).collect::<Vec<_>>(),
-        }))
+            "accounts": snapshot.config.providers.iter().filter_map(account).collect::<Vec<_>>(),
+        })),
+        _ => None,
     });
     say_json(&report.await?)
 }

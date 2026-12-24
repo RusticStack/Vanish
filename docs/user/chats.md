@@ -10,7 +10,7 @@ Press `Ctrl+N`. A new chat takes the project of the one you were in. Before the 
 - **Workspace**: **Current checkout** works in the project's folder. **New worktree** gives the chat its own copy on its own branch, so that chats do not disturb each other. **Previous worktree** goes on in one you used before. The workspace is fixed once the chat has begun.
 - **Branch**: where a new worktree starts. **Start from remote** takes the newest commit from the remote.
 - **Repositories**: in a project with several repositories, those the new worktree gets.
-- **Run on**: the computer, when you use more than one. `Ctrl+Shift+H` goes to the next one.
+- **Run on**: the computer, when you use more than one. `Ctrl+Shift+H` opens the list.
 
 `Ctrl+Enter` starts the chat in the background, so that you can write the next one.
 
@@ -25,7 +25,7 @@ To give the first message to several models, hold `Shift` while you click them i
 | **Auto** | The agent approves routine actions and asks about others. |
 | **Full access** | Runs commands and changes files without asking. |
 
-Set the mode for new chats in **Settings → Threads → Permissions**. It starts as Supervised.
+Set the mode for new chats in **Settings → Threads → Permissions**. It starts as Supervised. A mode that an agent does not have is not in its list.
 
 ## Write a message
 
@@ -45,13 +45,14 @@ With **Suggest next prompt** in **Settings → Threads**, the empty message fiel
 | `/side` or `/btw` | Ask something in a side chat. |
 | `/fork` | Continue in a new chat from the last answer. |
 | `/clear` | Start the agent afresh. The earlier messages stay visible to you. |
+| `/usage-limits` | See how much is left of the account. |
 | `/secret` | Give the agent a key without writing it in the chat. See [Secrets and tools](secrets-and-tools.md). |
 
 ## While the agent works
 
 A message you send now either waits for the turn to end (**Queue**) or goes into the running turn (**Steer**). Choose the usual way in **Settings → Chat → Follow-up behavior**. `Ctrl+Enter` sends the other way. You can move, edit, remove or send a waiting message now. `Esc` stops the agent when the message field is empty.
 
-When the agent needs an approval, press the number of your answer, or write what it should do instead. Questions work the same way: choose an answer or write your own.
+When the agent needs an approval, click your answer or press its number, with `Alt` held while the cursor is in the message field. You can also write what it should do instead. Questions work the same way: choose an answer or write your own.
 
 When a plan is ready, press **Implement** or **Implement in a new chat**, or write what to change in it.
 

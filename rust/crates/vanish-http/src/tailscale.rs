@@ -10,7 +10,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::process::Stdio;
-use std::sync::{Mutex, RwLock};
+use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -36,24 +36,25 @@ pub struct Cli {
     /// Not there when this build may not use it.
     program: Option<PathBuf>,
     changes: watch::Receiver<()>,
-    /// Kept to keep watching. The lock only makes the handle shareable.
-    _watch: Mutex<netwatcher::WatchHandle>,
 }
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
 
 impl Cli {
-    /// Fails when the operating system will not report address changes.
+    /// Watches until this process ends. Fails when the operating system will not report address
+    /// changes.
     pub fn new() -> Result<Self, netwatcher::Error> {
         let (changed, changes) = watch::channel(());
         let watch = netwatcher::watch_interfaces_with_callback(move |_| {
             // Fails only when nothing listens any more.
             let _ = changed.send(());
         })?;
+        // On Linux its drop waits until every program started meanwhile has ended too: they inherit
+        // the pipe that tells the watching thread to stop (netwatcher 0.8.0).
+        std::mem::forget(watch);
         Ok(Self {
             program: vanish_tailnet::program(),
             changes,
-            _watch: Mutex::new(watch),
         })
     }
 

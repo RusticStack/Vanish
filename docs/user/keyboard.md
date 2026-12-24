@@ -36,7 +36,7 @@ These are the shortcuts Vanish starts with. The command palette, `Ctrl+K`, finds
 | `Ctrl+F` | Find in the chat |
 | `Ctrl+Shift+P` | Pin |
 | `Ctrl+Shift+S` | Settle |
-| `Ctrl+Z` | Take back a settle, snooze, unpin or archive |
+| `Ctrl+Z` | Take back a settle, snooze, unpin, archive or discarded draft |
 | `Ctrl+Shift+C` | Copy a link to the chat |
 | `Ctrl+Shift+K` | Copy the number of its pull request |
 | `Esc` | Stop the agent, when the message field is empty |
@@ -61,7 +61,7 @@ These are the shortcuts Vanish starts with. The command palette, `Ctrl+K`, finds
 | `Ctrl+Shift+X` | Choose where the chat works |
 | `Ctrl+Shift+G` | Choose the branch |
 | `Ctrl+Shift+L` | Work in the previous worktree |
-| `Ctrl+Shift+H` | Start on the next computer |
+| `Ctrl+Shift+H` | Choose the computer |
 
 **Settings → Chat → Send shortcut** changes whether `Enter` or `Ctrl+Enter` sends.
 

@@ -16,7 +16,6 @@ use crate::{Failure, FailureReason, ServerConfig, ServerKey, ServerTarget, time}
 pub(crate) fn subscription_input() -> serde_json::Value {
     serde_json::json!({
         "workspaceSnapshotsOnDemand": true,
-        "usageLimitSources": true,
         "hostPressure": true,
     })
 }
@@ -124,14 +123,11 @@ fn store(core: &Rc<Core>, key: &ServerKey, events: Vec<Event>) {
 pub(crate) fn project(config: &mut Option<Arc<ServerConfig>>, event: Event) -> bool {
     if let Event::Snapshot(snapshot) = event {
         let mut next = snapshot.config;
-        // Themes, usage sources and pressure have their own events; a snapshot lacks them.
+        // Themes and pressure have their own events; a snapshot lacks them.
         if let Some(held) = config.as_deref() {
             next.environment_themes = next
                 .environment_themes
                 .or_else(|| held.environment_themes.clone());
-            next.usage_limit_sources = next
-                .usage_limit_sources
-                .or_else(|| held.usage_limit_sources.clone());
             if next.environment.capabilities.host_pressure == Some(true) {
                 next.host_pressure = next.host_pressure.or_else(|| held.host_pressure.clone());
             }
@@ -158,10 +154,6 @@ pub(crate) fn project(config: &mut Option<Arc<ServerConfig>>, event: Event) -> b
         }
         Event::EnvironmentThemesUpdated(event) => {
             next.environment_themes = Some(event.payload.themes);
-        }
-        Event::UsageLimitSourcesUpdated(event) => {
-            let sources = event.payload.sources;
-            next.usage_limit_sources = (!sources.is_empty()).then_some(sources);
         }
         Event::HostPressureUpdated(event) => next.host_pressure = Some(event.payload),
         // Asked for by no option this client sends.

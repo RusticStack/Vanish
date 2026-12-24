@@ -1321,7 +1321,13 @@ impl Replay {
                 if method == "initialize" {
                     return Ok(());
                 }
-                let expected = self.matcher.translate(&row["params"]);
+                let mut expected = self.matcher.translate(&row["params"]);
+                // "Ask first" had the read-only sandbox then, in which allowed commands failed.
+                if expected["approvalPolicy"] == "untrusted"
+                    && expected["sandboxPolicy"] == json!({ "type": "readOnly" })
+                {
+                    expected["sandboxPolicy"]["type"] = "workspaceWrite".into();
+                }
                 let mut sent = frame["params"].clone();
                 // That test resumed a thread of no app thread; ours always has one.
                 if self

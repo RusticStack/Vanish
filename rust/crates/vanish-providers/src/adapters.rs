@@ -17,7 +17,7 @@ use vanish_claude::event::RateLimit;
 use vanish_codex::{Codex, Events, Launch, UsageWindow};
 use vanish_contracts::{
     ClaudeSettingsIdleCompaction, CodexMcpToolApproval, ModelSelection,
-    OrchestrationV2ProviderCapabilities, ProviderDriverKind, ProviderInstanceId,
+    OrchestrationV2ProviderCapabilities, ProviderDriverKind, ProviderInstanceId, RuntimeMode,
     ServerProviderAuth, ServerProviderModel, ThreadId,
 };
 use vanish_core::model::{
@@ -302,6 +302,12 @@ impl CodexHost for Link {
             .snapshot(self.account.id())
             .map(|provider| provider.models)
             .unwrap_or_default()
+    }
+
+    fn only_reads(&self) -> bool {
+        let modes = self.providers.runtime_modes(self.account.id());
+        modes.contains(&RuntimeMode::ApprovalRequired)
+            && !modes.contains(&RuntimeMode::AutoAcceptEdits)
     }
 
     fn sample_usage(&self, sample: SampleUsage<'_>) {

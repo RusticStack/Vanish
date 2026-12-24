@@ -127,7 +127,7 @@ A step does one thing. All but `parallel`, `steps`, `set`, `stop` and `skip` nee
 | `each` | Runs `steps` for every item of a list. The item is `${{ item }}`, or the name in `as`. `max_parallel` is 1 if missing. |
 | `repeat` | Runs `steps` up to this many times, until `until` is true. |
 | `invoke` | Runs another workflow with `input` and waits for it. `start` does not wait. |
-| `signal` | Sends `value` to a waiting run. |
+| `signal` | Sends `value` to a waiting run: `{ workflow: name, channel: name }`, or `{ run: id, wait: step }` for one step of one run. |
 | `cancel` | Ends another run. |
 | `withdraw` | Takes back a question of another run. |
 | `set` | Changes the run's `title`, `tags` or `subject`. |
@@ -139,7 +139,7 @@ Any step can have `if`, and `pool: { name: builders, limit: 2 }`, which lets onl
 
 **Keys of `agent`:**
 
-- `project`: the folder of a project you added to Vanish. Or `thread`: `${{ steps.fix.thread }}` goes on in the chat of an earlier step.
+- `project`: the folder of a project you added to Vanish. Or `thread`: `${{ steps.fix.thread }}` goes on in the chat of an earlier step, with the model and the rights it has.
 - `model`: `{ instanceId: claudeAgent, model: claude-sonnet-5-6 }`. The first accounts are `claudeAgent`, `codex` and `antigravity`. Without it, the project's usual model is used.
 - `workspace`: `{ type: root }` for the project's folder, which is the usual one, or `{ type: worktree, baseRef: main }`.
 - `runtime_mode`: `approval-required` (Supervised), `auto-accept-edits`, `auto` or `full-access`. Below full access, the run can stand still until you approve something.
