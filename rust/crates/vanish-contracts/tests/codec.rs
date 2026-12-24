@@ -130,7 +130,7 @@ fn run() {
 }
 
 #[test]
-fn matches_the_typescript_codecs() {
+fn matches_the_recorded_codecs() {
     // Debug builds decode deeply nested records with large frames.
     std::thread::Builder::new()
         .stack_size(32 << 20)

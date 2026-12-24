@@ -3231,7 +3231,6 @@
     "promptSuggestionsEnabled": true,
     "backgroundCompactionEnabled": false,
     "mcpGatewayEnabled": false,
-    "eagerMcpServers": [],
     "dismissedMcpSignIns": [],
     "disabledAgentMcpServers": [],
     "sidebarAutoSettleKeepPullRequests": false,

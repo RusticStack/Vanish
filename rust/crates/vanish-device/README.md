@@ -2,7 +2,7 @@
 
 Android emulators and phones of the server's computer, seen and used from the app and by agents. Runs without Node.
 
-Replaces `apps/server/src/device` and `apps/server/src/mcp/toolkits/device` with the npm helpers they drove (`expo-device-hub`, `agent-device`). `vanish-device-wire` has what the app needs too: the messages of a screen's stream.
+`vanish-device-wire` has what the app needs too: the messages of a screen's stream.
 
 ## What it covers
 

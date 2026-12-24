@@ -1,5 +1,4 @@
 //! The commands a person or a script types, with the real program and a real server.
-#![cfg(not(feature = "ts-client"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[allow(dead_code, reason = "shared with the other tests")]

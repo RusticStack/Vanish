@@ -2,9 +2,11 @@
 
 use nsh_core::JsonValue;
 use nsh_core::prelude::*;
+use vanish_client::Phase;
 use vanish_client::composer as logic;
 use vanish_client::contracts::{self, ChatAttachment};
 
+use crate::live;
 use crate::sidebar::SidebarMark;
 use crate::threads::Provider;
 
@@ -795,12 +797,27 @@ pub struct ComposerHandoffPlace {
     pub label: String,
     pub problem: Option<String>,
     pub projects: Vec<ComposerHandoffProject>,
+    /// It only lacks the project, which can be added to this server of the app.
+    pub add_to: Option<String>,
+}
+
+/// The server of this app with that environment, while it is connected.
+fn connected(environment: &str) -> Option<String> {
+    let servers = live::client()?.servers();
+    let server = servers.iter().find(|server| {
+        let config = server.config.as_ref();
+        server.connection.phase == Phase::Connected
+            && config.is_some_and(|it| it.environment.environment_id.as_str() == environment)
+    })?;
+    Some(server.key.to_string())
 }
 
 impl From<logic::HandoffPlace> for ComposerHandoffPlace {
     fn from(place: logic::HandoffPlace) -> Self {
+        let add_to = place.lacks_project.then(|| connected(&place.environment));
         let projects = place.projects.into_iter();
         Self {
+            add_to: add_to.flatten(),
             environment_id: place.environment,
             label: place.label,
             problem: place.problem,

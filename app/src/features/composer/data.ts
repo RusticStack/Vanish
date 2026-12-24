@@ -224,6 +224,8 @@ export interface HandoffPlace {
   problem: string | null;
   /** Empty when the project is there already. */
   projects: readonly { id: string; title: string; path: string }[];
+  /** It only lacks the project, which can be added to this server of the app. */
+  addTo: string | null;
 }
 
 export interface HandoffAsk {

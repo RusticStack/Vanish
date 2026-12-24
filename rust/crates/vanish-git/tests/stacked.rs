@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use case::{Case, driver, git, push_state};
 use serde_json::{Value, json};
-use support::{Recording, commit_all, remove, run, write};
+use support::{Recording, commit_all, remove, run, write, write_hook};
 use tokio_util::sync::CancellationToken;
 use vanish_git::branch_name::unused_feature_branch_name;
 use vanish_git::branches::CreateRefInput;
@@ -269,10 +269,9 @@ fn taken_names(root: &Path) {
 }
 
 fn hook(root: &Path, name: &str, script: &str) {
-    let path = root.join("work/.git/hooks").join(name);
-    write(
-        path.parent().unwrap(),
-        name,
+    write_hook(
+        root,
+        &format!("work/.git/hooks/{name}"),
         format!("#!/bin/sh\n{script}\n"),
     );
 }
@@ -294,8 +293,11 @@ fn failing_hook(root: &Path) {
 
 fn rejecting_remote(root: &Path) {
     ahead(root);
-    let path = root.join("remote.git/hooks");
-    write(&path, "pre-receive", "#!/bin/sh\necho denied\nexit 1\n");
+    write_hook(
+        root,
+        "remote.git/hooks/pre-receive",
+        "#!/bin/sh\necho denied\nexit 1\n",
+    );
 }
 
 fn unborn(root: &Path) {
