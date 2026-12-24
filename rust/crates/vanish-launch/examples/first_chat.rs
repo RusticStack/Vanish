@@ -39,7 +39,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("set VANISH_REPLAY=1: without it the server uses your own accounts".into());
     }
     let launch = Launch {
-        program: std::env::var("VANISH_SERVER_BIN")?.into(),
+        program: std::env::var("VANISH_SERVER_BIN").unwrap_or_default().into(),
         base_dir: if stop { second } else { first }.into(),
         port: 0,
     };
@@ -80,6 +80,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         runtime_mode: contracts::RuntimeMode::FullAccess,
         interaction_mode: contracts::ProviderInteractionMode::Default,
         workspace: Workspace::Root { branch: None },
+        group: None,
     };
     let message = SendMessage {
         thread: chat.thread.clone(),

@@ -2,7 +2,8 @@
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import { toast } from "../../ui";
 import { attempt, clearContexts, draft, draftContexts, draftKey, navigate, openSurface, putContext, runCommand, setDraft, type DraftContext } from "../../shell/api";
-import { clearWorkspaceChoice, workspaceChoice } from "../../shell/git";
+import { draftGroup, setDraftGroup } from "../../shell/draft-group";
+import { approveWorktreeCommands, clearWorkspaceChoice, workspaceChoice } from "../../shell/git";
 import type { AgentRequest, Composing, Outgoing, Target } from "./data";
 import { deliveryFor, tooLong } from "./logic";
 import type { QuestionFlow } from "./question";
@@ -82,7 +83,22 @@ export function outbox(options: {
     if (intent === "next") runCommand("thread.next");
   };
 
-  const deliver = async (intent: Intent, text: string) => {
+  let asking = false;
+  const deliver = async (intent: Intent) => {
+    const written = () => untracked(() => draft(key)).trim();
+    const text = written();
+    const { projectId } = target;
+    if (!target.chat && projectId !== null && workspaceChoice(target.server, projectId).mode === "worktree") {
+      // A project's own commands for new worktrees run only after the user agreed to them.
+      if (asking) return;
+      asking = true;
+      const agreed = await approveWorktreeCommands(target.server, projectId).finally(() => (asking = false));
+      if (!agreed) return;
+      if (written() !== text) {
+        toast({ type: "info", title: "Your message changed meanwhile", description: "Look it over and send it again." });
+        return;
+      }
+    }
     const contexts = untracked(() => draftContexts(key));
     const message: Outgoing = {
       text,
@@ -95,6 +111,7 @@ export function outbox(options: {
       compactFirst: compacts() && !/^\/compact(\s|$)/i.test(text),
       contexts,
       workspace: target.chat ? null : workspaceChoice(target.server, target.projectId),
+      group: target.chat ? null : draftGroup(key),
     };
     batch(() => {
       state.sending.set(true);
@@ -105,7 +122,10 @@ export function outbox(options: {
     });
     try {
       const chat = await data.send(message);
-      if (target.chat === null) clearWorkspaceChoice(target.server, target.projectId);
+      if (target.chat === null) {
+        clearWorkspaceChoice(target.server, target.projectId);
+        setDraftGroup(key, null);
+      }
       goOn(intent, chat);
     } catch (error) {
       if (message.freshContext) state.fresh.set(true);
@@ -232,11 +252,11 @@ export function outbox(options: {
       const approvals = options.approvals();
       if (approvals.length > 0 && text) {
         void refuse(approvals, text).then((done) => {
-          if (!done) void untracked(() => deliver(intent, text));
+          if (!done) void deliver(intent);
         });
         return;
       }
-      void deliver(intent, text);
+      void deliver(intent);
     });
 
   effect(() => {

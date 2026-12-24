@@ -28,6 +28,7 @@ export function WorkspacePicker(props: GitPickerProps) {
     if (!now.ready || props.chat) return;
     setWorkspaceDefaults(props.server, props.projectId, {
       mode: now.worktreeByDefault ? "worktree" : "local",
+      current: now.branch ?? null,
       startFromOrigin: now.fromOriginByDefault,
       base: now.base ?? null,
       repositories: now.repositories.map((repository) => repository.path),

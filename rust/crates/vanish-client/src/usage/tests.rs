@@ -357,6 +357,7 @@ fn server(name: &str, config: Arc<ServerConfig>) -> Arc<ServerSnapshot> {
         key: ServerKey::new(name),
         label: name.to_owned(),
         this_machine: false,
+        url: String::new(),
         connection: ConnectionStatus {
             phase: Phase::Connected,
             ..ConnectionStatus::default()

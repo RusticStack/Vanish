@@ -60,8 +60,13 @@ export function nativeComposing(target: Target): Composing {
     setSelection: (selection) => rust.setSelection({ ...selection, options: [...selection.options] }),
     setRuntimeMode: (mode) => rust.setRuntimeMode(mode),
     setInteractionMode: (mode) => rust.setInteractionMode(mode),
-    send: ({ attachments, selection, ...message }) =>
-      rust.send({ ...message, attachments: [...attachments], selection: selection && { ...selection, options: [...selection.options] } }),
+    send: ({ attachments, selection, workspace, ...message }) =>
+      rust.send({
+        ...message,
+        attachments: [...attachments],
+        selection: selection && { ...selection, options: [...selection.options] },
+        workspace: workspace && { ...workspace, repositories: workspace.repositories && [...workspace.repositories] },
+      }),
     stop: () => rust.stop(),
     resume: () => rust.resume(),
     sendQueued: (runId) => rust.sendQueued(runId),
