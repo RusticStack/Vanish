@@ -3356,6 +3356,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vanish-device"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "vanish-contracts",
+]
+
+[[package]]
 name = "vanish-git"
 version = "0.1.0"
 dependencies = [
@@ -3418,6 +3430,7 @@ dependencies = [
  "tracing",
  "url",
  "vanish-rpc",
+ "vanish-tailnet",
 ]
 
 [[package]]
@@ -3465,6 +3478,7 @@ dependencies = [
  "tokio",
  "uuid",
  "vanish-ssh",
+ "vanish-tailnet",
 ]
 
 [[package]]
@@ -3668,6 +3682,7 @@ dependencies = [
  "vanish-settings",
  "vanish-setup",
  "vanish-terminal",
+ "vanish-textgen",
  "vanish-usage",
  "vanish-workflows",
  "vanish-workspace",
@@ -3728,6 +3743,10 @@ dependencies = [
  "uuid",
  "zeroize",
 ]
+
+[[package]]
+name = "vanish-tailnet"
+version = "0.1.0"
 
 [[package]]
 name = "vanish-terminal"

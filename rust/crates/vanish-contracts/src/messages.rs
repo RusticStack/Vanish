@@ -615,84 +615,6 @@ error_message!(McpAppRequestError, |this, f| {
             McpAppRequestErrorReason::RequestFailed => "The app's MCP server request failed.",
         })
 });
-error_message!(DeviceActionUnavailableError, |this, f| {
-    if this.reason == DeviceActionUnavailableErrorReason::HelperMissing {
-        write!(
-            f,
-            "Device {} requires a helper missing from this install. Set up device support again.",
-            this.operation
-        )
-    } else {
-        write!(
-            f,
-            "Device {} is not supported on {}.",
-            this.operation, this.platform
-        )
-    }
-});
-error_message!(DeviceBootError, |this, f| {
-    let explanation = match this.reason {
-        DeviceBootErrorReason::DiskSpace => {
-            "There is not enough free disk space on its device host."
-        }
-        DeviceBootErrorReason::Timeout => "The device did not become ready in time.",
-        DeviceBootErrorReason::LaunchFailed => "The simulator or emulator could not start.",
-    };
-    write!(f, "Device {} failed to boot: {explanation}", this.device_id)?;
-    match this.diagnostics.as_deref() {
-            Some(diagnostics) if !diagnostics.is_empty() => write!(f, "\n\n{diagnostics}"),
-            _ => f.write_str(
-                " The device host sent no details. Try again or open another device; if it keeps failing, check the device on that host.",
-            ),
-        }
-});
-error_message!(DeviceEasAccountError, |this, f| {
-    f.write_str(&this.reason)
-});
-error_message!(DeviceHostUnavailableError, |this, f| {
-    match &this.host_label {
-        Some(label) => f.write_str(label)?,
-        None => write!(f, "Device host {}", this.host_id)?,
-    }
-    write!(f, " is unavailable: {}", this.reason)
-});
-error_message!(DevicePlatformUnavailableError, |this, f| {
-    write!(
-        f,
-        "{} devices are unavailable on host {}: {}",
-        this.platform, this.host_id, this.reason
-    )
-});
-error_message!(DeviceNotFoundError, |this, f| {
-    write!(
-        f,
-        "Device {} was not found on host {}.",
-        this.device_id, this.host_id
-    )
-});
-error_message!(DeviceOperationError, |this, f| {
-    write!(f, "Device {} failed: ", this.operation)?;
-    match this.reason {
-            DeviceOperationErrorReason::CommandFailed => {
-                f.write_str("The device command failed")?;
-                if let Some(code) = this.exit_code {
-                    write!(f, " (exit code {code})")?;
-                }
-                f.write_str(".")
-            }
-            DeviceOperationErrorReason::RequestFailed => f.write_str("Could not communicate with device support. Try refreshing devices."),
-            DeviceOperationErrorReason::InvalidPayload => f.write_str("The device request could not be encoded."),
-            DeviceOperationErrorReason::SettingsFailed => f.write_str("Could not read or save device settings."),
-            DeviceOperationErrorReason::HubRejected => f.write_str("The device hub could not complete the request."),
-            DeviceOperationErrorReason::PackageManagerMissing => f.write_str("Device support needs npm, which is not on the T3 server's PATH. Install npm (it comes with Node.js from nodejs.org), restart T3 Code, then retry."),
-        }
-});
-error_message!(DeviceSimlockIdentityError, |this, f| {
-    f.write_str(&this.reason)
-});
-error_message!(DeviceToolUnavailableError, |this, f| {
-    f.write_str(&this.reason)
-});
 error_message!(PreviewClearProfileError, |this, f| {
     f.write_str("The environment could not delete this browser profile's data.")
 });
@@ -1036,23 +958,7 @@ error_message!(ReviewDiffPreviewError, |this, f| match this {
     ReviewDiffPreviewError::VcsError(error) => fmt::Display::fmt(error, f),
     ReviewDiffPreviewError::GitCommandError(error) => fmt::Display::fmt(error, f),
 });
-error_message!(DeviceError, |this, f| match this {
-    DeviceError::DeviceHostUnavailableError(error) => fmt::Display::fmt(error, f),
-    DeviceError::DevicePlatformUnavailableError(error) => fmt::Display::fmt(error, f),
-    DeviceError::DeviceNotFoundError(error) => fmt::Display::fmt(error, f),
-    DeviceError::DeviceBootError(error) => fmt::Display::fmt(error, f),
-    DeviceError::DeviceOperationError(error) => fmt::Display::fmt(error, f),
-    DeviceError::DeviceActionUnavailableError(error) => fmt::Display::fmt(error, f),
-});
-error_message!(DeviceToolError, |this, f| match this {
-    DeviceToolError::DeviceToolUnavailableError(error) => fmt::Display::fmt(error, f),
-    DeviceToolError::DeviceHostUnavailableError(error) => fmt::Display::fmt(error, f),
-    DeviceToolError::DevicePlatformUnavailableError(error) => fmt::Display::fmt(error, f),
-    DeviceToolError::DeviceNotFoundError(error) => fmt::Display::fmt(error, f),
-    DeviceToolError::DeviceBootError(error) => fmt::Display::fmt(error, f),
-    DeviceToolError::DeviceOperationError(error) => fmt::Display::fmt(error, f),
-    DeviceToolError::DeviceActionUnavailableError(error) => fmt::Display::fmt(error, f),
-});
+error_message!(DeviceError, |this, f| f.write_str(&this.message));
 error_message!(PreviewError, |this, f| match this {
     PreviewError::PreviewSessionLookupError(error) => fmt::Display::fmt(error, f),
     PreviewError::PreviewInvalidUrlError(error) => fmt::Display::fmt(error, f),
@@ -1196,12 +1102,4 @@ error_message!(PreviewOpenError, |this, f| match this {
     PreviewOpenError::PreviewSessionLookupError(error) => fmt::Display::fmt(error, f),
     PreviewOpenError::PreviewInvalidUrlError(error) => fmt::Display::fmt(error, f),
     PreviewOpenError::PreviewControlRequiredError(error) => fmt::Display::fmt(error, f),
-});
-error_message!(DeviceConfigureError, |this, f| match this {
-    DeviceConfigureError::DeviceHostUnavailableError(error) => fmt::Display::fmt(error, f),
-    DeviceConfigureError::DevicePlatformUnavailableError(error) => fmt::Display::fmt(error, f),
-    DeviceConfigureError::DeviceNotFoundError(error) => fmt::Display::fmt(error, f),
-    DeviceConfigureError::DeviceBootError(error) => fmt::Display::fmt(error, f),
-    DeviceConfigureError::DeviceOperationError(error) => fmt::Display::fmt(error, f),
-    DeviceConfigureError::DeviceActionUnavailableError(error) => fmt::Display::fmt(error, f),
 });
