@@ -33,10 +33,10 @@ export function fitted(ratio: number, room: Box): Box {
 }
 
 /** A few words over the picture, which stays as it was. */
-const Note = (props: { children: string }) => (
+const Note = (props: { text: string }) => (
   <View class="pointer-events-none absolute inset-x-2 top-2 items-center">
     <View class="rounded-full border border-border bg-popover px-2.5 py-1 shadow-popup" role="status" accessibilityLiveRegion="polite">
-      <Text class="text-center text-xs text-popover-foreground">{props.children}</Text>
+      <Text class="text-center text-xs text-popover-foreground">{props.text}</Text>
     </View>
   </View>
 );
@@ -44,6 +44,10 @@ const Note = (props: { children: string }) => (
 function OverScreen(props: { device: Device; screen: Screen }) {
   const state = () => props.screen.state();
   const over = () => state().link === "gone" || state().link === "unavailable";
+  const note = () => {
+    if (over() || !state().drawn) return null;
+    return state().link === "connecting" ? "Input disconnected, reconnecting…" : (state().message ?? null);
+  };
   return (
     <>
       <If when={!over() && !state().drawn}>
@@ -54,7 +58,7 @@ function OverScreen(props: { device: Device; screen: Screen }) {
           </If>
         </View>
       </If>
-      <If when={!over() && state().drawn && (state().link === "connecting" ? "Input disconnected, reconnecting…" : state().message)}>{(text) => <Note>{text()}</Note>}</If>
+      <If when={note()}>{(text) => <Note text={text()} />}</If>
       <If when={over()}>
         <View class="absolute inset-0 bg-background">
           <EmptyState
@@ -98,7 +102,7 @@ export function NotReady(props: { session: Session; device: Device }) {
       else={
         <If
           when={props.device.phase === "stopped"}
-          else={<EmptyState icon="unplug" title={props.device.phase === "unauthorized" ? `${props.device.name} asks you first` : `${props.device.name} is not connected`} description={advice[props.device.phase]} />}
+          else={<EmptyState icon={props.device.phase === "unauthorized" ? "shield-question" : "unplug"} title={props.device.phase === "unauthorized" ? `${props.device.name} asks you first` : `${props.device.name} is not connected`} description={advice[props.device.phase]} />}
         >
           <View class="flex-1 items-center justify-center gap-4 p-4">
             <EmptyState

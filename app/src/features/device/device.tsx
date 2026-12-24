@@ -7,8 +7,8 @@ import { fitted, LiveScreen, NotReady, useScreen } from "./screen";
 import type { Session } from "./state";
 import { Parts, Tools, type Elements } from "./tools";
 
-/** Narrower, the tools cover the screen instead of taking its room. */
-const BESIDE = 700;
+/** Narrower, the tools cover the screen: beside them nothing of it could be read. */
+const BESIDE = 490;
 const none: Elements = { shown: false, busy: false, parts: [], cut: false, chosen: null };
 
 function Ready(props: { session: Session; device: Device }) {

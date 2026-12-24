@@ -5,7 +5,11 @@ import { client, confirm, navigate, type Surface } from "../../shell/api";
 import { Button, EmptyState, Icon, ListRow, ScrollArea, SectionHeader, Skeleton, Spinner, Switch } from "../../ui";
 import type { Session } from "./state";
 
-const serverName = (session: Session) => client().connections().find((connection) => connection.server === session.home.server)?.label ?? "the server";
+/** The server's name inside a sentence. */
+const serverName = (session: Session) => {
+  const label = client().connections().find((connection) => connection.server === session.home.server)?.label ?? "the server";
+  return label === "This computer" ? "this computer" : label;
+};
 
 /** What went wrong, with what the program said on request. */
 export function Trouble(props: { trouble: DeviceTrouble; onRetry?: () => void }) {
@@ -61,7 +65,7 @@ function Setup(props: { session: Session }) {
               Android devices beside your chats
             </Text>
             <Text class="text-center text-sm text-muted-foreground">
-              {`See and control the emulators and phones of ${serverName(props.session)}. Vanish uses the Android SDK that is installed there and downloads nothing.`}
+              {`See and control the emulators and phones on ${serverName(props.session)}. Vanish uses the Android SDK that is installed there and downloads nothing.`}
             </Text>
           </View>
         </View>
@@ -90,7 +94,7 @@ const standing: Record<Device["phase"], string> = {
 
 /** What a person can do so that a phone can be used. */
 export const advice: Partial<Record<Device["phase"], string>> = {
-  unauthorized: "Unlock the phone and confirm “Allow USB debugging”. It is ready as soon as you did.",
+  unauthorized: "Unlock the phone and confirm “Allow USB debugging”. Its screen then shows by itself.",
   offline: "Check the phone's cable, and that USB debugging is on.",
   noPermission: "This computer does not let you use the phone over USB. Add yourself to the group plugdev and install the Android udev rules of your distribution, then connect the phone again.",
 };
@@ -190,7 +194,7 @@ function Rows(props: { session: Session; surface: Surface }) {
           <View class="w-full max-w-160 gap-3">
             <View class="min-h-8 flex-row items-center gap-1 pl-2">
               <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground" role="header">
-                {`Devices of ${serverName(props.session)}`}
+                {`Devices on ${serverName(props.session)}`}
               </Text>
               <If when={running().length > 1}>
                 <Button variant="ghost-muted" size="xs" label="Turn off all" onPress={() => void turnOff(props.session, running())} />

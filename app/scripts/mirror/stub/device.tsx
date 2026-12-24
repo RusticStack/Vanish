@@ -90,15 +90,15 @@ export class Devices {
   }
   async change(_device: string, next: DeviceChange): Promise<DeviceFacts> {
     if (next.url === "agent") show(this.thread ?? "", "Tablet", true);
-    if (next.url === "none") change({ devices: [] });
-    if (next.url === "bare") change({ devices: [], sdk: null, adb: false, emulator: false, trouble: { message: "Android SDK was not found. Install it with Android Studio or set ANDROID_HOME to your SDK directory." } });
+    if (next.url === "none") change({ devices: [], sessions: [] });
+    if (next.url === "bare") change({ devices: [], sessions: [], sdk: null, adb: false, emulator: false, trouble: { message: "Android SDK was not found. Install it with Android Studio or set ANDROID_HOME to your SDK directory." } });
     if (next.url === "broken") change({ trouble: { message: "Could not read the devices.", details: "cannot connect to daemon" } });
     facts = { theme: next.theme ?? facts.theme, text: next.text ?? facts.text, reduceMotion: next.reduceMotion ?? facts.reduceMotion, network: next.network ?? facts.network, app: next.start ?? facts.app };
     return facts;
   }
   async parts(_device: string): Promise<DeviceParts> {
-    const part = (kind: string, label: string, id: string, y: number): DevicePart => ({ kind, label, id, traits: ["clickable"], x: 0.05, y, width: 0.9, height: 0.08 });
-    return { parts: [part("TextView", "Berth 1", "berth_1", 0.2), part("TextView", "Berth 2", "berth_2", 0.32), part("Button", "New arrival", "new_arrival", 0.85)], cut: false };
+    const part = (kind: string, label: string, id: string, y: number, height: number): DevicePart => ({ kind, label, id, traits: ["clickable"], x: 0.05, y, width: 0.9, height });
+    return { parts: [part("TextView", "Berth 1", "berth_1", 0.2, 0.1), part("TextView", "Berth 2", "berth_2", 0.32, 0.1), part("Button", "New arrival", "new_arrival", 0.85, 0.08)], cut: false };
   }
   async screenshot(_device: string): Promise<Uint8Array> {
     return new Uint8Array([0]);

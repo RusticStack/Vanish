@@ -12,7 +12,7 @@ const several = (count: number, name: string) => (count === 0 ? [] : [`${count} 
 function Part(props: { title: string; there: boolean; what: string; missing: string }) {
   return (
     <SettingsRow title={props.title} description={props.there ? props.what : props.missing}>
-      <Badge label={props.there ? "Found" : "Missing"} variant={props.there ? "success" : "warning"} />
+      <Badge label={props.there ? "Found" : "Missing"} variant={props.there ? "success" : "warning"} class="self-center" />
     </SettingsRow>
   );
 }

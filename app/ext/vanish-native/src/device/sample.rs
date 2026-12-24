@@ -153,9 +153,13 @@ pub fn facts() -> DeviceFacts {
 pub fn change(thread: &str, change: &DeviceChange) -> DeviceFacts {
     match change.url.as_deref() {
         Some("agent") => show(thread, "Tablet", true),
-        Some("none") => edit(|state| state.devices.clear()),
+        Some("none") => edit(|state| {
+            state.devices.clear();
+            state.sessions.clear();
+        }),
         Some("bare") => edit(|state| {
             state.devices.clear();
+            state.sessions.clear();
             state.tools = DeviceTools::default();
             state.problem = Some(trouble(
                 "Android SDK was not found. Install it with Android Studio or set ANDROID_HOME to your SDK directory.",
@@ -179,7 +183,7 @@ pub fn change(thread: &str, change: &DeviceChange) -> DeviceFacts {
 }
 
 pub fn parts() -> DeviceParts {
-    let part = |kind: &str, label: &str, id: &str, y: f64| DevicePart {
+    let part = |kind: &str, label: &str, id: &str, y: f64, height: f64| DevicePart {
         kind: kind.to_owned(),
         label: Some(label.to_owned()),
         id: Some(id.to_owned()),
@@ -187,13 +191,13 @@ pub fn parts() -> DeviceParts {
         x: 0.05,
         y,
         width: 0.9,
-        height: 0.08,
+        height,
     };
     DeviceParts {
         parts: vec![
-            part("TextView", "Berth 1", "berth_1", 0.2),
-            part("TextView", "Berth 2", "berth_2", 0.32),
-            part("Button", "New arrival", "new_arrival", 0.85),
+            part("TextView", "Berth 1", "berth_1", 0.2, 0.1),
+            part("TextView", "Berth 2", "berth_2", 0.32, 0.1),
+            part("Button", "New arrival", "new_arrival", 0.85, 0.08),
         ],
         cut: false,
     }
