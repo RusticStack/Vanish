@@ -18,7 +18,7 @@ export interface GitAction { kind: GitActionKind; label: string; /** Why it cann
 export interface GitMenuLine { kind: GitActionKind; label: string; reason?: string | null }
 export interface GitNotice { error: boolean; text: string }
 export interface GitLines { label: string; insertions: number; deletions: number }
-export interface GitChanges { /** "Uncommitted" or "vs main". */ label: string; insertions: number; deletions: number; breakdown: GitLines[] }
+export interface GitChanges { /** "Uncommitted" or "vs main". */ label: string; insertions: number; deletions: number; /** The lines can be told apart by what the files are: `Git.readFiles` has them read. */ byKind: boolean; /** Empty until they were read. */ breakdown: GitLines[] }
 export interface GitRunning { text: string; /** The last line a hook wrote. */ output?: string | null; startedAt?: number | null; cancellable: boolean }
 export interface GitDone { title: string; description?: string | null; at: number }
 export interface CheckoutState {
@@ -110,7 +110,7 @@ export interface SampleRepository {
   files: SampleFile[]; comparedWith?: string | null; insertions: number; deletions: number; branches: SampleBranch[];
 }
 export interface SampleChat { server: string; thread: string; project: string; worktree?: string | null; branch?: string | null; running: boolean; ran: boolean; updatedAt: number }
-export interface SampleProject { server: string; project: string; folder: string; repositories: TrackedRepository[]; worktreeByDefault: boolean; fromOriginByDefault: boolean; commands: LayoutCommand[] }
+export interface SampleProject { server: string; project: string; folder: string; repositories: TrackedRepository[]; worktreeByDefault: boolean; fromOriginByDefault: boolean; /** It holds the chats without a project. */ scratch?: boolean | null; commands: LayoutCommand[] }
 /** Repositories, chats and projects take the place of those with the same name; what is left out stays. */
 export interface GitSample {
   repositories?: SampleRepository[]; chats?: SampleChat[]; projects?: SampleProject[];
@@ -150,7 +150,8 @@ const sleep = (ms: number) => new Promise<void>((go) => setTimeout(go, ms));
 const paused = async (step: string, key: string) => { await sleep(1); while (pauseAt && step.startsWith(pauseAt)) { if (canceled.has(key)) return; await sleep(5); } };
 const chatOf = (place: GitPlace) => (place.thread ? chats.get(place.server + "/" + place.thread) : undefined);
 const projectOf = (place: GitPlace) => projects.get(place.server + "/" + (chatOf(place)?.project ?? place.project));
-const folderOf = (place: GitPlace) => place.folder ?? chatOf(place)?.worktree ?? place.worktree ?? projectOf(place)?.folder ?? null;
+/** The chats without a project never get Git. */
+const folderOf = (place: GitPlace) => place.folder ?? (projectOf(place)?.scratch ? null : (chatOf(place)?.worktree ?? place.worktree ?? projectOf(place)?.folder ?? null));
 const keyOf = (place: GitPlace) => place.server + "/" + folderOf(place);
 const nameOf = (folder: string | null) => folder?.split(/[\\/]/).filter(Boolean).pop() ?? "";
 function statusOf(place: GitPlace): Status | null {
@@ -240,7 +241,7 @@ export class Workspace {
     const last = [...chats.values()].filter((item) => item.server === this.place.server && item.project === project?.project && item.worktree && !samePath(item.worktree, used)).sort((a, b) => b.updatedAt - a.updatedAt)[0];
     const repository = at?.repository ?? project !== undefined;
     return {
-      ready: !unread && at !== undefined, offered: !chat && project !== undefined && (repository || project.repositories.length > 0), repository, fixedName: chat ? (chat.worktree ? nameOf(chat.worktree) : "Local checkout") : null, fixedPath: chat ? folderOf(this.place) : null,
+      ready: !unread && at !== undefined, offered: !chat && project !== undefined && (repository || project.repositories.length > 0), repository, fixedName: chat && folderOf(this.place) ? (chat.worktree ? nameOf(chat.worktree) : "Local checkout") : null, fixedPath: chat ? folderOf(this.place) : null,
       previous: last ? { branch: last.branch, path: last.worktree! } : null, worktreeByDefault: project?.worktreeByDefault ?? false, fromOriginByDefault: project?.fromOriginByDefault ?? true,
       base: at?.repository ? (at.branches.some((b) => b.name === at.defaultBranch) ? at.defaultBranch : at.branch) : null, repositories: project?.repositories ?? [], reading: unread,
     };
@@ -308,6 +309,8 @@ export const Git = {
   },
   cancel(place: GitPlace): void { canceled.add(keyOf(place)); },
   refresh(place: GitPlace): void { sent.push({ command: "refresh", value: folderOf(place) }); },
+  /** Reads which files changed, for the summary by kind of file. Here they are always known. */
+  async readFiles(_place: GitPlace): Promise<void> {},
   question(place: GitPlace, action: GitActionKind): GitQuestion | null { return question(statusOf(place), action); },
   async pickBranch(place: GitPlace, name: string): Promise<PickedBranch> {
     const at = repositories.get(keyOf(place))!, picked = at.branches.find((b) => b.name === name)!;

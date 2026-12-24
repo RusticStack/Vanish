@@ -20,6 +20,8 @@ pub struct Against {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Local {
     pub repository: bool,
+    /// The top of the repository the folder lies in.
+    pub root: Option<String>,
     /// It has an "origin" remote.
     pub origin: bool,
     pub is_default: bool,

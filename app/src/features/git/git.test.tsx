@@ -1,5 +1,8 @@
 import type { GitSample, SampleRepository } from "vanish-native";
-import { expect, open, test, type App } from "nsh/test";
+import { expect, open, test as run, type App } from "nsh/test";
+
+/** Opening the app takes long on a busy PC. */
+const test = (name: string, body: () => Promise<void>) => run(name, body, 180_000);
 
 const settled = { "vanish.settings": JSON.stringify({ introSeen: true }) };
 const HARBOR = "C:/work/harbor-api";
@@ -80,16 +83,16 @@ test("a commit takes the chosen files and the typed message", async () => {
   await app.press("role:menuitem[Commit]");
   await app.waitFor("Commit changes");
   await app.press("role:button[Edit]");
-  await app.press("label:Include docs/queue.md");
-  await app.press("label:Include package-lock.json");
+  await app.press("label:Include docs/notes.md");
+  await app.press("label:Include src/routes/berths.ts");
   expect(app.count("Excluded")).toBe(2);
   await app.type("label:Commit message", "Retry failed jobs");
   await app.press("role:button[Commit]");
   await app.waitFor("Committed 3f9c2ab");
   await app.waitFor("Retry failed jobs");
   const [run] = await sent(app);
-  expect(run!.value).toMatchObject({ action: "commit", message: "Retry failed jobs", newBranch: false, files: ["src/queue/worker.ts", "src/queue/index.ts", "src/queue/retry.ts", "src/queue/worker.test.ts"] });
-  await app.waitFor("label:Changes, Uncommitted, 232 additions, 122 deletions");
+  expect(run!.value).toMatchObject({ action: "commit", message: "Retry failed jobs", newBranch: false, files: ["src/routes/vessels.ts"] });
+  await app.waitFor("label:Changes, Uncommitted, 7 additions, 1 deletions");
 });
 
 test("the file with the focus keeps it while files are chosen by keyboard", async () => {
@@ -100,7 +103,7 @@ test("the file with the focus keeps it while files are chosen by keyboard", asyn
   // The message has the focus; the last file is the control before it.
   await app.press("label:Commit message");
   await app.keyboard.press("shift+tab");
-  const checked = () => app.accessibility("label:Include package-lock.json")?.checked;
+  const checked = () => app.accessibility("label:Include src/routes/vessels.ts")?.checked;
   await app.keyboard.press("space");
   expect(checked()).toBe("false");
   await app.keyboard.press("space");
@@ -211,11 +214,11 @@ test("a branch is found, checked out and made by keyboard", async () => {
 
 test("a branch that cannot be checked out stays as it was", async () => {
   const app = await chat(queue);
-  await sample(app, { fail: "Your changes to src/queue/index.ts would be lost." });
+  await sample(app, { fail: "Your changes to src/routes/berths.ts would be lost." });
   await app.press("role:button[Branch: refactor/queue]");
   await app.press("label:release/2.4");
   await app.waitFor("Failed to switch ref.");
-  await app.waitFor("Your changes to src/queue/index.ts would be lost.");
+  await app.waitFor("Your changes to src/routes/berths.ts would be lost.");
   await app.waitFor("role:button[Branch: refactor/queue]");
 });
 

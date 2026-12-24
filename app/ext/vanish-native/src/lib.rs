@@ -6,6 +6,7 @@
 
 mod chat;
 mod connections;
+pub mod git;
 pub mod live;
 mod log;
 mod projects;
@@ -29,7 +30,13 @@ fn native(registry: &mut Registry) {
         .module::<Live>()
         .module::<connections::Connections>()
         .module::<projects::Projects>()
-        .module::<threads::Threads>();
+        .module::<threads::Threads>()
+        .module::<git::Git>()
+        .class::<git::Checkout>()
+        .class::<git::CommitFiles>()
+        .class::<git::Branches>()
+        .class::<git::Workspace>()
+        .class::<git::ChatRepositories>();
     chat::register(registry);
 }
 

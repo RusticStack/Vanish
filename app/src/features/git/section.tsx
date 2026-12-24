@@ -120,7 +120,9 @@ function InitRow(props: { place: GitPlace; state: CheckoutState }) {
   );
 }
 
-function Breakdown(props: { changes: GitChanges }) {
+/** Its files are read when it opens: the card itself needs only the totals. */
+function Breakdown(props: { place: GitPlace; changes: GitChanges }) {
+  void Git.readFiles(untracked(() => props.place));
   const line = (item: GitLines) => (
     <View class="flex-row items-center gap-4">
       <Text class="flex-1 font-mono text-xs text-muted-foreground">{item.label}</Text>
@@ -141,12 +143,11 @@ function Breakdown(props: { changes: GitChanges }) {
 /** How much changed; it opens the diff. */
 export function ChangesRow(props: { chat: ChatRef; state: CheckoutState }) {
   const changes = () => props.state.changes;
-  const some = () => !!changes() && changes()!.insertions + changes()!.deletions > 0;
   return (
     <HoverCard
       placement="bottom"
       align="end"
-      disabled={!some() || changes()!.breakdown.length === 0}
+      disabled={!changes()?.byKind}
       trigger={
         <PanelRow
           icon="file-diff"
@@ -173,7 +174,7 @@ export function ChangesRow(props: { chat: ChatRef; state: CheckoutState }) {
         />
       }
     >
-      <If when={changes()}>{(sum) => <Breakdown changes={sum()} />}</If>
+      <If when={changes()}>{(sum) => <Breakdown place={placeOf(props.chat)} changes={sum()} />}</If>
     </HoverCard>
   );
 }
