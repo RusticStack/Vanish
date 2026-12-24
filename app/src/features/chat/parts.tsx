@@ -84,18 +84,20 @@ export function CopyButton(props: { text: () => string | null | undefined; label
 }
 
 /** Text that is a button and looks like text. */
-export function TextButton(props: { label: string; hint?: string; accessibilityLabel?: string; tone?: "muted" | "foreground" | "primary"; class?: string; onPress: (event: PressEvent) => void }) {
+export function TextButton(props: { label: string; hint?: string; accessibilityLabel?: string; tone?: "muted" | "foreground" | "primary"; disabled?: boolean; class?: string; onPress: (event: PressEvent) => void }) {
   return (
     <View
       role="button"
-      class={cx("group shrink-0 rounded-sm focus-visible:ring-2 focus-visible:ring-ring", props.class)}
+      class={cx("group shrink-0 rounded-sm focus-visible:ring-2 focus-visible:ring-ring", props.disabled && "opacity-64", props.class)}
+      disabled={props.disabled}
       accessibilityLabel={props.accessibilityLabel ?? props.label}
       tooltip={props.hint ? tooltip(props.hint) : undefined}
       onPress={props.onPress}
     >
       <Text
         class={cx(
-          "select-none truncate group-hover:underline",
+          "select-none truncate",
+          !props.disabled && "group-hover:underline",
           props.tone === "primary" ? "text-info-foreground" : props.tone === "foreground" ? "text-foreground" : "text-muted-foreground",
         )}
       >

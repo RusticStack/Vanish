@@ -25,7 +25,7 @@ function Line(props: { icon: IconName; tint?: string; title: string; detail?: st
 }
 
 /** An action that can be pressed once until it is done. */
-function Action(props: { label: string; busy: string; hint?: string; run: () => Promise<unknown> }) {
+function Action(props: { label: string; busy: string; run: () => Promise<unknown> }) {
   const running = signal(false);
   const press = async () => {
     if (once(running)) return;
@@ -33,7 +33,7 @@ function Action(props: { label: string; busy: string; hint?: string; run: () => 
     await props.run();
     running.set(false);
   };
-  return <TextButton class="text-xs font-medium" tone={running() ? "muted" : "foreground"} label={running() ? props.busy : props.label} hint={props.hint} onPress={() => void press()} />;
+  return <TextButton class="text-xs font-medium" tone={running() ? "muted" : "foreground"} label={running() ? props.busy : props.label} onPress={() => void press()} />;
 }
 
 function Stopping(props: { view: ChatView; stop: ChatStop }) {
@@ -126,6 +126,35 @@ const sections = [
   { title: "Watching pull requests", has: (task: ChatTask) => task.kind === "pullRequest" },
 ];
 
+// An agent is given this long to end its work before Stop can be pressed again.
+const STOPS_WITHIN = 10_000;
+
+/** Ends all background work. That the server took the request does not end it yet. */
+function StopWork(props: { view: ChatView }) {
+  const { view } = props;
+  const tasks = () => [view.state().yours, view.state().waiting].flatMap((waiting) => waiting?.tasks.map((task) => task.id) ?? []);
+  const stopping = computed(() => view.stopped()?.some((id) => tasks().includes(id)) ?? false);
+  const stop = async () => {
+    const told = once(tasks);
+    view.stopped.set(told);
+    if (!(await attempt("Failed to stop background work", view.feed.stop()))) return view.stopped.set(null);
+    setTimeout(() => {
+      if (once(view.stopped) === told) view.stopped.set(null);
+    }, STOPS_WITHIN);
+  };
+  return (
+    <TextButton
+      class="text-xs font-medium"
+      tone="foreground"
+      // During a turn this would stop the turn, which the message field does.
+      disabled={stopping() || view.state().runningRun != null}
+      label={stopping() ? "Stopping..." : "Stop"}
+      hint="Stop background work"
+      onPress={() => void stop()}
+    />
+  );
+}
+
 /** Commands, monitors and subagents that go on after the turn ended. */
 function Background(props: { view: ChatView; waiting: ChatWaiting; /** One Stop ends all of it, so it stands on one line only. */ stop: boolean }) {
   const open = props.view.kept(props.waiting.yours ? "yours" : "background", false);
@@ -161,7 +190,7 @@ function Background(props: { view: ChatView; waiting: ChatWaiting; /** One Stop 
           />
         </If>
         <If when={props.stop}>
-          <Action label="Stop" busy="Stopping..." hint="Stop background work" run={() => attempt("Failed to stop background work", props.view.feed.stop())} />
+          <StopWork view={props.view} />
         </If>
       </Line>
       <If when={open() && more()}>
@@ -202,13 +231,21 @@ function Resting(props: { view: ChatView; rest: ChatRest }) {
   const now = signal(Date.now());
   const timer = setInterval(() => now.set(Date.now()), 60_000);
   cleanup(() => clearInterval(timer));
+  effect(() => {
+    const until = props.rest.kind === "snoozed" && props.rest.at != null ? props.rest.at - Date.now() : null;
+    if (until === null || until > 60_000) return;
+    const timer = setTimeout(() => now.set(Date.now()), Math.max(0, until) + 1);
+    return () => clearTimeout(timer);
+  });
+  // Nobody tells when a snooze ends by itself.
+  const kind = () => (props.rest.kind === "snoozed" && props.rest.at != null && props.rest.at <= now() ? "woke" : props.rest.kind);
   const title = () => {
     const at = props.rest.at;
-    if (props.rest.kind === "woke") return "Woke from snooze";
-    if (props.rest.kind === "snoozed") return at == null ? "Snoozed" : `Snoozed, ${left(at - now())} left`;
+    if (kind() === "woke") return "Woke from snooze";
+    if (kind() === "snoozed") return at == null ? "Snoozed" : `Snoozed, ${left(at - now())} left`;
     return at == null ? "Settled" : `Settled ${timeAgo(at, now())}`;
   };
-  const action = () => actions[props.rest.kind];
+  const action = () => actions[kind()];
   return (
     <View class="min-h-6 w-full select-none flex-row items-center gap-1.5 px-1" role="status">
       <Icon name={action().icon} size="sm" />
@@ -253,13 +290,18 @@ function Syncing(props: { view: ChatView }) {
 
 export function Now(props: { view: ChatView }) {
   const state = () => props.view.state();
+  // One line for what needs the user, one for what goes on. A stop without an answer is the
+  // first, one in progress the second.
+  const dead = () => state().stop?.unresponsive === true;
+  const yours = () => (dead() ? null : state().yours);
+  const waiting = () => (state().stop && !dead() ? null : state().waiting);
   return (
     <>
       <Syncing view={props.view} />
-      <If when={state().needs}>{(needs) => <Needs view={props.view} needs={needs()} />}</If>
+      <If when={dead() || yours() ? null : state().needs}>{(needs) => <Needs view={props.view} needs={needs()} />}</If>
       <If when={state().stop}>{(stop) => <Stopping view={props.view} stop={stop()} />}</If>
-      <If when={state().stop ? null : state().yours}>{(yours) => <Background view={props.view} waiting={yours()} stop={!state().waiting} />}</If>
-      <If when={state().stop ? null : state().waiting}>{(waiting) => <Background view={props.view} waiting={waiting()} stop />}</If>
+      <If when={yours()}>{(yours) => <Background view={props.view} waiting={yours()} stop={!waiting()} />}</If>
+      <If when={waiting()}>{(waiting) => <Background view={props.view} waiting={waiting()} stop />}</If>
       <If when={state().rest}>{(rest) => <Resting view={props.view} rest={rest()} />}</If>
       <If when={state().missing}>{(folder) => <MissingFolder view={props.view} folder={folder()} />}</If>
     </>

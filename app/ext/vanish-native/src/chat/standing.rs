@@ -380,8 +380,13 @@ pub fn needs(server: &ServerSnapshot, thread: &str) -> Option<ChatNeeds> {
     })
 }
 
-/// The last stop, until the run ends. Of a run that is over, only one its background work ignores.
-pub fn stop(data: &ChatData, server: Option<&ServerSnapshot>) -> Option<ChatStop> {
+/// The last stop, until the run ends. Of a run that is over, only one that its background work
+/// ignores, while there still `is_background` work.
+pub fn stop(
+    data: &ChatData,
+    server: Option<&ServerSnapshot>,
+    is_background: bool,
+) -> Option<ChatStop> {
     let started = data
         .runs
         .values()
@@ -409,7 +414,7 @@ pub fn stop(data: &ChatData, server: Option<&ServerSnapshot>) -> Option<ChatStop
     }
     let request = found?;
     let unresponsive = request.unresponsive_at.is_some();
-    if over && !unresponsive {
+    if over && !(unresponsive && is_background) {
         return None;
     }
     let at = request.started_at.as_ref().unwrap_or(&request.updated_at);

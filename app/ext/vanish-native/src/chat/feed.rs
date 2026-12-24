@@ -633,7 +633,9 @@ impl Open {
             last_prompt,
             last_said,
             needs: server.and_then(|server| standing::needs(server, thread)),
-            stop: data.and_then(|data| standing::stop(data, server)),
+            stop: data.and_then(|data| {
+                standing::stop(data, server, waiting.is_some() || yours.is_some())
+            }),
             waiting,
             yours,
             rest: server.and_then(|server| standing::rest(server, thread, now())),
@@ -1304,10 +1306,10 @@ impl ChatFeed {
     /// Ends the rest of the chat: wakes it, takes it back from the settled ones, or notes that
     /// the user saw it wake.
     pub async fn resume(this: Instance<Self>) -> Result<(), String> {
-        let (rest, commands) = this.with(|feed| {
-            let rest = feed.shared.open.borrow().state.rest.clone();
-            feed.command().map(|commands| (rest, commands))
-        })?;
+        let commands = this.with(ChatFeed::command)?;
+        // A snooze may have ended since the chat changed last.
+        let server = live::client().and_then(|client| client.server(&commands.0.server));
+        let rest = server.and_then(|server| standing::rest(&server, &commands.0.thread, now()));
         let command = match rest.map(|rest| rest.kind) {
             None => return Ok(()),
             Some(ChatRestKind::Snoozed) => ThreadCommand::Unsnooze,
