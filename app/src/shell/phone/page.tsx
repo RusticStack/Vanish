@@ -1,5 +1,5 @@
 // One page of the phone: its header, and its content as a card under it.
-import { Text, View, type JSX } from "nsh";
+import { keyboardFrame, safeArea, Text, View, type JSX } from "nsh";
 import { NavPage } from "nsh/base";
 import { Button, cx } from "../../ui";
 import { goBack } from "../navigation";
@@ -24,6 +24,16 @@ export function Page(props: PageProps) {
     <NavPage title={props.title} headerVisible={false}>
       <Frame {...props} />
     </NavPage>
+  );
+}
+
+/** Ends above the keyboard, or above the system's bar while there is none. */
+export function AboveKeyboard(props: { children: JSX.Element }) {
+  return (
+    <View class="min-h-0 flex-1 pb-[env(keyboard-inset-height)]">
+      {props.children}
+      <View style={{ height: keyboardFrame().height > 0 ? 0 : safeArea().bottom }} />
+    </View>
   );
 }
 

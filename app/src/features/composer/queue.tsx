@@ -158,6 +158,13 @@ const noticeIcons = { info: "info", warning: "triangle-alert", error: "circle-al
 const noticeTones = { info: "muted", warning: "warning", error: "destructive" } as const;
 
 export function Notices(props: { notices: readonly Notice[]; onAct: (notice: Notice, action: string | null) => void }) {
+  const buttons = (notice: () => Notice) => (
+    <Each of={notice().actions} key={(action) => action.id}>
+      {(action) => <Button variant="ghost" size={onPhone() ? "sm" : "xs"} label={action().label} onPress={() => props.onAct(notice(), action().id)} />}
+    </Each>
+  );
+  // Two of them leave a phone no room for the text beside them.
+  const under = (notice: Notice) => onPhone() && notice.actions.length > 1;
   return (
     <Each of={props.notices} key={(notice) => notice.id}>
       {(notice) => (
@@ -170,6 +177,7 @@ export function Notices(props: { notices: readonly Notice[]; onAct: (notice: Not
             <View class="min-w-0 flex-1 py-1">
               <Text class="text-sm font-medium text-foreground">{notice().title}</Text>
               <If when={notice().detail}>{(detail) => <Text class="text-sm text-muted-foreground">{detail()}</Text>}</If>
+              <If when={under(notice())}><View class="-ml-3 flex-row">{buttons(notice)}</View></If>
             </View>
           ) : (
             <>
@@ -177,9 +185,7 @@ export function Notices(props: { notices: readonly Notice[]; onAct: (notice: Not
               <Text class="min-w-0 flex-1 text-sm text-muted-foreground">{notice().detail ?? ""}</Text>
             </>
           )}
-          <Each of={notice().actions} key={(action) => action.id}>
-            {(action) => <Button variant="ghost" size={onPhone() ? "sm" : "xs"} label={action().label} onPress={() => props.onAct(notice(), action().id)} />}
-          </Each>
+          <If when={!under(notice())}>{buttons(notice)}</If>
           <If when={notice().dismissible}><Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Dismiss" hint="Dismiss" onPress={() => props.onAct(notice(), null)} /></If>
         </View>
       )}

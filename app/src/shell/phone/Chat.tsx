@@ -1,6 +1,6 @@
 // A chat on the phone, and a new one: the same chat and composer as on a desk, with the header
 // and the room for the keyboard of a phone.
-import { effect, keyboardFrame, safeArea, signal, View, type JSX } from "nsh";
+import { effect, signal, View } from "nsh";
 import { Button as Press } from "nsh/base";
 import { Chat } from "../../features/chat";
 import { rowKey, sidebarData } from "../../features/sidebar/data";
@@ -18,18 +18,8 @@ import { NewThreadHero } from "../projects";
 import { Reply } from "../Reply";
 import { Slot } from "../Slot";
 import { useStanding } from "./connection";
-import { Page } from "./page";
+import { AboveKeyboard, Page } from "./page";
 import { surfacePages } from "./surfaces";
-
-/** Ends above the keyboard, or above the system's bar while there is none. */
-function AboveKeyboard(props: { children: JSX.Element }) {
-  return (
-    <View class="min-h-0 flex-1 pb-[env(keyboard-inset-height)]">
-      {props.children}
-      <View style={{ height: keyboardFrame().height > 0 ? 0 : safeArea().bottom }} />
-    </View>
-  );
-}
 
 /** What a thread's row offers; one that is folded away in the list still has the usual. */
 function entriesOf(chat: ChatRef): readonly MenuEntry[] {

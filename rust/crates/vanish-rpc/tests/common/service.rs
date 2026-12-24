@@ -21,6 +21,8 @@ pub struct TestService {
     pub counters: Arc<Counters>,
     /// Signalled by the `drop` method: the harness then cuts its connections.
     pub drop_connections: tokio::sync::watch::Sender<u64>,
+    /// What the `note` method was sent, in the order it got its turn.
+    pub noted: tokio::sync::Mutex<Vec<u64>>,
 }
 
 /// Counts a handler as cancelled unless it got to the end.
@@ -186,6 +188,10 @@ impl Service for TestService {
         }
     }
 
+    fn keeps_order(&self, tag: &str) -> bool {
+        tag == "note"
+    }
+
     async fn call(self: Arc<Self>, request: Request, mut sink: Sink) -> Exit {
         let mut guard = Guard::new(&self.counters);
         let exit = match request.tag.as_str() {
@@ -204,6 +210,13 @@ impl Service for TestService {
                 }
             }
             "panic" => panic!("handler panicked"),
+            // Its place in the queue is what counts, as with the keys of a terminal.
+            "note" => {
+                let mut noted = self.noted.lock().await;
+                noted.push(payload(&request));
+                tokio::task::yield_now().await;
+                Exit::void()
+            }
             "sleep" => {
                 let Ms { ms } = payload(&request);
                 tokio::time::sleep(Duration::from_millis(ms)).await;

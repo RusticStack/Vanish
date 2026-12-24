@@ -2,7 +2,7 @@
 
 use std::any::Any;
 use std::collections::HashMap;
-use std::future::Future;
+use std::future::{Future, poll_fn};
 use std::panic::{self, AssertUnwindSafe};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -38,6 +38,14 @@ pub trait Service: Send + Sync + 'static {
     fn pacing(&self, tag: &str) -> Pacing {
         let _ = tag;
         Pacing::Standard
+    }
+
+    /// Whether requests of `tag` must take effect in the order they came, such as the letters typed
+    /// into a terminal. Each runs up to its first wait before the next one is read, so its handler
+    /// does its work, or queues for a fair lock, before it waits for anything else.
+    fn keeps_order(&self, tag: &str) -> bool {
+        let _ = tag;
+        false
     }
 
     /// Runs one request. A stream sends its values through `sink` and then returns
@@ -481,13 +489,22 @@ impl<S: Service> Connection<S> {
             frames: self.frames.clone(),
             gate,
         };
-        self.tasks.spawn(run(
+        let keeps_order = self.service.keeps_order(&request.tag);
+        let mut work = Box::pin(run(
             Arc::clone(&self.service),
             request,
             sink,
             cancelled,
             Arc::clone(&self.requests),
         ));
+        if keeps_order {
+            // Unconstrained: a lock asked for with tokio's budget used up gives no place in its queue.
+            let first = poll_fn(|cx| Poll::Ready(work.as_mut().poll(cx)));
+            if tokio::task::unconstrained(first).await.is_ready() {
+                return Ok(());
+            }
+        }
+        self.tasks.spawn(work);
         Ok(())
     }
 }
