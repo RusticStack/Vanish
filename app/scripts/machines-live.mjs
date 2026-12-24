@@ -81,14 +81,14 @@ const state = (dir) => ({
 });
 
 /** What a test of the app left on both computers. */
-async function looksRight(here, away, thread, folder) {
+async function looksRight(here, away, thread, expected) {
   const stayed = await read(here, thread);
   assert.equal(stayed.thread.handoff?.state, "departed");
   const moved = await read(away, stayed.thread.handoff.threadId);
   assert.ok(!heard(stayed).some((text) => text.includes("Go on there")), "Desk took the message after the move");
   assert.ok(heard(moved).some((text) => text.includes("Go on there")), "Laptop did not take it");
-  assert.deepEqual(state(moved.thread.worktreePath), state(folder));
-  console.log(`${thread}: both computers have the same branch, commits and changes.`);
+  assert.deepEqual(state(moved.thread.worktreePath), expected);
+  console.log(`${thread}: Laptop has the commits and changes of Desk.`);
 }
 
 let code = 1;
@@ -126,8 +126,9 @@ try {
   code = await test("MachinesLive.test.tsx", { url: `${here.url},${away.url}`, env }, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
 
   if (code === 0 && !process.env.ONLY) {
-    await looksRight(here, away, "moves", harbor);
-    await looksRight(here, away, "travels", orchard);
+    await looksRight(here, away, "moves", state(harbor));
+    // The new clone itself has main checked out, so the worktree of the thread is on no branch.
+    await looksRight(here, away, "travels", { ...state(orchard), branch: "" });
   }
 } finally {
   hub.close();
