@@ -383,19 +383,80 @@ async fn a_failure_names_its_error() {
         .await;
     let mut phone = server.subscribe(None);
     phone.replay().await;
-    let mut error = t.event(
-        "turn-item.updated",
-        "error",
-        "thread:main",
-        &json!({ "id": "item:error", "runId": "run:1", "ordinal": 1, "status": "failed" }),
-    );
-    error["payload"]["failure"]["message"] = "The model is overloaded.".into();
+    for (run, class, kind) in [
+        ("run:1", "provider_error", "failed"),
+        ("run:2", "usage_limit", "limited"),
+    ] {
+        let mut error = t.event(
+            "turn-item.updated",
+            "error",
+            "thread:main",
+            &json!({ "id": format!("item:{run}"), "runId": run, "ordinal": 1, "status": "failed" }),
+        );
+        error["payload"]["failure"]["message"] = "What the agent said.".into();
+        error["payload"]["failure"]["class"] = class.into();
+        server
+            .commit(vec![error, t.run("thread:main", run, "failed")])
+            .await;
+        assert_eq!(
+            said(&phone.next().await),
+            (kind, "thread:main", "What the agent said.")
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_run_that_is_no_news_is_not_said() {
+    let templates = Templates::load();
+    let t = &templates;
+    let server = Server::start().await;
+    let mut snoozed = t.thread("thread:snoozed", "Snoozed", None);
+    snoozed["payload"]["snoozedAt"] = NOW.into();
+    snoozed["payload"]["snoozedUntil"] = "2026-01-02T00:00:00.000Z".into();
+    let mut archived = t.thread("thread:archived", "Archived", None);
+    archived["payload"]["archivedAt"] = NOW.into();
     server
-        .commit(vec![error, t.run("thread:main", "run:1", "failed")])
+        .commit(vec![snoozed, archived, t.thread("thread:task", "Watch the feed", None)])
+        .await;
+    let mut phone = server.subscribe(None);
+    phone.replay().await;
+
+    let asked = t.event(
+        "message.updated",
+        "",
+        "thread:task",
+        &json!({
+            "id": "message:asked", "runId": "run:quiet", "role": "user", "text": "Any news?",
+            "streaming": false, "scheduledTaskId": "task:feed",
+        }),
+    );
+    // A scheduled run that looked and found nothing.
+    let mut quiet = t.run("thread:task", "run:quiet", "completed");
+    quiet["payload"]["userMessageId"] = "message:asked".into();
+    server
+        .commit(vec![
+            asked,
+            quiet,
+            t.answer("thread:snoozed", "run:snoozed", "Done.", false),
+            t.run("thread:snoozed", "run:snoozed", "completed"),
+            t.run("thread:archived", "run:archived", "completed"),
+        ])
+        .await;
+    phone.silent().await;
+
+    // Trouble in a snoozed chat is said, and so is a scheduled run that found something.
+    server
+        .commit(vec![t.run("thread:snoozed", "run:failed", "failed")])
+        .await;
+    assert_eq!(phone.next().await["attention"], "failed");
+    let mut loud = t.run("thread:task", "run:loud", "completed");
+    loud["payload"]["ordinal"] = 1_000.into();
+    server
+        .commit(vec![t.answer("thread:task", "run:loud", "Two new posts.", false), loud])
         .await;
     assert_eq!(
         said(&phone.next().await),
-        ("failed", "thread:main", "The model is overloaded.")
+        ("finished", "thread:task", "Two new posts.")
     );
 }
 
@@ -408,7 +469,7 @@ async fn a_cursor_behind_the_dropped_rows_is_told_of_the_gap() {
         .commit(vec![t.thread("thread:main", "Main", None)])
         .await;
     let runs = (0..1005)
-        .map(|n| t.run("thread:main", &format!("run:{n}"), "completed"))
+        .map(|n| t.run("thread:main", &format!("run:{n}"), "failed"))
         .collect();
     server.commit(runs).await;
     let replayed = server.subscribe(Some(1)).replay().await;

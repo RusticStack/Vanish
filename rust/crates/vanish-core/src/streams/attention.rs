@@ -6,17 +6,20 @@ use std::collections::{HashMap, HashSet};
 use tokio::sync::broadcast::error::RecvError;
 use unicode_segmentation::UnicodeSegmentation as _;
 use vanish_contracts::{
-    DateTimeUtc, OrchestrationV2Run as Run, OrchestrationV2RuntimeRequest as RuntimeRequest,
+    DateTimeUtc, OrchestrationV2PendingBackgroundTask as BackgroundTask, OrchestrationV2Run as Run,
+    OrchestrationV2RuntimeRequest as RuntimeRequest, OrchestrationV2ThreadShell as ThreadShell,
     OrchestrationV2TurnItem as TurnItem, ThreadId,
 };
 use vanish_db::rusqlite::{Connection, OptionalExtension as _, params};
 use vanish_rpc::Json;
 
 use super::feed::{Outlet, Stop, json};
+use crate::decide::background::{holds_completion_tasks, task_id};
 use crate::model::{
     ATTENTION_KEEP_DAYS, ATTENTION_KEEP_ROWS, ATTENTION_QUEUE, ATTENTION_TEXT_LIMIT,
     AttentionInput, AttentionItem, AttentionKind, DomainEvent, Error, EventExt as _, StoredEvent,
 };
+use crate::read::thread_shell;
 use crate::store::{Store, decode, reads};
 
 /// A run that ended longer ago than this and is written again is not news.
@@ -27,6 +30,7 @@ fn kind_text(kind: AttentionKind) -> &'static str {
     match kind {
         AttentionKind::Finished => "finished",
         AttentionKind::Failed => "failed",
+        AttentionKind::Limited => "limited",
         AttentionKind::Approval => "approval",
         AttentionKind::Question => "question",
         AttentionKind::Cleared => "cleared",
@@ -37,6 +41,7 @@ fn kind_of(text: &str) -> Option<AttentionKind> {
     Some(match text {
         "finished" => AttentionKind::Finished,
         "failed" => AttentionKind::Failed,
+        "limited" => AttentionKind::Limited,
         "approval" => AttentionKind::Approval,
         "question" => AttentionKind::Question,
         "cleared" => AttentionKind::Cleared,
@@ -126,22 +131,51 @@ fn item_of(conn: &Connection, sql: &str, key: &str) -> Result<Option<TurnItem>, 
     body.map(|body| decode("turn item", &body)).transpose()
 }
 
-fn failure(conn: &Connection, run: &Run) -> Result<String, Error> {
+fn failure(conn: &Connection, run: &Run) -> Result<(AttentionKind, String), Error> {
     let found = item_of(
         conn,
         "SELECT body FROM items WHERE run_id = ?1 AND type = 'error' ORDER BY ordinal DESC LIMIT 1",
         run.id.as_str(),
     )?;
     Ok(match found {
-        Some(TurnItem::Error(item)) => item.failure.message,
-        _ => "The run failed.".to_owned(),
+        Some(TurnItem::Error(item)) => {
+            let is_limit = item.failure.class.as_str() == "usage_limit";
+            let kind = if is_limit { AttentionKind::Limited } else { AttentionKind::Failed };
+            (kind, item.failure.message)
+        }
+        _ => (AttentionKind::Failed, "The run failed.".to_owned()),
     })
 }
 
+/// Whether the end of a run is worth a word: the chat is at rest with it, nobody put the chat
+/// away, and the run had something to say.
+fn is_news(shell: &ThreadShell, run: &Run, now: i64) -> bool {
+    let tasks = &shell.pending_background_tasks;
+    let is_snoozed = shell
+        .snoozed_until
+        .flatten()
+        .is_some_and(|until| until.epoch_millis() > now);
+    // A monitor wakes the agent once per line; the word is said when it ends.
+    let still_watching = shell.latest_run_background_wake == Some(true)
+        && tasks.iter().any(|task| {
+            matches!(task, BackgroundTask::Monitor(_))
+                && !task_id(task).starts_with("pull-request-watch:")
+        });
+    // The next message is on its way already, or this one was the server's own.
+    let is_last = shell.active_run_id.is_none() && shell.latest_run_id.as_ref() == Some(&run.id);
+    is_last
+        && !is_snoozed
+        && !still_watching
+        && shell.latest_run_quiet != Some(true)
+        && shell.latest_run_stop_requested != Some(true)
+        // Background agents still work for it and wake it when they are done.
+        && !holds_completion_tasks(tasks)
+}
+
 fn run_note(conn: &Connection, run: &Run, now: i64) -> Result<Option<Note>, Error> {
-    let kind = match run.status.as_str() {
-        "completed" => AttentionKind::Finished,
-        "failed" => AttentionKind::Failed,
+    let finished = match run.status.as_str() {
+        "completed" => true,
+        "failed" => false,
         _ => return Ok(None),
     };
     let stale = run
@@ -151,8 +185,15 @@ fn run_note(conn: &Connection, run: &Run, now: i64) -> Result<Option<Note>, Erro
     if stale || run.delegated_task_id.is_some() || is_subagent(conn, &run.thread_id)? {
         return Ok(None);
     }
-    let text = if kind == AttentionKind::Finished {
-        last_answer(conn, run)?
+    let shell = thread_shell(conn, &run.thread_id)?.filter(|shell| shell.archived_at.is_none());
+    let Some(shell) = shell else {
+        return Ok(None);
+    };
+    if finished && !is_news(&shell, run, now) {
+        return Ok(None);
+    }
+    let (kind, text) = if finished {
+        (AttentionKind::Finished, last_answer(conn, run)?)
     } else {
         failure(conn, run)?
     };

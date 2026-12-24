@@ -251,6 +251,7 @@ impl Host {
             }
             let text = match (notice.text.as_str(), notice.attention) {
                 ("", Attention::Failed) => "The agent failed.",
+                ("", Attention::Limited) => "The usage limit is reached.",
                 ("", Attention::Approval) => "The agent needs your approval.",
                 ("", Attention::Question) => "The agent has a question.",
                 ("", _) => "The agent finished.",

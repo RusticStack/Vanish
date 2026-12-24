@@ -1,5 +1,5 @@
-//! What deserves a notification while nobody is looking: finished, failed, needs approval, asks
-//! a question. The stream, `orchestration.subscribeAttention`, is Vanish's own addition to the
+//! What deserves a notification while nobody is looking: finished, failed, at the usage limit,
+//! needs approval, asks a question. The stream, `orchestration.subscribeAttention`, is Vanish's own addition to the
 //! protocol and `vanish-contracts` does not have it yet, so its types are here.
 
 use std::rc::Rc;
@@ -20,6 +20,8 @@ const UNSUPPORTED: &str = "This server cannot send background notifications.";
 pub enum Attention {
     Finished,
     Failed,
+    /// Failed because the account's usage limit is reached.
+    Limited,
     Approval,
     Question,
     /// Answered or opened elsewhere: take down the notification `clears` names.
