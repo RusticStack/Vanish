@@ -24,6 +24,7 @@ mod optimistic;
 pub mod settings;
 mod shell;
 mod shell_sync;
+pub mod sidebar;
 mod snapshot;
 pub mod terminal;
 #[cfg(test)]

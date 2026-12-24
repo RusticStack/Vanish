@@ -2217,6 +2217,8 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "unicode-normalization",
+ "unicode-segmentation",
  "unicode-width",
  "vanish-contracts",
  "vanish-rpc",

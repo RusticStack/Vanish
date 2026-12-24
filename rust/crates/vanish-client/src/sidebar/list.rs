@@ -403,6 +403,7 @@ impl<'a> Builder<'a> {
         for thread in threads() {
             pull_requests::collect(thread.shell, &mut keys);
         }
+        let icon = self.icon(&group.id).or(group.icon.as_ref()).cloned();
         self.push(
             format!("group:{}:{id}", name(section)),
             RowBody::Group(GroupRow {
@@ -410,7 +411,7 @@ impl<'a> Builder<'a> {
                 collapse_key,
                 section,
                 name: group.name.clone(),
-                icon: self.icon(&group.id).cloned().or_else(|| group.icon.clone()),
+                icon,
                 members: members.iter().map(|&index| world.key(index)).collect(),
                 partial,
                 collapsed,

@@ -72,7 +72,7 @@ pub fn menu(servers: &[ServerSnapshot], chats: &[ChatKey], now: Millis) -> Optio
     });
     Some(Menu {
         count: count(&|_| true),
-        pinned: count(&Thread::is_pinned),
+        pinned: count(&|thread| thread.is_pinned()),
         settled: count(&|thread| thread.is_settled() && !thread.is_snoozed(now)),
         snoozed: count(&|thread| thread.is_snoozed(now)),
         can_snooze: threads.iter().all(|thread| thread.can_snooze(now).0),

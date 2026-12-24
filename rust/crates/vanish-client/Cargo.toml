@@ -25,6 +25,8 @@ sha2 = "0.11"
 thiserror = "2"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 unicode-width = "0.2"
+unicode-normalization = "0.1.26"
+unicode-segmentation = "1.14.0"
 vanish-contracts = { path = "../vanish-contracts" }
 vanish-rpc = { path = "../vanish-rpc" }
 
