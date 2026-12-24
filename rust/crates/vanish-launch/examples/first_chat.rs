@@ -1,14 +1,16 @@
 //! A data folder with one answered chat, made by the real server and its replay agent:
 //! `VANISH_REPLAY=1 VANISH_SERVER_BIN=…/vanish first_chat <data folder> <project folder> [scene]`,
-//! and `first_chat stop <data folder>` to end a server that is still there. The scenes are the
-//! replay agent's models; without one it answers with what it was told.
+//! `first_chat stop <data folder>` to end a server that is still there, and
+//! `first_chat running <data folder>`, which fails when none is. The scenes are the replay
+//! agent's models; without one it answers with what it was told. The endless `bench-stream` is
+//! cut off once it has begun.
 #![allow(clippy::expect_used)]
 
 use std::error::Error;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use vanish_client::contracts::{self, methods};
+use vanish_client::contracts::{self, OrchestrationV2ShellThreadStatus as Status, methods};
 use vanish_client::{
     ChatKey, Client, NewChat, Options, Phase, SendMessage, ServerKey, ServerTarget, Workspace,
     new_id,
@@ -36,23 +38,29 @@ fn main() -> Result<(), Box<dyn Error>> {
         [first, second, scene] => (first, second, scene.as_str()),
         _ => {
             return Err(
-                "first_chat <data folder> <project folder> [scene] | stop <data folder>".into(),
+                "first_chat <data folder> <project folder> [scene] | stop|running <data folder>"
+                    .into(),
             );
         }
     };
-    let stop = first == "stop";
-    if !stop && std::env::var("VANISH_REPLAY").as_deref() != Ok("1") {
+    let looks = first == "stop" || first == "running";
+    if !looks && std::env::var("VANISH_REPLAY").as_deref() != Ok("1") {
         return Err("set VANISH_REPLAY=1: without it the server uses your own accounts".into());
     }
     let launch = Launch {
         program: std::env::var("VANISH_SERVER_BIN")
             .unwrap_or_default()
             .into(),
-        base_dir: if stop { second } else { first }.into(),
+        base_dir: if looks { second } else { first }.into(),
         port: 0,
     };
-    if stop {
+    if first == "stop" {
         println!("stopped: {}", launch.stop());
+        return Ok(());
+    }
+    if first == "running" {
+        let running = launch.running().ok_or("no server is running")?;
+        println!("running: {}", running.url());
         return Ok(());
     }
     let started = Instant::now();
@@ -102,7 +110,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             return false;
         };
         let mut threads = server.chats.threads.values();
-        threads.any(|thread| thread.latest_run_completed_at.flatten().is_some())
+        threads.any(|thread| {
+            thread.latest_run_completed_at.flatten().is_some()
+                || (scene == "bench-stream" && thread.status == Status::Running)
+        })
     })?;
     drop(client);
     let stopping = Instant::now();
