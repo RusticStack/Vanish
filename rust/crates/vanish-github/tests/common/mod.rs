@@ -17,10 +17,9 @@ pub struct Fake {
 }
 
 fn fake_gh() -> PathBuf {
-    // Other crates build it under a name of their own.
+    // vanish-core builds it under a name of its own.
     let name = match env!("CARGO_PKG_NAME") {
         "vanish-github" => "fake_gh",
-        "vanish-workflows" => "workflows_fake_gh",
         _ => "core_fake_gh",
     };
     let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);

@@ -357,6 +357,7 @@ mod tests {
             "latestRunCompletedAt": null, "latestUserMessageAt": null,
             "providerInstanceHistory": [], "createdAt": at(-30 * DAYS), "updatedAt": at(-10 * DAYS),
             "archivedAt": null,
+            "settledOverride": null, "settledAt": null,
         });
         for (name, value) in fields.as_object().unwrap() {
             shell[name] = value.clone();
@@ -585,7 +586,7 @@ mod tests {
         chat["latestRunCompletedAt"] = at(-2 * DAYS);
         assert_eq!(
             settled(judge(&chat, Some(&merged), zero)),
-            Some(-2 * DAYS + 1)
+            Some(-DAYS - 1)
         );
     }
 

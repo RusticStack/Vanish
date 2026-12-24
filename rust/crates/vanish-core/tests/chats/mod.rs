@@ -171,7 +171,7 @@ pub fn link(repository: &str, number: u64) -> Value {
     json!({
         "host": "github.com", "repository": repository, "number": number,
         "url": format!("https://github.com/{repository}/pull/{number}"),
-        "source": "manual", "linkedAt": START,
+        "source": "manual", "linkedAt": START, "snapshot": null, "stack": null,
     })
 }
 

@@ -186,9 +186,11 @@ mod tests {
             (USER_MESSAGES, "messages_user"),
             (crate::settling::scripts::IN_WORKTREE, "threads_worktree"),
         ] {
+            let sql = sql.replace("?1", "'1'");
+            let explain = format!("EXPLAIN QUERY PLAN {sql}");
             let plan: Vec<String> = store
                 .read(move |conn| {
-                    let mut statement = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                    let mut statement = conn.prepare(&explain)?;
                     let steps = statement.query_map([], |row| row.get(3))?;
                     Ok(steps.collect::<Result<_, _>>()?)
                 })

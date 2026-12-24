@@ -4,8 +4,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::json;
+use vanish_core::model::Clock as _;
 use vanish_github::model::CheckStatus;
 
 mod chats;
@@ -49,6 +51,7 @@ async fn thirty_open_ones_in_fifty_chats_take_two_requests() {
         .map(|(repository, pull)| (*repository, merged(pull.clone(), "2026-01-01T00:21:00Z")))
         .collect();
     server.world(&done);
+    server.pulls.somebody_looks();
     assert_eq!(server.after(5 * MINUTE).await, 2);
     assert_eq!(
         server.link("thread:49").await["snapshot"]["state"],
@@ -111,8 +114,14 @@ async fn failures_back_off_and_a_limit_stops_every_request() {
         }
     }
     assert_eq!(tries, [1, 3, 7, 15, 30]);
+    // vanish-github keeps to the limit by the clock of the PC.
+    let started = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis();
+    let started = i64::try_from(started).unwrap();
+    server
+        .after(started - server.clock.now().epoch_millis())
+        .await;
     let limited = json!([{
-        "when": [""], "status": 403, "headers": { "retry-after": "600" },
+        "when": [""], "status": 403, "headers": { "retry-after": "3" },
         "body": { "message": "You have exceeded a secondary rate limit" },
     }]);
     server.fake.routes(limited).unwrap();
@@ -121,8 +130,9 @@ async fn failures_back_off_and_a_limit_stops_every_request() {
     server.fake.routes(json!([])).unwrap();
     server.world(&[("o/r", pull("o/r", 1))]);
     server.pulls.refresh(vec![reference("o/r", 1)]);
-    assert_eq!(server.after(MINUTE).await, 0);
-    assert_eq!(server.after(10 * MINUTE).await, 1);
+    assert_eq!(server.after(0).await, 0);
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(server.after(MINUTE).await, 1);
     assert_eq!(server.link("thread:1").await["snapshot"]["state"], "open");
 }
 

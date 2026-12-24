@@ -41,6 +41,8 @@ const BUSY: i64 = 10 * 60_000;
 /// After a refusal that no event may follow; doubled each time.
 const REFUSED: i64 = 2 * 60_000;
 const REFUSED_MAX: i64 = 60 * 60_000;
+/// No timer notices that the PC slept or that its clock was set.
+const LONGEST_SLEEP: i64 = 60 * 60_000;
 
 /// A project's settle script to run for a chat that settled.
 pub struct SettleScript {
@@ -288,7 +290,7 @@ impl Settling {
                 self.quiet.done.send_replace((asked, wake));
             }
             let sleep = wake.map(|at| {
-                let millis = at.saturating_sub(self.now()).max(0);
+                let millis = at.saturating_sub(self.now()).clamp(0, LONGEST_SLEEP);
                 std::time::Duration::from_millis(millis.unsigned_abs())
             });
             tokio::select! {

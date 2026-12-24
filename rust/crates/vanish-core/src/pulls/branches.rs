@@ -143,7 +143,7 @@ impl Lookups {
             // Before the lookup, so that one that keeps failing leaves room for others.
             self.read_at.insert(place, now);
             for thread_id in threads {
-                self.want(thread_id, false);
+                self.want(thread_id, true);
             }
         }
     }

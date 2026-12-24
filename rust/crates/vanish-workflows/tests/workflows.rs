@@ -687,7 +687,7 @@ async fn a_wait_for_a_pull_request_follows_it_to_its_end() {
     assert_eq!(done.run.detail, Some(format!("open passing {url}")));
     assert_eq!(
         workflows.get(&runs[0]).await.unwrap().run.status,
-        Status::Running
+        Status::Waiting
     );
 
     pulls[0].1.send(reading(State::Merged, &[])).unwrap();
