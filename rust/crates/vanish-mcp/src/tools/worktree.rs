@@ -290,7 +290,7 @@ impl Call<'_> {
     }
 
     pub(super) async fn worktree_status(&self) -> Answer {
-        let shell = self.reads().await?;
+        let shell = self.chat().await?;
         let project = self.worktree_project(&shell).await?;
         let mut branch = shell.branch;
         if let Some(worktree) = &shell.worktree_path {
@@ -314,7 +314,7 @@ impl Call<'_> {
     }
 
     pub(super) async fn move_to_worktree(&self, input: WorktreeMcpHandoffInput) -> Answer {
-        let shell = self.acts().await?;
+        let shell = self.live_chat().await?;
         let id = &shell.id;
         // A second worktree would belong to nobody.
         let Some(_moving) = self.mcp.handoffs.start(id) else {
@@ -515,7 +515,7 @@ impl Call<'_> {
     async fn bind(&self, made: &Made, input: &WorktreeMcpHandoffInput, shell: &Shell) -> Answer {
         let id = &shell.id;
         // The user may have moved the chat while Git worked.
-        let now = self.reads().await?;
+        let now = self.chat().await?;
         if let Some(worktree) = &now.worktree_path {
             return Err(attached(id, worktree));
         }
@@ -524,7 +524,7 @@ impl Call<'_> {
                 "Thread '{id}' was archived while the worktree was being created; the handoff was rolled back."
             )));
         }
-        let session = encoded(&self.mcp.tokens.namespace(&self.caller.origin));
+        let session = encoded(&self.mcp.tokens.namespace(&self.caller.asker));
         let one = uuid();
         let message_id = format!("message:mcp:{session}:worktree-continuation:{one}");
         let mut update = json!({

@@ -113,7 +113,8 @@ pub async fn start(store: Store, clock: Arc<StepClock>, fake: Fake) -> Server {
     }
 }
 
-/// A server whose threads are there before it starts.
+/// A server whose threads are there before it starts. It asks `gh` from the next `await` on, so
+/// what `gh` answers comes before that.
 pub async fn server(threads: Vec<Value>) -> Server {
     let fake = Fake::new().unwrap();
     let store = Store::open(Database::open(fake.dir.path().join("store.sqlite")).unwrap())

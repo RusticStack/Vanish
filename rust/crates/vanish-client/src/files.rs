@@ -9,6 +9,7 @@ pub mod diagram;
 pub mod diff;
 pub mod document;
 pub mod kind;
+pub mod links;
 pub mod notebook;
 pub mod order;
 pub mod patch;

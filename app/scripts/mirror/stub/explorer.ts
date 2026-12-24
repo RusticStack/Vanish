@@ -96,6 +96,7 @@ function fuzzy(path: string, query: string): number[] | null {
 const cellsOf = (line: string, by: string) => { const cells: string[] = []; let cell = "", quoted = false; for (let n = 0; n < line.length; n++) { const c = line[n]!; if (quoted) { if (c !== '"') cell += c; else if (line[n + 1] === '"') { cell += c; n++; } else quoted = false; } else if (c === '"') quoted = true; else if (c === by) { cells.push(cell); cell = ""; } else cell += c; } return [...cells, cell]; };
 const MB = 1_000_000;
 
+const attachment = "12:04:31 queue started, 3 workers\n12:04:33 job 118 failed: connection reset\n12:04:33 job 118 tried again in 2 s\n12:04:36 job 118 done\n";
 export class OpenFile {
   #listeners = new Set<() => void>(); #text = ""; #base = ""; #rows: string[] = []; #over = false; #timer: number | null = null; #state: FileState;
   constructor(readonly server: string, readonly folder: string, readonly path: string) { this.#state = { phase: "loading", kind: kindOf(path), path: /^([a-z]:)?[\\/]/i.test(path) ? path : folder + "/" + path, bytes: 0, lines: 0, generation: 0, partial: false, offered: false, editable: false, readOnly: false, unsaved: false, saving: false, conflict: false }; }
@@ -105,14 +106,14 @@ export class OpenFile {
   #post(change: Partial<FileState>) { this.#state = { ...this.#state, ...change }; for (const listener of [...this.#listeners]) queueMicrotask(listener); }
   async run() { await wait(5); if (!this.#over) this.#load(); }
   #load() {
-    const files = disk(this.folder), content = files[this.path], generation = this.#state.generation + 1;
+    const attached = this.folder.startsWith("attachment:"), files = attached ? {} : disk(this.folder), content = attached ? { text: attachment } : files[this.path], generation = this.#state.generation + 1;
     if (!content) return this.#post(Object.keys(files).some((path) => path.startsWith(this.path.replace(/\/$/, "") + "/")) ? { phase: "folder" } : { phase: "failed", message: "'" + this.path + "' does not exist." });
     if (content.base64) return this.#post({ phase: "image", bytes: Math.floor(content.base64.length * 0.75), url: "data:image/png;base64," + content.base64, generation });
     if (content.text === undefined) return this.#post({ phase: "none", kind: ["text", "image"].includes(this.#state.kind) ? "other" : this.#state.kind, bytes: content.bytes ?? 0 });
     const text = content.text, bytes = text.length;
     this.#text = this.#base = text;
     const table = this.#state.kind === "table" ? this.#table(text) : null, notebook = this.#state.kind === "notebook" ? this.#notebook(text) : null;
-    this.#post({ phase: "text", bytes, lines: text.split("\n").length - (text.endsWith("\n") ? 1 : 0), generation, partial: false, editable: bytes <= MB && this.path !== "docs/locked.md", readOnly: bytes > MB || this.path === "docs/locked.md", unsaved: false, conflict: false, table, notebook, message: null });
+    this.#post({ phase: "text", bytes, lines: text.split("\n").length - (text.endsWith("\n") ? 1 : 0), generation, partial: false, editable: !attached && bytes <= MB && this.path !== "docs/locked.md", readOnly: bytes > MB || this.path === "docs/locked.md", unsaved: false, conflict: false, table, notebook, message: null });
   }
   #cells: NotebookCell[] = [];
   #notebook(text: string): NotebookSize | null { try { const all = JSON.parse(text) as { metadata: { language_info: { name: string } }; cells: { cell_type: NotebookCellKind; source: string | string[]; outputs?: { text?: string[]; data?: Record<string, string> }[] }[] }; this.#cells = all.cells.map((cell) => ({ kind: cell.cell_type, source: [cell.source].flat().join(""), outputs: (cell.outputs ?? []).map((output) => (output.data?.["image/png"] ? { image: "data:image/png;base64," + output.data["image/png"] } : { text: (output.text ?? []).join("") })) })); return { language: all.metadata.language_info.name, cells: this.#cells.length }; } catch { return null; } }
@@ -144,7 +145,8 @@ export const Files = {
   async diagram(source: string): Promise<string> { await wait(5); const names = [...new Set(source.match(/\b[A-Z][a-z]+\b/g))]; if (/\[[^\]]*$/m.test(source)) throw new Error("Parse error on line 2: a node is not closed."); return "data:image/svg+xml;base64," + btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="${names.length * 130}" height="60">${names.map((name, at) => `<rect x="${at * 130 + 1}" y="10" width="100" height="40" rx="6" fill="#161616" stroke="#5c5c5c"/><text x="${at * 130 + 51}" y="35" text-anchor="middle" font-family="Segoe UI" font-size="14" fill="#f5f5f5">${name}</text>`).join("")}</svg>`); },
   async find(_server: string, folder: string, query: string): Promise<FoundPaths> { await wait(5); const all = Object.keys(disk(folder)).flatMap((path) => { const hits = query.trim() ? fuzzy(path, query.trim()) : []; return hits ? [{ path, folder: false, ignored: ignoredIn(path), hits }] : []; }); return { entries: all.slice(0, 200), more: all.length > 200 }; },
   async findText(_server: string, folder: string, text: string, matchCase: boolean, word: boolean, regex: boolean): Promise<TextFound> { await wait(5); let re: RegExp; try { const body = regex ? text : text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); re = new RegExp(word ? "\\b(?:" + body + ")\\b" : body, matchCase ? "g" : "gi"); } catch { return { hits: [], files: 0, more: false, failure: "Invalid regular expression" }; } const hits: TextHit[] = []; for (const [path, content] of Object.entries(disk(folder))) { if (ignoredIn(path) || !content.text) continue; content.text.split("\n").forEach((line, n) => { const ranges = [...line.matchAll(re)].filter((m) => m[0]).map((m) => ({ start: m.index, end: m.index + m[0].length })); if (ranges.length && hits.length < 500) hits.push({ path, line: n + 1, column: ranges[0]!.start + 1, text: line, ranges }); }); } return { hits, files: new Set(hits.map((hit) => hit.path)).size, more: hits.length >= 500 }; },
-  async locate(_server: string, folder: string, path: string): Promise<Located | null> { await wait(5); const files = disk(folder), at = inside(folder, path).replace(/^\.\//, "").replace(/\/$/, ""); if (at in files) return { path: at, folder: false, outside: false }; if (at === "" || at === "." || Object.keys(files).some((file) => file.startsWith(at + "/"))) return { path: at === "." ? "" : at, folder: true, outside: false }; const near = Object.keys(files).filter((file) => file.endsWith("/" + at)); return near.length === 1 ? { path: near[0]!, folder: false, outside: false } : null; },
+  async locate(_server: string, folder: string, path: string, _thread: string | null): Promise<Located | null> { await wait(5); const files = disk(folder), at = inside(folder, path).replace(/^\.\//, "").replace(/\/$/, ""); if (at in files) return { path: at, folder: false, outside: false }; if (at === "" || at === "." || Object.keys(files).some((file) => file.startsWith(at + "/"))) return { path: at === "." ? "" : at, folder: true, outside: false }; const near = Object.keys(files).filter((file) => file.endsWith("/" + at)); return near.length === 1 ? { path: near[0]!, folder: false, outside: false } : null; },
+  async picture(server: string, folder: string, path: string): Promise<string> { return Files.url(server, folder, path); },
   async save(_server: string, _folder: string, _path: string, _target: string) { await wait(5); },
   /** One folder, for the menus of the path above a file. */
   async list(_server: string, folder: string, path: string): Promise<FolderList> { await wait(5); if (path === "deploy") throw new Error("The folder could not be read."); const { folders, leaves } = childrenOf(disk(folder), path ? path + "/" : ""); return { entries: [...folders.map((at) => ({ path: at, name: at.split("/").pop()!, folder: true, ignored: ignoredIn(at) })), ...leaves.map((at) => ({ path: at, name: at.split("/").pop()!, folder: false, ignored: ignoredIn(at) }))], more: false }; },
@@ -153,7 +155,7 @@ export const Files = {
 };
 export const Editors = {
   async list(_server: string): Promise<EditorChoice[]> { await wait(5); return [{ id: "vscode", name: "VS Code" }, { id: "zed", name: "Zed" }, { id: "file-manager", name: "File Explorer" }]; },
-  async open(_server: string, _path: string, editor: string, _line: number | null, _column: number | null): Promise<string | null> { await wait(5); if (editor === "zed") throw new Error("Zed could not be started."); return null; },
+  async open(_server: string, _path: string, editor: string, _isFile: boolean, _line: number | null, _column: number | null): Promise<string | null> { await wait(5); if (editor === "zed") throw new Error("Zed could not be started."); return null; },
   async reveal(_server: string, _path: string) { await wait(5); },
 };
 

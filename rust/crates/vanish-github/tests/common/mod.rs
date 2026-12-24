@@ -16,10 +16,12 @@ pub struct Fake {
     pub github: GitHub,
 }
 
-fn fake_gh() -> PathBuf {
-    // vanish-core builds it under a name of its own.
+/// The program itself.
+pub fn fake_gh() -> PathBuf {
+    // The packages that use it build it under names of their own.
     let name = match env!("CARGO_PKG_NAME") {
         "vanish-github" => "fake_gh",
+        "vanish-server" => "server_fake_gh",
         _ => "core_fake_gh",
     };
     let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
