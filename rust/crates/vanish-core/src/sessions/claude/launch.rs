@@ -25,7 +25,7 @@ const READ_ONLY_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
 const MCP_SERVER: &str = "vanish";
 const MCP_TOOL_TIMEOUT_MS: u64 = 65 * 60 * 1_000;
 /// The app's tools a read-only sandbox may use.
-const READ_ONLY_MCP_TOOLS: [&str; 14] = [
+const READ_ONLY_MCP_TOOLS: [&str; 15] = [
     "orchestrator_capabilities",
     "list_scheduled_tasks",
     "vanish_background_wait",
@@ -36,6 +36,7 @@ const READ_ONLY_MCP_TOOLS: [&str; 14] = [
     "vanish_project_list",
     "vanish_project_read",
     "vanish_thread_search",
+    "vanish_preview_list",
     "vanish_environment_read",
     "vanish_mcp_servers_read",
     "send_to_user",

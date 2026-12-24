@@ -796,6 +796,7 @@ fn agents_tools(
             pulls: server.core.pulls.clone(),
             machine: Arc::clone(&server.machine),
             secrets: Arc::clone(&server.secrets),
+            preview: server.preview.clone(),
             descriptor,
             origin: bridge.is_none().then(|| address.to_owned()),
             bridge,

@@ -4,6 +4,7 @@
 import * as sdk from "@anthropic-ai/claude-agent-sdk";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -90,10 +91,23 @@ function drop(session) {
 // The SDK puts a settings object on claude's command line, which other programs can read, and the
 // user's own settings can hold keys. A file of this user's alone keeps them out.
 function settingsFile(session, settings) {
-  session.folder = mkdtempSync(join(tmpdir(), "vanish-claude-"));
+  session.folder = mkdtempSync(join(tmpdir(), `vanish-claude-${process.pid}-`));
   const file = join(session.folder, "settings.json");
   writeFileSync(file, JSON.stringify(settings), { mode: 0o600 });
   return file;
+}
+
+// A worker that was killed could not remove its files, which can hold keys.
+async function removeLeft() {
+  for (const name of await readdir(tmpdir())) {
+    const pid = Number(/^vanish-claude-(\d+)-/.exec(name)?.[1]);
+    if (!pid) continue;
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      if (error.code === "ESRCH") await rm(join(tmpdir(), name), { recursive: true, force: true });
+    }
+  }
 }
 
 function inbox() {
@@ -250,6 +264,8 @@ function shutdown() {
   // Give the SDK a moment to end its claude processes before the worker goes.
   setTimeout(() => process.exit(0), 2000).unref();
 }
+
+removeLeft().catch(report);
 
 for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
   if (line.length === 0) continue;

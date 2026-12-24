@@ -6,8 +6,9 @@ use std::collections::{HashMap, HashSet};
 
 use crate::ThreadShell;
 use crate::contracts::{
-    DateTimeUtc, PullRequestState as Remote, ThreadLinkedPullRequest as Reference,
-    ThreadPullRequestLink as Link, ThreadPullRequestLinkSource as Source,
+    DateTimeUtc, PullRequestChecksState as RemoteChecks, PullRequestState as Remote,
+    ThreadLinkedPullRequest as Reference, ThreadPullRequestLink as Link,
+    ThreadPullRequestLinkSource as Source, ThreadPullRequestSnapshot as Snapshot,
 };
 
 use super::model::{Millis, PullRequest, PullRequestState, PullRequests};
@@ -128,7 +129,7 @@ pub(crate) fn of_thread(shell: &ThreadShell) -> PullRequests {
                 url: branch.url.clone(),
             }),
             count: 1,
-            state: PullRequestState::Open,
+            state: state_of(branch.snapshot.as_ref()),
             stacked: false,
         });
     };
@@ -156,8 +157,17 @@ pub enum Checks {
 pub struct ThreadPullRequest {
     pub shown: PullRequest,
     pub state: PullRequestState,
-    /// Known only while the server watches it.
+    /// None while nobody read them, or when the repository has none.
     pub checks: Option<Checks>,
+}
+
+/// The checks a server last read, without watching them.
+fn checks_of(snapshot: Option<&Snapshot>) -> Option<Checks> {
+    Some(match snapshot?.checks_state.flatten()? {
+        RemoteChecks::Passing => Checks::Passing,
+        RemoteChecks::Failing => Checks::Failing,
+        RemoteChecks::Pending => Checks::Pending,
+    })
 }
 
 #[must_use]
@@ -169,17 +179,14 @@ pub fn pull_request(shell: &ThreadShell) -> Option<ThreadPullRequest> {
                 number: link.number,
                 url: link.url.clone(),
             },
-            state: state_of(link),
-            checks: link.watch.as_ref().and_then(|watch| {
-                if !watch.failed_checks.is_empty() {
-                    Some(Checks::Failing)
-                } else if watch.passed {
-                    Some(Checks::Passing)
-                } else {
-                    // Not pending and not passed: the repository has none.
-                    (watch.checks_pending != Some(false)).then_some(Checks::Pending)
-                }
-            }),
+            state: state_of(link.snapshot.as_ref()),
+            checks: match &link.watch {
+                Some(watch) if !watch.failed_checks.is_empty() => Some(Checks::Failing),
+                Some(watch) if watch.passed => Some(Checks::Passing),
+                // Not pending and not passed: the repository has none.
+                Some(watch) => (watch.checks_pending != Some(false)).then_some(Checks::Pending),
+                None => checks_of(link.snapshot.as_ref()),
+            },
         });
     }
     of_branch(shell).map(|branch| ThreadPullRequest {
@@ -187,14 +194,14 @@ pub fn pull_request(shell: &ThreadShell) -> Option<ThreadPullRequest> {
             number: branch.number,
             url: branch.url.clone(),
         },
-        state: PullRequestState::Open,
-        checks: None,
+        state: state_of(branch.snapshot.as_ref()),
+        checks: checks_of(branch.snapshot.as_ref()),
     })
 }
 
-/// The state of one link; what is not known yet counts as open.
-pub(crate) fn state_of(link: &Link) -> PullRequestState {
-    match &link.snapshot {
+/// The state a server last read; what is not known yet counts as open.
+pub(crate) fn state_of(snapshot: Option<&Snapshot>) -> PullRequestState {
+    match snapshot {
         Some(snapshot) => match snapshot.state {
             Remote::Merged => PullRequestState::Merged,
             Remote::Closed => PullRequestState::Closed,
@@ -206,7 +213,11 @@ pub(crate) fn state_of(link: &Link) -> PullRequestState {
 }
 
 fn overall_state(links: &[&Link]) -> PullRequestState {
-    let all = |state| links.iter().all(|link| state_of(link) == state);
+    let all = |state| {
+        links
+            .iter()
+            .all(|link| state_of(link.snapshot.as_ref()) == state)
+    };
     if all(PullRequestState::Draft) {
         PullRequestState::Draft
     } else if links.iter().any(|link| is_open(link)) {
