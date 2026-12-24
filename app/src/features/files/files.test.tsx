@@ -90,6 +90,8 @@ test("find and replace keep the field while typing", async () => {
   await app.press("label:Replace all");
   await app.waitUntil(() => text(app, "worker.ts").includes("limitMs"));
   expect(text(app, "worker.ts")).not.toContain("timeoutMs");
+  // The field gets the keyboard back one frame after the press.
+  await app.wait(50);
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("label:Find"));
 });

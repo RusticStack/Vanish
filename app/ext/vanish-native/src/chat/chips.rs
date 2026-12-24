@@ -46,7 +46,8 @@ struct Found<'a> {
 
 /// The text with its chips marked; none when it has no chip.
 pub fn marked(text: &str, names: &Mentions) -> Option<String> {
-    let may = text.contains(['`', '/', '\\', '$']) || text.contains("](");
+    let may =
+        text.contains(['`', '/', '\\', '$']) || text.contains("](") || text.contains(FOLLOW_UP);
     if !may || text.contains(START) {
         return None;
     }

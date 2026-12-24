@@ -20,7 +20,7 @@ fn model(id: &str) -> Value {
     json!({ "instanceId": "devReplay", "model": id })
 }
 
-fn wait<T>(what: &str, look: impl Fn() -> Option<T>) -> T {
+fn wait<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
     let began = Instant::now();
     loop {
         if let Some(found) = look() {
@@ -155,6 +155,34 @@ fn a_scheduled_task_starts_a_chat() {
         (runs(&peer, &chat)[0]["status"] == "completed").then_some(())
     });
     program.end();
+}
+
+/// As the app asks after an update: the new program starts once nobody works.
+#[test]
+fn a_server_told_to_end_when_idle_lets_the_turn_finish() {
+    let folders = Folders::new();
+    let mut program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&folders.path("project"));
+    peer.create_chat("showcase");
+    peer.say("Show me");
+    wait("the turn does not start", || {
+        (runs(&peer, "thread-one")[0]["status"] == "running").then_some(())
+    });
+    let app = "x-vanish-app: 1\r\n";
+    assert_eq!(program.http("POST", "/api/shutdown?when=idle", "").0, 403);
+    assert_eq!(program.http("POST", "/api/shutdown?when=idle", app).0, 202);
+    let ended = wait("the server still runs", || {
+        program.child.try_wait().unwrap()
+    });
+    assert!(ended.success(), "{ended}");
+
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let first = runs(&peer, "thread-one")[0].clone();
+    assert_eq!(first["status"], "completed", "{first}");
+    // Nobody works now: it ends at once.
+    program.end_with("/api/shutdown?when=idle");
 }
 
 #[test]
