@@ -135,7 +135,8 @@ Differences from the TypeScript:
   too little.
 
 Proof: `tests/reads.rs` and `tests/streams.rs` against `projections.jsonl.gz` and
-`streams.jsonl.gz`; attention has no recording, its rules are `tests/attention.rs`.
+`streams.jsonl.gz`; attention has no recording, its rules are `tests/attention.rs`;
+`tests/query_plans.rs` shows that no client read walks a table that grows with the chats.
 `tests/measure_reads.rs` (ignored, release) measures open times.
 
 ## Recordings

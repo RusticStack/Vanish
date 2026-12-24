@@ -14,7 +14,7 @@ use vanish_core::streams::{CoreStreams, Live, testing};
 use vanish_core::testing::{Fixture, decode};
 
 mod common;
-use common::{empty_store, env};
+use common::{apply_batch, empty_store, env};
 
 const NOW: &str = "2026-01-01T00:00:00.000Z";
 const THREADS: usize = 2000;
@@ -229,6 +229,20 @@ async fn open_times() {
         env(store.clone()),
         Arc::new(Live::default()),
     ));
+    // Search leaves out the chats of a project that is not there.
+    let mut project = Fixture::load("projections")
+        .unwrap()
+        .cases
+        .iter()
+        .flat_map(|case| case["batches"].as_array().unwrap())
+        .flat_map(|batch| batch["project"].as_array().into_iter().flatten())
+        .find(|event| event["type"] == "project.created")
+        .expect("a recorded project")
+        .clone();
+    project["payload"]["projectId"] = t.thread("thread:0")["payload"]["projectId"].clone();
+    apply_batch(&store, &json!({ "project": [project] }), &mut 0)
+        .await
+        .unwrap();
     let started = Instant::now();
     for block in 0..THREADS / 100 {
         let mut events = Vec::new();
@@ -247,6 +261,16 @@ async fn open_times() {
         commit(&store, events).await;
     }
     println!("filled in {:.0} s", started.elapsed().as_secs_f64());
+    // For looking at the database afterwards.
+    if let Ok(keep) = std::env::var("KEEP") {
+        for file in std::fs::read_dir(_dir.path()).unwrap().flatten() {
+            std::fs::copy(
+                file.path(),
+                std::path::Path::new(&keep).join(file.file_name()),
+            )
+            .unwrap();
+        }
+    }
 
     measure(
         "shell list, 2001 threads",

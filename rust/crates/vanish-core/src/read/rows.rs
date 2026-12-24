@@ -46,6 +46,8 @@ pub(super) fn refresh(conn: &Connection, mut threads: IndexSet<ThreadId>) -> Res
         let Some(thread) = reads::thread(conn, &thread_id)? else {
             conn.prepare_cached("DELETE FROM shell WHERE thread_id = ?1")?
                 .execute([thread_id.as_str()])?;
+            conn.prepare_cached("DELETE FROM shell_wire WHERE thread_id = ?1")?
+                .execute([thread_id.as_str()])?;
             continue;
         };
         let row = shell::derive(conn, &thread)?;
@@ -82,20 +84,23 @@ fn write(
     let body = serde_json::to_string(row).map_err(stored)?;
     let (wire, slots) = template(serde_json::from_str(&body).map_err(stored)?)?;
     conn.prepare_cached(
-        "INSERT INTO shell (thread_id, body, wire, slots, source, items, searched)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        "INSERT INTO shell (thread_id, body, source, items, searched)
+         VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (thread_id) DO UPDATE SET
-           body = ?2, wire = ?3, slots = ?4, source = ?5, items = ?6, searched = ?7",
+           body = ?2, source = ?3, items = ?4, searched = ?5",
     )?
     .execute(params![
         thread.id.as_str(),
         body,
-        wire,
-        slots,
         source_of(thread),
         i64::try_from(row.item_count).unwrap_or(i64::MAX),
         searched,
     ])?;
+    conn.prepare_cached(
+        "INSERT INTO shell_wire (thread_id, wire, slots) VALUES (?1, ?2, ?3)
+         ON CONFLICT (thread_id) DO UPDATE SET wire = ?2, slots = ?3",
+    )?
+    .execute(params![thread.id.as_str(), wire, slots])?;
     Ok(())
 }
 
