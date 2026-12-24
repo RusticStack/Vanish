@@ -941,7 +941,7 @@ export const Sidebar: SidebarModule = {
   keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading" }), onSummary: none, projects: () => [], onProjects: none,
   setOptions() {}, tick() {}, menu: () => null, details: () => null, snoozes: () => [], run: done, undo: done, next: () => null,
   dropTarget: () => null, drop: done, dropProject: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done, iconProblem: () => null, lookForPicture: done, pictureFailed() {},
-  search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
+  search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, places: async () => [], moveAway: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
 };
 
 // The chats, agents and servers beside a chat.
