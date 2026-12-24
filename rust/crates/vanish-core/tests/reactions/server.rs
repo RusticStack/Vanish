@@ -17,6 +17,7 @@ use vanish_contracts::{
 };
 use vanish_core::decide::policy::LiveRuntimePolicy;
 use vanish_core::dispatch::{CommandSink as _, Completions, Dispatcher};
+use vanish_core::effects::launches::{AccountFacts, Accounts, Launches};
 use vanish_core::effects::{
     Effects, Hold, Host, PromptCommandResult, RepositoryFolder, TitleRequest, WorkspaceFailure,
 };
@@ -156,6 +157,35 @@ pub enum Call {
     Archive(ThreadId),
     ReleaseContinuation(ThreadId),
     Limit(ProviderInstanceId),
+}
+
+/// The accounts as the provider list knows them: signed in, with nothing known of their usage.
+struct Known(tokio::sync::watch::Sender<()>);
+
+impl Accounts for Known {
+    fn list(&self) -> Vec<AccountFacts> {
+        let account = |id: &str| AccountFacts {
+            provider: decode(
+                &json!({
+                    "instanceId": id, "driver": DRIVER, "auth": { "status": "authenticated" },
+                    "models": [], "enabled": true, "installed": true, "version": null,
+                    "status": "ready", "checkedAt": "2026-01-01T00:00:00.000Z",
+                    "slashCommands": [], "skills": [],
+                }),
+                "provider",
+            )
+            .expect("provider"),
+            sign_in: Some(id.to_owned()),
+            checked: true,
+            login_checked_at: DateTimeUtc::default(),
+            usage: Vec::new(),
+        };
+        [ACCOUNT, OTHER_ACCOUNT].map(account).into()
+    }
+
+    fn changes(&self) -> tokio::sync::watch::Receiver<()> {
+        self.0.subscribe()
+    }
 }
 
 /// How the provider keeps its conversations.
@@ -731,6 +761,9 @@ impl Disk {
             ceiling_directory: Some(self.dir.path().to_path_buf()),
             env: Vec::new(),
         });
+        let known = Arc::new(Known(tokio::sync::watch::Sender::new(())));
+        let launches = Launches::new(known, Arc::clone(&self.clock) as _);
+        sessions.use_launches(Arc::clone(&launches));
         let effects = Effects::new(
             env.clone(),
             Arc::clone(&sessions),
@@ -739,6 +772,7 @@ impl Disk {
             Arc::new(LiveRuntimePolicy::new(Arc::clone(&self.settings) as _)),
             Checkpoints::new(git.clone()),
             git,
+            launches,
         );
         recovery::at_start(&env).await?;
         let mut running = JoinSet::new();
