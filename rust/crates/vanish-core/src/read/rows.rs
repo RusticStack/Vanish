@@ -9,16 +9,16 @@ use super::{search, shell};
 use crate::model::Error;
 use crate::store::reads;
 
-pub(super) fn threads_of_session(
-    conn: &Connection,
-    session: &str,
-) -> Result<Vec<ThreadId>, Error> {
+pub(super) fn threads_of_session(conn: &Connection, session: &str) -> Result<Vec<ThreadId>, Error> {
     let mut statement =
         conn.prepare_cached("SELECT thread_id FROM session_threads WHERE session_id = ?1")?;
     let ids = statement
         .query_map([session], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(ids.into_iter().filter_map(|id| ThreadId::new(id).ok()).collect())
+    Ok(ids
+        .into_iter()
+        .filter_map(|id| ThreadId::new(id).ok())
+        .collect())
 }
 
 fn forks_of(conn: &Connection, source: &str) -> Result<Vec<ThreadId>, Error> {
@@ -26,7 +26,10 @@ fn forks_of(conn: &Connection, source: &str) -> Result<Vec<ThreadId>, Error> {
     let ids = statement
         .query_map([source], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(ids.into_iter().filter_map(|id| ThreadId::new(id).ok()).collect())
+    Ok(ids
+        .into_iter()
+        .filter_map(|id| ThreadId::new(id).ok())
+        .collect())
 }
 
 pub(super) fn refresh(conn: &Connection, mut threads: IndexSet<ThreadId>) -> Result<(), Error> {
@@ -153,7 +156,11 @@ pub(super) fn slotted(
                     }
                 }
                 "providerInstanceHistory" => {
-                    value.as_array_mut().into_iter().flatten().for_each(&mut take);
+                    value
+                        .as_array_mut()
+                        .into_iter()
+                        .flatten()
+                        .for_each(&mut take);
                 }
                 key if key == selection => {
                     for field in ["instanceId", "model"] {

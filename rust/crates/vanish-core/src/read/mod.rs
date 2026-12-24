@@ -5,9 +5,9 @@
 pub(crate) mod bounded;
 mod cursor;
 mod find;
+pub(crate) mod items;
 mod lists;
 mod message_search;
-pub(crate) mod items;
 pub(crate) mod projection;
 mod rows;
 pub(crate) mod search;
@@ -21,9 +21,9 @@ pub(crate) mod wire;
 
 use indexmap::IndexSet;
 use vanish_contracts::{
-    ApplicationProjectEvent, DateTimeUtc, OrchestrationV2SearchThreadInput, OrchestrationV2SearchThreadsResult, OrchestrationV2SearchThreadResult,
-    OrchestrationV2ThreadHistoryPage, OrchestrationV2ThreadProjection,
-    OrchestrationV2ThreadShell,
+    ApplicationProjectEvent, DateTimeUtc, OrchestrationV2SearchThreadInput,
+    OrchestrationV2SearchThreadResult, OrchestrationV2SearchThreadsResult,
+    OrchestrationV2ThreadHistoryPage, OrchestrationV2ThreadProjection, OrchestrationV2ThreadShell,
     OrchestrationV2ThreadShellSnapshot, OrchestrationV2ThreadStreamItemSnapshot, ProjectId,
     ThreadId, lit,
 };
@@ -76,10 +76,12 @@ pub fn thread_projection(
     conn: &Connection,
     thread_id: &ThreadId,
 ) -> Result<Option<OrchestrationV2ThreadProjection>, Error> {
-    Ok(projection::full(conn, thread_id)?.map(|(mut value, items)| {
-        value.turn_items = items.into_iter().map(items::into_projection).collect();
-        value
-    }))
+    Ok(
+        projection::full(conn, thread_id)?.map(|(mut value, items)| {
+            value.turn_items = items.into_iter().map(items::into_projection).collect();
+            value
+        }),
+    )
 }
 
 /// The same with each item cut down to what travels to a client.
@@ -204,7 +206,9 @@ pub fn search_threads(
 ) -> Result<OrchestrationV2SearchThreadsResult, Error> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        });
     message_search::search(conn, query, limit, projects, now)
 }
 

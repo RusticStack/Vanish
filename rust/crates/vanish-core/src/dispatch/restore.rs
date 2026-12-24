@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use vanish_contracts::{
     OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom as ForkedFrom,
     OrchestrationV2Command as Client, OrchestrationV2ProviderThreadStatus as ProviderThreadStatus,
-    OrchestrationV2Subagent, OrchestrationV2SubagentOrigin as Origin,
-    OrchestrationV2ThreadShell, OrchestrationV2TurnItemStatus as ItemStatus, ThreadId,
+    OrchestrationV2Subagent, OrchestrationV2SubagentOrigin as Origin, OrchestrationV2ThreadShell,
+    OrchestrationV2TurnItemStatus as ItemStatus, ThreadId,
 };
 use vanish_db::rusqlite::Connection;
 
@@ -76,7 +76,10 @@ pub(super) fn resolve(target: &str) -> PathBuf {
             _ => break cursor.to_path_buf(),
         }
     };
-    let joined = trailing.iter().rev().fold(resolved, |path, name| path.join(name));
+    let joined = trailing
+        .iter()
+        .rev()
+        .fold(resolved, |path, name| path.join(name));
     if cfg!(windows) {
         // NTFS names differ only in case for the same folder.
         PathBuf::from(joined.to_string_lossy().to_lowercase())
@@ -215,7 +218,10 @@ fn is_isolated(
 }
 
 fn live_shell(shell: &OrchestrationV2ThreadShell) -> bool {
-    shell.activity_run_status.as_ref().is_some_and(Option::is_some)
+    shell
+        .activity_run_status
+        .as_ref()
+        .is_some_and(Option::is_some)
         || matches!(
             shell.status.as_str(),
             "queued" | "preparing" | "starting" | "running" | "waiting"
@@ -262,11 +268,7 @@ fn is_stopped_peer(
     ) else {
         return Ok(false);
     };
-    if !status_stopped
-        || !idle
-        || live_shell(&shell)
-        || !view.live_runs(other_id)?.is_empty()
-    {
+    if !status_stopped || !idle || live_shell(&shell) || !view.live_runs(other_id)?.is_empty() {
         return Ok(false);
     }
     let task: Option<OrchestrationV2Subagent> = view.subagent(&from.node_id)?.filter(|task| {

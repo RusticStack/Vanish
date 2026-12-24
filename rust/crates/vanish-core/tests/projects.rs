@@ -13,7 +13,8 @@ fn project_commands_answer_as_recorded() {
     let mut failures = Vec::new();
     for case in &fixture.cases {
         let command: ProjectCommand = serde_json::from_value(case["command"].clone()).unwrap();
-        let projects: Vec<ProjectRecord> = serde_json::from_value(case["projects"].clone()).unwrap();
+        let projects: Vec<ProjectRecord> =
+            serde_json::from_value(case["projects"].clone()).unwrap();
         let now = DateTimeUtc::parse(case["now"].as_str().unwrap()).unwrap();
         let ids = RecordedIds::new(&serde_json::json!([{ "kind": "event", "id": "event:1" }]));
         let out = match decide_project(&command, &projects, now, &ids) {
@@ -29,7 +30,11 @@ fn project_commands_answer_as_recorded() {
         };
         let found: Vec<String> = differences(&case["out"], &out, &[]).into_iter().collect();
         if !found.is_empty() {
-            failures.push(format!("{}\n  {}", Value::to_string(&case["command"]), found.join("\n  ")));
+            failures.push(format!(
+                "{}\n  {}",
+                Value::to_string(&case["command"]),
+                found.join("\n  ")
+            ));
         }
     }
     assert!(!fixture.cases.is_empty());

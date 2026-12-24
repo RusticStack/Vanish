@@ -3,13 +3,13 @@
 use vanish_contracts::{
     OrchestrationV2ContextTransfer, OrchestrationV2ContextTransferStatus as TransferStatus,
     OrchestrationV2ExecutionNodeStatus as NodeStatus, OrchestrationV2ProviderSession,
-    OrchestrationV2ProviderSessionDetached,
-    OrchestrationV2ProviderSessionStatus as SessionStatus, OrchestrationV2ProviderThread,
-    OrchestrationV2ProviderThreadStatus as ProviderThreadStatus,
-    OrchestrationV2RunAttemptReason as AttemptReason, OrchestrationV2RunAttemptStatus as AttemptStatus,
-    OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemCommandExecution, OrchestrationV2TurnItemStatus as ItemStatus,
-    OrchestrationV2UserMessageInputIntent as Intent, lit,
+    OrchestrationV2ProviderSessionDetached, OrchestrationV2ProviderSessionStatus as SessionStatus,
+    OrchestrationV2ProviderThread, OrchestrationV2ProviderThreadStatus as ProviderThreadStatus,
+    OrchestrationV2RunAttemptReason as AttemptReason,
+    OrchestrationV2RunAttemptStatus as AttemptStatus, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2TurnItem, OrchestrationV2TurnItemCommandExecution,
+    OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2UserMessageInputIntent as Intent,
+    lit,
 };
 
 use super::*;
@@ -94,19 +94,25 @@ pub(super) fn start_run(
     };
     let can_resume = !message.fresh_context
         && switched_from.is_some_and(|active| active.native_thread_ref.is_some())
-        && switch.as_ref().is_some_and(|switch| switch.restart_and_resume);
+        && switch
+            .as_ref()
+            .is_some_and(|switch| switch.restart_and_resume);
     let sessions = view.provider_sessions(&thread_id)?;
     let releasable: Vec<&OrchestrationV2ProviderSession> = sessions
         .iter()
         .filter(|session| {
-            if matches!(session.status, SessionStatus::Stopped | SessionStatus::Error) {
+            if matches!(
+                session.status,
+                SessionStatus::Stopped | SessionStatus::Error
+            ) {
                 return false;
             }
             let released = switch
                 .as_ref()
                 .is_some_and(|s| s.release_provider_session_ids.contains(&session.id));
             let fresh = message.fresh_context
-                && active.as_ref().and_then(|a| a.provider_session_id.as_ref()) == Some(&session.id)
+                && active.as_ref().and_then(|a| a.provider_session_id.as_ref())
+                    == Some(&session.id)
                 && !session
                     .capabilities
                     .sessions
@@ -139,7 +145,8 @@ pub(super) fn start_run(
     let delegated_task_id = message.continued_task.clone();
     let work_started_at = command_work_started_at(plan, command)?;
 
-    if pending_fork_context.is_some() || pending_merge_back || (is_switch && !message.fresh_context) {
+    if pending_fork_context.is_some() || pending_merge_back || (is_switch && !message.fresh_context)
+    {
         let start = ContextStart {
             command,
             model_selection: selection,
@@ -163,7 +170,10 @@ pub(super) fn start_run(
 
     let reusable = active.clone().filter(|_| !message.fresh_context);
     let driver = driver(plan, &command.command_id, COMMAND, instance)?;
-    let session_id = match reusable.as_ref().and_then(|r| r.provider_session_id.clone()) {
+    let session_id = match reusable
+        .as_ref()
+        .and_then(|r| r.provider_session_id.clone())
+    {
         Some(id) => id,
         None => provider_session_id(plan, instance, &thread_id)?,
     };
@@ -180,7 +190,9 @@ pub(super) fn start_run(
             &run_id,
             &provider_thread_id,
             instance,
-            active.as_ref().is_some_and(|a| a.native_thread_ref.is_some()),
+            active
+                .as_ref()
+                .is_some_and(|a| a.native_thread_ref.is_some()),
         )?
     };
     let provider_thread = match reusable {

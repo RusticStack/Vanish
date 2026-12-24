@@ -221,9 +221,8 @@ fn boundary(
     } else {
         0
     };
-    let mut runs = conn.prepare_cached(
-        "SELECT id FROM runs WHERE thread_id = ?1 ORDER BY ordinal DESC",
-    )?;
+    let mut runs =
+        conn.prepare_cached("SELECT id FROM runs WHERE thread_id = ?1 ORDER BY ordinal DESC")?;
     let mut first = conn.prepare_cached(&format!(
         "SELECT {LIGHT} FROM items WHERE run_id = ?1 AND type IN ('user_message', 'notification')
          ORDER BY ordinal LIMIT 1"
@@ -239,7 +238,8 @@ fn boundary(
             continue;
         };
         let item = light(found)?;
-        if i64::try_from(item.ordinal).unwrap_or(i64::MAX) > eligible.end() || !eligible.holds(&item)
+        if i64::try_from(item.ordinal).unwrap_or(i64::MAX) > eligible.end()
+            || !eligible.holds(&item)
         {
             continue;
         }
@@ -286,8 +286,11 @@ fn retained(
             "SELECT {LIGHT} FROM items WHERE thread_id = ?1 AND ordinal <= ?2 AND ordinal >= ?3
              ORDER BY ordinal DESC, id DESC"
         ))?;
-        let mut rows =
-            statement.query(params![thread_id.as_str(), eligible.end(), signed(boundary)])?;
+        let mut rows = statement.query(params![
+            thread_id.as_str(),
+            eligible.end(),
+            signed(boundary)
+        ])?;
         let mut newest: Vec<Light> = Vec::new();
         let mut since_latest = 0;
         while newest.len() < most
@@ -352,9 +355,9 @@ fn load_items(conn: &Connection, ids: &HashSet<String>) -> Result<Vec<TurnItem>,
 fn by_position(items: &mut [TurnItem]) {
     items.sort_by(|a, b| {
         let key = |item: &TurnItem| any_item!(item, i => i.ordinal);
-        key(a).cmp(&key(b)).then_with(|| {
-            any_item!(a, i => i.id.as_str()).cmp(any_item!(b, i => i.id.as_str()))
-        })
+        key(a)
+            .cmp(&key(b))
+            .then_with(|| any_item!(a, i => i.id.as_str()).cmp(any_item!(b, i => i.id.as_str())))
     });
 }
 
@@ -397,10 +400,14 @@ impl Cohort {
                     cohort.plans.insert(item.plan_id.as_str().to_owned());
                 }
                 TurnItem::Checkpoint(item) => {
-                    cohort.checkpoints.insert(item.checkpoint_id.as_str().to_owned());
+                    cohort
+                        .checkpoints
+                        .insert(item.checkpoint_id.as_str().to_owned());
                 }
                 TurnItem::Handoff(item) => {
-                    cohort.handoffs.insert(item.context_handoff_id.as_str().to_owned());
+                    cohort
+                        .handoffs
+                        .insert(item.context_handoff_id.as_str().to_owned());
                 }
                 _ => {}
             }
@@ -525,7 +532,15 @@ fn nodes(
         "SELECT json_extract(body, '$.rootNodeId') FROM records
          WHERE thread_id = ?1 AND kind = 'attempt'
            AND run_id IN (SELECT value FROM json_each(?2))",
-        params![thread, json_list(cohort.runs.iter().chain(required.map(|r| r.as_str().to_owned()).iter()))],
+        params![
+            thread,
+            json_list(
+                cohort
+                    .runs
+                    .iter()
+                    .chain(required.map(|r| r.as_str().to_owned()).iter())
+            )
+        ],
         &mut wanted,
     )?;
     texts(
@@ -695,7 +710,12 @@ fn records(
              CROSS JOIN records AS p ON p.id = wanted.value AND p.kind = 'provider_thread'
            UNION SELECT p.rowid FROM json_each(?3) AS wanted
              CROSS JOIN records AS p ON p.owner_id = wanted.value AND p.kind = 'provider_thread')",
-        params![id.as_str(), cohort_provider_threads, cohort_nodes, todo_provider_thread],
+        params![
+            id.as_str(),
+            cohort_provider_threads,
+            cohort_nodes,
+            todo_provider_thread
+        ],
     )?;
     provider_threads.sort_by(|a, b| {
         (a.first_run_ordinal.unwrap_or(0), a.id.as_str())
@@ -719,8 +739,7 @@ fn records(
         [id.as_str(), cohort_turns.as_str(), cohort_nodes.as_str()],
     )?;
     provider_turns.sort_by(|a, b| {
-        (a.provider_thread_id.as_str(), a.ordinal)
-            .cmp(&(b.provider_thread_id.as_str(), b.ordinal))
+        (a.provider_thread_id.as_str(), a.ordinal).cmp(&(b.provider_thread_id.as_str(), b.ordinal))
     });
 
     let mut runtime_requests: Vec<vanish_contracts::OrchestrationV2RuntimeRequest> = many(
@@ -902,7 +921,9 @@ fn is_live(run: &OrchestrationV2Run) -> bool {
     )
 }
 
-pub(crate) fn task_run(task: &vanish_contracts::OrchestrationV2PendingBackgroundTask) -> Option<&RunId> {
+pub(crate) fn task_run(
+    task: &vanish_contracts::OrchestrationV2PendingBackgroundTask,
+) -> Option<&RunId> {
     use vanish_contracts::OrchestrationV2PendingBackgroundTask as Task;
     match task {
         Task::Subagent(task) => task.run_id.as_ref(),
@@ -947,12 +968,7 @@ fn messages(
                 )?;
             }
         }
-        replying.extend(
-            projection
-                .runs
-                .last()
-                .map(|run| run.id.as_str().to_owned()),
-        );
+        replying.extend(projection.runs.last().map(|run| run.id.as_str().to_owned()));
         let background = projection
             .provider_threads
             .iter()
@@ -993,7 +1009,11 @@ fn messages(
             &mut wanted,
         )?;
         let lineage = &projection.thread.lineage;
-        if lineage.relationship_to_parent.as_ref().is_some_and(|r| r.as_str() == "subagent") {
+        if lineage
+            .relationship_to_parent
+            .as_ref()
+            .is_some_and(|r| r.as_str() == "subagent")
+        {
             texts(
                 conn,
                 "SELECT id FROM messages WHERE thread_id = ?1
@@ -1108,10 +1128,7 @@ fn with_history(
     if seen.contains(&fork.thread_id) {
         return Ok(local);
     }
-    let user_turns = local
-        .iter()
-        .filter(|row| is_user_turn(&row.item))
-        .count();
+    let user_turns = local.iter().filter(|row| is_user_turn(&row.item)).count();
     // A page full of the fork's own rows reads no ancestor: its turns, or one long run of work.
     if limits.user_turns.is_some() {
         let own: i64 = conn
@@ -1119,7 +1136,10 @@ fn with_history(
                 "SELECT COUNT(*) FROM (SELECT 1 FROM items WHERE thread_id = ?1 LIMIT ?2)",
             )?
             .query_row(
-                params![thread.id.as_str(), i64::try_from(limits.row_limit).unwrap_or(i64::MAX)],
+                params![
+                    thread.id.as_str(),
+                    i64::try_from(limits.row_limit).unwrap_or(i64::MAX)
+                ],
                 |row| row.get(0),
             )?;
         let full = limits.row_limit > 0 && usize::try_from(own).unwrap_or(0) >= limits.row_limit;
@@ -1135,15 +1155,21 @@ fn with_history(
         Some(cut) => {
             let limits = Limits {
                 // The source may hold one long turn; together with ours it must fill a page.
-                row_limit: if limits.user_turns.is_some() && limits.row_limit > 0 && user_turns > 0 {
-                    limits.row_limit.max(TURN_PAGE_ROWS.saturating_sub(local.len()))
+                row_limit: if limits.user_turns.is_some() && limits.row_limit > 0 && user_turns > 0
+                {
+                    limits
+                        .row_limit
+                        .max(TURN_PAGE_ROWS.saturating_sub(local.len()))
                 } else {
                     limits.row_limit
                 },
                 ..limits
             };
             let limits = if cut.end.is_none() {
-                Limits { row_limit: 0, ..limits }
+                Limits {
+                    row_limit: 0,
+                    ..limits
+                }
             } else {
                 limits
             };
@@ -1240,8 +1266,7 @@ fn inherited_rows(
         .visible_turn_items
         .into_iter()
         .filter(|row| {
-            super::items::thread_id(&row.item) != source_id
-                || matches!(row.item, TurnItem::Fork(_))
+            super::items::thread_id(&row.item) != source_id || matches!(row.item, TurnItem::Fork(_))
         })
         .map(|mut row| {
             row.visibility = Shown::Inherited;
@@ -1261,7 +1286,9 @@ fn inherited_rows(
                     && match any_item!(item, i => i.run_id.as_ref()) {
                         None => runless,
                         Some(run) => {
-                            cut.members.as_ref().is_none_or(|all| all.contains(run.as_str()))
+                            cut.members
+                                .as_ref()
+                                .is_none_or(|all| all.contains(run.as_str()))
                                 && source
                                     .runs
                                     .iter()

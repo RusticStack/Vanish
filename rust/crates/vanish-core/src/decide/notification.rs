@@ -1,12 +1,12 @@
 //! Notification rows of delegated completions (`notification.ts`). Package C.
 
 use vanish_contracts::{
-    DelegatedTaskNotificationSource, OrchestrationV2ConversationMessage,
+    DelegatedTaskNotificationSource, MonitorNotificationSourcePullRequestSectionOutcome as Outcome,
+    OrchestrationV2ConversationMessage,
     OrchestrationV2ConversationMessageDelegatedCompletion as DelegatedCompletion,
     OrchestrationV2Notification, OrchestrationV2NotificationSource, OrchestrationV2Subagent,
     OrchestrationV2SubagentOrigin, OrchestrationV2ThreadReference, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemNotification, OrchestrationV2TurnItemStatus,
-    MonitorNotificationSourcePullRequestSectionOutcome as Outcome, lit,
+    OrchestrationV2TurnItemNotification, OrchestrationV2TurnItemStatus, lit,
 };
 
 const LABEL_MAX_LENGTH: usize = 80;
@@ -47,7 +47,12 @@ enum Group {
     Completed,
 }
 
-const GROUPS: [Group; 4] = [Group::Failed, Group::Cancelled, Group::Updated, Group::Completed];
+const GROUPS: [Group; 4] = [
+    Group::Failed,
+    Group::Cancelled,
+    Group::Updated,
+    Group::Completed,
+];
 
 impl Group {
     fn of(outcome: &Outcome) -> Self {
@@ -71,13 +76,19 @@ impl Group {
 }
 
 fn combined(reports: &[Report<'_>]) -> Outcome {
-    let any = |group: Group| reports.iter().any(|report| Group::of(&report.outcome) == group);
+    let any = |group: Group| {
+        reports
+            .iter()
+            .any(|report| Group::of(&report.outcome) == group)
+    };
     if any(Group::Failed) {
         Outcome::Failed
     } else if any(Group::Cancelled) {
         Outcome::Cancelled
     } else if !reports.is_empty()
-        && reports.iter().all(|report| report.outcome == Outcome::Completed)
+        && reports
+            .iter()
+            .all(|report| report.outcome == Outcome::Completed)
     {
         Outcome::Completed
     } else if any(Group::Updated) {

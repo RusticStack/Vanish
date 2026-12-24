@@ -28,9 +28,11 @@ pub(super) fn projection(
     conn: &Connection,
     input: &OrchestrationV2GetThreadProjectionInput,
 ) -> Result<Value, Error> {
-    let mut projection = crate::read::wire_thread_projection(conn, &input.thread_id)?
-        .ok_or_else(|| Error::ThreadNotFound {
-            thread_id: input.thread_id.clone(),
+    let mut projection =
+        crate::read::wire_thread_projection(conn, &input.thread_id)?.ok_or_else(|| {
+            Error::ThreadNotFound {
+                thread_id: input.thread_id.clone(),
+            }
         })?;
     if input.omit_checkpoint_files == Some(true) {
         for checkpoint in &mut projection.checkpoints {
@@ -63,10 +65,9 @@ pub(super) fn turn_item(
 ) -> Result<OrchestrationV2GetTurnItemResult, Error> {
     let body: Option<String> = conn
         .prepare_cached("SELECT body FROM items WHERE id = ?1 AND thread_id = ?2")?
-        .query_row(
-            (input.item_id.as_str(), input.thread_id.as_str()),
-            |row| row.get(0),
-        )
+        .query_row((input.item_id.as_str(), input.thread_id.as_str()), |row| {
+            row.get(0)
+        })
         .optional()?;
     let item = match body {
         Some(body) => {
