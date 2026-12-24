@@ -1087,13 +1087,16 @@ impl CodexSession {
                     changed,
                     stopping,
                     held,
+                    children,
                 } => {
                     stopped_retry |= stopping;
                     restart |= held;
-                    tokio::time::timeout_at(deadline, changed)
-                        .await
-                        .map_err(|_| StopError::Timeout)?
-                        .unwrap_or_default();
+                    self.stop_children(children).await?;
+                    if tokio::time::timeout_at(deadline, changed).await.is_err() {
+                        // The retry was sent: its turn is stopped as soon as Codex names it.
+                        self.with(move |state| state.stop_next_turn(token)).await?;
+                        return Err(StopError::Timeout);
+                    }
                 }
                 StopPlan::Targets { targets, held } => {
                     restart |= held;
@@ -1199,6 +1202,33 @@ impl CodexSession {
             }
         });
         Err(StopError::Timeout)
+    }
+
+    /// Interrupts subagent turns and ends their commands; their reports end them.
+    async fn stop_children(&self, children: Vec<StopTarget>) -> Result<(), Cause> {
+        if children.is_empty() {
+            return Ok(());
+        }
+        let codex = self.codex()?;
+        let mut commands = Vec::new();
+        for child in children {
+            if let Err(error) = self
+                .interrupt_turn(&codex, &child.native_thread_id, &child.turn_id)
+                .await
+            {
+                tracing::warn!(%error, "a Codex subagent was not stopped");
+            }
+            commands.extend(
+                child
+                    .processes
+                    .into_iter()
+                    .map(|process| (child.native_thread_id.clone(), process)),
+            );
+        }
+        if let Some(error) = terminate(&codex, commands).await {
+            tracing::warn!(%error, "a subagent's command survived the stop");
+        }
+        Ok(())
     }
 
     /// `turn/interrupt`. A turn that ended meanwhile needs none.
@@ -1446,13 +1476,13 @@ impl CodexSession {
             self.with(move |state| state.thread_resumed(&resumed))
                 .await?;
         }
-        match &kept {
+        let updated = match &kept {
             Some(kept) => codex.revert_after(&native, kept, reverted.len()).await,
             None => codex.revert_known(&native, &dropped).await,
         }
         .map_err(text_of)?;
         thread.native_thread_ref = Some(strong_ref(&self.shared.driver, &native));
-        thread.updated_at = self.shared.env.clock.now();
+        thread.updated_at = super::open::seconds(updated, self.shared.env.clock.now());
         let token = self.token;
         let record = thread.clone();
         self.with(move |state| {
@@ -1653,6 +1683,8 @@ enum StopPlan {
         /// Stop ends that retry, so nothing is left to interrupt afterwards.
         stopping: bool,
         held: bool,
+        /// Subagent turns of the run that work already.
+        children: Vec<StopTarget>,
     },
     Targets {
         targets: Vec<StopTarget>,
@@ -1844,10 +1876,25 @@ impl State {
             session.native_id.clone(),
         );
         let budget = retry.remaining(now);
+        let (cancel, cancelled) = oneshot::channel();
+        if let Some(continuation) = self
+            .sessions
+            .get_mut(&token)
+            .and_then(|session| session.turns.continuation.as_mut())
+        {
+            continuation.cancel = Some(cancel);
+        }
         self.spawn(async move {
-            let started = session
-                .start_native(input, Vec::new(), false, Some(budget))
-                .await;
+            // A dropped sender is a continuation that is done with, not a Stop.
+            let stop = async {
+                if cancelled.await.is_err() {
+                    std::future::pending::<()>().await;
+                }
+            };
+            let started = tokio::select! {
+                started = session.start_native(input, Vec::new(), false, Some(budget)) => started,
+                () = stop => Err(RETRY_STOPPED.to_owned()),
+            };
             Box::new(move |state: &mut State| {
                 if let Err(error) = started {
                     state.continuation_failed(token, &turn_id, &retry, &error);
@@ -2039,12 +2086,20 @@ impl State {
                 .as_ref()
                 .is_some_and(|pending| pending.start_sent);
             continuation.stopped |= !sent;
+            if !sent && let Some(cancel) = continuation.cancel.take() {
+                // Nobody listens once the preparation ended by itself.
+                let _ = cancel.send(());
+            }
             let (waiter, changed) = oneshot::channel();
             continuation.waiters.push(waiter);
+            // The run's subagents go on working meanwhile: stop them now.
+            let run_turns = continuation.run_turns.clone();
+            let children = self.stop_descendants(token, &run_turns);
             return StopPlan::Wait {
                 changed,
                 stopping: !sent,
                 held,
+                children,
             };
         }
         let mut roots: Vec<String> = Vec::new();
@@ -2209,7 +2264,38 @@ impl State {
     }
 
     /// Stops the session: its turns end, and it goes once its updates are delivered.
+    /// Marks the active subagent turns under `run_turns` as stopping and returns them.
+    fn stop_descendants(&mut self, token: u64, run_turns: &[String]) -> Vec<StopTarget> {
+        let children: Vec<String> = self
+            .turns
+            .values()
+            .filter(|turn| turn.session == token && turn.is_active() && !turn.interrupting)
+            .filter(|turn| turn.subagent.is_some())
+            .filter(|turn| {
+                run_turns
+                    .iter()
+                    .any(|root| self.is_descendant(&turn.native_id, root))
+            })
+            .map(|turn| turn.native_id.clone())
+            .collect();
+        children
+            .into_iter()
+            .filter_map(|id| {
+                let turn = self.turns.get_mut(&id)?;
+                turn.interrupting = true;
+                Some(StopTarget {
+                    native_thread_id: turn.native_thread_id.clone(),
+                    processes: processes(turn),
+                    turn_id: id,
+                    active: None,
+                })
+            })
+            .collect()
+    }
+
     fn end_session(&mut self, token: u64) {
+        // The retry that waits for its next turn ends with the session.
+        self.drop_continuation(token, RETRY_STOPPED);
         let Some(session) = self.sessions.get_mut(&token) else {
             return;
         };

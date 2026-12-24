@@ -707,7 +707,12 @@ impl Codex {
         }
     }
 
-    async fn revert_before(&self, thread_id: &str, turn_id: Option<String>) -> Result<(), Error> {
+    /// Returns when Codex says the thread last changed.
+    async fn revert_before(
+        &self,
+        thread_id: &str,
+        turn_id: Option<String>,
+    ) -> Result<Option<i64>, Error> {
         let (method, params) = match turn_id {
             Some(turn_id) => (
                 "thread/revert",
@@ -718,7 +723,8 @@ impl Codex {
                 json!({ "threadId": thread_id, "includeTurns": false }),
             ),
         };
-        self.thread_call(method, params).await
+        let answer: Value = self.0.rpc.call(method, Some(params)).await?;
+        Ok(answer["thread"]["updatedAt"].as_i64())
     }
 
     /// Drops the newest `count` turns.
@@ -737,7 +743,7 @@ impl Codex {
             })
             .await?;
         }
-        self.revert_before(thread_id, oldest).await
+        self.revert_before(thread_id, oldest).await.map(drop)
     }
 
     /// Drops every turn newer than `kept`. Safe to retry, unlike a count.
@@ -750,7 +756,7 @@ impl Codex {
         thread_id: &str,
         kept: &str,
         expected_reverted: usize,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<i64>, Error> {
         let mut oldest = None;
         let mut found = false;
         let wanted = expected_reverted.saturating_add(1);
@@ -777,7 +783,11 @@ impl Codex {
     /// # Errors
     ///
     /// Fails like every request, or when the history pages never end.
-    pub async fn revert_known(&self, thread_id: &str, turn_ids: &[String]) -> Result<(), Error> {
+    pub async fn revert_known(
+        &self,
+        thread_id: &str,
+        turn_ids: &[String],
+    ) -> Result<Option<i64>, Error> {
         let mut remaining: HashSet<&str> = turn_ids.iter().map(String::as_str).collect();
         let mut oldest = None;
         if !remaining.is_empty() {

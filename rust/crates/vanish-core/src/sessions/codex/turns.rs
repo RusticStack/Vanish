@@ -440,7 +440,10 @@ impl State {
         turn.attempt_id = Some(input.attempt_id.clone());
         turn.prompt_pending = pending.has_prompt;
         turn.started = started;
+        let mut interrupt = false;
         if let Some(continuation) = session.turns.continuation.take() {
+            interrupt = continuation.interrupt_next;
+            turn.interrupting |= interrupt;
             continuation.apply(&mut turn, self.shared.env.clock.now());
         }
         session.turns.limited = None;
@@ -458,10 +461,13 @@ impl State {
         let update = turn.record_update(running);
         let native_thread_id = turn.native_thread_id.clone();
         self.usage
-            .entry(native_thread_id)
+            .entry(native_thread_id.clone())
             .or_default()
             .begin(turn_id);
         self.turns.insert(turn_id.to_owned(), turn);
+        if interrupt {
+            self.interrupt_orphan(&native_thread_id, turn_id);
+        }
         if had_servers {
             self.report_startup_phase(token);
         }
