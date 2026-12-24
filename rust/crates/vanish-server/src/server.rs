@@ -70,7 +70,7 @@ use crate::intake::Intake;
 use crate::lifecycle::Lifecycle;
 use crate::methods::machine::Machine;
 use crate::methods::providers;
-use crate::replay::{self, Replay};
+use crate::replay::{self, Accounts, Replay};
 use crate::rpc::{Connection, blocking};
 use crate::stopping::Stopping;
 use crate::tools::{Offer, Tools};
@@ -175,6 +175,7 @@ pub(crate) struct Server {
     pub(crate) workflows: Workflows,
     /// Held by the import from Orca that runs.
     pub(crate) orca: tokio::sync::Mutex<()>,
+    pub(crate) whose: Accounts,
     /// Work that belongs to no request. It ends when `stop` says so.
     pub(crate) tasks: TaskTracker,
     pub(crate) stop: CancellationToken,
@@ -264,19 +265,28 @@ struct Prepared {
     paths: DataPaths,
     owner: OwnerLock,
     home: PathBuf,
+    whose: Accounts,
 }
 
 fn prepare(options: &Options) -> Result<Prepared, StartError> {
-    let home = std::env::home_dir()
+    let whose = Accounts::choose(|name| environment_variable(name)?.into_string().ok());
+    let home = whose
+        .fakes()
+        .map_or_else(std::env::home_dir, |folder| Some(folder.join("home")))
         .filter(|home| home.is_absolute())
         .ok_or(StartError::NoHome)?;
-    let base = paths::base_dir(options.base_dir.as_deref(), &home, &environment_variable)?;
+    // The fakes have a home folder of their own, whatever this variable says.
+    let variable = |name: &str| {
+        let is_foreign = name == paths::HOME_ENV && whose.fakes().is_some();
+        environment_variable(name).filter(|_| !is_foreign)
+    };
+    let base = paths::base_dir(options.base_dir.as_deref(), &home, &variable)?;
     let paths = DataPaths::new(base);
     paths.ensure()?;
     // Before the log: a second server must not write into the first one's.
     let owner = OwnerLock::claim(&paths.state_dir)?;
     logs::start(&paths.logs_dir).map_err(StartError::Log)?;
-    Ok(Prepared { paths, owner, home })
+    Ok(Prepared { paths, owner, home, whose })
 }
 
 /// Starts a server and returns once it answers.
@@ -290,7 +300,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         (options, prepared)
     })
     .await;
-    let Prepared { paths, owner, home } = prepared?;
+    let Prepared { paths, owner, home, whose } = prepared?;
     tracing::info!(version = VERSION, folder = %paths.base_dir.display(), "starting");
 
     let db = blocking({
@@ -301,9 +311,9 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     let store = Store::open(db.clone()).await?;
     db.migrate(task_folders::SCHEMA).await?;
 
-    let replay = replay::runs_alone(|name| environment_variable(name)?.into_string().ok());
+    let replay = whose == Accounts::Replay;
     let (settings, keybindings, environment, stored, providers) = blocking({
-        let data = paths.clone();
+        let (data, whose) = (paths.clone(), whose.clone());
         let paths = paths.clone();
         move || {
             let secrets = SecretStore::open(&paths.secrets_dir)?;
@@ -316,8 +326,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             if let Err(error) = keybindings.sync_defaults() {
                 tracing::warn!(%error, "could not bring the shortcuts up to date");
             }
-            let scenes = replay.then(replay::scenes);
-            let providers = providers::open(&data, &home, &settings, scenes)
+            let providers = providers::open(&data, &home, &settings, &whose)
                 .map_err(StartError::Program)?;
             let environment =
                 Environment::open(&paths.environment_id_path, home, Arc::clone(&settings))
@@ -343,7 +352,11 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &records,
     );
     let background = Arc::new(Background::default());
-    let github = GitHub::new(GhProgram::default());
+    let mut gh = GhProgram::default();
+    if let Some(folder) = whose.fakes() {
+        gh.program = folder.join("gh");
+    }
+    let github = GitHub::new(gh);
     let source = Source::new(
         github.clone(),
         &disk,
@@ -442,13 +455,18 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         local_servers: machine.local_servers.clone(),
     });
     let terminals = TerminalManager::start(terminals).map_err(StartError::Terminals)?;
+    let mut usage = vanish_usage::Config::new(
+        paths.state_dir.clone(),
+        paths.base_dir.clone(),
+        environment.home.clone(),
+        environment.hostname.clone(),
+    );
+    usage.env = providers::environment(&whose, usage.env);
+    if whose.fakes().is_some() {
+        usage.rate_sources.clear();
+    }
     let usage = Usage::new(
-        vanish_usage::Config::new(
-            paths.state_dir.clone(),
-            paths.base_dir.clone(),
-            environment.home.clone(),
-            environment.hostname.clone(),
-        ),
+        usage,
         Arc::new(UsageHost {
             records: records.clone(),
             runtime: tokio::runtime::Handle::current(),
@@ -583,6 +601,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         scheduled,
         workflows,
         orca: tokio::sync::Mutex::default(),
+        whose,
         tasks: TaskTracker::new(),
         stop,
         effects,

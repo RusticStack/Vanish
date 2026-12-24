@@ -51,7 +51,7 @@ export function StatusMark(props: { status: RowStatus; since?: number | null; ic
         <View class={cx("shrink-0 flex-row items-center gap-1", shown().text)}>
           <Image src={icons[shown().icon]} class={cx("size-3.5 shrink-0", shown().tint)} accessibilityElementsHidden />
           {props.iconOnly ? null : <Text class="text-xs font-medium">{shown().label}</Text>}
-          {!props.iconOnly && props.since && lasts.has(props.status) ? <Lasting since={props.since} /> : null}
+          <If when={!props.iconOnly && lasts.has(props.status) ? props.since : null}>{(since) => <Lasting since={since()} />}</If>
         </View>
       )}
     </If>
