@@ -3,20 +3,24 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use nsh_core::prelude::*;
 use tokio::sync::Notify;
 use vanish_client::contracts::{VcsStatusStreamEvent, VcsStatusSubscriptionInput, methods};
+use vanish_client::files::wire::may_have_written;
 use vanish_client::git::progress::{DONE_FOR_MS, Done, Running, said};
 use vanish_client::git::selection::Selection;
 use vanish_client::git::status::{ChangedFile, Status, StatusEvent};
 use vanish_client::git::{status::Local, wire};
-use vanish_client::{Changes, Feed, FeedEvent, ServerKey};
+use vanish_client::{Changes, Client, Feed, FeedEvent, ServerKey};
 
 use super::views::Hearing;
-use super::{ask, invented, queries, views};
+use super::{ask, invented, queries, views, world};
 use crate::live::{self, Listening};
+
+/// How long the changes of an agent gather before they are read.
+const AFTER_WORK: Duration = Duration::from_millis(400);
 
 /// A folder of a server.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -136,6 +140,8 @@ impl Drop for Hold {
 thread_local! {
     static FOLDERS: RefCell<HashMap<Folder, State>> = RefCell::new(HashMap::new());
     static FOLLOWING: RefCell<HashMap<Folder, Weak<Following>>> = RefCell::new(HashMap::new());
+    /// The folders that are read again in a moment. True: once more after that.
+    static SOON: RefCell<HashMap<Folder, bool>> = RefCell::new(HashMap::new());
     static LISTENING: OnceCell<Listening> = const { OnceCell::new() };
 }
 
@@ -324,7 +330,12 @@ impl FolderStatus {
 /// Starts to listen to the client, once.
 pub fn begin() {
     LISTENING.with(|listening| {
-        listening.get_or_init(|| live::listen(|_, changes| hear(changes)));
+        listening.get_or_init(|| {
+            live::listen(|client, changes| {
+                hear(changes);
+                follow_work(client, changes);
+            })
+        });
     });
 }
 
@@ -353,6 +364,60 @@ fn hear(changes: &Changes) {
     if news {
         views::changed();
     }
+}
+
+/// Reads the folders again in which an agent just finished something that may have changed files.
+/// The server does it by itself only at the end of a turn.
+fn follow_work(client: &Client, changes: &Changes) {
+    for (key, chat) in &changes.chats {
+        if chat.reset || chat.items.is_empty() {
+            continue;
+        }
+        let known = client.chat(key);
+        let data = known.as_ref().and_then(|chat| chat.data.as_deref());
+        if data.is_some_and(|data| may_have_written(data, &chat.items)) {
+            for folder in world::folders_of(key) {
+                read_soon(folder);
+            }
+        }
+    }
+}
+
+/// Reads a folder again in a moment. An agent does many small things in a row: what comes until
+/// the server has read is read with the next one.
+fn read_soon(folder: Folder) {
+    if found(&folder).is_none() {
+        return;
+    }
+    let waits = SOON.with(|soon| soon.borrow_mut().insert(folder.clone(), true));
+    if waits.is_some() {
+        return;
+    }
+    drop(to_the_end(async move {
+        loop {
+            timer(AFTER_WORK).await;
+            SOON.with(|soon| soon.borrow_mut().insert(folder.clone(), false));
+            if found(&folder).is_some() {
+                ask::read_again(&folder, true).await;
+            }
+            if !SOON.with(|soon| soon.borrow().get(&folder) == Some(&true)) {
+                break;
+            }
+        }
+        SOON.with(|soon| soon.borrow_mut().remove(&folder));
+    }));
+}
+
+/// Reads everything on screen again: the user was elsewhere, where files may have changed.
+pub fn look_again() {
+    invented::note("lookAgain", &serde_json::Value::Null);
+    if live::client().is_some() {
+        for following in all_following() {
+            ask::refresh(&following.folder);
+        }
+    }
+    queries::read_again();
+    views::changed();
 }
 
 /// Asks the server to look at the folder again. Whoever follows it hears what it found.
@@ -399,7 +464,7 @@ pub fn finished(folder: &Folder, done: Done) {
     update(folder, |state| state.done = Some((done, at)));
     let folder = folder.clone();
     drop(to_the_end(async move {
-        timer(std::time::Duration::from_millis(DONE_FOR_MS)).await;
+        timer(Duration::from_millis(DONE_FOR_MS)).await;
         if with(&folder, |state| {
             state.done.as_ref().is_some_and(|done| done.1 == at)
         }) {
