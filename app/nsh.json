@@ -9,7 +9,8 @@
     "vanish"
   ],
   "updater": {
-    "github": "RusticStack/Vanish"
+    "github": "RusticStack/Vanish",
+    "publicKey": "sXSVg8397pzGCvGFpWUeGMFhJaoZsUK/3ZshMnZgWLk="
   },
   "singleInstance": true,
   "window": {

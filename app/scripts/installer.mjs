@@ -41,7 +41,7 @@ end;
 export function installer(script, setup) {
   const changed = script.replace(/^OutputBaseFilename=.*$/m, () => `OutputBaseFilename=${setup}`)
     // Node.js and three servers: a large window finds what they have in common.
-    .replace(/^Compression=.*$/m, "Compression=lzma2/ultra64\nLZMAUseSeparateProcess=yes\nUninstallDisplayName={#SetupSetting(\"AppName\")}");
+    .replace(/^Compression=.*$/m, "Compression=lzma2/ultra64\nLZMAUseSeparateProcess=yes");
   if (!changed.includes(setup) || !changed.includes("ultra64")) throw new Error("The installer script of NSH looks different than expected.");
   return `${changed.trimEnd()}\n${sections}`;
 }

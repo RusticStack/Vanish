@@ -112,7 +112,7 @@ fn program() -> Option<PathBuf> {
 }
 
 /// Whether `version` is one from before `than`.
-fn is_older(version: &str, than: &str) -> bool {
+pub(crate) fn is_older(version: &str, than: &str) -> bool {
     let numbers = |version: &str| -> Vec<u64> {
         let version = version.split(['-', '+']).next().unwrap_or_default();
         version

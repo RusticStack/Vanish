@@ -39,6 +39,8 @@ node_modules/
 *.log
 .env*
 !.env.example
+*.jks
+*.secret
 
 # pnpm content-addressable store; never belongs in the repo.
 .pnpm-store/
