@@ -1,5 +1,5 @@
 import { cleanup, linkedSignal, Overlay, signal, untracked, View, type JSX, type ViewRef } from "nsh";
-import { cx, popupFrom, popupSurface, popupTransition } from "./cx";
+import { cx, popupFrom, popupMargin, popupSurface, popupTransition } from "./cx";
 import { menusOpened } from "./menu";
 
 const OPEN_AFTER = 600;
@@ -66,7 +66,7 @@ export function HoverCard(props: {
           placement={props.placement ?? "right"}
           align={props.align ?? "start"}
           offset={8}
-          margin={8}
+          margin={popupMargin}
           closing={state() === "closing"}
           onCancel={close}
           class={cx(popupSurface, popupTransition, "max-w-80 p-3", state() === "entering" && popupFrom, state() === "closing" && "opacity-0", props.class)}
