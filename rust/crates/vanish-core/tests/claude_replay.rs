@@ -797,6 +797,158 @@ async fn an_imported_chat_resumes_the_programs_conversation() {
     }
 }
 
+/// A chat on the scripted fake, whose prompts are commands.
+struct Scripted {
+    run: Run,
+    seen: Seen,
+    env: Env,
+    _dir: tempfile::TempDir,
+}
+
+impl Scripted {
+    const MODEL: &str = "claude-sonnet-4-6";
+
+    async fn open() -> (Self, Value) {
+        let dir = tempfile::tempdir().unwrap();
+        let env = env(dir.path()).await;
+        let policy = policy("simple", &dir.path().display().to_string());
+        let adapter =
+            ClaudeAdapter::new(env.clone(), config(&worker()), Arc::new(App::default())).unwrap();
+        let opened = adapter
+            .open(vanish_core::model::OpenSession {
+                thread_id: serde_json::from_value(json!(THREAD)).unwrap(),
+                provider_session_id: serde_json::from_value(json!("session-a")).unwrap(),
+                model_selection: serde_json::from_value(selection(Self::MODEL)).unwrap(),
+                runtime_policy: serde_json::from_value(policy.clone()).unwrap(),
+                title: None,
+                provider_thread: None,
+                resume_from_session: None,
+                initial_native_thread_id: None,
+                imported_native_session: false,
+                fork_native_session: false,
+                restart_continuation_run_id: None,
+            })
+            .await
+            .unwrap();
+        let seen = Seen {
+            provider_thread: Some(*opened.provider_thread),
+            ..Seen::default()
+        };
+        let run = Run {
+            session: opened.session,
+            updates: opened.updates,
+        };
+        let scripted = Self {
+            run,
+            seen,
+            env,
+            _dir: dir,
+        };
+        (scripted, policy)
+    }
+
+    async fn start(&mut self, policy: &Value, command: &str) -> Result<(), String> {
+        let input = turn_input(&mut self.seen, Self::MODEL, policy, command, false);
+        let started = self.run.session.start_turn(input).await;
+        self.seen.active = started.is_ok();
+        started.map_err(|error| error.message)
+    }
+
+    /// Runs a command and whatever the program goes on with by itself.
+    async fn turn(&mut self, policy: &Value, command: &str) {
+        self.start(policy, command).await.unwrap();
+        let mut answers = VecDeque::new();
+        drain(&mut self.run, &mut self.seen, &mut answers, false).await;
+        continuations(
+            &mut self.run,
+            &mut self.seen,
+            &mut answers,
+            Self::MODEL,
+            policy,
+        )
+        .await;
+        assert_eq!(self.seen.problems, Vec::<String>::new());
+    }
+
+    fn pending(&self) -> Vec<String> {
+        let thread = self.seen.provider_thread.as_ref().unwrap();
+        let tasks = serde_json::to_value(&thread.pending_background_tasks).unwrap();
+        let tasks = tasks.as_array().cloned().unwrap_or_default();
+        tasks
+            .iter()
+            .map(|task| task["taskId"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    fn said(&self, text: &str) -> bool {
+        self.seen.items.iter().any(|(_, item)| item["text"] == text)
+    }
+}
+
+#[tokio::test]
+async fn a_change_that_would_end_background_work_is_refused() {
+    let (mut chat, policy) = Scripted::open().await;
+    chat.turn(&policy, "serve").await;
+    assert_eq!(chat.pending(), ["b1"]);
+    let mut asking = policy.clone();
+    asking["runtimeMode"] = json!("approval-required");
+    let refused = chat.start(&asking, "echo changed").await.unwrap_err();
+    assert!(
+        refused.contains("this model or setting change would cancel"),
+        "{refused}"
+    );
+    // The process stays, and with it what runs in it.
+    chat.turn(&policy, "echo still here").await;
+    assert!(chat.said("still here"));
+    assert_eq!(chat.pending(), ["b1"]);
+}
+
+#[tokio::test]
+async fn a_message_moves_the_command_it_waits_on_to_the_background() {
+    let (mut chat, policy) = Scripted::open().await;
+    chat.start(&policy, "long").await.unwrap();
+    while !chat
+        .seen
+        .items
+        .iter()
+        .any(|(_, item)| item["type"] == "command_execution")
+    {
+        let update = chat.run.updates.recv().await.unwrap().unwrap();
+        chat.seen.apply(update);
+    }
+    chat.run
+        .session
+        .steer(vanish_core::model::SteerInput {
+            run_id: serde_json::from_value(json!("run-1")).unwrap(),
+            provider_turn_id: chat.seen.turns[0].id.clone(),
+            message: message(2, "read me", false),
+            model_selection: None,
+            app_context: Vec::new(),
+            requeued_if_unread: false,
+        })
+        .await
+        .unwrap();
+    drain(&mut chat.run, &mut chat.seen, &mut VecDeque::new(), false).await;
+    assert_eq!(chat.seen.problems, Vec::<String>::new());
+    assert!(chat.said("moved toolu_l"));
+}
+
+#[tokio::test]
+async fn a_wakeup_that_has_fired_is_no_longer_pending() {
+    let (mut chat, policy) = Scripted::open().await;
+    let now = chat.env.clock.now().epoch_millis();
+    let wakeup = ["claude-scheduled-wakeup"];
+    // Far off: the program went on for something else.
+    chat.turn(&policy, &format!("wake {}", now + 3_600_000))
+        .await;
+    assert_eq!(chat.pending(), wakeup);
+    // The program fires up to a minute early.
+    chat.turn(&policy, &format!("wake {}", now + 60_000)).await;
+    assert_eq!(chat.pending(), Vec::<String>::new());
+    chat.turn(&policy, &format!("wake {}", now - 1_000)).await;
+    assert_eq!(chat.pending(), Vec::<String>::new());
+}
+
 /// What differs between the records of one recording and the adapter's own.
 async fn check(
     env: &Env,
