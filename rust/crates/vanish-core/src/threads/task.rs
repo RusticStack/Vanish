@@ -154,13 +154,14 @@ impl TaskRead {
         self.delivery() == Some(DeliveryState::Disposed)
     }
 
-    /// The result still has to be marked as read by the parent.
+    /// There is a result, and it still has to be marked as read by the parent.
     #[must_use]
     pub fn is_unacknowledged(&self) -> bool {
-        !matches!(
-            self.delivery(),
-            Some(DeliveryState::Acknowledged | DeliveryState::Disposed)
-        )
+        self.status.ended()
+            && !matches!(
+                self.delivery(),
+                Some(DeliveryState::Acknowledged | DeliveryState::Disposed)
+            )
     }
 }
 

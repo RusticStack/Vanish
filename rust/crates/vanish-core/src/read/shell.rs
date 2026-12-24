@@ -996,8 +996,8 @@ fn blocked_on_thread_wait(active: Option<&OrchestrationV2Run>, open: &[TurnItem]
             // App owned rows track the child, including the one a blocking delegate waits for.
             TurnItem::Subagent(task) if task.origin.as_str() == "app_owned" => {}
             TurnItem::DynamicTool(call) => {
-                let waiting = match tool::t3_tool(call.tool_name.as_deref()) {
-                    Some("t3_thread_wait") => true,
+                let waiting = match tool::vanish_tool(call.tool_name.as_deref()) {
+                    Some("vanish_thread_wait") => true,
                     Some("delegate_task") => {
                         call.input.get("mode").and_then(Value::as_str) == Some("wait")
                     }

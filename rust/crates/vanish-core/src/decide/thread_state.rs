@@ -525,21 +525,21 @@ pub fn with_sender_note<'a>(sender: Sender<'_>, text: &'a str) -> Cow<'a, str> {
     let agent = sender.created_by == OrchestrationV2Actor::Agent;
     let note = match (sender.linked_sender.filter(|_| agent), sender.sender_thread_id.filter(|_| agent)) {
         (Some(linked), _) => format!(
-            "[T3 Code: the agent in T3 thread {} on linked environment {} sent this message, not the user.]",
+            "[Vanish: the agent in Vanish thread {} on linked environment {} sent this message, not the user.]",
             quoted(linked.thread_id.as_str()),
             quoted(linked.environment_id.as_str()),
         ),
         (None, Some(thread_id)) => format!(
-            "[T3 Code: the agent in T3 thread {} sent this message, not the user.]",
+            "[Vanish: the agent in Vanish thread {} sent this message, not the user.]",
             quoted(thread_id.as_str()),
         ),
         (None, None) => match sender.scheduled_task_id {
             Some(task_id) => format!(
-                "[T3 Code: scheduled task {} sent this prompt, not the user typing in this chat.]",
+                "[Vanish: scheduled task {} sent this prompt, not the user typing in this chat.]",
                 quoted(task_id.as_str()),
             ),
             None if agent && sender.creation_source == OrchestrationV2CreationSource::Mcp => {
-                "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]"
+                "[Vanish: this message came through Vanish's tools, not from the user typing in this chat.]"
                     .to_owned()
             }
             None => return Cow::Borrowed(text),

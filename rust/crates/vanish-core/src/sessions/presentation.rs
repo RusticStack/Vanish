@@ -1,4 +1,4 @@
-//! How tool calls are named on screen: T3's own tools, other MCP servers, and the tools whose
+//! How tool calls are named on screen: Vanish's own tools, other MCP servers, and the tools whose
 //! input says more than their name (`t3McpToolPresentation.ts`, `mcpToolPresentation.ts`,
 //! `toolActivity.ts`, `toolOutput.ts`). Shared by the provider bridges.
 
@@ -11,121 +11,37 @@ use vanish_contracts::{
     ToolActivitySurface,
 };
 
-/// The names of T3's own MCP tools.
-const T3_TOOLS: &[&str] = &[
-    "link_pull_request",
-    "link_pull_requests",
-    "unlink_pull_request",
-    "unlink_pull_requests",
-    "list_thread_pull_requests",
-    "watch_pull_request",
-    "unwatch_pull_request",
-    "write_pull_request_guides",
-    "read_pull_request_guide",
-    "list_issues",
-    "read_issue",
-    "create_issue",
-    "comment_on_issue",
-    "set_issue_state",
-    "link_issue",
-    "unlink_issue",
-    "list_thread_issues",
-    "pull_request_read",
-    "pull_request_list",
-    "pull_request_create",
-    "pull_request_update",
-    "pull_request_respond",
-    "pull_request_review",
-    "ci_logs",
-    "ci_rerun",
-    "pull_request_merge",
+/// The names of Vanish's own MCP tools: those of `vanish-mcp`, whose tests compare the two.
+pub const VANISH_TOOLS: &[&str] = &[
     "orchestrator_capabilities",
     "delegate_task",
     "task_status",
     "task_cancel",
-    "schedule_task",
-    "list_scheduled_tasks",
-    "update_scheduled_task",
-    "delete_scheduled_task",
-    "request_secret",
     "create_threads",
-    "vanish_thread_start",
-    "vanish_thread_list",
-    "vanish_thread_read",
-    "vanish_thread_send",
-    "vanish_thread_wait",
     "vanish_workflow_stop",
     "vanish_background_wait",
+    "vanish_thread_launch",
+    "vanish_thread_list",
+    "vanish_thread_read",
+    "vanish_thread_update",
+    "vanish_thread_send",
+    "vanish_thread_wait",
     "vanish_thread_interrupt",
-    "vanish_thread_force_stop",
-    "vanish_worktree_handoff",
-    "vanish_worktree_status",
-    "preview_status",
-    "preview_open",
-    "preview_navigate",
-    "preview_dialog",
-    "preview_snapshot",
-    "preview_act",
-    "preview_click",
-    "preview_press",
-    "preview_type",
-    "preview_hover",
-    "preview_select",
-    "preview_drag",
-    "preview_upload",
-    "preview_scroll",
-    "preview_resize",
-    "preview_evaluate",
-    "preview_wait_for",
-    "preview_set_appearance",
-    "preview_recording_start",
-    "preview_recording_stop",
-    "device_list",
-    "device_open",
-    "device_screenshot",
-    "device_close",
-    "run_scheduled_task_now",
-    "vanish_queue",
-    "vanish_pending_request",
-    "vanish_workflow",
-    "vanish_submit_output",
-    "vanish_queue_list",
-    "vanish_queue_read",
-    "vanish_queue_edit",
-    "vanish_queue_cancel",
-    "vanish_queue_reorder",
-    "vanish_queue_promote_to_steer",
-    "vanish_pending_request_list",
-    "vanish_pending_request_read",
-    "vanish_pending_request_respond",
-    "vanish_thread_configuration",
+    "vanish_thread_search",
     "vanish_thread_configure",
     "vanish_thread_transfer",
-    "vanish_thread_fork",
-    "vanish_thread_merge_back",
-    "vanish_thread_search",
-    "vanish_thread_transfers",
     "vanish_thread_organize",
     "vanish_thread_group",
-    "vanish_thread_update",
-    "vanish_worktree_list",
-    "vanish_preview_list",
-    "vanish_preview_close",
-    "vanish_environment_read",
-    "vanish_thread_handoff",
-    "vanish_environment_links",
-    "vanish_environment_link",
-    "vanish_environment_unlink",
-    "vanish_environment_preferences_update",
-    "vanish_theme_read",
-    "vanish_theme_set",
-    "vanish_widget_set",
-    "vanish_widget_list",
-    "vanish_widget_delete",
-    "vanish_mcp_servers_read",
-    "vanish_mcp_server_update",
-    "vanish_thread_launch",
-    "vanish_thread_import",
+    "vanish_queue",
+    "vanish_pending_request",
+    "vanish_submit_output",
+    "send_to_user",
+    "request_secret",
+    "schedule_task",
+    "list_scheduled_tasks",
+    "delete_scheduled_task",
+    "run_scheduled_task_now",
+    "vanish_workflow",
     "vanish_project_list",
     "vanish_project_read",
     "vanish_project_create",
@@ -135,15 +51,27 @@ const T3_TOOLS: &[&str] = &[
     "vanish_attachment_prepare_upload",
     "vanish_attachment_discard",
     "vanish_thread_send_attachments",
-    "html_preview",
-    "html_render",
-    "send_to_user",
+    "vanish_environment_read",
+    "vanish_environment_preferences_update",
+    "vanish_mcp_servers_read",
+    "vanish_mcp_server_update",
+    "vanish_worktree_handoff",
+    "vanish_worktree_status",
+    "vanish_worktree_list",
+    "link_pull_request",
+    "link_pull_requests",
+    "unlink_pull_request",
+    "unlink_pull_requests",
+    "list_thread_pull_requests",
+    "watch_pull_request",
+    "unwatch_pull_request",
     "tool_search",
+    "tool_call",
 ];
 
-/// The names T3's MCP server goes by. Codex registers the `-direct` ones for tools kept out of
+/// The names Vanish's MCP server goes by. Codex registers the `-direct` ones for tools kept out of
 /// Code Mode.
-const T3_SERVERS: &[&str] = &["vanish", "vanish-direct", "vanish_direct"];
+const VANISH_SERVERS: &[&str] = &["vanish", "vanish-direct", "vanish_direct"];
 
 fn pattern(source: &str) -> Regex {
     #[allow(clippy::expect_used)]
@@ -156,30 +84,31 @@ static QUALIFIED: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i)^mcp__(?P<server>.+?)__(?P<tool>.+)$"));
 static NAMESPACED: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"(?i)^(?:vanish[-_]direct|vanish)(?:[.:/]|\s*·\s*)(?P<tool>.+)$"));
-static PREFIXED: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?i)^(?:mcp[-_]{1,2})?vanish(?:__|[-_.:/ ])(?P<tool>.+)$"));
+static PREFIXED: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"(?i)^(?:mcp[-_]{1,2}vanish(?:__|[-_.:/ ])|vanish(?:__|[-.:/ ]))(?P<tool>.+)$")
+});
 static SKY_CALL: LazyLock<Regex> = LazyLock::new(|| pattern(r"(?-u:\b)sky\s*\."));
 static SKY_IMPORT: LazyLock<Regex> = LazyLock::new(|| pattern(r#"["']@oai/sky["']"#));
 
 #[must_use]
-pub fn is_t3_mcp_server(server: &str) -> bool {
-    T3_SERVERS
+pub fn is_vanish_mcp_server(server: &str) -> bool {
+    VANISH_SERVERS
         .iter()
         .any(|name| name.eq_ignore_ascii_case(server))
 }
 
-/// Every tool of T3's MCP server.
-pub(crate) fn t3_tools() -> impl Iterator<Item = &'static str> {
-    T3_TOOLS.iter().copied()
+/// Every tool of Vanish's MCP server.
+pub(crate) fn vanish_tools() -> impl Iterator<Item = &'static str> {
+    VANISH_TOOLS.iter().copied()
 }
 
-/// The T3 tool a tool name or ACP title stands for.
+/// The Vanish tool a tool name or ACP title stands for.
 #[must_use]
-pub fn t3_tool_id(tool_name: &str) -> Option<&'static str> {
+pub fn vanish_tool_id(tool_name: &str) -> Option<&'static str> {
     let label = LABEL_DONE.replace(tool_name, "");
     let label = label.trim();
     let name = if let Some(found) = QUALIFIED.captures(label) {
-        is_t3_mcp_server(found.name("server")?.as_str())
+        is_vanish_mcp_server(found.name("server")?.as_str())
             .then(|| found.name("tool").map(|tool| tool.as_str()))??
     } else if let Some(found) = NAMESPACED.captures(label) {
         found.name("tool")?.as_str()
@@ -189,7 +118,7 @@ pub fn t3_tool_id(tool_name: &str) -> Option<&'static str> {
             .and_then(|found| found.name("tool"))
             .map_or(label, |tool| tool.as_str())
     };
-    T3_TOOLS.iter().find(|tool| **tool == name).copied()
+    VANISH_TOOLS.iter().find(|tool| **tool == name).copied()
 }
 
 /// `normalizeMcpText`: one line with single spaces, or nothing when empty or too long.
@@ -252,7 +181,7 @@ pub fn themed_logo(logo_url: String, logo_url_dark: Option<String>) -> ToolActiv
     })
 }
 
-/// Title, icon and source of a tool of an MCP server. T3's own tools get nothing more than a
+/// Title, icon and source of a tool of an MCP server. Vanish's own tools get nothing more than a
 /// title: clients draw them from their own table.
 #[must_use]
 pub fn mcp_presentation(input: McpTool<'_>) -> Presentation {
@@ -270,7 +199,7 @@ pub fn mcp_presentation(input: McpTool<'_>) -> Presentation {
         .and_then(mcp_text);
     let tool = part("tool").or(input.tool_name).and_then(mcp_text);
     if let (Some(server), Some(tool)) = (&server, &tool)
-        && t3_tool_id(&format!("{server}.{tool}")).is_some()
+        && vanish_tool_id(&format!("{server}.{tool}")).is_some()
     {
         return Presentation::default();
     }
@@ -278,7 +207,7 @@ pub fn mcp_presentation(input: McpTool<'_>) -> Presentation {
         let tool = tool.as_ref().filter(|_| server.is_some())?;
         mcp_text(&spaced(tool))
     });
-    let Some(server) = server.filter(|server| !is_t3_mcp_server(server)) else {
+    let Some(server) = server.filter(|server| !is_vanish_mcp_server(server)) else {
         return Presentation {
             title,
             ..Presentation::default()

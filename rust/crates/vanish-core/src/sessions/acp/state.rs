@@ -1167,7 +1167,7 @@ impl State {
             Some(Expired::Silent) => {
                 turn.fail_calls(false, &mut around!(self));
                 let message = format!(
-                    "{} sent nothing for 15 minutes, so T3 Code stopped the turn and restarted \
+                    "{} sent nothing for 15 minutes, so Vanish stopped the turn and restarted \
                      the agent. Send a message to continue.",
                     self.shared.agency.name
                 );

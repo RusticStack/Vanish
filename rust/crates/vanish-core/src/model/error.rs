@@ -226,7 +226,7 @@ fn question_message(thread_id: &ThreadId, request_ids: &[RuntimeRequestId]) -> S
     let requests: Vec<&str> = request_ids.iter().map(RuntimeRequestId::as_str).collect();
     format!(
         "Nothing was sent: thread {thread_id} is waiting on a question, and a message cannot reach \
-         it. Read the question with t3_pending_request action read, threadId {thread_id}, and \
+         it. Read the question with vanish_pending_request action read, threadId {thread_id}, and \
          requestId {}. Answer it with action respond only when the answer follows from the user's \
          instructions; otherwise ask the user. Never guess an answer.",
         requests.join(" or ")
