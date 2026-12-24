@@ -15,6 +15,8 @@ export interface ToastOptions {
   /** Milliseconds; 0 keeps it until dismissed. Default 5000, errors stay. */
   timeout?: number;
   actions?: { label: string; onPress: () => void }[];
+  /** The user closed it, or pressed one of its actions. */
+  onDismiss?: () => void;
 }
 
 const manager = new ToastManager();
@@ -52,6 +54,11 @@ export function toast(options: ToastOptions): string {
 
 export function dismissToast(id: string) {
   if (manager.dismiss(id)) version.update((n) => n + 1);
+}
+
+function dismissedByUser(id: string) {
+  details.get(id)?.onDismiss?.();
+  dismissToast(id);
 }
 
 const marks: Record<Exclude<ToastType, "default">, { icon: IconName; tone: IconTone }> = {
@@ -92,7 +99,7 @@ export function Toaster() {
                 endingClass="opacity-0"
                 accessibilityLabel={`${options()?.title ?? ""}. ${options()?.description ?? ""}`}
                 role={options()?.type === "error" ? "alert" : "status"}
-                onDismissRequest={() => dismissToast(item().entry.id)}
+                onDismissRequest={() => dismissedByUser(item().entry.id)}
               >
                 <If when={mark()}>
                   <Icon name={mark()!.icon} tone={mark()!.tone} class="mt-0.5" />
@@ -115,8 +122,9 @@ export function Toaster() {
                             variant="outline"
                             label={action().label}
                             onPress={() => {
-                              action().onPress();
-                              dismissToast(item().entry.id);
+                              const { onPress } = action();
+                              dismissedByUser(item().entry.id);
+                              onPress();
                             }}
                           />
                         )}
@@ -124,7 +132,7 @@ export function Toaster() {
                     </View>
                   </If>
                 </View>
-                <Button variant="ghost" size="icon-micro" icon="x" accessibilityLabel="Dismiss" onPress={() => dismissToast(item().entry.id)} />
+                <Button variant="ghost" size="icon-micro" icon="x" accessibilityLabel="Dismiss" onPress={() => dismissedByUser(item().entry.id)} />
               </Base>
             );
           }}

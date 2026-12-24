@@ -23,7 +23,7 @@ export interface FontsModule { installed(): Promise<InstalledFont[]> }
 
 export interface ModelValue { id: string; label: string }
 export interface ModelOption { id: string; label: string; toggle: boolean; choices: ModelValue[]; defaultValue?: string | null }
-export interface ModelChoice { instanceId: string; provider: string; account: string; model: string; name: string; options: ModelOption[]; problem?: string | null }
+export interface ModelChoice { instanceId: string; provider: string; account: string; model: string; name: string; options: ModelOption[]; /** It can write titles and commit messages. */ writes: boolean; problem?: string | null }
 export interface ModelChoicesModule {
   now(server: string): ModelChoice[];
   onChange(server: string, listener: (models: ModelChoice[]) => void): () => void;

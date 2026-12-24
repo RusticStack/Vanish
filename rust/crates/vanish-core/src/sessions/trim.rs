@@ -33,10 +33,10 @@ pub(crate) fn trim_for_storage(item: &mut OrchestrationV2TurnItem) {
                 .viewed_image_path
                 .as_deref()
                 .is_some_and(previews_image);
-            if let Some(output) = &tool.output {
-                if let Some(stripped) = strip_unserved_images(output, preview) {
-                    tool.output = Some(stripped);
-                }
+            if let Some(output) = &tool.output
+                && let Some(stripped) = strip_unserved_images(output, preview)
+            {
+                tool.output = Some(stripped);
             }
             // An MCP app's frame receives its call's exact arguments and result.
             if tool

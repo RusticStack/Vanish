@@ -11,7 +11,7 @@ use super::drive::{Flow, Walk, paused};
 use super::store::{self, State, Step};
 use super::{Error, Queue, Workflows, signals};
 use crate::expr;
-use crate::host::{AgentEnd, AgentStart, AgentTurn, HostFuture};
+use crate::host::{AgentEnd, AgentOrigin, AgentStart, AgentTurn, HostFuture};
 use crate::schema;
 use crate::time;
 
@@ -66,6 +66,7 @@ fn request(agent: &Agent, default_title: String, vars: &Map<String, Value>) -> A
         runtime_mode: text(&agent.runtime_mode),
         interaction_mode: text(&agent.interaction_mode),
         returns: agent.returns.clone(),
+        origin: None,
     }
 }
 
@@ -103,10 +104,16 @@ impl Workflows {
         if memory.working.contains_key(&key) {
             return Ok(waiting);
         }
+        let mut start = request(agent, format!("{}: {name}", walk.run.workflow), vars);
+        start.origin = Some(AgentOrigin {
+            run_id: key.0.clone(),
+            workflow: walk.run.workflow.clone(),
+            step: key.1.clone(),
+        });
         let job = Job {
             run_id: key.0.clone(),
             step: key.1.clone(),
-            start: request(agent, format!("{}: {name}", walk.run.workflow), vars),
+            start,
             timeout: agent.timeout,
             quiet: agent.quiet,
         };

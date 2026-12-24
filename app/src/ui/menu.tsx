@@ -9,6 +9,8 @@ export type MenuEntry =
   | {
       label: string;
       icon?: IconName;
+      /** A picture in the icon's place. */
+      mark?: () => JSX.Element;
       /** A keystroke shown at the end (`"mod+k"`), or the label as it is. */
       keys?: string;
       shortcut?: string;
@@ -33,6 +35,7 @@ const row =
 function Line(props: { entry: Exclude<MenuEntry, "separator" | false | null | undefined>; submenu?: boolean }) {
   return (
     <View class="min-w-0 flex-1 flex-row items-center gap-2">
+      {props.entry.mark?.()}
       <If when={props.entry.icon}>{(icon) => <Icon name={icon()} tone={props.entry.destructive ? "destructive" : "muted"} />}</If>
       <Text
         class={cx("truncate", "min-w-0 flex-1 text-sm", props.entry.destructive ? "text-destructive-foreground" : "text-popover-foreground")}

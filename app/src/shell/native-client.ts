@@ -3,8 +3,6 @@ import { Alerts, Connections, Live, LocalServer, Projects, Threads } from "vanis
 import type { Client } from "./client";
 import { liveList, liveValue } from "./live";
 
-const notYet = () => Promise.reject(new Error("Not available yet."));
-
 export function nativeClient(): Client {
   void Live.run();
   void LocalServer.keep();
@@ -25,8 +23,6 @@ export function nativeClient(): Client {
     markRead: ({ server, thread }) => Threads.markRead(server, thread),
     deleteThread: ({ server, thread }) => Threads.delete(server, thread),
     sendMessage: ({ server, thread }, text) => Threads.send(server, thread, text),
-    startFromPullRequest: notYet,
-    cloneRepository: notYet,
     retryLocalServer: () => LocalServer.retry(),
     stopLocalServer: () => LocalServer.stop(),
   };

@@ -27,6 +27,12 @@ const RESUME_QUESTION: (&str, &str) = ("This session is ", "Compact it before co
 pub struct ContextUse {
     pub used: u64,
     pub max: Option<u64>,
+    /// What the last turn sent, how much of that the provider still knew, and what came back.
+    pub input: Option<u64>,
+    pub cached: Option<u64>,
+    pub output: Option<u64>,
+    /// From here on the provider summarizes by itself.
+    pub compact_at: Option<u64>,
 }
 
 struct Measured {
@@ -83,6 +89,10 @@ fn measure(data: &ChatData) -> Option<Measured> {
             usage: ContextUse {
                 used: report.used_tokens,
                 max: report.max_tokens.flatten(),
+                input: report.input_tokens,
+                cached: report.cached_input_tokens,
+                output: report.output_tokens,
+                compact_at: report.auto_compact_threshold,
             },
             at: millis(&report.updated_at),
             cache_millis: report
@@ -94,6 +104,10 @@ fn measure(data: &ChatData) -> Option<Measured> {
                 usage: ContextUse {
                     used: usage.used_tokens,
                     max: usage.max_tokens,
+                    input: usage.input_tokens,
+                    cached: usage.cached_input_tokens,
+                    output: usage.output_tokens,
+                    compact_at: usage.auto_compact_threshold,
                 },
                 at: thread.updated_at.epoch_millis(),
                 cache_millis: None,
@@ -126,7 +140,14 @@ fn measure(data: &ChatData) -> Option<Measured> {
         return current;
     }
     compacted.after_token_count.map(|used| Measured {
-        usage: ContextUse { used, max },
+        usage: ContextUse {
+            used,
+            max,
+            input: None,
+            cached: None,
+            output: None,
+            compact_at: None,
+        },
         at,
         cache_millis: current.and_then(|current| current.cache_millis),
     })

@@ -69,7 +69,7 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `Combobox` | One of a long list, filtered by typing | `<Combobox accessibilityLabel="Model" options={models()} value={v()} onChange={v.set} />` |
 | `Menu` | Actions under a button; `items` are lines, `"separator"`, submenus | `<Menu trigger={<Button label="More" />} items={[{label:"Rename",icon:"pencil",onSelect:rename}]} />` |
 | `ContextMenu` | The same on right click | `<ContextMenu trigger={row} items={items} />` |
-| `CommandPalette` | Search over things to do (the shell's palette uses it; a file picker can) | `<CommandPalette open={open()} items={items()} placeholder="Open a file…" onSelect={choose} onClose={close} />` |
+| `CommandPalette` | Search over things to do (the shell's palette uses it; a file picker can) | `<CommandPalette open={open()} items={found()} query={query()} onQueryChange={query.set} placeholder="Open a file…" onSelect={choose} onClose={close} />`: it shows the items as they are, the caller searches |
 | `Popover` | Content beside its trigger | `<Popover trigger={<Button label="Filter" />} width="sm"><Filters /></Popover>` |
 | `tooltip` | Hover text for any element (`Button` has `hint`) | `<View tooltip={tooltip("Uncommitted changes")} />` |
 | `Dialog` | A task that takes over | `<Dialog open={open()} onOpenChange={open.set} title="Rename" footer={buttons}>…</Dialog>` |
@@ -82,6 +82,7 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `Checkbox` | A choice that applies later, or several | `<Checkbox label="Include untracked" checked={all()} onChange={all.set} />` |
 | `RadioGroup` | One of a few, all visible | `<RadioGroup accessibilityLabel="Mode" options={[{value:"a",label:"Ask"}]} value={m()} onChange={m.set} />` |
 | `ChoiceCards` | One of two to four, each with a mark and a line | `<ChoiceCards accessibilityLabel="Provider" options={[{value:"codex",label:"Codex"}]} value={v()} onChange={v.set} />` |
+| `MarkPicker` | A symbol, emoji or letters for a project or group | `<MarkPicker name={title()} value={mark()} problem={problem()} onChange={mark.set} />` |
 | `Slider` | A number on a range | `<Slider accessibilityLabel="Size" min={1} max={10} value={n()} onChange={n.set} />` |
 | `Badge` | A short state or count; with `onPress` it is a small button | `<Badge label="Failed" variant="error" />` |
 | `Kbd` | Key caps | `<Kbd keys="mod+k" />` |

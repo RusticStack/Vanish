@@ -135,24 +135,6 @@ test("a thread's pull request shows its state and opens GitHub", async () => {
   expect(app.count("role:button[Pull request #42, open, checks passed: open on GitHub]")).toBe(2);
 });
 
-/** Runs a command from the palette and answers the question it asks. */
-async function ask(app: Awaited<ReturnType<typeof start>>, command: string, field: string, answer: string) {
-  await app.keyboard.press("mod+k");
-  await app.type("label:Commands", command);
-  await app.keyboard.press("enter");
-  await app.type(`label:${field}`, answer);
-  await app.submit(`label:${field}`);
-}
-
-test("a thread starts from a pull request, and a repository is cloned", async () => {
-  const app = await start();
-  await app.waitFor("Refactor the event queue");
-  await ask(app, "from pull request", "Number or address", "#57");
-  await app.waitFor("role:header[Pull request #57]");
-  await ask(app, "clone repository", "Repository", "https://github.com/example/tide-tables.git");
-  await app.waitFor("What should we build in tide-tables?");
-});
-
 test("the shell fills the window, and an open panel stays inside it", async () => {
   const app = await start({ width: 1100, height: 780 });
   await app.waitFor("Refactor the event queue");
