@@ -1,6 +1,6 @@
 import { Text, type JSX, type ViewRef } from "nsh";
 import { Button as Base } from "nsh/base";
-import { cx, focusRing, press } from "./cx";
+import { cx, focusRing, focusRingApart, press } from "./cx";
 import { Icon, type IconName, type IconTone } from "./icon";
 import { Spinner } from "./spinner";
 import { tooltip } from "./tooltip";
@@ -95,7 +95,7 @@ export function Button(props: ButtonProps) {
       class={cx(
         "shrink-0 flex-row items-center justify-center border disabled:opacity-64",
         press,
-        focusRing,
+        (props.variant ?? "default") === "default" ? focusRingApart : focusRing,
         variant().box,
         variant().text,
         size().box,

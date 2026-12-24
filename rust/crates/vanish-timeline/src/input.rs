@@ -13,7 +13,7 @@ use vanish_contracts::{
 };
 
 /// The parts of a thread projection, other than its items, that shape the rows.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ChatContext {
     pub thread: Option<OrchestrationV2AppThread>,
     pub runs: Vec<OrchestrationV2Run>,

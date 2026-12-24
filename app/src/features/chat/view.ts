@@ -1,6 +1,7 @@
 // One open chat on screen: its rows, how it stands, and what is open in it.
 import { computed, signal, untracked, type Accessor, type Signal } from "nsh";
 import { ChatFeed, type ChatFoldKind, type ChatMark, type ChatRow, type ChatRowBody, type ChatState } from "vanish-native";
+import type { Asset } from "./assets";
 import { chatKey, liveList, liveValue, type ChatRef, type LiveList } from "../../shell/api";
 
 /** What a row of one kind holds. */
@@ -8,7 +9,7 @@ export type RowData<K extends ChatRowBody["kind"]> = Extract<ChatRowBody, { kind
 
 /** Pictures shown large, with the ones beside them. */
 export interface Gallery {
-  images: readonly { name: string; src: string }[];
+  images: readonly Asset[];
   at: number;
 }
 

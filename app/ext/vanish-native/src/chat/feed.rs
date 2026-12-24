@@ -9,23 +9,26 @@ use std::time::SystemTime;
 use nsh_core::prelude::*;
 use vanish_client::chat::ChatData;
 use vanish_client::contracts::{
-    OrchestrationV2Command, OrchestrationV2GetTurnItemInput, OrchestrationV2ThreadProjection,
-    OrchestrationV2TurnItem as Item, WorktreeSetupCancelInput, WorktreeSetupSnapshot,
-    WorktreeSetupSubscribeInput, methods,
+    AssetResource, OrchestrationV2Command, OrchestrationV2ForceStopThreadInput,
+    OrchestrationV2ForceStopThreadResultOutcome as Outcome, OrchestrationV2GetTurnItemInput,
+    OrchestrationV2ThreadProjection, OrchestrationV2TurnItem as Item, WorktreeSetupCancelInput,
+    WorktreeSetupSnapshot, WorktreeSetupSubscribeInput, methods,
 };
 use vanish_client::{
-    ChatChanges, ChatKey, ChatSnapshot, Client, Feed, FeedEvent, ServerKey, SyncStatus, TextTarget,
-    ThreadCommand,
+    ChatChanges, ChatKey, ChatSnapshot, Client, Feed, FeedEvent, SaveStep, ServerKey, SyncStatus,
+    TextTarget, ThreadCommand,
 };
 use vanish_timeline::{
     ChatContext, FoldRef, RowKind, Settings, Timeline, TimestampFormat, ToolCallVisibility, Update,
     View,
 };
 
-use super::detail::{self, ChatDetail, ChatMissing};
-use super::overview::{self, ChatHit, ChatMark, ChatWaiting};
+use super::detail::{self, ChatMissing};
+use super::overview::{self, ChatHit, ChatMark};
+use super::restart;
 use super::rows::{self, ChatRow, ChatTurn, shared, wire};
-use super::source;
+use super::source::{self, Seen};
+use super::standing::{self, ChatNeeds, ChatRest, ChatRestKind, ChatStop, ChatWaiting};
 use crate::live::{self, ListChange, Listening, Splice};
 
 /// How clock times are written.
@@ -56,6 +59,25 @@ pub enum ChatFoldKind {
     Line,
 }
 
+/// What a picture or file is to the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum ChatAssetKind {
+    /// Sent with a message.
+    Attachment,
+    /// A file of the server's machine.
+    File,
+    /// Part of what a tool printed.
+    Output,
+}
+
+/// Where a picture or file is loaded from.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatAddress {
+    pub url: String,
+    /// Until when it is good. Epoch milliseconds.
+    pub expires_at: f64,
+}
+
 /// The state of a chat besides its rows.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ChatState {
@@ -81,7 +103,12 @@ pub struct ChatState {
     /// The newest message of the user, and the newest finished answer, by item id.
     pub last_prompt: Option<SharedString>,
     pub last_answer: Option<SharedString>,
+    pub needs: Option<ChatNeeds>,
+    pub stop: Option<ChatStop>,
     pub waiting: Option<ChatWaiting>,
+    /// What only the user can finish.
+    pub yours: Option<ChatWaiting>,
+    pub rest: Option<ChatRest>,
 }
 
 /// Something the server left out of an item, asked for when its line is opened.
@@ -152,6 +179,9 @@ struct Open {
     latest: Option<(String, String)>,
     /// The newest run, when it failed while its workspace was prepared.
     retry_run: Option<String>,
+    /// The chat can start again without its worktree.
+    can_go_local: bool,
+    seen: Seen,
     /// Bytes of each streaming text the timeline has.
     lengths: HashMap<String, usize>,
     setup: Option<Arc<WorktreeSetupSnapshot>>,
@@ -200,6 +230,8 @@ impl Open {
             loaded: false,
             latest: None,
             retry_run: None,
+            can_go_local: false,
+            seen: Seen::default(),
             lengths: HashMap::new(),
             setup: None,
             client: vanish_timeline::ClientState::default(),
@@ -273,30 +305,57 @@ impl Open {
             let server = client.server(&chat.server)?;
             Some(server.chats.threads.get(thread)?.title.clone())
         };
+        let server_of = |environment: &str| {
+            let (client, chat) = known.as_ref()?;
+            let servers = client.servers();
+            let found = servers.iter().find(|server| {
+                let config = server.config.as_ref();
+                config
+                    .is_some_and(|config| config.environment.environment_id.as_str() == environment)
+            });
+            match found {
+                Some(server) if server.key == chat.server => None,
+                Some(server) => Some(shared(&*server.key.0)),
+                None => Some(shared(environment)),
+            }
+        };
         let detail_of = |entry: &vanish_timeline::WorkEntry| {
             let item = &entry.source.item;
             match self.fetched.get(&*entry.id) {
                 Some(Fetched::Whole(item)) => detail::of(&self.timeline, entry, item),
-                Some(Fetched::Failed(error)) => ChatDetail::Missing(ChatMissing {
-                    message: shared(format!("Couldn't load output: {error}")),
-                    failed: true,
-                }),
-                Some(Fetched::Gone) => ChatDetail::Missing(ChatMissing {
-                    message: "Output is no longer available.".into(),
-                    failed: false,
-                }),
-                Some(Fetched::Loading) => ChatDetail::Loading,
-                None if self.chat.is_some() && detail::left_out(item) => ChatDetail::Loading,
+                Some(Fetched::Failed(error)) => {
+                    let message = shared(format!("Couldn't load output: {error}"));
+                    let failed = true;
+                    let missing = ChatMissing { message, failed };
+                    detail::without_rest(&self.timeline, entry, Some(missing))
+                }
+                Some(Fetched::Gone) => {
+                    let message = "Output is no longer available.".into();
+                    let failed = false;
+                    let missing = ChatMissing { message, failed };
+                    detail::without_rest(&self.timeline, entry, Some(missing))
+                }
+                Some(Fetched::Loading) => detail::without_rest(&self.timeline, entry, None),
+                None if self.chat.is_some() && detail::left_out(item) => {
+                    detail::without_rest(&self.timeline, entry, None)
+                }
                 None => detail::of(&self.timeline, entry, item),
             }
         };
+        let server = known
+            .as_ref()
+            .and_then(|(client, chat)| client.server(&chat.server));
+        let config = server.as_ref().and_then(|server| server.config.as_deref());
         let context = rows::Context {
+            providers: config.map_or(&[], |config| &config.providers),
             timeline: &self.timeline,
             opened: &self.opened,
             now: now(),
             requests: &self.client.subagent_requests,
             retry_run: self.retry_run.as_deref(),
+            can_go_local: self.can_go_local,
             title_of: &title_of,
+            server_of: &server_of,
             detail_of: &detail_of,
         };
         Some(context.row(row))
@@ -314,6 +373,24 @@ impl Open {
         Some(shared(&row.key))
     }
 
+    /// Has some kinds of rows read again.
+    fn redraw(&self, change: &mut ListChange, which: impl Fn(&RowKind) -> bool) {
+        let rows = self.timeline.rows().iter();
+        let rows = rows.filter(|row| which(&row.kind));
+        change.changed.extend(rows.map(|row| shared(&row.key)));
+    }
+
+    /// The rows that name models, for when the accounts of the server changed.
+    fn renamed(&self, change: &mut ListChange) {
+        self.redraw(change, |kind| match kind {
+            RowKind::Event(event) => matches!(event.source.item, Item::Handoff(_)),
+            RowKind::Message(message) => {
+                matches!(&message.source.item, Item::UserMessage(item) if item.model_switch.is_some())
+            }
+            _ => false,
+        });
+    }
+
     /// Takes over what a server sent.
     fn hear(
         &mut self,
@@ -322,50 +399,72 @@ impl Open {
         changes: &ChatChanges,
     ) -> ListChange {
         let mut change = ListChange::default();
+        let batch = self.timeline.begin();
+        self.take(client, snapshot, changes, &mut change);
+        let update = self.timeline.finish(batch);
+        self.apply(&update, &mut change);
+        change
+    }
+
+    fn take(
+        &mut self,
+        client: &Client,
+        snapshot: &ChatSnapshot,
+        changes: &ChatChanges,
+        change: &mut ListChange,
+    ) {
         let Some(data) = snapshot.data.as_deref() else {
             if self.loaded {
                 self.loaded = false;
                 let update = self.timeline.load(Vec::new(), ChatContext::default());
-                self.apply(&update, &mut change);
+                self.apply(&update, change);
             }
-            self.set_client(client, snapshot, &mut change);
-            return change;
+            self.set_client(client, snapshot, change);
+            return;
         };
         let first = !self.loaded || changes.reset;
         if first || changes.thread {
             (self.settings.workspace_root, self.settings.windows_host) =
                 source::workspace(client, &snapshot.key, &data.thread);
-            self.set_settings(&mut change);
+            self.set_settings(change);
         }
         if first {
             self.loaded = true;
-            self.load(data, snapshot, &mut change);
+            self.load(data, snapshot, change);
         } else {
-            if changes.timeline && !self.moved(data, &mut change) {
-                self.load(data, snapshot, &mut change);
+            if changes.timeline && !self.moved(data, change) {
+                self.load(data, snapshot, change);
             }
             for id in &changes.items {
-                self.upsert(data, id, &mut change);
+                self.upsert(data, id, change);
             }
-            if changes.activity || changes.thread || changes.status {
-                let context = source::context(data, snapshot.has_more_history);
-                let update = self.timeline.set_context(context);
-                self.apply(&update, &mut change);
+            if self.seen.differs(data, snapshot.has_more_history) {
+                let seen = &mut self.seen;
+                let update = self.timeline.change_context(|context| {
+                    seen.update(context, data, snapshot.has_more_history)
+                });
+                self.apply(&update, change);
             }
-            for added in &changes.appended {
-                if let TextTarget::Item(id) = &added.target {
-                    self.append(data, id, added.range.start, &mut change);
-                }
+            self.add_text(data, changes, change);
+        }
+        self.follow_runs(data, change);
+        self.set_client(client, snapshot, change);
+    }
+
+    fn add_text(&mut self, data: &ChatData, changes: &ChatChanges, change: &mut ListChange) {
+        for added in &changes.appended {
+            if let TextTarget::Item(id) = &added.target {
+                self.append(data, id, added.range.start, change);
             }
         }
-        self.follow_runs(data, &mut change);
-        self.set_client(client, snapshot, &mut change);
-        change
     }
 
     fn load(&mut self, data: &ChatData, snapshot: &ChatSnapshot, change: &mut ListChange) {
         self.lengths.clear();
-        let context = source::context(data, snapshot.has_more_history);
+        let mut context = ChatContext::default();
+        self.seen = Seen::default();
+        self.seen
+            .update(&mut context, data, snapshot.has_more_history);
         let update = self.timeline.load(source::items(data), context);
         self.apply(&update, change);
     }
@@ -429,9 +528,39 @@ impl Open {
             .values()
             .filter(|run| wire(&run.status) != "queued");
         let latest = runs.max_by_key(|run| run.ordinal);
-        self.retry_run = latest
-            .filter(|run| run.workspace_preparation.is_some() && wire(&run.status) == "failed")
+        // A run that failed says by its error whether its workspace is why; one that was stopped
+        // before the agent started can only have been stopped there.
+        let can_go_local = self.chat.is_some() && restart::possible(data);
+        if can_go_local != self.can_go_local {
+            self.can_go_local = can_go_local;
+            self.redraw(change, |kind| matches!(kind, RowKind::WorktreeSetup(_)));
+        }
+        let retry_run = latest
+            .filter(|run| {
+                run.workspace_preparation.is_some()
+                    && match wire(&run.status).as_str() {
+                        "failed" => data.turn_items.values().any(|item| {
+                            matches!(&**item, Item::Error(error)
+                                if error.run_id.as_ref() == Some(&run.id)
+                                    && error.failure.code.as_deref()
+                                        == Some("workspace_preparation_failed"))
+                        }),
+                        "interrupted" => run.started_at.is_none(),
+                        _ => false,
+                    }
+            })
             .map(|run| run.id.as_str().to_owned());
+        if retry_run != self.retry_run {
+            self.retry_run = retry_run;
+            self.redraw(change, |kind| match kind {
+                RowKind::Event(event) => matches!(event.source.item, Item::RunInterruptResult(_)),
+                RowKind::Work(work) => {
+                    let mut items = work.entries.iter().map(|entry| &entry.source.item);
+                    items.any(|item| matches!(item, Item::Error(_)))
+                }
+                _ => false,
+            });
+        }
         let latest = latest.map(|run| (run.id.as_str().to_owned(), wire(&run.status)));
         if latest == self.latest {
             return;
@@ -464,31 +593,41 @@ impl Open {
     fn sample_state(&self) -> ChatState {
         let working = self.timeline.working();
         let (last_prompt, last_answer) = overview::latest(&self.timeline);
+        let (yours, waiting) = standing::waiting(&self.timeline, None);
         ChatState {
             loaded: true,
             live: true,
             working: working.is_working,
             running_run: working.running_run_id.as_ref().map(shared),
-            waiting: overview::waiting(&self.timeline),
+            waiting,
+            yours,
             last_prompt,
             last_answer,
             ..ChatState::default()
         }
     }
 
-    fn state(&self, snapshot: &ChatSnapshot) -> ChatState {
+    fn state(&self, client: &Client, snapshot: &ChatSnapshot) -> ChatState {
         let working = self.timeline.working();
         let data = snapshot.data.as_deref();
+        let server = client.server(&snapshot.key.server);
+        let server = server.as_deref();
+        let thread = &*snapshot.key.thread;
         let session = data.and_then(|data| {
             let instance = &data.thread.provider_instance_id;
             let mut sessions = data.provider_sessions.values().rev();
             sessions.find(|session| session.provider_instance_id == *instance)
         });
         let (last_prompt, last_answer) = overview::latest(&self.timeline);
+        let (yours, waiting) = standing::waiting(&self.timeline, server);
         ChatState {
             last_prompt,
             last_answer,
-            waiting: overview::waiting(&self.timeline),
+            needs: server.and_then(|server| standing::needs(server, thread)),
+            stop: data.and_then(|data| standing::stop(data, server)),
+            waiting,
+            yours,
+            rest: server.and_then(|server| standing::rest(server, thread, now())),
             loaded: data.is_some(),
             live: snapshot.status == SyncStatus::Live,
             deleted: snapshot.status == SyncStatus::Deleted,
@@ -519,6 +658,12 @@ fn now() -> i64 {
     })
 }
 
+fn only_text(changes: &ChatChanges) -> bool {
+    let rest =
+        changes.reset || changes.status || changes.thread || changes.activity || changes.timeline;
+    !rest && changes.items.is_empty() && changes.messages.is_empty() && !changes.appended.is_empty()
+}
+
 /// What a feed and its listeners in the client share.
 struct Shared {
     open: RefCell<Open>,
@@ -528,14 +673,30 @@ struct Shared {
 
 impl Shared {
     fn hear(&self, client: &Client, changes: &ChatChanges) {
+        // Text that comes in is by far the most frequent change, and says nothing about the rest.
+        if only_text(changes) && self.open.borrow().loaded {
+            let key = self.open.borrow().chat.clone();
+            let snapshot = key.and_then(|key| client.chat(&key));
+            if let Some(data) = snapshot.and_then(|snapshot| snapshot.data.clone()) {
+                self.change(|open, change| open.add_text(&data, changes, change));
+            }
+            return;
+        }
+        self.follow(client, |open, snapshot| {
+            open.hear(client, snapshot, changes)
+        });
+    }
+
+    /// Takes over what the client has now, and tells what differs in the rows and in the state.
+    fn follow(&self, client: &Client, take: impl FnOnce(&mut Open, &ChatSnapshot) -> ListChange) {
         let key = self.open.borrow().chat.clone();
         let Some(snapshot) = key.and_then(|key| client.chat(&key)) else {
             return;
         };
         let (change, state) = {
             let mut open = self.open.borrow_mut();
-            let change = open.hear(client, &snapshot, changes);
-            let state = open.state(&snapshot);
+            let change = take(&mut open, &snapshot);
+            let state = open.state(client, &snapshot);
             let differs = state != open.state;
             if differs {
                 open.state = state.clone();
@@ -761,6 +922,78 @@ impl ChatFeed {
         Some((Rc::clone(&self.shared), chat, thread))
     }
 
+    /// Where a picture or file is loaded from, for a while. `at` is the attachment, the path, or
+    /// the call whose output it is part of.
+    pub async fn asset(
+        this: Instance<Self>,
+        kind: ChatAssetKind,
+        at: String,
+        index: Option<f64>,
+    ) -> Result<ChatAddress, String> {
+        let (chat, resource) = this.with(|feed| feed.resource(kind, at, index))?;
+        let address =
+            live::command(|client| client.asset_address(chat.server.clone(), resource)).await?;
+        let expires = address.expires_at.duration_since(std::time::UNIX_EPOCH);
+        Ok(ChatAddress {
+            url: address.url,
+            expires_at: expires.map_or(0.0, |at| at.as_secs_f64() * 1000.0),
+        })
+    }
+
+    /// Saves a picture or file at a path the user chose.
+    pub async fn save_asset(
+        this: Instance<Self>,
+        kind: ChatAssetKind,
+        at: String,
+        index: Option<f64>,
+        to: String,
+    ) -> Result<(), String> {
+        let (chat, resource) = this.with(|feed| feed.resource(kind, at, index))?;
+        let client = live::client().ok_or("Not connected to a server.")?;
+        let mut steps = client.save_asset(chat.server.clone(), resource, to.into());
+        while let Some(step) = steps.next().await {
+            match step {
+                FeedEvent::Value(SaveStep::Saved) => return Ok(()),
+                FeedEvent::Value(SaveStep::Received { .. }) | FeedEvent::Restarted => {}
+                FeedEvent::Failed(error) => return Err(error.to_string()),
+            }
+        }
+        Err("The connection to the server was lost.".to_owned())
+    }
+
+    fn resource(
+        &self,
+        kind: ChatAssetKind,
+        at: String,
+        index: Option<f64>,
+    ) -> Result<(ChatKey, AssetResource), String> {
+        let open = self.shared.open.borrow();
+        let chat = open.chat.clone().ok_or("Not connected to a server.")?;
+        let thread = &*chat.thread;
+        let resource = match kind {
+            ChatAssetKind::Attachment => {
+                serde_json::json!({ "_tag": "attachment", "attachmentId": at })
+            }
+            ChatAssetKind::File => {
+                serde_json::json!({ "_tag": "media-file", "threadId": thread, "path": at })
+            }
+            ChatAssetKind::Output => {
+                // Rows of a forked chat belong to the chat they came from.
+                let source = open.timeline.item(&at);
+                let thread = source.map_or(thread, |source| source.source_thread_id.as_str());
+                #[expect(
+                    clippy::cast_sign_loss,
+                    clippy::cast_possible_truncation,
+                    reason = "a small index"
+                )]
+                let index = index.unwrap_or_default().max(0.0) as u64;
+                serde_json::json!({ "_tag": "tool-output-image", "threadId": thread, "itemId": at, "index": index })
+            }
+        };
+        let resource = serde_json::from_value(resource).map_err(|error| error.to_string())?;
+        Ok((chat, resource))
+    }
+
     /// Loads older turns.
     pub fn load_earlier(&self) {
         let chat = self.shared.open.borrow().chat.clone();
@@ -781,7 +1014,7 @@ impl ChatFeed {
     /// The whole text of a message or a plan.
     pub fn text(&self, item: String) -> Option<SharedString> {
         let open = self.shared.open.borrow();
-        match &open.timeline.item(&item)?.item {
+        match &open.timeline.entry(&item)?.item {
             Item::UserMessage(prompt) => Some(shared(&prompt.text)),
             item => source::text(item).map(shared),
         }
@@ -792,16 +1025,26 @@ impl ChatFeed {
         overview::marks(&self.shared.open.borrow().timeline)
     }
 
-    /// Looks for a text in the whole chat: the match `step` after the one of an item.
+    /// Looks for a text in the whole chat: the match `step` after the one of an item, or the first
+    /// one from a row on.
     pub async fn find(
         this: Instance<Self>,
         query: String,
         item: Option<String>,
         occurrence: f64,
         step: f64,
+        row: Option<String>,
     ) -> Result<ChatHit, String> {
+        let from_row = |row: String| {
+            this.with(|feed| overview::message_from(&feed.shared.open.borrow().timeline, &row))
+        };
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let (from, step) = (item.map(|item| (item, occurrence as u64)), step as i64);
+        let from = match item {
+            Some(item) => Some((item, occurrence as u64)),
+            None => row.and_then(from_row).map(|item| (item, 0)),
+        };
+        #[allow(clippy::cast_possible_truncation)]
+        let step = step as i64;
         let chat = this.with(|feed| feed.shared.open.borrow().chat.clone());
         match chat {
             Some(chat) => overview::search(chat, &query, from.as_ref(), step).await,
@@ -812,17 +1055,38 @@ impl ChatFeed {
         }
     }
 
-    /// Ends the preparation of the chat's new worktree.
-    pub async fn cancel_setup(this: Instance<Self>) -> Result<(), String> {
+    /// Ends the preparation of the chat's new worktree. Whether it was still going on.
+    pub async fn cancel_setup(this: Instance<Self>) -> Result<bool, String> {
         let chat = this.with(ChatFeed::command)?.0;
         let input = serde_json::json!({ "threadId": &*chat.thread });
         let input: WorktreeSetupCancelInput =
             serde_json::from_value(input).map_err(|error| error.to_string())?;
-        live::command(|client| {
+        let done = live::command(|client| {
             client.call::<methods::WorktreeSetupCancel>(chat.server.clone(), &input)
         })
         .await?;
-        Ok(())
+        Ok(done.cancelled)
+    }
+
+    /// Starts a new chat again in the project's own folder instead of its worktree. Gives the id
+    /// of the chat that takes its place, or nothing when the worktree was ready meanwhile.
+    pub async fn work_locally(this: Instance<Self>) -> Result<Option<String>, String> {
+        let (chat, setup) = this.with(|feed| {
+            let chat = feed.command()?.0;
+            Ok::<_, String>((chat, feed.shared.open.borrow().setup.clone()))
+        })?;
+        let client = live::client().ok_or_else(|| "Not connected to a server.".to_owned())?;
+        let snapshot = client.chat(&chat);
+        let data = snapshot
+            .and_then(|snapshot| snapshot.data.clone())
+            .ok_or_else(|| "The chat is still loading.".to_owned())?;
+        let running = setup.is_some_and(|setup| wire(&setup.phase) == "running");
+        if running && !ChatFeed::cancel_setup(this).await? {
+            return Ok(None);
+        }
+        // The message must arrive although the chat it came from is no longer on screen.
+        let work = live::keep_running(async move { restart::in_project_folder(chat, &data).await });
+        work.await.map(Some)
     }
 
     /// Stops the work in progress.
@@ -830,6 +1094,52 @@ impl ChatFeed {
         this.with(ChatFeed::command)?
             .send(ThreadCommand::Interrupt { run: None })
             .await
+    }
+
+    /// Ends the processes of an agent that does not answer a stop. Says what came of it when that
+    /// is not simply the end.
+    pub async fn force_stop(this: Instance<Self>, run: String) -> Result<Option<String>, String> {
+        let chat = this.with(ChatFeed::command)?.0;
+        let input = serde_json::json!({ "threadId": &*chat.thread, "runId": run });
+        let input: OrchestrationV2ForceStopThreadInput =
+            serde_json::from_value(input).map_err(|error| error.to_string())?;
+        let done = live::command(|client| {
+            client.call::<methods::ForceStopThread>(chat.server.clone(), &input)
+        })
+        .await?;
+        Ok(match done.outcome {
+            Outcome::Killed | Outcome::Released => None,
+            Outcome::Releasing => Some("The agent is still shutting down.".to_owned()),
+            Outcome::Shared => Some(match done.shared_with_thread_ids.len() {
+                0 => "The agent process kept running. It is shared with other working threads. Stop those to free it.".to_owned(),
+                1 => "The agent process kept running. It is shared with 1 working thread. Stop that thread to free it.".to_owned(),
+                count => format!("The agent process kept running. It is shared with {count} working threads. Stop those to free it."),
+            }),
+        })
+    }
+
+    /// Ends the rest of the chat: wakes it, takes it back from the settled ones, or notes that
+    /// the user saw it wake.
+    pub async fn resume(this: Instance<Self>) -> Result<(), String> {
+        let (rest, commands) = this.with(|feed| {
+            let rest = feed.shared.open.borrow().state.rest.clone();
+            feed.command().map(|commands| (rest, commands))
+        })?;
+        let command = match rest.map(|rest| rest.kind) {
+            None => return Ok(()),
+            Some(ChatRestKind::Snoozed) => ThreadCommand::Unsnooze,
+            Some(ChatRestKind::Settled) => ThreadCommand::Unsettle {
+                restore_unsettled_at: None,
+            },
+            Some(ChatRestKind::Woke) => ThreadCommand::Visit {
+                visited_at: serde_json::from_value(serde_json::json!(
+                    jiff::Timestamp::now().to_string()
+                ))
+                .map_err(|error| error.to_string())?,
+                opened: true,
+            },
+        };
+        commands.send(command).await
     }
 
     /// Prepares the worktree of a run again.
@@ -859,8 +1169,13 @@ impl ChatFeed {
         this.with(ChatFeed::command)?.send(command).await
     }
 
-    /// Makes a new chat that goes on after a turn, or after the newest one, and gives its id.
-    pub async fn fork(this: Instance<Self>, run: Option<String>) -> Result<String, String> {
+    /// Makes a new chat that goes on after a turn, or after the newest one, and gives its id. An
+    /// `aside` stays beside this one.
+    pub async fn fork(
+        this: Instance<Self>,
+        run: Option<String>,
+        aside: bool,
+    ) -> Result<String, String> {
         let chat = this.with(ChatFeed::command)?.0;
         let target = vanish_client::new_id();
         let point = run.map_or_else(
@@ -875,6 +1190,7 @@ impl ChatFeed {
             "sourceThreadId": &*chat.thread,
             "targetThreadId": &*target,
             "sourcePoint": point,
+            "sideChat": aside,
         });
         let command: OrchestrationV2Command =
             serde_json::from_value(command).map_err(|error| error.to_string())?;
@@ -935,7 +1251,7 @@ impl Commands {
 /// Follows the preparation of a chat's new worktree. A chat without one hears nothing.
 fn watch_setup(chat: &ChatKey, shared: &Rc<Shared>) -> Option<Listening> {
     let client = live::client()?;
-    let input = serde_json::json!({ "threadId": &*chat.thread });
+    let input = serde_json::json!({ "threadId": &*chat.thread, "includeProjectCheck": true });
     let input: WorktreeSetupSubscribeInput = serde_json::from_value(input).ok()?;
     let feed: Feed<Option<WorktreeSetupSnapshot>> =
         client.watch::<methods::SubscribeWorktreeSetup>(chat.server.clone(), &input);
@@ -947,8 +1263,9 @@ fn watch_setup(chat: &ChatKey, shared: &Rc<Shared>) -> Option<Listening> {
         let Some(shared) = weak.upgrade() else { return };
         // A child chat that starts to wait for the user changes only the list of chats.
         let list = changes.servers.get(&chat.server);
+        let config = list.is_some_and(|list| list.config);
         let mut touched =
-            list.is_some_and(|list| list.config || !list.chats.is_empty() || list.chats_reset);
+            config || list.is_some_and(|list| !list.chats.is_empty() || list.chats_reset);
         if changes.feeds.contains(&feed.id) {
             while let Some(event) = feed.try_next() {
                 if let FeedEvent::Value(setup) = event {
@@ -957,8 +1274,15 @@ fn watch_setup(chat: &ChatKey, shared: &Rc<Shared>) -> Option<Listening> {
                 }
             }
         }
-        if let (true, Some(snapshot)) = (touched, client.chat(&chat)) {
-            shared.change(|open, change| open.set_client(client, &snapshot, change));
+        if touched {
+            shared.follow(client, |open, snapshot| {
+                let mut change = ListChange::default();
+                open.set_client(client, snapshot, &mut change);
+                if config {
+                    open.renamed(&mut change);
+                }
+                change
+            });
         }
     }))
 }
