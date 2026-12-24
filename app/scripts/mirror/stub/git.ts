@@ -99,7 +99,7 @@ export interface WorkspaceState {
 }
 export interface ChatRepository { path: string; name: string; /** Its branch, or what is wrong. */ detail: string; failed: boolean; insertions: number; deletions: number; pinned: boolean }
 export interface RepositoriesState { shown: ChatRepository[]; others: TrackedRepository[]; reading: boolean; /** The chat has a folder of its own with a worktree of each. */ ownFolder: boolean; adding?: string | null; /** Whether there is anything to list. */ offered: boolean }
-export interface LayoutCommand { kind: "create" | "remove"; command: string; approved: boolean }
+export interface WorktreeCommand { kind: "create" | "remove"; command: string; approved: boolean }
 export interface LeftWorktree { folder: string; path: string; /** Deleting it loses changes. */ uncommitted: boolean }
 
 // Invented data
@@ -110,7 +110,7 @@ export interface SampleRepository {
   files: SampleFile[]; comparedWith?: string | null; insertions: number; deletions: number; branches: SampleBranch[];
 }
 export interface SampleChat { server: string; thread: string; project: string; worktree?: string | null; branch?: string | null; running: boolean; ran: boolean; updatedAt: number }
-export interface SampleProject { server: string; project: string; folder: string; repositories: TrackedRepository[]; worktreeByDefault: boolean; fromOriginByDefault: boolean; /** It holds the chats without a project. */ scratch?: boolean | null; commands: LayoutCommand[] }
+export interface SampleProject { server: string; project: string; folder: string; repositories: TrackedRepository[]; worktreeByDefault: boolean; fromOriginByDefault: boolean; /** It holds the chats without a project. */ scratch?: boolean | null; commands: WorktreeCommand[] }
 /** Repositories, chats and projects take the place of those with the same name; what is left out stays. */
 export interface GitSample {
   repositories?: SampleRepository[]; chats?: SampleChat[]; projects?: SampleProject[];
@@ -175,12 +175,14 @@ const taken = () => { const text = fail; fail = null; return text; };
 const change = (key: string, patch: Partial<SampleRepository>) => { repositories.set(key, { ...repositories.get(key)!, ...patch }); post(); };
 
 export class Checkout {
+  dispose() {}
   constructor(private place: GitPlace) {}
   now(): CheckoutState { return stateOf(this.place); }
   onChange(listener: (state: CheckoutState) => void): () => void { return watch(() => stateOf(this.place), listener); }
 }
 const chosenOf = (place: GitPlace) => { const out = excluded.get(keyOf(place)) ?? new Set<string>(); return (statusOf(place)?.files ?? []).filter((file) => !out.has(file.path)); };
 export class CommitFiles {
+  dispose() {}
   constructor(private place: GitPlace) {}
   now(): CommitState {
     const status = statusOf(this.place), chosen = chosenOf(this.place);
@@ -201,6 +203,7 @@ const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g
 const cleanName = (text: string) => text.trim().replace(/\s+/g, "-");
 const samePath = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").replaceAll("\\", "/").toLowerCase() === (b ?? "").replaceAll("\\", "/").toLowerCase();
 export class Branches {
+  dispose() {}
   private query = ""; private pages = 1;
   constructor(private place: GitPlace, private forWorktree: boolean) {}
   private all() {
@@ -234,6 +237,7 @@ export class Branches {
   retry() { statusError = null; post(); }
 }
 export class Workspace {
+  dispose() {}
   constructor(private place: GitPlace) {}
   now(): WorkspaceState {
     const chat = chatOf(this.place), project = projectOf(this.place), at = project ? repositories.get(this.place.server + "/" + project.folder) : undefined;
@@ -249,6 +253,7 @@ export class Workspace {
   onChange(listener: (state: WorkspaceState) => void): () => void { return watch(() => this.now(), listener); }
 }
 export class ChatRepositories {
+  dispose() {}
   constructor(private server: string, private thread: string) {}
   now(): RepositoriesState {
     const chat = chats.get(this.server + "/" + this.thread), project = chat ? projects.get(this.server + "/" + chat.project) : undefined, pinned = pins.get(this.server + "/" + this.thread) ?? new Set<string>();
@@ -326,8 +331,8 @@ export const Git = {
   async createBranch(place: GitPlace, name: string): Promise<PickedBranch> { sent.push({ command: "createBranch", value: { name, folder: folderOf(place) } }); return pick(place, name, false, true); },
   /** Puts the chat's folder back on the branch the chat last ran on. */
   async restoreBranch(place: GitPlace): Promise<void> { await pick(place, chatOf(place)!.branch!, false, false); },
-  async layoutCommands(server: string, project: string): Promise<LayoutCommand[]> { return projects.get(server + "/" + project)?.commands ?? []; },
-  async approveLayoutCommands(server: string, project: string, commands: LayoutCommand[]): Promise<void> {
+  async layoutCommands(server: string, project: string): Promise<WorktreeCommand[]> { return projects.get(server + "/" + project)?.commands ?? []; },
+  async approveLayoutCommands(server: string, project: string, commands: WorktreeCommand[]): Promise<void> {
     sent.push({ command: "approve", value: commands }); const why = taken(); if (why) throw why;
     const at = projects.get(server + "/" + project)!; projects.set(server + "/" + project, { ...at, commands: at.commands.map((item) => ({ ...item, approved: true })) });
   },

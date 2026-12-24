@@ -18,7 +18,9 @@ use vanish_client::git::worktree::{Used, same};
 
 use super::folders::{self, Folder};
 use super::world::{Chat, Project};
-use super::{GitActionKind, LayoutCommand, LayoutCommandKind, TrackedRepository, queries, views};
+use super::{
+    GitActionKind, TrackedRepository, WorktreeCommand, WorktreeCommandKind, queries, views,
+};
 use crate::live;
 
 /// A changed file of an invented repository.
@@ -87,7 +89,7 @@ pub struct SampleProject {
     /// It holds the chats without a project.
     pub scratch: Option<bool>,
     /// What it runs for its worktrees.
-    pub commands: Vec<LayoutCommand>,
+    pub commands: Vec<WorktreeCommand>,
 }
 
 /// Repositories, chats and projects take the place of those with the same name; what is left out
@@ -530,10 +532,10 @@ fn on_project(
 }
 
 fn commands(project: &SampleProject) -> Value {
-    let command = |item: &LayoutCommand| {
+    let command = |item: &WorktreeCommand| {
         let kind = match item.kind {
-            LayoutCommandKind::Create => "create",
-            LayoutCommandKind::Remove => "remove",
+            WorktreeCommandKind::Create => "create",
+            WorktreeCommandKind::Remove => "remove",
         };
         json!({ "kind": kind, "command": item.command, "approved": item.approved })
     };
