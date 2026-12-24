@@ -2,6 +2,7 @@
 import { computed, Text, untracked, View, windowSize, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
+import { BrowserHost } from "../features/preview";
 import { SettingsActions, SettingsContent } from "../features/settings";
 import { TerminalDrawer } from "../features/terminal";
 import { ScriptCommands, ThreadPanel } from "../features/thread-panel";
@@ -218,6 +219,9 @@ function Body() {
               </Slot>
             </View>
           </If>
+          <Slot name="Browser">
+            <BrowserHost chat={target().chat} server={target().server} projectId={target().projectId} />
+          </Slot>
         </View>
       )}
     </If>

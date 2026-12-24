@@ -4,10 +4,11 @@
 use std::cell::{Cell, RefCell};
 use std::future::poll_fn;
 use std::pin::Pin;
-use std::rc::Rc;
 use std::task::{Poll, Waker};
 
 use nsh_core::prelude::*;
+
+use crate::live;
 
 type Task = Pin<Box<dyn Future<Output = ()>>>;
 
@@ -63,30 +64,19 @@ impl Work {
     }
 }
 
-/// The TSX functions that hear that something changed; they read what it is themselves.
+/// The TSX functions that hear that an instance changed; they read what it is themselves. They live
+/// as long as the instance: a `Stop` would go with the component that happened to make it.
 #[derive(Default)]
-pub struct Listeners {
-    next: Cell<u64>,
-    all: RefCell<Vec<(u64, Callback<()>)>>,
-}
+pub struct Listeners(RefCell<Vec<Callback<()>>>);
 
 impl Listeners {
-    /// Adds `listener` until the returned function is called.
-    pub fn add(self: &Rc<Self>, listener: Callback<()>) -> Stop {
-        let id = self.next.get();
-        self.next.set(id + 1);
-        self.all.borrow_mut().push((id, listener));
-        let listeners = Rc::downgrade(self);
-        Stop::new(move || {
-            if let Some(listeners) = listeners.upgrade() {
-                listeners.all.borrow_mut().retain(|(held, _)| *held != id);
-            }
-        })
+    pub fn add(&self, listener: Callback<()>) {
+        self.0.borrow_mut().push(listener);
     }
 
     pub fn post(&self) {
-        for (_, listener) in self.all.borrow().iter() {
-            listener.post(());
+        for listener in self.0.borrow().iter() {
+            live::tell(listener, ());
         }
     }
 }

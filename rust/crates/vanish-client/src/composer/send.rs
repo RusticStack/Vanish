@@ -46,6 +46,10 @@ pub struct Outgoing {
 }
 
 /// Where a message goes.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "there is one at a time, for the message being sent"
+)]
 #[derive(Debug, Clone)]
 pub enum OutgoingTarget {
     Chat(Id),

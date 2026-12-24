@@ -1,5 +1,5 @@
 // What the thread panel shows. Rust works it out; tests and pictures bring invented data.
-import { cleanup, computed, effect, signal, untracked, type Accessor } from "nsh";
+import { cleanup, computed, effect, linkedSignal, signal, untracked, type Accessor } from "nsh";
 import { DevServers, Live, ThreadPanelFeed, type DevServer, type ThreadPanelState } from "vanish-native";
 import { chatKey, type ChatRef } from "../../shell/api";
 import { fixturePanel, fixtureServers } from "./fixture";
@@ -22,18 +22,17 @@ const besideKey = ({ chat, server, projectId }: Beside) => (chat ? chatKey(chat)
 const MINUTE = 60_000;
 
 const livePanel: FollowPanel = (beside) => {
-  const state = signal<ThreadPanelState | null>(null);
   const key = computed(() => besideKey(beside));
+  const feed = computed(() => (key(), untracked(() => new ThreadPanelFeed(beside.server, beside.chat?.thread, beside.projectId))));
+  const state = linkedSignal<ThreadPanelState | null>(() => feed().now());
   effect(() => {
-    key();
-    const feed = untracked(() => new ThreadPanelFeed(beside.server, beside.chat?.thread, beside.projectId));
-    state.set(feed.now());
-    const stop = feed.onChange(state.set);
-    const timer = setInterval(() => feed.refresh(), MINUTE);
+    const followed = feed();
+    const stop = followed.onChange(state.set);
+    const timer = setInterval(() => followed.refresh(), MINUTE);
     cleanup(() => {
       clearInterval(timer);
       stop();
-      feed.dispose();
+      followed.dispose();
     });
   });
   return state;

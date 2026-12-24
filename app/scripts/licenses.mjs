@@ -45,6 +45,10 @@ for (const [part, manifest, root] of [["app", "ext/vanish-native/Cargo.toml", "v
   }
 }
 add("app", { name: "Inter", version: "", license: "OFL-1.1", url: "https://github.com/rsms/inter", text: readFileSync(join(app, "assets/fonts/Inter-LICENSE.txt"), "utf8").trim() });
+// What the browser runs inside pages.
+const embedded = (folder) => notice(join(app, "../rust/crates/vanish-preview/src", folder));
+add("server", { name: "Playwright", version: "1.64.1", license: "Apache-2.0", url: "https://github.com/microsoft/playwright", text: embedded("playwright") });
+add("server", { name: "react-grab", version: "0.1.44", license: "MIT", url: "https://github.com/aidenybai/react-grab", text: embedded("react-grab") });
 const nsh = process.argv[2];
 if (nsh && existsSync(nsh)) add("app", { name: "Native Shell", version: "", license: "See the notice", url: "", text: notice(nsh) });
 

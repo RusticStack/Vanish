@@ -5,6 +5,8 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 
+use crate::live;
+
 pub struct Part<T> {
     value: RefCell<T>,
     next: Cell<u64>,
@@ -31,7 +33,7 @@ impl<T: JsValue + Clone + PartialEq + 'static> Part<T> {
             return;
         }
         for (_, listener) in self.listeners.borrow().iter() {
-            listener.post(value.clone());
+            live::tell(listener, value.clone());
         }
         self.value.replace(value);
     }
