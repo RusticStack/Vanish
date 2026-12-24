@@ -1,7 +1,7 @@
 // Where the pictures and files of a chat are loaded from.
 import { Clipboard, computed, effect, linkedSignal, openUrl } from "nsh";
 import { ChatFeed, type ChatAddress, type ChatAssetKind } from "vanish-native";
-import { attempt, chatKey, saveAs, shareAs } from "../../shell/api";
+import { attempt, chatKey, client, saveAs, shareAs } from "../../shell/api";
 import { copyReference } from "../../shell/copy";
 import { fullPath, openFile, relativePath } from "../../shell/files";
 import { onPhone, toast, type MenuEntry } from "../../ui";
@@ -82,12 +82,22 @@ export function loading(view: ChatView, asset: () => Asset) {
       },
     );
   };
-  effect(() => {
-    name();
+  const begin = () => {
     const wanted = once(asset);
     asked += 1;
     retried = wanted.kind === "web";
     if (!retried) ask(wanted, false);
+  };
+  effect(() => {
+    name();
+    begin();
+  });
+  const connected = computed(() => !client().connections().some((one) => one.server === view.chat?.server && !one.connected));
+  // What could not load without the server gets another try once that is back.
+  effect(() => {
+    if (!connected() || !once(failed)) return;
+    failed.set(false);
+    begin();
   });
   return {
     src,
