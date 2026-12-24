@@ -291,7 +291,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     let store = Store::open(db.clone()).await?;
     db.migrate(task_folders::SCHEMA).await?;
 
-    let replay = environment_variable(replay::ENV).is_some_and(|value| value == "1");
+    let replay = replay::runs_alone(|name| environment_variable(name)?.into_string().ok());
     let (settings, keybindings, environment, stored, providers) = blocking({
         let data = paths.clone();
         let paths = paths.clone();

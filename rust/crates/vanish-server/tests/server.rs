@@ -96,6 +96,62 @@ fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
     program.end();
 }
 
+fn assert_only_replay(config: &Value) {
+    let (replay, others): (Vec<_>, Vec<_>) = config["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .partition(|provider| provider["instanceId"] == "devReplay");
+    assert_eq!(replay[0]["displayName"], "Replay (dev)");
+    assert!(!others.is_empty());
+    for other in others {
+        assert_eq!(other["availability"], "unavailable");
+        assert_eq!(other["installed"], false);
+        assert_eq!(
+            other["unavailableReason"],
+            "This server only runs the replay agent."
+        );
+    }
+}
+
+/// Programs with the vendors' names are found here, and write down that they were started.
+#[cfg(debug_assertions)]
+#[test]
+fn a_development_build_starts_no_vendor_program_without_being_told() {
+    let folders = Folders::new();
+    let (programs, started) = (folders.path("programs"), folders.path("started"));
+    std::fs::create_dir(&programs).unwrap();
+    for name in ["claude", "codex", "agy"] {
+        let (file, text) = if cfg!(windows) {
+            let text = format!("@echo {name}>>\"{}\"\r\n", started.display());
+            (format!("{name}.cmd"), text)
+        } else {
+            let text = format!("#!/bin/sh\necho {name} >> '{}'\n", started.display());
+            (name.to_owned(), text)
+        };
+        let file = programs.join(file);
+        std::fs::write(&file, text).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    let program = folders.start_with(|command| {
+        let path = std::env::join_paths(
+            std::iter::once(programs.clone()).chain(std::env::split_paths(&Folders::search_path())),
+        );
+        command.env("PATH", path.unwrap()).env_remove("VANISH_REPLAY");
+    });
+    let peer = Peer::connect(&program);
+    assert_only_replay(&peer.call::<m::ServerGetConfig>(json!({})).unwrap());
+    // Even when a person asks for it.
+    let _ = peer.call::<m::ServerRefreshProviders>(json!({}));
+    assert_only_replay(&peer.call::<m::ServerGetConfig>(json!({})).unwrap());
+    program.end();
+    assert!(!started.exists(), "{}", std::fs::read_to_string(&started).unwrap());
+}
+
 #[test]
 fn a_message_becomes_a_turn_with_an_answer() {
     let folders = Folders::new();
@@ -103,16 +159,7 @@ fn a_message_becomes_a_turn_with_an_answer() {
     let program = folders.start();
     let peer = Peer::connect(&program);
     let config = peer.call::<m::ServerGetConfig>(json!({})).unwrap();
-    let (replay, others): (Vec<_>, Vec<_>) = config["providers"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .partition(|provider| provider["instanceId"] == "devReplay");
-    assert_eq!(replay[0]["displayName"], "Replay (dev)");
-    assert!(
-        others.iter().all(|provider| provider["availability"] == "unavailable"),
-        "a replay server must not start the user's programs: {others:?}"
-    );
+    assert_only_replay(&config);
 
     let created = peer
         .call::<m::ProjectsMutate>(json!({

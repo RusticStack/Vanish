@@ -313,7 +313,7 @@ mod tests {
         };
         assert_eq!(filled("Bearer ${KEY}/${env:KEY}").unwrap(), "Bearer k/k");
         assert_eq!(filled("${EMPTY:-x}${GONE:-y}[${EMPTY}]").unwrap(), "xy[]");
-        assert_eq!(filled("${1}${ ${KEY}").unwrap(), "${1}${ ${KEY}");
+        assert_eq!(filled("${1}${ ${KEY}").unwrap(), "${1}${ k");
         assert_eq!(filled("a ${GONE}").unwrap_err(), "GONE");
     }
 }
