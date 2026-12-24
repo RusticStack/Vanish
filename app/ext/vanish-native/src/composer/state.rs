@@ -115,6 +115,30 @@ pub struct Local {
     listening: Vec<Listening>,
 }
 
+impl Local {
+    /// What is to be there after a restart.
+    pub fn unsent(&self, files: Vec<logic::Prepared>) -> logic::Unsent {
+        logic::Unsent {
+            files,
+            selection: self.selection.get(),
+            runtime_mode: self.runtime_mode.get(),
+            interaction_mode: self.interaction_mode.get(),
+        }
+    }
+
+    /// Chooses what was chosen before the restart, except where the user chose since.
+    pub fn choose_again(&mut self, unsent: &logic::Unsent) {
+        fn again<T: Clone + PartialEq>(choices: &mut Choices<T>, before: Option<&T>) {
+            if let (None, Some(before)) = (choices.get(), before) {
+                choices.choose(before.clone());
+            }
+        }
+        again(&mut self.selection, unsent.selection.as_ref());
+        again(&mut self.runtime_mode, unsent.runtime_mode.as_ref());
+        again(&mut self.interaction_mode, unsent.interaction_mode.as_ref());
+    }
+}
+
 struct Child {
     thread: Id,
     title: String,
@@ -702,14 +726,17 @@ impl Shared {
 
     pub fn choose_selection(&self, selection: logic::Selection) {
         self.local.borrow_mut().selection.choose(selection);
+        self.keep();
     }
 
     pub fn choose_runtime_mode(&self, mode: RuntimeMode) {
         self.local.borrow_mut().runtime_mode.choose(mode);
+        self.keep();
     }
 
     pub fn choose_interaction_mode(&self, mode: ProviderInteractionMode) {
         self.local.borrow_mut().interaction_mode.choose(mode);
+        self.keep();
     }
 
     pub fn finish_selection(&self, selection: &logic::Selection, taken: bool) {
@@ -734,5 +761,7 @@ impl Shared {
         local.selection = Choices::default();
         local.runtime_mode = Choices::default();
         local.interaction_mode = Choices::default();
+        drop(local);
+        self.keep();
     }
 }

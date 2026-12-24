@@ -2,7 +2,7 @@
 // runs; the drawers also in the app's storage, so that tabs and splits are there again.
 import { signal, Storage, untracked } from "nsh";
 import type { TerminalCommand } from "vanish-native";
-import { chatKey, client, findThread, focusRegion, navigate, route, setTerminalOpen, type ChatRef } from "../../shell/api";
+import { chatKey, client, findThread, focusRegion, navigate, onPanelsOf, route, setTerminalOpen, type ChatRef } from "../../shell/api";
 import { newChat } from "../../shell/new-chat";
 import { add, EMPTY, terminalsOf, type Layout } from "./layout";
 
@@ -89,7 +89,7 @@ export function setClosing(home: Home, terminal: string, on: boolean) {
 export function showTerminal(chat: ChatRef, terminal: string) {
   navigate({ name: "chat", chat });
   change(chatKey(chat), (layout) => add(layout, terminal));
-  setTerminalOpen(true);
+  onPanelsOf(chatKey(chat), () => setTerminalOpen(true));
   // A drawer that was open already.
   focusRegion("terminal");
 }

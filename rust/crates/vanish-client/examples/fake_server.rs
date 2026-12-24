@@ -298,8 +298,10 @@ async fn main() {
         let fake = fake.clone();
         tokio::spawn(async move {
             let mut beat = tokio::time::interval(Duration::from_millis(1000 / pieces));
-            for count in 1.. {
+            let mut count = 0_u64;
+            loop {
                 beat.tick().await;
+                count += 1;
                 if pieces == 1 {
                     println!("sent {}", UNIX_EPOCH.elapsed().unwrap().as_micros());
                 }
