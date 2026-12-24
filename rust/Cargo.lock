@@ -2171,6 +2171,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "vanish-textgen"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "dunce",
+ "flate2",
+ "jiff",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+ "vanish-acp",
+ "vanish-claude",
+ "vanish-codex",
+ "vanish-contracts",
+ "vanish-git",
+ "vanish-github",
+]
+
+[[package]]
 name = "vanish-timeline"
 version = "0.1.0"
 dependencies = [
