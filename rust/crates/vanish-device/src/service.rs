@@ -654,7 +654,10 @@ impl Devices {
             tokio::spawn(async move {
                 let ended = devices.boot(&avd, &cancel).await;
                 devices.change(|found| {
-                    found.work.remove(&avd.id);
+                    // Somebody may turn it off already.
+                    if matches!(found.work.get(&avd.id), Some(Work::Starting { .. })) {
+                        found.work.remove(&avd.id);
+                    }
                     if let Err(error) = ended {
                         tracing::info!(avd = avd.id, error = error.message, "an emulator did not start");
                         found.failures.insert(avd.id, error);
@@ -703,14 +706,16 @@ impl Devices {
         };
         let name = &avd.name;
         let error = tokio::select! {
-            _ = ready => return Ok(()),
-            _ = started.ended() => {
-                return Err(started.failure(&format!("{name} did not start.")));
-            }
+            // First: who turned it off waits for it, also when it became ready meanwhile.
+            biased;
             () = cancel.notified() => problem(
                 Reason::NotReady,
                 format!("{name} was turned off before it had started."),
             ),
+            _ = ready => return Ok(()),
+            _ = started.ended() => {
+                return Err(started.failure(&format!("{name} did not start.")));
+            }
             () = tokio::time::sleep(START_WITHIN) => {
                 started.failure(&format!("{name} did not start within four minutes."))
             }
@@ -735,13 +740,14 @@ impl Devices {
         self.follow();
         let console = self.change(|found| {
             found.sessions.retain(|session| session.of.device_id != device.id);
+            let device = found.device(&device.id)?;
             match found.work.get(&device.id) {
-                Some(Work::Starting { cancel, .. }) => {
+                Some(Work::Starting { cancel, .. }) if device.state != DeviceState::Ready => {
                     cancel.notify_one();
                     None
                 }
                 Some(Work::Stopping) => None,
-                None => {
+                _ => {
                     let serial = device.serial.clone()?;
                     found.work.insert(device.id.clone(), Work::Stopping);
                     Some((found.adb.clone(), serial))
@@ -755,7 +761,8 @@ impl Devices {
         let off = states.wait_for(|state| {
             let mut devices = state.devices.iter();
             // While it stops, only its serial number tells whether it is still there.
-            !devices.any(|one| one.id == device.id && one.serial.is_some())
+            let on = |one: &DeviceSummary| one.serial.is_some() || one.state == DeviceState::Starting;
+            !devices.any(|one| one.id == device.id && on(one))
         });
         let off = tokio::time::timeout(STOP_WITHIN, off).await.is_ok();
         if console.is_some() {

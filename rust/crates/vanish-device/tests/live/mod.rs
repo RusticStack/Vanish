@@ -246,10 +246,10 @@ impl Live {
         let detail = self.act(DeviceAction::SetNetwork { value: true }).await;
         assert_eq!(detail.network, Some(true));
         self.act(DeviceAction::SetReduceMotion { value: false }).await;
-        for value in before.text_size {
+        if let Some(value) = before.text_size {
             self.act(DeviceAction::SetTextSize { value }).await;
         }
-        for value in before.appearance {
+        if let Some(value) = before.appearance {
             self.act(DeviceAction::SetAppearance { value }).await;
         }
         self.act(DeviceAction::SetLocation { latitude: 52.52, longitude: 13.405 }).await;

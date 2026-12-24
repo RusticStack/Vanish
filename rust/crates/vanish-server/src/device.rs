@@ -27,8 +27,11 @@ pub(crate) fn start(paths: &DataPaths, settings: &Settings) -> Devices {
     devices
 }
 
+/// Settings that cannot be read leave everything as it is, which at the start is switched off.
 fn configure(devices: &Devices, settings: &Settings) {
-    let settings = settings.settings();
+    let Ok(settings) = settings.get() else {
+        return;
+    };
     devices.configure(
         settings.enable_device_support,
         settings.enable_agent_device_access,
@@ -38,8 +41,11 @@ fn configure(devices: &Devices, settings: &Settings) {
 /// Takes over the settings after each change.
 pub(crate) async fn follow_settings(devices: Devices, settings: Arc<Settings>) {
     let mut changes = settings.subscribe();
-    while !matches!(changes.recv().await, Err(RecvError::Closed)) {
+    loop {
         configure(&devices, &settings);
+        if matches!(changes.recv().await, Err(RecvError::Closed)) {
+            return;
+        }
     }
 }
 
