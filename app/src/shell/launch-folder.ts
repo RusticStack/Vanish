@@ -20,7 +20,8 @@ function folderIn({ args, cwd }: { args: readonly string[]; cwd: string }): stri
 
 async function open(folder: string) {
   const isFolder = await stat(folder).then((found) => found.isDirectory()).catch(() => false);
-  if (!isFolder) return void toast({ type: "error", title: "There is no such folder", description: folder });
+  // The command line has checked it, so this is an argument of something else.
+  if (!isFolder) return console.warn("started with an argument that is no folder");
   try {
     // One that is a project already is only opened.
     navigate({ name: "draft", server: LOCAL, projectId: await NewProjects.addFolder(LOCAL, folder) });
