@@ -38,7 +38,7 @@ node scripts/release.mjs              # all of them, with notes and checksums; p
 
 Each script says at its top what it needs. The server, the servers for Linux computers and Claude's worker lie in `server/` beside the app. Try packages with `--trial`: that app has an id of its own and leaves an installed Vanish alone. On Linux, `./install.sh` in the unpacked folder puts it into the start menu.
 
-The app updates itself from the releases of this repository, through `gh` on the computer whose server it asks (`src/shell/updates.ts`, `vanish-server/src/updates.rs`). Keep the names of the files and `latest.json`: installed apps look for them.
+The app updates itself from the releases of this repository, through `gh` on the computer whose server it asks (`src/shell/updates.ts`, `vanish-server/src/updates.rs`). Keep the names of the files and `latest.json`: installed apps look for them. `release.mjs` signs `latest.json` with the key whose public half is `updater.publicKey` in `nsh.json`, and apps take nothing else: whoever loses the secret half has to install the next version by hand everywhere.
 
 Packaged builds run as a single instance and claim `vanish://` links: the first start of a packaged exe writes that claim to the user's registry, pointing at that exe.
 
