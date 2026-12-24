@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
+mod power;
+
+pub use power::saves_power;
+
 /// Where clients on other devices look for a server.
 pub const PORT: u16 = 8264;
 /// A cold start on a busy disk; the usual one takes well under a second.

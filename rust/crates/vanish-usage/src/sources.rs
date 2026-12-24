@@ -221,7 +221,7 @@ impl Places<'_> {
 }
 
 /// Names one Windows folder alike from the Windows server and from a WSL server reading it
-/// through drvfs, when the desktop app gave both the same `scope`.
+/// through drvfs, when both were given the same `scope`.
 pub(crate) fn physical_source_id(dir: &Path, scope: &str) -> Option<String> {
     #[cfg(windows)]
     let windows_path = {

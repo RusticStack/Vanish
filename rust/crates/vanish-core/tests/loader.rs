@@ -345,6 +345,7 @@ fn attention_items_on_the_wire() {
         attention: AttentionKind::Cleared,
         text: String::new(),
         origin: None,
+        origin_id: None,
         clears: Some(4),
     };
     assert_eq!(

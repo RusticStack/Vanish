@@ -306,6 +306,7 @@ pub fn project(server: &ServerKey, id: &str) -> Option<Project> {
         Some(Project {
             folder: project.folder.clone(),
             worktree_by_default: project.worktree_by_default,
+            asks_file: false,
             from_origin_by_default: project.from_origin_by_default,
             scratch: project.scratch == Some(true),
             tracked: String::new(),

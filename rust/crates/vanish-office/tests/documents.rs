@@ -203,3 +203,72 @@ fn what_is_no_document_leaves_no_text_behind() {
     ));
     assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
 }
+
+/// Files made to use up the memory of whoever reads them.
+#[test]
+fn a_small_file_does_not_become_a_huge_text() {
+    let main = links(&[("r1", "officeDocument", "main.xml")]);
+    let limit = 1024 * 1024 + 100;
+    let wide = format!(
+        "<d><tbl><tr>{}</tr>{}</tbl></d>",
+        "<tc><p><t>x</t></p></tc>".repeat(50_000),
+        "<tr><tc/></tr>".repeat(50_000)
+    );
+    let nested = format!(
+        "<d>{}<p><t>x</t></p>{}</d>",
+        "<tbl><tr><tc>".repeat(100_000),
+        "</tc></tr></tbl>".repeat(100_000)
+    );
+    let address = format!("https:{}", "a".repeat(1_000_000));
+    let linked = format!(
+        "<d><p>{}</p></d>",
+        "<hyperlink r:id=\"l\"><r><t>x</t></r></hyperlink>".repeat(50_000)
+    );
+    for body in [wide, nested, linked] {
+        let file = document(&[
+            ("_rels/.rels", &main),
+            ("main.xml", &body),
+            (
+                "_rels/main.xml.rels",
+                &links(&[("l", "hyperlink", &address)]),
+            ),
+        ]);
+        assert!(text(file, Format::Word).map_or(0, |text| text.len()) < limit);
+    }
+
+    let file = document(&[
+        ("_rels/.rels", &main),
+        (
+            "main.xml",
+            r#"<workbook><sheet name="A" r:id="a"/></workbook>"#,
+        ),
+        (
+            "_rels/main.xml.rels",
+            &links(&[("a", "worksheet", "a.xml"), ("s", "sharedStrings", "s.xml")]),
+        ),
+        (
+            "s.xml",
+            &format!("<sst><si><t>{}</t></si></sst>", "a".repeat(5_000_000)),
+        ),
+        (
+            "a.xml",
+            &format!(
+                "<sheet><row>{}</row></sheet>",
+                "<c t=\"s\"><v>0</v></c>".repeat(100_000)
+            ),
+        ),
+    ]);
+    assert!(text(file, Format::Excel).unwrap().len() < limit);
+
+    let slides = "<sldId r:id=\"s\"/>".repeat(100_000);
+    let file = document(&[
+        ("_rels/.rels", &main),
+        ("main.xml", &format!("<p>{slides}</p>")),
+        ("_rels/main.xml.rels", &links(&[("s", "slide", "s.xml")])),
+        ("s.xml", &format!("<sld>{}</sld>", "<x/>".repeat(1_000_000))),
+    ]);
+    assert!(matches!(
+        text(file, Format::PowerPoint),
+        Err(Error::TooLarge)
+    ));
+}

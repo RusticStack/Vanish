@@ -1,4 +1,4 @@
-//! Short runs of the providers' programs. Replaces the running part of `snapshotProbe.ts`.
+//! Short runs of the providers' programs.
 
 use std::io;
 use std::path::{Path, PathBuf};

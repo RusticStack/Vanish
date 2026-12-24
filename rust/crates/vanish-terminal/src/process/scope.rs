@@ -1,6 +1,5 @@
 //! Linux: each agent and terminal in its own systemd scope under one memory-limited slice, so a
-//! runaway one is stopped before the server and sshd are. Replaces `process/agentScope.ts` and
-//! `process/providerProcesses.ts`.
+//! runaway one is stopped before the server and sshd are.
 //!
 //! Without a systemd user manager that lives as long as the server, commands only get their OOM
 //! score raised. What an agent leaves behind is then found by the mark in its environment.

@@ -1,4 +1,4 @@
-//! Path arithmetic as the TypeScript server does it, and Git's C-style path quoting.
+//! Path arithmetic as Node's `path` does it, and Git's C-style path quoting.
 
 use std::path::{Component, Path, PathBuf};
 

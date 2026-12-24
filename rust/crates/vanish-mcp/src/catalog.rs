@@ -56,6 +56,8 @@ pub struct Tool {
     pub description: String,
     pub input_schema: Value,
     pub when: Option<When>,
+    /// It changes nothing.
+    pub read_only: bool,
     /// The tool as `tools/list` gives it.
     pub wire: Box<RawValue>,
 }
@@ -110,6 +112,10 @@ impl Catalog {
                     description: text("description"),
                     input_schema: row.get("inputSchema").cloned().unwrap_or_default(),
                     when,
+                    read_only: row
+                        .get("annotations")
+                        .and_then(|hints| hints.get("readOnlyHint"))
+                        .is_some_and(|hint| *hint == true),
                     wire: serde_json::value::to_raw_value(&row)?,
                 })
             })
