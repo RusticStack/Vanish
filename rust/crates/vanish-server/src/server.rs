@@ -61,6 +61,7 @@ use crate::host::chats::ChatHost;
 use crate::host::cleanup::CleanupHost;
 use crate::host::computer::Computer;
 use crate::host::core::{CoreHost, Policy, Preparing};
+use crate::host::elsewhere::OtherComputers;
 use crate::host::launch::ChatStarts;
 use crate::host::mcp::ToolHost;
 use crate::host::peers::PeerHost;
@@ -868,6 +869,11 @@ fn agents_tools(
             origin: bridge.is_none().then(|| address.to_owned()),
             bridge,
             runtime: tokio::runtime::Handle::current(),
+            others: OtherComputers {
+                directory: server.peers.directory.clone(),
+                moves: server.peers.moves.clone(),
+                work: server.peers.work.clone(),
+            },
         }),
     });
     mcp.map(Arc::new).map_err(|error| error.to_string())

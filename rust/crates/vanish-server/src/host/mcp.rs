@@ -15,6 +15,7 @@ use vanish_core::model::BoxFuture;
 use vanish_core::pulls::PullRequests;
 use vanish_core::sessions::Sessions;
 use vanish_github::pull::{PullRef, PullRequest};
+use vanish_mcp::elsewhere::Others;
 use vanish_mcp::host::{
     AgentConfig, Bridge, Browser, BrowserAnswer, ConfigFormat, Fresh, Host, Saved, SecretError,
 };
@@ -23,6 +24,7 @@ use vanish_preview::{Preview, ToolCaller, ToolContent};
 use vanish_providers::registry::Providers;
 use vanish_workspace::attachments::thread_segment;
 
+use super::elsewhere::OtherComputers;
 use super::secret_requests::{self, SecretRequests};
 use super::source::Source;
 use crate::environment::Environment;
@@ -44,6 +46,7 @@ pub(crate) struct ToolHost {
     pub(crate) origin: Option<String>,
     pub(crate) bridge: Option<Bridge>,
     pub(crate) runtime: Handle,
+    pub(crate) others: OtherComputers,
 }
 
 fn told(error: &SecretRequestError) -> SecretError {
@@ -84,6 +87,10 @@ impl Browser for ToolHost {
 impl Host for ToolHost {
     fn browser(&self) -> Option<&dyn Browser> {
         Some(self)
+    }
+
+    fn others(&self) -> Option<&dyn Others> {
+        Some(&self.others)
     }
 
     fn environment_id(&self) -> EnvironmentId {

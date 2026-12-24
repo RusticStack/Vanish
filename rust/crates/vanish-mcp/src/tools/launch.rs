@@ -34,6 +34,7 @@ use crate::modes::{
 };
 use crate::providers::{all_descriptors, check_options, require_advertised, selections};
 use crate::text::first_line;
+use crate::token::Asker;
 
 /// How long a launch is followed for `notifyOnCompletion`.
 const FOLLOWED: Duration = Duration::from_hours(24);
@@ -297,7 +298,7 @@ impl Call<'_> {
             message_id: Some(message_id.clone()),
             scheduled_task_id: None,
             sender_thread_id: self.own_id().cloned(),
-            linked_sender: None,
+            linked_sender: self.visitor_thread(),
             text: std::mem::take(&mut input.message),
             attachments: claimed.attachments,
             context: None,
@@ -362,9 +363,11 @@ impl Call<'_> {
         let message_id = made(MessageId::new(command_id.as_str()))?;
         input.check()?;
         if input.notify_on_completion == Some(true) && caller.chat().is_none() {
-            return Err(invalid(
-                "notifyOnCompletion wakes the calling thread, and this MCP client is not running inside a Vanish thread. Leave it out and follow with vanish_thread_wait. No thread was created.",
-            )
+            return Err(invalid(if self.visitor_thread().is_some() {
+                "notifyOnCompletion cannot wake a thread on another computer. Use delegate_task with target.environmentId, or leave it out and follow with vanish_thread_wait. No thread was created."
+            } else {
+                "notifyOnCompletion wakes the calling thread, and this MCP client is not running inside a Vanish thread. Leave it out and follow with vanish_thread_wait. No thread was created."
+            })
             .into());
         }
         let project_id = if input.scratch == Some(true) {
@@ -419,8 +422,9 @@ impl Call<'_> {
                 )
             })?,
         };
-        // A caller without a chat has no mode to pass on either.
-        let inherited_mode = if caller.chat().is_none() && runtime_mode.is_none() {
+        // A program from outside has no mode to pass on either.
+        let is_outside = matches!(self.caller.asker, Asker::Outside { .. });
+        let inherited_mode = if is_outside && runtime_mode.is_none() {
             self.default_runtime_mode(&project_id)
         } else {
             caller.runtime_mode
@@ -475,8 +479,8 @@ impl Call<'_> {
                 created_by: Actor::Agent,
                 creation_source: Source::Mcp,
                 link_origin: None,
-                delegated_from: None,
-                launched_from: self.reference(),
+                delegated_from: self.visitor_thread().filter(|_| self.delegates()),
+                launched_from: self.reference().filter(|_| !self.delegates()),
                 workflow_run: None,
             })
             .await;

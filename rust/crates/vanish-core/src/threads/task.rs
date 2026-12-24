@@ -766,6 +766,34 @@ impl Threads {
             .await?)
     }
 
+    /// Waits until a task that runs on another computer has its result here. Tells whether the
+    /// time ran out first.
+    pub async fn wait_remote_task(
+        &self,
+        task_id: &NodeId,
+        timeout: Duration,
+    ) -> Result<bool, ThreadError> {
+        let deadline = Instant::now() + timeout;
+        let mut published = self.env.store.subscribe();
+        loop {
+            let id = task_id.clone();
+            let task = self.env.store.read(move |conn| View::new(conn).subagent(&id)).await?;
+            if task.is_none_or(|task| task.result.is_some()) {
+                return Ok(false);
+            }
+            let changed = next_change(&mut published, |publication| {
+                publication.events.iter().any(|stored| {
+                    matches!(&stored.event, DomainEvent::SubagentUpdated(event)
+                        if event.payload.id == *task_id)
+                })
+            });
+            tokio::select! {
+                changed = changed => changed?,
+                () = tokio::time::sleep_until(deadline) => return Ok(true),
+            }
+        }
+    }
+
     /// Waits until the task has a result or needs its parent. The flag tells whether the time ran
     /// out first. Dropping the future changes nothing.
     pub async fn wait_task(

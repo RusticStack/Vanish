@@ -51,6 +51,7 @@ pub(super) async fn go_on(
             output_schema: output_schema.map_err(|error| failed(sending, error))?,
             scheduled_task_id: None,
             sender_thread_id: None,
+            linked_sender: None,
             created_by: OrchestrationV2Actor::System,
             creation_source: OrchestrationV2CreationSource::Server,
         })

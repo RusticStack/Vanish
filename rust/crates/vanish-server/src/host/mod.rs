@@ -6,6 +6,7 @@ pub(crate) mod chats;
 pub(crate) mod cleanup;
 pub(crate) mod computer;
 pub(crate) mod core;
+pub(crate) mod elsewhere;
 pub(crate) mod git;
 pub(crate) mod launch;
 pub(crate) mod mcp;

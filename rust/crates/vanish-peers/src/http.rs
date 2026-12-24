@@ -44,7 +44,10 @@ impl Address {
 
 #[derive(Debug, thiserror::Error)]
 pub enum CallError {
-    /// Nothing answered, or the answer broke off: what was asked may have happened.
+    /// Nothing listens there now. Nothing was asked.
+    #[error("The other computer does not answer.")]
+    Off(#[source] Box<dyn std::error::Error + Send + Sync>),
+    /// The answer broke off or never came: what was asked may have happened.
     #[error("The other computer stopped answering.")]
     Unreachable(#[source] Box<dyn std::error::Error + Send + Sync>),
     /// It answered that it will not. The text is for the user.
@@ -59,7 +62,7 @@ impl CallError {
 
     #[must_use]
     pub fn is_unreachable(&self) -> bool {
-        matches!(self, Self::Unreachable(_))
+        matches!(self, Self::Off(_) | Self::Unreachable(_))
     }
 }
 
@@ -104,8 +107,8 @@ async fn exchange(
     let connecting = TcpStream::connect((address.host.as_str(), address.port));
     let stream = tokio::time::timeout(CONNECT, connecting)
         .await
-        .map_err(CallError::lost)?
-        .map_err(CallError::lost)?;
+        .map_err(|error| CallError::Off(error.into()))?
+        .map_err(|error| CallError::Off(error.into()))?;
     let _ = stream.set_nodelay(true);
     let (mut sender, connection) = http1::handshake(TokioIo::new(stream))
         .await

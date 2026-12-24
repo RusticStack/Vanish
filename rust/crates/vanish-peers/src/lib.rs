@@ -28,7 +28,7 @@ use vanish_http::{Body, empty};
 
 pub use directory::{Computer, Directory, Listed, Neighbours, OwnTailnet, Place};
 pub use host::{Host, Worktrees};
-pub use http::{Address, CallError};
+pub use http::{Address, CallError, call};
 pub use moves::{Moves, Proposal};
 pub use work::Work;
 

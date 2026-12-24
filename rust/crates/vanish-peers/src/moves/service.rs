@@ -865,7 +865,7 @@ async fn place(computer: Computer, kind: Kind, question: &Question) -> Place {
             return found(None, Some(format!("Update Vanish on {label} first.")));
         }
         Err(CallError::Refused { message, .. }) => return found(None, Some(message)),
-        Err(CallError::Unreachable(_)) => return found(None, Some(silent(&label))),
+        Err(_) => return found(None, Some(silent(&label))),
     };
     if prospect.refusal.is_some() || kind == Kind::Scratch {
         return found(None, prospect.refusal);

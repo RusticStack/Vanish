@@ -174,7 +174,7 @@ impl Departures {
                     return Err(Halt::Failed(format!("{} lost the move.", handoff.label)));
                 }
                 Err(CallError::Refused { message, .. }) => return Err(Halt::Failed(message)),
-                Err(error @ CallError::Unreachable(_)) => {
+                Err(error) => {
                     tracing::info!(%error, "waiting for the other computer to confirm a move");
                     log.step(Step::Waiting).await;
                     tokio::select! {
@@ -192,7 +192,7 @@ impl Departures {
         let unreachable = |error: Error| CallError::Unreachable(Box::new(error));
         let address = self.address(&handoff.environment_id).await.map_err(unreachable)?;
         let Some(address) = address else {
-            return Err(CallError::Unreachable("it is not online".into()));
+            return Err(CallError::Off("it is not online".into()));
         };
         let within = Duration::from_secs(HOLD_SECONDS + 20);
         let path = format!("{}/land", path(&handoff.handoff_id));

@@ -15,17 +15,14 @@ use vanish_core::testing::renamed;
 use vanish_mcp::catalog::{Audience, Catalog, When};
 use vanish_mcp::exposure::{Exposure, TOOL_CALL, TOOL_SEARCH, list};
 
-/// The tools whose text says less than it did, for what this server does not have: another
-/// machine, the store of workflows, and the origins only other machines set.
-const SHORTER: [(&str, &[&str]); 10] = [
-    ("delegate_task", &["target"]),
+/// The tools whose text says less than it did, for what this server does not have: the store of
+/// workflows and the origins only other machines set.
+const SHORTER: [(&str, &[&str]); 7] = [
     ("create_threads", &["threads"]),
     ("vanish_thread_launch", &["delegatedFrom", "workflowRun"]),
     ("vanish_thread_group", &["description"]),
     ("vanish_workflow", &["description", "key", "action"]),
-    ("vanish_project_clone", &["description"]),
     ("vanish_environment_read", &["description"]),
-    ("orchestrator_capabilities", &[]),
     // The way to show a result is not here yet, and every tab is a tab of this server.
     ("preview_evaluate", &["description"]),
     ("vanish_preview_list", &["description"]),
@@ -78,7 +75,7 @@ fn the_wording_is_kept() {
     let catalog = Catalog::load().unwrap();
     let old = renamed(include_str!("fixtures/catalog.json"));
     let old: Vec<Value> = serde_json::from_str(&old).unwrap();
-    assert_eq!(old.len() + 2, catalog.all().len());
+    assert_eq!(old.len() + 4, catalog.all().len());
     for old in old {
         let name = old["name"].as_str().unwrap();
         let tool = catalog
@@ -103,7 +100,7 @@ fn the_wording_is_kept() {
             .as_object()
             .unwrap_or(&empty);
         for (key, was) in before {
-            if key != "environmentId" && !shorter.contains(&key.as_str()) {
+            if !shorter.contains(&key.as_str()) {
                 assert_eq!(
                     plain(was.clone()),
                     now["inputSchema"]["properties"][key],

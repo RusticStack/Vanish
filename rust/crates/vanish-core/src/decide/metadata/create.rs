@@ -72,12 +72,7 @@ pub(crate) fn new_thread(
             watch: None,
             ended_watch: None,
         });
-    // Only work that came over a link names a parent on another machine: a client cannot claim
-    // one.
-    let delegated_from = command
-        .delegated_from
-        .clone()
-        .filter(|_| command.link_origin.is_some());
+    let delegated_from = command.delegated_from.clone();
     OrchestrationV2AppThread {
         created_by: command.created_by,
         creation_source: command.creation_source,

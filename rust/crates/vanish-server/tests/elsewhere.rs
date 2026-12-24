@@ -1,0 +1,282 @@
+//! What agents and the app do on another computer of the same person: two real servers, with
+//! stand-ins for the vendors' programs.
+#![cfg(not(feature = "ts-client"))]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+#[allow(dead_code, reason = "shared with the other tests")]
+mod common;
+#[allow(dead_code, reason = "shared with the other tests")]
+#[path = "common/computers.rs"]
+mod computers;
+#[allow(dead_code, reason = "shared with the other tests")]
+#[path = "common/fakes.rs"]
+mod fakes;
+#[allow(dead_code, reason = "shared with the other tests")]
+#[path = "common/peer.rs"]
+mod peer;
+
+use std::io::{Read as _, Write as _};
+use std::net::{TcpListener, TcpStream};
+use std::time::Duration;
+
+use computers::{Computer, ORIGIN, git, wait};
+use serde_json::{Value, json};
+use vanish_client::contracts::methods as m;
+
+struct World {
+    here: Computer,
+    there: Computer,
+    /// The id of the second one.
+    id: String,
+}
+
+impl World {
+    /// Both have the project, and the first has a chat on Codex.
+    fn new() -> Self {
+        let (here, there) = (Computer::with_vendors("Desk"), Computer::with_vendors("Laptop"));
+        here.knows(&there);
+        for computer in [&here, &there] {
+            let folder = computer.folders.path("project");
+            git(&folder, &["init", "--quiet"]);
+            std::fs::write(folder.join("a.txt"), "one\n").unwrap();
+            git(&folder, &["add", "."]);
+            git(&folder, &["commit", "--quiet", "-m", "first"]);
+            git(&folder, &["remote", "add", "origin", ORIGIN]);
+            computer.peer().create_project(&folder);
+        }
+        here.peer().create_chat_with(&json!({ "instanceId": "codex", "model": "gpt-test" }));
+        let world = Self { here, there, id: String::new() };
+        let links = world.outside("vanish_environment_links", &json!({}));
+        let link = &links["links"][0];
+        assert_eq!((&link["label"], &link["reachable"]), (&json!("Laptop"), &json!(true)));
+        let id = link["environmentId"].as_str().unwrap().to_owned();
+        Self { id, ..world }
+    }
+
+    /// The whole result of a tool for a program that Vanish did not start.
+    fn outside_result(&self, tool: &str, arguments: &Value) -> Value {
+        let port = self.here.program.as_ref().unwrap().port;
+        let params = json!({ "name": tool, "arguments": arguments });
+        let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params });
+        let body = body.to_string();
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let request = format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nx-vanish-app: test\r\n\
+             Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        let message = answer.lines().find_map(|line| {
+            let start = line.find("{\"")?;
+            serde_json::from_str::<Value>(&line[start..]).ok()
+        });
+        message.unwrap_or_else(|| panic!("{tool}: {answer}"))["result"].clone()
+    }
+
+    fn outside(&self, tool: &str, arguments: &Value) -> Value {
+        let result = self.outside_result(tool, arguments);
+        assert_eq!(result["isError"], false, "{tool}: {result}");
+        result["structuredContent"].clone()
+    }
+
+    /// The agent of the chat here calls a tool, and its turn goes on.
+    fn agent_uses(&self, tool: &str, arguments: &Value) -> Value {
+        self.here.peer().say(&format!("Use {tool} {arguments}"));
+        let log = self.here.log();
+        wait(&format!("{tool} does not answer"), || {
+            let text = std::fs::read_to_string(&log).unwrap();
+            let mut notes = text.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok());
+            let note = notes.find(|note| note["method"] == *tool)?;
+            let answer = note["answer"].as_str().unwrap();
+            let start = answer.find("{\"").unwrap();
+            let message: Value = serde_json::from_str(answer[start..].trim()).unwrap();
+            Some(message["result"].clone())
+        })
+    }
+
+    fn task(&self) -> Value {
+        self.here.thread("thread-one")["subagents"][0].clone()
+    }
+
+    fn delegate(&self, task: &str) -> Value {
+        let target = json!({ "environmentId": self.id });
+        let result = self.agent_uses(
+            "delegate_task",
+            &json!({ "task": task, "title": "Counting", "target": target }),
+        );
+        assert_eq!(result["isError"], false, "{result}");
+        result["structuredContent"].clone()
+    }
+}
+
+#[test]
+fn a_task_is_done_on_the_other_computer() {
+    let world = World::new();
+    let answer = world.delegate("Count to three");
+    let child = answer["remoteChild"]["threadId"].as_str().unwrap();
+    assert_eq!(answer["remoteChild"]["label"], "Laptop");
+    let task = wait("the task has no result", || {
+        let task = world.task();
+        (!task["result"].is_null()).then_some(task)
+    });
+    assert_eq!(task["status"], "completed", "{task}");
+    assert!(task["result"].as_str().unwrap().contains("Count to three"), "{task}");
+    let chat = world.there.thread(child);
+    let from = &chat["thread"]["delegatedFrom"];
+    assert_eq!((&from["threadId"], &from["title"]), (&json!("thread-one"), &json!("A chat")));
+    assert_eq!(chat["thread"]["title"], "Counting");
+    assert_eq!(chat["messages"][0]["linkedSender"]["threadId"], "thread-one");
+    assert_eq!(chat["runs"].as_array().unwrap().len(), 1);
+    // The result is told to the agent that asked.
+    wait("the agent is not told", || {
+        let chat = world.here.thread("thread-one");
+        let messages = chat["messages"].as_array()?.clone();
+        messages.iter().any(|message| message["notification"].is_object()).then_some(())
+    });
+}
+
+#[test]
+fn a_task_goes_on_after_both_servers_were_gone() {
+    let mut world = World::new();
+    let answer = world.delegate("Hold on");
+    let child = answer["remoteChild"]["threadId"].as_str().unwrap().to_owned();
+    assert_eq!(answer["status"], "running", "{answer}");
+    world.here.kill();
+    world.there.kill();
+    world.there.start("Laptop");
+    world.here.knows(&world.there);
+    world.here.start("Desk");
+    let stop = json!({ "threadId": child, "environmentId": world.id });
+    world.outside("vanish_thread_interrupt", &stop);
+    let task = wait("the task has no result", || {
+        let task = world.task();
+        (!task["result"].is_null()).then_some(task)
+    });
+    println!("{task}");
+    let shells = world.there.peer().client.server(&world.there.peer().key).unwrap();
+    assert_eq!(shells.chats.threads.len(), 1, "one chat works on it");
+}
+
+#[test]
+fn a_task_the_user_stops_here_is_stopped_there() {
+    let world = World::new();
+    let answer = world.delegate("Hold on");
+    let child = answer["remoteChild"]["threadId"].as_str().unwrap();
+    let run = wait("the task does not run", || {
+        let run = world.there.thread(child)["runs"][0].clone();
+        (run["status"] == "running").then_some(run)
+    });
+    let own = world.here.thread("thread-one")["runs"][0]["id"].clone();
+    world
+        .here
+        .peer()
+        .call::<m::DispatchCommand>(json!({
+            "type": "run.interrupt",
+            "commandId": "command:stop",
+            "threadId": "thread-one",
+            "runId": own,
+        }))
+        .unwrap();
+    let task = wait("the task does not end", || {
+        let task = world.task();
+        (!task["result"].is_null()).then_some(task)
+    });
+    assert_ne!(task["status"], "completed", "{task}");
+    wait("it goes on there", || {
+        let now = world.there.thread(child)["runs"][0].clone();
+        assert_eq!(now["id"], run["id"]);
+        ["interrupted", "cancelled"].contains(&now["status"].as_str()?).then_some(())
+    });
+}
+
+#[test]
+fn tools_act_where_they_are_told_to() {
+    let mut world = World::new();
+    let there = &world.id;
+    let launched = world.outside(
+        "vanish_thread_launch",
+        &json!({
+            "environmentId": there,
+            "projectId": "project-one",
+            "title": "Far away",
+            "modelSelection": { "instanceId": "codex", "model": "gpt-test" },
+            "workspaceStrategy": { "type": "root" },
+            "message": "Hello",
+        }),
+    );
+    let child = launched["threadId"].as_str().unwrap();
+    assert!(launched["link"].as_str().unwrap().contains(there.as_str()), "{launched}");
+    let waited = world.outside(
+        "vanish_thread_wait",
+        &json!({ "environmentId": there, "threadId": child, "timeoutMs": 60_000 }),
+    );
+    assert_eq!(waited["status"], "completed", "{waited}");
+    let listed = world.outside("vanish_thread_list", &json!({
+        "environmentId": there, "projectId": "project-one",
+    }));
+    assert_eq!(listed["threads"][0]["threadId"], child, "{listed}");
+    let own = world.outside("vanish_thread_list", &json!({ "projectId": "project-one" }));
+    assert_eq!(own["threads"][0]["threadId"], "thread-one", "{own}");
+
+    let unknown = world.outside_result(
+        "vanish_thread_list",
+        &json!({ "environmentId": "nobody", "projectId": "project-one" }),
+    );
+    let text = unknown["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("None of the user's computers has the id nobody"), "{text}");
+    world.there.kill();
+    let off = world.outside_result(
+        "vanish_thread_list",
+        &json!({ "environmentId": world.id, "projectId": "project-one" }),
+    );
+    let text = off["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("Laptop does not answer now"), "{text}");
+}
+
+/// The dev server runs in a terminal of the other computer, which ends with its server.
+#[test]
+fn a_dev_server_there_is_opened_here() {
+    let world = World::new();
+    let folder = world.there.folders.path("project");
+    std::fs::write(
+        folder.join("serve.cjs"),
+        "const s = require('http').createServer((q, r) => r.end('from there ' + q.url));\n\
+         s.listen(0, '127.0.0.1', () => require('fs').writeFileSync('port', `${s.address().port}`));\n",
+    )
+    .unwrap();
+    let there = world.there.peer();
+    let terminal = json!({ "threadId": "shell", "terminalId": "default", "cwd": folder });
+    there.call::<m::TerminalOpen>(terminal).unwrap();
+    let line = json!({ "threadId": "shell", "terminalId": "default", "data": "node serve.cjs\r" });
+    there.call::<m::TerminalWrite>(line).unwrap();
+    let port: u16 = wait("the dev server does not start", || {
+        std::fs::read_to_string(folder.join("port")).ok()?.parse().ok()
+    });
+    // Not a dev server, so nothing of it may be reached.
+    let private = TcpListener::bind("127.0.0.1:0").unwrap();
+    let hidden = private.local_addr().unwrap().port();
+
+    let (client, key) = (&there.client, &there.key);
+    let opened = client.open_port(key.clone(), port).wait().unwrap();
+    assert_eq!(opened.port, port);
+    let get = |path: &str| {
+        let mut stream = TcpStream::connect(("127.0.0.1", opened.local_port))?;
+        stream.set_read_timeout(Some(Duration::from_secs(20)))?;
+        write!(stream, "GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer)?;
+        Ok::<_, std::io::Error>(answer)
+    };
+    for path in ["/one", "/two"] {
+        let answer = get(path).unwrap();
+        assert!(answer.ends_with(&format!("from there {path}")), "{answer}");
+    }
+    assert_eq!(client.server(key).unwrap().ports, vec![opened.clone()]);
+    client.close_port(key.clone(), port);
+    wait("the port stays open", || get("/three").is_err().then_some(()));
+    assert!(client.server(key).unwrap().ports.is_empty());
+    assert!(client.open_port(key.clone(), hidden).wait().is_err());
+}

@@ -81,6 +81,9 @@ function codex({ id, method, params }) {
     if (target) {
       return void use("delegate_task", { task: "Count to three", title: "Counting", target: { providerInstanceId: target } });
     }
+    const call = text.match(/Use (\w+) (\{.*\})/);
+    if (call) return void use(call[1], JSON.parse(call[2]));
+    if (text.includes("Hold on")) return;
     return tell("turn/completed", { turn: { ...turn, status: "completed", completedAt: now() } });
   }
   if (id !== undefined) say({ id, error: { code: -32601, message: `unknown method ${method}` } });

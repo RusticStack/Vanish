@@ -18,8 +18,7 @@ use vanish_workspace::folders;
 use vanish_workspace::identity::RepositoryIdentities;
 use vanish_workspace::taskfolders::TaskFolders;
 
-use super::git::submodules;
-use super::records::{Records, project_settings};
+use super::records::{Records, project_settings, submodule_mode};
 use crate::environment::Environment;
 use crate::rpc::blocking;
 
@@ -118,7 +117,7 @@ impl Host for PeerHost {
         let directory = self.records.worktrees_directory(&settings.worktrees_directory);
         Worktrees {
             directory: directory.map(PathBuf::from),
-            submodules: own.or(settings.worktree_submodules).map(submodules),
+            submodules: own.or(settings.worktree_submodules).map(submodule_mode),
         }
     }
 
