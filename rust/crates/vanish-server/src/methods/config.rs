@@ -6,11 +6,12 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast;
 use vanish_contracts::{
     Empty, KeybindingsConfigError, Never, ServerGetConfigError, ServerRemoveKeybindingInput,
-    ServerRemoveKeybindingResult, ServerSettings, ServerSettingsError,
+    ServerProvider, ServerRemoveKeybindingResult, ServerSettings, ServerSettingsError,
     ServerSettingsOperation, ServerSettingsPatch, ServerUpdateSettingsInput, ServerUpsertKeybindingInput, SubscribeServerConfigInput, lit,
     methods as m,
 };
 use vanish_machine::InstalledEditors;
+use vanish_providers::view::ConfigView;
 use vanish_settings::keybindings::{ConfigState, rules};
 use vanish_settings::ownership::iso_now;
 
@@ -26,6 +27,7 @@ fn load(
     server: &Server,
     omit_keybindings: bool,
     installed: &InstalledEditors,
+    providers: &[ServerProvider],
 ) -> Result<Value, ServerGetConfigError> {
     let keybindings = if omit_keybindings {
         Arc::new(ConfigState {
@@ -52,7 +54,7 @@ fn load(
         "keybindingsConfigPath": server.paths.keybindings_path.to_string_lossy(),
         "keybindings": keybindings.keybindings,
         "issues": keybindings.issues,
-        "providers": [],
+        "providers": providers,
         "availableEditors": installed.editors,
         "observability": {
             "logsDirectoryPath": server.paths.logs_dir.to_string_lossy(),
@@ -76,9 +78,6 @@ fn load(
         "pastedSecretReferences": true,
         "serverTime": iso_now(),
     });
-    if server.replay {
-        config["providers"] = json!([crate::replay::status(&iso_now())]);
-    }
     if let Some(kind) = installed.reveal_kind {
         config["shellRevealInFileManager"] = true.into();
         config["shellRevealInFileManagerKind"] = json!(kind);
@@ -96,7 +95,8 @@ fn load(
 
 pub(super) async fn get(server: Arc<Server>, _: Empty) -> Result<Value, ServerGetConfigError> {
     let installed = server.machine.editors.installed().await;
-    blocking(move || load(&server, false, &installed)).await
+    let providers = server.providers.statuses(ConfigView::default());
+    blocking(move || load(&server, false, &installed, providers.first())).await
 }
 
 /// The newest value of a channel; missing some does not matter, because each holds the whole state.
@@ -120,14 +120,17 @@ pub(super) async fn subscribe(
     let mut settings_changes = server.settings.subscribe();
     let mut keybindings_changes = server.keybindings.subscribe();
 
+    let mut providers = server.providers.statuses(ConfigView::from(&input));
+
     let mut pressure = (input.host_pressure == Some(true))
         .then(|| server.machine.resources.watch_pressure());
     let installed = server.machine.editors.installed().await;
     let known = input.known_config_digest;
     let first = blocking({
         let server = Arc::clone(&server);
+        let providers = providers.first().to_vec();
         move || {
-            let config = load(&server, omit_keybindings, &installed)?;
+            let config = load(&server, omit_keybindings, &installed, &providers)?;
             let unchanged = known.and_then(|known| {
                 let typed: vanish_contracts::ServerConfig =
                     serde_json::from_value(config.clone()).ok()?;
@@ -160,6 +163,7 @@ pub(super) async fn subscribe(
                 "type": "keybindingsUpdated",
                 "payload": { "keybindings": state.keybindings, "issues": state.issues },
             }),
+            Some(event) = providers.next() => event,
             Some(payload) = async { pressure.as_mut()?.next().await } => json!({
                 "version": 1,
                 "type": "hostPressureUpdated",

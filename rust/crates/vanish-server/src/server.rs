@@ -12,7 +12,7 @@ use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
+use tokio_util::task::{AbortOnDropHandle, TaskTracker};
 use vanish_assets::Assets;
 use vanish_core::dispatch::Dispatcher;
 use vanish_core::effects::Effects;
@@ -28,6 +28,7 @@ use vanish_http::{Body, Limits, ListenError, ServerOptions};
 use vanish_machine::{Editors, HostResources, LocalServers, Processes};
 use vanish_projects::{Projects, Workspaces};
 use vanish_settings::cleanup::StorageCleanup;
+use vanish_providers::registry::Providers;
 use vanish_settings::keybindings::Keybindings;
 use vanish_settings::ownership::{self, Published, RuntimeState};
 use vanish_settings::paths::{self, DataFolderError, DataPaths, ForeignFolders};
@@ -60,6 +61,7 @@ use crate::host::workflows::WorkflowHost;
 use crate::intake::Intake;
 use crate::lifecycle::Lifecycle;
 use crate::methods::machine::Machine;
+use crate::methods::providers;
 use crate::replay::{self, Replay};
 use crate::rpc::{Connection, blocking};
 use crate::stopping::Stopping;
@@ -115,6 +117,8 @@ pub enum StartError {
     Workflows(#[from] vanish_workflows::workflow::Error),
     #[error("cannot use the folder of attachments: {0}")]
     Attachments(std::io::Error),
+    #[error("cannot tell which folder this program is in: {0}")]
+    Program(std::io::Error),
     #[error("cannot start the terminals: {0}")]
     Terminals(std::io::Error),
     #[error("cannot watch for Tailscale: {0}")]
@@ -152,7 +156,7 @@ pub(crate) struct Server {
     pub(crate) workspaces: Workspaces,
     pub(crate) identities: Arc<RepositoryIdentities>,
     /// The made-up agent for tests is offered.
-    pub(crate) replay: bool,
+    pub(crate) providers: Providers,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) asked_to_end: Notify,
     pub(crate) scheduled: ScheduledTasks,
@@ -283,23 +287,26 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     db.migrate(task_folders::SCHEMA).await?;
 
     let replay = environment_variable(replay::ENV).is_some_and(|value| value == "1");
-    let (settings, keybindings, environment, stored) = blocking({
+    let (settings, keybindings, environment, stored, providers) = blocking({
         let paths = paths.clone();
         move || {
             let secrets = SecretStore::open(&paths.secrets_dir)?;
             let stored = Stored::open(&secrets)?;
-            let settings = Arc::new(Settings::new(paths.settings_path, secrets));
+            let settings = Arc::new(Settings::new(paths.settings_path.clone(), secrets));
             if replay && let Err(error) = replay::offer(&settings) {
                 tracing::error!(error, "the replay agent is not offered");
             }
-            let keybindings = Arc::new(Keybindings::new(paths.keybindings_path));
+            let keybindings = Arc::new(Keybindings::new(paths.keybindings_path.clone()));
             if let Err(error) = keybindings.sync_defaults() {
                 tracing::warn!(%error, "could not bring the shortcuts up to date");
             }
             let environment =
                 Environment::open(&paths.environment_id_path, home, Arc::clone(&settings))
                     .map_err(StartError::Identity)?;
-            Ok::<_, StartError>((settings, keybindings, environment, stored))
+            let scenes = replay.then(replay::scenes);
+            let providers = providers::open(&paths, &environment.home, &settings, scenes)
+                .map_err(StartError::Program)?;
+            Ok::<_, StartError>((settings, keybindings, environment, stored, providers))
         }
     })
     .await?;
@@ -331,12 +338,19 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     );
     let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
     let core = Core::new(&records, &disk, Arc::clone(&identities));
-    if replay {
-        match Replay::new(core.env.clone()) {
-            Ok(agent) => core.sessions.use_adapters(vec![Arc::new(agent)]),
-            Err(error) => tracing::error!(%error, "the replay agent is not offered"),
-        }
-    }
+    let agent = replay.then(|| Replay::new(core.env.clone())).transpose();
+    let agent = agent.unwrap_or_else(|error| {
+        tracing::error!(%error, "the replay agent is not offered");
+        None
+    });
+    let chats = providers::Chats {
+        // Until the server offers its tools.
+        mcp: None,
+        attachments_dir: paths.attachments_dir.clone(),
+        settings: Arc::clone(&settings),
+        replay: agent.map(|agent| Arc::new(agent) as _),
+    };
+    let accounts = providers::start(&providers, &settings, &core.sessions, core.env.clone(), chats);
     let secrets = Arc::new(SecretRequests::new(
         stored.store,
         paths.secrets_dir.clone(),
@@ -437,8 +451,10 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     let policy = Arc::new(Policy {
         folders: host.folders(),
         runtime: tokio::runtime::Handle::current(),
-        // Until the accounts say otherwise: empty means every mode.
-        modes: Arc::new(|_| Vec::new()),
+        modes: {
+            let providers = providers.clone();
+            Arc::new(move |id| providers.runtime_modes(id))
+        },
     });
     let effects = core.effects(&disk, Arc::new(host), policy);
     let cleanup = StorageCleanup::new(
@@ -486,7 +502,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             sessions: Arc::clone(&core.sessions),
             commands: Arc::clone(&core.dispatcher) as _,
         },
-        replay,
+        providers,
         projects,
         workspaces,
         identities,
@@ -526,6 +542,11 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         connections: AtomicU64::new(1),
     });
     watch_files(&server);
+    for work in accounts {
+        server.spawn(async move {
+            let _ = AbortOnDropHandle::new(work).await;
+        });
+    }
     // Before anybody can ask for a turn, or it would end what they just started.
     let recovered = recovery::at_start(&server.core.env).await?;
     if recovered.threads > 0 {

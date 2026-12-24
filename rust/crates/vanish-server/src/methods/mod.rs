@@ -11,6 +11,7 @@ mod git;
 pub(crate) mod machine;
 mod orchestration;
 mod projects;
+pub(crate) mod providers;
 mod secrets;
 mod setup;
 mod source_control;
@@ -219,6 +220,29 @@ pub(crate) fn call(
         }
         Method::SecretsAnswerRequest => one!(SecretsAnswerRequest, secrets::answer),
         Method::SecretsStorePasted => one!(SecretsStorePasted, secrets::store_pasted),
+        Method::ServerRefreshProviders => one!(ServerRefreshProviders, providers::refresh),
+        Method::ServerUpdateProvider => one!(ServerUpdateProvider, providers::update),
+        Method::ServerGetProviderRuntimeModeLimits => {
+            one!(ServerGetProviderRuntimeModeLimits, providers::runtime_mode_limits)
+        }
+        Method::ProviderConsumeResetCredit => {
+            one!(ProviderConsumeResetCredit, providers::consume_reset_credit)
+        }
+        Method::ProviderAuthStart => one!(ProviderAuthStart, providers::start_sign_in),
+        Method::ProviderAuthComplete => one!(ProviderAuthComplete, providers::complete_sign_in),
+        Method::ProviderAuthRespond => one!(ProviderAuthRespond, providers::respond_to_sign_in),
+        Method::ProviderAuthCancel => one!(ProviderAuthCancel, providers::cancel_sign_in),
+        Method::ProviderAuthRemoveMethod => {
+            one!(ProviderAuthRemoveMethod, providers::remove_sign_in_method)
+        }
+        Method::ProviderAuthLogout => one!(ProviderAuthLogout, providers::sign_out),
+        Method::ProviderAuthSubscribe => many!(ProviderAuthSubscribe, providers::sign_in_states),
+        Method::ProviderInstallStart => one!(ProviderInstallStart, providers::start_install),
+        Method::ProviderInstallCancel => one!(ProviderInstallCancel, providers::cancel_install),
+        Method::ProviderInstallRemove => one!(ProviderInstallRemove, providers::remove_install),
+        Method::ProviderInstallSubscribe => {
+            many!(ProviderInstallSubscribe, providers::install_states)
+        }
         _ => Box::pin(std::future::ready(not_available(method))),
     }
 }

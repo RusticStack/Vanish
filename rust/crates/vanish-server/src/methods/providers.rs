@@ -1,6 +1,7 @@
 //! The provider accounts: their state, signing in, installing and updating the programs, and the
 //! chats that run on them.
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -36,28 +37,13 @@ const USER: &str = "user";
 /// How long Claude's worker stays after its last session.
 const WORKER_IDLE: Duration = Duration::from_secs(60);
 
-/// The worker that runs Anthropic's SDK: beside this program, or where the variable says.
-fn claude_worker() -> WorkerConfig {
-    let folder = std::env::var_os("VANISH_CLAUDE_WORKER").map(PathBuf::from).unwrap_or_else(|| {
-        let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("claude-worker")));
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vanish-claude/worker");
-        match beside {
-            Some(folder) if folder.join("worker.mjs").exists() || !cfg!(debug_assertions) => folder,
-            _ => source,
-        }
-    });
-    let own = folder.join(if cfg!(windows) { "node.exe" } else { "node" });
-    WorkerConfig {
-        runtime: if own.exists() { own.into() } else { "node".into() },
-        runtime_args: Vec::new(),
-        script: folder.join("worker.mjs"),
-        idle_timeout: WORKER_IDLE,
-    }
-}
-
-/// The accounts of the settings, shown with what their last check said. Reads files.
-/// `replay` offers the replay agent with these scenes.
-pub(crate) fn open(paths: &DataPaths, home: &Path, settings: &Settings, replay: Option<Vec<Scene>>) -> Providers {
+/// The accounts of the settings, shown with what their last check said. `replay` offers the replay
+/// agent with these scenes instead. Reads files, so call it off the async threads.
+///
+/// # Errors
+///
+/// When the system does not say where this program and the worker beside it are.
+pub(crate) fn open(paths: &DataPaths, home: &Path, settings: &Settings, replay: Option<Vec<Scene>>) -> io::Result<Providers> {
     let settings = settings.get().unwrap_or_else(|error| {
         tracing::warn!(%error, "the accounts start with the default settings");
         Arc::default()
@@ -66,7 +52,7 @@ pub(crate) fn open(paths: &DataPaths, home: &Path, settings: &Settings, replay: 
     vanish_providers::env::add_vendor_folders(&mut env);
     let folder = paths.state_dir.join("providers");
     let options = Options {
-        claude: Claude::new(claude_worker()),
+        claude: Claude::new(WorkerConfig::installed(WORKER_IDLE)?),
         env,
         folder: home.to_owned(),
         cache: paths.provider_status_cache_dir.clone(),
@@ -74,12 +60,13 @@ pub(crate) fn open(paths: &DataPaths, home: &Path, settings: &Settings, replay: 
         plans: folder.join("chatgpt"),
         replay,
     };
-    Providers::new(options, &settings)
+    Ok(Providers::new(options, &settings))
 }
 
 /// What chats on the accounts need from the rest of the server.
 pub(crate) struct Chats {
-    pub(crate) mcp: Arc<dyn McpSessions>,
+    /// The server's own tools.
+    pub(crate) mcp: Option<Arc<dyn McpSessions>>,
     pub(crate) attachments_dir: PathBuf,
     pub(crate) settings: Arc<Settings>,
     /// For the account of the same kind.
@@ -88,7 +75,10 @@ pub(crate) struct Chats {
 
 impl McpSessions for Chats {
     fn mcp_session<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, Option<McpSession>> {
-        self.mcp.mcp_session(thread_id)
+        match &self.mcp {
+            Some(mcp) => mcp.mcp_session(thread_id),
+            None => Box::pin(async { None }),
+        }
     }
 
     fn report_mcp_startup(
@@ -98,11 +88,16 @@ impl McpSessions for Chats {
         server: &str,
         failure: Option<McpStartupFailure>,
     ) {
-        self.mcp.report_mcp_startup(thread_id, instance_id, server, failure);
+        if let Some(mcp) = &self.mcp {
+            mcp.report_mcp_startup(thread_id, instance_id, server, failure);
+        }
     }
 
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
-        self.mcp.has_pending_wake(thread_id)
+        match &self.mcp {
+            Some(mcp) => mcp.has_pending_wake(thread_id),
+            None => Box::pin(async { false }),
+        }
     }
 }
 

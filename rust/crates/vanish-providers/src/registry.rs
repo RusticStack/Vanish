@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
@@ -53,7 +53,7 @@ pub struct Options {
     pub profiles: PathBuf,
     /// Where sign-ins with ChatGPT are kept.
     pub plans: PathBuf,
-    /// Offers the replay provider with these scenes, on development servers only.
+    /// Offers the replay provider with these scenes, and no other. On development servers only.
     pub replay: Option<Vec<Scene>>,
 }
 
@@ -72,6 +72,8 @@ pub struct Account {
     pub(crate) kind: Kind,
     pub(crate) sign_in: Flow,
     check: Flight,
+    /// Whether the first check has ended, however it went.
+    checked: AtomicBool,
     live: Mutex<Live>,
 }
 
@@ -98,6 +100,10 @@ impl Account {
     fn new(instance: Instance, options: &Options, env: &Env) -> Result<Self, String> {
         let folder = options.folder.as_path();
         let kind = match &instance.settings {
+            // Its tests and screens must not start the user's programs.
+            _ if options.replay.is_some() && instance.driver != Driver::Replay => {
+                return Err("This server only runs the replay agent.".to_owned());
+            }
             DriverSettings::Codex(settings) => Kind::Codex(
                 CodexAccount::new(&instance, settings, env, folder, &options.plans).map_err(|error| error.to_string())?,
             ),
@@ -113,7 +119,9 @@ impl Account {
             },
         };
         let sign_in = Flow::new(&instance.id, auth::methods(&kind));
-        Ok(Self { instance, kind, sign_in, check: Flight::default(), live: Mutex::default() })
+        // There is nothing to ask.
+        let replay = matches!(kind, Kind::Replay(_));
+        Ok(Self { instance, kind, sign_in, check: Flight::default(), checked: AtomicBool::new(replay), live: Mutex::default() })
     }
 
     #[must_use]
@@ -129,6 +137,10 @@ impl Account {
     #[must_use]
     pub fn enabled(&self) -> bool {
         self.instance.enabled
+    }
+
+    pub(crate) fn is_checked(&self) -> bool {
+        self.checked.load(Ordering::Acquire)
     }
 
     #[must_use]
@@ -257,6 +269,20 @@ impl Account {
         if !self.enabled() {
             return self.pending();
         }
+        if let Some(folder) = self.missing_folder().await {
+            let name = self.driver().display_name();
+            return ServerProvider {
+                installed: crate::process::locate(&self.program_name(), self.environment()).is_some(),
+                status: State::Error,
+                auth: snapshot::auth(Auth::Unauthenticated),
+                message: Some(if is_new_account(&folder) {
+                    format!("Sign in to {name} to use this account.")
+                } else {
+                    format!("Its folder {} no longer exists. Sign in again to use this account.", folder.display())
+                }),
+                ..self.pending()
+            };
+        }
         let provider = self.start();
         self.stamp(match &self.kind {
             Kind::Codex(account) => account.check(provider).await,
@@ -264,6 +290,24 @@ impl Account {
             Kind::Antigravity(account) => account.check(provider).await,
             Kind::Replay(account) => account.describe(provider, State::Ready),
         })
+    }
+
+    /// The folder the settings give this account alone.
+    pub(crate) fn own_folder(&self) -> Option<PathBuf> {
+        match &self.kind {
+            Kind::Codex(account) => account.own_folder(),
+            Kind::Claude(account) => account.own_folder(),
+            Kind::Antigravity(_) | Kind::Replay(_) => None,
+        }
+    }
+
+    /// The account's own folder when it is not there. No program may start then: it would make an
+    /// empty one, and the account would look as if it had never been used.
+    pub(crate) async fn missing_folder(&self) -> Option<PathBuf> {
+        let folder = self.own_folder()?;
+        // A folder that cannot be looked at is the program's to report.
+        let there = tokio::fs::try_exists(&folder).await.unwrap_or(true);
+        (!there).then_some(folder)
     }
 
     /// Ends processes that only answer questions, before the program or the sign-in changes.
@@ -275,7 +319,7 @@ impl Account {
         }
     }
 
-    fn live(&self) -> MutexGuard<'_, Live> {
+    pub(crate) fn live(&self) -> MutexGuard<'_, Live> {
         lock(&self.live)
     }
 }
@@ -348,6 +392,8 @@ pub(crate) struct Inner {
     published: watch::Sender<Arc<[ServerProvider]>>,
     /// Counts changes of the accounts themselves.
     changed: watch::Sender<u64>,
+    /// Marked after every change of what is known about the accounts.
+    pub(crate) facts: watch::Sender<()>,
     all: Flight,
     programs: [Arc<RwLock<()>>; 3],
     pub(crate) maintenance: Maintenance,
@@ -403,7 +449,9 @@ impl Providers {
             programs: Default::default(),
             maintenance: Maintenance::default(),
             sessions: OnceLock::new(),
+            facts: watch::Sender::new(()),
             redemptions: Mutex::default(),
+            caching: Mutex::default(),
             signing_in: Mutex::default(),
             installs: Installs::default(),
             options,
@@ -492,16 +540,18 @@ impl Providers {
         let providers: Arc<[ServerProvider]> = shown.providers.clone().into();
         // Under the lock, so that an older state never follows a newer one.
         self.0.published.send_replace(providers.clone());
+        self.0.facts.send_replace(());
         drop(shown);
-        let kept: Vec<ServerProvider> =
-            providers.iter().filter(|provider| kept.contains(&provider.instance_id)).cloned().collect();
-        if kept.is_empty() {
+        if !providers.iter().any(|provider| kept.contains(&provider.instance_id)) {
             return;
         }
-        let folder = self.0.options.cache.clone();
+        let inner = self.0.clone();
         let write = move || {
-            for provider in kept {
-                if let Err(error) = snapshot::write_cache(&folder, &provider) {
+            // One at a time, each with what is shown by then, so that the newest is written last.
+            let _turn = lock(&inner.caching);
+            let shown = inner.published.borrow().clone();
+            for provider in shown.iter().filter(|provider| kept.contains(&provider.instance_id)) {
+                if let Err(error) = snapshot::write_cache(&inner.options.cache, provider) {
                     tracing::warn!(instance = %provider.instance_id, %error, "could not keep a provider status");
                 }
             }
@@ -532,6 +582,7 @@ impl Providers {
                     ))
             });
             let next = self.settle(account, shown.provider(&id), next);
+            account.live().login_checked_at = Some(next.checked_at.clone());
             shown.set(next);
             vec![id]
         });
@@ -548,6 +599,7 @@ impl Providers {
                 || next.auth.status == Auth::Unauthenticated;
             if switched {
                 *account.live() = Live::default();
+                next.usage_limits = account.live().settle(None, next.usage_limits.take());
             } else {
                 next.usage_limits =
                     account.live().settle(previous.usage_limits.clone(), next.usage_limits.take());
@@ -752,6 +804,7 @@ impl Providers {
             .check
             .run(async {
                 let next = account.ask(fresh).await;
+                account.checked.store(true, Ordering::Release);
                 self.put(account, next);
             })
             .await;
@@ -774,6 +827,13 @@ impl Providers {
             match shown.providers.iter_mut().find(|known| known.instance_id == *id) {
                 Some(known) if known.version == provider.version => {
                     known.version_advisory = advisory;
+                    if let Kind::Claude(claude) = &account.kind {
+                        claude.catalog(None).scope_upgrade_message(
+                            &mut known.message,
+                            known.version.as_deref(),
+                            known.version_advisory.as_ref(),
+                        );
+                    }
                     vec![id.clone()]
                 }
                 _ => Vec::new(),
@@ -837,6 +897,9 @@ impl Providers {
         if !shows_usage {
             return;
         }
+        if account.missing_folder().await.is_some() {
+            return Box::pin(self.check(account, true)).await;
+        }
         let answer = match &account.kind {
             Kind::Codex(codex) => codex.check_usage().await,
             Kind::Claude(claude) => Some(claude.check_usage().await),
@@ -864,7 +927,7 @@ impl Providers {
             });
             if other {
                 *account.live() = Live::default();
-                provider.usage_limits = Some(limits);
+                provider.usage_limits = account.live().settle(None, Some(limits));
                 if let Kind::Claude(claude) = &account.kind {
                     claude.forget();
                 }
@@ -873,6 +936,7 @@ impl Providers {
                 provider.usage_limits = account.live().settle(shown, Some(limits));
             }
             if let Some(who) = who {
+                account.live().login_checked_at = Some(now());
                 provider.auth.email = who.email.or_else(|| provider.auth.email.take());
                 provider.auth.label = who.label.or_else(|| provider.auth.label.take());
                 provider.auth.workspace_id = who.workspace_id.or_else(|| provider.auth.workspace_id.take());
@@ -924,6 +988,9 @@ impl Providers {
         let account = self.account(id).filter(|account| account.enabled()).ok_or_else(unsupported)?;
         let codex = account.codex().filter(|codex| codex.plan().is_none()).ok_or_else(unsupported)?;
         let failed = "Codex could not redeem the reset credit.";
+        if account.missing_folder().await.is_some() {
+            return Err(failed.to_owned());
+        }
         let turn = lock(&self.0.redemptions).entry(account.sign_in_key()).or_default().clone();
         let mut key = turn.lock().await;
         let _using = self.use_program(id).await;
@@ -1119,6 +1186,9 @@ impl Providers {
         let machine = self.snapshot(account.id());
         let failing = machine.as_ref().is_some_and(|provider| provider.status == State::Error);
         let known = |skills| Scan { skills, commands: None, pending: failing };
+        if account.missing_folder().await.is_some() {
+            return Ok(known(Vec::new()));
+        }
         match &account.kind {
             Kind::Claude(claude) => {
                 let _using = self.use_program(account.id()).await;
@@ -1139,6 +1209,11 @@ impl Providers {
             Kind::Replay(_) => Ok(known(Vec::new())),
         }
     }
+}
+
+/// Whether a folder is where the app puts those of accounts that were just added.
+fn is_new_account(folder: &Path) -> bool {
+    folder.parent().and_then(Path::file_name).is_some_and(|name| name == ".claude-accounts" || name == ".codex-accounts")
 }
 
 struct Scan {
