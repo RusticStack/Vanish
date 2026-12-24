@@ -3,7 +3,7 @@
 import { computed, Scroll, signal, Text, View } from "nsh";
 import { draftKey, moveContexts, moveDraft, replace, runCommand } from "../../shell/api";
 import { Button, cx, EmptyState, focusRing, Icon, Input, Popover, ProjectIcon } from "../../ui";
-import { addProject } from "./add-project";
+import { addProject, addProjectAfter } from "./add-project";
 import { Choice } from "./choice";
 import { sidebarData, type ProjectEntry } from "./data";
 import { findProjects } from "./move-dialog";
@@ -48,6 +48,7 @@ function ProjectPicker(props: Target) {
   const filter = signal("");
   const found = computed(() => findProjects(filter()));
   const title = () => entryOf(props)?.title ?? "no project";
+  const adding = addProjectAfter();
   const choose = (projectId: string | null, server = props.server) => {
     open.set(false);
     moveTo({ server: props.server, projectId: props.projectId }, { server, projectId });
@@ -66,6 +67,7 @@ function ProjectPicker(props: Target) {
       padding="none"
       align="center"
       class="w-72 p-1"
+      onClosed={adding.onClosed}
       trigger={
         <View
           class={cx("min-w-0 shrink flex-row items-center rounded-lg hover:bg-accent", focusRing)}
@@ -88,7 +90,7 @@ function ProjectPicker(props: Target) {
       </Scroll>
       <If when={found().length === 0}><Text class="px-2 py-2 text-xs text-muted-foreground">No projects found</Text></If>
       <View class="my-1 h-px bg-border" />
-      <Choice icon="plus" label="Add project" onPress={() => { open.set(false); addProject(); }} />
+      <Choice icon="plus" label="Add project" onPress={() => { adding.ask(); open.set(false); }} />
       <Choice icon="message-square" label="No project" chosen={props.projectId === null} onPress={() => choose(null)} />
     </Popover>
   );

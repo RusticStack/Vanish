@@ -213,6 +213,19 @@ const asked = signal<AddProjectProps["start"] | null>(null);
 /** Opens the dialog of the window and begins a chat in what was added. */
 export const addProject = (start: NonNullable<AddProjectProps["start"]> = "folder") => asked.set(start);
 
+/** The same from a popover, which gives the focus back to its button at the end of its exit: the
+ *  dialog comes after that. */
+export function addProjectAfter() {
+  let isAsked = false;
+  return {
+    ask: () => (isAsked = true),
+    onClosed: () => {
+      if (isAsked) addProject();
+      isAsked = false;
+    },
+  };
+}
+
 /** Answers "Add project" wherever it is asked: the sidebar, the palette, the first screen. */
 export function AddProjectHost() {
   registerCommands([

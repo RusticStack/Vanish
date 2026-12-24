@@ -5,7 +5,7 @@ import { Button, cx, focusRing, Icon, Input, Popover, ProjectIcon, SearchInput }
 import { newThread, newThreadIn } from "./actions";
 import { Choice } from "./choice";
 import { sidebarData, type ProjectEntry } from "./data";
-import { addProject } from "./add-project";
+import { addProjectAfter } from "./add-project";
 import { pinProject } from "./menus";
 import { findProjects } from "./move-dialog";
 import { query, recentSearches, searchFocus, setQuery } from "./search";
@@ -49,6 +49,7 @@ function ScopeMenu() {
   const open = signal(false);
   const filter = signal("");
   const close = () => open.set(false);
+  const adding = addProjectAfter();
   const found = computed(() => findProjects(filter()));
   const first = () => scoped()[0];
   const servers = () => client().connections();
@@ -64,6 +65,7 @@ function ScopeMenu() {
       padding="none"
       align="start"
       class="w-72 p-1"
+      onClosed={adding.onClosed}
       trigger={
           <Button
             size="icon-sm"
@@ -80,7 +82,7 @@ function ScopeMenu() {
     >
       <Input bare size="sm" icon="search" autoFocus placeholder="Search projects…" accessibilityLabel="Search projects" value={filter()} onChange={filter.set} />
       <View class="my-1 h-px bg-border" />
-      <Choice icon="plus" label="Add project" onPress={() => { close(); addProject(); }} />
+      <Choice icon="plus" label="Add project" onPress={() => { adding.ask(); close(); }} />
       <Choice icon="folder" label="All projects" chosen={scoped().length === 0} onPress={() => { close(); scopeTo(null); }} />
       <Scroll class="max-h-80">
         <Each of={found()} key={(project) => project.key}>
