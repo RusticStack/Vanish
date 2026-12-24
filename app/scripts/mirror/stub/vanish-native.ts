@@ -1,11 +1,9 @@
 // Stand-in for the Rust module, only for quick looks at the screens.
 export * from "./chat";
 export * from "./types";
-export * from "./sidebar";
-import type { ConnectionsModule, FontsModule, DiagnosticsModule, LiveModule, ProjectsModule, SampleServer, ServerSettingsModule, Setting, SettingsScope, ThreadsModule } from "./types";
-import { defaults } from "./defaults";
 export * from "./files";
 export * from "./settings";
+export * from "./sidebar";
 import type { ConnectionsModule, DiagnosticsModule, LiveModule, ProjectsModule, ThreadsModule } from "./types";
 
 const none = () => () => {};
