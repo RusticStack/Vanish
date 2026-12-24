@@ -5,7 +5,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 /// How to start `gh`.
 #[derive(Debug, Clone)]
@@ -59,14 +59,8 @@ async fn collect<R: AsyncRead + Unpin>(
     }
 }
 
-/// Runs `gh` to completion, whatever it exits with; dropping the future kills it.
-pub(crate) async fn run(
-    gh: &GhProgram,
-    args: Vec<String>,
-    input: Option<Vec<u8>>,
-    timeout: Duration,
-    max_output_bytes: usize,
-) -> Result<Output, RunError> {
+/// Starts `gh`; dropping the child kills it.
+pub(crate) fn start(gh: &GhProgram, args: Vec<String>, stdin: Stdio) -> Result<Child, RunError> {
     let mut command = Command::new(&gh.program);
     #[cfg(windows)]
     {
@@ -83,21 +77,29 @@ pub(crate) async fn run(
         .env("NO_COLOR", "1")
         .envs(disabled_session_bus().map(|value| ("DBUS_SESSION_BUS_ADDRESS", value)))
         .envs(gh.env.iter().map(|(name, value)| (name, value)))
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let mut child = command.spawn().map_err(|error| {
+    command.spawn().map_err(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             RunError::Missing
         } else {
             RunError::Failed(error.to_string())
         }
-    })?;
+    })
+}
+
+/// Runs `gh` to completion, whatever it exits with; dropping the future kills it.
+pub(crate) async fn run(
+    gh: &GhProgram,
+    args: Vec<String>,
+    input: Option<Vec<u8>>,
+    timeout: Duration,
+    max_output_bytes: usize,
+) -> Result<Output, RunError> {
+    let stdin = if input.is_some() { Stdio::piped() } else { Stdio::null() };
+    let mut child = start(gh, args, stdin)?;
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();

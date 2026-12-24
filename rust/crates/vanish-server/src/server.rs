@@ -158,6 +158,7 @@ pub(crate) struct Server {
     pub(crate) disk: Disk,
     pub(crate) background: Arc<Background>,
     pub(crate) source: Arc<Source>,
+    pub(crate) github: GitHub,
     pub(crate) texts: Arc<Texts>,
     pub(crate) terminals: TerminalManager,
     pub(crate) clones: CloneTracker,
@@ -409,7 +410,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &records,
         &disk,
         Arc::clone(&repositories),
-        github,
+        github.clone(),
         source.control.clone(),
         Arc::new(providers.clone()),
     );
@@ -620,6 +621,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     // The projects behind a launch ask the schedules, which ask this host.
     let _ = host.launches.set(launches.clone());
     let server = Arc::new(Server {
+        github,
         cleanup,
         settling,
         database: DatabaseCare::new(records.clone()),
