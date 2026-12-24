@@ -7,9 +7,10 @@ const live = Live.fixtures() ? test.skip : test;
 
 const start = async () => {
   const app = await open("../../../App.tsx", { platform: "windows", width: 1280, height: 800, storage: { "vanish.settings": JSON.stringify({ introSeen: true }) } });
+  await app.waitFor("role:button[Terminal chat]", { timeout: 60_000 });
   await app.press("role:button[Terminal chat]");
   await app.keyboard.press("ctrl+j");
-  await app.waitFor("label:Terminal 1");
+  await app.waitFor("label:Terminal 1", { timeout: 30_000 });
   return app;
 };
 type App = Awaited<ReturnType<typeof start>>;

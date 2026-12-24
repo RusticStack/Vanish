@@ -5,20 +5,16 @@ import { Live } from "vanish-native";
 
 const live = Live.fixtures() ? test.skip : test;
 
+// Without indentation: the editor adds its own to what is typed.
 const FILE = `name: greet
 version: 1
 title: Greet the world
 on: { every: 1m }
 concurrency: 1
-steps:
-  - id: look
-    run: echo looked-around
-  - id: ok
-    ask: Say hello?
-    choices: [yes, { value: no, require_reason: true }]
-  - id: hello
-    run: [cmd, /c, "echo said \${{ steps.ok.output.choice }}"]
-`;
+steps: [
+{ id: look, run: echo looked-around },
+{ id: ok, ask: "Say hello?", choices: [yes, { value: no, require_reason: true }] },
+{ id: hello, run: [cmd, /c, "echo said \${{ steps.ok.output.choice }}"] }]`;
 
 live(
   "a file written here runs, asks and goes on with the answer",
@@ -26,7 +22,7 @@ live(
     const app = await open("../../../App.tsx", { platform: "windows", width: 1360, height: 860, storage: { "vanish.settings": JSON.stringify({ introSeen: true }) } });
     await app.openWithUrl("vanish://workflows");
     await app.waitFor("No workflow runs yet", { timeout: 30_000 });
-    await app.press("role:button[Definitions]");
+    await app.press("role:button[Definitions] >> nth=0");
     await app.press("role:button[New file]");
     await app.type("label:File name", "greet");
     await app.keyboard.press("enter");
@@ -34,7 +30,7 @@ live(
 
     // A mistake is told with its line, and the file is not taken.
     await app.clear("label:Contents of greet.yaml");
-    await app.type("label:Contents of greet.yaml", FILE.replace("ask: Say hello?", "ask: Say hello?\n    kind: [1"));
+    await app.type("label:Contents of greet.yaml", FILE.replace("Say hello?\"", "Say hello?\", kind: [1"));
     await app.press("role:button[Save]");
     await app.waitFor("Not saved. Nothing changed on the server.", { timeout: 30_000 });
     console.log("PROBLEM", app.texts().filter((text) => /^Line \d+:/.test(text)).join(" | "));

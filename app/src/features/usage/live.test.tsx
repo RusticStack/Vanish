@@ -10,13 +10,14 @@ live(
   async () => {
     const app = await open("../../../App.tsx", { platform: "windows", width: 1360, height: 860, storage: { "vanish.settings": JSON.stringify({ introSeen: true }) } });
     await app.openWithUrl("vanish://usage");
-    await app.press("role:radio[Tokens]");
+    await app.waitFor("role:tab[Tokens]", { timeout: 60_000 });
+    await app.press("role:tab[Tokens]");
     await app.waitFor("Total tokens", { timeout: 60_000 });
     console.log("USAGE", app.texts().join(" | "));
-    await app.press("role:radio[Cost]");
+    await app.press("role:tab[Cost]");
     await app.waitFor("claude-sonnet-5-6", { timeout: 60_000 });
     console.log("COST", app.texts().join(" | "));
-    await app.press("role:radio[Limits]");
+    await app.press("role:tab[Limits]");
     await app.wait(3000);
     console.log("LIMITS", app.texts().join(" | "));
   },

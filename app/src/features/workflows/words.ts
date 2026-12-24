@@ -47,12 +47,15 @@ export function chip(workflow: string, colors: number) {
 
 /** The time now: by the second while something runs, else by the minute. */
 export function clock(running: () => boolean): Accessor<number> {
-  const now = signal(Date.now());
+  const beats = signal(0);
   const fast = computed(running);
   effect(() => {
-    const timer = setInterval(() => now.set(Date.now()), fast() ? 1000 : 60_000);
-    now.set(Date.now());
+    const timer = setInterval(() => beats.update((n) => n + 1), fast() ? 1000 : 60_000);
     cleanup(() => clearInterval(timer));
   });
-  return now;
+  return computed(() => {
+    beats();
+    fast();
+    return Date.now();
+  });
 }
