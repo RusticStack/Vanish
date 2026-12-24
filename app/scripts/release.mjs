@@ -8,12 +8,15 @@
 //
 // A package that is there already and was made from this commit is taken as it is. What is new
 // stands in CHANGES.md in the folder and may be edited before publishing: run the script again.
-// The variables are those of package.mjs; ANDROID_KEYSTORE names the release key. The Linux
+// The variables are those of package.mjs; ANDROID_KEYSTORE names the release key of Android and
+// VANISH_UPDATE_KEY the key that signs what the apps believe about a release (made once with
+// `nsh keygen`; without the variable: Vanish-keys/vanish-update.secret beside this checkout). Every
+// app only takes updates signed with it, so it must neither be lost nor get into a checkout. The Linux
 // package and the servers for Linux computers are made in the distribution of WSL that VANISH_WSL
 // names, on its own disk. Or put the package into the folder yourself and name the folder of
 // rust/scripts/build-linux.sh with --linux.
 import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { closeSync, createReadStream, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,6 +43,8 @@ function stop(message) {
 }
 
 const { version } = readVersion();
+const { id, updater } = JSON.parse(readFileSync(join(app, "nsh.json"), "utf8"));
+const updateKey = resolve(process.env.VANISH_UPDATE_KEY ?? join(root, "../Vanish-keys/vanish-update.secret"));
 // The tags v… are from before Vanish.
 const tag = `vanish-${version}`;
 const commit = git("rev-parse", "HEAD");
@@ -65,6 +70,7 @@ function problems() {
   if (newest && newest.localeCompare(version, "en", { numeric: true }) > 0) found.push(`${version} is older than ${newest}, which is out already, so nobody would get it.`);
   if (/^wip/i.test(git("log", "-1", "--format=%s"))) found.push("The last commit is unfinished work (wip).");
   if (!process.env.ANDROID_KEYSTORE && !existsSync(at(names.android))) found.push("ANDROID_KEYSTORE does not name the release key.");
+  if (!values.publish && !existsSync(updateKey)) found.push(`The key that signs updates is not there: ${updateKey}. VANISH_UPDATE_KEY names it.`);
   if (process.platform !== "win32") found.push("The release is made on Windows.");
   return found;
 }
@@ -111,7 +117,7 @@ function linuxPackage() {
   const servers = given ?? at("linux");
   if (existsSync(at(names.linux)) && existsSync(servers)) return servers;
   const source = at("source.tar");
-  git("archive", "--format=tar", `--output=${source}`, "HEAD", "app", "rust", "skills");
+  git("archive", "--format=tar", `--output=${source}`, "HEAD", "app", "rust", "skills", "LICENSE");
   onLinux("rm -rf ~/vanish-release/src ~/vanish-release/out && mkdir -p ~/vanish-release/src && tar -x -C ~/vanish-release/src", { from: source });
   rmSync(source);
   onLinux("cd ~/vanish-release && CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-3} CARGO_TARGET_DIR=$HOME/vanish-release/target nice node src/app/scripts/package.mjs linux --out $HOME/vanish-release/out");
@@ -149,12 +155,22 @@ function whatIsNew() {
 }
 
 function manifest() {
-  for (const file of readdirSync(out)) if (file === "latest.json" || file.endsWith(".patch")) rmSync(at(file));
+  for (const file of readdirSync(out)) if (file.startsWith("latest.json") || file.endsWith(".patch")) rmSync(at(file));
   const before = values.previous ? readdirSync(values.previous).filter((file) => /-(windows|linux)-x86_64\.(zip|tar\.gz)$/.test(file)).flatMap((file) => ["--previous", join(resolve(values.previous), file)]) : [];
   run(process.env.NSH ?? "nsh", [
     "update-manifest", at(names.windows), at(names.linux), at(names.android),
-    "--notes", changes, "--base-url", `https://github.com/${REPOSITORY}/releases/download/${tag}`, "--out", out, ...before,
+    "--key", updateKey, "--notes", changes, "--base-url", `https://github.com/${REPOSITORY}/releases/download/${tag}`, "--out", out, ...before,
   ]);
+}
+
+/** The check of the installed apps, with the key they carry: they refuse everything else. */
+function checkManifest() {
+  const manifest = readFileSync(at("latest.json"));
+  const key = createPublicKey({ format: "jwk", key: { kty: "OKP", crv: "Ed25519", x: Buffer.from(updater.publicKey, "base64").toString("base64url") } });
+  const signature = Buffer.from(readFileSync(at("latest.json.sig"), "utf8"), "base64");
+  if (!verify(null, Buffer.concat([Buffer.from("nsh-updater-manifest\0"), manifest]), key, signature)) stop("latest.json is not signed with the key whose public half is in app/nsh.json, so no app would take this release.");
+  const told = JSON.parse(manifest);
+  if (told.id !== id || told.version !== version) stop(`latest.json is about ${told.id} ${told.version}, not about ${id} ${version}.`);
 }
 
 const wrong = problems();
@@ -169,14 +185,15 @@ if (!values.publish) {
   whatIsNew();
   manifest();
 }
-const files = [...Object.values(names), "latest.json", ...readdirSync(out).filter((file) => file.endsWith(".patch"))];
+const files = [...Object.values(names), "latest.json", "latest.json.sig", ...readdirSync(out).filter((file) => file.endsWith(".patch"))];
 for (const file of files) if (!existsSync(at(file))) stop(`${at(file)} is missing. Run this without --publish first.`);
+checkManifest();
 const sums = new Map();
 for (const file of files) sums.set(file, await checksum(at(file)));
 if (values.publish) {
   // latest.json is what the apps believe, so it must be about these very files.
   const told = JSON.stringify(JSON.parse(readFileSync(at("latest.json"), "utf8")));
-  for (const file of files) if (file !== "latest.json" && file !== names.setup && !told.includes(sums.get(file))) stop(`${file} changed after latest.json was written. Run this without --publish again.`);
+  for (const file of files) if (!file.startsWith("latest.json") && file !== names.setup && !told.includes(sums.get(file))) stop(`${file} changed after latest.json was written. Run this without --publish again.`);
 }
 writeFileSync(at("SHA256SUMS"), files.map((file) => `${sums.get(file)}  ${file}\n`).join(""));
 

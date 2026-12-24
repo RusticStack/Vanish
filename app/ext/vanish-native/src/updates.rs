@@ -1,20 +1,42 @@
 //! Where new versions of Vanish come from. nsh's updater checks, downloads and replaces the app;
 //! the bytes it asks for come from a connected computer, whose `gh` reads the owner's releases. So
 //! no app holds a token, and a phone needs nothing but its connection.
+//!
+//! Any connected computer may answer, so none of them is believed: the updater takes only what is
+//! signed with the key in nsh.json.
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use nsh_core::prelude::*;
 use nsh_core::runtime::{UpdaterSink, set_updater_transport};
+use serde::Deserialize;
 use vanish_client::{Client, FeedEvent, Phase, ServerKey};
 
 use crate::live;
+use crate::server::is_older;
 
 /// What nsh.json names as the source of updates.
 const RELEASES: &str = "https://github.com/RusticStack/Vanish/releases/";
+/// What the newest release says about itself.
+const MANIFEST: &str = "/api/update/latest/latest.json";
 
-/// The computers to ask, in this order. The updater asks on a thread of its own.
-static COMPUTERS: Mutex<Option<(Weak<Client>, Vec<ServerKey>)>> = Mutex::new(None);
+#[derive(Clone)]
+struct Asking {
+    client: Weak<Client>,
+    /// In this order.
+    computers: Vec<ServerKey>,
+    app: Release,
+}
+
+/// An app and one version of it.
+#[derive(Clone, Deserialize)]
+struct Release {
+    id: String,
+    version: String,
+}
+
+/// The updater asks on a thread of its own.
+static ASKING: Mutex<Option<Asking>> = Mutex::new(None);
 
 /// The path on a server for a file of a release.
 fn path(url: &str) -> Option<String> {
@@ -26,24 +48,56 @@ fn path(url: &str) -> Option<String> {
     Some(format!("/api/update/{tag}/{name}"))
 }
 
+/// The updater checks the signature, but not whose release it is, and it is silent about an old one.
+fn check(manifest: &[u8], app: &Release) -> Result<(), String> {
+    let found: Release = serde_json::from_slice(manifest)
+        .map_err(|_| "The newest release of Vanish does not say what is in it.")?;
+    if found.id != app.id {
+        return Err("The newest release is of another app, so it is not installed.".to_owned());
+    }
+    if is_older(&found.version, &app.version) {
+        return Err(format!(
+            "The newest release is version {}, which is older than this one, so it is not installed.",
+            found.version
+        ));
+    }
+    Ok(())
+}
+
 fn fetch(url: &str, from: u64, sink: UpdaterSink<'_>) -> Result<(), String> {
     let path = path(url).ok_or("This is not a file of a Vanish release.")?;
-    let computers = COMPUTERS
+    let asking = ASKING
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .clone();
+        .clone()
+        .ok_or("No computer with Vanish is connected.")?;
+    if path != MANIFEST {
+        return ask(&asking, &path, from, sink);
+    }
+    let mut manifest = Vec::new();
+    ask(&asking, &path, 0, &mut |_, bytes, _| {
+        // The updater refuses a larger one.
+        if manifest.len() + bytes.len() > 1 << 20 {
+            return Err("The newest release of Vanish does not say what is in it.".to_owned());
+        }
+        manifest.extend_from_slice(bytes);
+        Ok(())
+    })?;
+    check(&manifest, &asking.app)?;
+    sink(0, &manifest, Some(manifest.len() as u64))
+}
+
+/// The bytes of a file from the first computer that has it.
+fn ask(asking: &Asking, path: &str, from: u64, sink: UpdaterSink<'_>) -> Result<(), String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .map_err(|error| error.to_string())?;
     let mut refused = None;
-    for (client, server) in computers
-        .iter()
-        .flat_map(|(client, servers)| servers.iter().map(move |server| (client, server)))
-    {
-        let Some(client) = client.upgrade() else {
+    for server in &asking.computers {
+        let Some(client) = asking.client.upgrade() else {
             break;
         };
-        let mut feed = client.read_path(server.clone(), path.clone(), from);
+        let mut feed = client.read_path(server.clone(), path.to_owned(), from);
         // The app may quit meanwhile, and then it alone ends the client.
         drop(client);
         let mut whole = None;
@@ -75,9 +129,9 @@ pub struct Updates;
 
 #[module]
 impl Updates {
-    /// Lets `nsh/updater` ask the computers that are connected now, this one first. Call it
-    /// before every check. False when none is connected.
-    pub fn prepare() -> bool {
+    /// Lets `nsh/updater` ask the computers that are connected now, this one first, about newer
+    /// versions of this app. Call it before every check. False when none is connected.
+    pub fn prepare(id: String, version: String) -> bool {
         set_updater_transport(fetch);
         let Some(client) = live::client() else {
             return false;
@@ -85,10 +139,13 @@ impl Updates {
         let mut servers = client.servers();
         servers.retain(|server| server.connection.phase == Phase::Connected);
         servers.sort_by_key(|server| !server.this_machine);
-        let keys: Vec<ServerKey> = servers.iter().map(|server| server.key.clone()).collect();
-        let any = !keys.is_empty();
-        let mut computers = COMPUTERS.lock().unwrap_or_else(PoisonError::into_inner);
-        *computers = Some((Arc::downgrade(&client), keys));
+        let computers: Vec<ServerKey> = servers.iter().map(|server| server.key.clone()).collect();
+        let any = !computers.is_empty();
+        *ASKING.lock().unwrap_or_else(PoisonError::into_inner) = Some(Asking {
+            client: Arc::downgrade(&client),
+            computers,
+            app: Release { id, version },
+        });
         any
     }
 }
@@ -110,5 +167,22 @@ mod tests {
         );
         assert_eq!(at("tag/v1.2.0"), None);
         assert_eq!(path("https://example.com/latest.json"), None);
+    }
+
+    #[test]
+    fn only_newer_versions_of_this_app_are_taken() {
+        let app = Release {
+            id: "dev.rusticstack.vanish".to_owned(),
+            version: "1.10.0".to_owned(),
+        };
+        let told = |id: &str, version: &str| {
+            let manifest = serde_json::json!({ "id": id, "version": version, "platforms": {} });
+            check(manifest.to_string().as_bytes(), &app)
+        };
+        assert_eq!(told(&app.id, "1.11.0"), Ok(()));
+        assert_eq!(told(&app.id, "1.10.0"), Ok(()));
+        assert!(told(&app.id, "1.9.0").is_err());
+        assert!(told("dev.example.other", "2.0.0").is_err());
+        assert!(check(b"{}", &app).is_err());
     }
 }

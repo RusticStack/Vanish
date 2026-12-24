@@ -24,6 +24,10 @@ Vanish looks for a new version when you open it or come back to it, at most once
 
 **Update** downloads the new version and waits until no agent on this computer works. Then Vanish starts again with the same chat and windows open. If something goes wrong, the old version stays and says what happened. Your chats are copied before a new version changes how they are stored.
 
+Every version is signed, and Vanish installs only what is signed with its own key, whichever computer it comes through.
+
+**If Vanish does not start any more**, run the installer of the newest version again, or `./install.sh` on Linux. That can be necessary when the power fails in the moment in which an update puts its files in place. Your chats and settings are not touched by it.
+
 Vanish downloads through GitHub's own program `gh`, so install it and run `gh auth login` once. **Settings → Source control** says whether it is signed in.
 
 The phone gets the new version from one of your computers, so it has to be connected to one. Android then asks whether to install it.

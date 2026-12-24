@@ -6,6 +6,8 @@ node_modules/
 # This computer only
 *.log
 .env*
+*.jks
+*.secret
 .DS_Store
 .idea/
 .vs/
