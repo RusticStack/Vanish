@@ -76,6 +76,7 @@ pub struct Account {
     pub(crate) kind: Kind,
     pub(crate) sign_in: Flow,
     check: Flight,
+    usage: Flight,
     /// Whether the first check has ended, however it went.
     checked: AtomicBool,
     live: Mutex<Live>,
@@ -145,6 +146,7 @@ impl Account {
             kind,
             sign_in,
             check: Flight::default(),
+            usage: Flight::default(),
             checked: AtomicBool::new(replay),
             live: Mutex::default(),
         })
@@ -677,7 +679,10 @@ impl Providers {
                     ))
             });
             let next = self.settle(account, shown.provider(&id), next);
-            account.live().login_checked_at = Some(next.checked_at.clone());
+            let mut live = account.live();
+            live.login_checked_at = Some(next.checked_at.clone());
+            live.login.seen(&next.auth);
+            drop(live);
             shown.set(next);
             vec![id]
         });
@@ -757,6 +762,10 @@ impl Providers {
                 }
                 match read.and_then(|instance| Account::new(instance, options, &env)) {
                     Ok(account) => {
+                        if keeps && let Some(known) = &known {
+                            // The open chats still run on it.
+                            account.live().login = std::mem::take(&mut known.live().login);
+                        }
                         let next = account.first_view(
                             shown.provider(&id),
                             options,
@@ -1027,7 +1036,7 @@ impl Providers {
         for account in self.accounts() {
             if account.enabled() && id.is_none_or(|id| id == account.id()) {
                 let providers = self.clone();
-                reads.spawn(async move { providers.read_usage(&account).await });
+                reads.spawn(async move { account.usage.run(providers.read_usage(&account)).await });
             }
         }
         while let Some(done) = reads.join_next().await {
@@ -1101,6 +1110,7 @@ impl Providers {
                 provider.auth.workspace_id = who
                     .workspace_id
                     .or_else(|| provider.auth.workspace_id.take());
+                account.live().login.seen(&provider.auth);
             }
             vec![id.clone()]
         });

@@ -194,11 +194,10 @@ fn clip(text: &str, max: usize) -> &str {
     &text[..end]
 }
 
-/// `2026-12-23T19:26:00Z`.
+/// `2026-12-23T19:26:00.250Z`.
 fn timestamp(time: SystemTime) -> String {
-    let seconds = time
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
+    let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let seconds = since.as_secs();
     let (days, rest) = (seconds / 86_400, seconds % 86_400);
     // Days since 1970 to a calendar date (H. Hinnant's civil_from_days).
     let z = days + 719_468;
@@ -211,10 +210,11 @@ fn timestamp(time: SystemTime) -> String {
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + u64::from(month <= 2);
     format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
         rest / 3600,
         rest / 60 % 60,
-        rest % 60
+        rest % 60,
+        since.subsec_millis()
     )
 }
 
@@ -278,9 +278,9 @@ mod tests {
 
     #[test]
     fn times_are_utc_calendar_dates() {
-        let at = |seconds| timestamp(UNIX_EPOCH + Duration::from_secs(seconds));
-        assert_eq!(at(0), "1970-01-01T00:00:00Z");
-        assert_eq!(at(951_827_696), "2000-02-29T12:34:56Z");
-        assert_eq!(at(1_798_027_200), "2026-12-23T12:00:00Z");
+        let at = |millis| timestamp(UNIX_EPOCH + Duration::from_millis(millis));
+        assert_eq!(at(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(at(951_827_696_007), "2000-02-29T12:34:56.007Z");
+        assert_eq!(at(1_798_027_200_000), "2026-12-23T12:00:00.000Z");
     }
 }

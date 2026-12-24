@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use indexmap::IndexMap;
 use vanish_contracts::{
-    CommandId, DateTimeUtc, OrchestrationV2DomainEventProviderSessionAttachedType,
-    OrchestrationV2ExecutionNodeStatus, OrchestrationV2PendingBackgroundTask as PendingTask,
+    CommandId, DateTimeUtc, OrchestrationV2AppThreadForkedFrom,
+    OrchestrationV2DomainEventProviderSessionAttachedType, OrchestrationV2ExecutionNodeStatus,
+    OrchestrationV2PendingBackgroundTask as PendingTask,
     OrchestrationV2PendingRuntimeRequestSummaryKind, OrchestrationV2ProviderSession,
     OrchestrationV2ProviderSessionDetached, OrchestrationV2ProviderSessionStatus,
     OrchestrationV2ProviderThread, OrchestrationV2RestartCancelledBackgroundWork as Work,
@@ -33,6 +34,55 @@ use crate::store::{Store, Tx, reads};
 
 const RETRY_FIRST: Duration = Duration::from_secs(1);
 const RETRY_LAST: Duration = Duration::from_secs(30);
+
+/// Where the result of a finished delegated task is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Delivery {
+    /// The parent does not have it yet.
+    Awaited,
+    Done,
+}
+
+/// The result of the task the thread worked on last (`delegatedChildArchive`); `None` for every
+/// other thread, and for a task that did not complete.
+pub(super) fn task_delivery(
+    conn: &Connection,
+    thread_id: &ThreadId,
+) -> Result<Option<Delivery>, Error> {
+    use vanish_contracts::OrchestrationV2DelegatedCompletionTaskDeliveryState as State;
+    let Some(thread) = reads::thread(conn, thread_id)? else {
+        return Ok(None);
+    };
+    let Some(parent) = &thread.lineage.parent_thread_id else {
+        return Ok(None);
+    };
+    // Follow-up tasks name their run; the first task is the node the thread forked from.
+    let task_id = match reads::runs(conn, thread_id)?
+        .pop()
+        .and_then(|run| run.delegated_task_id)
+    {
+        Some(id) => id,
+        None => match thread.forked_from {
+            Some(OrchestrationV2AppThreadForkedFrom::Node(node)) => node.node_id,
+            _ => return Ok(None),
+        },
+    };
+    let Some(task) = reads::subagent(conn, &task_id)?.filter(|task| {
+        task.thread_id == *parent
+            && task.origin == OrchestrationV2SubagentOrigin::AppOwned
+            && task.child_thread_id.as_ref() == Some(thread_id)
+            && task.status == OrchestrationV2TurnItemStatus::Completed
+    }) else {
+        return Ok(None);
+    };
+    Ok(task
+        .completion_delivery
+        .and_then(|delivery| match delivery.state {
+            State::Pending | State::Claimed => Some(Delivery::Awaited),
+            State::Delivered | State::Acknowledged => Some(Delivery::Done),
+            _ => None,
+        }))
+}
 
 /// Why a session closes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -20,6 +20,7 @@ use vanish_core::dispatch::launch::{LaunchHost, Launches};
 use vanish_core::effects::Effects;
 use vanish_core::model::SettingsSource as _;
 use vanish_core::recovery;
+use vanish_core::settling::Settling;
 use vanish_core::store::Store;
 use vanish_core::threads::Threads;
 use vanish_db::{Database, LockError, OwnerLock};
@@ -57,6 +58,7 @@ use crate::environment::Environment;
 use crate::host::assets::AssetHost;
 use crate::host::chats::ChatHost;
 use crate::host::cleanup::CleanupHost;
+use crate::host::computer::Computer;
 use crate::host::core::{CoreHost, Policy, Preparing};
 use crate::host::launch::ChatStarts;
 use crate::host::mcp::ToolHost;
@@ -65,10 +67,11 @@ use crate::host::records::{CurrentSettings, Records};
 use crate::host::secret_requests::SecretRequests;
 use crate::host::source::Source;
 use crate::host::task_folders;
+use crate::host::settling::SettleHost;
 use crate::host::terminals::TerminalHost;
 use crate::host::texts::Texts;
 use crate::host::usage::UsageHost;
-use crate::host::workflows::WorkflowHost;
+use crate::host::workflows::{self, WorkflowHost};
 use crate::intake::Intake;
 use crate::lifecycle::Lifecycle;
 use crate::methods::machine::Machine;
@@ -162,6 +165,7 @@ pub(crate) struct Server {
     pub(crate) effects: Effects,
     pub(crate) setups: WorktreeSetups,
     pub(crate) cleanup: StorageCleanup<CleanupHost>,
+    pub(crate) settling: Settling,
     pub(crate) database: DatabaseCare,
     pub(crate) diffs: Diffs,
     pub(crate) stopping: Stopping,
@@ -460,6 +464,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             move || background.somebody_looks(&settings.settings())
         }),
     };
+    core.sessions
+        .use_machine(Arc::new(Computer(machine.local_servers.clone())));
     let preparing = Preparing::default();
     let mut terminals = vanish_terminal::Options::new(&paths.terminal_logs_dir);
     terminals.version = VERSION.to_owned();
@@ -525,6 +531,19 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         }),
     });
     let effects = core.effects(&disk, Arc::new(core_host), policy);
+    // Before the cleanup, which spares worktrees whose settle script still waits.
+    let settling = Settling::open(
+        core.env.clone(),
+        Arc::clone(&core.dispatcher) as _,
+        core.pulls.clone(),
+        Arc::new(SettleHost {
+            records: records.clone(),
+            terminals: terminals.clone(),
+            scripts: setup_scripts.clone(),
+            stop: stop.clone(),
+        }),
+    )
+    .await?;
     let cleanup = StorageCleanup::new(
         Arc::new(CleanupHost {
             records: records.clone(),
@@ -532,6 +551,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             source: Arc::clone(&source.host),
             terminals: terminals.clone(),
             scheduled: scheduled.clone(),
+            settling: settling.clone(),
             leases: disk.leases.clone(),
         }),
         disk.git.clone(),
@@ -583,6 +603,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     let _ = host.launches.set(launches.clone());
     let server = Arc::new(Server {
         cleanup,
+        settling,
         database: DatabaseCare::new(records.clone()),
         stopping: Stopping {
             env: core.env.clone(),
@@ -658,7 +679,11 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             server.repositories.run(records, streams, server.projects.clone()).await;
         }
     });
-    server.spawn(awake::run(server.records.clone(), Arc::clone(&server.settings)));
+    server.spawn(awake::run(
+        server.records.clone(),
+        Arc::clone(&server.settings),
+        server.core.pulls.checks_running(),
+    ));
     server.spawn({
         let secrets = Arc::clone(&server.secrets);
         async move { secrets.sweep().await }
@@ -807,9 +832,16 @@ fn start_core(server: &Arc<Server>, is_replay: bool) -> [JoinHandle<()>; 2] {
         }
     });
     let reactors = Arc::clone(&server.core.reactors);
+    reactors.use_schedule(workflows::next_run(server.scheduled.clone()));
     server.spawn(async move {
         if let Err(error) = reactors.run().await {
             tracing::error!(%error, "reactions to what agents do have stopped");
+        }
+    });
+    let settling = server.settling.clone();
+    server.spawn(async move {
+        if let Err(error) = settling.run().await {
+            tracing::error!(%error, "chats do not settle by themselves any more");
         }
     });
     // A development server leaves the GitHub account of its user alone.
@@ -821,13 +853,14 @@ fn start_core(server: &Arc<Server>, is_replay: bool) -> [JoinHandle<()>; 2] {
             }
         });
     }
-    let reactors = Arc::clone(&server.core.reactors);
+    let (reactors, settling) = (Arc::clone(&server.core.reactors), server.settling.clone());
     let mut changes = server.settings.subscribe();
     let (settings, workflows) = (Arc::clone(&server.records.settings), server.workflows.clone());
     server.spawn(async move {
         let mut enabled = settings.settings().workflows_enabled;
         while !matches!(changes.recv().await, Err(RecvError::Closed)) {
             reactors.settings_changed();
+            settling.settings_changed();
             let now = settings.settings().workflows_enabled;
             if std::mem::replace(&mut enabled, now) != now {
                 workflows.settings_changed();

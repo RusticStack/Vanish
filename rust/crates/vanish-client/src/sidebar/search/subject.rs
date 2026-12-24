@@ -34,12 +34,13 @@ impl<'a> PullRequest<'a> {
         }
     }
 
-    fn of(reference: &Reference) -> Self {
+    fn of(reference: &'a Reference) -> Self {
+        let read = reference.snapshot.as_ref();
         Self::new(
             &reference.repository,
             reference.number,
             &reference.url,
-            None,
+            read.map(|snapshot| snapshot.title.as_str()),
         )
     }
 }
