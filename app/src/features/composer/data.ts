@@ -283,6 +283,8 @@ export interface Suggestion {
 export type Delivery = "auto" | "queue" | "steer";
 
 export interface Outgoing {
+  /** Sent again with the same id, it is no second message. */
+  id: string;
   text: string;
   attachments: readonly string[];
   selection: ModelSelection | null;

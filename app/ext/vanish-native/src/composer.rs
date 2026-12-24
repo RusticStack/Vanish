@@ -24,7 +24,7 @@ pub use self::attachments::{files_folder, give_back, has_room};
 
 use self::attachments::folder;
 use self::part::Part;
-use self::state::{Shared, Stale, Target, keep_running, now};
+use self::state::{Shared, Stale, Target, Unsure, keep_running, now};
 use self::types::{
     ComposerApprovalDecision, ComposerAttachment, ComposerChat, ComposerChoice, ComposerContextUse,
     ComposerDelivery, ComposerFile, ComposerGoal, ComposerGoalAction, ComposerGroup,
@@ -260,7 +260,11 @@ impl Composer {
             ComposerDelivery::Queue => vanish_client::Delivery::Queue,
             ComposerDelivery::Steer => vanish_client::Delivery::Steer,
         };
+        let same = self.shared.local.borrow_mut().unsure.take();
+        let same = same
+            .filter(|last| last.text == message.text && last.attachments == message.attachments);
         let outgoing = logic::Outgoing {
+            id: same.map_or_else(|| message.id.into(), |last| last.id),
             target,
             text,
             context,
@@ -843,6 +847,7 @@ impl Composer {
         message: ComposerMessage,
     ) -> Result<ComposerChat, String> {
         let work = this.with(|composer| {
+            let written = (message.text.clone(), message.attachments.clone());
             let Leaving { files, sending } = composer.compose(message)?;
             let made = composer.made(&sending.chat);
             let shared = Rc::clone(&composer.shared);
@@ -850,6 +855,14 @@ impl Composer {
                 let outcome = sending.reply.await;
                 let mut local = shared.local.borrow_mut();
                 local.sent.retain(|message| *message != sending.message);
+                if let Err(CommandError::Unconfirmed(_) | CommandError::ConnectionLost) = outcome {
+                    let (text, attachments) = written;
+                    local.unsure = Some(Unsure {
+                        id: sending.message,
+                        text,
+                        attachments,
+                    });
+                }
                 drop(local);
                 if outcome.is_ok() {
                     shared.release(files, true);

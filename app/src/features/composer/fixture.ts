@@ -351,8 +351,8 @@ export interface FixtureComposing extends Composing {
   };
   /** Every command that went out, in order. */
   sent: { command: string; value: unknown }[];
-  /** The next command fails with this text. */
-  failNext(text: string): void;
+  /** The next command fails with this text; `away`: because the computer goes away. */
+  failNext(text: string, away?: boolean): void;
 }
 
 /** What a test can do to a chat while the app runs: `app.host.send("composer", change)`. */
@@ -363,6 +363,8 @@ export interface FixtureChange {
   ask?: keyof typeof asks;
   /** The next command fails with this text. */
   fail?: string;
+  /** The computer goes away under the next command. */
+  away?: boolean;
   set?: { [K in keyof FixtureComposing["set"]]?: ReturnType<FixtureComposing["set"][K]> };
 }
 
@@ -375,7 +377,7 @@ host.on("composer", (data) => {
   const chat = change.thread ? { server: "local", thread: change.thread } : null;
   const target = [...open.values()].find((item) => item.target.chat?.thread === change.thread);
   if (!target) return;
-  if (change.fail) target.failNext(change.fail);
+  if (change.fail) target.failNext(change.fail, change.away);
   if (change.ask && chat) {
     const request = asks[change.ask](chat);
     target.set.requests.update((list) => [...list, { ...request, id: `${request.id}-${list.length + 1}` }]);
@@ -442,7 +444,7 @@ function create(target: Target): FixtureComposing {
   const interactionMode = signal<InteractionMode>("default");
   const favorites = signal<readonly string[]>(["claude/claude-opus-5-6"]);
   const sent: FixtureComposing["sent"] = [];
-  let failure: string | null = null;
+  let failure: { text: string; away: boolean } | null = null;
 
   const command = async (name: string, value: unknown) => {
     sent.push({ command: name, value });
@@ -450,8 +452,13 @@ function create(target: Target): FixtureComposing {
     void Storage.setItem(SENT, JSON.stringify(record));
     await Promise.resolve();
     if (failure !== null) {
-      const text = failure;
+      const { text, away } = failure;
       failure = null;
+      if (away) {
+        // A lost connection is noticed late.
+        await new Promise((done) => setTimeout(done, 200));
+        set.connected.set(false);
+      }
       throw new Error(text);
     }
   };
@@ -465,8 +472,8 @@ function create(target: Target): FixtureComposing {
     target,
     set,
     sent,
-    failNext: (text) => {
-      failure = text;
+    failNext: (text, away = false) => {
+      failure = { text, away };
     },
     connected: set.connected,
     server: set.server,

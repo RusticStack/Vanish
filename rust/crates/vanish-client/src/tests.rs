@@ -29,6 +29,7 @@ const THREAD: &str = "orchestration.subscribeThread";
 const CONFIG: &str = "subscribeServerConfig";
 const ACTIVITY: &str = "server.reportClientActivity";
 const FOLDER: &str = "subscribeVcsStatus";
+const DISPATCH: &str = "orchestration.dispatchCommand";
 
 fn fixture(text: &str) -> Value {
     serde_json::from_str(text).unwrap()
@@ -50,6 +51,8 @@ struct Fake {
     config: Value,
     projects: Vec<Value>,
     rows: Vec<Value>,
+    /// What the list missed since the sequence it asks from.
+    since: Vec<Value>,
     projection: Value,
     requests: Mutex<Vec<(String, Value)>>,
     active: Mutex<Vec<String>>,
@@ -77,6 +80,7 @@ impl Fake {
             config: fixture(include_str!("../tests/fixtures/server-config.json")),
             projects: vec![project],
             rows,
+            since: Vec::new(),
             projection,
             requests: Mutex::default(),
             active: Mutex::default(),
@@ -143,10 +147,16 @@ impl Service for Fake {
         if let Some(exit) = transfers::answer(&request.tag) {
             return exit;
         }
+        if request.tag == DISPATCH {
+            return Exit::success(&json!({ "sequence": 102 }));
+        }
         let mut pushes = self.push.subscribe();
         let first = match request.tag.as_str() {
             CONFIG => vec![json!({ "version": 1, "type": "snapshot", "config": self.config })],
-            SHELL if payload["afterSequence"].is_u64() => vec![json!({ "kind": "synchronized" })],
+            SHELL if payload["afterSequence"].is_u64() => {
+                let marker = json!({ "kind": "synchronized" });
+                self.since.iter().cloned().chain([marker]).collect()
+            }
             SHELL => vec![
                 json!({ "kind": "snapshot", "snapshot": {
                     "schemaVersion": 2, "snapshotSequence": 100, "projects": self.projects,
@@ -635,6 +645,7 @@ fn a_server_that_moves_keeps_its_list_and_connects_at_the_new_address() {
     assert_eq!(list.1["afterSequence"], 100, "from where it was");
 }
 
+mod later;
 mod measure;
 mod preview;
 mod transfers;

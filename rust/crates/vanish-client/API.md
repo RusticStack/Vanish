@@ -45,6 +45,11 @@ let done = client.thread_command(chat, ThreadCommand::Archive);  // Pending<T>: 
 
 A `Pending` resolves after the snapshots show the command's outcome, a rollback included.
 
+Settling and snoozing work while a server is away: the list shows them, they are kept on disk with
+it, and they are sent once the list is live again, unless the thread went on in the meantime. A
+`Receipt` with `cancelled` says that an opposite command took such a wish back before the server
+heard of it; what else an undo would restore is then already as it was.
+
 ## Snapshots
 
 - `servers()` / `server(key)`: `ServerSnapshot { key, label, this_machine, url, connection, config, chats }`.
