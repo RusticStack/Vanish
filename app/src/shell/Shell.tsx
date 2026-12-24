@@ -15,7 +15,7 @@ import { currentChat, navigate } from "./navigation";
 import { focusMain, useNotifications } from "./notify";
 import { closePalette, Palette } from "./Palette";
 import { panel, setPanelOpen } from "./panels";
-import { AddProjectHost } from "./projects";
+import { ThreadsHost } from "./projects";
 import { QuitDialog, useQuit } from "./quit";
 import { RightPanel } from "./RightPanel";
 import { useSession } from "./session";
@@ -135,7 +135,7 @@ export function Shell() {
         </View>
       </Sheet>
       <Palette />
-      <AddProjectHost />
+      <ThreadsHost />
       <DialogHost />
       <QuitDialog />
       <Toaster />

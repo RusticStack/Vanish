@@ -20,7 +20,7 @@ InsecureAddress = "insecure-address",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpGatewayServer {
     #[serde(deserialize_with = "de_string")]
@@ -56,7 +56,7 @@ Unreachable = "unreachable",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpGatewayServerInput {
     #[serde(deserialize_with = "de_string")]
@@ -69,7 +69,7 @@ pub struct McpGatewayServerInput {
     pub project_id: Option<ProjectId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpGatewayServers {
     pub enabled: bool,
@@ -82,7 +82,7 @@ pub struct McpGatewayServers {
     pub project_id: Option<ProjectId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpGatewayServersInput {
     #[serde(
@@ -93,7 +93,7 @@ pub struct McpGatewayServersInput {
     pub project_id: Option<ProjectId>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpGatewaySignInCompleteInput {
     #[serde(deserialize_with = "de_string")]
@@ -108,14 +108,14 @@ pub struct McpGatewaySignInCompleteInput {
     pub callback_url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpGatewaySignInStartResult {
     #[serde(deserialize_with = "de_string_3")]
     pub authorization_url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpGatewaySignOutInput {
     #[serde(deserialize_with = "de_string")]
@@ -134,14 +134,14 @@ pub struct McpGatewaySignOutInput {
     pub removing_from: Option<Option<ProjectId>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct McpServerIcons {
     #[serde(deserialize_with = "de_index_map_string_string")]
     pub icons: IndexMap<String, String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderMcpSignInCompleteInput {
     pub thread_id: ThreadId,
@@ -152,13 +152,13 @@ pub struct ProviderMcpSignInCompleteInput {
     pub callback_url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderMcpSignInCompleteResult {
     pub signed_in_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderMcpSignInError {
     #[serde(rename = "_tag")]
@@ -167,7 +167,7 @@ pub struct ProviderMcpSignInError {
     pub detail: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderMcpSignInStartInput {
     pub thread_id: ThreadId,
@@ -176,7 +176,7 @@ pub struct ProviderMcpSignInStartInput {
     pub server: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderMcpSignInStartResult {
     #[serde(deserialize_with = "de_option_string")]
@@ -185,7 +185,7 @@ pub struct ProviderMcpSignInStartResult {
     pub signed_in_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderSendTurnInput {
     pub thread_id: ThreadId,
@@ -209,7 +209,7 @@ pub struct ProviderSendTurnInput {
     pub interaction_mode: Option<ProviderInteractionMode>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderUploadFeedbackError {
     #[serde(rename = "_tag")]
@@ -223,7 +223,7 @@ pub struct ProviderUploadFeedbackError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderUploadFeedbackInput {
     pub thread_id: ThreadId,
@@ -235,7 +235,7 @@ pub struct ProviderUploadFeedbackInput {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProviderUploadFeedbackResult {
     #[serde(deserialize_with = "de_string_4")]

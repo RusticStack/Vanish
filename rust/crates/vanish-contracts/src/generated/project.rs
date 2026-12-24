@@ -87,7 +87,7 @@ Debug = "debug",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectScript {
     #[serde(deserialize_with = "de_string")]
@@ -114,7 +114,7 @@ pub struct ProjectScript {
     pub auto_open_preview: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectTrackedFolder {
     #[serde(deserialize_with = "de_string_2")]
@@ -133,7 +133,7 @@ Monogram(ProjectIconOverrideMonogram) = Some("monogram"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectIconOverrideLucide {
     pub kind: lit::Lucide,
@@ -142,7 +142,7 @@ pub struct ProjectIconOverrideLucide {
     pub color: ProjectIconColor,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectIconOverrideEmoji {
     pub kind: lit::Emoji,
@@ -150,7 +150,7 @@ pub struct ProjectIconOverrideEmoji {
     pub emoji: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectIconOverrideMonogram {
     pub kind: lit::Monogram,
@@ -159,7 +159,7 @@ pub struct ProjectIconOverrideMonogram {
     pub color: ProjectIconColor,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub id: ProjectId,
@@ -220,7 +220,7 @@ pub struct Project {
     pub deleted_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectAddedFoldersItem {
     #[serde(deserialize_with = "de_string_2")]
@@ -229,7 +229,7 @@ pub struct ProjectAddedFoldersItem {
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectContentMatch {
     #[serde(deserialize_with = "de_string_7")]
@@ -240,7 +240,7 @@ pub struct ProjectContentMatch {
     pub match_ranges: Vec<ProjectContentMatchRange>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectContentMatchRange {
     #[serde(deserialize_with = "de_u64_2")]
@@ -249,26 +249,22 @@ pub struct ProjectContentMatchRange {
     pub end: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectCreateFromThreadInput {
-    pub thread_id: ThreadId,
-}
+pub type ProjectCreateFromThreadInput = OrchestrationV2GetNativeChildWorkInput;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectCreateFromThreadResult {
     pub project_id: ProjectId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectCreateNewInput {
     #[serde(deserialize_with = "de_string_8")]
     pub name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectCreateNewResult {
     pub project_id: ProjectId,
@@ -282,7 +278,7 @@ pub struct ProjectCreateNewResult {
     pub commit_error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectCreatePayload {
     #[serde(deserialize_with = "de_string")]
@@ -307,13 +303,9 @@ pub struct ProjectCreatePayload {
     pub tracked_folders: Option<Vec<ProjectAddedFoldersItem>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectEnsureScratchResult {
-    pub project_id: ProjectId,
-}
+pub type ProjectEnsureScratchResult = ProjectCreateFromThreadResult;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectEntry {
     #[serde(deserialize_with = "de_string_7")]
@@ -323,7 +315,7 @@ pub struct ProjectEntry {
     pub ignored: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectIgnoredFile {
     #[serde(deserialize_with = "de_string_7")]
@@ -332,7 +324,7 @@ pub struct ProjectIgnoredFile {
     pub byte_length: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectListEntriesError {
     #[serde(rename = "_tag")]
@@ -373,7 +365,7 @@ pub struct ProjectListEntriesError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectListEntriesInput {
     #[serde(deserialize_with = "de_string_2")]
@@ -382,14 +374,14 @@ pub struct ProjectListEntriesInput {
     pub directory_path: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectListEntriesResult {
     pub entries: Vec<ProjectEntry>,
     pub truncated: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectListIgnoredFilesInput {
     #[serde(deserialize_with = "de_string")]
@@ -402,7 +394,7 @@ pub struct ProjectListIgnoredFilesInput {
     pub query: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectListIgnoredFilesResult {
     pub files: Vec<ProjectIgnoredFile>,
@@ -417,7 +409,7 @@ ProjectDelete(ProjectMutationProjectDelete) = Some("project.delete"),
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectMutationProjectCreate {
     pub r#type: lit::ProjectCreate,
@@ -445,7 +437,7 @@ pub struct ProjectMutationProjectCreate {
     pub tracked_folders: Option<Vec<ProjectAddedFoldersItem>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectMutationProjectUpdate {
     pub r#type: lit::ProjectUpdate,
@@ -515,7 +507,7 @@ pub struct ProjectMutationProjectUpdate {
     pub untrack_folders: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectMutationProjectDelete {
     pub r#type: lit::ProjectDelete,
@@ -533,7 +525,7 @@ pub struct ProjectMutationProjectDelete {
     pub snapshot_sequence: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectMutationError {
     #[serde(rename = "_tag")]
@@ -548,7 +540,7 @@ pub struct ProjectMutationError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectReadFileError {
     #[serde(rename = "_tag")]
@@ -597,7 +589,7 @@ pub struct ProjectReadFileError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectReadFileInput {
     #[serde(deserialize_with = "de_string")]
@@ -608,7 +600,7 @@ pub struct ProjectReadFileInput {
     pub allow_missing: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectReadFileResult {
     #[serde(deserialize_with = "de_string_7")]
@@ -623,7 +615,7 @@ pub struct ProjectReadFileResult {
     pub read_only: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSearchContentsError {
     #[serde(rename = "_tag")]
@@ -676,7 +668,7 @@ pub struct ProjectSearchContentsError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSearchContentsInput {
     #[serde(deserialize_with = "de_string")]
@@ -690,7 +682,7 @@ pub struct ProjectSearchContentsInput {
     pub use_regex: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSearchContentsResult {
     pub matches: Vec<ProjectContentMatch>,
@@ -699,7 +691,7 @@ pub struct ProjectSearchContentsResult {
     pub regex_fallback_error: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSearchEntriesError {
     #[serde(rename = "_tag")]
@@ -752,7 +744,7 @@ pub struct ProjectSearchEntriesError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSearchEntriesInput {
     #[serde(deserialize_with = "de_string")]
@@ -767,21 +759,16 @@ pub struct ProjectSearchEntriesInput {
     pub image_only: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectSearchEntriesResult {
-    pub entries: Vec<ProjectEntry>,
-    pub truncated: bool,
-}
+pub type ProjectSearchEntriesResult = ProjectListEntriesResult;
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectSnapshot {
     pub projects: Vec<Project>,
     pub updated_at: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectUpdatePayload {
     #[serde(
@@ -836,7 +823,7 @@ pub struct ProjectUpdatePayload {
     pub archived: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectWriteFileError {
     #[serde(rename = "_tag")]
@@ -885,7 +872,7 @@ pub struct ProjectWriteFileError {
     pub cause: Option<Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectWriteFileInput {
     #[serde(deserialize_with = "de_string")]
@@ -897,7 +884,7 @@ pub struct ProjectWriteFileInput {
     pub if_revisions: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectWriteFileResult {
     #[serde(deserialize_with = "de_string_7")]

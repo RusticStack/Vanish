@@ -38,6 +38,10 @@ struct Task {
     /// The `Agent` call that launched it last.
     tool_id: Option<String>,
     status: Status,
+    /// The bridge ended it; the program may not know yet.
+    stopped: bool,
+    /// Times it was resumed.
+    resumes: u32,
     ordinals: ChildOrdinals,
     positions: IndexMap<String, Position>,
     open_tools: IndexMap<String, ToolCall>,
@@ -287,9 +291,14 @@ impl Subagents {
         let Some(task) = self.tasks.get_mut(&subagent.task_id) else {
             return;
         };
+        // The program runs a finished task again only when it is resumed.
+        let prompted = subagent
+            .prompt
+            .as_ref()
+            .is_some_and(|prompt| *prompt != task.card.task.prompt);
         let relaunched = subagent.status == Status::Running
-            && subagent.tool_id.is_some()
-            && subagent.tool_id != task.tool_id;
+            && (subagent.tool_id.is_some() && subagent.tool_id != task.tool_id
+                || task.status != Status::Running && (!task.stopped || prompted));
         if task.status != Status::Running && subagent.status == Status::Running && !relaunched {
             return;
         }
@@ -312,9 +321,14 @@ impl Subagents {
             task.card.task.parent_node_id = node;
         }
         if relaunched {
+            task.stopped = false;
+            task.resumes += 1;
             task.tool_id.clone_from(&subagent.tool_id);
             task.card.task.result.clone_from(&subagent.result);
             task.card.task.progress.clone_from(&subagent.progress);
+            if let Some(prompt) = &subagent.prompt {
+                task.card.task.prompt.clone_from(prompt);
+            }
             task.card.task.started_at = Some(now);
             task.card.task.completed_at = None;
             // It reports to the run that resumed it.
@@ -328,11 +342,7 @@ impl Subagents {
                     .ordinal;
             }
             if let Some(prompt) = &subagent.prompt {
-                let native = format!(
-                    "task:{}:prompt:{}",
-                    subagent.task_id,
-                    subagent.tool_id.as_deref().unwrap_or_default()
-                );
+                let native = format!("task:{}:prompt:{}", subagent.task_id, task.resumes);
                 let sender = task.card.task.thread_id.clone();
                 task.message(
                     &native,
@@ -451,6 +461,8 @@ impl Subagents {
             card,
             tool_id: subagent.tool_id.clone(),
             status: Status::Running,
+            stopped: false,
+            resumes: 0,
             ordinals: ChildOrdinals::default(),
             positions: IndexMap::new(),
             open_tools: IndexMap::new(),
@@ -600,6 +612,7 @@ impl Subagents {
             return;
         }
         task.status = status;
+        task.stopped = true;
         task.end_tools(status, now, out);
         task.card.set_status(tools::item_status(status), now);
         out.push(task.card.node_update());

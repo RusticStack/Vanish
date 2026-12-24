@@ -1,5 +1,5 @@
 // What the agent asks, above the text field: one request in front, the others a step away.
-import { cleanup, computed, Text, untracked, View, type JSX, type ViewRef } from "nsh";
+import { cleanup, computed, createMotion, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { Button as Press } from "nsh/base";
 import { Button, cx, focusRing, Icon } from "../../ui";
 import { navigate, type ChatRef } from "../../shell/api";
@@ -50,7 +50,8 @@ export function Requests(props: {
             props.onCard(card);
             cleanup(() => props.onCard(null));
           }}
-          class="mx-5.5 overflow-hidden rounded-t-2xl border border-b-0 border-border bg-card transition duration-150 starting:opacity-0 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+          style={createMotion({ enter: "fadeIn", duration: 150 }).style}
+          class="mx-5.5 overflow-hidden rounded-t-2xl border border-b-0 border-border bg-card focus-visible:ring-2 focus-visible:ring-ring"
           focusable
           accessible={false}
           role="group"

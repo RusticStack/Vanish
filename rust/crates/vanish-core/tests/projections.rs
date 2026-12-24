@@ -118,7 +118,10 @@ fn as_stored(key: &str, value: &mut Value) {
             "checkpoints" => remove(entry, &["conversationOnly", "files"]),
             "contextHandoffs" => {
                 remove(entry, &["summaryText", "history", "bodyOmitted"]);
-                remove(&mut entry["delivery"], &["itemIds", "runId", "omittedItemIds"]);
+                remove(
+                    &mut entry["delivery"],
+                    &["itemIds", "runId", "omittedItemIds"],
+                );
                 if entry["delivery"].is_null() {
                     remove(entry, &["delivery"]);
                 }
@@ -232,13 +235,19 @@ async fn recorded_batches_give_the_recorded_threads() {
                 if let Some(difference) = diff(&expected, &actual, &[]) {
                     failures
                         .entry(key.to_owned())
-                        .or_insert((0, format!("case {index} {} {id}: {difference}", case["test"])))
+                        .or_insert((
+                            0,
+                            format!("case {index} {} {id}: {difference}", case["test"]),
+                        ))
                         .0 += 1;
                 }
             }
         }
     }
-    println!("{threads} threads compared over {} cases", fixture.cases.len());
+    println!(
+        "{threads} threads compared over {} cases",
+        fixture.cases.len()
+    );
     assert!(
         failures.is_empty(),
         "differences:\n{}",

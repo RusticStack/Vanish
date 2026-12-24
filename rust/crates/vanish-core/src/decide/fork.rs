@@ -4,9 +4,8 @@
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom as ForkedFrom,
     OrchestrationV2AppThreadForkedFromRun, OrchestrationV2AppThreadLineage,
-    OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
-    OrchestrationV2Checkpoint, OrchestrationV2Command as ClientCommand,
-    OrchestrationV2CommandThreadFork,
+    OrchestrationV2AppThreadLineageRelationshipToParent as Relationship, OrchestrationV2Checkpoint,
+    OrchestrationV2Command as ClientCommand, OrchestrationV2CommandThreadFork,
     OrchestrationV2CommandThreadMergeBack, OrchestrationV2ContextSourcePoint,
     OrchestrationV2ContextTransfer as Transfer, OrchestrationV2ContextTransferStatus as Status,
     OrchestrationV2ContextTransferType as TransferType,
@@ -48,7 +47,10 @@ fn read_thread(
     thread_id: &ThreadId,
 ) -> Result<std::rc::Rc<OrchestrationV2AppThread>, Error> {
     plan.thread(thread_id)?.ok_or_else(|| {
-        projection_error(thread_id, format!("Thread {} was not found.", thread_id.as_str()))
+        projection_error(
+            thread_id,
+            format!("Thread {} was not found.", thread_id.as_str()),
+        )
     })
 }
 
@@ -282,7 +284,10 @@ fn thread_fork(
             _ => false,
         };
         if !shown {
-            return Err(refuse(format!("Thread {} was deleted.", source_id.as_str())));
+            return Err(refuse(format!(
+                "Thread {} was deleted.",
+                source_id.as_str()
+            )));
         }
     }
     if side_chat
@@ -333,7 +338,9 @@ fn thread_fork(
     }
     if side_chat {
         if source.lineage.side_chat == Some(true) {
-            return Err(refuse("A side chat cannot start another side chat.".to_owned()));
+            return Err(refuse(
+                "A side chat cannot start another side chat.".to_owned(),
+            ));
         }
         if source.lineage.relationship_to_parent == Some(Relationship::Subagent)
             || source.delegated_from.is_some()
@@ -408,7 +415,9 @@ fn thread_fork(
         base_point: None,
         source_provider_instance_id: Some(
             run.as_ref()
-                .map_or(&source.provider_instance_id, |run| &run.provider_instance_id)
+                .map_or(&source.provider_instance_id, |run| {
+                    &run.provider_instance_id
+                })
                 .clone(),
         ),
         source_token_usage: token_usage,
@@ -479,7 +488,10 @@ fn merge_back(
         )));
     }
     if source.deleted_at.is_some() {
-        return Err(refuse(format!("Thread {} was deleted.", source_id.as_str())));
+        return Err(refuse(format!(
+            "Thread {} was deleted.",
+            source_id.as_str()
+        )));
     }
     if target.deleted_at.is_some() || target.archived_at.is_some() {
         return Err(refuse(format!(
@@ -586,7 +598,10 @@ fn merge_back(
         superseded.updated_at = now;
         let mut meta = plan.meta(target_id)?.instance(&run.provider_instance_id);
         meta.occurred_at = now;
-        plan.push(meta, EventBody::ContextTransferUpdated(Box::new(superseded)));
+        plan.push(
+            meta,
+            EventBody::ContextTransferUpdated(Box::new(superseded)),
+        );
     }
     let mut meta = plan.meta(target_id)?.instance(&run.provider_instance_id);
     meta.occurred_at = now;
