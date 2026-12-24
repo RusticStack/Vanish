@@ -23,9 +23,29 @@ const pinnedFirst = (machines: readonly Machine[]) => [...machines.filter((machi
 /** Its name is unknown until its server answered once. */
 const thisName = (machine: Machine) => machine.address || machine.label;
 
+/** For an agent that Vanish did not start. The header is what the server knows a program of this computer by. */
+function AgentAddress(props: { url: string }) {
+  const address = useCopy();
+  const command = useCopy();
+  const line = () => `claude mcp add --transport http vanish ${props.url} --header "x-vanish-app: 1"`;
+  return (
+    <SettingsRow
+      title="Address for agents"
+      description={`Gives an agent that you start yourself on this computer Vanish's tools (MCP): ${props.url} with the header x-vanish-app: 1. For Claude Code, run this once:`}
+      below={
+        <View class="flex-row items-center gap-2 rounded-lg border border-border bg-code py-1 pl-3 pr-1">
+          <Text class="min-w-0 flex-1 font-mono text-xs text-foreground">{line()}</Text>
+          <Button size="icon-xs" variant="ghost-muted" icon={command.copied() ? "check" : "copy"} accessibilityLabel="Copy the command for Claude Code" hint={command.copied() ? "Copied" : "Copy command"} onPress={() => command.copy(line())} />
+        </View>
+      }
+    >
+      <Button size="sm" variant="outline" icon={address.copied() ? "check" : "copy"} label={address.copied() ? "Copied" : "Copy"} accessibilityLabel="Copy the address for agents" onPress={() => address.copy(props.url)} />
+    </SettingsRow>
+  );
+}
+
 function ThisComputer(props: { machine: Machine }) {
   const data = connectionsData();
-  const { copied, copy } = useCopy();
   const tailscale = () => data.tailscale();
   const toggle = async (enabled: boolean) => {
     const { id } = props.machine;
@@ -61,11 +81,7 @@ function ThisComputer(props: { machine: Machine }) {
           </View>
         </If>
       </SettingsRow>
-      <If when={data.mcpUrl() && props.machine.enabled}>
-        <SettingsRow title="Address for agents" description={`Gives an agent on this computer Vanish's tools (MCP): ${data.mcpUrl()}`}>
-          <Button size="sm" variant="outline" icon={copied() ? "check" : "copy"} label={copied() ? "Copied" : "Copy"} accessibilityLabel="Copy the address for agents" onPress={() => copy(data.mcpUrl()!)} />
-        </SettingsRow>
-      </If>
+      <If when={props.machine.enabled ? data.mcpUrl() : null}>{(url) => <AgentAddress url={url()} />}</If>
     </SettingsGroup>
   );
 }

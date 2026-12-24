@@ -96,6 +96,14 @@ test("this computer gets a name, and its own back", async () => {
   await app.waitFor("DESK");
 });
 
+test("an agent of one's own gets the address and a ready command", async () => {
+  const app = await page("connections");
+  await app.press("role:button[Copy the address for agents]");
+  await app.waitUntil(() => app.clipboard() === "http://127.0.0.1:4711/mcp");
+  await app.press("role:button[Copy the command for Claude Code]");
+  await app.waitUntil(() => app.clipboard() === 'claude mcp add --transport http vanish http://127.0.0.1:4711/mcp --header "x-vanish-app: 1"');
+});
+
 test("removing a server asks first and says what stays", async () => {
   const app = await page("connections");
   await app.press("role:button[More for build]");

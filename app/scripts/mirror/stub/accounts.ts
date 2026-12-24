@@ -8,7 +8,7 @@ export interface LimitWindow { id: string; kind: "session" | "weekly" | "monthly
 export interface AccountLimits { checkedAt: number; windows: LimitWindow[]; needsUsageAccess: boolean; unavailable?: "unsupported" | "probeFailed" | null; message?: string | null }
 export interface ProgramUpdate { latestVersion?: string | null; canUpdate: boolean; command?: string | null; required: boolean; phase: "idle" | "running" | "failed"; message?: string | null }
 export interface Account {
-  id: string; provider: Agent; name?: string | null; color?: string | null; enabled: boolean; defaultModel?: string | null; builtIn: boolean; changed: boolean;
+  id: string; provider: Agent; name?: string | null; color?: string | null; enabled: boolean; offIn: string[]; defaultModel?: string | null; builtIn: boolean; changed: boolean;
   installed: boolean; canInstall: boolean; version?: string | null; status: "checking" | "ready" | "warning" | "error"; auth: "authenticated" | "unauthenticated" | "unknown";
   email?: string | null; plan?: string | null; message?: string | null; usageAccess: boolean; models: AccountModel[]; environment: AccountVariable[]; settings: AccountSetting[];
   limits?: AccountLimits | null; update?: ProgramUpdate | null;
@@ -18,7 +18,7 @@ export interface AccountEdit { name?: string | null; color?: string | null; enab
 export interface AccountsModule {
   now(): ServerAccounts[]; onChange(listener: (accounts: ServerAccounts[]) => void): () => void;
   refresh(server: string): Promise<void>; add(server: string, provider: Agent, name: string, color: string | null): Promise<string>;
-  change(server: string, id: string, edit: AccountEdit): Promise<void>; remove(server: string, id: string): Promise<void>; setDefault(server: string, id: string | null): Promise<void>;
+  change(server: string, id: string, edit: AccountEdit): Promise<void>; remove(server: string, id: string): Promise<void>; useInProject(server: string, id: string, project: string, used: boolean): Promise<void>; setDefault(server: string, id: string | null): Promise<void>;
   hideModels(server: string, id: string, slugs: string[], hidden: boolean): Promise<void>; setFavorite(server: string, id: string, slug: string, favorite: boolean): Promise<void>;
   moveModel(server: string, id: string, slug: string, down: boolean): Promise<void>; addModel(server: string, id: string, slug: string): Promise<void>;
   editModel(server: string, id: string, slug: string, name: string, optionsFrom: string | null): Promise<void>; removeModel(server: string, id: string, slug: string): Promise<void>;

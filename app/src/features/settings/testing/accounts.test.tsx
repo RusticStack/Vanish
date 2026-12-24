@@ -37,6 +37,21 @@ test("an account of Antigravity goes on to the vendor's page by itself, and the 
   await app.waitFor("role:button[Antigravity 2, Not signed in]");
 });
 
+test("a project does without an account, and uses it again", async () => {
+  const app = await page("providers");
+  await app.press("role:combobox[Project]");
+  await app.press("role:option[harbor-api]");
+  await app.press("role:switch[Use Claude Work in this project]");
+  await app.waitFor("Not in this project");
+  await app.press("role:combobox[Project]");
+  await app.press("role:option[All projects]");
+  expect(app.accessibility("role:switch[Use Claude Work]")?.checked).toBe("true");
+  await app.press("role:button[Claude Work, Signed in]");
+  await app.waitFor("Not used in harbor-api.");
+  await app.press("role:button[Use in all projects]");
+  await app.waitUntil(() => !app.shows("Not used in harbor-api."));
+});
+
 test("a name that is taken and a refused save keep what was typed", async () => {
   const app = await page("providers");
   const name = "role:dialog[Add account] >> label:Name";

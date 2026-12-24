@@ -8,18 +8,26 @@ import { attempt } from "./parts";
 import { accountsData } from "./source";
 import { statusLabel, statusTone, versionLabel } from "./words";
 
-function StatusLine(props: { account: Account }) {
+/** On for the project in view, or with none for all. */
+const isUsed = (account: Account, project: string | null) => account.enabled && !(project && account.offIn.includes(project));
+
+function StatusLine(props: { account: Account; project: string | null }) {
+  const label = () => (props.account.enabled && !isUsed(props.account, props.project) ? "Not in this project" : statusLabel(props.account));
   return (
     <View class="min-w-0 flex-row items-center gap-1">
       <If when={statusTone(props.account) === "attention"}><Icon name="triangle-alert" size="xs" tone="warning" /></If>
-      <Text class="min-w-0 shrink text-xs text-muted-foreground truncate">{statusLabel(props.account)}</Text>
+      <Text class="min-w-0 shrink text-xs text-muted-foreground truncate">{label()}</Text>
       <If when={props.account.defaultModel !== null}><Text class="text-xs text-muted-foreground">· New chats</Text></If>
     </View>
   );
 }
 
-export function AccountList(props: { server: string; accounts: readonly Account[]; selected: string | null; onSelect: (id: string) => void; onAdd: () => void; class?: string }) {
+export function AccountList(props: { server: string; /** Its switches turn accounts on and off for this project only. */ project: string | null; accounts: readonly Account[]; selected: string | null; onSelect: (id: string) => void; onAdd: () => void; class?: string }) {
   const data = accountsData();
+  const use = (id: string, on: boolean) => {
+    const { server, project } = props;
+    void attempt("Could not change the account", () => (project ? data.useInProject(server, id, project, on) : data.change(server, id, { enabled: on })));
+  };
   return (
     <View class={cx("shrink-0", props.class)} role="list" accessibilityLabel="Accounts">
       <Each of={props.accounts} key={(account) => `${props.server}/${account.id}`}>
@@ -31,8 +39,8 @@ export function AccountList(props: { server: string; accounts: readonly Account[
               accessibilityLabel={`${account().name}, ${statusLabel(account())}`}
               onPress={() => props.onSelect(account().id)}
             >
-              <AccountIcon provider={account().provider} color={account().color} dimmed={!account().enabled} />
-              <View class={cx("min-w-0 flex-1 gap-0.5", !account().enabled && "opacity-64")}>
+              <AccountIcon provider={account().provider} color={account().color} dimmed={!isUsed(account(), props.project)} />
+              <View class={cx("min-w-0 flex-1 gap-0.5", !isUsed(account(), props.project) && "opacity-64")}>
                 <View class="flex-row items-center gap-1.5">
                   <Text class="min-w-0 shrink text-sm font-medium text-foreground truncate">{account().name}</Text>
                   <If when={account().version && account().enabled}><Text class="text-2xs text-muted-foreground">{versionLabel(account().version)}</Text></If>
@@ -44,10 +52,10 @@ export function AccountList(props: { server: string; accounts: readonly Account[
                     )}
                   </If>
                 </View>
-                <StatusLine account={account()} />
+                <StatusLine account={account()} project={props.project} />
               </View>
             </Press>
-            <Switch checked={account().enabled} accessibilityLabel={`Use ${account().name}`} onChange={(enabled) => void attempt("Could not change the account", () => data.change(props.server, account().id, { enabled }))} />
+            <Switch checked={isUsed(account(), props.project)} disabled={!!props.project && !account().enabled} accessibilityLabel={`Use ${account().name}${props.project ? " in this project" : ""}`} onChange={(on) => use(account().id, on)} />
           </View>
         )}
       </Each>
