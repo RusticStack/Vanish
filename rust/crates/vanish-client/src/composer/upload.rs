@@ -176,12 +176,8 @@ async fn upload_now(
     progress: &watch::Sender<u8>,
     stored: &RefCell<Option<String>>,
 ) -> Result<ChatAttachment, CommandError> {
-    let kind = match prepared.kind {
-        FileKind::Image => "image",
-        FileKind::File => "file",
-    };
     let about = json!({
-        "type": kind,
+        "type": kind_of(prepared),
         "name": prepared.name,
         "mimeType": prepared.mime,
         "sizeBytes": prepared.size,
@@ -198,15 +194,35 @@ async fn upload_now(
     if !status.is_success() {
         return Err(told(format!("Upload rejected ({})", status.as_u16())));
     }
-    let attachment = json!({
-        "type": kind,
-        "id": place.attachment_id,
+    attachment(prepared, &place.attachment_id)
+}
+
+/// What a message says about a file that is on the server as `id`.
+fn attachment(prepared: &Prepared, id: &str) -> Result<ChatAttachment, CommandError> {
+    let mut about = json!({
+        "type": kind_of(prepared),
+        "id": id,
         "name": prepared.name,
         "mimeType": prepared.mime,
         "sizeBytes": prepared.size,
     });
-    serde_json::from_value(attachment)
+    if let Some(window) = &prepared.window {
+        about["source"] = json!({
+            "kind": "snap-shot",
+            "capturedAt": window.taken_at,
+            "appName": window.app,
+            "windowTitle": window.title,
+        });
+    }
+    serde_json::from_value(about)
         .map_err(|_| told(format!("'{}' cannot be attached.", prepared.name)))
+}
+
+fn kind_of(prepared: &Prepared) -> &'static str {
+    match prepared.kind {
+        FileKind::Image => "image",
+        FileKind::File => "file",
+    }
 }
 
 async fn remove(core: &Core, server: &ServerKey, attachment: &str) {
@@ -283,5 +299,32 @@ mod tests {
 
         let (body, _) = FileBody::open(path, content.len() as u64 + 1);
         assert!(body.collect().await.is_err());
+    }
+
+    #[test]
+    fn a_captured_window_is_named_in_the_message() {
+        let prepared = Prepared {
+            id: "local".to_owned(),
+            name: "window.png".to_owned(),
+            kind: FileKind::Image,
+            mime: "image/png".to_owned(),
+            path: "window.png".into(),
+            owned: true,
+            size: 70,
+            digest: None,
+            window: Some(super::super::files::CapturedWindow {
+                app: "Paint".to_owned(),
+                title: "harbor.png".to_owned(),
+                taken_at: "2026-12-24T13:00:00.000Z".to_owned(),
+            }),
+        };
+        let ChatAttachment::Image(image) = attachment(&prepared, "file-1").unwrap() else {
+            panic!("no picture");
+        };
+        let source = image.source.unwrap();
+        assert_eq!(
+            (source.app_name.as_str(), source.window_title.as_str()),
+            ("Paint", "harbor.png")
+        );
     }
 }

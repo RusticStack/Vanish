@@ -175,6 +175,11 @@ fn new_files(files: Vec<ComposerFile>) -> Vec<logic::NewFile> {
             (None, Some(bytes)) => Some(logic::NewFile::Bytes {
                 name: file.name,
                 bytes,
+                window: file.window.map(|window| logic::CapturedWindow {
+                    app: window.app,
+                    title: window.title,
+                    taken_at: window.taken_at,
+                }),
             }),
             (None, None) => None,
         })

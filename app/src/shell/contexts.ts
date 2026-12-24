@@ -149,8 +149,16 @@ export function moveContexts(from: string, to: string) {
   void reads.get(from)!.then(move);
 }
 
+/** The window of another program that a picture shows. The agent is told it. */
+export interface CapturedWindow {
+  app: string;
+  title: string;
+  /** ISO time. */
+  takenAt: string;
+}
+
 /** A file made in the app, such as the picture of a page note, or one another app of the phone shared. */
-export type DraftFile = { name: string; bytes: Uint8Array } | { path: string };
+export type DraftFile = { name: string; bytes: Uint8Array; window?: CapturedWindow } | { path: string };
 
 interface Offer {
   files: readonly DraftFile[];

@@ -1094,10 +1094,20 @@ pub struct ComposerPlace {
     pub project: Option<String>,
 }
 
+/// The window of another program that a picture shows.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ComposerWindow {
+    pub app: String,
+    pub title: String,
+    /// ISO time.
+    pub taken_at: String,
+}
+
 /// A file to attach: one of this computer by its path, or bytes under a name.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ComposerFile {
     pub path: Option<String>,
     pub name: String,
     pub bytes: Option<Vec<u8>>,
+    pub window: Option<ComposerWindow>,
 }

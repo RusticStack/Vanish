@@ -200,6 +200,7 @@ fn an_attached_file_goes_up() {
         owned: false,
         size: REPORT.len() as u64,
         digest: None,
+        window: None,
     };
     let going = upload(&client, server_key(), prepared);
     let runtime = tokio::runtime::Builder::new_current_thread()
