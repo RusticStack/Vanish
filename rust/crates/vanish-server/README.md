@@ -20,7 +20,7 @@ the Windows session and `POST /api/shutdown` from this PC end it.
 | `cli`, `signals`, `session_end`, `logs`, `server` | `bin.ts`, `server.ts`, `serverRuntimeStartup.ts`, `bootstrap.ts`, `serverOwnership.ts`, `serverLogger.ts` |
 | `environment`, `lifecycle`, `methods/config` | `environment/ServerEnvironment.ts`, `serverLifecycleEvents.ts`, the config stream of `ws.ts` |
 | `methods/*`, `rpc` | `ws.ts` |
-| `routes` | `http.ts`, the webhook routes, assets and uploads |
+| `routes`, `wrong_tokens` | `http.ts`, the webhook routes, assets and uploads |
 | `host/*` | the layers that join services in `server.ts`; each file implements the host trait of one crate over storage |
 | `host/secret_requests` | `secrets/SecretRequests.ts` |
 | `diffs` | `checkpointing/CheckpointDiffQuery.ts` |

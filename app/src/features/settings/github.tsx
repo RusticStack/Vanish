@@ -11,7 +11,7 @@ function words(state: GitHubState): { title: string; text: string; ok: boolean; 
     return {
       ok: false,
       title: "The GitHub CLI is not installed",
-      text: `Vanish uses it for pull requests. Install it on the server, then check again.${state.hint ? ` ${state.hint}` : ""}`,
+      text: `Vanish uses it for pull requests. ${state.hint ?? "Install it on the server."} Then check again.`,
     };
   }
   if (state.signedIn === "no") {

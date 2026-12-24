@@ -44,7 +44,7 @@ function Address(props: { text: string; eager?: boolean | null; disabled: boolea
       <If when={typeof props.eager === "boolean"}>
         <View class="flex-row items-center gap-2">
           <Switch checked={props.eager === true} disabled={props.disabled} accessibilityLabel={`Start ${props.name} with every Claude session`} onChange={props.onEager} />
-          <Text class="text-xs text-muted-foreground">Start with every Claude session</Text>
+          <Text class="min-w-0 flex-1 text-xs text-muted-foreground">Start with every Claude session</Text>
         </View>
       </If>
     </View>
