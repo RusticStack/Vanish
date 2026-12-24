@@ -9,14 +9,22 @@ import { visited } from "./history";
 export interface Home {
   /** The panels it belongs to. */
   key: string;
-  chat: ChatRef | null;
+  /** Null until the new one is sent. */
+  readonly chat: ChatRef | null;
   server: string;
   thread: string;
   project: string | null;
 }
 
+/**
+ * Whose pages they are: those of the chat on screen, those of a side chat, which only float because the panel has
+ * those of the other, or one that has a window of its own.
+ */
+export type Role = "chat" | "beside" | "window";
+
 export interface Session {
   home: Home;
+  role: Role;
   /** The project its pages are remembered for. */
   history: string;
   list: Accessor<BrowserTabList>;
@@ -29,8 +37,10 @@ export interface Session {
   close(tab: string): void;
 }
 
-/** The floating player of a chat. */
+/** The floating player over a chat. */
 export interface Float {
+  /** The chat of the tab: the one on screen, or one beside it. */
+  thread: string;
   tab: string;
   width: number | null;
   at: { x: number; y: number } | null;
@@ -44,7 +54,10 @@ const sessions = signal<readonly Session[]>([]);
 export const session = () => sessions().find((item) => item.home.key === panelKey()) ?? null;
 
 const floats = signal<ReadonlyMap<string, Float>>(new Map());
-export const floating = (home: Home) => floats().get(home.key) ?? null;
+export function floating(home: Home) {
+  const now = floats().get(home.key);
+  return now?.thread === home.thread ? now : null;
+}
 
 export function changeFloat(home: Home, change: Partial<Float>) {
   const now = untracked(floats).get(home.key);
@@ -54,12 +67,14 @@ export function changeFloat(home: Home, change: Partial<Float>) {
 /** Shows a tab over the chat, where the player was. */
 export function float(home: Home, tab: string) {
   const now = untracked(floats).get(home.key);
-  floats.set(new Map(untracked(floats)).set(home.key, { width: now?.width ?? null, at: now?.at ?? null, tab }));
+  floats.set(new Map(untracked(floats)).set(home.key, { width: now?.width ?? null, at: now?.at ?? null, thread: home.thread, tab }));
 }
 
 export function endFloat(home: Home) {
+  if (!untracked(() => floating(home))) return;
   const next = new Map(untracked(floats));
-  if (next.delete(home.key)) floats.set(next);
+  next.delete(home.key);
+  floats.set(next);
 }
 
 /** What a closed tab showed, for "Reopen closed surface". */
@@ -77,8 +92,8 @@ export function showInPanel(home: Home, tab: string, title: string, replaces?: s
   endFloat(home);
 }
 
-/** Follows the tabs of a chat while it is on screen. */
-export function startSession(home: Home): Session {
+/** Follows the tabs of a chat for as long as its owner is there. */
+export function startSession(home: Home, role: Role = "chat", onNews?: (news: BrowserNews) => void): Session {
   const tabs = new BrowserTabs(home.server, home.thread);
   const list = signal(tabs.now());
   const history = `${home.server}/${home.project ?? ""}`;
@@ -88,6 +103,7 @@ export function startSession(home: Home): Session {
 
   const session: Session = {
     home,
+    role,
     history,
     list,
     find,
@@ -118,7 +134,7 @@ export function startSession(home: Home): Session {
   const reveal = (news: BrowserNews) => {
     for (const { tab, force } of news.revealed) {
       if (!setting("browserAutoShowFloatingPreview") && !force) continue;
-      const known = surfaces().some((surface) => surface.resource === tab);
+      const known = role === "chat" && surfaces().some((surface) => surface.resource === tab);
       if (known && force) {
         activateSurface(surfaceId(tab));
         setPanelOpen(true);
@@ -130,7 +146,8 @@ export function startSession(home: Home): Session {
   const seen = new Map<string, string>();
   const remember = (now: BrowserTabList) => {
     for (const tab of now.tabs) {
-      if (tab.phase !== "loaded" || tab.profile === INCOGNITO_PROFILE) continue;
+      // The address of a file on the server is good for a while only.
+      if (tab.phase !== "loaded" || tab.profile === INCOGNITO_PROFILE || tab.url.includes("/api/assets/")) continue;
       const page = JSON.stringify([tab.url, tab.title]);
       if (seen.get(tab.id) === page) continue;
       if (counting) visited(history, tab.url, tab.title);
@@ -145,7 +162,7 @@ export function startSession(home: Home): Session {
     // First, so that a tab floats before it has a tab in the panel.
     reveal(news);
     const openers = new Map(news.closed.flatMap(({ tab, opener }) => (opener ? [[tab, opener] as const] : [])));
-    syncSurfaces(KIND, now.tabs.filter((tab) => !tab.quiet).map((tab) => ({ resource: tab.id, title: titleOf(tab) })), openers);
+    if (role === "chat") syncSurfaces(KIND, now.tabs.filter((tab) => !tab.quiet).map((tab) => ({ resource: tab.id, title: titleOf(tab) })), openers);
     const shown = floating(home);
     if (shown && !now.tabs.some((tab) => tab.id === shown.tab)) {
       const opener = openers.get(shown.tab);
@@ -158,10 +175,14 @@ export function startSession(home: Home): Session {
 
   tabs.onChange((news) => {
     list.set(tabs.now());
-    onPanelsOf(home.key, () => untracked(() => sync(news)));
+    if (role === "window") onNews?.(news);
+    else onPanelsOf(home.key, () => untracked(() => sync(news)));
   });
   list.set(tabs.now());
+  if (role === "window") return session;
   untracked(() => sync({ revealed: [], closed: [] }));
+
+  if (role === "beside") return session;
 
   // Closing a tab of the panel closes the page; a closed tab that comes back is opened anew.
   let placed: ReadonlySet<string> = new Set();

@@ -66,10 +66,8 @@ const BY_NAME: &[&str] = &["mcpServers", "disabledSkills", "secretProviders"];
 
 /// Lists of names whose members are switched one by one, so that two windows do not undo each
 /// other: the list, the patch that switches one member, and its field for on and off.
-const SWITCHES: &[(&str, &str, &str)] = &[
-    ("eagerMcpServers", "setMcpServerEager", "eager"),
-    ("disabledAgentMcpServers", "setAgentMcpServerOff", "off"),
-];
+const SWITCHES: &[(&str, &str, &str)] =
+    &[("disabledAgentMcpServers", "setAgentMcpServerOff", "off")];
 
 /// Whose settings a page shows.
 #[derive(Debug, Clone, PartialEq, Eq)]

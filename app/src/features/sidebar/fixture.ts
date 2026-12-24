@@ -11,6 +11,9 @@ function threads(): Thread[] {
   return list.keys().map(list.row);
 }
 
+/** The worktree of a thread that has a branch of its own. */
+const folder = ({ branch }: Thread) => (branch && branch !== "main" ? `C:/work/worktrees/${branch.replaceAll("/", "-")}` : null);
+
 const statusOf = (thread: Thread): RowStatus =>
   thread.attention === "approval" ? "approval"
   : thread.attention === "question" ? "input"
@@ -24,6 +27,7 @@ export function fixtureSidebar(): SidebarData {
   const options = signal<Options | null>(null);
   const snoozed = signal<ReadonlyMap<string, number>>(new Map());
   const archived = signal<ReadonlySet<string>>(new Set());
+  const excepted = signal<ReadonlySet<string>>(new Set<string>());
   const pinned = signal<ReadonlySet<string>>(new Set());
   const keyOf = (thread: Thread) => rowKey({ server: thread.server, thread: thread.id });
   const projectKey = (thread: Thread) => (thread.projectId == null ? null : `${thread.server}/${thread.projectId}`);
@@ -72,7 +76,12 @@ export function fixtureSidebar(): SidebarData {
       .sort((a, b) => b.updatedAt - a.updatedAt);
     const of = (section: Section) => shown.filter((thread) => sectionOf(thread) === section);
     let jump = 0;
-    const add = (thread: Thread) => made.set(keyOf(thread), { kind: "thread", jump: ++jump <= 9 ? jump : null, thread: rowOf(thread) });
+    const number = () => (++jump <= 9 ? jump : null);
+    const add = (thread: Thread) => made.set(keyOf(thread), { kind: "thread", jump: number(), thread: rowOf(thread) });
+    for (const { key, server, projectId, preview } of [...(now?.drafts ?? [])].sort((a, b) => b.createdAt - a.createdAt)) {
+      made.set(`draft:${key}`, { kind: "draft", jump: number(), draft: { draft: key, server, projectId, project: projectId && `${server}/${projectId}`, preview, open: now?.openDraft === key } });
+    }
+    if (made.size > 0) made.set("drafts", { kind: "divider" });
     of("pinned").forEach(add);
     of("active").forEach(add);
     for (const section of ["snoozed", "settled"] as const) {
@@ -97,11 +106,11 @@ export function fixtureSidebar(): SidebarData {
     }));
   const has = (text: string, query: string) => text.toLowerCase().includes(query.trim().toLowerCase());
   const hit = (thread: Thread) => ({ server: thread.server, thread: thread.id, title: thread.title, project: projectKey(thread), projectTitle: title(thread), settled: thread.settled, time: thread.updatedAt, pullRequest: null, excerpt: [] });
-  let back: { chats: ChatRef[]; action: Action } | null = null;
+  const steps = new Map<number, Verb>();
   const each = async (chats: readonly ChatRef[], change: (chat: ChatRef) => Promise<void>) => void (await Promise.all(chats.map(change)));
-  const run = async (chats: ChatRef[], action: Action) => {
+  const run = async (chats: ChatRef[], action: Action, step = 0) => {
     const verb = inverse[action.verb];
-    if (verb) back = { chats, action: { verb } };
+    if (verb) steps.set(step, verb);
     const wake = () => snoozed.update((map) => new Map([...map].filter(([key]) => !chats.some((chat) => rowKey(chat) === key))));
     if (action.verb === "pin" || action.verb === "unpin") await each(chats, (chat) => client().setThreadPinned(chat, action.verb === "pin"));
     else if (action.verb === "settle" || action.verb === "unsettle") await each(chats, (chat) => client().setThreadSettled(chat, action.verb === "settle"));
@@ -109,6 +118,8 @@ export function fixtureSidebar(): SidebarData {
     else if (action.verb === "delete") await each(chats, (chat) => client().deleteThread(chat));
     else if (action.verb === "snooze") snoozed.update((map) => new Map([...map, ...chats.map((chat) => [rowKey(chat), action.until ?? 0] as const)]));
     else if (action.verb === "wake") wake();
+    else if (action.verb === "neverSettle") excepted.update((set) => new Set([...set, ...chats.map(rowKey)]));
+    else if (action.verb === "autoSettle") excepted.update((set) => new Set([...set].filter((key) => !chats.some((chat) => rowKey(chat) === key))));
     else if (action.verb === "archive") archived.update((set) => new Set([...set, ...chats.map(rowKey)]));
     else if (action.verb === "unarchive") archived.update((set) => new Set([...set].filter((key) => !chats.some((chat) => rowKey(chat) === key))));
   };
@@ -138,8 +149,10 @@ export function fixtureSidebar(): SidebarData {
         title: threads[0]?.title ?? "",
         branch: threads[0]?.branch ?? null,
         path: null,
+        worktree: threads[0] ? folder(threads[0]) : null,
         canMove: true,
         canBecomeProject: false,
+        autoSettles: !excepted().has(keyOf(threads[0]!)),
       };
     },
     details: (chat) => {
@@ -152,7 +165,7 @@ export function fixtureSidebar(): SidebarData {
             server: "This computer",
             thisMachine: true,
             branch: thread.branch ?? null,
-            worktree: null,
+            worktree: folder(thread),
             provider: thread.provider ?? null,
             model: null,
             account: null,
@@ -184,10 +197,9 @@ export function fixtureSidebar(): SidebarData {
     runGroup: async () => {},
     editGroup: async () => {},
     iconProblem: () => null,
-    undo: async () => {
-      const last = back;
-      back = null;
-      if (last) await run(last.chats, last.action);
+    undo: async (step, chats) => {
+      const verb = steps.get(step);
+      if (verb) await run(chats, { verb });
     },
     lookUp: () => {},
     messages: () => "idle",

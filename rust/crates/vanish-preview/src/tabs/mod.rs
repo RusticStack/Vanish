@@ -32,6 +32,7 @@ use crate::error::OperationError;
 use crate::manager::{Manager, Opening};
 use crate::page::{Page, WaitUntil};
 use crate::profiles::{self, Profiles};
+use crate::shot::Shots;
 use crate::text;
 use crate::tools::Current;
 use crate::viewer::End;
@@ -148,6 +149,7 @@ impl RefNames {
 pub(crate) struct Service {
     pub(crate) manager: Manager,
     pub(crate) browsers: Browsers,
+    pub(crate) shots: Arc<Shots>,
     pub(crate) profiles: Profiles,
     pub(crate) refs: RefNames,
     /// Where recordings go.
@@ -201,6 +203,7 @@ impl Service {
         namespace.truncate(8);
         Arc::new_cyclic(|this| Self {
             manager: Manager::new(),
+            shots: Shots::new(browsers.idle()),
             browsers,
             profiles: Profiles::read(folder.join("reported-profiles.json")),
             refs: RefNames {
@@ -772,6 +775,8 @@ impl Service {
                 self.finish(&tab, End::Reconnect);
             }
         }
+        // The pictures first: what they start is known to nobody else.
+        self.shots.close().await;
         self.browsers.close().await;
     }
 }

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
-use vanish_contracts::PreviewNavStatusLoadFailedDownload;
+use vanish_contracts::{PreviewAutomationRecordingArtifact, PreviewNavStatusLoadFailedDownload};
 use vanish_preview_wire::stream::FromServer;
 
 use super::tab::Tab;
@@ -183,9 +183,7 @@ impl Tab {
         if transfer.ended != Some(true) {
             return Ok(None);
         }
-        let folder = folder(&service.downloads, self);
-        tokio::fs::create_dir_all(&folder).await?;
-        only_owner(&folder, 0o700).await?;
+        let folder = self.own_folder(&service).await?;
         let id = uuid::Uuid::new_v4().to_string();
         let name = match extension(&download.suggested_name) {
             Some(extension) => format!("{id}.{extension}"),
@@ -211,16 +209,53 @@ impl Tab {
             url: text::address(&download.url),
             at: iso_now(),
         };
+        self.keep(saved.clone()).await;
+        Ok(Some(saved))
+    }
+
+    /// The folder of the tab's downloads, made when it is needed.
+    pub(crate) async fn own_folder(&self, service: &super::Service) -> io::Result<PathBuf> {
+        let folder = folder(&service.downloads, self);
+        tokio::fs::create_dir_all(&folder).await?;
+        only_owner(&folder, 0o700).await?;
+        Ok(folder)
+    }
+
+    async fn keep(&self, saved: Saved) {
         let evicted: Vec<Saved> = {
             let mut state = self.state();
-            state.downloads.push(saved.clone());
+            state.downloads.push(saved);
             let surplus = state.downloads.len().saturating_sub(KEPT);
             state.downloads.drain(..surplus).collect()
         };
         for old in evicted {
             remove(&old.path).await;
         }
-        Ok(Some(saved))
+    }
+
+    /// Takes a viewer's video among the downloads and tells of it as of one of them.
+    pub(crate) async fn keep_recording(
+        &self,
+        video: PreviewAutomationRecordingArtifact,
+    ) -> FromServer {
+        let path = PathBuf::from(video.path);
+        let extension = path.extension().unwrap_or_default().to_string_lossy();
+        let name = format!("recording.{extension}");
+        let bytes = u64::try_from(video.size_bytes).unwrap_or_default();
+        self.keep(Saved {
+            id: video.id.clone(),
+            name: name.clone(),
+            path,
+            bytes,
+            url: text::address(&self.page.url()),
+            at: video.created_at,
+        })
+        .await;
+        FromServer::Download {
+            id: video.id,
+            file_name: name,
+            size_bytes: bytes,
+        }
     }
 
     pub(super) fn chooser_opened(self: &Arc<Self>, chooser: Chooser) {

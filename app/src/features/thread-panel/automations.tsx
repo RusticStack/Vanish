@@ -61,7 +61,6 @@ export function Automations(props: { chat: ChatRef }) {
   const error = () => list()?.error;
   return (
     <If when={mine().length > 0 || error()}>
-      <View class="-mx-2 my-1 h-px bg-border" />
       <View class="min-h-7 flex-row items-center pl-2">
         <Text class="min-w-0 flex-1 text-xs font-medium text-muted-foreground" role="header">Automations</Text>
         <Button size="icon-xs" variant="ghost-muted" icon="sliders-horizontal" hint="Manage scheduled tasks" onPress={() => openSchedules(props.chat.server)} />

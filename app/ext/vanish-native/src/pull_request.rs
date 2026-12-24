@@ -80,7 +80,8 @@ impl PullRequestChats {
         reference: String,
     ) -> Result<FoundPullRequest, String> {
         let server = ServerKey::new(server);
-        let input = serde_json::json!({ "cwd": folder(&server, &project)?, "reference": reference });
+        let input =
+            serde_json::json!({ "cwd": folder(&server, &project)?, "reference": reference });
         let input = contracts::json::from_str(&input.to_string())
             .map_err(|error: serde_json::Error| error.to_string())?;
         let answer =

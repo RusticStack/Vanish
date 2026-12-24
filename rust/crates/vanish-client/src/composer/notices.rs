@@ -7,7 +7,7 @@ use vanish_contracts::{
     ServerProviderAuthStatus as Auth,
 };
 
-use super::models::{Selection, provider, provider_label, provider_problem};
+use super::models::{Selection, limited_until, provider, provider_label, provider_problem};
 use super::turn::{active_run, root_failure};
 use crate::chat::ChatData;
 use crate::{Id, ServerConfig, SyncStatus};
@@ -60,6 +60,12 @@ pub enum Action {
     CancelHandoff {
         handoff: String,
     },
+    /// Shows the accounts of the server. The screen does it.
+    SetUp,
+    /// Looks at the program of an account again.
+    CheckAgain {
+        instance: String,
+    },
 }
 
 impl Action {
@@ -71,6 +77,8 @@ impl Action {
             Self::AutoResume { .. } => "auto-resume",
             Self::Snooze { .. } => "snooze",
             Self::CancelHandoff { .. } => "cancel-handoff",
+            Self::SetUp => "set-up",
+            Self::CheckAgain { .. } => "check-again",
         }
     }
 }
@@ -244,7 +252,7 @@ fn account(config: &ServerConfig, selection: &Selection, computer: &str) -> Opti
     let (title, detail) = if !provider.enabled {
         (
             format!("{label} is turned off on {computer}"),
-            Detail::Text("Turn it on in the settings, or choose another model.".to_owned()),
+            Detail::Text("Turn it on, or choose another model.".to_owned()),
         )
     } else if !provider.installed {
         (
@@ -262,14 +270,37 @@ fn account(config: &ServerConfig, selection: &Selection, computer: &str) -> Opti
             Detail::Text(problem),
         )
     };
+    let mut actions = vec![(Action::SetUp, "Set up")];
+    if provider.enabled {
+        let instance = selection.instance.clone();
+        actions.push((Action::CheckAgain { instance }, "Check again"));
+    }
     Some(Notice {
         id: format!("account/{}", selection.instance),
         tone: Tone::Warning,
         title,
         detail,
-        actions: Vec::new(),
+        actions,
         dismissible: true,
     })
+}
+
+/// The chosen account has no usage left. The chat keeps it: only the user takes another one.
+fn account_limit(config: &ServerConfig, selection: &Selection, now: i64) -> Option<(Notice, i64)> {
+    let provider = provider(config, &selection.instance)?;
+    let at = limited_until(provider, now)?;
+    let notice = Notice {
+        id: format!("account-limit/{}/{at}", selection.instance),
+        tone: Tone::Warning,
+        title: format!("{} has reached its usage limit", provider_label(provider)),
+        detail: Detail::Time {
+            before: "Resets",
+            at,
+        },
+        actions: Vec::new(),
+        dismissible: true,
+    };
+    Some((notice, at))
 }
 
 /// Everything to know at `now`, and when it reads differently although nothing happened.
@@ -291,6 +322,15 @@ pub fn notices(
         found.extend(handoff(data));
     }
     if let (Some(config), Some(selection)) = (config, selection) {
+        // The turn that ended at the limit says it already, unless it was another account's.
+        let told = next.is_some()
+            && data.is_some_and(|data| {
+                data.thread.model_selection.instance_id.as_str() == selection.instance
+            });
+        if !told && let Some((notice, at)) = account_limit(config, selection, now) {
+            found.push(notice);
+            next = Some(next.map_or(at, |next| next.min(at)));
+        }
         found.extend(account(config, selection, computer));
     }
     (found, next)

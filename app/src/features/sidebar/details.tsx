@@ -5,6 +5,7 @@ import { Icon, ProviderIcon, type IconName } from "../../ui";
 import { sidebarData } from "./data";
 import { machines } from "./machines";
 import { ProjectBadge } from "./project-badge";
+import { runningTerminals, terminalWords } from "./terminals";
 
 function Fact(props: { icon: IconName; text: string }) {
   return (
@@ -54,6 +55,7 @@ export function ThreadDetails(props: { chat: ChatRef }) {
             </View>
           </If>
           <If when={shown().earlier.length > 0}><Fact icon="arrow-right-left" text={`Handed off from ${shown().earlier.join(", ")}`} /></If>
+          <If when={runningTerminals(props.chat)}>{(terminals) => <Fact icon="square-terminal" text={terminalWords(terminals().length)} />}</If>
           <View class="flex-row flex-wrap gap-1">
             <Each of={shown().pullRequests} key={(pull) => pull.url}>
               {(pull) => <PullRequestBadge pullRequest={{ number: pull().number, url: pull().url, state: pull().state ?? "open", checks: pull().checks }} />}

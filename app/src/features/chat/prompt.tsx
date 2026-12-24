@@ -1,6 +1,7 @@
 // What the user wrote, and what other chats and automations wrote in the user's place.
 import { computed, Scroll, signal, Text, View } from "nsh";
-import type { ChatPrompt } from "vanish-native";
+import { PromptLinks, type ChatPrompt } from "vanish-native";
+import { copyPromptLink } from "../../shell/prompt-links";
 import { editSchedule, schedules } from "../../shell/schedules";
 import { Button, cx, Icon, tooltip } from "../../ui";
 import { Files } from "./attachments";
@@ -49,6 +50,18 @@ function Actions(props: { view: ChatView; prompt: ChatPrompt; beside: boolean })
             />
           </If>
           <If when={props.prompt.text}>{(text) => <CopyButton text={() => text()} label="Copy message" />}</If>
+          <If when={props.prompt.text}>
+            {(text) => (
+              <Button
+                variant="ghost-muted"
+                size="icon-xs"
+                icon="link"
+                accessibilityLabel="Copy prompt link"
+                hint="Copy prompt link"
+                onPress={() => copyPromptLink(PromptLinks.write(text()))}
+              />
+            )}
+          </If>
         </View>
       </View>
       <ModelSwitch words={props.prompt.modelSwitch} />

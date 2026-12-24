@@ -61,6 +61,17 @@ impl NextChats {
         id
     }
 
+    /// An unsent chat goes to another project, or is put aside under a name of its own, and its id
+    /// goes along. Its old place gets a new id when somebody asks.
+    pub fn hand_over(&mut self, server: &ServerKey, from: Option<&Id>, to: Option<&Id>) {
+        let name = |project: Option<&Id>| project.map_or("", |id| id).to_owned();
+        let of_server = self.ids.entry(server.to_string()).or_default();
+        if let Some(id) = of_server.remove(&name(from)) {
+            of_server.insert(name(to), id);
+            self.save();
+        }
+    }
+
     fn save(&self) {
         let Some(file) = &self.file else { return };
         let written = serde_json::to_vec(&self.ids)
@@ -103,6 +114,12 @@ mod tests {
         let mut again = NextChats::open(Some(file.clone()));
         let third = again.id(&server, Some(&project), |id| *id == second);
         assert_ne!(third, second);
+        assert_eq!(again.id(&server, Some(&project), free), third);
+
+        let aside = Id::from("p1#a");
+        again.hand_over(&server, Some(&project), Some(&aside));
+        assert_ne!(again.id(&server, Some(&project), free), third);
+        again.hand_over(&server, Some(&aside), Some(&project));
         assert_eq!(again.id(&server, Some(&project), free), third);
 
         std::fs::write(&file, "not json").unwrap();

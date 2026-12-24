@@ -1,5 +1,6 @@
 // A list with every state at once, for pictures and tests. The app never loads it.
 import { signal } from "nsh";
+import type { AgentNews } from "vanish-native";
 import type { ChatRef } from "../../shell/api";
 import type { Details, MenuState, Options, ProjectEntry, Row, SidebarData, ThreadRow } from "./data";
 import { fixtureSidebar } from "./fixture";
@@ -80,7 +81,7 @@ export function sampleSidebar(): SidebarData {
   const rows = () => (options()?.byProject ? lists.folders : lists.cards);
   const state: MenuState = {
     count: 1, pinned: 0, settled: 0, snoozed: 0, running: 0, canSnooze: true, canMarkUnread: 1, retitling: 0, grouped: 0,
-    groups: [{ id: "g", name: "Release 2.0" }], title: "Refactor the event queue", branch: "refactor/queue", path: "C:/work/harbor-api", canMove: true, canBecomeProject: false,
+    groups: [{ id: "g", name: "Release 2.0" }], title: "Refactor the event queue", branch: "refactor/queue", path: "C:/work/harbor-api", canMove: true, canBecomeProject: false, autoSettles: true,
   };
   const details: Details = {
     title: "Refactor the event queue", project: "harbor", projectTitle: "harbor-api", server: "This computer", thisMachine: true,
@@ -133,3 +134,8 @@ export function sampleMachines(): Machines {
     stop: async () => null,
   };
 }
+
+export const sampleNews = (): AgentNews[] => [
+  { key: "local/codex/required", about: "local/codex", kind: "required", provider: "codex", version: "0.61.0", message: "Vanish needs version 0.60 or newer." },
+  { key: "local/claude/available", about: "local/claude", kind: "available", provider: "claude", version: "2.1.9" },
+];

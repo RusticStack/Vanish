@@ -2,11 +2,12 @@
 import { signal, Text, untracked, View } from "nsh";
 import type { BrowserTab } from "vanish-native";
 import type { Box } from "../../shell/api";
-import { Button, Icon, Spinner } from "../../ui";
+import { Button, Icon, onPhone, Spinner } from "../../ui";
 import { drag } from "./drag";
 import { BARS, placed, resized, type Edge, type Frame } from "./float";
-import { ControlBar, Stage, usePage } from "./stage";
+import { ControlBar, Stage, usePage, type Page } from "./stage";
 import { NotShown, Unreachable } from "./start";
+import { openPageWindow } from "./window";
 import { changeFloat, endFloat, float, showInPanel, titleOf, type Float, type Session } from "./state";
 
 const FIRST_RATIO = 1.6;
@@ -21,6 +22,35 @@ const edges: readonly { edge: Edge; place: string; cursor: "ew-resize" | "ns-res
   { edge: "sw", place: "-bottom-1 -left-1 size-3", cursor: "nesw-resize" },
   { edge: "se", place: "-bottom-1 -right-1 size-3", cursor: "nwse-resize" },
 ];
+
+/** A page without a panel, and what stands in for it. */
+export function LoosePage(props: { session: Session; tab: BrowserTab; page: Page; onTab: (tab: string) => void }) {
+  const { page } = props;
+  return (
+    <>
+      <Stage
+        home={props.session.home}
+        tab={props.tab}
+        page={page}
+        followSize={false}
+        onPopup={props.onTab}
+        onOpen={(url) => void props.session.open({ url, profile: props.tab.profile }).then((opened) => opened && props.onTab(opened))}
+        onLeave={() => {}}
+      />
+      <If when={props.tab.phase === "failed"}>
+        <Unreachable tab={props.tab} disabled={!page.ours()} onReload={() => page.view()?.reload()} />
+      </If>
+      <If when={props.tab.phase === "file"}>
+        <NotShown session={props.session} tab={props.tab} />
+      </If>
+      <If when={page.state().link === "live" && !page.state().drawn && !page.state().stalled && props.tab.phase === "loading"}>
+        <View class="pointer-events-none absolute inset-0 items-center justify-center">
+          <Spinner label="Loading the page" tone="muted" />
+        </View>
+      </If>
+    </>
+  );
+}
 
 export function Player(props: { session: Session; float: Float; tab: BrowserTab; room: Box }) {
   // A player belongs to one tab: it is made anew for another.
@@ -52,22 +82,16 @@ export function Player(props: { session: Session; float: Float; tab: BrowserTab;
           <Icon name="globe" size="xs" />
           <Text class="min-w-0 flex-1 truncate text-xs font-medium text-foreground">{titleOf(props.tab)}</Text>
         </View>
-        <Button variant="ghost" size="icon-xs" icon="panel-right" accessibilityLabel="Open in right panel" hint="Open in right panel" onPress={inPanel} />
+        <If when={!onPhone()}>
+          <Button variant="ghost" size="icon-xs" icon="app-window" accessibilityLabel="Open in its own window" hint="Open in its own window" onPress={() => openPageWindow(home, untracked(() => props.tab))} />
+        </If>
+        <If when={session.role === "chat"}>
+          <Button variant="ghost" size="icon-xs" icon="panel-right" accessibilityLabel="Open in right panel" hint="Open in right panel" onPress={inPanel} />
+        </If>
         <Button variant="ghost" size="icon-xs" icon="x" accessibilityLabel="Close floating preview" hint="Close" onPress={() => endFloat(home)} />
       </View>
       <View class="overflow-hidden" style={{ height: frame().height - BARS }}>
-        <Stage home={home} tab={tab} page={page} followSize={false} onPopup={(popup) => float(home, popup)} onLeave={() => {}} />
-        <If when={props.tab.phase === "failed"}>
-          <Unreachable tab={props.tab} disabled={!page.ours()} onReload={() => page.view()?.reload()} />
-        </If>
-        <If when={props.tab.phase === "file"}>
-          <NotShown session={session} tab={props.tab} />
-        </If>
-        <If when={page.state().link === "live" && !page.state().drawn && !page.state().stalled && props.tab.phase === "loading"}>
-          <View class="pointer-events-none absolute inset-0 items-center justify-center">
-            <Spinner label="Loading the page" tone="muted" />
-          </View>
-        </If>
+        <LoosePage session={session} tab={props.tab} page={page} onTab={(tab) => float(home, tab)} />
       </View>
       <ControlBar page={page} />
       {edges.map((item) => (
