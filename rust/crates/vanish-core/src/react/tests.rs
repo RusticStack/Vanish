@@ -45,7 +45,7 @@ async fn startup_reads_no_table_from_end_to_end() {
             let owed = [
                 "items_open",
                 "items_dropped",
-                "items_limited",
+                "items_failed",
                 "runs_owing",
                 "runs_failed_continuation",
                 "runs_live",

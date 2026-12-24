@@ -41,7 +41,7 @@ export function fixtureSidebar(): SidebarData {
       retitling: false,
       project: projectKey(thread),
       projectTitle: title(thread),
-      serverLabel: null,
+      serverLabel: client().connections().find((item) => item.server === thread.server)?.label ?? thread.server,
       thisMachine: true,
       branch: thread.branch ?? null,
       inWorktree: thread.branch != null && thread.branch !== "main",
@@ -77,7 +77,7 @@ export function fixtureSidebar(): SidebarData {
       const threads = of(section);
       const open = section === "snoozed" ? now?.snoozedOpen : now?.settledOpen;
       if (threads.length === 0) continue;
-      made.set(`shelf:${section}`, { kind: "shelf", shelf: { section, count: threads.length, open: open ?? true, first: made.size === 0 } });
+      made.set(`shelf:${section}`, { kind: "shelf", shelf: { section, count: threads.length, open: open ?? true, first: ![...made.values()].some((row) => row.kind === "shelf") } });
       if (open ?? true) threads.forEach(add);
     }
     return made;
