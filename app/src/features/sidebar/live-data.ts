@@ -67,6 +67,9 @@ export function liveSidebar(): SidebarData {
       list.keys();
       return Sidebar.search(query);
     },
+    recent: Sidebar.recent,
+    searchProjects: Sidebar.searchProjects,
+    rank: Sidebar.rank,
     lookUp: (query) => {
       if (asking !== null) clearTimeout(asking);
       const needed = Sidebar.searchesMessages(query);

@@ -7,13 +7,16 @@ import { act, openThread } from "./actions";
 import { ago, MINUTE, until, useClock } from "./clock";
 import type { ThreadRow } from "./data";
 import { ThreadDetails } from "./details";
-import { DropLine, rowDrag } from "./drag";
+import { DropLine, dragging, rowDrag } from "./drag";
 import { jumpHints } from "./keys";
 import { findEntry, snoozeEntries, threadEntries } from "./menus";
 import { clearSelection, isSelected, renaming, selectionSize, selectTo, toggleSelected } from "./state";
 import { StatusMark, statusWords } from "./status";
 
 const chatOf = (row: ThreadRow): ChatRef => ({ server: row.server, thread: row.thread });
+
+/** The row whose snooze menu is open. Its actions stay while the pointer is in the menu. */
+const snoozing = signal<string | null>(null);
 
 /** What a row is called after its title: its state and project. */
 function words(row: ThreadRow) {
@@ -71,7 +74,7 @@ function Time(props: { row: ThreadRow }) {
 }
 
 /** Settle, snooze and wake, in the place of the time while the pointer is on the row. */
-function Actions(props: { row: ThreadRow }) {
+function Actions(props: { id: string; row: ThreadRow }) {
   const run = (verb: "settle" | "unsettle" | "wake") => void act([chatOf(props.row)], { verb });
   return (
     <View class="shrink-0 flex-row items-center gap-0.5">
@@ -82,31 +85,34 @@ function Actions(props: { row: ThreadRow }) {
         <Button size="icon-micro" variant="ghost-muted" icon="undo-2" hint="Un-settle" onPress={() => run("unsettle")} />
       </If>
       <If when={props.row.section !== "snoozed" && props.row.section !== "settled"}>
-          <If when={props.row.canSnooze}>
-            <Menu
-              align="end"
-              trigger={<Button size="icon-micro" variant="ghost-muted" icon="clock" hint="Snooze" />}
-              items={snoozeEntries([chatOf(props.row)], props.row.status === "woke")}
-            />
-          </If>
-          <Button size="icon-micro" variant="ghost-muted" icon="circle-check" hint="Settle" onPress={() => run("settle")} />
+        <If when={props.row.canSnooze}>
+          <Menu
+            align="end"
+            open={snoozing() === props.id}
+            onOpenChange={(open) => snoozing.set(open ? props.id : null)}
+            trigger={<Button size="icon-micro" variant="ghost-muted" icon="clock" hint="Snooze" />}
+            items={snoozeEntries([chatOf(props.row)], props.row.status === "woke")}
+          />
+        </If>
+        <Button size="icon-micro" variant="ghost-muted" icon="circle-check" hint="Settle" onPress={() => run("settle")} />
       </If>
     </View>
   );
 }
 
 /** The end of a row's first line: the shortcut while its key is held, the actions under the pointer, else state or time. */
-function End(props: { row: ThreadRow; jump: number | null }) {
+function End(props: { id: string; row: ThreadRow; jump: number | null }) {
+  const held = () => snoozing() === props.id;
   return (
     <If when={jumpHints() && props.jump !== null} else={
       <>
-        <View class="shrink-0 flex-row items-center group-hover:hidden">
+        <View class={cx("shrink-0 flex-row items-center group-hover:hidden", held() && "hidden")}>
           <If when={props.row.status === "none"} else={<StatusMark status={props.row.status} since={props.row.statusSince} />}>
             <Time row={props.row} />
           </If>
         </View>
-        <View class="hidden shrink-0 flex-row items-center group-hover:flex">
-          <Actions row={props.row} />
+        <View class={cx("shrink-0 flex-row items-center group-hover:flex", held() ? "flex" : "hidden")}>
+          <Actions id={props.id} row={props.row} />
         </View>
       </>
     }>
@@ -158,7 +164,7 @@ function Card(props: { id: string; row: ThreadRow; jump: number | null }) {
         <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.projectTitle ?? "No project"}</Text>
         <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
         <View class="flex-1" />
-        <End row={props.row} jump={props.jump} />
+        <End id={props.id} row={props.row} jump={props.jump} />
       </View>
       <View class="min-h-5 flex-row items-center gap-1.5">
         <Title id={props.id} row={props.row} />
@@ -200,7 +206,7 @@ function Line(props: { id: string; row: ThreadRow; jump: number | null }) {
         <If when={alone()}><Mark row={props.row} class="opacity-60" /></If>
         <Title id={props.id} row={props.row} class={props.row.section === "settled" || props.row.section === "snoozed" ? "font-normal text-sidebar-muted-foreground" : ""} />
         <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
-        <End row={props.row} jump={props.jump} />
+        <End id={props.id} row={props.row} jump={props.jump} />
       </View>
       <If when={props.row.look === "folderTwoLines" || props.row.look === "member"}>
         <View class="min-h-4 flex-row items-center gap-1.5">
@@ -231,7 +237,7 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
       items={threadEntries(props.row)}
       trigger={
         <HoverCard
-          disabled={pressed() || renaming() !== null || selectionSize() > 0}
+          disabled={pressed() || renaming() !== null || snoozing() !== null || dragging() || selectionSize() > 0}
           trigger={
             <View
               class={cx(

@@ -3,7 +3,6 @@ import { appInfo, Clipboard } from "nsh";
 import { chatKey, client, findProject, findThread } from "./client";
 import { registerCommands, type Command } from "./commands";
 import { openPullRequest } from "./PullRequestBadge";
-import { toast } from "../ui";
 import { confirm, prompt } from "./dialogs";
 import { provideKeyContext } from "./keys/context";
 import { attempt } from "./live";
@@ -29,37 +28,6 @@ function newThread(withProject: boolean) {
   if (withProject && !project) return openPalette("new-thread");
   const server = project?.server ?? client().connections()[0]?.server ?? "local";
   navigate({ name: "draft", server, projectId: withProject ? project!.id : null });
-}
-
-// A number, "#12", or the pull request's address on GitHub.
-const pullRequestReference = /^(#?\d{1,9}|https:\/\/github\.com\/[^\s/]+\/[^\s/]+\/pull\/\d{1,9}\/?)$/;
-
-async function startFromPullRequest() {
-  const project = currentProject();
-  if (!project) return toast({ type: "info", title: "Add a project first" });
-  const reference = (await prompt({ title: "New thread from pull request", description: `In ${project.title}`, label: "Number or address", confirmLabel: "Start" }))?.trim();
-  if (!reference) return;
-  if (!pullRequestReference.test(reference)) return toast({ type: "error", title: "That is not a pull request number or GitHub address" });
-  try {
-    navigate({ name: "chat", chat: await client().startFromPullRequest(project.server, project.id, reference) });
-  } catch (error) {
-    toast({ type: "error", title: "Could not start from the pull request", description: String(error) });
-  }
-}
-
-async function cloneRepository() {
-  const server = currentProject()?.server ?? client().connections()[0]?.server;
-  if (!server) return toast({ type: "info", title: "Connect to a server first" });
-  const url = (await prompt({ title: "Clone repository", label: "Repository address", confirmLabel: "Clone" }))?.trim();
-  if (!url) return;
-  // Anything git would read as an option or a local command is refused.
-  if (!/^(https:\/\/|ssh:\/\/|git@)[^\s]+$/.test(url)) return toast({ type: "error", title: "Enter an https or ssh repository address" });
-  try {
-    const project = await client().cloneRepository(server, url);
-    navigate({ name: "draft", server: project.server, projectId: project.id });
-  } catch (error) {
-    toast({ type: "error", title: "Could not clone the repository", description: String(error) });
-  }
 }
 
 /** Opens a surface, or closes the panel when it already shows it. */
@@ -111,8 +79,6 @@ export function useShellCommands() {
     { id: "workspace.focusPrevious", run: () => focusNextRegion(-1) },
     { id: "settings.open", title: "Open settings", icon: "settings", run: () => navigate({ name: "settings", page: "general" }) },
     { id: "usage.open", title: "Open usage", icon: "chart-no-axes-column", run: () => navigate({ name: "usage" }) },
-    { id: "thread.fromPullRequest", title: "New thread from pull request…", icon: "git-pull-request", run: startFromPullRequest },
-    { id: "project.clone", title: "Clone repository…", icon: "git-branch", keywords: ["add project"], run: cloneRepository },
     {
       id: "thread.openPullRequest",
       title: "Open pull request on GitHub",

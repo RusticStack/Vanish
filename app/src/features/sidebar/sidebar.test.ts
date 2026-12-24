@@ -54,3 +54,33 @@ test("a title being typed stays while its thread goes on changing", async () => 
   await app.wait(1000);
   expect(app.value("label:Thread title")).toBe("Upload test");
 });
+
+test("a folder found by going through the folders becomes the project of a new thread", async () => {
+  const app = await start();
+  await app.press("role:button[Add project]");
+  await app.press("role:button[lighthouse]");
+  await app.waitFor("role:button[docs]");
+  await app.press("role:button[Up one folder]");
+  await app.press("role:button[orchard]");
+  await app.waitFor("No folders in here.");
+  expect(app.value("label:Folder")).toBe("C:/work/orchard/");
+  await app.press("label:Folder");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:header[What should we build in orchard?]");
+});
+
+test("a thread starts on the branch of a pull request, in a worktree of its own", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", "from pull request");
+  await app.keyboard.press("enter");
+  await app.type("label:Pull request", "#404");
+  await app.waitFor("There is no pull request #404 in acme/harbor.");
+  await app.clear("label:Pull request");
+  await app.type("label:Pull request", "#42");
+  await app.waitFor("Show the tide tables offline");
+  await app.press("role:button[In a new worktree]");
+  await app.waitUntil(() => !app.shows("label:Pull request"));
+  expect(app.shows("role:group[Where the chat starts]")).toBe(true);
+});

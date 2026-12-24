@@ -17,6 +17,9 @@ interface Hover {
 
 const hover = signal<Hover | null>(null);
 
+/** Something is held over the list. */
+export const dragging = () => hover() !== null;
+
 /** Where the line is drawn on a row, if on this one. */
 function edge(key: string): "before" | "after" | null {
   const at = hover();

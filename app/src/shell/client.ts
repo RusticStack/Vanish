@@ -56,10 +56,6 @@ export interface Client {
   markRead(chat: ChatRef): void;
   deleteThread(chat: ChatRef): Promise<void>;
   sendMessage(chat: ChatRef, text: string): Promise<void>;
-  /** A thread in its own worktree for a pull request named by number or address. */
-  startFromPullRequest(server: string, projectId: string, reference: string): Promise<ChatRef>;
-  /** Clones the repository on the server and adds it as a project. */
-  cloneRepository(server: string, url: string): Promise<Project>;
 }
 
 let current: Client | null = null;

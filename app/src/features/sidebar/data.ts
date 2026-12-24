@@ -1,7 +1,7 @@
 // What the sidebar reads and asks for. Rust groups, sorts and searches (vanish-client's
 // `sidebar`), and its types come from there; this file only names them. Tests and pictures
 // bring their own.
-import { Live, type SidebarAction, type SidebarChat, type SidebarDetails, type SidebarDrop, type SidebarGroupVerb, type SidebarHit, type SidebarMenu, type SidebarOptions, type SidebarProject, type SidebarRow, type SidebarSnooze, type SidebarSummary } from "vanish-native";
+import { Live, type SidebarAction, type SidebarChat, type SidebarDetails, type SidebarDrop, type SidebarGroupVerb, type SidebarHit, type SidebarMenu, type SidebarName, type SidebarOptions, type SidebarProject, type SidebarRow, type SidebarSnooze, type SidebarSummary } from "vanish-native";
 import { fixtureSidebar } from "./fixture";
 import { liveSidebar } from "./live-data";
 
@@ -60,6 +60,12 @@ export interface SidebarData {
   renameGroup(key: string, name: string): Promise<void>;
   /** The threads a query finds, with the messages found for it so far. */
   search(query: string): SidebarHit[];
+  /** The threads with the latest activity, newest first. */
+  recent(count: number): SidebarHit[];
+  /** Keys of the projects a query finds, best first; all for an empty one. */
+  searchProjects(query: string): string[];
+  /** The places of the names a query finds, best first; all for an empty one. */
+  rank(query: string, names: SidebarName[]): number[];
   /** Asks the servers for the query in their messages; `search` follows. */
   lookUp(query: string): void;
   /** How the last `lookUp` stands. */

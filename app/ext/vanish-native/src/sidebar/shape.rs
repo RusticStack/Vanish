@@ -1096,6 +1096,15 @@ pub struct SidebarHit {
     pub excerpt: Vec<SidebarPart>,
 }
 
+/// Something else the command palette offers.
+#[derive(Debug, Clone, JsObject)]
+pub struct SidebarName {
+    /// What it is called.
+    pub name: String,
+    /// Other words that lead to it.
+    pub words: Vec<String>,
+}
+
 impl From<search::Hit> for SidebarHit {
     fn from(hit: search::Hit) -> Self {
         Self {

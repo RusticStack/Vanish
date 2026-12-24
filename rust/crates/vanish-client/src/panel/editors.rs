@@ -2,8 +2,13 @@
 //! over SSH with an address the editor understands.
 
 use std::fmt::Write;
+use std::sync::Arc;
 
-use vanish_contracts::EditorId;
+use vanish_contracts::{
+    EditorId, LaunchEditorInput, LaunchEditorInputPosition, RemoteOpenTarget,
+};
+
+use crate::{ServerKey, ServerSnapshot};
 
 /// How an editor takes a folder on another computer.
 enum Remote {
@@ -58,13 +63,87 @@ pub fn is_remote(editor: EditorId) -> bool {
     !matches!(known(editor).1, Remote::No)
 }
 
-/// The address with which an editor here opens a folder of another computer over SSH.
+/// A line and a column of a file, from 1. A folder has none.
+pub type Place = Option<(u64, u64)>;
+
+/// What opens a path.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Open {
+    /// The server starts the editor on its own computer.
+    Ask(LaunchEditorInput),
+    /// This computer opens the address.
+    Visit(String),
+}
+
+/// The editors that can open what is on a server, in the order to show them.
+#[must_use]
+pub fn choices(servers: &[Arc<ServerSnapshot>], server: &ServerKey) -> Vec<EditorId> {
+    let Some(at) = servers.iter().find(|known| known.key == *server) else {
+        return Vec::new();
+    };
+    let installed = |server: &ServerSnapshot| {
+        server
+            .config
+            .as_ref()
+            .map(|config| config.available_editors.clone())
+    };
+    if at.this_machine {
+        return installed(at).unwrap_or_default();
+    }
+    if route(at).is_none() {
+        return Vec::new();
+    }
+    // They run here and reach over, so only what is installed here counts.
+    let here = servers.iter().find(|known| known.this_machine);
+    match here.and_then(|here| installed(here)) {
+        Some(editors) => editors.into_iter().filter(|id| is_remote(*id)).collect(),
+        // Nobody can say what is installed here; VS Code is the likeliest.
+        None => vec![EditorId::Vscode],
+    }
+}
+
+/// How SSH reaches another computer, as far as its server knows.
+#[must_use]
+pub fn route(server: &ServerSnapshot) -> Option<&RemoteOpenTarget> {
+    let config = server.config.as_ref()?;
+    config.remote_open_targets.as_ref()?.first()
+}
+
+/// Opens a file or folder of a server. Fails with the text to show.
+pub fn open(
+    server: &ServerSnapshot,
+    editor: EditorId,
+    path: &str,
+    place: Place,
+) -> Result<Open, String> {
+    if server.this_machine {
+        return Ok(Open::Ask(LaunchEditorInput {
+            cwd: path.to_owned(),
+            editor,
+            position: Some(LaunchEditorInputPosition {
+                line: place.map(|(line, _)| line),
+                column: place.map(|(_, column)| column),
+            }),
+            project_root: None,
+            reveal: None,
+        }));
+    }
+    let route = route(server).ok_or_else(|| format!("No SSH route to {}.", server.label))?;
+    remote_url(editor, &route.host, route.username.as_deref(), path, place)
+        .map(Open::Visit)
+        .ok_or_else(|| {
+            format!("{} cannot open files of another computer.", label(editor))
+        })
+}
+
+/// The address with which an editor here opens a path of another computer over SSH.
 #[must_use]
 pub fn remote_url(
     editor: EditorId,
     host: &str,
     user: Option<&str>,
     folder: &str,
+    place: Place,
 ) -> Option<String> {
     let slashes = folder.replace('\\', "/");
     let mut path = String::new();
@@ -112,9 +191,14 @@ pub fn remote_url(
             } else {
                 encoded(&plain)
             };
-            // Without a new window a folder takes the place of the one used last.
+            // Only a position tells a file from a folder there. Without a new window a folder
+            // takes the place of the one used last.
+            let end = place.map_or_else(
+                || "?windowId=_blank".to_owned(),
+                |(line, column)| format!(":{line}:{column}"),
+            );
             Some(format!(
-                "{scheme}://vscode-remote/ssh-remote+{destination}{path}?windowId=_blank"
+                "{scheme}://vscode-remote/ssh-remote+{destination}{path}{end}"
             ))
         }
     }
@@ -139,7 +223,7 @@ mod tests {
 
     #[test]
     fn a_folder_of_another_computer_opens_over_ssh() {
-        let url = |editor, user, folder| remote_url(editor, "studio", user, folder);
+        let url = |editor, user, folder| remote_url(editor, "studio", user, folder, None);
         assert_eq!(
             url(EditorId::Vscode, Some("dev"), "/home/dev/my app").as_deref(),
             Some("vscode://vscode-remote/ssh-remote+dev%40studio/home/dev/my%20app?windowId=_blank")
@@ -157,5 +241,9 @@ mod tests {
             Some("jetbrains://gateway/ssh/environment?h=studio&launchIde=true&ideHint=RD&projectHint=%2Fsrv%2Fapi")
         );
         assert_eq!(url(EditorId::Kiro, None, "/srv"), None);
+        assert_eq!(
+            remote_url(EditorId::Vscode, "studio", None, "/srv/a.rs", Some((7, 2))).as_deref(),
+            Some("vscode://vscode-remote/ssh-remote+studio/srv/a.rs:7:2")
+        );
     }
 }

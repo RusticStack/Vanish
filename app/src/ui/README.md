@@ -69,7 +69,7 @@ Import from `../../ui`. Screens use these and add no styled controls of their ow
 | `Combobox` | One of a long list, filtered by typing | `<Combobox accessibilityLabel="Model" options={models()} value={v()} onChange={v.set} />` |
 | `Menu` | Actions under a button; `items` are lines, `"separator"`, submenus | `<Menu trigger={<Button label="More" />} items={[{label:"Rename",icon:"pencil",onSelect:rename}]} />` |
 | `ContextMenu` | The same on right click | `<ContextMenu trigger={row} items={items} />` |
-| `CommandPalette` | Search over things to do (the shell's palette uses it; a file picker can) | `<CommandPalette open={open()} items={items()} placeholder="Open a file…" onSelect={choose} onClose={close} />` |
+| `CommandPalette` | Search over things to do (the shell's palette uses it; a file picker can) | `<CommandPalette open={open()} items={found()} query={query()} onQueryChange={query.set} placeholder="Open a file…" onSelect={choose} onClose={close} />`: it shows the items as they are, the caller searches |
 | `Popover` | Content beside its trigger | `<Popover trigger={<Button label="Filter" />} width="sm"><Filters /></Popover>` |
 | `tooltip` | Hover text for any element (`Button` has `hint`) | `<View tooltip={tooltip("Uncommitted changes")} />` |
 | `Dialog` | A task that takes over | `<Dialog open={open()} onOpenChange={open.set} title="Rename" footer={buttons}>…</Dialog>` |

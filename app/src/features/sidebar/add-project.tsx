@@ -1,8 +1,8 @@
 // Adding a project: a folder of a server, a clone of a repository, or a new folder.
 import { List, signal, Text, untracked, View } from "nsh";
 import { client, navigate, registerCommands } from "../../shell/api";
-import { Button, cx, Dialog, Field, focusRing, Icon, Input, Select, Spinner, Tabs } from "../../ui";
-import { adding, type Listing } from "./add-data";
+import { Button, cx, Dialog, Field, focusRing, Icon, Input, Select, Spinner, Tabs, toast } from "../../ui";
+import { adding, type NewProjectListing } from "./add-data";
 
 export interface AddedProject {
   server: string;
@@ -48,6 +48,47 @@ function FolderLine(props: { name: string; up?: boolean; onPress: () => void }) 
   );
 }
 
+/** The folders in the typed path. */
+function Folders(props: { listing: NewProjectListing | null; failed: boolean; onGo: (path: string) => void; onRetry: () => void }) {
+  return (
+    <View class="h-56 rounded-lg border border-border p-1">
+      <If
+        when={props.listing}
+        else={
+          <View class="flex-1 items-center justify-center">
+            <If when={props.failed} else={<Spinner size="sm" tone="muted" label="Reading folders" />}>
+              <Button variant="outline" size="sm" label="Try again" onPress={() => props.onRetry()} />
+            </If>
+          </View>
+        }
+      >
+        {(shown) => (
+          <>
+            <If when={shown().up}>{(up) => <FolderLine name=".." up onPress={() => props.onGo(up())} />}</If>
+            <List
+              each={shown().folders}
+              keyExtractor={(folder) => folder.path}
+              estimatedItemSize={32}
+              class="min-h-0 flex-1"
+              accessibilityLabel="Folders"
+              empty={() => <Text class="px-2 py-2 text-xs text-muted-foreground">{shown().missing ? "This folder is not there yet. Adding it makes it." : "No folders in here."}</Text>}
+            >
+              {(folder) => <FolderLine name={folder().name} onPress={() => props.onGo(folder().path)} />}
+            </List>
+          </>
+        )}
+      </If>
+    </View>
+  );
+}
+
+async function create(server: string, name: string) {
+  const { projectId, path, problem } = await adding().create(server, name);
+  // The project is there all the same.
+  if (problem) toast({ type: "warning", title: `Created ${name} without a first commit`, description: `${problem} The project is in ${path}.` });
+  return projectId;
+}
+
 function Form(props: AddProjectProps) {
   const servers = () => client().connections();
   const server = signal(untracked(() => props.server ?? servers()[0]?.server ?? ""));
@@ -55,7 +96,7 @@ function Form(props: AddProjectProps) {
   const path = signal(untracked(() => adding().home(server())));
   const name = signal("");
   const repository = signal("");
-  const listing = signal<Listing | null>(null);
+  const listing = signal<NewProjectListing | null>(null);
   const busy = signal(false);
   const problem = signal<string | null>(null);
   let asked = 0;
@@ -81,9 +122,11 @@ function Form(props: AddProjectProps) {
   };
   void look();
 
+  const root = () => adding().newProjectsFolder(server());
   const ready = () => {
-    if (!server() || path().trim() === "") return false;
-    return way() === "folder" ? true : way() === "clone" ? repository().trim() !== "" : name().trim() !== "";
+    if (!server()) return false;
+    if (way() === "new") return name().trim() !== "";
+    return path().trim() !== "" && (way() === "folder" || repository().trim() !== "");
   };
   const verb = () => (way() === "clone" ? "Clone" : way() === "new" ? "Create" : listing()?.missing ? "Create & Add" : "Add");
   const submit = async () => {
@@ -94,11 +137,11 @@ function Form(props: AddProjectProps) {
       const at = untracked(server);
       const into = untracked(path).trim();
       const kind = untracked(way);
-      const added =
+      const projectId =
         kind === "folder" ? await adding().addFolder(at, into)
-        : kind === "clone" ? await adding().clone(at, untracked(repository).trim(), into)
-        : await adding().create(at, untracked(name).trim(), into);
-      props.onAdded(added);
+        : kind === "clone" ? await adding().cloneRepository(at, untracked(repository).trim(), into)
+        : await create(at, untracked(name).trim());
+      props.onAdded({ server: at, projectId });
       props.onClose();
     } catch (error) {
       // What was typed stays, so it can be tried again.
@@ -113,7 +156,6 @@ function Form(props: AddProjectProps) {
       size="lg"
       title="Add project"
       description="Open a folder or clone a repository."
-      // A clone goes on by itself: leaving would only hide how it ends.
       dismissible={!busy()}
       onOpenChange={(open) => !open && props.onClose()}
       footer={
@@ -140,36 +182,19 @@ function Form(props: AddProjectProps) {
           <Input accessibilityLabel="Repository" autoFocus placeholder="https://github.com/owner/name" value={repository()} onChange={repository.set} onSubmit={() => void submit()} />
         </Field>
       </If>
-      <If when={way() === "new"}>
-        <Field label="Project name" help="Starts a new Git repository.">
-          <Input accessibilityLabel="Project name" autoFocus value={name()} onChange={name.set} onSubmit={() => void submit()} />
+      <If
+        when={way() !== "new"}
+        else={
+          <Field label="Project name" help={`Starts a new Git repository${root() ? ` in ${root()}` : ""}.`} error={problem() ?? undefined}>
+            <Input accessibilityLabel="Project name" autoFocus value={name()} onChange={name.set} onSubmit={() => void submit()} />
+          </Field>
+        }
+      >
+        <Field label={way() === "folder" ? "Folder" : "Goes in"} error={problem() ?? undefined}>
+          <Input accessibilityLabel={way() === "folder" ? "Folder" : "Goes in"} autoFocus={way() === "folder"} value={path()} onChange={(value) => go(value, false)} onSubmit={() => void submit()} />
         </Field>
+        <Folders listing={listing()} failed={problem() !== null} onGo={go} onRetry={() => void look()} />
       </If>
-      <Field label={way() === "folder" ? "Folder" : "Goes in"} error={problem() ?? undefined}>
-        <Input accessibilityLabel={way() === "folder" ? "Folder" : "Goes in"} autoFocus={way() === "folder"} value={path()} onChange={(value) => go(value, false)} onSubmit={() => void submit()} />
-      </Field>
-      <View class="h-56 rounded-lg border border-border p-1">
-        <If
-          when={listing()}
-          else={<View class="flex-1 items-center justify-center"><If when={problem()} else={<Spinner size="sm" tone="muted" label="Reading folders" />}><Button variant="outline" size="sm" label="Try again" onPress={() => void look()} /></If></View>}
-        >
-          {(shown) => (
-            <>
-              <If when={shown().up !== null}><FolderLine name=".." up onPress={() => go(shown().up!)} /></If>
-              <List
-                each={shown().folders}
-                keyExtractor={(folder) => folder.path}
-                estimatedItemSize={32}
-                class="min-h-0 flex-1"
-                accessibilityLabel="Folders"
-                empty={() => <Text class="px-2 py-2 text-xs text-muted-foreground">{shown().missing ? "This folder is not there yet. Adding it makes it." : "No folders in here."}</Text>}
-              >
-                {(folder) => <FolderLine name={folder().name} onPress={() => go(folder().path)} />}
-              </List>
-            </>
-          )}
-        </If>
-      </View>
     </Dialog>
   );
 }

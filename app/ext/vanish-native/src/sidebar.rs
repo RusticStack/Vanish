@@ -16,9 +16,10 @@ use vanish_client::{Changes, ChatKey, Client, Phase, ServerKey, ServerSnapshot, 
 
 use crate::live::{self, ListChange, LiveList, LiveValue, Rows};
 use crate::threads::Provider;
+pub use shape::{driver, millis};
 use shape::{
     SidebarAction, SidebarChat, SidebarDetails, SidebarDrop, SidebarGroupVerb, SidebarHit,
-    SidebarMenu, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze, SidebarSummary,
+    SidebarMenu, SidebarName, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze, SidebarSummary,
     SidebarVerb, providers, whole,
 };
 
@@ -71,7 +72,7 @@ fn moves_rows(changes: &Changes) -> bool {
         })
 }
 
-fn now() -> i64 {
+pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
@@ -458,6 +459,43 @@ impl Sidebar {
                 .map(Into::into)
                 .collect()
         })
+    }
+
+    /// The threads with the latest activity, newest first.
+    pub fn recent(count: u32) -> Vec<SidebarHit> {
+        let Some(client) = live::client() else {
+            return Vec::new();
+        };
+        let (options, _) = shown();
+        search::recent(&snapshots(&client), &options, count as usize)
+            .into_iter()
+            .map(Into::into)
+            .collect()
+    }
+
+    /// Keys of the projects a query finds, best first; all of them for an empty one.
+    pub fn search_projects(query: String) -> Vec<String> {
+        let Some(client) = live::client() else {
+            return Vec::new();
+        };
+        let servers = snapshots(&client);
+        let entries = entries(&servers);
+        search::projects(&servers, &entries, &query)
+            .into_iter()
+            .map(|at| entries[at].key.to_string())
+            .collect()
+    }
+
+    /// The places of the names a query finds, best first; all of them for an empty one.
+    pub fn rank(query: String, names: Vec<SidebarName>) -> Vec<u32> {
+        let names: Vec<_> = names
+            .iter()
+            .map(|item| (item.name.as_str(), item.words.iter().collect()))
+            .collect();
+        search::names(&names, &query)
+            .into_iter()
+            .filter_map(|at| u32::try_from(at).ok())
+            .collect()
     }
 
     /// Whether the servers have to be asked for a query.

@@ -6,10 +6,14 @@
 
 mod chat;
 mod connections;
+mod editors;
 pub mod live;
 mod log;
+mod new_project;
 mod projects;
+mod pull_request;
 mod sidebar;
+mod thread_panel;
 mod threads;
 
 use std::sync::Mutex;
@@ -30,7 +34,12 @@ fn native(registry: &mut Registry) {
         .module::<Live>()
         .module::<connections::Connections>()
         .module::<projects::Projects>()
+        .module::<editors::Editors>()
+        .module::<new_project::NewProjects>()
+        .module::<pull_request::PullRequestChats>()
+        .class::<new_project::ProjectClones>()
         .module::<sidebar::Sidebar>()
+        .class::<thread_panel::ThreadPanelFeed>()
         .module::<threads::Threads>();
     chat::register(registry);
 }

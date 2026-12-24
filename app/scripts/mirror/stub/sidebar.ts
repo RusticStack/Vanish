@@ -1,5 +1,5 @@
-// The sidebar's part of the stand-in: types as in ext/vanish-native/src/sidebar*, and a module
-// without threads. The screens under test bring their own data.
+// The sidebar's part of the stand-in: types as in ext/vanish-native/src/{sidebar*,thread_panel,new_project,pull_request}.rs,
+// and modules without threads. The screens under test bring their own data.
 import type { Checks, ListChange, Provider, PullRequestStatus } from "./types";
 
 /** A thread by the server it is on and its id there. */
@@ -460,6 +460,180 @@ export interface SidebarHit {
   excerpt: (SidebarPart)[];
 }
 
+/** Something else the command palette offers. */
+export interface SidebarName {
+  /** What it is called. */
+  name: string;
+  /** Other words that lead to it. */
+  words: (string)[];
+}
+
+/** The picture of a script. */
+export type PanelScriptIcon = "play" | "test" | "lint" | "configure" | "build" | "debug";
+
+/** A script of the chat's project. */
+export interface PanelScript {
+  /** Its id. */
+  id: string;
+  /** The name people see. */
+  name: string;
+  /** What runs in the terminal. */
+  command: string;
+  /** Its picture. */
+  icon: PanelScriptIcon;
+  /** Runs by itself after a worktree was made. */
+  onWorktree: boolean;
+}
+
+/** How fast a limit is used, measured by the time that has passed. */
+export type LimitPace = "ahead" | "on" | "under";
+
+/** How close to its end a limit is. */
+export type LimitTone = "warning" | "error";
+
+/** One limit of an account. */
+export interface PanelLimit {
+  /** Its id with the provider. */
+  id: string;
+  /** Such as "5h" or "Weekly". */
+  label: string;
+  /** Percent that is left. */
+  left: number;
+  /** Percent of the time left until it starts over. */
+  timeLeft?: number | null;
+  /** Null when its time is not known. */
+  pace?: LimitPace | null;
+  /** Null while there is no need to look. */
+  tone?: LimitTone | null;
+  /** When it starts over, in epoch milliseconds. */
+  resetsAt?: number | null;
+}
+
+/** The limits of the account the chat runs on. */
+export interface PanelLimits {
+  /** Whose agent it is. */
+  provider?: Provider | null;
+  /** The account's name. */
+  label: string;
+  /** All of them, in order. */
+  limits: (PanelLimit)[];
+  /** Which of them the folded line shows. */
+  summary: (number)[];
+  /** How many it leaves out. */
+  more: number;
+  /** The line shows the weekly limit, which says enough to stay folded. */
+  weekly: boolean;
+  /** Why there are none. */
+  notice?: string | null;
+}
+
+/** How full the model's context is, in tokens. */
+export interface PanelContext {
+  /** What the conversation takes. */
+  used: number;
+  /** What the model can hold. */
+  max?: number | null;
+  /** The used share. */
+  percent?: number | null;
+  /** Where the provider summarizes by itself. */
+  compactAt?: number | null;
+  /** What the last turn sent. */
+  input?: number | null;
+  /** How much of that the provider still knew. */
+  cached?: number | null;
+  /** What came back. */
+  output?: number | null;
+}
+
+/** What the card shows. */
+export interface ThreadPanelState {
+  /** The chat is on this computer. */
+  thisMachine: boolean;
+  /** Editors here can open its folder. */
+  reachable: boolean;
+  /** The folder it works in; null for a chat without one. */
+  folder?: string | null;
+  /** The scripts of its project. */
+  scripts: (PanelScript)[];
+  /** The one a single press runs. */
+  primary?: string | null;
+  /** Null while nobody asked for them. */
+  limits?: PanelLimits | null;
+  /** Null before the first turn. */
+  context?: PanelContext | null;
+}
+
+/** A folder to go into. */
+export interface NewProjectFolder {
+  /** Its name. */
+  name: string;
+  /** Its path as the field shows it, ending in a separator. */
+  path: string;
+}
+
+/** What is in a typed path. */
+export interface NewProjectListing {
+  /** The folders in it, or those whose name matches its last part. */
+  folders: (NewProjectFolder)[];
+  /** The folder above; null at the top. */
+  up?: string | null;
+  /** The folder is not there: adding it makes it. */
+  missing: boolean;
+}
+
+/** A project that was just made. */
+export interface NewProjectMade {
+  /** Its id. */
+  projectId: string;
+  /** Its folder. */
+  path: string;
+  /** Why its repository has no first commit, if so. */
+  problem?: string | null;
+}
+
+/** A repository on its way to a server. */
+export interface ProjectClone {
+  /** The project it becomes. */
+  projectId: string;
+  /** The name of the repository. */
+  name: string;
+  /** The folder it goes to. */
+  path: string;
+  /** How it stands. */
+  state: ProjectCloneState;
+  /** The step it is at, such as "Receiving objects · 40%", or why it failed. */
+  detail?: string | null;
+  /** Tells one attempt from the next. */
+  startedAt: string;
+}
+
+/** How a clone stands. */
+export type ProjectCloneState = "running" | "done" | "failed" | "cancelled";
+
+/** A pull request before a chat starts on it. */
+export interface FoundPullRequest {
+  /** Its number on GitHub. */
+  number: number;
+  /** Its title. */
+  title: string;
+  /** The branch with its changes. */
+  from: string;
+  /** The branch it goes into. */
+  into: string;
+  /** Where it stands. */
+  state: PullRequestStatus;
+}
+
+/** A checkout made for a pull request. */
+export interface PullRequestCheckout {
+  /** The branch it is on. */
+  branch: string;
+  /** Its own folder; null when the project's folder was switched to the branch. */
+  worktreePath?: string | null;
+  /** It has the newest commit of the pull request, as far as is known. */
+  upToDate: boolean;
+}
+
 /** The list of projects and threads. */
 export interface SidebarModule {
   /** The key of every row, from top to bottom. */
@@ -506,6 +680,12 @@ export interface SidebarModule {
   renameGroup(key: string, name: string): Promise<void>;
   /** The threads a query finds, best first, with what `search_messages` brought for it. */
   search(query: string): (SidebarHit)[];
+  /** The threads with the latest activity, newest first. */
+  recent(count: number): (SidebarHit)[];
+  /** Keys of the projects a query finds, best first; all of them for an empty one. */
+  searchProjects(query: string): (string)[];
+  /** The places of the names a query finds, best first; all of them for an empty one. */
+  rank(query: string, names: (SidebarName)[]): (number)[];
   /** Whether the servers have to be asked for a query. */
   searchesMessages(query: string): boolean;
   /** Asks every server for a query in its messages; then `search` knows them. False when a later search took its place. */
@@ -514,11 +694,70 @@ export interface SidebarModule {
   setProjectPinned(key: string, pinned: boolean): Promise<void>;
 }
 
+/** Adds projects to a server. */
+export interface NewProjectsModule {
+  /** The path to begin with: where the server keeps projects. */
+  home(server: string): string;
+  /** Where a new project goes; null while the server has not said. */
+  newProjectsFolder(server: string): string | null;
+  /** What is in the typed path on a server. */
+  browse(server: string, path: string): Promise<NewProjectListing>;
+  /** Adds a folder, which is made if it is missing, and gives the project's id. A folder that is a project already is not added twice. */
+  addFolder(server: string, path: string): Promise<string>;
+  /** Starts a clone into a folder of `into` and gives the id of its project. It goes on by itself; `ProjectClones` tells how far it is. */
+  cloneRepository(server: string, repository: string, into: string): Promise<string>;
+  /** Makes a new project with a Git repository of its own. */
+  create(server: string, name: string): Promise<NewProjectMade>;
+  /** Stops a clone. */
+  cancelClone(server: string, project: string): Promise<void>;
+  /** Clones again what failed or was stopped. */
+  retryClone(server: string, project: string): Promise<void>;
+  /** Takes a project whose clone did not end well off the list. */
+  removeClone(server: string, project: string): Promise<void>;
+}
+
+/** Starts chats on pull requests. */
+export interface PullRequestChatsModule {
+  /** The pull request in what was typed or pasted: a number, its page on GitHub, or the command that checks it out. Null for anything else. */
+  reference(typed: string): string | null;
+  /** Looks a pull request up on GitHub. */
+  find(server: string, project: string, reference: string): Promise<FoundPullRequest>;
+  /** Checks a pull request out, in a worktree of its own or in the project's folder. */
+  checkOut(server: string, project: string, reference: string, worktree: boolean): Promise<PullRequestCheckout>;
+}
+
+/** The card beside one chat. */
+export class ThreadPanelFeed {
+  constructor(_server: string, _thread: string) {}
+  /** What it shows. */
+  now(): ThreadPanelState { return { thisMachine: true, reachable: true, scripts: [] }; }
+  /** Hears every later state. */
+  onChange(_listener: (state: ThreadPanelState) => void): () => void { return () => {}; }
+  /** Works out again how fast the limits are used, because time has passed. */
+  refresh() {}
+  dispose() {}
+}
+
+/** The clones of one server, until some time after they ended. */
+export class ProjectClones {
+  constructor(_server: string) {}
+  /** The clones. */
+  now(): ProjectClone[] { return []; }
+  /** Hears every later state. */
+  onChange(_listener: (clones: ProjectClone[]) => void): () => void { return () => {}; }
+  dispose() {}
+}
+
 const none = () => () => {};
 const done = async () => {};
+const no = async (): Promise<never> => { throw new Error("Not connected to a server."); };
+export const NewProjects: NewProjectsModule = {
+  home: () => "~/", newProjectsFolder: () => null, browse: no, addFolder: no, cloneRepository: no, create: no, cancelClone: no, retryClone: no, removeClone: no,
+};
+export const PullRequestChats: PullRequestChatsModule = { reference: () => null, find: no, checkOut: no };
 export const Sidebar: SidebarModule = {
   keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading" }), onSummary: none, projects: () => [], onProjects: none,
   setOptions() {}, tick() {}, menu: () => null, details: () => null, snoozes: () => [], run: done, undo: done, next: () => null,
   dropTarget: () => null, drop: done, dropProject: () => null, canSnoozeGroup: () => false, runGroup: done, renameGroup: done,
-  search: () => [], searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
+  search: () => [], recent: () => [], searchProjects: () => [], rank: () => [], searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
 };

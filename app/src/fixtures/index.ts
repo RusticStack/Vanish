@@ -73,7 +73,7 @@ export interface FixtureOptions {
 
 export function fixtureClient(options: FixtureOptions = {}): Client {
   const threadList = fixtureList<Thread>(options.empty ? [] : threads, (thread) => chatKey({ server: thread.server, thread: thread.id }));
-  const projectList = signal<readonly Project[]>(options.empty ? [] : projects);
+  const projectList = () => (options.empty ? [] : projects);
   const connections = signal<readonly Connection[]>([
     { server: SERVER, label: "This computer", connected: true, text: "Connected" },
   ]);
@@ -107,19 +107,6 @@ export function fixtureClient(options: FixtureOptions = {}): Client {
       sent += 1;
       chatRows(chat).update((list) => [...list, { key: `sent-${sent}`, kind: "message", role: "user", text, time: "12:00", streaming: false }]);
       await change(chat, { updatedAt: NOW });
-    },
-    startFromPullRequest: async (server, projectId, reference) => {
-      const number = Number(/(\d+)\/?$/.exec(reference)![1]);
-      const id = `pull-${number}`;
-      const made = thread(id, projectId, `Pull request #${number}`, { server, updatedAt: NOW, pullRequest: pull(number, "open", "pending") });
-      threadList.update((list) => [made, ...list.filter((item) => item.id !== id)]);
-      return { server, thread: id };
-    },
-    cloneRepository: async (server, url) => {
-      const title = url.replace(/\/+$/, "").replace(/\.git$/, "").split(/[\/:]/).pop()!;
-      const made: Project = { server, id: `clone-${title}`, title, path: `C:/work/${title}` };
-      projectList.update((list) => [...list.filter((item) => item.id !== made.id), made]);
-      return made;
     },
   };
 }

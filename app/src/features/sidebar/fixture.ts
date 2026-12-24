@@ -86,6 +86,16 @@ export function fixtureSidebar(): SidebarData {
   };
   const keys = () => [...rows().keys()];
   const find = (chat: ChatRef) => threads().find((thread) => keyOf(thread) === chatKey(chat));
+  const projects = () =>
+    client().projects().map((project) => ({
+      key: `${project.server}/${project.id}`,
+      title: project.title,
+      members: [{ server: project.server, id: project.id, path: project.path }],
+      pinned: pinned().has(project.id),
+      icon: null,
+    }));
+  const has = (text: string, query: string) => text.toLowerCase().includes(query.trim().toLowerCase());
+  const hit = (thread: Thread) => ({ server: thread.server, thread: thread.id, title: thread.title, project: projectKey(thread), projectTitle: title(thread), settled: thread.settled, time: thread.updatedAt, pullRequest: null, excerpt: [] });
   let back: { chats: ChatRef[]; action: Action } | null = null;
   const each = async (chats: readonly ChatRef[], change: (chat: ChatRef) => Promise<void>) => void (await Promise.all(chats.map(change)));
   const run = async (chats: ChatRef[], action: Action) => {
@@ -107,14 +117,7 @@ export function fixtureSidebar(): SidebarData {
     summary: () => ({
       empty: rows().size > 0 ? null : client().projects().length === 0 ? "noProjects" : (options()?.scope.length ?? 0) > 0 ? "noneInScope" : "noThreads",
     }),
-    projects: () =>
-      client().projects().map((project) => ({
-        key: `${project.server}/${project.id}`,
-        title: project.title,
-        members: [{ server: project.server, id: project.id, path: project.path }],
-        pinned: pinned().has(project.id),
-        icon: null,
-      })),
+    projects,
     setOptions: options.set,
     menu: (chats) => {
       const threads = chats.flatMap((chat) => find(chat) ?? []);
@@ -183,12 +186,10 @@ export function fixtureSidebar(): SidebarData {
     },
     lookUp: () => {},
     messages: () => "idle",
-    search: (query) => {
-      const words = query.trim().toLowerCase();
-      return present()
-        .filter((thread) => thread.title.toLowerCase().includes(words))
-        .map((thread) => ({ server: thread.server, thread: thread.id, title: thread.title, project: projectKey(thread), projectTitle: title(thread), settled: thread.settled, time: thread.updatedAt, pullRequest: null, excerpt: [] }));
-    },
+    search: (query) => present().filter((thread) => has(thread.title, query)).map(hit),
+    recent: (count) => [...present()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, count).map(hit),
+    searchProjects: (query) => projects().filter((project) => has(project.title, query)).map((project) => project.key),
+    rank: (query, names) => names.flatMap((item, at) => ([item.name, ...item.words].some((text) => has(text, query)) ? [at] : [])),
     setProjectPinned: async (key, on) => {
       const id = key.slice(key.indexOf("/") + 1);
       pinned.update((set) => new Set(on ? [...set, id] : [...set].filter((other) => other !== id)));
