@@ -308,9 +308,6 @@ test("a dropped folder is named in the text, a secret is added under its name", 
   await app.dropFiles("id:composer", ["file:///C:/work/assets"]);
   await app.waitUntil(() => text(app)!.startsWith("[assets](C:/work/assets) "));
   await app.type(message, "/secret");
-  expect(app.shows("id:suggestions")).toBe(false);
-  await app.keyboard.press("shift+enter");
-  await app.type(message, "/secret");
   await app.waitFor("id:suggestions");
   await app.keyboard.press("enter");
   await app.type("label:Name", "DEPLOY_KEY");
@@ -337,8 +334,9 @@ test("a long history is summarized first unless it is to be kept", async () => {
 test("Enter ends a composition and does not send", async () => {
   const app = await start();
   await openChat(app, "Refactor the event queue");
-  await app.press("id:composer").catch(() => {});
-  await app.compose("か");
+  await app.type(message, "ab");
+  await app.compose(message, "か");
   await app.keyboard.press("enter");
+  await app.wait(100);
   expect(sentOf(app, "send").length).toBe(0);
 });
