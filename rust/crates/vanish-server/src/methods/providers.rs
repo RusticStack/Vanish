@@ -122,6 +122,8 @@ pub(crate) struct Chats {
     pub(crate) settings: Arc<Settings>,
     /// For the account of the same kind.
     pub(crate) replay: Option<Arc<dyn ProviderAdapter>>,
+    #[cfg(target_os = "linux")]
+    pub(crate) scopes: Arc<vanish_terminal::process::AgentScopes>,
 }
 
 impl McpSessions for Chats {
@@ -145,6 +147,26 @@ impl McpSessions for Chats {
 }
 
 impl ChatHost for Chats {
+    /// Each agent runs in a scope of its own, so what it leaves behind ends with it and one that
+    /// takes all memory is killed before the server is.
+    #[cfg(target_os = "linux")]
+    fn place(&self, program: vanish_providers::adapters::Program) -> BoxFuture<'_, Vec<String>> {
+        let input = vanish_terminal::process::WrapInput {
+            command: program.command,
+            name: program.name.to_owned(),
+            shared: program.thread_id.is_none(),
+            thread_id: program.thread_id.map(|id| id.as_str().to_owned()),
+            env: Some(program.path.map(|path| ("PATH".to_owned(), path)).into_iter().collect()),
+            ..Default::default()
+        };
+        Box::pin(async move {
+            let placed = self.scopes.wrap(input).await;
+            let mut command = vec![placed.command];
+            command.extend(placed.args);
+            command
+        })
+    }
+
     fn attachments_dir(&self) -> PathBuf {
         self.attachments_dir.clone()
     }

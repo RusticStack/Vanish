@@ -2,6 +2,7 @@
 // vendors.mjs <log> <name> <arguments of the program>.
 // Writes how it was started and which conversation it opened to the log, and answers a prompt with
 // "<name> heard <prompt>". Claude answers nothing while <log>.hold exists.
+import { spawn } from "node:child_process";
 import { appendFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -27,7 +28,19 @@ const say = (frame) => process.stdout.write(`${JSON.stringify(frame)}\n`);
 /** The server's own tools, as the thread was given them. */
 let tools;
 
+/** Behind a socket file the tools are a program to start. It ends when nobody writes any more. */
+async function askProgram(message) {
+  const program = spawn(tools.command, tools.args, { env: tools.env, stdio: ["pipe", "pipe", "inherit"] });
+  const ended = new Promise((done) => program.once("exit", done));
+  program.stdin.write(`${message}\n`);
+  const { value } = await createInterface({ input: program.stdout })[Symbol.asyncIterator]().next();
+  program.stdin.end();
+  return { status: `ended with ${await ended}`, answer: value };
+}
+
 async function use(name, args) {
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } });
+  if (tools.command) return note({ method: name, ...(await askProgram(body)) });
   const response = await fetch(tools.url, {
     method: "POST",
     headers: {
@@ -35,7 +48,7 @@ async function use(name, args) {
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
     },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    body,
   });
   note({ method: name, status: response.status, answer: await response.text() });
 }
@@ -53,7 +66,7 @@ function codex({ id, method, params }) {
   if (method === "thread/name/set") return answer({});
   if (["thread/start", "thread/resume", "thread/fork"].includes(method)) {
     note({ method, session: params.threadId ?? null, folder: params.cwd });
-    tools = Object.values(params.config ?? {}).find((server) => server?.url && server.http_headers);
+    tools = Object.values(params.config ?? {}).find((server) => server?.command || (server?.url && server.http_headers));
     const thread = {
       id: method === "thread/resume" ? params.threadId : `copy-of-${params.threadId}`,
       createdAt: now(),

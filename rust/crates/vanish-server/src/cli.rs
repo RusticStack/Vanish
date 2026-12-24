@@ -31,6 +31,12 @@ enum Command {
     /// Connects one agent to a server behind a socket file.
     #[cfg(unix)]
     McpBridge,
+    /// Part of reading the login shell's environment, see `login`.
+    #[cfg(unix)]
+    InSession(Vec<OsString>),
+    /// Puts what Claude needs beside this program: the archive with this SHA-256, from standard
+    /// input. `vanish-ssh` runs it.
+    InstallClaude(String),
     Version,
     Help,
 }
@@ -45,6 +51,12 @@ fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String> {
         Some("--help" | "-h" | "help") => return Ok(Command::Help),
         #[cfg(unix)]
         Some("mcp-bridge") => return Ok(Command::McpBridge),
+        Some("install-claude") => {
+            let sha256 = args.next().and_then(|sha256| sha256.into_string().ok());
+            return sha256.map(Command::InstallClaude).ok_or("install-claude needs a SHA-256.".to_owned());
+        }
+        #[cfg(unix)]
+        Some(crate::login::COMMAND) => return Ok(Command::InSession(args.collect())),
         Some("serve") => {}
         _ => return Err(format!("Unknown command: {}", command.to_string_lossy())),
     }
@@ -100,6 +112,12 @@ pub fn main() -> ExitCode {
         }
         #[cfg(unix)]
         Ok(Command::McpBridge) => mcp_bridge(),
+        #[cfg(unix)]
+        Ok(Command::InSession(arguments)) => {
+            eprintln!("{}", crate::login::run(&arguments));
+            ExitCode::FAILURE
+        }
+        Ok(Command::InstallClaude(sha256)) => install_claude(&sha256),
         Ok(Command::Serve {
             options,
             with_parent,
@@ -119,6 +137,20 @@ pub fn main() -> ExitCode {
 fn mcp_bridge() -> ExitCode {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
     match runtime.and_then(|runtime| runtime.block_on(vanish_mcp::bridge::run())) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn install_claude(sha256: &str) -> ExitCode {
+    let installed = std::env::current_exe().and_then(|program| {
+        let folder = program.with_file_name("claude");
+        vanish_claude::runtime::install(std::io::stdin().lock(), sha256, &folder)
+    });
+    match installed {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{error}");

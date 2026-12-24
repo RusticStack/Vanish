@@ -49,6 +49,8 @@ impl Folders {
             .current_dir(self.path("home"))
             .env("PATH", Self::search_path())
             .env("VANISH_REPLAY", "1")
+            // Whoever runs the tests has a profile of their own.
+            .env("VANISH_LOGIN_ENVIRONMENT", "1")
             .stdin(Stdio::null());
         for name in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"] {
             command.env(name, self.path("home"));

@@ -555,6 +555,7 @@ impl Actor {
         let title = matches!(start, SessionStart::New { .. } | SessionStart::Fork { .. })
             .then(|| input.app_thread.title.clone());
         let options = session_options(config, &launch, &model, start, title.as_deref());
+        let options = shared.app.place(&self.thread_id, options).await;
         let mut session = config
             .claude
             .open(options)

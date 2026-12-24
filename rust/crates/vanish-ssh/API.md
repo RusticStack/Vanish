@@ -26,11 +26,17 @@ let servers = SshServers::new(SshOptions { askpass: Some(Askpass { program, prom
 servers.resolve(alias) -> SshTarget                 // what ssh -G says, for display
 servers.test(&target) -> Result<Probe, SshError>    // platform and what runs there; changes nothing
 servers.connect(&target) -> Result<Connection, SshError>   // install/update, start, tunnel; reuses a live one
+servers.ensure_claude(&target, sending) -> Result<ClaudeFiles, SshError>   // Node.js and Claude's worker, 30 MB
 servers.disconnect(&target)                         // closes the tunnel; the server keeps running
 servers.stop(&target) -> Result<Stopped, SshError>  // closes the tunnel and stops the server
 servers.remove(&target) -> Result<Stopped, SshError> // stop, then delete the installed server (data stays)
 servers.close_all()                                 // on quit
 ```
+
+`linux_x64` and `linux_arm64` are the paths of the server programs; `claude.tar.zst` beside one of them
+(made by `vanish-claude/worker/ship.mjs`) is what Claude needs there. `connect` never sends it. Call
+`ensure_claude` when the connected server has a Claude account whose program is installed, and have
+the server look at its accounts again after `Sent`.
 
 `Connection` (cheap to clone):
 
@@ -65,7 +71,8 @@ host, unreachable, unsupported platform, forwarding refused, ...); `Display` is 
 
 ## What the server binary must accept
 
-`--version` (exit 0), and `serve --socket <path> --base-dir <dir>`: listen on that Unix socket only
+`--version` (exit 0), `install-claude <sha256>` (unpacks the archive on standard input to `claude/` beside
+the program), and `serve --socket <path> --base-dir <dir>`: listen on that Unix socket only
 (`vanish_http::Server::bind_socket`), and on `SIGTERM` shut the server down, which removes the file.
 A server started by hand on a port is found through `<dir>/userdata/server-runtime.json` (`pid`,
 `port`, `serverVersion`), as vanish-settings writes it.

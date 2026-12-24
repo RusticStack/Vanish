@@ -20,7 +20,9 @@ mod tunnel;
 pub use askpass::{Askpass, PasswordPrompt};
 pub use discover::{DiscoveryError, default_home, discover_hosts};
 pub use error::SshError;
-pub use remote::{Endpoint, Platform, Probe, RemoteServer, ServerBinaries, ServerInstall, Stopped};
+pub use remote::{
+    ClaudeFiles, Endpoint, Platform, Probe, RemoteServer, ServerBinaries, ServerInstall, Stopped,
+};
 pub use servers::SshServers;
 pub use ssh::{SshOptions, Timeouts};
 pub use target::{DiscoveredHost, HostSource, SshTarget, TargetError};

@@ -84,6 +84,8 @@ pub struct Machine {
     pub version: Option<String>,
     /// Vanish was put there by this app, which can stop, update and remove it.
     pub managed: bool,
+    /// What Claude needs is on its way there.
+    pub sending_claude: bool,
     /// Whether an answer of Vanish was seen there; none when nobody asked.
     pub has_vanish: Option<bool>,
 }
@@ -299,6 +301,14 @@ impl Machines {
     /// Tries again now.
     pub fn retry(&self, id: String) -> Answer<()> {
         self.ask(async move |hub| hub.retry(&id))
+    }
+
+    /// Sends what Claude needs to a server that this app put there and that is connected, unless it
+    /// has it. For a server with a Claude account whose program is installed; asking again in the
+    /// same connection does nothing. True once it was sent: the server then has to look at its
+    /// accounts again.
+    pub fn ensure_claude(&self, id: String) -> Answer<bool> {
+        self.ask(move |hub| hub::ensure_claude(hub, id))
     }
 
     /// Stops the server there with its agents and starts this app's version.

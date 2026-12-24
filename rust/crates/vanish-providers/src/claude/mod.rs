@@ -545,6 +545,7 @@ impl ClaudeAccount {
                         "Timed out after {}s while checking Claude account status.",
                         REPORT_LIMIT.as_secs()
                     ),
+                    ReportError::Host(why @ (HostError::NotInstalled | HostError::NoGlibc)) => why.to_string(),
                     _ => "Claude Agent CLI failed while checking account status.".to_owned(),
                 });
                 return provider;

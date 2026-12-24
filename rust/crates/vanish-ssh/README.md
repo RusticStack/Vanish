@@ -16,7 +16,7 @@ ends there. It never falls back to a port.
 | `ssh`, `process` | Running `ssh`: options, deadlines, output caps, no process left behind |
 | `error` | Why it failed, in words for the person |
 | `askpass` | Passing ssh's questions to the person; only passwords and passphrases are remembered |
-| `remote` | Platform, install and update (Linux x64 and arm64, one file, checked by hash, versions side by side), start, stop, remove |
+| `remote` | Platform, install and update (Linux x64 and arm64, one file, checked by hash; once a new version runs, the old ones go), what Claude needs, start, stop, remove |
 | `tunnel` | Local `127.0.0.1` port to the server's socket, reconnect with backoff (1 s doubling to 60 s), one `ssh` per server |
 | `servers` | What the app calls |
 
@@ -30,8 +30,7 @@ of that host can reach it.
 
 ## Missing
 
-- The Linux server binary. Its path is an input; the tests use a stand-in.
-- Removing old installed versions (`remove` deletes all of them).
+- The Linux server binary. Its path is an input; the tests use a stand-in, except `real_server`.
 - The environment id check, saved servers, IPC and UI: the caller's.
 - Calling `resumed()` after system sleep and `close_all()` on quit: the app's.
 - `test` does not try the forward, so an SSH server that forbids it is told at `connect`.
@@ -56,6 +55,8 @@ of that host can reach it.
 
 - `cargo test -p vanish-ssh`: comparison with the TypeScript (`tests/fixtures/generate.mjs` writes
   `parity.json`), and a fake `ssh` for the flows and failures.
+- `VANISH_SERVER_BIN=…/vanish cargo test -p vanish-ssh --test real_server -- --ignored --nocapture` on
+  Linux: the system's `ssh` and `sshd` with throwaway keys, and the real server.
 - `cargo test -p vanish-ssh --release --test real_ssh -- --ignored --nocapture`: the system's `ssh`
   against an OpenSSH server that `tests/wsl/sshd.sh` runs in WSL on `127.0.0.1` with throwaway keys
   and two throwaway accounts, and removes afterwards. Needs root in the default distribution and `python3`. Set

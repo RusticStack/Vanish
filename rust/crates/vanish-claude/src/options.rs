@@ -57,6 +57,8 @@ pub struct SessionOptions {
     pub account: Account,
     /// The user's installed `claude`; see [`crate::executable::resolve`].
     pub executable: PathBuf,
+    /// Come before all others, for an `executable` that starts the program of its last argument.
+    pub executable_args: Vec<String>,
     pub cwd: Option<PathBuf>,
     pub model: String,
     pub start: SessionStart,
@@ -103,6 +105,7 @@ impl SessionOptions {
         Self {
             account,
             executable,
+            executable_args: Vec::new(),
             model: model.into(),
             start,
             cwd: None,
@@ -135,6 +138,9 @@ impl SessionOptions {
             options.insert(key.to_owned(), value);
         };
         set("pathToClaudeCodeExecutable", json!(self.executable));
+        if !self.executable_args.is_empty() {
+            set("executableArgs", json!(self.executable_args));
+        }
         let mut env = self.account.environment();
         env.extend(self.env.iter().cloned());
         set("env", json!(env));

@@ -3219,8 +3219,11 @@ name = "vanish-claude"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "ruzstd",
  "serde",
  "serde_json",
+ "sha2",
+ "tar",
  "tempfile",
  "thiserror",
  "tokio",
@@ -3548,6 +3551,7 @@ dependencies = [
  "getrandom 0.4.4",
  "indexmap",
  "regex-lite",
+ "rustix",
  "saphyr-parser",
  "serde",
  "serde_json",
@@ -3596,6 +3600,7 @@ dependencies = [
  "hyper",
  "indexmap",
  "percent-encoding",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

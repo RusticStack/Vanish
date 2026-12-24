@@ -10,8 +10,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::task::{AbortHandle, spawn_blocking, spawn_local};
 use vanish_ssh::{
-    Askpass, Connection, DiscoveredHost, HostSource, PasswordPrompt, Platform, ServerInstall,
-    SshError, SshServers, SshTarget, TunnelState,
+    Askpass, ClaudeFiles, Connection, DiscoveredHost, HostSource, PasswordPrompt, Platform,
+    ServerInstall, SshError, SshServers, SshTarget, TunnelState,
 };
 
 use crate::diagnosis::diagnose;
@@ -38,6 +38,9 @@ struct Link {
     connection: Option<Connection>,
     managed: bool,
     version: Option<String>,
+    /// Asked for once in a connection: a host that refuses it is not asked with every change.
+    claude_wanted: bool,
+    sending_claude: bool,
 }
 
 impl Drop for Link {
@@ -218,6 +221,7 @@ impl Hub {
             url: None,
             version: Some(self.app_version.clone()),
             managed: false,
+            sending_claude: false,
             has_vanish: Some(true),
         };
         match &saved.kind {
@@ -258,6 +262,7 @@ impl Hub {
                         .map(Connection::ws_base_url),
                     version: link.and_then(|link| link.version.clone()),
                     managed: link.is_some_and(|link| link.managed),
+                    sending_claude: link.is_some_and(|link| link.sending_claude),
                     has_vanish: None,
                     ..row
                 }
@@ -495,12 +500,20 @@ fn open(hub: &Rc<Hub>, id: String, target: SshTarget, port: Option<u16>) {
                 connection: None,
                 managed: false,
                 version: None,
+                claude_wanted: false,
+                sending_claude: false,
             },
         )
     });
 }
 
-async fn follow(hub: Rc<Hub>, id: String, target: SshTarget, port: Option<u16>, retry: Arc<Notify>) {
+async fn follow(
+    hub: Rc<Hub>,
+    id: String,
+    target: SshTarget,
+    port: Option<u16>,
+    retry: Arc<Notify>,
+) {
     let explain = |error: &SshError| {
         let label = hub.find(&id).map_or_else(
             |_| target.alias.clone(),
@@ -524,7 +537,10 @@ async fn follow(hub: Rc<Hub>, id: String, target: SshTarget, port: Option<u16>, 
                 failures = 0;
                 remember_port(&hub, &id, connection.local_port()).await;
                 let mut states = connection.state();
-                hub.link(&id, |link| link.connection = Some(connection));
+                hub.link(&id, |link| {
+                    link.connection = Some(connection);
+                    link.claude_wanted = false;
+                });
                 let ended = loop {
                     let state = states.borrow_and_update().clone();
                     match state {
@@ -825,6 +841,25 @@ pub(crate) async fn set_enabled(
 pub(crate) async fn set_load_balancing(hub: Rc<Hub>, enabled: bool) -> Result<(), MachineError> {
     hub.with(|state| state.saved.load_balancing = enabled);
     hub.save().await
+}
+
+pub(crate) async fn ensure_claude(hub: Rc<Hub>, id: String) -> Result<bool, MachineError> {
+    let target = hub.target(&id)?;
+    let first = {
+        let mut state = hub.state.borrow_mut();
+        state.links.get_mut(&id).is_some_and(|link| {
+            link.managed
+                && link.way == Way::Open
+                && !std::mem::replace(&mut link.claude_wanted, true)
+        })
+    };
+    if !first {
+        return Ok(false);
+    }
+    let sending = || hub.link(&id, |link| link.sending_claude = true);
+    let files = hub.ssh.ensure_claude(&target, sending).await;
+    hub.link(&id, |link| link.sending_claude = false);
+    Ok(files? == ClaudeFiles::Sent)
 }
 
 pub(crate) async fn update(hub: Rc<Hub>, id: String) -> Result<(), MachineError> {

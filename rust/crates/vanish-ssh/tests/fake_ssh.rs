@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 use tokio::sync::{mpsc, watch};
 use vanish_ssh::{
-    Askpass, Connection, Endpoint, PasswordPrompt, ServerBinaries, ServerInstall, SshError,
-    SshOptions, SshServers, SshTarget, Stopped, Timeouts, TunnelState,
+    Askpass, ClaudeFiles, Connection, Endpoint, PasswordPrompt, ServerBinaries, ServerInstall,
+    SshError, SshOptions, SshServers, SshTarget, Stopped, Timeouts, TunnelState,
 };
 
 const LAUNCHER: &str = "0123456789abcdef0123456789abcdef";
@@ -57,6 +57,7 @@ fn main() -> ExitCode {
         reaches_the_socket_of_any_home,
         says_when_the_ssh_server_will_not_forward,
         asks_for_every_one_time_code,
+        sends_what_claude_needs_once_and_only_when_asked,
     );
     ExitCode::SUCCESS
 }
@@ -153,6 +154,17 @@ fn fake(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
         append(dir.join("uploads"), &format!("{} {sha}", program.len()));
+        return ExitCode::SUCCESS;
+    }
+    if remote
+        .get(2)
+        .is_some_and(|script| script.contains("install-claude"))
+    {
+        let sent = std::io::copy(&mut std::io::stdin(), &mut std::io::sink()).unwrap();
+        append(
+            dir.join("claude"),
+            &format!("{sent} {}", remote[4..].join(" ")),
+        );
         return ExitCode::SUCCESS;
     }
     let mut script = String::new();
@@ -803,4 +815,44 @@ async fn asks_for_every_one_time_code() {
     assert_eq!(asked.len(), 4);
     assert!(asked.iter().all(|(_, attempt)| *attempt == 1), "{asked:?}");
     servers.close_all().await;
+}
+
+async fn sends_what_claude_needs_once_and_only_when_asked() {
+    let setup = Setup::new(|_, _| {});
+    let ensure = async |probe: &str| {
+        setup.put("probe", probe);
+        let sending = std::cell::Cell::new(false);
+        let files = setup
+            .servers
+            .ensure_claude(&setup.target, || sending.set(true))
+            .await;
+        (files.unwrap(), sending.get())
+    };
+    let ours = "@vanish os=Linux\n@vanish arch=x86_64\n@vanish running=77\n@vanish version=1.2.0";
+    let glibc = format!("{ours}\n@vanish glibc=yes");
+    // This app was packaged without them.
+    assert_eq!(ensure(&glibc).await, (ClaudeFiles::NotOurs, false));
+
+    setup.put("claude.tar.zst", "node and the worker");
+    let sha: String = Sha256::digest("node and the worker")
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let connection = setup.servers.connect(&setup.target).await.unwrap();
+    assert!(setup.lines("claude").is_empty());
+    assert_eq!(ensure(ours).await, (ClaudeFiles::Unsupported, false));
+    let newer = glibc.replace("1.2.0", "1.3.0");
+    assert_eq!(ensure(&newer).await, (ClaudeFiles::NotOurs, false));
+    let external = "@vanish os=Linux\n@vanish arch=x86_64\n@vanish external=4000\n\
+                    @vanish version=1.2.0\n@vanish glibc=yes";
+    assert_eq!(ensure(external).await, (ClaudeFiles::NotOurs, false));
+    let present = format!("{glibc}\n@vanish claude={sha}");
+    assert_eq!(ensure(&present).await, (ClaudeFiles::Present, false));
+    assert!(setup.lines("claude").is_empty());
+
+    assert_eq!(ensure(&glibc).await, (ClaudeFiles::Sent, true));
+    assert_eq!(setup.lines("claude"), [format!("19 1.2.0 {sha}")]);
+    // The tunnel stayed.
+    assert!(answers(&connection).await);
+    setup.servers.close_all().await;
 }

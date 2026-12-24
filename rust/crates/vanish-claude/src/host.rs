@@ -69,6 +69,14 @@ impl WorkerConfig {
 pub enum HostError {
     #[error("could not start the Claude worker with {runtime}: {source}")]
     Spawn { runtime: PathBuf, source: io::Error },
+    #[error("What Claude needs to run in Vanish is not on this computer yet.")]
+    NotInstalled,
+    #[error(
+        "Claude cannot run in Vanish on this computer. Anthropic's Agent SDK runs in Node.js, and \
+         Node.js needs the glibc library, which this Linux does not have (Alpine, for example). \
+         Codex and Antigravity work here."
+    )]
+    NoGlibc,
     #[error("the Claude worker stopped: {0}")]
     WorkerExited(String),
     #[error("Claude did not answer within {} seconds", CALL_TIMEOUT.as_secs())]
@@ -159,6 +167,17 @@ struct Inner {
 #[derive(Clone)]
 pub struct Claude {
     inner: Arc<Inner>,
+}
+
+/// Whether the loader is there that Node.js names; without it the system says that Node.js itself
+/// is missing.
+fn has_glibc() -> bool {
+    let loader = if cfg!(target_arch = "aarch64") {
+        "/lib/ld-linux-aarch64.so.1"
+    } else {
+        "/lib64/ld-linux-x86-64.so.2"
+    };
+    !cfg!(target_os = "linux") || Path::new(loader).exists()
 }
 
 fn lock(routes: &Mutex<Routes>) -> MutexGuard<'_, Routes> {
@@ -309,9 +328,19 @@ impl Claude {
         if let Some(env) = &self.inner.env {
             command.env_clear().envs(env);
         }
-        let spawn_error = |source| HostError::Spawn {
-            runtime: config.runtime.clone(),
-            source,
+        let spawn_error = |source: io::Error| {
+            if source.kind() == io::ErrorKind::NotFound && config.runtime.is_absolute() {
+                if !has_glibc() {
+                    return HostError::NoGlibc;
+                }
+                if !config.runtime.exists() {
+                    return HostError::NotInstalled;
+                }
+            }
+            HostError::Spawn {
+                runtime: config.runtime.clone(),
+                source,
+            }
         };
         let mut child = command.spawn().map_err(spawn_error)?;
         let (Some(mut stdin), Some(stdout), Some(stderr)) =
