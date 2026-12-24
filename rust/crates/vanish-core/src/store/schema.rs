@@ -243,6 +243,8 @@ CREATE INDEX subagents_open ON subagents (thread_id)
 CREATE INDEX subagents_owing ON subagents (child_thread_id) WHERE owes = 1;
 CREATE INDEX subagents_thread ON subagents (thread_id);
 CREATE INDEX subagents_child ON subagents (child_thread_id) WHERE child_thread_id IS NOT NULL;
+CREATE INDEX subagents_provider_thread ON subagents (provider_thread_id)
+  WHERE provider_thread_id IS NOT NULL;
 CREATE INDEX subagents_remote ON subagents (thread_id)
   WHERE remote = 1 AND status IN ('pending', 'starting', 'running', 'waiting', 'idle');
 
