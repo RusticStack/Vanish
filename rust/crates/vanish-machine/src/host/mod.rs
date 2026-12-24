@@ -417,7 +417,9 @@ mod tests {
         assert!(snapshot.cpu_count >= 1);
         assert!(snapshot.available_memory_bytes > 0);
         assert!(snapshot.available_memory_bytes < snapshot.total_memory_bytes);
-        assert!(snapshot.disk_total_bytes.flatten() > snapshot.disk_free_bytes.flatten());
+        // An empty disk in memory has all of its space.
+        assert!(snapshot.disk_total_bytes.flatten() >= snapshot.disk_free_bytes.flatten());
+        assert!(snapshot.disk_total_bytes.flatten() > Some(0));
         let ours: Vec<_> = snapshot
             .disks
             .iter()

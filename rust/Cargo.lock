@@ -3724,6 +3724,7 @@ dependencies = [
  "flate2",
  "jiff",
  "regex",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

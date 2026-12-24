@@ -95,6 +95,16 @@ fn is_program(file: &Path) -> bool {
     file.is_file()
 }
 
+#[cfg(test)]
+pub(crate) fn write_empty_program(file: &Path) {
+    std::fs::write(file, "").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
 /// A command of a provider's program with exactly the variables of `env`.
 pub(crate) fn command(program: &Path, arguments: &[&str], env: &Env, folder: &Path) -> Command {
     let mut command = Command::new(program);

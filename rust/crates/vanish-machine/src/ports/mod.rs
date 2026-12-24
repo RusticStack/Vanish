@@ -802,13 +802,13 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn the_server_of_an_agent_is_listed_and_ends_when_asked() {
-        use std::os::unix::process::CommandExt as _;
-
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("port");
         // The shell stands for the agent. With -m, its command gets a process group of its own.
-        let mut agent = std::process::Command::new("sh")
+        // A session without a terminal: in the background of one, the shell would be stopped.
+        let mut agent = std::process::Command::new("setsid")
             .args([
+                "sh",
                 "-mc",
                 "\"$0\" --ignored --exact ports::tests::listens_for_another_test & wait",
             ])
@@ -816,7 +816,6 @@ mod tests {
             .env("T3CODE_THREAD_ID", "chat")
             .env("VANISH_TEST_PORT_FILE", &file)
             .stdout(std::process::Stdio::null())
-            .process_group(0)
             .spawn()
             .unwrap();
         let mut port = None;
