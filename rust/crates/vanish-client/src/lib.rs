@@ -29,6 +29,7 @@ pub mod terminal;
 #[cfg(test)]
 mod tests;
 mod time;
+pub mod workflows;
 
 pub use attention::{Attention, Notification};
 pub use changes::{Appended, Changes, ChatChanges, ServerChanges, TextTarget};

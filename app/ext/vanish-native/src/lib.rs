@@ -11,6 +11,7 @@ mod log;
 mod projects;
 mod terminal;
 mod threads;
+mod workflows;
 
 use std::sync::Mutex;
 
@@ -33,6 +34,7 @@ fn native(registry: &mut Registry) {
         .module::<threads::Threads>();
     chat::register(registry);
     terminal::register(registry);
+    workflows::register(registry);
 }
 
 /// The client behind the app: starting it, running it, ending it.

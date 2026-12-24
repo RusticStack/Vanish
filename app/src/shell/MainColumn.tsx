@@ -7,7 +7,7 @@ import { SettingsActions, SettingsContent } from "../features/settings";
 import { TerminalDrawer } from "../features/terminal";
 import { ThreadPanel } from "../features/thread-panel";
 import { UsagePage } from "../features/usage";
-import { WorkflowsPage } from "../features/workflows";
+import { WorkflowsBar, WorkflowsPage } from "../features/workflows";
 import { Button, ContextMenu, ProjectIcon, Split, SplitPanel } from "../ui";
 import { client, findProject, findThread } from "./client";
 import { runCommand } from "./commands";
@@ -94,13 +94,17 @@ function TopBar(props: { rightmost: boolean }) {
       style={{ height: titleBar().height || 40, paddingLeft: setting("sidebarOpen") ? 20 : 8, paddingRight: props.rightmost ? titleBar().right + 8 : 8 }}
     >
       {setting("sidebarOpen") ? null : <BrandCorner />}
-      <Title />
+      <If when={route().name !== "workflows"} else={<WorkflowsBar />}>
+        <Title />
+      </If>
       {openThread()?.pullRequest ? (
         <View>
           <PullRequestBadge pullRequest={openThread()!.pullRequest!} />
         </View>
       ) : null}
-      <View class="flex-1" />
+      <If when={route().name !== "workflows"}>
+        <View class="flex-1" />
+      </If>
       <If when={settingsPage()}>{(page) => <SettingsActions page={page()} />}</If>
       {currentChat() && !panel().open ? (
         <Button

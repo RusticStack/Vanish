@@ -4,6 +4,7 @@ export * from "./types";
 export * from "./files";
 export * from "./settings";
 export * from "./terminal";
+export * from "./workflows";
 import type { ConnectionsModule, DiagnosticsModule, LiveModule, ProjectsModule, ThreadsModule } from "./types";
 
 const none = () => () => {};

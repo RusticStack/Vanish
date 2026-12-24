@@ -53,9 +53,10 @@ const DIFFERENT: &[(&str, &str)] = &[
         "protected characters are not supported",
     ),
     (
-        "vim_simple_edit",
-        "which rows stay when a full-screen program's screen shrinks; it draws anew",
+        "decaln_reset",
+        "which rows below the cursor stay when the screen shrinks",
     ),
+    ("vim_simple_edit", "the same"),
     (
         "vttest_cursor_movement_1",
         "a program cannot set 80 or 132 columns",
@@ -72,6 +73,7 @@ const DIFFERENT: &[(&str, &str)] = &[
 fn recordings_show_what_the_web_app_shows() {
     let recorded: Vec<Recorded> = serde_json::from_slice(&fixture("screens.json")).unwrap();
     let mut wrong = Vec::new();
+    let mut differ = std::collections::BTreeSet::new();
     for case in &recorded {
         let bytes = String::from_utf8(fixture(&format!("{}.bin", case.name))).unwrap();
         // In pieces that cut sequences and characters apart.
@@ -91,7 +93,9 @@ fn recordings_show_what_the_web_app_shows() {
             let text: Vec<&str> = text.split('\n').map(str::trim_end).collect();
             // The web app's "select all" starts at the first character.
             let text = text.join("\n").trim().to_owned();
-            if text != case.text && !DIFFERENT.iter().any(|(name, _)| *name == case.name) {
+            if text != case.text && DIFFERENT.iter().any(|(name, _)| *name == case.name) {
+                differ.insert(case.name.as_str());
+            } else if text != case.text {
                 let line = text
                     .split('\n')
                     .zip(case.text.split('\n'))
@@ -107,6 +111,8 @@ fn recordings_show_what_the_web_app_shows() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let listed = DIFFERENT.iter().map(|(name, _)| *name).collect();
+    assert_eq!(differ, listed, "a listed difference is gone");
 }
 
 #[derive(Deserialize)]

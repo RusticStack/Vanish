@@ -85,10 +85,12 @@ import icon_git_commit_horizontal from "./icons/git-commit-horizontal.svg";
 import icon_git_fork from "./icons/git-fork.svg";
 import icon_git_merge from "./icons/git-merge.svg";
 import icon_git_pull_request from "./icons/git-pull-request.svg";
+import icon_git_pull_request_closed from "./icons/git-pull-request-closed.svg";
 import icon_globe from "./icons/globe.svg";
 import icon_hammer from "./icons/hammer.svg";
 import icon_hard_drive from "./icons/hard-drive.svg";
 import icon_hash from "./icons/hash.svg";
+import icon_hourglass from "./icons/hourglass.svg";
 import icon_house from "./icons/house.svg";
 import icon_image from "./icons/image.svg";
 import icon_infinity from "./icons/infinity.svg";
@@ -118,6 +120,7 @@ import icon_minimize_2 from "./icons/minimize-2.svg";
 import icon_minus from "./icons/minus.svg";
 import icon_monitor from "./icons/monitor.svg";
 import icon_monitor_up from "./icons/monitor-up.svg";
+import icon_moon from "./icons/moon.svg";
 import icon_music from "./icons/music.svg";
 import icon_palette from "./icons/palette.svg";
 import icon_panel_bottom from "./icons/panel-bottom.svg";
@@ -279,10 +282,12 @@ export const icons = {
   "git-fork": icon_git_fork,
   "git-merge": icon_git_merge,
   "git-pull-request": icon_git_pull_request,
+  "git-pull-request-closed": icon_git_pull_request_closed,
   "globe": icon_globe,
   "hammer": icon_hammer,
   "hard-drive": icon_hard_drive,
   "hash": icon_hash,
+  "hourglass": icon_hourglass,
   "house": icon_house,
   "image": icon_image,
   "infinity": icon_infinity,
@@ -312,6 +317,7 @@ export const icons = {
   "minus": icon_minus,
   "monitor": icon_monitor,
   "monitor-up": icon_monitor_up,
+  "moon": icon_moon,
   "music": icon_music,
   "palette": icon_palette,
   "panel-bottom": icon_panel_bottom,
