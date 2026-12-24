@@ -87,10 +87,51 @@ impl Source {
         }
     }
 
+    /// Pulls the checkout of a project when it is behind and nothing stands in the way.
+    pub(crate) async fn pull_project(&self, root: &str) -> Result<ProjectPull, StatusError> {
+        let cwd = Path::new(root);
+        let options = RemoteOptions {
+            without_ahead_of_default: true,
+            await_fetch: true,
+            ..RemoteOptions::default()
+        };
+        let cancel = CancellationToken::new();
+        let remote = self
+            .host
+            .status
+            .remote_details(cwd, &options, &cancel)
+            .await?;
+        if !remote.is_repo {
+            return Ok(ProjectPull::NoRepository);
+        }
+        let can_pull = remote.is_default_branch
+            && remote.has_upstream
+            && remote.ahead_count == 0
+            && remote.behind_count > 0;
+        let Some(branch) = remote.branch.filter(|_| can_pull) else {
+            return Ok(ProjectPull::NotNeeded);
+        };
+        match self.host.auto_pull_default_branch(cwd, &branch).await? {
+            AutoPull::Pulled => {
+                self.broadcaster.refresh_after_checkout(root).await;
+                Ok(ProjectPull::Pulled)
+            }
+            _ => Ok(ProjectPull::NotNeeded),
+        }
+    }
+
     pub(crate) fn shutdown(&self) {
         self.broadcaster.shutdown();
         self.broadcaster.workflow().status().shutdown();
     }
+}
+
+/// What came of pulling a project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProjectPull {
+    Pulled,
+    NotNeeded,
+    NoRepository,
 }
 
 pub(crate) struct Bases(Status);

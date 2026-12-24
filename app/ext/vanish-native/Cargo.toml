@@ -6,6 +6,10 @@ publish = false
 
 [workspace]
 
+# Line numbers are enough for a trace; everything else filled the disk.
+[profile.dev]
+debug = "line-tables-only"
+
 [dependencies]
 base64 = "0.22"
 fontdb = "0.23.0"

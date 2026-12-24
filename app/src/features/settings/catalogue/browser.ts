@@ -1,4 +1,5 @@
 // The browser that runs on the servers.
+import { onPhone } from "../../../ui";
 import { page } from "./types";
 
 const zooms = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -30,7 +31,7 @@ export const browser = page("browser", [
       {
         id: "browser-link-target",
         title: "Open links in",
-        description: "Where links in the chat and terminal open. Hold Ctrl while clicking a link in a chat, or Ctrl + Shift in a terminal, to open it in your default browser either way.",
+        description: onPhone() ? "Where links in the chat and terminal open." : "Where links in the chat and terminal open. Hold Ctrl while clicking a link in a chat, or Ctrl + Shift in a terminal, to open it in your default browser either way.",
         terms: "url system default external",
         kind: "choice",
         device: "browserLinkTarget",

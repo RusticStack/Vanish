@@ -44,8 +44,9 @@ Only documented interfaces are used. Older releases lack them:
   helper (`agy` may open a browser on the server).
 - ACP `authenticate` for a Google account: a signed-out `agy` surfaces as
   `Error::AuthRequired`.
-- Anything read from `agy`'s logs, databases or local server: allowance and reset times, the work
-  of running subagents, why a turn ended, MCP readiness, where in a file an edit is.
+- Anything read from `agy`'s logs, databases or local server: allowance, the work of
+  running subagents, MCP readiness, where in a file an edit is. Why a turn failed is told as far
+  as `agy` says it over ACP (`vanish-core`'s `sessions/acp/failure.rs`).
 - Client terminals and file writes: `agy` is told there are none.
 
 ## Tests

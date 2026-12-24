@@ -36,6 +36,21 @@ export function useStanding() {
   return shown;
 }
 
+/** Says it, and leads to the computers. */
+export function StandingLine(props: { now: Standing }) {
+  return (
+    <Press
+      class={cx("min-h-12 min-w-0 flex-row items-center gap-2 rounded-lg", focusRing)}
+      accessibilityLabel={`${props.now.text}. Show computers`}
+      onPress={() => navigate({ name: "settings", page: "connections" })}
+    >
+      <If when={props.now.busy} else={<Icon name="triangle-alert" size="md" tone="warning" />}><Spinner size="md" tone="muted" /></If>
+      <Text class="min-w-0 shrink truncate text-base font-medium text-foreground" accessibilityLiveRegion="polite">{props.now.text}</Text>
+      <Icon name="chevron-right" size="sm" />
+    </Press>
+  );
+}
+
 export function ConnectionLine() {
   const shown = useStanding();
   return (
@@ -44,17 +59,7 @@ export function ConnectionLine() {
         when={shown()}
         else={<Text class="text-xl font-semibold tracking-tight text-foreground" role="header">Vanish</Text>}
       >
-        {(now) => (
-          <Press
-            class={cx("min-h-12 min-w-0 flex-row items-center gap-2 rounded-lg", focusRing)}
-            accessibilityLabel={`${now().text}. Show computers`}
-            onPress={() => navigate({ name: "settings", page: "connections" })}
-          >
-            <If when={now().busy} else={<Icon name="triangle-alert" size="md" tone="warning" />}><Spinner size="md" tone="muted" /></If>
-            <Text class="min-w-0 shrink truncate text-base font-medium text-foreground" accessibilityLiveRegion="polite">{now().text}</Text>
-            <Icon name="chevron-right" size="sm" />
-          </Press>
-        )}
+        {(now) => <StandingLine now={now()} />}
       </If>
     </View>
   );
