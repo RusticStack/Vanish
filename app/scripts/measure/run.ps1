@@ -4,8 +4,18 @@
 # idle:    30 seconds in which nothing happens, with a chat open.
 # stream:  30 seconds in which three chats stream and one of them is open.
 # message: from the moment the server sends a piece of an answer until the next picture is on
-#          screen (needs presentmon.exe).
+#          screen. Needs presentmon.exe, which records only for an administrator or a member of
+#          the group Performance Log Users; for others the result has no pictures.
 # It stops only what it started, sends no input, and no window stays longer than 88 seconds.
+#
+# To repeat all of it:
+#   1. In app: node scripts/measure/copy.mjs <folder>, then in <folder>: nsh package --offline
+#      --target windows . (compiles the app's Rust for release again, which takes long).
+#   2. In rust: cargo build --release -p vanish-client --example fake_server
+#   3. startup, idle, idle with -Threads 10 and stream, with the same -Work outside the repository.
+#      idle beside idle with 10 threads says what a long list costs.
+# Leave out the first idle in a new -Work: it used 87 MB, later ones 65. Nothing else may run on the
+# computer: beside builds a start took 0.9 to 2 seconds. The result names the load of every start.
 param(
   [Parameter(Mandatory)][ValidateSet('startup', 'idle', 'stream', 'message')][string]$Scenario,
   [Parameter(Mandatory)][string]$Exe,
