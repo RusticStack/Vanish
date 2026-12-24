@@ -4,13 +4,15 @@
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use vanish_contracts::{
-    DateTimeUtc, MessageId, NodeId, OrchestrationV2ProviderRef, OrchestrationV2TurnItem,
+    DateTimeUtc, NodeId, OrchestrationV2ProviderRef, OrchestrationV2TurnItem,
     OrchestrationV2TurnItemStatus as Status, ProviderInstanceId, TurnItemId,
 };
 
 use crate::ids;
 use crate::model::Update;
-use crate::sessions::bridge::{ItemBase, Position, TextItem, TurnScope, strong_ref, weak_ref};
+use crate::sessions::bridge::{
+    ItemBase, Position, TextItem, TurnScope, node_status, strong_ref, weak_ref,
+};
 
 /// A record from its JSON. `None` only when this code builds one the contract does not know.
 pub(super) fn read<T: DeserializeOwned>(value: Value) -> Option<T> {
@@ -58,6 +60,9 @@ impl Records {
         let native = Some(strong_ref(&self.scope.driver, tool_call_id));
         if let Update::NodeUpdated { node, .. } = &mut node {
             node.counts_for_run = true;
+            if status == Status::Pending {
+                node.status = node_status(Status::Running);
+            }
             node.native_item_ref.clone_from(&native);
         }
         base.native_item_ref = native;

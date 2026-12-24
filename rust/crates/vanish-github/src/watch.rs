@@ -884,8 +884,8 @@ fn change_lines(change: &Change, base: &str, commit: &str) -> Vec<String> {
     }
 }
 
-const CLOSING: &str = "Look into each item and act on it as your task requires. This PR stays linked and watched, so do not link, watch, or list it again. End your turn when you are done, and T3 Code wakes you on the next change. When you hand the work back to the user, call unwatch_pull_request first so the thread returns to their inbox.";
-const CLOSING_PLURAL: &str = "Look into each item and act on it as your task requires. Each PR T3 Code still watches stays linked and watched, so do not link, watch, or list them again. End your turn when you are done, and T3 Code wakes you on the next change. When you hand the work back to the user, call unwatch_pull_request for each first so the thread returns to their inbox.";
+const CLOSING: &str = "Look into each item and act on it as your task requires. This PR stays linked and watched, so do not link, watch, or list it again. End your turn when you are done, and Vanish wakes you on the next change. When you hand the work back to the user, call unwatch_pull_request first so the thread returns to their inbox.";
+const CLOSING_PLURAL: &str = "Look into each item and act on it as your task requires. Each PR Vanish still watches stays linked and watched, so do not link, watch, or list them again. End your turn when you are done, and Vanish wakes you on the next change. When you hand the work back to the user, call unwatch_pull_request for each first so the thread returns to their inbox.";
 
 /// The message that wakes the agent and its notification.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -908,7 +908,7 @@ pub fn message(
         .map(|sha| format!(" on {}", head_of(sha, 7)))
         .unwrap_or_default();
     let mut lines = vec![format!(
-        "Update on pull request #{number} ({url}), which T3 Code is watching for you:"
+        "Update on pull request #{number} ({url}), which Vanish is watching for you:"
     )];
     for change in &report.changes {
         lines.extend(change_lines(change, base, &commit));
@@ -916,7 +916,7 @@ pub fn message(
     lines.push(String::new());
     lines.push(if report.exhausted {
         format!(
-            "T3 Code stopped watching after {WAKE_LIMIT} comment-only updates in a row. Call watch_pull_request to watch it again."
+            "Vanish stopped watching after {WAKE_LIMIT} comment-only updates in a row. Call watch_pull_request to watch it again."
         )
     } else {
         CLOSING.to_owned()
@@ -985,7 +985,7 @@ pub fn end_message(
     } else {
         "was closed without merging".to_owned()
     };
-    let mut text = format!("Pull request #{number} ({url}) {how}, so T3 Code stopped watching it.");
+    let mut text = format!("Pull request #{number} ({url}) {how}, so Vanish stopped watching it.");
     if !merged {
         text.push_str(" If it is reopened, call watch_pull_request to watch it again.");
     }

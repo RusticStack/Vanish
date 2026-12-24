@@ -17,7 +17,8 @@ use std::rc::Rc;
 use indexmap::IndexMap;
 use serde_json::Value;
 use vanish_contracts::{
-    ChatAttachment, CommandId, DateTimeUtc, ModelSelection, NodeId, OrchestrationV2Actor,
+    ChatAttachment, CommandId, DateTimeUtc, MessageId, ModelSelection,
+    MonitorNotificationSourcePullRequestSectionOutcome as Outcome, NodeId, OrchestrationV2Actor,
     OrchestrationV2AppThread, OrchestrationV2AppThreadSettledOverride as Settled,
     OrchestrationV2AppThreadTitleRegeneration,
     OrchestrationV2CommandDelegatedTaskRequestCompletionWake as CompletionWake,
@@ -28,8 +29,7 @@ use vanish_contracts::{
     OrchestrationV2ConversationMessage as Message,
     OrchestrationV2ConversationMessageDelegatedCompletion, OrchestrationV2CreationSource,
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
-    MessageId, OrchestrationV2DomainEventThreadArchivedType as ThreadEvent,
-    OrchestrationV2ExecutionNode,
+    OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ExecutionNode,
     OrchestrationV2ExecutionNodeKind, OrchestrationV2ExecutionNodeStatus as NodeStatus,
     OrchestrationV2IdleCompaction, OrchestrationV2LatestVisibleMessageSummaryRole,
     OrchestrationV2ModelSwitch, OrchestrationV2Notification, OrchestrationV2NotificationSource,
@@ -37,26 +37,24 @@ use vanish_contracts::{
     OrchestrationV2PlanArtifactProposedPlanStatus as PlanStatus,
     OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailureClass,
     OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2ProviderTurn,
-    OrchestrationV2ProviderTurnStatus as TurnStatus, OrchestrationV2Run,
-    OrchestrationV2RunAttempt, OrchestrationV2RunAttemptReason as AttemptReason,
+    OrchestrationV2ProviderTurnStatus as TurnStatus, OrchestrationV2Run, OrchestrationV2RunAttempt,
+    OrchestrationV2RunAttemptReason as AttemptReason,
     OrchestrationV2RunAttemptStatus as AttemptStatus, OrchestrationV2RunSourcePlanRef,
     OrchestrationV2RunStatus as RunStatus, OrchestrationV2RuntimeRequest,
     OrchestrationV2RuntimeRequestStatus as RequestStatus, OrchestrationV2Subagent,
-    OrchestrationV2ThreadHandoff, OrchestrationV2ThreadLaunchWorkspaceStrategy as WorkspaceStrategy,
-    OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as ItemStatus,
-    OrchestrationV2TurnItemUserMessage, OrchestrationV2UserMessageInputIntent as Intent,
-    MonitorNotificationSourcePullRequestSectionOutcome as Outcome, ProviderDriverKind,
-    ProviderInstanceId, ProviderSessionId, ProviderThreadId, RunAttemptId, RunId,
-    SystemNotificationSource, ThreadId, TurnItemId, lit,
+    OrchestrationV2ThreadHandoff,
+    OrchestrationV2ThreadLaunchWorkspaceStrategy as WorkspaceStrategy, OrchestrationV2TurnItem,
+    OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2TurnItemUserMessage,
+    OrchestrationV2UserMessageInputIntent as Intent, ProviderDriverKind, ProviderInstanceId,
+    ProviderSessionId, ProviderThreadId, RunAttemptId, RunId, SystemNotificationSource, ThreadId,
+    TurnItemId, lit,
 };
 
 use super::plan::invalid_id;
 use super::policy::{self, GoalCommand};
 use super::{PlanBuilder, View, citations, delegation, idle_compaction, queue, runs, thread_state};
 use crate::ids;
-use crate::model::{
-    Command, EffectRequest, Error, EventBody, IdRequest, ProviderFacts, TitleKind,
-};
+use crate::model::{Command, EffectRequest, Error, EventBody, IdRequest, ProviderFacts, TitleKind};
 
 /// The longest message a provider takes (`PROVIDER_SEND_TURN_MAX_INPUT_CHARS`).
 const MAX_INPUT_CHARS: usize = 120_000;
@@ -308,7 +306,10 @@ pub(super) fn follows_current_conversation(message: &Message) -> bool {
     message.delegated_completion.is_some()
         || message.follows_thread_selection.is_some()
         || (message.notification.as_ref().is_some_and(|notification| {
-            matches!(notification.source, OrchestrationV2NotificationSource::Monitor(_))
+            matches!(
+                notification.source,
+                OrchestrationV2NotificationSource::Monitor(_)
+            )
         }) && !is_buffered_provider_notification(
             message.created_by,
             message.creation_source,
@@ -390,13 +391,17 @@ fn provider<'a>(
     command_type: &str,
     instance: &ProviderInstanceId,
 ) -> Result<&'a ProviderFacts, Error> {
-    plan.decision().facts.providers.get(instance).ok_or_else(|| {
-        policy::refused(
-            command_id,
-            command_type,
-            format!("Provider instance {instance} is not available."),
-        )
-    })
+    plan.decision()
+        .facts
+        .providers
+        .get(instance)
+        .ok_or_else(|| {
+            policy::refused(
+                command_id,
+                command_type,
+                format!("Provider instance {instance} is not available."),
+            )
+        })
 }
 
 fn driver<'a>(
@@ -617,7 +622,10 @@ impl Lineage {
     }
 
     /// A fresh-session schedule run started the thread's side conversation.
-    pub(super) fn started_by_scheduled_fresh_run(&self, thread: &OrchestrationV2ProviderThread) -> bool {
+    pub(super) fn started_by_scheduled_fresh_run(
+        &self,
+        thread: &OrchestrationV2ProviderThread,
+    ) -> bool {
         let fresh = |run| thread_state::is_scheduled_fresh_run(run, &self.prompts);
         let task = |run| thread_state::scheduled_run_task_id(run, &self.prompts);
         self.runs
@@ -683,7 +691,9 @@ fn dispatch_provider_thread(
         .delegated_completion
         .as_ref()
         .map(|completion| &completion.parent_run_id);
-    Ok(continued_provider_thread(&lineage, thread, &threads, runs, parent_run))
+    Ok(continued_provider_thread(
+        &lineage, thread, &threads, runs, parent_run,
+    ))
 }
 
 /// The one wakes and fresh starts act on.
@@ -726,13 +736,14 @@ fn queue_tail_model_selection(
     Ok(queue::queued_runs_in_delivery_order(runs, &messages)
         .into_iter()
         .rfind(|run| {
-            !messages
-                .iter()
-                .any(|message| {
-                    message.id == run.user_message_id && follows_current_conversation(message)
-                })
+            !messages.iter().any(|message| {
+                message.id == run.user_message_id && follows_current_conversation(message)
+            })
         })
-        .map_or_else(|| thread.model_selection.clone(), |run| run.model_selection.clone()))
+        .map_or_else(
+            || thread.model_selection.clone(),
+            |run| run.model_selection.clone(),
+        ))
 }
 
 fn queued_messages(view: &View<'_>, runs: &[OrchestrationV2Run]) -> Result<Vec<Message>, Error> {
@@ -936,7 +947,10 @@ pub(super) fn stale_question_wake(
     };
     if matches!(
         task.status,
-        ItemStatus::Completed | ItemStatus::Failed | ItemStatus::Cancelled | ItemStatus::Interrupted
+        ItemStatus::Completed
+            | ItemStatus::Failed
+            | ItemStatus::Cancelled
+            | ItemStatus::Interrupted
     ) {
         return Ok(true);
     }
@@ -1059,7 +1073,9 @@ fn continued_task(
     let mut owner: Option<Rc<OrchestrationV2Run>> = None;
     for id in started {
         if let Some(run) = view.run(&command.thread_id, id)?.map(Rc::new)
-            && owner.as_ref().is_none_or(|owner| run.ordinal > owner.ordinal)
+            && owner
+                .as_ref()
+                .is_none_or(|owner| run.ordinal > owner.ordinal)
         {
             owner = Some(run);
         }
@@ -1097,7 +1113,7 @@ fn grouped(value: usize) -> String {
     let digits = value.to_string();
     let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
     for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index) % 3 == 0 {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
             grouped.push(',');
         }
         grouped.push(digit);
@@ -1273,7 +1289,7 @@ fn conversation_message(
         follows_thread_selection: None,
         sender_thread_id: command.sender_thread_id.clone(),
         linked_sender: command.linked_sender.clone(),
-        idle_compaction: command.idle_compaction.clone(),
+        idle_compaction: command.idle_compaction,
         workflow_script: None,
         id: command.message_id.clone(),
         thread_id: command.thread_id.clone(),
@@ -1351,7 +1367,7 @@ pub(super) fn user_message_item(
         scheduled_task_id: message.scheduled_task_id.clone(),
         sender_thread_id: message.sender_thread_id.clone(),
         linked_sender: message.linked_sender.clone(),
-        idle_compaction: message.idle_compaction.clone(),
+        idle_compaction: message.idle_compaction,
         workflow_script: None,
         fresh_context: None,
         input_intent: intent,
@@ -1392,7 +1408,9 @@ fn complete_source_plan(
     meta.run_id = source.run_id.clone();
     plan.push(
         meta,
-        EventBody::PlanUpdated(Box::new(OrchestrationV2PlanArtifact::ProposedPlan(completed))),
+        EventBody::PlanUpdated(Box::new(OrchestrationV2PlanArtifact::ProposedPlan(
+            completed,
+        ))),
     );
     Ok(())
 }
@@ -1459,11 +1477,14 @@ fn accept_notification(
     };
     // A wake whose run ended before this acceptance landed, still unread, stays undelivered so
     // it is offered again.
-    let host = match plan.message(&command.message_id)?.and_then(|message| message.run_id) {
+    let host = match plan
+        .message(&command.message_id)?
+        .and_then(|message| message.run_id)
+    {
         Some(run_id) => view.run(thread_id, &run_id)?,
         None => None,
     };
-    let unread_after_end = match host.filter(|run| is_terminal(run)) {
+    let unread_after_end = match host.filter(is_terminal) {
         Some(host) => view
             .turn_item(&ids::user_turn_item(&command.message_id))?
             .is_some_and(|item| {

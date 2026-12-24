@@ -19,18 +19,19 @@ pub mod live;
 mod log;
 mod machines;
 mod new_project;
-pub mod pictures;
 mod orca;
+pub mod pictures;
 mod projects;
 mod pull_request;
 mod server;
+mod settings;
 mod sidebar;
 mod terminal;
 mod thread_panel;
 mod threads;
 mod usage;
-mod workflows;
 mod work;
+mod workflows;
 
 #[cfg(not(target_os = "android"))]
 use std::cell::Cell;
@@ -71,11 +72,10 @@ fn native(registry: &mut Registry) {
     composer::register(registry);
     files::register(registry);
     git::register(registry);
+    settings::register(registry);
     terminal::register(registry);
     usage::register(registry);
     workflows::register(registry);
-    #[cfg(target_os = "android")]
-    registry.module::<android::Background>();
     #[cfg(target_os = "android")]
     registry.module::<android::Background>();
 }

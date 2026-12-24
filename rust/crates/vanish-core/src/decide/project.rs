@@ -225,7 +225,11 @@ fn ensure_root_is_free(
     project_id: &ProjectId,
     root: &str,
 ) -> Result<(), Error> {
-    let active = || projects.iter().filter(|project| project.deleted_at.is_none());
+    let active = || {
+        projects
+            .iter()
+            .filter(|project| project.deleted_at.is_none())
+    };
     let owner = active()
         .find(|project| project.workspace_root == root)
         .or_else(|| {
@@ -262,7 +266,10 @@ fn comparable(path: &str) -> Cow<'_, str> {
         };
         return Cow::Borrowed(if trimmed.is_empty() { path } else { trimmed });
     }
-    let mut key = path.trim_end_matches(['/', '\\']).replace('/', r"\").to_lowercase();
+    let mut key = path
+        .trim_end_matches(['/', '\\'])
+        .replace('/', r"\")
+        .to_lowercase();
     if key.is_empty() {
         return Cow::Borrowed(path);
     }

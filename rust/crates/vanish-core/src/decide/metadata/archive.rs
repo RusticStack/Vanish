@@ -74,7 +74,10 @@ pub(super) fn unarchive(plan: &mut PlanBuilder<'_>, command: &Command) -> Result
     unarchive_one(plan, &change)?;
     for id in &plan.decision().context.cascade {
         if let Some(side_chat) = cascaded(plan, command, "side-chat", id)?
-            && side_chat.thread.archived_at.is_some_and(|at| at >= archived_at)
+            && side_chat
+                .thread
+                .archived_at
+                .is_some_and(|at| at >= archived_at)
         {
             unarchive_one(plan, &side_chat)?;
         }
@@ -137,7 +140,10 @@ pub(super) fn cancel_attempts_and_nodes(
         for mut attempt in
             view.run_records::<OrchestrationV2RunAttempt>(thread_id, "attempt", &run.id)?
         {
-            if !matches!(attempt.status, AttemptStatus::Pending | AttemptStatus::Running) {
+            if !matches!(
+                attempt.status,
+                AttemptStatus::Pending | AttemptStatus::Running
+            ) {
                 continue;
             }
             attempt.status = AttemptStatus::Cancelled;
@@ -153,7 +159,12 @@ pub(super) fn cancel_attempts_and_nodes(
     let mut open = Vec::new();
     for run in runs {
         let nodes = view.run_records::<OrchestrationV2ExecutionNode>(thread_id, "node", &run.id)?;
-        open.extend(nodes.into_iter().filter(is_open_node).map(|node| (run, node)));
+        open.extend(
+            nodes
+                .into_iter()
+                .filter(is_open_node)
+                .map(|node| (run, node)),
+        );
     }
     open.sort_by(|(_, a), (_, b)| (a.started_at, &a.id).cmp(&(b.started_at, &b.id)));
     for (run, node) in open {

@@ -18,7 +18,7 @@ no Markdown rendering, English only. The row types and calls are in [API.md](API
 The chat is split before prompts that no run spans, and each part keeps its rows. Text appended to a streaming
 answer swaps that row's item. A thought, plan or running call that changes, with its state the same, rebuilds its
 part only. Anything else (a new item, a state change, the context, the view) walks the chat again and rebuilds the
-parts that differ. An unchanged row keeps its `Arc`; `Update` lists removed, inserted and changed indices.
+parts that differ; what arrives together goes between `begin` and `finish` and walks it once. An unchanged row keeps its `Arc`; `Update` lists removed, inserted and changed indices.
 
 ## Differences from the web app
 
@@ -37,6 +37,7 @@ parts that differ. An unchanged row keeps its `Arc`; `Update` lists removed, ins
 - `tests/incremental.rs`: randomized streaming, output, moves, removals, reloads, toggles, settings and client
   changes; after every step the rows equal those computed from scratch and applying the `Update` gives exactly
   them. `TIMELINE_ROUNDS=60` with `--release` searches longer.
+- `tests/setup.rs`: where the card of a new worktree stands, by the cases of the web app's own test.
 - `examples/bench.rs`: speed and memory on 2,000 messages (`cargo run --release --example bench`).
 
 Regenerate the fixtures from the repository root (the recorded clock times are in the zone of the machine that
@@ -48,7 +49,6 @@ node_modules/.bin/vp test run -c rust/crates/vanish-timeline/tests/fixtures/reco
 
 ## Not covered
 
-- Worktree setup rows are ported but not compared with the original.
 - The GitHub `link` is checked only on a few hand-written calls.
 - Left out with the dropped features: home widgets, translations.
 - Minimap, scrolling and stick-to-bottom logic belong to the screen.

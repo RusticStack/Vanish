@@ -6,10 +6,9 @@ use vanish_contracts::{
     MessageId, OrchestrationV2ConversationMessage, OrchestrationV2ExecutionNode,
     OrchestrationV2ExecutionNodeStatus as NodeStatus, OrchestrationV2ProviderThread,
     OrchestrationV2ProviderThreadStatus, OrchestrationV2ProviderTurn,
-    OrchestrationV2ProviderTurnStatus as TurnStatus, OrchestrationV2Run,
-    OrchestrationV2RunAttempt, OrchestrationV2RunAttemptStatus as AttemptStatus,
-    OrchestrationV2RunStatus as RunStatus, OrchestrationV2RuntimeRequest,
-    OrchestrationV2RuntimeRequestResponseCapability as Capability,
+    OrchestrationV2ProviderTurnStatus as TurnStatus, OrchestrationV2Run, OrchestrationV2RunAttempt,
+    OrchestrationV2RunAttemptStatus as AttemptStatus, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2RuntimeRequest, OrchestrationV2RuntimeRequestResponseCapability as Capability,
     OrchestrationV2RuntimeRequestStatus as RequestStatus, OrchestrationV2SubagentOrigin,
     OrchestrationV2TurnItem, OrchestrationV2TurnItemRunInterruptRequest,
     OrchestrationV2TurnItemRunInterruptResult, OrchestrationV2TurnItemStatus as ItemStatus,
@@ -23,7 +22,9 @@ use crate::decide::messages::{
 };
 use crate::decide::{PlanBuilder, delegation, policy};
 use crate::ids::run_signal_turn_item as signal_id;
-use crate::model::{EffectCancellation, EffectRequest, EffectType, Error, EventBody, PendingEffect};
+use crate::model::{
+    EffectCancellation, EffectRequest, EffectType, Error, EventBody, PendingEffect,
+};
 
 const STOPPED_BY_USER: &str = "Stopped by user";
 const STOPPED_BY_PROVIDER: &str = "Stopped by the provider";
@@ -150,9 +151,10 @@ pub(super) fn run_interrupt(
     let completion = plan
         .message(&run.user_message_id)?
         .and_then(|message| message.delegated_completion);
-    let cohort_run_id = completion
-        .as_ref()
-        .map_or_else(|| run.id.clone(), |completion| completion.parent_run_id.clone());
+    let cohort_run_id = completion.as_ref().map_or_else(
+        || run.id.clone(),
+        |completion| completion.parent_run_id.clone(),
+    );
 
     let request_id = signal_id(&run.id, "interrupt-request");
     let request_ordinal = plan.next_turn_item_ordinal(thread_id)?;
@@ -185,7 +187,14 @@ pub(super) fn run_interrupt(
     ));
 
     let other_interrupts = if has_background_work || interrupt.hold_queue {
-        other_thread_interrupts(plan, thread_id, &runs, &items, &provider_threads, &provider_thread.id)?
+        other_thread_interrupts(
+            plan,
+            thread_id,
+            &runs,
+            &items,
+            &provider_threads,
+            &provider_thread.id,
+        )?
     } else {
         Vec::new()
     };
@@ -195,7 +204,9 @@ pub(super) fn run_interrupt(
         runs: &runs,
         run: &run,
         cohort_run_id: &cohort_run_id,
-        completion_tasks: completion.as_ref().map(|completion| completion.task_ids.as_slice()),
+        completion_tasks: completion
+            .as_ref()
+            .map(|completion| completion.task_ids.as_slice()),
     };
 
     if provider_turn.is_none()
@@ -259,7 +270,12 @@ pub(super) fn run_interrupt(
             );
             command.completed_at = Some(now);
             command.updated_at = now;
-            push_item(plan, &run, &root.id, OrchestrationV2TurnItem::CommandExecution(command))?;
+            push_item(
+                plan,
+                &run,
+                &root.id,
+                OrchestrationV2TurnItem::CommandExecution(command),
+            )?;
         }
         let mut attempt = attempt.clone();
         attempt.status = AttemptStatus::Interrupted;
@@ -312,7 +328,10 @@ pub(super) fn run_interrupt(
         }
         return Ok(Some(EffectCancellation {
             thread_ids: None,
-            effect_types: vec![EffectType::ProviderTurnStart, EffectType::ProviderTurnRestart],
+            effect_types: vec![
+                EffectType::ProviderTurnStart,
+                EffectType::ProviderTurnRestart,
+            ],
             reason: format!(
                 "Run {} was interrupted before its provider turn started.",
                 run.id
@@ -483,7 +502,9 @@ fn other_thread_interrupts(
             .iter_mut()
             .find(|(owner, _, _)| *owner == turn.provider_thread_id)
         {
-            Some(entry) if ordinal > entry.2 => *entry = (turn.provider_thread_id, turn.id, ordinal),
+            Some(entry) if ordinal > entry.2 => {
+                *entry = (turn.provider_thread_id, turn.id, ordinal)
+            }
             Some(_) => {}
             None => latest.push((turn.provider_thread_id, turn.id, ordinal)),
         }
@@ -553,10 +574,8 @@ pub(super) fn settle_interrupted(
         let event = meta(plan)?;
         plan.push(event, EventBody::RunAttemptUpdated(Box::new(attempt)));
     }
-    let provider_thread: Option<OrchestrationV2ProviderThread> = view.record(
-        "provider_thread",
-        provider_turn.provider_thread_id.as_str(),
-    )?;
+    let provider_thread: Option<OrchestrationV2ProviderThread> =
+        view.record("provider_thread", provider_turn.provider_thread_id.as_str())?;
     if let Some(thread) = &provider_thread
         && thread.status == OrchestrationV2ProviderThreadStatus::Active
         && thread.last_run_ordinal == Some(run.ordinal)
@@ -584,11 +603,11 @@ pub(super) fn settle_interrupted(
         })
         .collect();
     for id in &message_ids {
-        let Some(mut message) = plan
-            .message(id)?
-            .filter(|message: &OrchestrationV2ConversationMessage| {
-                message.streaming && message.run_id.as_ref() == Some(&run.id)
-            })
+        let Some(mut message) =
+            plan.message(id)?
+                .filter(|message: &OrchestrationV2ConversationMessage| {
+                    message.streaming && message.run_id.as_ref() == Some(&run.id)
+                })
         else {
             continue;
         };
@@ -600,16 +619,13 @@ pub(super) fn settle_interrupted(
         }
         plan.push(event, EventBody::MessageUpdated(Box::new(message)));
     }
-    let request_cards: Vec<OrchestrationV2TurnItem> = open_items(
-        plan,
-        thread_id,
-        &["approval_request", "user_input_request"],
-    )?
-    .into_iter()
-    .filter(|item| {
-        item.item_run_id() == Some(&run.id) && *item.item_status() == ItemStatus::Waiting
-    })
-    .collect();
+    let request_cards: Vec<OrchestrationV2TurnItem> =
+        open_items(plan, thread_id, &["approval_request", "user_input_request"])?
+            .into_iter()
+            .filter(|item| {
+                item.item_run_id() == Some(&run.id) && *item.item_status() == ItemStatus::Waiting
+            })
+            .collect();
     let run_tasks = view.run_subagents(thread_id, &run.id)?;
     let delegated: Vec<_> = run_tasks
         .iter()
@@ -630,11 +646,7 @@ pub(super) fn settle_interrupted(
                 .filter(|task| task.origin != OrchestrationV2SubagentOrigin::AppOwned)
                 .collect(),
             nodes,
-            child_items: run_open
-                .into_iter()
-                .cloned()
-                .chain(request_cards)
-                .collect(),
+            child_items: run_open.into_iter().cloned().chain(request_cards).collect(),
         },
         now,
     )?;
@@ -769,7 +781,10 @@ pub(super) fn unresponsive(
     // A provider that stopped late already wrote the result; it needs no Force stop.
     let result = view.turn_item(&signal_id(&run.id, "interrupt-result"))?;
     if result.is_some_and(|item| {
-        matches!(item.item_status(), ItemStatus::Completed | ItemStatus::Interrupted)
+        matches!(
+            item.item_status(),
+            ItemStatus::Completed | ItemStatus::Interrupted
+        )
     }) {
         return Ok(());
     }
@@ -793,8 +808,9 @@ pub(super) fn unresponsive(
     }
     plan.push(
         meta,
-        EventBody::TurnItemUpdated(Box::new(OrchestrationV2TurnItem::RunInterruptRequest(request))),
+        EventBody::TurnItemUpdated(Box::new(OrchestrationV2TurnItem::RunInterruptRequest(
+            request,
+        ))),
     );
     Ok(())
 }
-

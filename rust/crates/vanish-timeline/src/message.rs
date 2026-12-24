@@ -65,7 +65,7 @@ pub(crate) fn present(item: &UserMessage) -> Presentation {
     let author = if created_by == "user" {
         Author::You
     } else if wire(&item.creation_source) == "server" {
-        Author::T3Code
+        Author::Vanish
     } else {
         Author::Agent
     };
