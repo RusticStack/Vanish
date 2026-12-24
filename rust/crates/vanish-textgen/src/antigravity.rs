@@ -4,10 +4,11 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use serde_json::{Value, json};
-use tokio::sync::mpsc::Receiver;
 use tokio_util::sync::CancellationToken;
-use vanish_acp::event::{Event, EventKind, FailureClass, TurnStatus};
-use vanish_acp::{Launch, RuntimeMode, Session, SessionOptions};
+use vanish_acp::{
+    Agent, Incoming, Launch, RuntimeMode, SessionInfo, SessionOptions, display_text, question,
+    session_mode,
+};
 use vanish_contracts::{ModelSelection, ProviderOptionSelectionValue};
 use vanish_git::text::{js_trim, utf16_len};
 
@@ -18,6 +19,10 @@ const MAX_ANSWER: usize = 128_000;
 const MAX_SETTINGS: u64 = 64_000;
 /// Stands for the model the account advertises.
 const DEFAULT_MODEL: &str = "antigravity-default";
+const AUTH_REQUIRED: i64 = -32000;
+const METHOD_NOT_FOUND: i64 = -32601;
+const FAILED: &str = "Antigravity text generation failed.";
+const NO_MODEL: &str = "Could not select the Antigravity model for text generation.";
 const SIGN_IN: &str = "Sign in to Antigravity in Settings before you continue.";
 
 /// An Antigravity account.
@@ -144,6 +149,44 @@ fn values(option: &Value) -> impl Iterator<Item = &str> {
         .filter_map(|entry| entry["value"].as_str())
 }
 
+struct Session {
+    agent: Agent,
+    info: SessionInfo,
+}
+
+impl Session {
+    /// Changes a setting. Before its first prompt the agent has little else to say.
+    async fn set(&mut self, method: &str, params: Value) -> Result<(), vanish_acp::Error> {
+        let sent = self.agent.request(method, params)?;
+        loop {
+            match self.agent.receive().await {
+                Incoming::Response { id, result } if id == sent => {
+                    let answer = result?;
+                    if answer["configOptions"].is_array() {
+                        self.info.config_options = answer["configOptions"].clone();
+                    }
+                    return Ok(());
+                }
+                Incoming::Response { .. } => {}
+                Incoming::Notification { params, .. } => self.info.apply(&params["update"]),
+                Incoming::Request { id, .. } => {
+                    self.agent
+                        .respond_error(&id, METHOD_NOT_FOUND, "Method not found")?;
+                }
+                Incoming::Closed(reason) => {
+                    let reason = reason.unwrap_or_else(|| "Antigravity stopped.".to_owned());
+                    return Err(vanish_acp::Error::Transport(reason));
+                }
+            }
+        }
+    }
+
+    async fn set_option(&mut self, id: &str, value: &str) -> Result<(), vanish_acp::Error> {
+        let params = json!({"sessionId": self.info.session_id, "configId": id, "value": value});
+        self.set("session/set_config_option", params).await
+    }
+}
+
 struct Talk<'a> {
     account: &'a Antigravity,
     selection: &'a ModelSelection,
@@ -159,12 +202,12 @@ impl Talk<'_> {
         tracing::warn!(%error, "antigravity text generation failed");
         self.error(match error {
             vanish_acp::Error::AuthRequired(_) => SIGN_IN,
-            _ => "Antigravity text generation failed.",
+            _ => FAILED,
         })
     }
 
-    async fn select_model(&self, session: &Session) -> Result<(), Error> {
-        let info = session.info().await.map_err(|error| self.failed(&error))?;
+    async fn select_model(&self, session: &mut Session) -> Result<(), Error> {
+        let info = &session.info;
         let listed: Vec<String> = info.models().into_iter().map(|model| model.id).collect();
         let current = info.current_model();
         let known = |model: &str| {
@@ -180,23 +223,23 @@ impl Talk<'_> {
                 _ => return Ok(()),
             }
         } else {
-            known(chosen).unwrap_or(chosen)
+            known(chosen).ok_or_else(|| {
+                tracing::warn!(model = %chosen, "Antigravity does not list the model");
+                self.error(NO_MODEL)
+            })?
         };
-        session
-            .set_config_option("model", model)
-            .await
-            .map_err(|error| {
-                tracing::warn!(%error, "could not select the Antigravity model");
-                self.error("Could not select the Antigravity model for text generation.")
-            })
+        let model = model.to_owned();
+        session.set_option("model", &model).await.map_err(|error| {
+            tracing::warn!(%error, "could not select the Antigravity model");
+            self.error(NO_MODEL)
+        })
     }
 
-    async fn select_thinking(&self, session: &Session) -> Result<(), Error> {
+    async fn select_thinking(&self, session: &mut Session) -> Result<(), Error> {
         let Some(saved) = self.selection.options.as_ref() else {
             return Ok(());
         };
-        let info = session.info().await.map_err(|error| self.failed(&error))?;
-        let options = info.config_options.as_array().into_iter().flatten();
+        let options = session.info.config_options.as_array().into_iter().flatten();
         let thinking = options
             .into_iter()
             .find(|option| option["category"] == "thought_level")
@@ -208,9 +251,10 @@ impl Talk<'_> {
         if let Some(ProviderOptionSelectionValue::Text(level)) = level.map(|option| &option.value)
             && values(thinking).any(|value| value == level.as_str())
         {
-            match session.set_config_option(id, level).await {
+            let id = id.to_owned();
+            match session.set_option(&id, level).await {
                 Err(error) if error.rpc_code() == Some(-32602) => {
-                    tracing::debug!(id, level, "Antigravity refused the saved thinking level");
+                    tracing::debug!(%error, "Antigravity refused the saved thinking level");
                 }
                 result => result.map_err(|error| self.failed(&error))?,
             }
@@ -218,13 +262,25 @@ impl Talk<'_> {
         Ok(())
     }
 
-    /// What the model says, until its turn ends.
-    async fn listen(&self, events: &mut Receiver<Event>) -> Result<String, Error> {
+    /// What the model says, until it answered the prompt.
+    async fn listen(&self, session: &mut Session, prompt: i64) -> Result<String, Error> {
         let mut answer = String::new();
         let mut length = 0;
-        while let Some(event) = events.recv().await {
-            match event.kind {
-                EventKind::TextDelta { delta, .. } => {
+        loop {
+            match session.agent.receive().await {
+                Incoming::Notification { params, .. }
+                    if params["sessionId"] == session.info.session_id.as_str() =>
+                {
+                    let update = &params["update"];
+                    let delta = match update["sessionUpdate"].as_str() {
+                        Some("agent_message_chunk") => display_text(&update["content"]),
+                        Some("tool_call" | "tool_call_update") => {
+                            return Err(self
+                                .error("Antigravity attempted tool work during text generation."));
+                        }
+                        _ => None,
+                    };
+                    let delta = delta.unwrap_or_default();
                     length += utf16_len(&delta);
                     if length > MAX_ANSWER {
                         return Err(
@@ -233,71 +289,78 @@ impl Talk<'_> {
                     }
                     answer.push_str(&delta);
                 }
-                EventKind::ToolStarted(_)
-                | EventKind::ToolOutputDelta { .. }
-                | EventKind::ToolFinished(_) => {
-                    return Err(
-                        self.error("Antigravity attempted tool work during text generation.")
-                    );
-                }
-                EventKind::ApprovalRequested(_) => {
-                    return Err(self.error(
-                        "Antigravity text generation requested a tool permission or user input.",
-                    ));
-                }
-                EventKind::QuestionsAsked(_) => {
-                    return Err(self.error("Antigravity text generation requested user input."));
-                }
-                EventKind::TurnEnded {
-                    status, failure, ..
-                } => {
-                    return match status {
-                        TurnStatus::Completed => Ok(js_trim(&answer).to_owned()),
-                        TurnStatus::Interrupted => {
-                            Err(self.error("Antigravity text generation was cancelled."))
-                        }
-                        TurnStatus::Failed => {
-                            let is_sign_in =
-                                failure.is_some_and(|f| f.class == FailureClass::PermissionError);
-                            Err(self.error(if is_sign_in {
-                                SIGN_IN
-                            } else {
-                                "Antigravity text generation failed."
-                            }))
+                Incoming::Request { id, method, params } => {
+                    let asks_user = match method.as_str() {
+                        "session/request_permission" => question(&params).is_some(),
+                        "elicitation/create" => true,
+                        _ => {
+                            session
+                                .agent
+                                .respond_error(&id, METHOD_NOT_FOUND, "Method not found")
+                                .map_err(|error| self.failed(&error))?;
+                            continue;
                         }
                     };
+                    return Err(self.error(if asks_user {
+                        "Antigravity text generation requested user input."
+                    } else {
+                        "Antigravity text generation requested a tool permission or user input."
+                    }));
                 }
-                _ => {}
+                Incoming::Response { id, result } if id == prompt => {
+                    return match result {
+                        Ok(end) => match end["stopReason"].as_str() {
+                            Some("cancelled") => {
+                                Err(self.error("Antigravity text generation was cancelled."))
+                            }
+                            Some("refusal" | "max_tokens" | "max_turn_requests") => {
+                                Err(self.error(FAILED))
+                            }
+                            _ => Ok(js_trim(&answer).to_owned()),
+                        },
+                        Err(error) if error.code == AUTH_REQUIRED => Err(self.error(SIGN_IN)),
+                        Err(error) => Err(self.failed(&error.into())),
+                    };
+                }
+                Incoming::Closed(_) => return Err(self.error(FAILED)),
+                Incoming::Notification { .. } | Incoming::Response { .. } => {}
             }
         }
-        Err(self.error("Antigravity text generation failed."))
     }
 
     /// `slot` keeps the session for the caller to close, however this ends.
     async fn answer(&self, cwd: &Path, slot: &mut Option<Session>) -> Result<String, Error> {
         let mut options = SessionOptions::new(self.account.launch.clone(), cwd);
-        options.policy.runtime_mode = RuntimeMode::ApprovalRequired;
         options.serves_files = false;
-        let (session, mut events) = Session::start(options)
+        let (agent, info) = Agent::start(&options)
             .await
             .map_err(|error| self.failed(&error))?;
-        let session = slot.insert(session);
-        if !is_session_id(session.id()) {
+        let session = slot.insert(Session { agent, info });
+        if !is_session_id(&session.info.session_id) {
             return Err(self.error("Antigravity returned an invalid text helper session ID."));
         }
         self.select_model(session).await?;
         self.select_thinking(session).await?;
+        let mode = session
+            .info
+            .mode_request(session_mode(RuntimeMode::ApprovalRequired));
+        if let Some((method, params)) = mode {
+            let set = session.set(method, params).await;
+            set.map_err(|error| self.failed(&error))?;
+        }
         let text = format!(
             "Use only the input below. Do not use tools, read or write files, run commands, or ask questions.\nReturn only the requested JSON object.\n\n{}",
             self.request.prompt
         );
         // Only the answer is timed: the program can take longer than that to start.
         in_time(self.request.operation, self.request.limit, async {
-            session
-                .prompt(vec![json!({"type": "text", "text": text})])
-                .await
-                .map_err(|error| self.failed(&error))?;
-            self.listen(&mut events).await
+            let params = json!({
+                "sessionId": session.info.session_id,
+                "prompt": [{"type": "text", "text": text}],
+            });
+            let sent = session.agent.request("session/prompt", params);
+            let prompt = sent.map_err(|error| self.failed(&error))?;
+            self.listen(session, prompt).await
         })
         .await
     }
@@ -318,7 +381,7 @@ pub(crate) async fn run(
         return Err(talk.error("Antigravity text generation is unavailable for profiles with global hooks or MCP configuration. Select another system model."));
     }
     let since = SystemTime::now();
-    let failed = |_: std::io::Error| talk.error("Antigravity text generation failed.");
+    let failed = |_: std::io::Error| talk.error(FAILED);
     let folder = tempfile::Builder::new()
         .prefix("vanish-antigravity-text-")
         .tempdir()
@@ -332,8 +395,8 @@ pub(crate) async fn run(
             .unwrap_or_else(|_| Err(talk.error("Antigravity text generation timed out."))),
     };
     if let Some(session) = session {
-        let id = session.id().to_owned();
-        session.close().await;
+        let id = session.info.session_id;
+        session.agent.stop().await;
         if is_session_id(&id)
             && let Err(error) = forget(&account.data, &id, since).await
         {

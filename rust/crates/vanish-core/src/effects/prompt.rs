@@ -103,7 +103,10 @@ fn code_spans(text: &str) -> Vec<Range<usize>> {
 }
 
 fn references(text: &str) -> Vec<Occurrence> {
-    let Some(pattern) = CONTEXT_LINK.as_ref().filter(|_| text.contains("](t3-context:")) else {
+    let Some(pattern) = CONTEXT_LINK
+        .as_ref()
+        .filter(|_| text.contains("](t3-context:"))
+    else {
         return Vec::new();
     };
     let fences = fences(text);
@@ -154,8 +157,9 @@ fn escape_payload(text: &str) -> String {
             name.len() >= tag.len()
                 && name.is_char_boundary(tag.len())
                 && name[..tag.len()].eq_ignore_ascii_case(tag)
-                && !name[tag.len()..]
-                    .starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | ':' | '-'))
+                && !name[tag.len()..].starts_with(|c: char| {
+                    c.is_alphanumeric() || matches!(c, '_' | '.' | ':' | '-')
+                })
         });
         result.push_str(if tagged { "&lt;" } else { "<" });
         rest = after;
@@ -547,7 +551,7 @@ pub fn with_message_references(
             .context
             .as_ref()
             .is_none_or(|context| context.records.is_empty())
-        && serde_json::to_value(&message.created_by).is_ok_and(|by| by == "agent")
+        && serde_json::to_value(message.created_by).is_ok_and(|by| by == "agent")
         && (message.sender_thread_id.is_some() || message.linked_sender.is_some())
         && with_sender_note(message, text) != text;
     if !from_thread {

@@ -6,9 +6,11 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use vanish_contracts::{
-    ChatAttachment, CommandId, ModelSelection, OrchestrationV2AppThread, OrchestrationV2NativeRefStrength,
-    OrchestrationV2ProviderCapabilities, OrchestrationV2RunStatus,
-    OrchestrationV2TurnCapabilities as Turns, ProjectId, ProviderInteractionMode, ProviderInstanceId, ProviderSessionId, Redacted, RuntimeMode, ThreadId,
+    ChatAttachment, CommandId, ModelSelection, OrchestrationV2AppThread,
+    OrchestrationV2NativeRefStrength, OrchestrationV2ProviderCapabilities,
+    OrchestrationV2RunStatus, OrchestrationV2TurnCapabilities as Turns, ProjectId,
+    ProviderInstanceId, ProviderInteractionMode, ProviderSessionId, Redacted, RuntimeMode,
+    ThreadId,
 };
 
 use super::Decision;
@@ -104,7 +106,11 @@ impl ResolveRuntimePolicy for LiveRuntimePolicy {
 }
 
 /// The error of a command the rules refuse (`OrchestratorDispatchError`).
-pub(super) fn refused(command_id: &CommandId, command_type: &str, cause: impl Into<String>) -> Error {
+pub(super) fn refused(
+    command_id: &CommandId,
+    command_type: &str,
+    cause: impl Into<String>,
+) -> Error {
     Error::Dispatch {
         command_id: command_id.clone(),
         command_type: command_type.to_owned(),
@@ -211,7 +217,9 @@ pub(super) fn ensure_rollback(check: &Check<'_>) -> Result<(), Error> {
     // Without native truncation, the next turn replays the kept conversation as a handoff.
     let capabilities = check.capabilities;
     if !capabilities.threads.can_rollback_thread
-        || (!capabilities.checkpointing.provider_can_rollback_conversation
+        || (!capabilities
+            .checkpointing
+            .provider_can_rollback_conversation
             && !capabilities.context.can_consume_handoff_summaries)
     {
         return Err(check.unsupported(
@@ -219,7 +227,10 @@ pub(super) fn ensure_rollback(check: &Check<'_>) -> Result<(), Error> {
             "providerInstanceId conversation rollback is unavailable",
         ));
     }
-    if !capabilities.checkpointing.provider_rollback_returns_snapshot {
+    if !capabilities
+        .checkpointing
+        .provider_rollback_returns_snapshot
+    {
         return Err(check.unsupported(
             "rollback_snapshot",
             "rollback must return a providerInstanceId thread snapshot",
@@ -290,7 +301,8 @@ pub(super) fn decide_fork_execution(
         && (!source.source_busy || can_fork_busy)
         && threads.can_fork_thread
         && (!source.from_specific_turn || threads.can_fork_from_turn)
-        && check.capabilities.identity.native_thread_ids == OrchestrationV2NativeRefStrength::Strong;
+        && check.capabilities.identity.native_thread_ids
+            == OrchestrationV2NativeRefStrength::Strong;
     if native {
         return Ok(ForkExecution::NativeFork);
     }

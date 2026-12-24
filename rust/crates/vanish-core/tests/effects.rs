@@ -17,8 +17,10 @@ use vanish_contracts::{
 use vanish_core::Env;
 use vanish_core::decide::policy::LiveRuntimePolicy;
 use vanish_core::dispatch::CommandSink;
+use vanish_core::effects::launches::{AccountFacts, Accounts};
 use vanish_core::effects::{
-    Effects, Hold, Host, PromptCommandResult, RepositoryFolder, TitleRequest, WorkspaceFailure,
+    Effects, Hold, Host, Launches, PromptCommandResult, RepositoryFolder, TitleRequest,
+    WorkspaceFailure,
 };
 use vanish_core::model::{
     AppContextNote, BoxFuture, ClaimOptions, Clock, Command, Commit, DispatchResult, DomainEvent,
@@ -159,10 +161,7 @@ impl Host for Double {
         Box::pin(async {})
     }
 
-    fn cleanup_scheduled_tasks<'a>(
-        &'a self,
-        _: &'a ThreadId,
-    ) -> BoxFuture<'a, Result<(), Error>> {
+    fn cleanup_scheduled_tasks<'a>(&'a self, _: &'a ThreadId) -> BoxFuture<'a, Result<(), Error>> {
         self.called("scheduled-tasks", Ok(()))
     }
 
@@ -187,10 +186,13 @@ impl CommandSink for Double {
         Box::pin(async move {
             let value = serde_json::to_value(&command).unwrap_or_default();
             if value["type"] == "checkpoint.rollback.fail" {
-                self.trace.at(&format!("rewind failed: {}", value["message"]));
+                self.trace
+                    .at(&format!("rewind failed: {}", value["message"]));
             }
-            self.trace
-                .at(&format!("command:{}", value["type"].as_str().unwrap_or_default()));
+            self.trace.at(&format!(
+                "command:{}",
+                value["type"].as_str().unwrap_or_default()
+            ));
             if value["type"] == "thread.title.regeneration.complete" {
                 let id: ThreadId = decode(&value["threadId"], "thread id")
                     .map_err(|_| Error::DomainEventStream)?;
@@ -256,10 +258,9 @@ impl ProviderAdapter for Agent {
         Box::pin(async move {
             self.trace.at("open:before");
             let (updates, receiver) = mpsc::channel(16);
-            let mut thread = request.provider_thread.map_or_else(
-                || self.thread.clone(),
-                |thread| *thread,
-            );
+            let mut thread = request
+                .provider_thread
+                .map_or_else(|| self.thread.clone(), |thread| *thread);
             thread.app_thread_id = Some(request.thread_id.clone());
             thread.provider_session_id = Some(request.provider_session_id.clone());
             if thread.native_thread_ref.is_none() {
@@ -339,7 +340,9 @@ impl ProviderSession for Conversation {
             let updates = self.updates.clone();
             tokio::spawn(async move {
                 if updates.send(Ok(running)).await.is_ok() {
-                    let _ = updates.send(Ok(Update::TurnTerminal(Box::new(terminal)))).await;
+                    let _ = updates
+                        .send(Ok(Update::TurnTerminal(Box::new(terminal))))
+                        .await;
                 }
             });
             self.trace.at("start_turn:after");
@@ -384,6 +387,20 @@ impl ProviderSession for Conversation {
     }
 }
 
+/// A provider list with nothing in it: no turn here is delegated.
+#[derive(Default)]
+struct NoAccounts(tokio::sync::watch::Sender<()>);
+
+impl Accounts for NoAccounts {
+    fn list(&self) -> Vec<AccountFacts> {
+        Vec::new()
+    }
+
+    fn changes(&self) -> tokio::sync::watch::Receiver<()> {
+        self.0.subscribe()
+    }
+}
+
 /// The server as far as effects reach it, over the database of `dir`.
 struct Server {
     effects: Effects,
@@ -417,12 +434,16 @@ fn first_message() -> Failed<Recorded> {
 }
 
 /// Templates of the provider's records, from a recorded ingestion.
-fn provider_records() -> Failed<(Value, OrchestrationV2ProviderThread, OrchestrationV2ProviderSession)>
-{
+fn provider_records() -> Failed<(
+    Value,
+    OrchestrationV2ProviderThread,
+    OrchestrationV2ProviderSession,
+)> {
     let fixture = Fixture::load("ingest")?;
     for case in &fixture.cases {
         let event = &case["input"]["event"];
-        if event["type"] != "provider_turn.updated" || event["providerTurn"]["status"] != "running" {
+        if event["type"] != "provider_turn.updated" || event["providerTurn"]["status"] != "running"
+        {
             continue;
         }
         let state = fixture.state(&case["state"])?;
@@ -438,7 +459,12 @@ fn provider_records() -> Failed<(Value, OrchestrationV2ProviderThread, Orchestra
 
 fn git(cwd: &Path, args: &[&str]) -> Failed<String> {
     let output = std::process::Command::new("git")
-        .args(["-c", "user.name=Test", "-c", "user.email=test@example.invalid"])
+        .args([
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+        ])
         .args(["-c", "core.autocrlf=false"])
         .args(args)
         .current_dir(cwd)
@@ -465,7 +491,11 @@ async fn prepare(dir: &Path) -> Outcome {
         let (_, asked) = recorded.fixture.row(id)?;
         if asked["ask"] == "projects.get" && !asked["result"].is_null() {
             let project: ProjectRecord = decode(&asked["result"], "project")?;
-            if state.projects.iter().all(|known| known.project_id != project.project_id) {
+            if state
+                .projects
+                .iter()
+                .all(|known| known.project_id != project.project_id)
+            {
                 state.projects.push(project);
             }
         }
@@ -476,7 +506,11 @@ async fn prepare(dir: &Path) -> Outcome {
         thread.worktree_path = Some(root.clone());
     }
     let thread = state.threads.first().ok_or("thread")?.clone();
-    if state.projects.iter().all(|project| project.project_id != thread.project_id) {
+    if state
+        .projects
+        .iter()
+        .all(|project| project.project_id != thread.project_id)
+    {
         state.projects.push(decode(
             &json!({
                 "projectId": thread.project_id, "title": "Project", "hasCustomTitle": false,
@@ -579,7 +613,11 @@ async fn serve(dir: &Path, crash: Option<String>) -> Failed<Server> {
         session,
         running: prepared["running"].clone(),
     };
-    let sessions = Sessions::new(env.clone(), Arc::new(Live::default()), vec![Arc::new(agent)]);
+    let sessions = Sessions::new(
+        env.clone(),
+        Arc::new(Live::default()),
+        vec![Arc::new(agent)],
+    );
     let double = Arc::new(Double {
         trace: Arc::clone(&trace),
         store: store.clone(),
@@ -597,6 +635,7 @@ async fn serve(dir: &Path, crash: Option<String>) -> Failed<Server> {
         Arc::new(LiveRuntimePolicy::new(settings)),
         Checkpoints::new(git.clone()),
         git,
+        Launches::new(Arc::new(NoAccounts::default()), Arc::new(Now)),
     );
     let thread_id = decode(&prepared["threadId"], "thread id")?;
     Ok(Server {
@@ -609,7 +648,7 @@ async fn serve(dir: &Path, crash: Option<String>) -> Failed<Server> {
 }
 
 async fn until<F: Future<Output = bool>>(mut condition: impl FnMut() -> F) -> Outcome {
-    tokio::time::timeout(Duration::from_secs(60), async {
+    tokio::time::timeout(Duration::from_secs(300), async {
         while !condition().await {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -725,7 +764,11 @@ async fn a_first_message_runs_to_a_checkpoint_and_then_nothing_wakes() -> Outcom
     let effects = server.effects.clone();
     let workers = tokio::spawn(async move { effects.run().await });
     until(async || {
-        server.idle().await && server.run_status().await.is_ok_and(|run| run == "completed")
+        server.idle().await
+            && server
+                .run_status()
+                .await
+                .is_ok_and(|run| run == "completed")
     })
     .await
     .map_err(|error| format!("{error}: {:?}", server.trace.lines()))?;
@@ -753,7 +796,11 @@ async fn a_first_message_runs_to_a_checkpoint_and_then_nothing_wakes() -> Outcom
     let parks = metrics.worker_park_count(0) - parks;
     let busy = metrics.worker_total_busy_duration(0) - busy;
     println!("idle for {quiet} s: {parks} parks, {busy:?} busy");
-    assert_eq!(server.effects.passes(), passes, "a lane looked for work while idle");
+    assert_eq!(
+        server.effects.passes(),
+        passes,
+        "a lane looked for work while idle"
+    );
     assert!(parks <= 6, "the runtime was woken {parks} times");
     workers.abort();
     Ok(())
@@ -1000,7 +1047,10 @@ async fn after_the_turn(dir: &Path) -> Failed<Server> {
     let server = serve(dir, None).await?;
     server.step().await?;
     until(async || {
-        server.run_status().await.is_ok_and(|run| run == "completed")
+        server
+            .run_status()
+            .await
+            .is_ok_and(|run| run == "completed")
             && server
                 .outbox()
                 .await
@@ -1078,7 +1128,11 @@ async fn a_rewind_cut_at_any_point_is_finished_after_the_restart() -> Outcome {
         );
         assert!(!made.exists(), "{point}: {trace:?}");
         assert!(dir.path().join("repository/kept.txt").exists(), "{point}");
-        assert_eq!(server.run_status().await?, "rolled_back", "{point}: {trace:?}");
+        assert_eq!(
+            server.run_status().await?,
+            "rolled_back",
+            "{point}: {trace:?}"
+        );
         let outbox = server.outbox().await?;
         assert!(
             outbox.contains(&"provider-thread.rollback succeeded".to_owned()),

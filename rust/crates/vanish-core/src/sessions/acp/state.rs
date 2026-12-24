@@ -11,22 +11,25 @@ use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use vanish_acp::{
-    Agent, Disposition, Form, Incoming, OwnMcpTools, RpcError, SessionInfo, permission_disposition,
-    question, read_text_file,
+    Agent, Disposition, Form, Incoming, OwnMcpTools, RpcError, SessionInfo,
+    is_forwarded_child_call, permission_disposition, question, read_text_file,
 };
 use vanish_contracts::{
     ModelSelection, OrchestrationV2ProviderFailureClass, OrchestrationV2ProviderThread,
-    OrchestrationV2ProviderThreadStatus, ProviderSessionId, ProviderTurnId, ThreadId,
+    OrchestrationV2ProviderThreadStatus, OrchestrationV2TurnItemStatus, ProviderSessionId,
+    ProviderTurnId, ThreadId,
 };
 
 use super::Shared;
+use super::background::Background;
 use super::input::{Memory, Message};
 use super::late::{self, Late, MAX_REQUESTS};
 use super::plans::Plans;
+use super::reads::Reads;
 use super::records::{Records, read};
 use super::requests::{Asked, Place, cancelled, selected};
 use super::settings;
-use super::turns::{Around, End, Expired, Turn};
+use super::turns::{Around, End, Expired, Sent, Turn};
 use super::usage;
 use crate::model::{
     ContinuationRequest, ProviderResult, RequestAnswer, RuntimePolicy, SteerInput, SteerStatus,
@@ -107,7 +110,13 @@ pub(super) struct State {
     pub memory: Memory,
     turn: Option<Turn>,
     had_turn: bool,
+    /// Prompts of completed turns the agent has not answered.
+    unanswered: HashMap<i64, Sent>,
+    background: Background,
+    /// The conversation was reopened, and no prompt was sent since.
+    reopened: bool,
     late: Late,
+    reads: Reads,
     plans: Plans,
     calls: HashMap<i64, oneshot::Sender<Result<Value, RpcError>>>,
     /// Stopped: what still arrives belongs to nothing.
@@ -157,7 +166,11 @@ impl State {
             memory: Memory::default(),
             turn: None,
             had_turn: false,
+            unanswered: HashMap::new(),
+            background: Background::default(),
+            reopened: options.resume.is_some(),
             late: Late::default(),
+            reads: Reads::default(),
             plans: Plans::new(),
             calls: HashMap::new(),
             quarantined: false,
@@ -195,11 +208,25 @@ impl State {
             return;
         };
         self.calls.clear();
+        self.end_background(OrchestrationV2TurnItemStatus::Failed);
         self.ending += 1;
         self.spawn(async move {
             agent.stop().await;
             Box::new(State::agent_ended) as Job
         });
+    }
+
+    /// What outlived its turn ends with the agent.
+    fn end_background(&mut self, status: OrchestrationV2TurnItemStatus) {
+        self.unanswered.clear();
+        let awaited = !self.background.tasks().is_empty();
+        let now = self.shared.env.clock.now();
+        for update in self.background.end(status, &self.cwd, now) {
+            self.emit(update);
+        }
+        if awaited && self.turn.is_none() {
+            self.publish_thread();
+        }
     }
 
     fn agent_ended(&mut self) {
@@ -230,6 +257,7 @@ impl State {
     ) {
         self.agent = Some(agent);
         self.info = info;
+        self.reopened = options.resume.is_some();
         self.policy = options.policy;
         self.own_mcp_tools = options.own_mcp_tools;
         // A failed prompt may have been dropped, so the agent is told everything again.
@@ -243,6 +271,7 @@ impl State {
             return;
         };
         self.calls.clear();
+        self.end_background(OrchestrationV2TurnItemStatus::Failed);
         self.ending += 1;
         self.spawn(async move {
             let code = agent.stop().await;
@@ -317,7 +346,7 @@ impl State {
         match incoming {
             Incoming::Notification { method, params } => {
                 if method == "session/update" {
-                    self.session_update(&params);
+                    self.session_update(params);
                 }
             }
             Incoming::Request { id, method, params } => self.agent_request(id, method, params),
@@ -330,6 +359,13 @@ impl State {
         if let Some(waiting) = self.calls.remove(&id) {
             // Whoever asked may be gone.
             let _ = waiting.send(result);
+            return;
+        }
+        if let Some(sent) = self.unanswered.remove(&id) {
+            let reason = result.as_ref().map(|answer| answer["stopReason"].as_str());
+            if matches!(reason, Ok(reason) if !matches!(reason, Some("cancelled" | "refusal"))) {
+                self.memory.delivered(sent.delivery, true);
+            }
             return;
         }
         let Some(turn) = &mut self.turn else { return };
@@ -362,13 +398,17 @@ impl State {
 
     // Updates of the agent
 
-    fn session_update(&mut self, params: &Value) {
-        let update = &params["update"];
+    fn session_update(&mut self, mut params: Value) {
         if params["sessionId"] != self.info.session_id.as_str()
             || params["_meta"]["isReplay"] == true
         {
             return;
         }
+        self.reads.repair(&mut params["update"]);
+        self.update(&params["update"]);
+    }
+
+    fn update(&mut self, update: &Value) {
         self.info.apply(update);
         let kind = update["sessionUpdate"].as_str().unwrap_or_default();
         if matches!(kind, "available_commands_update" | "config_option_update") {
@@ -378,6 +418,9 @@ impl State {
             for waiter in std::mem::take(&mut self.commands_waiters) {
                 let _ = waiter.send(());
             }
+        }
+        if self.earlier_command(update) {
+            return;
         }
         match &mut self.turn {
             Some(turn) => turn.update(update, &mut around!(self)),
@@ -403,6 +446,24 @@ impl State {
         }
     }
 
+    /// Shows the progress and the end of a command of an earlier turn. The agent goes on after
+    /// the end.
+    fn earlier_command(&mut self, update: &Value) -> bool {
+        let now = self.shared.env.clock.now();
+        let Some((rows, ended)) = self.background.update(update, &self.cwd, now) else {
+            return false;
+        };
+        for row in rows.into_iter().flatten() {
+            self.emit(row);
+        }
+        if ended && self.turn.is_some() {
+            self.background.forget_ended();
+        } else if ended {
+            self.request_continuation();
+        }
+        true
+    }
+
     /// The agent replaced its history: it forgot what it was told, and the context is empty.
     fn take_compaction(&mut self) {
         if let Some(turn) = &mut self.turn
@@ -418,6 +479,7 @@ impl State {
         let now = self.shared.env.clock.now();
         let thread = &mut self.provider_thread;
         let idle = self.turn.is_none();
+        thread.pending_background_tasks = self.background.tasks();
         thread.updated_at = now;
         if idle {
             if thread.status == OrchestrationV2ProviderThreadStatus::Active {
@@ -468,6 +530,11 @@ impl State {
         for request in std::mem::take(&mut self.late).requests {
             self.respond(&request.rpc, dropped(&request.method));
         }
+        let awaited = self.background.tasks().len();
+        self.background.forget_ended();
+        if self.turn.is_none() && self.background.tasks().len() < awaited {
+            self.publish_thread();
+        }
     }
 
     // Requests of the agent
@@ -489,21 +556,35 @@ impl State {
     }
 
     fn read_file(&mut self, rpc: Value, params: Value) {
+        let path = params["path"].as_str().unwrap_or_default().to_owned();
         let cwd = self.cwd.clone();
         let mut roots = self.policy.extra_roots.clone();
         roots.extend(self.read_roots.iter().cloned());
         self.spawn(async move {
             let result = read_text_file(params, cwd, roots).await;
-            Box::new(move |state: &mut State| match result {
-                Ok(content) => state.respond(&rpc, content),
-                Err((code, message)) => {
-                    if let Some(agent) = &state.agent {
-                        // As above.
-                        let _ = agent.respond_error(&rpc, code, &message);
+            Box::new(move |state: &mut State| {
+                state.read_answered(&path, result.is_ok());
+                match result {
+                    Ok(content) => state.respond(&rpc, content),
+                    Err((code, message)) => {
+                        if let Some(agent) = &state.agent {
+                            // As above.
+                            let _ = agent.respond_error(&rpc, code, &message);
+                        }
                     }
                 }
             }) as Job
         });
+    }
+
+    fn read_answered(&mut self, path: &str, served: bool) {
+        if let Some(id) = self.reads.answered(path, served)
+            && !is_forwarded_child_call(&id, &self.info.session_id)
+        {
+            self.update(&json!({
+                "sessionUpdate": "tool_call_update", "toolCallId": id, "status": "completed",
+            }));
+        }
     }
 
     /// Keeps a request until a run can show it. False when nobody will.
@@ -711,6 +792,10 @@ impl State {
         if let Some(active) = self.active_turn() {
             return Err(still_active(&active));
         }
+        // The program goes on by itself with work that was cut short, before it has our tools.
+        if std::mem::take(&mut self.reopened) && input.restart_continuation_of_run_id.is_some() {
+            self.cancel_prompt();
+        }
         let (blocks, delivery) = self.memory.prompt(message);
         let params = json!({"sessionId": self.info.session_id, "prompt": blocks});
         let rpc = self
@@ -719,6 +804,7 @@ impl State {
             .ok_or(GONE)?
             .request("session/prompt", params)
             .map_err(|error| error.to_string())?;
+        self.reads.reset();
         let mut turn = self.new_turn(input);
         turn.prompted(rpc, delivery, None);
         self.open_turn(turn);
@@ -773,7 +859,8 @@ impl State {
         }
         thread.provider_session_id = Some(self.session_id.clone());
         thread.status = OrchestrationV2ProviderThreadStatus::Active;
-        thread.pending_background_tasks.clear();
+        self.background.forget_ended();
+        thread.pending_background_tasks = self.background.tasks();
         thread.goal = None;
         thread.updated_at = now;
         self.published_at = now;
@@ -828,6 +915,7 @@ impl State {
         let rpc = agent
             .request("session/prompt", params)
             .map_err(|error| SteerRefusal::Failed(error.to_string()))?;
+        self.reads.reset();
         let message_id = &input.message.message_id;
         let waits = turn.steered(message_id, now);
         turn.prompted(rpc, delivery, Some(message_id.clone()));
@@ -840,7 +928,9 @@ impl State {
     /// Stops the turn, and with `restart` also everything the agent still does.
     pub(super) fn interrupt(&mut self, turn_id: &ProviderTurnId, restart: bool) -> Stop {
         if self.active_turn().as_ref() != Some(turn_id) {
-            if restart && self.turn.is_none() && !self.late.is_empty() {
+            let background = !self.late.is_empty() || self.background.is_running();
+            if restart && self.turn.is_none() && background {
+                self.end_background(OrchestrationV2TurnItemStatus::Interrupted);
                 self.drop_late();
                 self.quarantined = true;
                 self.stop_agent();
@@ -848,6 +938,7 @@ impl State {
             return Stop::Ended;
         }
         if restart {
+            self.end_background(OrchestrationV2TurnItemStatus::Interrupted);
             self.drop_late();
             self.quarantined = true;
             self.stop_after_turn = true;
@@ -881,7 +972,12 @@ impl State {
 
     /// The agent may still go on by itself.
     pub(super) fn has_background_work(&self) -> bool {
-        !self.late.is_empty()
+        !self.late.is_empty() || !self.unanswered.is_empty() || self.background.is_awaited()
+    }
+
+    /// A command of an earlier turn still runs.
+    pub(super) fn has_detached_command(&self) -> bool {
+        self.background.is_running()
     }
 
     fn finish(&mut self, end: End) {
@@ -904,11 +1000,19 @@ impl State {
         let Some(mut turn) = self.turn.take() else {
             return;
         };
+        if status == TerminalStatus::Completed {
+            self.background.add(turn.detach(now));
+            self.unanswered.extend(turn.take_prompts());
+            if self.agent.is_none() {
+                self.end_background(OrchestrationV2TurnItemStatus::Failed);
+            }
+        }
         if let Some(record) = turn.record(Some((status, now))) {
             self.emit_turn(record);
         }
         let ordinal = turn.input.run_ordinal;
         let thread = &mut self.provider_thread;
+        thread.pending_background_tasks = self.background.tasks();
         thread.last_run_ordinal = Some(ordinal);
         thread.first_run_ordinal.get_or_insert(ordinal);
         thread.updated_at = now;
@@ -968,7 +1072,6 @@ impl State {
         ));
         thread.native_conversation_head_ref = None;
         thread.native_metadata = read(json!({"itemIdentityVersion": 2}));
-        thread.context_usage = None;
         thread.status = OrchestrationV2ProviderThreadStatus::Idle;
         thread.updated_at = self.shared.env.clock.now();
         self.plans.clear();
@@ -1042,15 +1145,23 @@ impl State {
         std::mem::take(&mut self.spawned)
     }
 
-    /// The next time something is to be done by itself; `None` without a turn.
+    /// The next time something is to be done by itself; `None` without a turn or a command the
+    /// thread waits for.
     pub(super) fn next_deadline(&self) -> Option<Instant> {
-        self.turn.as_ref().and_then(Turn::deadline)
+        let background = self.background.is_running();
+        let turn = self.turn.as_ref();
+        let turn = turn.and_then(|turn| turn.deadline(background));
+        [turn, self.background.due()].into_iter().flatten().min()
     }
 
     pub(super) fn on_timer(&mut self, at: Instant) {
         let now = self.shared.env.clock.now();
+        if self.background.give_up(at) && self.turn.is_none() {
+            self.publish_thread();
+        }
+        let background = self.background.is_running();
         let Some(turn) = &mut self.turn else { return };
-        match turn.on_timer(at, now) {
+        match turn.on_timer(at, now, background) {
             None => {}
             Some(Expired::Settled(status)) => self.finish(End::of(status)),
             Some(Expired::Silent) => {
