@@ -53,7 +53,7 @@ fn is_told(client: &Client, from: &Notification) -> bool {
     from.attention == Attention::Cleared
         || !client
             .server(&from.server)
-            .is_some_and(|server| sidebar::is_hidden(&server, from.thread.as_str()))
+            .is_some_and(|server| sidebar::is_hidden(&server, &from.thread))
 }
 
 /// What chats of every server tell the user.
