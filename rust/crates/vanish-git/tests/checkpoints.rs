@@ -75,6 +75,20 @@ fn plain(root: &Path) {
     );
 }
 
+/// The lock keeps Git from reading `a.txt`, which it must do while the file is as new as the index.
+fn plain_an_hour_old(root: &Path) {
+    plain(root);
+    let repo = r(root);
+    let file = std::fs::File::options()
+        .write(true)
+        .open(repo.join("a.txt"))
+        .unwrap();
+    file.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
+        .unwrap();
+    drop(file);
+    run(&repo, &["update-index", "--refresh"]);
+}
+
 fn edit_plain(root: &Path) {
     let repo = r(root);
     write(&repo, "a.txt", "one\nTWO\nthree\nfour\n");
@@ -879,7 +893,7 @@ fn scenarios() -> Vec<Scenario> {
         },
         Scenario {
             name: "locked tracked file",
-            build: plain,
+            build: plain_an_hour_old,
             turn: edit_plain,
             after: scramble,
             hold: locked_file,

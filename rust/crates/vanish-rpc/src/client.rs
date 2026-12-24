@@ -1,4 +1,5 @@
-//! The client side of one connection: batched acks, and pings only on an idle socket. A `Client` is one socket; reconnecting is connecting again.
+//! The client side of one connection: batched acks, and pings only on an idle socket. A `Client`
+//! is one socket; reconnecting is connecting again.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
