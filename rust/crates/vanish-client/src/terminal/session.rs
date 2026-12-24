@@ -395,7 +395,7 @@ impl Inner {
 }
 
 /// A start for the rest of a sequence whose own start was cut from the history, that makes a
-/// terminal pass over it. The states are those of `packages/contracts/src/terminal.ts`.
+/// terminal pass over it. The states are those of the wire.
 fn unfinished(state: Option<u64>) -> &'static str {
     match state.unwrap_or(0) & 7 {
         1 => "\x1b",

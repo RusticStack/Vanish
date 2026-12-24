@@ -1,7 +1,7 @@
 //! Web addresses and file paths in printed text.
 //!
-//! The rules are those of `packages/terminal-ghostty/src/links.ts`; tests/fixtures/links.json holds
-//! what it finds. They know no program: whatever printed a line, a path looks the same.
+//! They know no program: whatever printed a line, a path looks the same. tests/fixtures/links.json
+//! holds what the rules have to find.
 
 use std::sync::LazyLock;
 

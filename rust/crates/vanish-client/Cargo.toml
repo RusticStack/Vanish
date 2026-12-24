@@ -4,10 +4,6 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-[features]
-# Lets a test talk to today's TypeScript server, which still demands a session.
-ts-server = []
-
 [dependencies]
 alacritty_terminal = { version = "0.26", default-features = false }
 bytes = "1"
@@ -22,6 +18,7 @@ indexmap = { version = "2", features = ["serde"] }
 jiff = "1.1"
 parking_lot = "0.12"
 percent-encoding = "2.3.2"
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 regex = "1"
 # `parity-svg`: its compact drawing cannot give an SVG that resvg, and so NSH, can show.
 merman = { version = "0.13", features = ["parity-svg", "system-timing"] }
@@ -51,10 +48,6 @@ tokio = { version = "1", features = ["process", "rt-multi-thread", "test-util"] 
 # What the server makes of a settings patch.
 vanish-http = { path = "../vanish-http" }
 vanish-settings = { path = "../vanish-settings" }
-
-[[test]]
-name = "ts_server"
-required-features = ["ts-server"]
 
 [lints]
 workspace = true

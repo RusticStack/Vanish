@@ -1,4 +1,4 @@
-//! What ends when the app and its server end. Not in the TypeScript contracts.
+//! What ends when the app and its server end.
 
 use serde::Serialize;
 

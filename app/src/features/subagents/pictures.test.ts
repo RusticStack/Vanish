@@ -2,7 +2,7 @@
 import { open, test, type OpenOptions } from "nsh/test";
 
 const SLOW = 180_000;
-const SHOTS = "C:/Projects/Vanish-port-audit/shots/sidebar";
+const SHOTS = ".nsh/test";
 const settled = { "vanish.settings": JSON.stringify({ introSeen: true }) };
 const start = (options: OpenOptions = {}) => open("../../../App.tsx", { platform: "windows", width: 1280, height: 1000, storage: settled, ...options });
 

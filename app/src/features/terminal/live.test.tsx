@@ -67,14 +67,13 @@ live(
   async () => {
     const app = await connected();
     await app.keyboard.press("ctrl+n");
-    await app.press("id:model");
-    await app.type("label:Search models", "Repeats the message");
-    await app.keyboard.press("enter");
     await terminals(app);
     await run(app, "echo before-sending");
     await app.type("id:message", "Look at the terminal");
     await app.press("id:send");
-    await app.waitFor("You wrote: Look at the terminal", { timeout: 60_000 });
+    await app.waitFor("I added clamp next to sum and the tests pass.", { timeout: 60_000 });
+    // Sending leaves the keyboard with the composer.
+    await click(app);
     await find(app, "before-sending");
     await app.waitUntil(() => found(app) >= 2, { timeout: 30_000 });
     await app.keyboard.press("escape");
@@ -82,11 +81,22 @@ live(
     // The action runs until the chat settles.
     await app.press("role:button[Run Serve]");
     await app.waitFor("role:tab[Terminal 2]", { timeout: 30_000 });
+    await click(app);
+    await find(app, "serve.mjs");
+    await app.waitUntil(() => found(app) >= 1, { timeout: 30_000 });
+    await app.keyboard.press("escape");
     await app.drag("id:message", { x: 0, y: 0 });
     await app.keyboard.press("ctrl+k");
     await app.type("label:Commands", "settle thread");
     await app.keyboard.press("enter");
     await app.waitUntil(() => !app.shows("role:tab[Terminal 2]"), { timeout: 60_000 });
+
+    // Settling opens the next chat. Back in this one the action has ended, and the idle shell with it.
+    await app.press("role:button[Undo]");
+    await app.press("role:button[Look at the terminal]");
+    await app.waitFor("I added clamp next to sum and the tests pass.");
+    await app.waitUntil(() => !app.shows("role:region[Terminal drawer]"));
+    expect(app.shows("role:button[Run Serve]")).toBe(true);
 
     // The next new chat begins with none of them.
     await app.keyboard.press("ctrl+n");

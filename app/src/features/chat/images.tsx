@@ -80,8 +80,8 @@ export function Playable(props: { name: string; class: string; onPress: () => vo
 }
 
 /** The way to a picture of the web that cannot be shown here. */
-export const Original = (props: { asset: Asset }) => (
-  <If when={isWebPage.test(props.asset.at)}><TextButton label="Open original" onPress={() => void openWeb(props.asset.at)} /></If>
+export const Original = (props: { view: ChatView; asset: Asset }) => (
+  <If when={isWebPage.test(props.asset.at)}><TextButton label="Open original" onPress={() => void openWeb(props.view, props.asset.at)} /></If>
 );
 
 export function Picture(props: { view: ChatView; asset: Asset; beside?: readonly Asset[]; class?: string; size?: { width: number; height: number } | null; /** In place of the large view. */ onPress?: () => void }) {
@@ -98,7 +98,7 @@ export function Picture(props: { view: ChatView; asset: Asset; beside?: readonly
             <View class="max-w-full flex-row items-center gap-1.5 self-start rounded-md border border-border bg-muted px-2 py-1" tooltip={tooltip(props.asset.kind === "output" ? label() : props.asset.at.slice(0, 200))}>
               <Icon name="triangle-alert" size="sm" />
               <Text class="min-w-0 shrink truncate text-xs text-muted-foreground">{`Image unavailable${props.asset.name ? ` · ${props.asset.name}` : ""}`}</Text>
-              <Original asset={props.asset} />
+              <Original view={props.view} asset={props.asset} />
             </View>
           }
         />

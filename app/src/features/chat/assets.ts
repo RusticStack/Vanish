@@ -155,7 +155,7 @@ export function mediaMenu(view: ChatView, asset: Asset): MenuEntry[] {
     asset.kind === "web" && isWebPage.test(asset.at) && { label: "Copy URL", icon: "copy", onSelect: () => void copyReference(asset.at, "URL") },
     inside !== null && { label: "Copy relative path", icon: "copy", onSelect: () => void copyReference(inside, "Relative path") },
     asset.kind === "file" && { label: "Open in file viewer", icon: "panel-right-open", onSelect: () => void openFile(view.chat, asset.at, { in: "panel" }) },
-    asset.kind === "web" && isWebPage.test(asset.at) && { label: "Open original", icon: "external-link", onSelect: () => void openWeb(asset.at) },
+    asset.kind === "web" && isWebPage.test(asset.at) && { label: "Open original", icon: "external-link", onSelect: () => void openWeb(view, asset.at) },
     { label: `Save ${what}`, icon: "download", onSelect: () => void attempt(`Could not save ${what}`, save(view, asset)) },
     onPhone() && { label: `Share ${what}`, icon: "share-2", onSelect: () => void attempt(`Could not share ${what}`, shareAs(fileName(asset), copyTo(view, asset))) },
     !asset.media && { label: "Copy image", icon: "image", onSelect: () => void attempt("Could not copy image", copyPicture(view, asset)) },

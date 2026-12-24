@@ -1,5 +1,5 @@
 //! Tools on the user's other computers, the tasks an agent has done there, and moving the chat to
-//! one of them (`PeerForwarding.ts`, `RemoteDelegation.ts`).
+//! one of them.
 
 use std::time::{Duration, Instant};
 

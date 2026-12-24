@@ -1,9 +1,9 @@
-// Pictures of every state, to compare with the web app. They need `--target`.
+// Pictures of every state. They need `--target`.
 import { open, test, type OpenOptions } from "nsh/test";
 
 // Under builds the drawing is slow.
 const SLOW = 180_000;
-const SHOTS = "C:/Projects/Vanish-port-audit/shots/sidebar";
+const SHOTS = ".nsh/test";
 const settings = (more: object = {}) => ({ "vanish.settings": JSON.stringify({ introSeen: true, ...more }) });
 const start = (options: OpenOptions = {}) => open("./sample-app.tsx", { platform: "windows", width: 1100, height: 1080, storage: settings(), ...options });
 

@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/preview.ts`.
-
 use crate::check::{self, Rule};
 use crate::custom;
 use crate::de;
