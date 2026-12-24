@@ -61,5 +61,10 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphi
 tempfile = "3"
 vanish-client = { path = "../vanish-client" }
 
+# The test of the pull requests puts it in the folder of the fake programs as `gh`.
+[[example]]
+name = "server_fake_gh"
+path = "../vanish-github/examples/fake_gh.rs"
+
 [lints]
 workspace = true
