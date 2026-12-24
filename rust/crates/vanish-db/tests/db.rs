@@ -289,3 +289,24 @@ fn only_one_owner_per_data_folder() {
     assert!(!OwnerLock::is_held(&dir).unwrap());
     OwnerLock::claim(&dir).unwrap();
 }
+
+#[test]
+fn somebody_who_only_looks_keeps_no_server_from_starting() {
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().join("userdata");
+    drop(OwnerLock::claim(&dir).unwrap());
+    let locked = if cfg!(windows) {
+        dir.join("server-owner.lock")
+    } else {
+        dir.clone()
+    };
+    let looks = std::fs::File::open(locked).unwrap();
+    looks.lock_shared().unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            looks.unlock().unwrap();
+        });
+        OwnerLock::claim(&dir).unwrap();
+    });
+}
