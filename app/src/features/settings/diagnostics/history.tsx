@@ -110,28 +110,29 @@ export function History(props: { server: string }) {
             >
               <None>Nothing was measured in this time yet.</None>
             </If>
-            <Wide>
-              <Heads cols={cols} />
-              <If when={shown().rows.length === 0}><None>No process was measured in this time.</None></If>
-              <Each of={shown().rows} key={(row) => row.key}>
-                {(row) => (
-                  <Line
-                    cols={cols}
-                    label={row().name}
-                    cells={[
-                      <Text class="text-xs font-medium text-foreground truncate" tooltip={tooltip(row().command)}>{row().name}</Text>,
-                      () => row().kind,
-                      () => spanText(row().cpuSeconds * 1000),
-                      () => percent(row().peakCpu),
-                      () => bytesText(row().peakMemory),
-                      () => bytesText(row().read),
-                      () => bytesText(row().write),
-                      () => String(row().pid),
-                    ]}
-                  />
-                )}
-              </Each>
-            </Wide>
+            <If when={shown().rows.length > 0}>
+              <Wide>
+                <Heads cols={cols} />
+                <Each of={shown().rows} key={(row) => row.key}>
+                  {(row) => (
+                    <Line
+                      cols={cols}
+                      label={row().name}
+                      cells={[
+                        <Text class="text-xs font-medium text-foreground truncate" tooltip={tooltip(row().command)}>{row().name}</Text>,
+                        () => row().kind,
+                        () => spanText(row().cpuSeconds * 1000),
+                        () => percent(row().peakCpu),
+                        () => bytesText(row().peakMemory),
+                        () => bytesText(row().read),
+                        () => bytesText(row().write),
+                        () => String(row().pid),
+                      ]}
+                    />
+                  )}
+                </Each>
+              </Wide>
+            </If>
           </View>
         )}
       </If>
