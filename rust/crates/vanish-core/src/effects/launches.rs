@@ -68,6 +68,9 @@ pub trait Accounts: Send + Sync {
 /// Retries a turn announced with their delay, by failure. Kept by the turn.
 pub type TimedRetries = HashMap<String, u64>;
 
+/// Answers whether a session uses the given sign-in.
+pub type LoginCheck<'a> = dyn Fn(Option<&ServerProviderAuth>) -> Option<bool> + Sync + 'a;
+
 /// An error a turn reported. Not every error is a limit.
 pub struct Observation<'a> {
     pub item: &'a OrchestrationV2TurnItemError,
@@ -77,7 +80,7 @@ pub struct Observation<'a> {
     /// `modelCooldown` of the provider's event.
     pub model_cooldown: Option<Value>,
     /// Whether the session still uses the sign-in the account has now; absent when it cannot tell.
-    pub login_is_current: Option<&'a (dyn Fn(Option<&ServerProviderAuth>) -> Option<bool> + Sync)>,
+    pub login_is_current: Option<&'a LoginCheck<'a>>,
 }
 
 // --- pressure -------------------------------------------------------------------------------

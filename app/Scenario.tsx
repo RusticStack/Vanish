@@ -4,6 +4,7 @@ import "./src/ui/fonts";
 import { mount, signal, Storage } from "nsh";
 import { ServerSettings } from "vanish-native";
 import { hasProjects, servers } from "./src/features/settings/testing/client";
+import { navigate } from "./src/shell/api";
 import { Shell } from "./src/shell/Shell";
 import { fixtureAccounts } from "./src/features/settings/accounts/fixture";
 import { provideAccounts } from "./src/features/settings/accounts/source";
@@ -27,6 +28,7 @@ function App() {
     const samples = scenario.settings?.servers ?? [{ server: "local", settings: {}, away: false }];
     servers.set(samples);
     ServerSettings.sample(samples);
+    if (scenario.page) navigate({ name: "settings", page: scenario.page });
     ready.set(true);
   });
   return <>{ready() ? <Shell /> : null}</>;

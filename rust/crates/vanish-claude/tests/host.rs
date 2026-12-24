@@ -475,16 +475,11 @@ async fn stored_conversations_are_read_in_the_accounts_own_process() {
 /// The fake cannot show that the installed SDK is wired up; this does, without starting `claude`.
 #[tokio::test]
 async fn the_installed_sdk_reads_an_accounts_history_and_settings() {
-    let worker = common::crate_dir().join("worker/worker.mjs");
     if !common::crate_dir().join("worker/node_modules").is_dir() {
         panic!("run `npm install --omit=optional` in crates/vanish-claude/worker first");
     }
-    let claude = Claude::new(vanish_claude::WorkerConfig {
-        runtime: "node".into(),
-        runtime_args: Vec::new(),
-        script: worker,
-        idle_timeout: Duration::from_secs(1),
-    });
+    let worker = vanish_claude::WorkerConfig::installed(Duration::from_secs(1));
+    let claude = Claude::new(worker.expect("this program's folder"));
     let temp = tempfile::tempdir().expect("temp dir");
     let mut account = common::account(&[]);
     account.config_dir = Some(temp.path().to_path_buf());

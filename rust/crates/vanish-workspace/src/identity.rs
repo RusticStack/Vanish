@@ -532,6 +532,14 @@ impl RepositoryIdentities {
         ))
     }
 
+    /// The next answer for `cwd` comes from Git.
+    pub fn invalidate(&self, cwd: &str) {
+        self.cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(cwd);
+    }
+
     /// The repository of `cwd`, or `None` outside one and without a remote. `refresh`
     /// asks Git again.
     pub fn resolve(

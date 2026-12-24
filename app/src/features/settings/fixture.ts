@@ -1,6 +1,11 @@
 // Invented answers for the pages, for tests and pictures. Nothing here reads the computer.
-import type { CleanupRun, CleanupState, DatabaseSpace, GitHubState, ModelChoice, SampleServer } from "vanish-native";
+import type { CleanupRun, CleanupState, DatabaseSpace, GitHubState, KeybindingsState, KeyRule, ModelChoice, SampleServer, SecretStore } from "vanish-native";
+import { DEFAULT_KEYBINDINGS } from "../../shell/api";
 import type { SettingsData } from "./source";
+import { fixtureDiagnostics, type DiagnosticsScenario } from "./diagnostics/fixture";
+import { fixtureProjects, type ProjectsScenario } from "./projects/fixture";
+import { fixtureTasks, type TasksScenario } from "./scheduled/fixture";
+import { fixtureMcp, type McpScenario } from "./tools/fixture";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -72,14 +77,64 @@ export interface SettingsScenario {
   /** Answers one after another; a text is a failure. The last one stays. */
   github?: (GitHubState | string)[];
   cleanupFails?: string;
+  /** What a server says to every change of a shortcut. */
+  keybindingsFail?: string;
   database?: DatabaseSpace | null;
+  mcp?: McpScenario;
+  tasks?: TasksScenario;
+  diagnostics?: DiagnosticsScenario;
+  projects?: ProjectsScenario;
+  secretStores?: SecretStore[];
 }
+
+const sameRule = (a: KeyRule, b: KeyRule) => a.command === b.command && a.keys === b.keys && (a.when ?? "") === (b.when ?? "");
+
+const serverRules = (): KeyRule[] => [
+  ...DEFAULT_KEYBINDINGS.filter((rule) => !/^(zoom|settings)\./.test(rule.command) && rule.command !== "thread.pin").map((rule) => ({ ...rule, when: rule.when ?? null })),
+  { command: "thread.pin", keys: "alt+p", when: "!terminalFocus" },
+];
 
 export function fixtureSettings(scenario: SettingsScenario = {}): SettingsData {
   const github = [...(scenario.github ?? [signedInGitHub])];
   const cleanup = perServer<CleanupState | null>(() => ({ last: run(Date.now()) }));
   const database = perServer<DatabaseSpace | null>(() => scenario.database ?? null);
+  const keybindings = perServer<KeybindingsState | null>(() => ({ rules: serverRules(), problems: [] }));
+  const changeKeys = async (server: string, change: (rules: KeyRule[]) => KeyRule[]) => {
+    await wait(20);
+    if (scenario.keybindingsFail) throw new Error(scenario.keybindingsFail);
+    const now = keybindings.now(server)!;
+    keybindings.put(server, { ...now, rules: change(now.rules) });
+  };
+  const stores = perServer<SecretStore[] | null>(() => scenario.secretStores ?? [{ id: "personal", label: "Personal", account: "robin@example.test", supported: true, uses: ["Claude · ANTHROPIC_BASE_URL"] }]);
   return {
+    SecretStores: {
+      ...stores,
+      problem: (server, id, name, account) => {
+        const taken = stores.now(server)?.some((store) => store.id !== id && store.label === name.trim());
+        const problem = { name: !name.trim() ? "Enter a name." : taken ? "A password manager with this name exists." : null, account: account.trim() ? null : "Enter the 1Password account." };
+        return problem.name || problem.account ? problem : null;
+      },
+      async save(server, id, label, account) {
+        await wait(20);
+        const rest = stores.now(server) ?? [];
+        const next = { id: id ?? label.toLowerCase(), label, account, supported: true, uses: rest.find((store) => store.id === id)?.uses ?? [] };
+        stores.put(server, id ? rest.map((store) => (store.id === id ? next : store)) : [...rest, next]);
+      },
+      async remove(server, id) {
+        await wait(20);
+        stores.put(server, (stores.now(server) ?? []).filter((store) => store.id !== id));
+      },
+    },
+    ServerDiagnostics: fixtureDiagnostics(scenario.diagnostics),
+    ...fixtureProjects(scenario.projects),
+    Mcp: fixtureMcp(scenario.mcp),
+    Tasks: fixtureTasks(scenario.tasks),
+    Keybindings: {
+      ...keybindings,
+      save: (server, rule, replaces) => changeKeys(server, (rules) => [...rules.filter((entry) => !(replaces && sameRule(entry, replaces))), rule]),
+      remove: (server, rule) => changeKeys(server, (rules) => rules.filter((entry) => !sameRule(entry, rule))),
+      open: () => wait(20),
+    },
     Fonts: {
       installed: async () =>
         [["Arial", false], ["Cascadia Mono", true], ["Consolas", true], ["Georgia", false], ["Segoe UI", false], ["Verdana", false]].map(([family, monospace]) => ({

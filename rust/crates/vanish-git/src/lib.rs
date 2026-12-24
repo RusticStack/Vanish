@@ -16,7 +16,7 @@ pub mod exec;
 pub mod git;
 pub mod hooks;
 mod paths;
-mod process;
+pub mod process;
 pub mod push;
 pub mod refs;
 pub mod remote_url;
@@ -26,7 +26,7 @@ pub mod stacked;
 pub mod status;
 pub mod sync;
 mod t3_project;
-mod text;
+pub mod text;
 mod trace2;
 pub mod worktree;
 

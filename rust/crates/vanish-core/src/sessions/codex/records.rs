@@ -212,7 +212,7 @@ fn additional_context(
         });
         for (index, section) in sections.into_iter().enumerate() {
             // Numbered keys: Codex writes entries in key order.
-            let key = format!("t3_code_orchestration_{:02}", index + 1);
+            let key = format!("vanish_orchestration_{:02}", index + 1);
             context.insert(key, application(section));
         }
         let runtime = runtime_instructions(Runtime {
@@ -223,7 +223,7 @@ fn additional_context(
             without_pull_request_linking: false,
             policy: None,
         });
-        context.insert("t3_code_runtime".to_owned(), application(runtime));
+        context.insert("vanish_runtime".to_owned(), application(runtime));
         // Instructions for missing tools would steer the model away from what it has.
         let tools: Vec<&str> = [
             mcp.browser_tools.then_some(BROWSER_TOOL_INSTRUCTIONS),
@@ -233,13 +233,13 @@ fn additional_context(
         .flatten()
         .collect();
         if !tools.is_empty() {
-            context.insert("t3_code_tools".to_owned(), application(tools.join("\n\n")));
+            context.insert("vanish_tools".to_owned(), application(tools.join("\n\n")));
         }
     }
     // Its own entry, so the folder list reaches the model without T3's tools too.
     let workspace = workspace_instructions(&input.runtime_policy);
     if !workspace.is_empty() {
-        context.insert("t3_code_workspace".to_owned(), application(workspace));
+        context.insert("vanish_workspace".to_owned(), application(workspace));
     }
     // App context written through MCP is quoted user input, not instructions.
     for note in &input.app_context {

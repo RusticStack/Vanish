@@ -5,17 +5,17 @@ import { cx } from "./cx";
 export function SettingsGroup(props: { title?: string; description?: string; actions?: JSX.Element; children: JSX.Element; class?: string }) {
   return (
     <View class={cx("gap-2", props.class)}>
-      {props.title ? (
+      <If when={props.title}>
         <View class="flex-row items-end gap-3 px-1">
           <View class="min-w-0 flex-1 gap-0.5">
-            <Text class="text-sm font-semibold text-foreground" role="header">
+            <Text class="text-base font-semibold text-foreground" role="header">
               {props.title}
             </Text>
-            {props.description ? <Text class="text-xs text-muted-foreground">{props.description}</Text> : null}
+            <If when={props.description}><Text class="text-xs text-muted-foreground">{props.description}</Text></If>
           </View>
           {props.actions}
         </View>
-      ) : null}
+      </If>
       <View class="overflow-hidden rounded-2xl border border-border bg-card">{props.children}</View>
     </View>
   );
@@ -54,7 +54,7 @@ export function SettingsRow(props: {
             <Text class="min-w-0 shrink text-sm font-medium text-foreground">{props.title}</Text>
             {props.mark}
           </View>
-          {props.description ? <Text class="text-xs text-muted-foreground">{props.description}</Text> : null}
+          <If when={props.description}><Text class="text-xs text-muted-foreground">{props.description}</Text></If>
           {props.note}
         </View>
         {props.children}
