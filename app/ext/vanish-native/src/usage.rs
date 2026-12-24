@@ -179,7 +179,7 @@ impl Desk {
         }
         kept.asking = true;
         drop(all);
-        spawn(self.clone().ask(place, window.clone(), anew));
+        live::keep_running(self.clone().ask(place, window.clone(), anew));
     }
 
     async fn ask(self: Rc<Self>, place: Place, mut window: Window, mut anew: bool) {
@@ -266,7 +266,7 @@ impl Desk {
         at.insert(server.clone(), Instant::now());
         self.limits.borrow_mut().busy.insert(server.clone());
         let (desk, server) = (self.clone(), server.clone());
-        spawn(async move {
+        live::keep_running(async move {
             let input = ServerRefreshProvidersInput {
                 limits_only: Some(true),
                 fresh: anew.then_some(true),

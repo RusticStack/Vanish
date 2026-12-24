@@ -153,6 +153,8 @@ pub struct CheckoutState {
     pub holds_repositories: bool,
     /// Nothing to do yet: a chat that never ran in a clean folder.
     pub quiet: bool,
+    /// The changes are counted, also while it is quiet.
+    pub counts: bool,
     pub initializing: bool,
     /// A branch is being checked out.
     pub switching: bool,
@@ -311,6 +313,10 @@ pub struct RepositoriesState {
     pub shown: Vec<ChatRepository>,
     /// Those that can be added.
     pub others: Vec<TrackedRepository>,
+    /// Others can be added at all.
+    pub open: bool,
+    /// There is none yet, and the chat's own folder is no repository either.
+    pub explains: bool,
     pub reading: bool,
     /// The chat has a folder of its own with a worktree of each.
     pub own_folder: bool,
@@ -393,11 +399,9 @@ fn controls(at: &At, state: &State, connected: bool) -> CheckoutState {
     let action = situation.quick();
     let sum = status.map(actions::changes);
     let chat = at.chat.as_ref();
-    let quiet = sum.as_ref().is_none_or(|sum| {
-        let ran = chat.is_some_and(|chat| chat.ran);
-        let report = state.running.is_some() || state.done.is_some();
-        actions::quiet(ran, &action, sum, report, state.error.is_some())
-    });
+    let ran = chat.is_some_and(|chat| chat.ran);
+    let report = state.running.is_some() || state.done.is_some();
+    let quiet = actions::quiet(ran, &action, sum.as_ref(), report, state.error.is_some());
     let changes = sum.map(|sum| {
         // Compared with another branch the lines are not those of the changed files.
         let own = local.is_some_and(|local| {
@@ -433,7 +437,10 @@ fn controls(at: &At, state: &State, connected: bool) -> CheckoutState {
         .filter(|chat| chat.worktree.is_none() && !at.beside && state.switching.is_none())
         .and_then(|chat| chat.branch.as_deref())
         .filter(|branch| state.branch().is_some_and(|now| now != *branch));
-    let repository = local.map_or(at.folder.is_some(), |local| local.repository);
+    let own = own_folder(at);
+    let repository = local.map_or(at.folder.is_some(), |local| local.repository)
+        && own.as_ref().is_none_or(|own| own.project);
+    let several = || own.is_some() || tracked(at).0.iter().any(|repository| repository.git);
     let path = at.folder.as_ref().map(|folder| folder.path.as_str());
     CheckoutState {
         folder: path.map(Into::into),
@@ -448,8 +455,9 @@ fn controls(at: &At, state: &State, connected: bool) -> CheckoutState {
         is_default: local.is_some_and(|local| local.is_default),
         moved_from: moved.map(Into::into),
         uncommitted: local.is_some_and(|local| local.changed),
-        holds_repositories: !repository && tracked(at).0.iter().any(|repository| repository.git),
+        holds_repositories: !repository && several(),
         quiet,
+        counts: actions::counts(quiet, &action),
         initializing: state.initializing,
         switching: state.switching.is_some(),
         action: GitAction {
@@ -823,7 +831,14 @@ thread_local! {
     static CHOSEN: RefCell<HashMap<GitChat, Chosen>> = RefCell::new(HashMap::new());
 }
 
+/// A chat, or the new one of a project.
 type GitChat = (ServerKey, String);
+
+fn chat_at(place: &GitPlace) -> GitChat {
+    let new = || format!("new/{}", place.project.as_deref().unwrap_or_default());
+    let chat = place.thread.clone().unwrap_or_else(new);
+    (ServerKey::new(&place.server), chat)
+}
 
 fn chosen<T>(chat: &GitChat, change: impl FnOnce(&mut Chosen) -> T) -> T {
     CHOSEN.with(|all| change(all.borrow_mut().entry(chat.clone()).or_default()))
@@ -837,26 +852,28 @@ struct Surroundings {
     reading: bool,
     shown: Vec<repositories::Shown>,
     others: Vec<TrackedRepository>,
+    open: bool,
     offered: bool,
 }
 
-fn surroundings(chat: &GitChat) -> Surroundings {
-    let at = At::of(&GitPlace {
-        server: chat.0.to_string(),
-        thread: Some(chat.1.clone()),
-        project: None,
-        worktree: None,
-        folder: None,
-    });
+/// The folder a chat has of its own when its project has several repositories.
+fn own_folder(at: &At) -> Option<OwnFolder> {
+    let lone = at.thread.is_none() || at.worktree.is_none() || at.beside;
+    let folder = at.folder.as_ref().filter(|_| !lone)?;
+    queries::own_folder(folder)
+}
+
+fn surroundings(place: &GitPlace) -> Surroundings {
+    let at = At::of(place);
     let in_place = at.worktree.is_none();
-    let own = at
-        .folder
-        .as_ref()
-        .filter(|_| !in_place)
-        .and_then(queries::own_folder);
+    let own = own_folder(&at);
     let (tracked, reading) = tracked(&at);
-    let touched = world::touched(&chat.0, &chat.1);
-    let pinned = chosen(chat, |chosen| chosen.pinned.clone());
+    let touched = place
+        .thread
+        .as_deref()
+        .map(|thread| world::touched(&at.server, thread))
+        .unwrap_or_default();
+    let pinned = chosen(&chat_at(place), |chosen| chosen.pinned.clone());
     let reach = Reach {
         tracked: &tracked,
         touched: &touched,
@@ -872,6 +889,7 @@ fn surroundings(chat: &GitChat) -> Surroundings {
     Surroundings {
         shown: reach.shown(),
         others: others.collect(),
+        open: reach.open(),
         offered: reach.offered(),
         at,
         own,
@@ -880,11 +898,11 @@ fn surroundings(chat: &GitChat) -> Surroundings {
     }
 }
 
-fn chat_repositories(chat: &GitChat) -> RepositoriesState {
-    let around = surroundings(chat);
+fn chat_repositories(place: &GitPlace) -> RepositoriesState {
+    let around = surroundings(place);
     let row = |item: repositories::Shown| {
         let folder = Folder {
-            server: chat.0.clone(),
+            server: around.at.server.clone(),
             path: item.folder.clone(),
         };
         folders::with(&folder, |state| {
@@ -906,12 +924,20 @@ fn chat_repositories(chat: &GitChat) -> RepositoriesState {
             }
         })
     };
+    let own = around.at.folder.as_ref().is_some_and(|folder| {
+        folders::with(folder, |state| {
+            let status = state.status.as_ref();
+            status.is_none_or(|status| status.local.repository)
+        }) && around.own.as_ref().is_none_or(|own| own.project)
+    });
     RepositoriesState {
+        explains: around.shown.is_empty() && around.open && !own,
+        open: around.open,
         shown: around.shown.into_iter().map(row).collect(),
         others: around.others,
         reading: around.reading,
         own_folder: around.own.is_some(),
-        adding: chosen(chat, |chosen| chosen.adding.clone()),
+        adding: chosen(&chat_at(place), |chosen| chosen.adding.clone()),
         offered: around.offered,
     }
 }
@@ -919,20 +945,20 @@ fn chat_repositories(chat: &GitChat) -> RepositoriesState {
 /// The further repositories of a chat's project.
 #[class]
 pub struct ChatRepositories {
-    chat: GitChat,
+    place: GitPlace,
     state: Value<RepositoriesState>,
 }
 
 #[class]
 impl ChatRepositories {
-    /// Follows the repositories of a chat.
-    pub fn new(server: String, thread: String) -> ChatRepositories {
-        let chat: GitChat = (ServerKey::new(server), thread);
-        let (a, b) = (chat.clone(), chat.clone());
+    /// Follows the repositories of a chat, or of the new one of a project.
+    pub fn new(place: GitPlace) -> ChatRepositories {
+        let (a, b) = (place.clone(), place.clone());
         let wants = move || {
-            let shown = surroundings(&b).shown.into_iter();
+            let around = surroundings(&b);
+            let shown = around.shown.into_iter();
             let folder = |item: repositories::Shown| Folder {
-                server: b.0.clone(),
+                server: around.at.server.clone(),
                 path: item.folder,
             };
             let want = |folder| Want {
@@ -942,7 +968,7 @@ impl ChatRepositories {
             shown.map(folder).map(want).collect()
         };
         ChatRepositories {
-            chat,
+            place,
             state: views::value(move || chat_repositories(&a), wants),
         }
     }
@@ -959,8 +985,9 @@ impl ChatRepositories {
 
     /// Shows a repository with the chat. A chat with a folder of its own gets a worktree of it.
     pub async fn add(this: Instance<Self>, path: String) -> Result<(), String> {
-        let chat = this.with(|all| all.chat.clone());
-        let around = surroundings(&chat);
+        let place = this.with(|all| all.place.clone());
+        let chat = chat_at(&place);
+        let around = surroundings(&place);
         if around.own.is_none() {
             chosen(&chat, |chosen| {
                 chosen.pinned.retain(|held| *held != path);
@@ -983,7 +1010,7 @@ impl ChatRepositories {
 
     /// Takes a repository away that was added by hand.
     pub fn remove(&self, path: String) {
-        chosen(&self.chat, |chosen| {
+        chosen(&chat_at(&self.place), |chosen| {
             chosen.pinned.retain(|held| *held != path)
         });
         views::changed();

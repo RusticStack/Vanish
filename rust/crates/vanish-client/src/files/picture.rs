@@ -25,7 +25,9 @@ pub fn from_tiff(bytes: &[u8]) -> Result<Vec<u8>, String> {
         let mut png = Cursor::new(Vec::new());
         // PNG knows no floating point.
         let image = match image {
-            DynamicImage::ImageRgb32F(_) | DynamicImage::ImageRgba32F(_) => DynamicImage::ImageRgba8(image.to_rgba8()),
+            DynamicImage::ImageRgb32F(_) | DynamicImage::ImageRgba32F(_) => {
+                DynamicImage::ImageRgba8(image.to_rgba8())
+            }
             other => other,
         };
         image.write_to(&mut png, ImageFormat::Png)?;
@@ -41,7 +43,8 @@ mod tests {
     #[test]
     fn a_tiff_becomes_a_png() {
         let mut tiff = Cursor::new(Vec::new());
-        let image = DynamicImage::ImageRgb8(image::RgbImage::from_pixel(3, 2, image::Rgb([1, 2, 3])));
+        let image =
+            DynamicImage::ImageRgb8(image::RgbImage::from_pixel(3, 2, image::Rgb([1, 2, 3])));
         image.write_to(&mut tiff, ImageFormat::Tiff).unwrap();
         let png = image::load_from_memory(&from_tiff(tiff.get_ref()).unwrap()).unwrap();
         assert_eq!((png.width(), png.height()), (3, 2));

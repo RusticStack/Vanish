@@ -46,8 +46,18 @@ fn database(path: &Path, sql: &str) -> Connection {
 }
 
 fn git(folder: &Path, arguments: &[&str]) {
-    let who = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
-    let done = Command::new("git").current_dir(folder).args(who).args(arguments).output().unwrap();
+    let who = [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.invalid",
+    ];
+    let done = Command::new("git")
+        .current_dir(folder)
+        .args(who)
+        .args(arguments)
+        .output()
+        .unwrap();
     assert!(done.status.success(), "{done:?}");
 }
 
@@ -96,11 +106,28 @@ impl Pc {
         let worktree = folders.path("feature");
         git(&project, &["init", "-q", "-b", "main"]);
         git(&project, &["commit", "-q", "--allow-empty", "-m", "Start"]);
-        git(&project, &["worktree", "add", "-q", "-b", "feature", worktree.to_str().unwrap()]);
+        git(
+            &project,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "feature",
+                worktree.to_str().unwrap(),
+            ],
+        );
 
-        let orca = home.join(if cfg!(windows) { "AppData/Roaming/orca" } else { ".config/orca" });
+        let orca = home.join(if cfg!(windows) {
+            "AppData/Roaming/orca"
+        } else {
+            ".config/orca"
+        });
         let account = orca.join("claude-profiles/a1/home");
-        put(&orca.join("orca-profile-index.json"), &[json!({ "activeProfileId": "local-default" })]);
+        put(
+            &orca.join("orca-profile-index.json"),
+            &[json!({ "activeProfileId": "local-default" })],
+        );
         let profile = database(
             &orca.join("profiles/local-default/profile-state.db"),
             "CREATE TABLE profile_state_documents(domain TEXT PRIMARY KEY, payload TEXT, revision INTEGER);
@@ -108,13 +135,24 @@ impl Pc {
              CREATE TABLE profile_state_document_parts(domain TEXT, part_key TEXT, payload TEXT, ordinal INTEGER);",
         );
         for (domain, payload) in [
-            ("repos", json!([{ "id": "r1", "path": project, "displayName": "Moved", "kind": "git" }])),
-            ("settings", json!({ "claudeManagedAccounts": [
+            (
+                "repos",
+                json!([{ "id": "r1", "path": project, "displayName": "Moved", "kind": "git" }]),
+            ),
+            (
+                "settings",
+                json!({ "claudeManagedAccounts": [
                 { "id": "a1", "email": "one@example.invalid", "managedAuthRuntime": "host" },
-            ] })),
+            ] }),
+            ),
         ] {
             let row = (domain, payload.to_string());
-            profile.execute("INSERT INTO profile_state_documents VALUES (?1, ?2, 7)", row).unwrap();
+            profile
+                .execute(
+                    "INSERT INTO profile_state_documents VALUES (?1, ?2, 7)",
+                    row,
+                )
+                .unwrap();
         }
         let bound = json!({
             "providerHandleChain": [{ "handle": { "sessionId": CLAUDE } }],
@@ -124,35 +162,58 @@ impl Pc {
             &orca.join("agent-session-domain.db"),
             "CREATE TABLE agent_session_records(session_id TEXT, record_json TEXT);",
         )
-        .execute("INSERT INTO agent_session_records VALUES ('one', ?1)", [bound.to_string()])
+        .execute(
+            "INSERT INTO agent_session_records VALUES ('one', ?1)",
+            [bound.to_string()],
+        )
         .unwrap();
 
         for (id, request) in [(CLAUDE, "Ask Claude"), (OPEN, "Still open")] {
-            put(&home.join(format!(".claude/projects/demo/{id}.jsonl")), &[
-                json!({ "type": "user", "sessionId": id, "cwd": project,
+            put(
+                &home.join(format!(".claude/projects/demo/{id}.jsonl")),
+                &[
+                    json!({ "type": "user", "sessionId": id, "cwd": project,
                     "timestamp": "2026-01-02T03:04:05.000Z", "message": { "content": request } }),
-                json!({ "type": "assistant", "sessionId": id, "timestamp": "2026-01-02T03:04:06.000Z",
+                    json!({ "type": "assistant", "sessionId": id, "timestamp": "2026-01-02T03:04:06.000Z",
                     "message": { "model": "claude-test", "content": "Sure" } }),
-            ]);
+                ],
+            );
         }
         std::fs::create_dir_all(&account).unwrap();
         link(&account.join("projects"), &home.join(".claude/projects"));
         let open = json!({ "pid": std::process::id(), "sessionId": OPEN });
         put(&home.join(".claude/sessions/1.json"), &[open]);
-        put(&home.join(format!(".codex/sessions/2026/01/02/rollout-2026-01-02T03-04-05-{CODEX}.jsonl")), &[
-            json!({ "type": "session_meta", "payload": { "id": CODEX, "cwd": worktree, "thread_source": "user" } }),
-            json!({ "type": "event_msg", "payload": { "type": "user_message", "message": "Ask Codex" } }),
-            json!({ "type": "response_item", "payload": { "type": "message", "role": "assistant",
+        put(
+            &home.join(format!(
+                ".codex/sessions/2026/01/02/rollout-2026-01-02T03-04-05-{CODEX}.jsonl"
+            )),
+            &[
+                json!({ "type": "session_meta", "payload": { "id": CODEX, "cwd": worktree, "thread_source": "user" } }),
+                json!({ "type": "event_msg", "payload": { "type": "user_message", "message": "Ask Codex" } }),
+                json!({ "type": "response_item", "payload": { "type": "message", "role": "assistant",
                 "content": [{ "type": "output_text", "text": "Sure" }] } }),
-        ]);
+            ],
+        );
         let agy = home.join(".gemini/antigravity-cli");
-        put(&agy.join(format!("brain/{AGY}/.system_generated/logs/transcript.jsonl")), &[
-            json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+        put(
+            &agy.join(format!(
+                "brain/{AGY}/.system_generated/logs/transcript.jsonl"
+            )),
+            &[
+                json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
                 "content": "<USER_REQUEST>\nAsk Antigravity\n</USER_REQUEST>" }),
-            json!({ "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "content": "Sure" }),
-        ]);
+                json!({ "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", "content": "Sure" }),
+            ],
+        );
         put(&agy.join(format!("conversations/{AGY}.db")), &[]);
-        let uri = format!("file:///{}", project.to_str().unwrap().replace('\\', "/").trim_start_matches('/'));
+        let uri = format!(
+            "file:///{}",
+            project
+                .to_str()
+                .unwrap()
+                .replace('\\', "/")
+                .trim_start_matches('/')
+        );
         database(
             &agy.join("conversation_summaries.db"),
             "CREATE TABLE conversation_summaries(conversation_id TEXT, title TEXT, workspace_uris TEXT,
@@ -179,9 +240,20 @@ impl Pc {
         std::fs::create_dir_all(owner.path().join("home/.claude/projects")).unwrap();
         for name in ["codex", "agy", "claude", "gh", "npm", "orca"] {
             let started = owner.path().join(format!("{name} was started"));
-            install(owner.path(), name, &format!("echo > \"{}\"", started.display()));
+            install(
+                owner.path(),
+                name,
+                &format!("echo > \"{}\"", started.display()),
+            );
         }
-        Self { folders, owner, log, project, worktree, account }
+        Self {
+            folders,
+            owner,
+            log,
+            project,
+            worktree,
+            account,
+        }
     }
 
     /// As if whoever runs the test started Vanish in a terminal of their own Orca.
@@ -195,7 +267,13 @@ impl Pc {
                 .env("VANISH_FAKE_PROGRAMS", self.folders.root.path())
                 .env("PATH", std::env::join_paths(path).unwrap())
                 .env("ORCA_PANE_KEY", "pane");
-            for name in ["HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"] {
+            for name in [
+                "HOME",
+                "USERPROFILE",
+                "APPDATA",
+                "LOCALAPPDATA",
+                "XDG_CONFIG_HOME",
+            ] {
                 command.env(name, &home);
             }
             for name in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "VANISH_HOME"] {
@@ -207,25 +285,34 @@ impl Pc {
     /// The conversations the programs opened, oldest first.
     fn opened(&self) -> Vec<Value> {
         let log = std::fs::read_to_string(&self.log).unwrap();
-        log.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
+        log.lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
     }
 }
 
 fn same_folder(shown: &Value, folder: &Path) -> bool {
     let key = |path: &str| path.replace('\\', "/").trim_end_matches('/').to_lowercase();
-    shown.as_str().is_some_and(|shown| key(shown) == key(folder.to_str().unwrap()))
+    shown
+        .as_str()
+        .is_some_and(|shown| key(shown) == key(folder.to_str().unwrap()))
 }
 
 /// The outcome of each item, by its key.
 fn import(peer: &Peer, choices: Value) -> Vec<(String, Value)> {
     let choices: OrcaChoices = serde_json::from_value(choices).unwrap();
-    let mut feed = peer.client.watch::<m::OrcaImport>(peer.key.clone(), &choices);
+    let mut feed = peer
+        .client
+        .watch::<m::OrcaImport>(peer.key.clone(), &choices);
     let (began, mut report) = (Instant::now(), Vec::new());
     loop {
         match feed.try_next() {
             Some(FeedEvent::Value(progress)) => {
                 for item in &progress.items {
-                    report.push((item.key.clone(), serde_json::to_value(&item.outcome).unwrap()));
+                    report.push((
+                        item.key.clone(),
+                        serde_json::to_value(&item.outcome).unwrap(),
+                    ));
                 }
                 assert_eq!(progress.done, report.len() as u64);
                 if progress.done == progress.total {
@@ -236,13 +323,18 @@ fn import(peer: &Peer, choices: Value) -> Vec<(String, Value)> {
             Some(FeedEvent::Restarted) => panic!("the import started twice"),
             None => std::thread::sleep(Duration::from_millis(10)),
         }
-        assert!(began.elapsed() < PATIENCE, "the import does not end: {report:?}");
+        assert!(
+            began.elapsed() < PATIENCE,
+            "the import does not end: {report:?}"
+        );
     }
 }
 
 fn outcome<'a>(report: &'a [(String, Value)], key: &str) -> &'a str {
     let found = report.iter().find(|(held, _)| held == key);
-    found.unwrap_or_else(|| panic!("no {key}: {report:?}")).1["type"].as_str().unwrap()
+    found.unwrap_or_else(|| panic!("no {key}: {report:?}")).1["type"]
+        .as_str()
+        .unwrap()
 }
 
 fn wait<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
@@ -259,13 +351,17 @@ fn wait<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
 /// The chat with this title in the list, as `(id, row)`.
 fn listed(peer: &Peer, title: &str) -> Option<(String, Value)> {
     let server = peer.client.server(&peer.key)?;
-    let row = server.chats.threads.values().find(|thread| thread.title == title)?;
+    let row = server
+        .chats
+        .threads
+        .values()
+        .find(|thread| thread.title == title)?;
     let row = serde_json::to_value(&**row).unwrap();
     Some((row["id"].as_str().unwrap().to_owned(), row))
 }
 
 /// Everything said in the chat, once the program's answer is there.
-fn talk(peer: &Peer, thread: &str, text: &str, answer: &str) -> Vec<String> {
+fn talk(peer: &Peer, thread: &str, text: &str, program: &str) -> Vec<String> {
     let key = ChatKey::new(peer.key.clone(), thread);
     peer.client.open_chat(key.clone());
     peer.call::<m::DispatchCommand>(json!({
@@ -282,12 +378,17 @@ fn talk(peer: &Peer, thread: &str, text: &str, answer: &str) -> Vec<String> {
     .unwrap();
     let mut said = Vec::new();
     let began = Instant::now();
-    while !said.iter().any(|text: &String| text.contains(answer)) {
+    // Antigravity gets Vanish's instructions before the first message.
+    let heard = format!("{program} heard");
+    while !said.iter().any(|said: &String| said.starts_with(&heard) && said.ends_with(text)) {
         let chat = peer.client.chat(&key);
         assert!(began.elapsed() < PATIENCE, "no answer: {chat:#?}");
         let data = chat.and_then(|chat| chat.data.clone());
         said = data.map_or_else(Vec::new, |data| {
-            data.messages.values().map(|message| message.text.clone()).collect()
+            data.messages
+                .values()
+                .map(|message| message.text.clone())
+                .collect()
         });
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -308,7 +409,11 @@ fn chats_from_orca_go_on_in_their_own_programs() {
     assert_eq!(found["chats"].as_array().unwrap().len(), 4, "{found:#}");
     let project = found["projects"][0]["key"].as_str().unwrap();
     let chat = |provider: &str, id: &str| format!("chat:{provider}:{id}");
-    let own = found["accounts"].as_array().unwrap().iter().find(|a| a["inOrcaFolder"] == true);
+    let own = found["accounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["inOrcaFolder"] == true);
     assert_eq!(own.unwrap()["key"], "account:claude:a1");
 
     let choices = json!({ "items": { chat("claude", OPEN): "copy" } });
@@ -332,10 +437,17 @@ fn chats_from_orca_go_on_in_their_own_programs() {
     }
     let present = scan()["present"].clone();
     for key in &taken {
-        assert!(present.as_array().unwrap().contains(&json!(key)), "{key}: {present}");
+        assert!(
+            present.as_array().unwrap().contains(&json!(key)),
+            "{key}: {present}"
+        );
     }
     let settings = peer.call::<m::ServerGetSettings>(json!({})).unwrap();
-    assert_eq!(settings["providerInstances"].as_object().unwrap().len(), 2, "{settings:#}");
+    assert_eq!(
+        settings["providerInstances"].as_object().unwrap().len(),
+        2,
+        "{settings:#}"
+    );
 
     // They are in the list, settled, and each goes on where it was.
     let start = |title: &str| wait(title, || listed(&peer, title));
@@ -347,7 +459,7 @@ fn chats_from_orca_go_on_in_their_own_programs() {
     ] {
         let (id, row) = start(title);
         assert_eq!(row["settledOverride"], "settled", "{row:#}");
-        let said = talk(&peer, &id, "go on", &format!("{name} heard go on"));
+        let said = talk(&peer, &id, "go on", name);
         assert!(said.iter().any(|text| text == title), "{said:?}");
         assert!(said.iter().any(|text| text == "Sure"), "{said:?}");
         let opened = pc.opened();
@@ -369,7 +481,10 @@ fn chats_from_orca_go_on_in_their_own_programs() {
             (_, "agy") => {
                 let gemini = pc.folders.path("home").join(".gemini");
                 let line = entry["argv"].as_array().unwrap();
-                assert!(line.iter().any(|argument| same_folder(argument, &gemini)), "{entry:#}");
+                assert!(
+                    line.iter().any(|argument| same_folder(argument, &gemini)),
+                    "{entry:#}"
+                );
                 assert!(line.contains(&json!("antigravity-cli")), "{entry:#}");
             }
             // The program's own default folder: its variable is not set.
@@ -384,12 +499,17 @@ fn chats_from_orca_go_on_in_their_own_programs() {
         json!({ "type": "thread.delete", "commandId": "command:delete", "threadId": id }),
     )
     .unwrap();
-    wait("deleted", || listed(&peer, "Ask Antigravity").is_none().then_some(()));
+    wait("deleted", || {
+        listed(&peer, "Ask Antigravity").is_none().then_some(())
+    });
     let gone = chat("antigravity", AGY);
     assert_eq!(scan()["removed"], json!([gone]));
     let third = import(&peer, choices);
     assert_eq!(outcome(&third, &gone), "skipped");
-    assert!(third.iter().all(|(_, outcome)| outcome["type"] != "added"), "{third:?}");
+    assert!(
+        third.iter().all(|(_, outcome)| outcome["type"] != "added"),
+        "{third:?}"
+    );
     let fourth = import(&peer, json!({ "items": { gone.clone(): "take" } }));
     assert_eq!(outcome(&fourth, &gone), "added");
     let (again, _) = start("Ask Antigravity");

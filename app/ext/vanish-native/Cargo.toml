@@ -7,6 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
+base64 = "0.22"
 indexmap = "2"
 jiff = "1"
 nsh-core = "0.11.0"
@@ -18,3 +19,10 @@ vanish-client = { path = "../../../rust/crates/vanish-client" }
 vanish-launch = { path = "../../../rust/crates/vanish-launch" }
 vanish-machines = { path = "../../../rust/crates/vanish-machines" }
 vanish-timeline = { path = "../../../rust/crates/vanish-timeline" }
+
+# The connection that outlives the screen (src/android.rs).
+[target.'cfg(target_os = "android")'.dependencies]
+libc = "0.2"
+log = "0.4"
+ndk-context = "0.1.1"
+nsh-platform-android = { version = "0.11.0", default-features = false }

@@ -71,6 +71,7 @@ use crate::lifecycle::Lifecycle;
 use crate::methods::machine::Machine;
 use crate::methods::providers;
 use crate::replay::{self, Accounts, Replay};
+use crate::repositories::Repositories;
 use crate::rpc::{Connection, blocking};
 use crate::stopping::Stopping;
 use crate::tools::{Offer, Tools};
@@ -164,6 +165,7 @@ pub(crate) struct Server {
     pub(crate) stopping: Stopping,
     pub(crate) intake: Intake,
     pub(crate) projects: Projects,
+    pub(crate) repositories: Arc<Repositories>,
     pub(crate) workspaces: Workspaces,
     pub(crate) identities: Arc<RepositoryIdentities>,
     pub(crate) providers: Providers,
@@ -373,7 +375,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         &paths,
     ));
     let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
-    let core = Core::new(&records, &disk, Arc::clone(&identities));
+    let repositories = Arc::new(Repositories::new(Arc::clone(&identities)));
+    let core = Core::new(&records, &disk, Arc::clone(&repositories));
     let threads = Threads::new(
         core.env.clone(),
         Arc::clone(&core.dispatcher) as _,
@@ -487,6 +490,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         scheduled: scheduled.clone(),
         preparing,
         setup_scripts: setup_scripts.clone(),
+        providers: providers.clone(),
         stop: stop.clone(),
     };
     let policy = Arc::new(Policy {
@@ -595,6 +599,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         core,
         assets,
         launch_host,
+        repositories,
         machine: Arc::new(machine),
         secrets,
         asked_to_end: Notify::new(),
@@ -621,6 +626,13 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         Arc::new(SystemClock),
         wake,
     ));
+    server.spawn({
+        let server = Arc::clone(&server);
+        async move {
+            let (records, streams) = (server.records.clone(), Arc::clone(&server.core.streams));
+            server.repositories.run(records, streams, server.projects.clone()).await;
+        }
+    });
     server.spawn(awake::run(server.records.clone(), Arc::clone(&server.settings)));
     server.spawn({
         let secrets = Arc::clone(&server.secrets);
@@ -764,9 +776,15 @@ fn start_core(server: &Arc<Server>, replay: bool) -> [JoinHandle<()>; 2] {
     });
     let reactors = Arc::clone(&server.core.reactors);
     let mut changes = server.settings.subscribe();
+    let (settings, workflows) = (Arc::clone(&server.records.settings), server.workflows.clone());
     server.spawn(async move {
+        let mut enabled = settings.settings().workflows_enabled;
         while !matches!(changes.recv().await, Err(RecvError::Closed)) {
             reactors.settings_changed();
+            let now = settings.settings().workflows_enabled;
+            if std::mem::replace(&mut enabled, now) != now {
+                workflows.settings_changed();
+            }
         }
     });
     accounts

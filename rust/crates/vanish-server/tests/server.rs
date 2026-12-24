@@ -9,13 +9,13 @@ mod fakes;
 #[path = "common/peer.rs"]
 mod peer;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::Folders;
 use peer::Peer;
 use serde_json::{Value, json};
-use vanish_client::contracts::{GitActionProgressEvent, methods as m};
-use vanish_client::{ChatKey, FeedEvent};
+use vanish_client::contracts::methods as m;
+use vanish_client::ChatKey;
 
 #[test]
 fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
@@ -250,6 +250,9 @@ fn a_chat_starts_in_a_worktree_of_its_own() {
 #[cfg(debug_assertions)]
 #[test]
 fn short_texts_come_from_the_users_program() {
+    use vanish_client::FeedEvent;
+    use vanish_client::contracts::GitActionProgressEvent;
+
     let folders = Folders::new();
     let (project, log) = (folders.path("project"), folders.path("log"));
     git(&project, &["init", "-q", "-b", "main"]);
@@ -278,7 +281,7 @@ fn short_texts_come_from_the_users_program() {
     }))
     .unwrap();
 
-    let began = std::time::Instant::now();
+    let began = Instant::now();
     let folder = loop {
         let chat = peer.call::<m::GetThreadProjection>(json!({ "threadId": "thread-one" }));
         let thread = chat.unwrap()["thread"].clone();
@@ -301,7 +304,7 @@ fn short_texts_come_from_the_users_program() {
         "threadId": "thread-one",
     }));
     let mut feed = peer.client.perform::<m::GitRunStackedAction>(peer.key.clone(), &commit.unwrap());
-    let began = std::time::Instant::now();
+    let began = Instant::now();
     loop {
         match feed.try_next() {
             Some(FeedEvent::Value(GitActionProgressEvent::ActionFinished(_))) => break,
@@ -324,6 +327,36 @@ fn short_texts_come_from_the_users_program() {
     asked.sort_by_key(Value::to_string);
     let title = json!(["title", "needsRefinement"]);
     assert_eq!(asked, [json!(["branch"]), json!(["subject", "body"]), title], "{log}");
+}
+
+/// The list comes at once; which repository a project belongs to is asked beside it and told after.
+#[test]
+fn a_started_server_finds_the_repository_of_a_project() {
+    let folders = Folders::new();
+    let project = folders.path("project");
+    git(&project, &["init", "-q", "-b", "main"]);
+    git(&project, &["remote", "add", "origin", "https://github.com/example/one.git"]);
+    let program = folders.start();
+    Peer::connect(&program).create_project(&project);
+    program.end();
+
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let began = Instant::now();
+    let found = || {
+        let server = peer.client.server(&peer.key)?;
+        let identity = server.chats.projects.values().next()?.repository_identity.clone();
+        identity.flatten().map(|identity| identity.canonical_key.to_string())
+    };
+    loop {
+        if let Some(key) = found() {
+            assert_eq!(key, "github.com/example/one");
+            break;
+        }
+        assert!(began.elapsed() < Duration::from_secs(60), "no repository");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    program.end();
 }
 
 #[test]

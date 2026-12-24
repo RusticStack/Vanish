@@ -40,6 +40,9 @@ impl Service for Connection {
     async fn call(self: Arc<Self>, request: Request, sink: Sink) -> Exit {
         if CoreStreams::METHODS.iter().any(|tag| *tag == request.tag) {
             let streams = Arc::clone(&self.server.core.streams);
+            if request.tag == Method::SubscribeShell.name() {
+                self.server.repositories.look();
+            }
             // Boxed, so that the other requests do not carry its state around.
             return Box::pin(streams.call(request, sink)).await;
         }

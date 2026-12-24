@@ -1,0 +1,71 @@
+//! Mermaid diagrams, drawn in the app's own colors.
+
+use std::sync::LazyLock;
+use std::time::Duration;
+
+use merman::theme::{Appearance, ThemeCompiler, ThemeSelection};
+use merman::{OperationControl, RenderOutput, RenderRequest, Renderer, SvgRequest};
+
+/// A diagram with more text than this is not drawn.
+const MOST: usize = 200_000;
+/// Drawing one stops after this.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// The colors and forms of `theme.json`; the diagram lies on whatever is behind it.
+const LOOK: &[u8] = br##"{
+  "schema_version": 2,
+  "extends": "studio",
+  "typography": { "sans": ["Segoe UI", "Noto Sans", "DejaVu Sans", "sans-serif"], "base_size_px": 14 },
+  "form": { "radius": 6, "container_radius": 8, "elevation": "flat" },
+  "appearances": {
+    "dark": {
+      "seed": { "canvas": "#000000", "surface": "#161616", "ink": "#F5F5F5", "accent": "#51A2FF" },
+      "roles": {
+        "surface.container": "#0B0B0B",
+        "stroke.border": "#5C5C5C",
+        "stroke.connector": "#A1A1A1",
+        "text.muted": "#A1A1A1"
+      }
+    }
+  }
+}"##;
+
+static THEME: LazyLock<Option<ThemeSelection>> = LazyLock::new(|| {
+    let theme = ThemeCompiler::new()
+        .compile_json(LOOK, Some(Appearance::Dark))
+        .ok()?;
+    Some(ThemeSelection::compiled(theme))
+});
+
+/// The diagram as an SVG image. The error is the text for the user.
+pub fn draw(source: &str) -> Result<String, String> {
+    if source.len() > MOST {
+        return Err("The diagram is too large.".to_owned());
+    }
+    let mut request = SvgRequest::default();
+    if let Some(theme) = &*THEME {
+        request = request.with_native_theme(theme.clone());
+    }
+    request.pipeline = Some(merman::svg::SvgPipeline::resvg_safe());
+    let control = OperationControl::new().with_deadline(PATIENCE);
+    let answer = Renderer::new().render(RenderRequest::svg(source, control, request));
+    match answer.map_err(|error| error.to_string())? {
+        RenderOutput::Svg(Some(svg)) => Ok(svg.svg().to_owned()),
+        _ => Err("This is no Mermaid diagram.".to_owned()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_diagram_becomes_an_image_and_nonsense_an_error() {
+        let svg = draw("flowchart LR\nA[Harbor] --> B{Free?}\nB -->|yes| C[Berth]").unwrap();
+        assert!(svg.starts_with("<svg") && svg.contains("Harbor"));
+        assert!(!svg.contains("foreignObject"));
+        assert!(draw("flowchart LR\nA[Harbor --> ").is_err());
+        assert!(draw("only words").is_err());
+        assert!(THEME.is_some());
+    }
+}

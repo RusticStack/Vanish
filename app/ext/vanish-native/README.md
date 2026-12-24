@@ -117,6 +117,10 @@ impl Terminals {
 
 `live::client()` is the client, `live::listen` calls a function with every set of changes, `live::open_chat` opens one chat and calls a function with its changes until the returned value is dropped. All on NSH's thread: do nothing slow there. A thread of your own may hold a `Feed`.
 
+### Work that goes on after a call
+
+`live::keep_running(work)` for whatever must go on after a function called from TSX has returned: await what it gives, `cancel()` it, or drop it and the work goes on. nsh's `spawn` is for native components and panics in such a call.
+
 ## The local log
 
 `Diagnostics` writes starts, normal ends and Rust panics to a local file, and tells whether the last run broke off. The panic hook is installed when the module loads and writes the message (quoted data removed, 300 characters), the place and a backtrace (16 KiB). A lock on `session.lock` tells a second instance from a run that did not end. Nothing is sent anywhere, and no chat text belongs in it. Headless tests write no log unless `VANISH_LOG_DIR` is set. A crash outside Rust leaves no entry; the next start says that the run broke off.

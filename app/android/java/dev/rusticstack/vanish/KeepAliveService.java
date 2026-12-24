@@ -1,0 +1,218 @@
+package dev.rusticstack.vanish;
+
+import android.app.Activity;
+import android.app.Application;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.pm.ServiceInfo;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.IBinder;
+
+import java.io.File;
+import java.util.HashSet;
+import java.util.Set;
+
+/**
+ * Keeps the process, and so the Rust client's connection, while no screen is shown. Here is
+ * only what Android hands to Java classes alone: the service, its notifications, the network
+ * and screen callbacks and the start of the phone. Everything else is in
+ * ext/vanish-native/src/android.rs.
+ */
+public final class KeepAliveService extends Service implements Application.ActivityLifecycleCallbacks {
+    static {
+        System.loadLibrary("nsh");
+    }
+
+    private static volatile boolean running;
+
+    /** Starts the client if there is none, and words the notification. */
+    private static native void nativeStart(Context app, boolean network);
+
+    /** Whether a network that is not a tunnel is there; Tailscale coming or going calls it too. */
+    private static native void nativeNetwork(boolean network);
+
+    private static native void nativeVisible(boolean visible);
+
+    private static native void nativeScreenOn();
+
+    private final Set<Network> networks = new HashSet<>();
+    /** Until a network that is not a tunnel was seen, what Android said at the start holds. */
+    private boolean reported;
+    private boolean assumed;
+    private final Set<Activity> screens = new HashSet<>();
+
+    private final ConnectivityManager.NetworkCallback watcher = new ConnectivityManager.NetworkCallback() {
+        @Override
+        public void onAvailable(Network network) {
+            NetworkCapabilities has = getSystemService(ConnectivityManager.class).getNetworkCapabilities(network);
+            if (has != null && !has.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                networks.add(network);
+                reported = true;
+            }
+            report();
+        }
+
+        @Override
+        public void onLost(Network network) {
+            networks.remove(network);
+            report();
+        }
+    };
+
+    private void report() {
+        nativeNetwork(reported ? !networks.isEmpty() : assumed);
+    }
+
+    private final BroadcastReceiver screenOn = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            nativeScreenOn();
+        }
+    };
+
+    private boolean watching;
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        Notification shown = ongoing(this, "Not connected yet");
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(1, shown, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING);
+        } else {
+            startForeground(1, shown);
+        }
+        running = true;
+        ConnectivityManager connectivity = getSystemService(ConnectivityManager.class);
+        assumed = connectivity.getActiveNetwork() != null;
+        // Only Rust words the notification from here on, so that an older state never overwrites a newer one.
+        nativeStart(getApplicationContext(), assumed);
+        if (!watching) {
+            watching = true;
+            // Tunnels too: Tailscale coming or going is what matters most.
+            NetworkRequest all = new NetworkRequest.Builder().removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build();
+            connectivity.registerNetworkCallback(all, watcher);
+            registerReceiver(screenOn, new IntentFilter(Intent.ACTION_SCREEN_ON));
+            getApplication().registerActivityLifecycleCallbacks(this);
+        }
+        return START_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        running = false;
+        if (watching) {
+            getSystemService(ConnectivityManager.class).unregisterNetworkCallback(watcher);
+            unregisterReceiver(screenOn);
+            getApplication().unregisterActivityLifecycleCallbacks(this);
+        }
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onActivityStarted(Activity activity) {
+        screens.add(activity);
+        nativeVisible(true);
+    }
+
+    @Override
+    public void onActivityStopped(Activity activity) {
+        screens.remove(activity);
+        nativeVisible(!screens.isEmpty());
+    }
+
+    @Override
+    public void onActivityCreated(Activity activity, Bundle state) {
+    }
+
+    @Override
+    public void onActivityResumed(Activity activity) {
+    }
+
+    @Override
+    public void onActivityPaused(Activity activity) {
+    }
+
+    @Override
+    public void onActivitySaveInstanceState(Activity activity, Bundle state) {
+    }
+
+    @Override
+    public void onActivityDestroyed(Activity activity) {
+    }
+
+    static void update(Context context, String text) {
+        if (running) {
+            context.getSystemService(NotificationManager.class).notify(1, ongoing(context, text));
+        }
+    }
+
+    static void notice(Context context, String tag, String title, String text, String link) {
+        Notification shown = builder(context, "agent", "Agents", NotificationManager.IMPORTANCE_DEFAULT)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setContentIntent(open(context, tag.hashCode(), link))
+                .setAutoCancel(true)
+                // A group of its own: Android bundles the rest, and a tap on the bundle does not say which.
+                .setGroup(tag)
+                .build();
+        context.getSystemService(NotificationManager.class).notify(tag, 2, shown);
+    }
+
+    static void cancel(Context context, String tag) {
+        context.getSystemService(NotificationManager.class).cancel(tag, 2);
+    }
+
+    private static Notification ongoing(Context context, String text) {
+        Notification.Builder kept = builder(context, "connection", "Connection", NotificationManager.IMPORTANCE_LOW)
+                .setContentTitle(text)
+                .setContentIntent(open(context, 0, "vanish://home"))
+                .setOnlyAlertOnce(true)
+                .setGroup("connection");
+        if (Build.VERSION.SDK_INT >= 31) {
+            // Held back for ten seconds by default, and then posted over whatever was said meanwhile.
+            kept.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        }
+        return kept.build();
+    }
+
+    private static Notification.Builder builder(Context context, String channel, String name, int importance) {
+        context.getSystemService(NotificationManager.class)
+                .createNotificationChannel(new NotificationChannel(channel, name, importance));
+        return new Notification.Builder(context, channel).setSmallIcon(android.R.drawable.stat_notify_sync_noanim);
+    }
+
+    private static PendingIntent open(Context context, int request, String link) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(link))
+                .setClassName(context, "com.longbridge.nsh.AppActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        return PendingIntent.getActivity(context, request, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** After a restart of the phone or an update of the app, if the connection was kept. */
+    public static final class Boot extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            File kept = new File(context.getFilesDir(), "background");
+            if (new File(kept, "background").exists() && new File(kept, "server").exists()) {
+                context.startForegroundService(new Intent(context, KeepAliveService.class));
+            }
+        }
+    }
+}

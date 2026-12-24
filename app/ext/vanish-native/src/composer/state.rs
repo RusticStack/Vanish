@@ -22,7 +22,8 @@ use super::types::{
     ComposerNotice, ComposerProvider, ComposerQueuedMessage, ComposerRequest, ComposerStatus,
     ComposerTurn,
 };
-use crate::live::{self, Listening};
+pub use crate::live::keep_running;
+use crate::live::{self, Kept, Listening};
 
 /// A chat, or the new chat of a project.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -108,7 +109,7 @@ pub struct Local {
     /// The id a new chat will get. Its secrets are kept under it before it exists.
     pub next_chat: Option<Id>,
     /// Reads again when something changes by time alone.
-    timer: Option<(i64, Spawned<()>)>,
+    timer: Option<(i64, Kept<()>)>,
     /// The newest question for suggestions.
     pub asked: u64,
     /// Screens that show this composer, and what is followed for them.
@@ -181,11 +182,6 @@ pub fn now() -> i64 {
     since.map_or(0, |since| {
         i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
     })
-}
-
-/// Runs work that must end although the screen that started it goes away.
-pub fn keep_running<T: 'static>(work: impl Future<Output = T> + 'static) -> Spawned<T> {
-    Owner::detached().run(|| spawn(work))
 }
 
 /// Hears a chat only for what the composer reads. Text that streams is not part of it.

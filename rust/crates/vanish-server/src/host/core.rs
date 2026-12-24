@@ -19,6 +19,7 @@ use vanish_core::model::{
     AppContextNote, BoxFuture, Error, ProjectRecord, SettingsSource as _,
 };
 use vanish_git::status::StatusHost as _;
+use vanish_providers::registry::Providers;
 use vanish_setup::{Observe, Outcome, SetupScripts, Trigger, resolve_scripts};
 use vanish_terminal::TerminalManager;
 use vanish_terminal::types::CloseInput;
@@ -80,6 +81,7 @@ pub(crate) struct CoreHost {
     pub(crate) scheduled: ScheduledTasks,
     pub(crate) preparing: Preparing,
     pub(crate) setup_scripts: SetupScripts,
+    pub(crate) providers: Providers,
     pub(crate) stop: CancellationToken,
 }
 
@@ -339,11 +341,23 @@ impl Host for CoreHost {
 
     fn prompt_command<'a>(
         &'a self,
-        _instance_id: &'a ProviderInstanceId,
-        _text: &'a str,
-        _sent_by_person: bool,
+        instance_id: &'a ProviderInstanceId,
+        text: &'a str,
+        sent_by_person: bool,
     ) -> BoxFuture<'a, Option<PromptCommandResult>> {
-        Box::pin(std::future::ready(None))
+        Box::pin(async move {
+            if !self.providers.is_sign_out_command(instance_id, text, false) {
+                return None;
+            }
+            if !sent_by_person {
+                return Some(Err(
+                    "Only a person can sign out of a provider from chat. Sign out in Settings."
+                        .to_owned(),
+                ));
+            }
+            let done = self.providers.sign_out(instance_id).await;
+            Some(done.map(|_| ()).map_err(|error| error.detail))
+        })
     }
 
     fn app_context<'a>(

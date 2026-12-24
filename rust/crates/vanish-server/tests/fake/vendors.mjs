@@ -91,13 +91,13 @@ function agy({ id, method, params }) {
   }
 }
 
-// `codex exec`: says "Fake <field>" for every field that is asked for.
+// `codex exec`: says "Fake <field>" for every text that is asked for.
 async function writeText() {
   const file = (flag) => argv[argv.indexOf(flag) + 1];
   const schema = JSON.parse(readFileSync(file("--output-schema"), "utf8"));
-  const fields = Object.keys(schema.properties);
-  note({ fields, prompt: await text(process.stdin) });
-  const answer = Object.fromEntries(fields.map((field) => [field, `Fake ${field}`]));
+  note({ fields: Object.keys(schema.properties), prompt: await text(process.stdin) });
+  const say = ([field, { type }]) => [field, type === "boolean" ? false : `Fake ${field}`];
+  const answer = Object.fromEntries(Object.entries(schema.properties).map(say));
   writeFileSync(file("--output-last-message"), JSON.stringify(answer));
 }
 

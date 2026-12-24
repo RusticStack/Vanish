@@ -60,7 +60,7 @@ impl Drop for Composer {
     }
 }
 
-fn client() -> Result<Rc<Client>, String> {
+fn client() -> Result<std::sync::Arc<Client>, String> {
     live::client().ok_or_else(|| OFFLINE.to_owned())
 }
 
@@ -101,7 +101,7 @@ impl Composer {
         self.shared.chat().ok_or_else(|| NO_CHAT.to_owned())
     }
 
-    fn server(&self) -> Result<(Rc<Client>, std::sync::Arc<ServerSnapshot>), String> {
+    fn server(&self) -> Result<(std::sync::Arc<Client>, std::sync::Arc<ServerSnapshot>), String> {
         let client = client()?;
         let server = client.server(&self.shared.target.server);
         server
@@ -157,7 +157,7 @@ impl Composer {
         request: String,
         command: Id,
         reply: logic::Reply<()>,
-    ) -> Spawned<Result<(), String>> {
+    ) -> live::Kept<Result<(), String>> {
         let shared = Rc::clone(&self.shared);
         keep_running(async move {
             let outcome = reply.await;
@@ -176,7 +176,7 @@ impl Composer {
         thread: &str,
         request: String,
         answer: logic::RequestAnswer,
-    ) -> Result<Option<Spawned<Result<(), String>>>, String> {
+    ) -> Result<Option<live::Kept<Result<(), String>>>, String> {
         let client = client()?;
         let Some(command) = self.begin(&request, Some(answer.value())) else {
             return Ok(None);
