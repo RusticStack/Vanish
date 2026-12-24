@@ -21,10 +21,19 @@ a live session is keyed by (session id, thread id), because Codex gives several 
 One task per live session reads its updates; an open, idle session waits on its channels and its
 one idle deadline.
 
+**When an idle session closes.** After its provider's idle time (Codex: 2 minutes, 8 while a client
+shows the thread, ended early by a new sign-in). It stays open while a turn, background work or a
+detached command runs, while a server the agent left behind listens on a port (Linux only: on
+Windows nothing leads from a detached server back to its chat), and for up to 4 hours while a
+parent agent still waits for its result. A delegated thread whose result was delivered is archived
+at the provider as it closes, so that the vendor's own programs do not list it. On Linux an idle
+session whose network is gone (its card was unplugged, or a tunnel came up or went down) is closed
+before the next turn, because its connection would hang.
+
 The server builds `Sessions::new(env, live, adapters)` and then calls:
 
 - `use_git`, `use_viewers`, `use_launches` (the same `Arc<Launches>` the effects hold),
-  `use_runtime_modes`;
+  `use_runtime_modes`, `use_machine` (agents' servers and network addresses);
 - `viewed(thread)` when a client opens a thread;
 - `use_adapters` when accounts change, with `are_working` and `close_instances` around it;
 - `continuation_requests` once, and `shutdown`.
@@ -35,9 +44,12 @@ snapshots that are still queued come before it.
 A bridge answers `has_pending_background_work` and `has_running_detached_command` without
 waiting for its update channel to be read.
 
+A usage limit counts only for the sign-in the session was opened with (`SessionLogin`): a session
+that outlived a new sign-in says nothing about the account.
+
 Proved by `tests/ingest.rs` (the recorded provider updates) and `tests/sessions.rs` (a scripted
-provider: turns, failures, close, detach, shutdown, lost work, an idle session's cost, and the
-recorded run endings and session releases).
+provider: turns, failures, close, detach, shutdown, lost work, the idle rules, an idle session's
+cost, and the recorded run endings and session releases).
 
 **Antigravity** (`sessions::acp`): `AcpAdapter::new(env, host, config)` drives the user's own
 `agy acp` through `vanish-acp`. The server implements `AcpHost`: the thread's MCP session, the
@@ -135,8 +147,9 @@ recover from a crash and 0.05 s to start after a planned stop (the ignored test 
 
 `Reactors::run` answers committed events. It starts with a pass over the rows, which it repeats
 when it falls behind the publications, so nothing below depends on memory. It waits only for known
-times (a failed wake's retry, a limit's reset). The server calls `run` after recovery and
-`settings_changed` after a settings change.
+times (a failed wake's retry, a limit's reset, a cache's end), at most 5 minutes at a time, because
+a timer stands still while the computer sleeps. The server calls `use_schedule` before and `run`
+after recovery, and `settings_changed` after a settings change.
 
 | Reaction | On | Found again after a restart by |
 |---|---|---|
@@ -154,6 +167,16 @@ times (a failed wake's retry, a limit's reset). The server calls `run` after rec
 | Tell a sender its steer was dropped | run ended | cancelled steer items of ended runs, receipt by id |
 | Agent went on by itself | `Sessions::continuation_requests` | stored at once as a queued run |
 | Usage limit: note the reset, continue | run, request, session, error item, settings | limit error items and `limitRecovery` of threads |
+| Compact an idle thread before its prompt cache ends | run completed | nothing: a restart skips it, as before |
+
+**The limit reaction starts a turn on the user's account by itself**, so it does so only when the
+setting is on when the limit is noted, at the reset the provider named, on the account the turn
+failed on, and once: the continuation is named after the failed run, arming and starting check
+everything again under the thread's lock, and a look that failed or acted is followed by a pause
+that doubles from 5 seconds to 5 minutes. No account is ever changed.
+
+Proof: `tests/reactions` runs the whole core (store, dispatcher, effects, sessions, reactions,
+recovery) over a scripted provider, each reaction live and after a restart.
 
 ## Pull requests of chats (`pulls`)
 

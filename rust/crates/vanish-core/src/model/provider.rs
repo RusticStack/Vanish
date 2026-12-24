@@ -20,8 +20,8 @@ use vanish_contracts::{
     OrchestrationV2ProviderTurn, OrchestrationV2RunStatus, OrchestrationV2RuntimeRequest,
     OrchestrationV2Subagent, OrchestrationV2TurnItem, ProviderApprovalDecision, ProviderDriverKind,
     ProviderInstanceId, ProviderSessionId, ProviderThreadId, ProviderTurnId,
-    ProviderUserInputAnswers, RawEventId, RunAttemptId, RunId, RuntimeRequestId, ThreadId,
-    TurnItemId,
+    ProviderUserInputAnswers, RawEventId, RunAttemptId, RunId, RuntimeRequestId,
+    ServerProviderAuth, ThreadId, TurnItemId,
 };
 
 use super::RuntimePolicy;
@@ -129,6 +129,21 @@ pub trait ProviderAdapter: Send + Sync {
     }
     /// Opens a new native thread, or resumes the one in `request`.
     fn open(&self, request: OpenSession) -> BoxFuture<'_, ProviderResult<Opened>>;
+    /// The sign-in the session opened last runs on. Absent when the provider cannot tell.
+    fn login(&self) -> Option<Arc<dyn SessionLogin>> {
+        None
+    }
+    /// Work stopped at a usage limit: what the account has left is worth reading again.
+    fn limit_reached(&self) {}
+}
+
+/// The sign-in a session was opened with. The account can get another one while its process runs.
+pub trait SessionLogin: Send + Sync {
+    /// Whether the account still has it. `retry_login` is the sign-in the launch queue goes by,
+    /// given for an error whose turn is still being retried.
+    fn is_current(&self, retry_login: Option<&ServerProviderAuth>) -> bool;
+    /// Waits until the account has another one.
+    fn changed(&self) -> BoxFuture<'_, ()>;
 }
 
 #[derive(Debug, Clone)]
@@ -387,6 +402,29 @@ pub trait ProviderSession: Send + Sync {
 
     fn can_resume_after_restart(&self) -> bool {
         true
+    }
+
+    /// How long an idle session stays open while a client shows its thread, when longer than
+    /// otherwise.
+    fn viewed_idle_timeout(&self) -> Option<Duration> {
+        None
+    }
+
+    /// Whether an idle session may close because the network it is connected through is gone:
+    /// not while the program is about to go on by itself.
+    fn releases_on_network_change(&self) -> bool {
+        false
+    }
+
+    /// Whether [`Self::close_and_archive`] does more than close.
+    fn can_archive(&self) -> bool {
+        false
+    }
+
+    /// Closes like [`Self::close`] and takes the conversation off the list the provider's own
+    /// programs show. Resuming it brings it back.
+    fn close_and_archive(&self) -> BoxFuture<'_, ProviderResult<()>> {
+        self.close()
     }
 
     /// How long an idle session stays open; the manager's own limit when absent.

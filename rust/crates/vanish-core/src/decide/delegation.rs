@@ -1308,6 +1308,10 @@ pub(super) fn decide(plan: &mut PlanBuilder<'_>, command: &Command) -> Result<()
                 sync_run_id.as_ref(),
                 settled_continuation_of.as_ref(),
             ),
+            ServerCommand::DelegatedTaskSessionsRelease {
+                command_id,
+                thread_id,
+            } => finalize::release_sessions(plan, command_id, thread_id),
             ServerCommand::DelegatedTaskDeliverySettle {
                 parent_thread_id,
                 run_id,

@@ -49,11 +49,13 @@ export function Code(props: {
 
   // Files
 
-  const fold = (index: number, open: boolean) => {
-    const header = rust.header(index);
+  const fold = (path: string, open: boolean) => {
+    // Not the header's own index: the list may have changed since it was drawn.
+    const index = rust.indexOf(path);
+    if (index === null) return;
     rust.setOpen(index, open);
     // The lines above the pointer are gone: stay at the file.
-    if (!open && header && untracked(top) === index) requestAnimationFrame(() => view?.scrollToFile(header.path));
+    if (!open && untracked(top) === index) requestAnimationFrame(() => view?.scrollToFile(path));
   };
   const reveal = (path: string) => {
     if (rust.reveal(path) !== null) requestAnimationFrame(() => view?.scrollToFile(path));
@@ -202,7 +204,7 @@ export function Code(props: {
       <If when={file()}>
         {(now) => {
           const status = () => statusIcons[now().status];
-          const toggle = () => fold(header.index, !now().open);
+          const toggle = () => fold(now().path, !now().open);
           // A new patch makes the headers anew: the button that was used gets the focus back.
           const useButton = () => {
             again = now().path;

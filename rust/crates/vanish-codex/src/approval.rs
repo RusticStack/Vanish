@@ -1,6 +1,6 @@
 //! Requests the server waits on: approvals, MCP elicitations and questions.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};

@@ -1,26 +1,27 @@
 //! Runs driven by a scripted provider: what a turn's updates leave in the store, how a session
 //! closes, and what a failing provider does to its run.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::net::{IpAddr, Ipv4Addr};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
+use tokio::sync::{Notify, mpsc};
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailure,
     OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2RunStatus,
     OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId, ProviderSessionId,
-    ProviderTurnId, RunId, ServerSettings, ThreadId,
+    ProviderTurnId, RunId, ServerProviderAuth, ServerSettings, ThreadId,
 };
 use vanish_core::Env;
 use vanish_core::model::{
     BoxFuture, DomainEvent, ForkInput, IngestInput, OpenSession, Opened, ProviderAdapter,
     ProviderError, ProviderErrorKind, ProviderResult, ProviderSession, Records, RequestAnswer,
-    RollbackTarget, RuntimePolicy, SteerInput, TerminalStatus, ThreadDisposition, TurnInput,
-    TurnMessage, TurnTerminal, Update,
+    RollbackTarget, RuntimePolicy, SessionLogin, SteerInput, TerminalStatus, ThreadDisposition,
+    TurnInput, TurnMessage, TurnTerminal, Update,
 };
-use vanish_core::sessions::Sessions;
+use vanish_core::sessions::{Machine, Sessions};
 use vanish_core::store::{Store, reads};
 use vanish_core::streams::Live;
 use vanish_core::testing::{FixedClock, FixedSettings, Fixture, compare, decode, time};
@@ -52,7 +53,10 @@ struct Fake {
     session: OrchestrationV2ProviderSession,
     instance_id: ProviderInstanceId,
     driver: ProviderDriverKind,
-    idle: Duration,
+    /// How long its sessions stay open idle, when they have a limit of their own.
+    idle: Option<Duration>,
+    /// Told when the account is signed in to anew.
+    signed_in: Arc<Notify>,
     closed: Arc<AtomicUsize>,
     /// The stream of the last session opened.
     stream: Arc<Mutex<Option<Sender>>>,
@@ -63,10 +67,47 @@ struct FakeSession {
     /// What [`Script::End`] reports with a failed turn.
     failure: Option<Box<OrchestrationV2ProviderFailure>>,
     running: Value,
-    idle: Duration,
+    idle: Option<Duration>,
     updates: Mutex<Option<Sender>>,
     closed: Arc<AtomicUsize>,
 }
+
+struct Login(Arc<Notify>);
+
+impl SessionLogin for Login {
+    fn is_current(&self, _: Option<&ServerProviderAuth>) -> bool {
+        true
+    }
+
+    fn changed(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.0.notified())
+    }
+}
+
+/// The computer the sessions run on.
+struct Computer {
+    serves: AtomicBool,
+    address: Mutex<IpAddr>,
+}
+
+impl Machine for Computer {
+    fn has_agent_server<'a>(&'a self, _: &'a ThreadId) -> BoxFuture<'a, bool> {
+        Box::pin(async { self.serves.load(Ordering::SeqCst) })
+    }
+
+    fn internet_address(&self) -> Option<IpAddr> {
+        self.address.lock().ok().map(|address| *address)
+    }
+
+    /// Everything but a tunnel.
+    fn are_on_network_cards(&self, addresses: &[IpAddr]) -> bool {
+        !addresses.contains(&TUNNEL)
+    }
+}
+
+const HOME: IpAddr = IpAddr::V4(Ipv4Addr::new(192, 168, 0, 7));
+const OFFICE: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 0, 0, 7));
+const TUNNEL: IpAddr = IpAddr::V4(Ipv4Addr::new(100, 64, 0, 7));
 
 impl ProviderAdapter for Fake {
     fn instance_id(&self) -> &ProviderInstanceId {
@@ -79,6 +120,10 @@ impl ProviderAdapter for Fake {
 
     fn capabilities(&self) -> OrchestrationV2ProviderCapabilities {
         self.session.capabilities.clone()
+    }
+
+    fn login(&self) -> Option<Arc<dyn SessionLogin>> {
+        Some(Arc::new(Login(Arc::clone(&self.signed_in))))
     }
 
     fn open(&self, request: OpenSession) -> BoxFuture<'_, ProviderResult<Opened>> {
@@ -187,7 +232,15 @@ impl ProviderSession for FakeSession {
     }
 
     fn idle_timeout(&self) -> Option<Duration> {
-        Some(self.idle)
+        self.idle
+    }
+
+    fn viewed_idle_timeout(&self) -> Option<Duration> {
+        Some(Duration::from_mins(8))
+    }
+
+    fn releases_on_network_change(&self) -> bool {
+        true
     }
 
     fn background_tasks_end_with_process(&self) -> bool {
@@ -325,6 +378,8 @@ struct Setup {
     instance_id: ProviderInstanceId,
     session_id: ProviderSessionId,
     closed: Arc<AtomicUsize>,
+    signed_in: Arc<Notify>,
+    computer: Arc<Computer>,
     _dir: tempfile::TempDir,
 }
 
@@ -352,7 +407,10 @@ fn recorded_start(
     Err("no recorded start of a run".into())
 }
 
-async fn setup(script: Script, idle: Duration) -> Result<Setup, Box<dyn std::error::Error>> {
+async fn setup(
+    script: Script,
+    idle: impl Into<Option<Duration>>,
+) -> Result<Setup, Box<dyn std::error::Error>> {
     let fixture = Fixture::load("ingest")?;
     let (case, input, records) = recorded_start(&fixture)?;
     let run_id = input.run_id.ok_or("run id")?;
@@ -370,7 +428,7 @@ async fn drive(
     running: Value,
     settings: Arc<ServerSettings>,
     now: DateTimeUtc,
-    idle: Duration,
+    idle: impl Into<Option<Duration>>,
 ) -> Result<Setup, Box<dyn std::error::Error>> {
     let run = records
         .runs
@@ -448,6 +506,7 @@ async fn drive(
         settings: Arc::new(FixedSettings(settings)),
     };
     let closed = Arc::new(AtomicUsize::new(0));
+    let signed_in = Arc::new(Notify::new());
     let instance_id = run.provider_instance_id.clone();
     let adapter = Fake {
         script,
@@ -457,12 +516,20 @@ async fn drive(
         driver: session.driver.clone(),
         session: session.clone(),
         instance_id: instance_id.clone(),
-        idle,
+        idle: idle.into(),
+        signed_in: Arc::clone(&signed_in),
         closed: Arc::clone(&closed),
         stream: Arc::default(),
     };
     let sessions = Sessions::new(env, Arc::new(Live::default()), vec![Arc::new(adapter)]);
+    let computer = Arc::new(Computer {
+        serves: AtomicBool::new(false),
+        address: Mutex::new(HOME),
+    });
+    sessions.use_machine(Arc::clone(&computer) as _);
     Ok(Setup {
+        signed_in,
+        computer,
         sessions,
         store,
         turn,
@@ -580,6 +647,113 @@ async fn a_turn_completes_its_run_and_the_idle_session_closes() -> Outcome {
     })
     .await?;
     assert_eq!(setup.closed.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+impl Setup {
+    /// A turn came and went.
+    async fn after_a_turn(&self) -> Outcome {
+        self.open().await?;
+        self.start().await?;
+        until(async || {
+            matches!(
+                self.run_status().await,
+                Ok(OrchestrationV2RunStatus::Completed)
+            )
+        })
+        .await?;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        Ok(())
+    }
+
+    fn is_open(&self) -> bool {
+        self.sessions.is_live(&self.session_id)
+    }
+}
+
+/// Lets time pass at once, and then the session do what it is due for.
+async fn pass(time: Duration) {
+    tokio::time::pause();
+    tokio::time::advance(time).await;
+    tokio::time::resume();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+}
+
+#[tokio::test]
+async fn a_client_that_shows_the_thread_keeps_its_session_open_longer() -> Outcome {
+    for (is_viewed, minutes) in [(false, 2), (true, 8)] {
+        let setup = setup(Script::Answer, None::<Duration>).await?;
+        setup.sessions.use_viewers(Arc::new(move |_| is_viewed));
+        setup.after_a_turn().await?;
+        for _ in 0..minutes * 2 - 1 {
+            pass(Duration::from_secs(30)).await;
+            assert!(setup.is_open(), "closed before {minutes} minutes");
+        }
+        pass(Duration::from_mins(1)).await;
+        until(async || !setup.is_open()).await?;
+    }
+    Ok(())
+}
+
+/// A session kept only for its viewer would go on with the old sign-in.
+#[tokio::test]
+async fn a_new_sign_in_ends_the_wait_for_the_viewer() -> Outcome {
+    let setup = setup(Script::Answer, None::<Duration>).await?;
+    setup.sessions.use_viewers(Arc::new(|_| true));
+    setup.after_a_turn().await?;
+    pass(Duration::from_mins(3)).await;
+    assert!(setup.is_open());
+    setup.signed_in.notify_one();
+    until(async || !setup.is_open()).await
+}
+
+#[tokio::test]
+async fn a_server_the_agent_left_running_keeps_its_session_open() -> Outcome {
+    let setup = setup(Script::Answer, Duration::from_mins(1)).await?;
+    setup.computer.serves.store(true, Ordering::SeqCst);
+    setup.after_a_turn().await?;
+    // Longer than the longest wait for work that outlives the session.
+    for _ in 0..5 {
+        pass(Duration::from_hours(1)).await;
+        assert!(setup.is_open());
+    }
+    setup.computer.serves.store(false, Ordering::SeqCst);
+    pass(Duration::from_mins(2)).await;
+    until(async || !setup.is_open()).await
+}
+
+#[tokio::test]
+async fn an_idle_session_on_a_lost_network_is_opened_anew() -> Outcome {
+    let setup = setup(Script::Answer, Duration::from_secs(600)).await?;
+    let move_to = |address: IpAddr| -> Outcome {
+        *setup.computer.address.lock().map_err(|_| "address")? = address;
+        Ok(())
+    };
+    let closed = || setup.closed.load(Ordering::SeqCst);
+    setup.after_a_turn().await?;
+    // From one card to another, connections usually live on.
+    move_to(OFFICE)?;
+    setup.open().await?;
+    assert_eq!(closed(), 0);
+    move_to(TUNNEL)?;
+    setup.open().await?;
+    assert_eq!(closed(), 1);
+    assert!(setup.is_open());
+    // The new session is connected through the tunnel.
+    setup.open().await?;
+    assert_eq!(closed(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_working_session_survives_a_network_change() -> Outcome {
+    let setup = setup(Script::Hang, Duration::from_secs(600)).await?;
+    setup.open().await?;
+    setup.start().await?;
+    *setup.computer.address.lock().map_err(|_| "address")? = TUNNEL;
+    setup.open().await?;
+    assert_eq!(setup.closed.load(Ordering::SeqCst), 0);
+    assert!(setup.is_open());
     Ok(())
 }
 
@@ -1007,7 +1181,8 @@ async fn replay_session_write(
         driver: session.driver.clone(),
         session,
         instance_id: instance_id.clone(),
-        idle: Duration::from_secs(600),
+        idle: Some(Duration::from_secs(600)),
+        signed_in: Arc::default(),
         closed,
         failure: None,
         stream: Arc::clone(&crash),
