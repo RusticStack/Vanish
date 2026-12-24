@@ -42,7 +42,7 @@ use crate::host::Fresh;
 use crate::ids::new_command;
 use crate::modes::refuse_agent_mode;
 use crate::pins::top_key;
-use crate::providers::all_descriptors;
+use crate::providers::{all_descriptors, selections};
 use crate::text::{first_line, prefix};
 
 const DEFAULT_WAIT: f64 = 30_000.0;
@@ -247,6 +247,8 @@ impl Call<'_> {
     fn reference(&self) -> Reference {
         Reference {
             thread_id: self.thread_id().clone(),
+            environment_id: None,
+            title: None,
         }
     }
 
@@ -718,14 +720,12 @@ impl Call<'_> {
             .find(|provider| provider.instance_id == selection.instance_id)
             .map(all_descriptors)
             .unwrap_or_default();
-        let held = thread
-            .model_selection
-            .options
-            .as_deref()
-            .filter(|_| thread.model_selection.instance_id == selection.instance_id);
+        let held = Some(&thread.model_selection)
+            .filter(|held| held.instance_id == selection.instance_id)
+            .map(selections);
         refuse_agent_mode(
             caller.runtime_mode,
-            selection.options.as_deref().unwrap_or_default(),
+            selections(&selection),
             &descriptors,
             held.unwrap_or_default(),
         )?;
@@ -887,7 +887,7 @@ impl Call<'_> {
             runs.retain(|run| run.status == RunStatus::Queued);
             let mut messages = Vec::with_capacity(runs.len());
             for run in &runs {
-                messages.extend(view.message(&thread, &run.user_message_id)?);
+                messages.extend(view.message(&run.user_message_id)?);
             }
             Ok(queued_runs_in_delivery_order(&runs, &messages)
                 .into_iter()
@@ -975,7 +975,7 @@ impl Call<'_> {
                     .run(&thread, &run)?
                     .filter(|run| run.status == RunStatus::Queued);
                 Ok(match queued {
-                    Some(run) => view.message(&thread, &run.user_message_id)?,
+                    Some(run) => view.message(&run.user_message_id)?,
                     None => None,
                 }
                 .map(|message| message.attachments)
