@@ -244,7 +244,8 @@ impl Process {
         }
     }
 
-    /// Asks the browser to end, so that it writes its profile, and makes it when it does not.
+    /// Asks the browser to end, so that it writes its profile, and makes it when it does not. Takes
+    /// twice `CLOSE_WITHIN` at most: a busy Windows needs seconds even for a killed process.
     pub async fn close(&self) {
         self.connection.root().post("Browser.close", Nothing {});
         self.end().await;
@@ -258,8 +259,12 @@ impl Process {
             return status.ok().and_then(|status| status.flatten());
         }
         self.stop.notify_one();
-        // The task only goes away with the runtime.
-        let _ = ended.wait_for(Option::is_some).await;
+        if tokio::time::timeout(CLOSE_WITHIN, ended.wait_for(Option::is_some))
+            .await
+            .is_err()
+        {
+            tracing::warn!(pid = self.pid, "the preview browser is still ending");
+        }
         None
     }
 

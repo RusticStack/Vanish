@@ -384,20 +384,19 @@ impl Browsers {
     }
 }
 
-/// Removes a folder a browser had. The browser's helper processes end a moment after it and hold
-/// their files on Windows until then, which nothing tells.
+/// Removes a folder a browser had. The browser's helper processes end a moment after it, on a busy
+/// computer seconds after it, and hold their files on Windows until then, which nothing tells.
 pub(crate) async fn remove_folder(path: &Path) -> io::Result<()> {
-    const TRIES: u32 = 40;
+    const WITHIN: Duration = Duration::from_secs(10);
     const PAUSE: Duration = Duration::from_millis(50);
     // Access denied, shared by another process, folder not empty: all while a file is going.
     let held =
         |error: &io::Error| cfg!(windows) && matches!(error.raw_os_error(), Some(5 | 32 | 145));
-    let mut tries = 1;
+    let began = tokio::time::Instant::now();
     loop {
         match tokio::fs::remove_dir_all(path).await {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-            Err(error) if held(&error) && tries < TRIES => {
-                tries += 1;
+            Err(error) if held(&error) && began.elapsed() < WITHIN => {
                 tokio::time::sleep(PAUSE).await;
             }
             other => return other,

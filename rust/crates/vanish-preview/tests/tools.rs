@@ -258,7 +258,8 @@ async fn the_tools_answer_as_the_typescript_server() {
             let his = json!({ "isError": step["isError"], "content": step["content"], "structured": step["structured"] });
             differences(&at, &ours.value(&mine), &theirs.value(&his), &mut found);
         }
-        tokio::time::timeout(Duration::from_secs(10), running.preview.close())
+        // Longer than closing may take: this is about the answers.
+        tokio::time::timeout(Duration::from_secs(40), running.preview.close())
             .await
             .unwrap();
     }
