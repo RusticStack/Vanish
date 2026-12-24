@@ -4,6 +4,9 @@ use serde_json::Value;
 
 use crate::workflow::Workflow;
 
+/// How the id of an [`Event::Notice`] about a held message from another session begins.
+pub const PEER_HOLD: &str = "peer-message-hold";
+
 /// One thing that happened. Events with an `id` are upserts: a later event with the same id
 /// replaces the earlier one.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,6 +58,15 @@ pub enum Event {
     OtherTurn,
     /// The process's first init message, after its `SessionStart` hooks.
     Started,
+    /// What the user might type next, predicted once a turn has ended.
+    PromptSuggestion { text: String },
+    /// A plugin's pane in the program's own terminal waits for the user, holding the turn.
+    PaneFocus { plugin: String },
+    /// The program went over to another model by itself, such as after a refusal.
+    ModelSwitched { from: String, to: String },
+    /// The session the program keeps the conversation in, as an init message names it: at the
+    /// first one and whenever it changes, such as after `/clear`.
+    Session { id: String },
     /// The `Stop` hooks blocked too often, so the turn ends without their last check.
     StopHookGaveUp,
     PromptState {

@@ -1,5 +1,6 @@
-// Orca's items as the server of this computer finds them, in the shapes of data.ts. SSH servers go
-// into the app's own list of computers; the server takes everything else.
+// What the server of this computer finds of Orca, or of Claude Code and Codex when there is no Orca,
+// in the shapes of data.ts. SSH servers go into the app's own list of computers; the server takes
+// everything else.
 import { signal, untracked } from "nsh";
 import { Machines, Orca, OrcaMove, type OrcaFinding } from "vanish-native";
 import type { OrcaChoices, OrcaData, OrcaOutcome, OrcaReport, OrcaScan, OrcaServer } from "./data";
@@ -7,10 +8,11 @@ import type { OrcaChoices, OrcaData, OrcaOutcome, OrcaReport, OrcaScan, OrcaServ
 /** How the list of computers writes the same server. */
 const addressOf = ({ host, port, user }: OrcaServer) => `${user ? `${user}@` : ""}${host}${port === 22 ? "" : `:${port}`}`;
 
-function scanOf(found: OrcaFinding): OrcaScan {
+function scanOf(from: OrcaScan["from"], found: OrcaFinding): OrcaScan {
   const known = new Set(Machines.now().machines.map((machine) => machine.address));
   const servers = found.servers.map(({ configHost, user, ...server }) => ({ ...server, ...(configHost ? { configHost } : {}), ...(user ? { user } : {}) }));
   return {
+    from,
     accounts: found.accounts.map(({ organization, ...account }) => ({ ...account, ...(organization ? { organization } : {}) })),
     servers,
     projects: found.projects,
@@ -46,14 +48,22 @@ export function nativeOrca(): OrcaData {
   /** Ends when everything has an outcome, or with `stop`. */
   const run = (move: OrcaMove, before: number) =>
     new Promise<void>((done, fail) => {
-      const follow = (state: ReturnType<OrcaMove["now"]>) => {
+      let over = false;
+      const follow = () => {
+        // Called once more on its way, the move may be gone already.
+        if (over) return;
+        const state = move.now();
         progress.set({ done: before + state.done, total: before + state.total });
+        over = state.finished || !!state.failure;
         if (state.failure) fail(new Error(state.failure));
         else if (state.finished) done();
       };
-      stop = done;
+      stop = () => {
+        over = true;
+        done();
+      };
       move.onChange(follow);
-      follow(move.now());
+      follow();
     });
 
   return {
@@ -67,8 +77,10 @@ export function nativeOrca(): OrcaData {
       phase.set("looking");
       report.set(null);
       try {
-        const found = await Orca.scan();
-        scan.set(found ? scanOf(found) : null);
+        const orca = await Orca.scan();
+        const own = orca ? null : await Orca.scanPrograms();
+        const found = orca ? scanOf("orca", orca) : own && scanOf("programs", own);
+        scan.set(found);
         phase.set(found ? "found" : "absent");
       } catch (error) {
         message.set(text(error));
@@ -81,7 +93,7 @@ export function nativeOrca(): OrcaData {
       progress.set({ done: 0, total: found.servers.length });
       const items: OrcaReport["items"][number][] = [];
       for (const server of found.servers) items.push({ kind: "server", key: server.key, outcome: await saveServer(server, choices) });
-      const move = new OrcaMove({ ...choices, items: Object.entries(choices.items).map(([key, choice]) => ({ key, choice })) });
+      const move = new OrcaMove(found.from, { ...choices, items: Object.entries(choices.items).map(([key, choice]) => ({ key, choice })) });
       try {
         await run(move, items.length);
       } finally {

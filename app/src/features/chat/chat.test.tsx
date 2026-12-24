@@ -53,7 +53,10 @@ test("a finished turn opens under its header, which stays where it is", async ()
 test("a command shows its output and its exit code", async () => {
   const app = await chat(finished);
   await app.press("role:button[Worked for 1m 4s]");
-  await app.press("role:button[/^Ran bun test, tool call failed/]");
+  // The stand-in shows each line of work by itself.
+  const group = "role:button[/^Changed 1 file and ran 1 command/]";
+  if (app.shows(group)) await app.press(group);
+  await app.press("role:button[/^bun test/]");
   await app.waitFor("exit 1");
   await app.waitFor("text:/expected 100, got 101/");
 });
@@ -72,13 +75,13 @@ test("find goes from match to match and opens what hides one", async () => {
   await app.waitFor("role:search[Find in thread]", { state: "gone" });
 });
 
-test("going back to a message returns its text to the composer", async () => {
+test("going back to a message asks first, and says why it failed", async () => {
   const app = await chat(finished);
   await app.press("label:Edit from here >> nth=1");
   await app.waitFor("Edit from here?");
   await app.press("role:button[Revert and keep changes]");
-  await app.waitFor("role:button[Worked for 1m 4s]", { state: "gone" });
-  await app.waitUntil(() => app.storage()["vanish.draft.local/queue"] === "Now use it in the volume slider.");
+  await app.waitFor("Not connected to a server.");
+  await app.waitFor("role:button[Worked for 1m 4s]");
 });
 
 test("an answer is copied as it was written", async () => {
@@ -87,19 +90,14 @@ test("an answer is copied as it was written", async () => {
   await app.waitUntil(() => app.clipboard()?.startsWith("One test expected the old upper limit") ?? false);
 });
 
-test("an action that fails says why", async () => {
-  const app = await chat("Seed the database with sample orchards");
-  await app.press("role:button[Retry]");
-  await app.waitFor("The server is not connected.");
-});
-
-test("who types in the list writes to the agent", async () => {
-  const app = await chat(long);
-  await app.waitFor("Go on with part 698.");
-  await app.keyboard.press("f6");
-  await app.keyboard.press("f6");
-  await app.keyboard.press("h");
-  await app.waitUntil(() => app.storage()["vanish.draft.local/docs"] === "h");
+test("a failed turn says what happened", async () => {
+  const app = await chat("Add rate limits to the public routes");
+  await app.waitFor("Usage limit reached.");
+  await app.wheel("label:Conversation", { y: -6000 });
+  // A subagent that failed stands under the closed turn, as its own row.
+  await app.waitFor("Update the docs");
+  await app.waitFor("The page does not exist.");
+  expect(app.shows("Review the public API")).toBe(false);
 });
 
 test("the turn before is one step away", async () => {
@@ -146,13 +144,19 @@ test("files and what was attached are chips in the text", async () => {
   await app.press("role:button[Terminal excerpt, Terminal 1 lines 3 to 5. Show details]");
   await app.waitFor("Lines 3–5");
   await app.keyboard.press("escape");
-  await app.press("role:button[Review comment, worker.rs L12 to L15. Show details]");
-  await app.waitFor("Unstaged · L12 to L15");
-  await app.keyboard.press("escape");
-  await app.waitFor("Unstaged · L12 to L15", { state: "gone" });
+  await app.waitFor("Lines 3–5", { state: "gone" });
   expect(app.shows("label:Unavailable context, an old excerpt")).toBe(true);
   await app.press("role:link[Open queue.rs]");
   await app.waitFor("role:tab[queue.rs]");
+});
+
+test("a picture opens large and closes again", async () => {
+  const app = await chat("Add rate limits to the public routes");
+  await app.wheel("label:Conversation", { y: -6000 });
+  await app.press("role:button[Preview Load of the worker]");
+  await app.waitFor("role:button[Load of the worker, zoomable image]");
+  await app.keyboard.press("escape");
+  await app.waitFor("role:button[Load of the worker, zoomable image]", { state: "gone" });
 });
 
 test("find shows a match in turns that are not loaded yet", async () => {

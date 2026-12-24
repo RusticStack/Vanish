@@ -5,6 +5,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, IsTerminal as _, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::filter::Targets;
@@ -15,6 +16,8 @@ use tracing_subscriber::util::SubscriberInitExt as _;
 const MAX_BYTES: u64 = 5 * 1024 * 1024;
 /// Older files beside the one being written.
 const OLD_FILES: usize = 3;
+/// The same panic is written again only after this long.
+const SAY_AGAIN: Duration = Duration::from_secs(24 * 60 * 60);
 /// Such as `debug`, or `info,vanish_core=trace`.
 const LEVEL_ENV: &str = "VANISH_LOG";
 
@@ -109,7 +112,10 @@ pub(crate) fn start(folder: &Path) -> io::Result<()> {
     let levels = std::env::var(LEVEL_ENV)
         .ok()
         .and_then(|levels| levels.parse::<Targets>().ok())
-        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
+        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO))
+        // Below this they write the codes and addresses of sign-ins.
+        .with_target("rmcp", LevelFilter::INFO)
+        .with_target("oauth2", LevelFilter::INFO);
     let file = tracing_subscriber::fmt::layer()
         .with_ansi(false)
         .with_writer(log);
@@ -124,8 +130,17 @@ pub(crate) fn start(folder: &Path) -> io::Result<()> {
         .is_ok();
     if started {
         let before = std::panic::take_hook();
+        let last = Mutex::new((String::new(), None::<Instant>));
         std::panic::set_hook(Box::new(move |info| {
-            tracing::error!(target: "vanish_server", "panic: {info}");
+            let text = info.to_string();
+            let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
+            // A part that is started again may panic at the same place for days.
+            let is_old = last.0 == text && last.1.is_some_and(|at| at.elapsed() < SAY_AGAIN);
+            if !is_old {
+                tracing::error!(target: "vanish_server", "panic: {text}");
+                *last = (text, Some(Instant::now()));
+            }
+            drop(last);
             before(info);
         }));
     }
@@ -141,7 +156,8 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let log = RollingFile::new(folder.path().join("server.log"), 100).unwrap();
         for number in 0..60 {
-            log.append(format!("line {number:04} ........\n").as_bytes()).unwrap();
+            log.append(format!("line {number:04} ........\n").as_bytes())
+                .unwrap();
         }
         let mut names: Vec<_> = std::fs::read_dir(folder.path())
             .unwrap()
@@ -150,7 +166,10 @@ mod tests {
             .map(|entry| entry.file_name().into_string().unwrap())
             .collect();
         names.sort();
-        assert_eq!(names, ["server.1.log", "server.2.log", "server.3.log", "server.log"]);
+        assert_eq!(
+            names,
+            ["server.1.log", "server.2.log", "server.3.log", "server.log"]
+        );
         let last = std::fs::read_to_string(folder.path().join("server.log")).unwrap();
         assert!(last.ends_with("line 0059 ........\n"));
     }

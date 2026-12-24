@@ -4,7 +4,7 @@ import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
 import { DevicePanel } from "../features/device";
 import { DiffPanel } from "../features/diff";
-import { FilesPanel } from "../features/files";
+import { AttachmentPanel, FilesPanel } from "../features/files";
 import { PreviewPanel } from "../features/preview";
 import { SubagentsPanel } from "../features/subagents";
 import { TerminalPanel } from "../features/terminal";
@@ -17,8 +17,8 @@ import { command, registerCommands, runCommand } from "./commands";
 import { focusWithin, provideKeyContext } from "./keys/context";
 import { shortcutFor } from "./keys/engine";
 import { fullPath, openNewDiff } from "./files";
-import { currentChat, route } from "./navigation";
-import { activateSurface, closeSurfaces, isUnsaved, keepSurface, moveSurface, openSurface, panel, surfaceKinds, type Surface, type SurfaceKind } from "./panels";
+import { route } from "./navigation";
+import { activateSurface, closeSurfaces, isUnsaved, keepSurface, moveSurface, openSurface, panel, panelChat, surfaceKinds, type Surface, type SurfaceKind } from "./panels";
 import { registerRegion } from "./regions";
 import { Reply } from "./Reply";
 import { Slot } from "./Slot";
@@ -48,6 +48,7 @@ const bodies: Record<SurfaceKind, (props: PanelProps) => JSX.Element> = {
   terminal: TerminalPanel,
   files: FilesPanel,
   file: FilesPanel,
+  attachment: AttachmentPanel,
   diff: DiffPanel,
   device: DevicePanel,
   subagents: SubagentsPanel,
@@ -61,7 +62,7 @@ const sideChats = () => !!command("composer.sideChat");
 /** A side chat is started by the composer of the chat on screen, a diff starts as new ones do; everything else just opens. */
 function openKind(kind: SurfaceKind) {
   if (kind === "thread") runCommand("composer.sideChat");
-  else if (kind === "diff") openNewDiff(untracked(currentChat));
+  else if (kind === "diff") openNewDiff(untracked(panelChat));
   else openSurface(kind);
 }
 
@@ -93,13 +94,18 @@ function SurfaceList() {
   );
 }
 
+function iconOf({ kind, resource, title }: Surface) {
+  if (kind === "file") return fileIcon(resource ?? title);
+  return kind === "attachment" ? fileIcon(title) : surfaceKinds[kind].icon;
+}
+
 function tabMenu(id: string): MenuEntry[] {
   const all = panel().surfaces;
   const at = all.findIndex((surface) => surface.id === id);
   const surface = all[at];
   if (!surface) return [];
   const copyPath = async () => {
-    const path = await fullPath(currentChat(), surface.resource!);
+    const path = await fullPath(panelChat(), surface.resource!);
     if ((await Clipboard.writeText(path)) === "failed") toast({ type: "error", title: "Failed to copy path" });
   };
   return [
@@ -144,7 +150,7 @@ export function RightPanel(props: { sheet?: boolean }) {
           tabs={panel().surfaces.map((surface) => ({
             id: surface.id,
             label: surface.title,
-            icon: surface.kind === "file" ? fileIcon(surface.resource ?? surface.title) : surfaceKinds[surface.kind].icon,
+            icon: iconOf(surface),
             preview: surface.preview,
             unsaved: isUnsaved(surface.id),
           }))}
@@ -190,7 +196,7 @@ export function SurfaceBody(props: { surface: Surface }) {
   const Body = bodies[untracked(() => props.surface.kind)];
   return (
     <Slot name={props.surface.title}>
-      <Body chat={currentChat()} surface={props.surface} />
+      <Body chat={panelChat()} surface={props.surface} />
     </Slot>
   );
 }

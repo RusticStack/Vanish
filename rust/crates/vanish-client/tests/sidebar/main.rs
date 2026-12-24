@@ -100,7 +100,9 @@ fn compare(script: &Path, web: &Path, first: u64, count: u64) -> Report {
         different: BTreeMap::new(),
     };
     for line in BufReader::new(node.stdout.take().unwrap()).lines() {
-        let theirs: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        // The branches that the web app makes carry its own name.
+        let line = line.unwrap().replace("\"t3/", "\"vanish/");
+        let theirs: Value = serde_json::from_str(&line).unwrap();
         let case = Case::read(&theirs);
         let mut found = Vec::new();
         if let Some(early) = answer::changed_early(&case) {

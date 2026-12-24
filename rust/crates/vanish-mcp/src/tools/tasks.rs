@@ -1,5 +1,4 @@
-//! Delegated tasks, chats started in a batch, and what a turn does with its own work
-//! (`OrchestratorMcpService.ts`).
+//! Delegated tasks, chats started in a batch, and what a turn does with its own work.
 
 use std::time::Duration;
 
@@ -45,7 +44,7 @@ pub(crate) fn stop_reason(reason: Option<&str>) -> String {
 }
 
 /// The prompt of a task with a role says so first, unless it starts with a slash command.
-fn task_prompt(task: String, role: Option<Role>) -> String {
+pub(super) fn task_prompt(task: String, role: Option<Role>) -> String {
     let slash = task.strip_prefix('/').is_some_and(|rest| {
         let name = rest.split(char::is_whitespace).next().unwrap_or_default();
         !name.is_empty() && !name.contains('/')
@@ -58,12 +57,17 @@ fn task_prompt(task: String, role: Option<Role>) -> String {
     }
 }
 
-fn wire<T: std::str::FromStr>(text: &str) -> Result<T, Failure>
+pub(super) fn wire<T: std::str::FromStr>(text: &str) -> Result<T, Failure>
 where
     T::Err: std::fmt::Display,
 {
     text.parse()
         .map_err(|error: T::Err| Failure::internal(&error))
+}
+
+/// How long `mode: "wait"` waits.
+pub(super) fn wait_limit(timeout_ms: Option<f64>) -> Duration {
+    Duration::from_secs_f64(timeout_ms.unwrap_or(DEFAULT_WAIT).clamp(1.0, MAX_WAIT) / 1000.0)
 }
 
 fn failed(what: &str, error: &Error) -> Failure {
@@ -94,14 +98,17 @@ impl Call<'_> {
             }
         };
         let run = run
-            .filter(|run| run.provider_instance_id == *self.instance_id())
+            .filter(|run| Some(&run.provider_instance_id) == self.instance_id())
             .ok_or_else(refused)?;
         let node = run.root_node_id.clone().ok_or_else(refused)?;
         Ok(ParentRun { run, node })
     }
 
     async fn task_not_found(&self, task_id: &NodeId) -> Failure {
-        let own = self.thread_id().clone();
+        let own = match self.thread_id() {
+            Ok(own) => own.clone(),
+            Err(failure) => return failure,
+        };
         let id = task_id.clone();
         let (thread, asked) = (own.clone(), id.clone());
         let read = self
@@ -113,7 +120,8 @@ impl Call<'_> {
                     .map(|task| task.thread_id);
                 let mut open = view.active_subagents(&thread)?.to_vec();
                 open.retain(|task| {
-                    task.origin == Origin::AppOwned && task.child_thread_id.is_some()
+                    task.origin == Origin::AppOwned
+                        && (task.child_thread_id.is_some() || task.remote_child.is_some())
                 });
                 Ok((owner, open))
             })
@@ -164,7 +172,7 @@ impl Call<'_> {
         match self
             .mcp
             .threads
-            .read_task(self.thread_id(), task_id)
+            .read_task(self.thread_id()?, task_id)
             .await?
         {
             Some(task) => Ok(task),
@@ -238,11 +246,11 @@ impl Call<'_> {
         let observer = self
             .active_run()
             .await?
-            .filter(|run| run.provider_instance_id == *self.instance_id());
+            .filter(|run| Some(&run.provider_instance_id) == self.instance_id());
         let command = command(json!({
             "type": "delegated_task.completion-delivery.acknowledge",
             "commandId": self.keys(None).command(operation)?,
-            "parentThreadId": self.thread_id(),
+            "parentThreadId": self.thread_id()?,
             "taskId": task_id,
             "observedByRunId": observer.map(|run| run.id),
         }))?;
@@ -259,9 +267,27 @@ impl Call<'_> {
         &self,
         input: OrchestratorMcpTaskStatusInput,
     ) -> Result<OrchestratorMcpDelegateTaskResult, Failure> {
-        self.acts().await?;
+        self.live_chat().await?;
+        if self.remote_task(&input.task_id).await?.is_some() {
+            return self.show_task_there(&input.task_id, false).await;
+        }
         let read = self.read_task(&input.task_id).await?;
         self.show_task(read, false).await
+    }
+
+    /// The result of the task wakes the caller, which does not wait for it any more.
+    pub(super) async fn wake_later(&self, task_id: &NodeId, keys: &Keys) -> Result<(), Failure> {
+        let command = command(json!({
+            "type": "delegated_task.wake-policy",
+            "commandId": keys.command("delegate-task-wake-policy")?,
+            "parentThreadId": self.thread_id()?,
+            "taskId": task_id,
+            "completionWake": "always",
+        }))?;
+        if let Err(error) = self.mcp.threads.dispatch(command).await {
+            tracing::warn!(task = %task_id, %error, "a delegated task may not wake its parent");
+        }
+        Ok(())
     }
 
     /// `mode: "wait"`. A wait that ends without a result, also one nobody waits for any more,
@@ -272,10 +298,9 @@ impl Call<'_> {
         keys: &Keys,
         timeout_ms: Option<f64>,
     ) -> Result<OrchestratorMcpDelegateTaskResult, Failure> {
-        let timeout = timeout_ms.unwrap_or(DEFAULT_WAIT).clamp(1.0, MAX_WAIT);
-        let timeout = Duration::from_secs_f64(timeout / 1000.0);
+        let timeout = wait_limit(timeout_ms);
         let waited = tokio::select! {
-            waited = self.mcp.threads.wait_task(self.thread_id(), task_id, timeout) => {
+            waited = self.mcp.threads.wait_task(self.thread_id()?, task_id, timeout) => {
                 Some(waited)
             }
             () = self.caller.cancel.cancelled() => None,
@@ -285,16 +310,7 @@ impl Call<'_> {
         {
             return self.show_task(read.clone(), false).await;
         }
-        let command = command(json!({
-            "type": "delegated_task.wake-policy",
-            "commandId": keys.command("delegate-task-wake-policy")?,
-            "parentThreadId": self.thread_id(),
-            "taskId": task_id,
-            "completionWake": "always",
-        }))?;
-        if let Err(error) = self.mcp.threads.dispatch(command).await {
-            tracing::warn!(task = %task_id, %error, "a delegated task may not wake its parent");
-        }
+        self.wake_later(task_id, keys).await?;
         match waited {
             // The client is gone: the result must not count as read.
             None => Err(Failure::unavailable()),
@@ -382,18 +398,25 @@ impl Call<'_> {
 
     pub async fn delegate_task(
         &self,
-        input: OrchestratorMcpDelegateTaskInput,
-    ) -> Result<OrchestratorMcpDelegateTaskResult, Failure> {
-        let parent = self.acts().await?;
-        let target = input.target.map(|target| target.0);
+        mut input: OrchestratorMcpDelegateTaskInput,
+    ) -> Result<OrchestratorMcpDelegateTaskResult, ToolError> {
+        let parent = self.live_chat().await?;
+        let target = input.target.take().map(|target| target.0);
+        let here = self.mcp.host.environment_id();
+        if let Some(target) = &target
+            && let Some(there) = target.environment_id.as_ref().filter(|id| **id != here)
+        {
+            return self.delegate_there(there, target, &parent, input).await;
+        }
         if target
             .as_ref()
             .and_then(|target| target.project_id.as_ref())
             .is_some_and(|project| *project != parent.project_id)
         {
             return Err(Failure::invalid(
-                "A task runs in this thread's project. Omit target.projectId.",
-            ));
+                "A local task runs in this thread's project. Omit target.projectId, or pass target.environmentId to run it in that environment's project.",
+            )
+            .into());
         }
         let owner = self
             .parent_run(
@@ -463,7 +486,8 @@ impl Call<'_> {
             return Err(Failure::new(
                 Code::OrchestrationError,
                 "Delegated task command did not produce a task projection.",
-            ));
+            )
+            .into());
         };
         if let Some(child) = &task.child_thread_id
             && let Some(run) = created_run(&result, child)
@@ -475,10 +499,10 @@ impl Call<'_> {
                 .await;
         }
         if waits {
-            return self.await_task(&task.id, &keys, input.timeout_ms).await;
+            return Ok(self.await_task(&task.id, &keys, input.timeout_ms).await?);
         }
         let read = self.read_task(&task.id).await?;
-        self.show_task(read, false).await
+        Ok(self.show_task(read, false).await?)
     }
 
     /// Refuses when the task's chat or one below it runs in modes above the caller's.
@@ -510,8 +534,15 @@ impl Call<'_> {
         &self,
         input: OrchestratorMcpTaskCancelInput,
     ) -> Result<OrchestratorMcpTaskCancelResult, Failure> {
-        let parent = self.acts().await?;
+        let parent = self.live_chat().await?;
         let task_id = &input.task_id;
+        if let Some(task) = self.remote_task(task_id).await? {
+            self.cancel_there(&task, input.reason.as_deref()).await?;
+            return Ok(OrchestratorMcpTaskCancelResult {
+                task_id: task_id.clone(),
+                status: CancelStatus::CancelRequested,
+            });
+        }
         let current = self.read_task(task_id).await?;
         let child = &current.child.id;
         let keys = self.keys(input.client_request_id.as_deref());
@@ -577,7 +608,7 @@ impl Call<'_> {
         let command = command(json!({
             "type": "delegated_task.completion-delivery.dispose",
             "commandId": keys.command("cancel-task-completion-delivery")?,
-            "parentThreadId": self.thread_id(),
+            "parentThreadId": self.thread_id()?,
             "taskId": task_id,
         }))?;
         self.mcp
@@ -604,7 +635,7 @@ impl Call<'_> {
         let (task_id, child) = (&task.task.id, &task.child.id);
         threads
             .cancel_task(
-                self.thread_id(),
+                self.thread_id()?,
                 task_id,
                 child,
                 keys.command("cancel-task")?,
@@ -630,7 +661,7 @@ impl Call<'_> {
         // the caller's later messages and held ones included.
         let (id, parent, asked, own_run) = (
             child.clone(),
-            self.thread_id().clone(),
+            self.thread_id()?.clone(),
             task_id.clone(),
             task.child_run.as_ref().map(|run| run.id.clone()),
         );
@@ -685,7 +716,7 @@ impl Call<'_> {
         let command = command(json!({
             "type": "subagent.stop",
             "commandId": keys.command("cancel-task-orphan")?,
-            "threadId": self.thread_id(),
+            "threadId": self.thread_id()?,
             "runId": run,
             "subagentId": task.id,
         }))?;
@@ -707,7 +738,7 @@ impl Call<'_> {
         &self,
         input: OrchestratorMcpCreateThreadsInput,
     ) -> Result<OrchestratorMcpCreateThreadsResult, Failure> {
-        let parent = self.acts().await?;
+        let parent = self.live_chat().await?;
         let refusal = "Thread creation requires an active run owned by this MCP provider session.";
         if parent.active_run_id.is_none() {
             return Err(Failure::new(Code::ParentNotActive, refusal));
@@ -860,7 +891,7 @@ impl Call<'_> {
         index: usize,
         mut message: Value,
     ) -> Result<(), Failure> {
-        let parent = self.reads().await?;
+        let parent = self.chat().await?;
         message["type"] = json!("message.dispatch");
         message["createdBy"] = json!("agent");
         message["creationSource"] = json!("mcp");
@@ -892,12 +923,12 @@ impl Call<'_> {
     /// Claude Code can start a turn by itself before its run is known here, so a check for a
     /// live run would refuse the mark.
     pub async fn background_wait(&self, input: BackgroundWait) -> Result<Value, ToolError> {
-        self.reads().await?;
+        self.chat().await?;
         let marked = self
             .mcp
             .threads
             .await_background_tasks(
-                self.thread_id(),
+                self.thread_id()?,
                 input.task_ids,
                 input.waiting.unwrap_or(true),
                 input.needs_user_action == Some(true),
@@ -907,7 +938,7 @@ impl Call<'_> {
     }
 
     pub async fn send_to_user(&self, input: ToUser) -> Result<Value, ToolError> {
-        self.acts().await?;
+        self.live_chat().await?;
         Ok(json!({
             "sentMessage": input.message,
             "message": "Shown to the user. Don't repeat it.",
@@ -915,17 +946,12 @@ impl Call<'_> {
     }
 
     pub async fn submit_output(&self, input: SubmitOutput) -> Result<Value, ToolError> {
-        self.acts().await?;
+        self.live_chat().await?;
         let id = CommandId::new(format!("mcp:{}", uuid())).map_err(|e| Failure::internal(&e))?;
         let run = self
             .mcp
             .threads
-            .submit_output(
-                self.thread_id(),
-                id,
-                &input.json,
-                vanish_workflows::schema::validate,
-            )
+            .submit_output(self.thread_id()?, id, &input.json)
             .await?;
         Ok(json!({ "runId": run }))
     }

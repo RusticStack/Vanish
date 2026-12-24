@@ -36,7 +36,7 @@ use vanish_contracts::{
     OrchestrationV2StreamingCapabilities, OrchestrationV2SubagentCapabilities,
     OrchestrationV2ThreadCapabilities, OrchestrationV2ToolCapabilities,
     OrchestrationV2TurnCapabilities, ProviderDriverKind, ProviderInstanceId, ProviderThreadId,
-    ProviderTurnId,
+    ProviderTurnId, ThreadId,
 };
 
 pub use message::Skill;
@@ -85,6 +85,21 @@ pub trait ClaudeApp: McpSessions {
     /// The model and options of a selection, from the model catalog.
     fn model(&self, selection: &ModelSelection) -> CompiledModel {
         CompiledModel::plain(selection)
+    }
+
+    /// The catalog's slug for a model the program names by its id.
+    fn model_slug(&self, reported: &str) -> String {
+        reported.to_owned()
+    }
+
+    /// Says how the program of a thread is started, such as in a control group of its own.
+    fn place<'a>(
+        &'a self,
+        thread_id: &'a ThreadId,
+        options: vanish_claude::SessionOptions,
+    ) -> BoxFuture<'a, vanish_claude::SessionOptions> {
+        let _ = thread_id;
+        Box::pin(std::future::ready(options))
     }
 
     /// The program reported a subscription window, during a turn or between turns.
@@ -185,6 +200,10 @@ impl ClaudeAdapter {
                 thread.provider_session_id = Some(request.provider_session_id.clone());
                 thread.status = OrchestrationV2ProviderThreadStatus::Idle;
                 thread.updated_at = now;
+                // The core's record of a new chat names no conversation yet.
+                thread
+                    .native_thread_ref
+                    .get_or_insert_with(|| strong_ref(&self.driver, &native_id));
                 thread
             }
             None => new_thread(
@@ -408,6 +427,22 @@ impl ProviderSession for ClaudeSession {
         self.ask(|answer| Command::ApplyTitle(title, answer))
     }
 
+    fn start_mcp_sign_in(&self, server: String) -> BoxFuture<'_, ProviderResult<Option<String>>> {
+        self.ask(|answer| Command::StartMcpSignIn(server, answer))
+    }
+
+    fn complete_mcp_sign_in(
+        &self,
+        server: String,
+        callback_url: String,
+    ) -> BoxFuture<'_, ProviderResult<()>> {
+        self.ask(|answer| Command::CompleteMcpSignIn(server, callback_url, answer))
+    }
+
+    fn reconnect_mcp_server(&self, server: String) -> BoxFuture<'_, ProviderResult<()>> {
+        self.ask(|answer| Command::ReconnectMcpServer(server, answer))
+    }
+
     fn await_background_tasks(
         &self,
         task_ids: Vec<String>,
@@ -415,6 +450,11 @@ impl ProviderSession for ClaudeSession {
         needs_user_action: bool,
     ) -> BoxFuture<'_, ProviderResult<Vec<String>>> {
         self.ask(move |answer| Command::AwaitTasks(task_ids, awaited, needs_user_action, answer))
+    }
+
+    fn needs_own_turn(&self, text: String) -> BoxFuture<'_, bool> {
+        let needed = self.ask(|answer| Command::NeedsOwnTurn(text, answer));
+        Box::pin(async move { needed.await.unwrap_or(false) })
     }
 
     fn has_pending_background_work(&self) -> BoxFuture<'_, bool> {

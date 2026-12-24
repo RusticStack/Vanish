@@ -32,7 +32,7 @@ pub use send::{Delivery, Send, SendMode, Sent};
 pub use settle::Settled;
 pub use stop::{Interrupt, Interrupted, StopTasks};
 pub use task::{TaskRead, TaskReport, TaskState};
-pub use wait::{Wait, Waited};
+pub use wait::{Wait, Waited, question_digest};
 
 pub use crate::decide::task_result::is_terminal_run;
 pub use crate::recovery::notes::run_outcome;

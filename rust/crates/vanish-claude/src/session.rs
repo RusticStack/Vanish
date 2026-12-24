@@ -18,6 +18,9 @@ use crate::translate::{Decision, Out, Translator};
 
 /// Claude Code writes its transcript in batches; a subagent can end before its reply is there.
 const TRANSCRIPT_FLUSH: Duration = Duration::from_millis(500);
+/// How the program refuses `bypassPermissions` as root, which it explains only on stderr.
+const ROOT_REFUSAL: &str =
+    "--dangerously-skip-permissions cannot be used with root/sudo privileges for security reasons";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SessionError {
@@ -38,6 +41,14 @@ pub enum Control {
     SetMcpServers(Map<String, Value>),
     McpServerStatus,
     ReconnectMcpServer(String),
+    /// Starts the CLI's own sign-in to a server. Answers `response` with `authUrl` and
+    /// `requiresUserAction`.
+    AuthenticateMcpServer(String),
+    /// The address the sign-in page sent the user's browser to.
+    SubmitMcpCallback {
+        server: String,
+        url: String,
+    },
     ReadMcpResource {
         server: String,
         uri: String,
@@ -68,6 +79,19 @@ impl Control {
             Self::SetMcpServers(servers) => ("setMcpServers", json!([servers])),
             Self::McpServerStatus => ("mcpServerStatus", json!([])),
             Self::ReconnectMcpServer(name) => ("reconnectMcpServer", json!([name])),
+            // The SDK has no method for these two; `request` sends them as they are.
+            Self::AuthenticateMcpServer(server) => (
+                "request",
+                json!([{ "subtype": "mcp_authenticate", "serverName": server }]),
+            ),
+            Self::SubmitMcpCallback { server, url } => (
+                "request",
+                json!([{
+                    "subtype": "mcp_oauth_callback_url",
+                    "serverName": server,
+                    "callbackUrl": url,
+                }]),
+            ),
             Self::ReadMcpResource { server, uri } => ("readMcpResource", json!([server, uri])),
             Self::StopTask(task) => ("stopTask", json!([task])),
             Self::BackgroundTasks(tool) => (
@@ -108,6 +132,12 @@ pub struct Session {
     cwd: Option<PathBuf>,
     settings: Map<String, Value>,
     unanswered_timeout: Duration,
+    start_timeout: Duration,
+    /// The program has said something.
+    heard: bool,
+    refused_root: bool,
+    /// When a program that has said nothing yet is given up.
+    start_by: Option<Instant>,
     /// Why auto mode is off, being looked up.
     auto_reason: Option<JoinHandle<String>>,
     /// The launch call of a resumed subagent, being looked up.
@@ -165,6 +195,10 @@ impl Claude {
             cwd: options.cwd,
             settings: options.settings,
             unanswered_timeout: options.unanswered_timeout,
+            start_timeout: options.start_timeout,
+            heard: false,
+            refused_root: false,
+            start_by: None,
             auto_reason: None,
             launch: None,
         })
@@ -187,6 +221,13 @@ impl Session {
             self.unacked += inbound.cost;
             inbound.frame
         });
+        if matches!(
+            frame,
+            Some(Frame::Message { .. } | Frame::Ask { .. } | Frame::Mcp { .. })
+        ) {
+            self.heard = true;
+            self.start_by = None;
+        }
         let out = &mut self.out;
         let error = match frame {
             Some(Frame::Message { message, .. }) => return self.translator.message(message, out),
@@ -198,11 +239,19 @@ impl Session {
                 server, message, ..
             }) => return out.events.push_back(Event::Mcp { server, message }),
             Some(Frame::Stderr { data, .. }) => {
+                self.refused_root |= !self.heard && data.contains(ROOT_REFUSAL);
                 return tracing::debug!(target: "claude_stderr", "{}", data.trim_end());
             }
             Some(Frame::Result { .. }) => return,
             Some(Frame::End { error, .. }) => error,
             None => Some("the Claude worker stopped".to_owned()),
+        };
+        let error = if self.refused_root {
+            Some(format!(
+                "Claude Code exited before it started: {ROOT_REFUSAL}"
+            ))
+        } else {
+            error
         };
         self.translator.closed(error, out);
         if let Some(link) = self.link.take() {
@@ -224,6 +273,9 @@ impl Session {
     /// When the session has ended.
     pub async fn send(&mut self, message: Value) -> Result<(), SessionError> {
         self.translator.prompted(&message);
+        if !self.heard && self.start_by.is_none() {
+            self.start_by = Some(Instant::now() + self.start_timeout);
+        }
         self.write(json!({ "op": "prompt", "message": message }))
             .await
     }
@@ -247,6 +299,12 @@ impl Session {
         self.query("interrupt", json!([])).await.map(drop)
     }
 
+    /// Whether the program is in plan mode, which it can also enter by itself.
+    #[must_use]
+    pub fn planning(&self) -> bool {
+        self.translator.planning
+    }
+
     /// Asks the running CLI for something and returns its answer as the SDK gives it.
     ///
     /// # Errors
@@ -254,8 +312,15 @@ impl Session {
     /// When the session has ended, the CLI refuses or it does not answer in time.
     pub async fn control(&mut self, control: Control) -> Result<Value, SessionError> {
         let usage = matches!(control, Control::Usage);
+        let mode = match &control {
+            Control::SetPermissionMode(mode) => Some(*mode),
+            _ => None,
+        };
         let (method, args) = control.call();
         let value = self.query(method, args).await?;
+        if let Some(mode) = mode {
+            self.translator.planning = mode == PermissionMode::Plan;
+        }
         if usage {
             self.translator.learn_usage(&value);
         }
@@ -430,6 +495,15 @@ impl Session {
         self.translator.closed(None, &mut self.out);
     }
 
+    /// Gives up a `claude` that never started: it would leave its turn starting for ever.
+    fn never_started(&mut self) {
+        self.start_by = None;
+        self.close();
+        let message = "Claude timed out while starting up. Retry the turn; if it keeps failing, check Claude and the server logs.";
+        self.translator
+            .closed(Some(message.to_owned()), &mut self.out);
+    }
+
     /// Ends the session in the worker.
     fn close(&mut self) {
         let Some(link) = self.link.take() else {
@@ -454,16 +528,24 @@ impl Session {
                 self.attachments.observe(&event);
                 return Some(event);
             }
-            let deadline = self
+            let unanswered = self
                 .translator
                 .waiting_since()
                 .map(|since| since + self.unanswered_timeout);
+            let start_by = self.start_by;
+            let deadline = unanswered.into_iter().chain(start_by).min();
             let link = self.link.as_mut()?;
             tokio::select! {
                 biased;
                 frame = link.rx.recv() => self.absorb(frame),
                 () = tokio::time::sleep_until(deadline.unwrap_or_else(Instant::now)),
-                    if deadline.is_some() => self.give_up(),
+                    if deadline.is_some() => {
+                        if start_by.is_some_and(|at| at <= Instant::now()) {
+                            self.never_started();
+                        } else {
+                            self.give_up();
+                        }
+                    }
             }
         }
     }

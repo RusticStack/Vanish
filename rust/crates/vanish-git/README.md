@@ -20,21 +20,11 @@ others) and `review::BaseBranches`. Give `GitDriver::with_refs_generations` the 
 generations, and call `Status::invalidate_repository` and the status invalidations after changing a
 repository.
 
-## TypeScript it replaces (under `apps/server/src`)
+## Good to know
 
-`vcs/`: `GitVcsDriver.ts`, `GitVcsDriverCore.ts`, `VcsStatusBroadcaster.ts`, `VcsProcess.ts` (for
-git), `checkpointCaptureIndex.ts`, `gitIndexStat.ts` (what capture uses), `binaryFormatDiff.ts`,
-`VcsAutomaticFetchInterval.ts`, `worktreeRemoval.ts`, `removeEmptyDirectory.ts`.
-`git/`: `remoteRefs.ts`, `sharedCheckoutGuard.ts` (pure part), and the status, ref, worktree, commit and
-push parts of `GitManager.ts` and `GitWorkflowService.ts`.
-`checkpointing/`: `CheckpointStore.ts`, `Diffs.ts`.
-
-## Missing or different
-
-- No pull request or GitHub API work, no VCS registry or project config (git is the only kind).
+- No pull request or GitHub API work (`vanish-github`); git is the only kind of version control.
 - macOS paths are left out: clone-copied worktree checkouts, precomposed names, `F_FULLFSYNC`.
 - No Linux cache of index copies for status or review diffs.
-- Metrics and telemetry are not ported.
 - A non-UTF-8 path in status is shown lossily.
 - On Windows, the capture index cache identifies a file by creation time, not inode. The cache is private.
 - The `GitDriver` operations are cancelled through their token; dropping the future skips their cleanup.
@@ -44,12 +34,15 @@ push parts of `GitManager.ts` and `GitWorkflowService.ts`.
 
 ## Tests
 
-Most tests run the TypeScript original under Node (`tests/oracle/`) and this crate on identical temporary
-repositories, then compare the answers and the resulting files, index and refs. They skip when
-`apps/server/node_modules` is absent (`VANISH_TS_SERVER` points elsewhere). The full suite starts many
-thousands of git processes and takes the better part of an hour on Windows;
-`VANISH_SCENARIO=a,b cargo test --test differential` runs some checkpoint scenarios only.
+Most tests take the steps of their scenarios on temporary repositories and compare with a recording
+in `tests/recorded` (one `.json.gz` for each test): what every step answered, and the files, index
+and refs it left behind. A scenario that ends differently on another system than Windows is recorded
+a second time, under that system's name. The tests need only `git`; symlink scenarios are skipped
+where the user may not create links.
+
+`VANISH_RENEW=1 cargo test -p vanish-git` writes the recordings again from what this crate does now.
+That makes any change pass, so run the tests without it first and look at each difference.
 
 Status cost: `cargo test --release --test status_bench -- --ignored --nocapture`.
 
-Not exercised: Linux, symlinks (they need a privilege on Windows), git-annex, reftable.
+Not exercised: Linux, symlinks on Windows without that privilege, git-annex, reftable.

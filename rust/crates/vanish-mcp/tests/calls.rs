@@ -1,5 +1,5 @@
-//! Every recorded call of the TypeScript server's tools, made again over HTTP: the same answers and
-//! the same commands (`tests/record` made the recordings).
+//! Every recorded call of the tools (`fixtures/calls`), made again over HTTP: the same answers and
+//! the same commands.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -26,6 +26,12 @@ const DIFFERENT: &[(&str, &[usize], &str, &str)] = &[
         &[11],
         "$",
         "vanish-http refuses web pages itself",
+    ),
+    (
+        "protocol",
+        &[7],
+        "$",
+        "a program Vanish did not start is let in (tests/outside.rs)",
     ),
     ("protocol", &[15], "$", "a call needs no session"),
     ("protocol", &[37], "", "the tools have another order"),
@@ -96,9 +102,14 @@ const DIFFERENT: &[(&str, &[usize], &str, &str)] = &[
     ("read", &[68], "$", "the same"),
 ];
 
+/// How the recorded server spoke of the user's other computers, and how this one does.
+const COMPUTERS: (&str, &str) = (
+    "belong to one environment: for a thread on a linked one,",
+    "belong to one computer: for a thread on another one,",
+);
+
 /// Said by a server that is linked to others or has clients with rights of their own.
-const LEFT_OUT: [&str; 4] = [
-    " Thread ids belong to one environment: for a thread on a linked one, find it with `vanish_environment_links` and pass its `environmentId` to a tool that takes one.",
+const LEFT_OUT: [&str; 3] = [
     " For linked calls, this limit is also capped by the link's approved access.",
     " or a full-access client",
     "Accepted arguments: environmentId, ",
@@ -146,6 +157,7 @@ impl Plain {
         if text.contains("<root>") {
             text = text.replace('\\', "/");
         }
+        text = text.replace(COMPUTERS.0, COMPUTERS.1);
         for left_out in LEFT_OUT {
             let kept = left_out.strip_suffix("environmentId, ").unwrap_or_default();
             text = text.replace(left_out, kept);
@@ -364,6 +376,28 @@ async fn replay(scenario: &str, twice: bool) {
                         .cloned()
                         .unwrap_or_else(|| text.to_owned())
                 });
+                // The recorded preparation of an earlier launch was over before this answer.
+                let mut before = commands(&step["did"], &plain, &mut seen.clone());
+                before.retain(|command| {
+                    let id = command.split(' ').next().unwrap_or_default();
+                    let launch: Vec<&str> = id.split(':').take(3).collect();
+                    is_later(id) && known.contains(&launch.join(":"))
+                });
+                let over = async {
+                    loop {
+                        let sent = world.commands().await;
+                        let is_sent = |command: &String| {
+                            let id = command.split(' ').next().unwrap_or_default();
+                            sent.iter().any(|(one, _)| plain.text(one, true) == id)
+                        };
+                        if before.iter().all(is_sent) {
+                            break;
+                        }
+                        tokio::time::sleep(Duration::from_millis(20)).await;
+                    }
+                };
+                let over = tokio::time::timeout(Duration::from_secs(60), over).await;
+                assert!(over.is_ok(), "{at}: never came: {before:?}");
                 let token = token(step["as"].as_str().unwrap());
                 let reply = world.client.call(&token, &headers, tool, &arguments).await;
                 let message = reply.message();

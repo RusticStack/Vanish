@@ -1,4 +1,4 @@
-//! The cost of status on a large repository, the port against the TypeScript original.
+//! The cost of status on a large repository.
 //!
 //! `cargo test --release --test status_bench -- --ignored --nocapture`. `VANISH_BENCH_FILES`
 //! and `VANISH_BENCH_RUNS` change the size.
@@ -16,8 +16,8 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
-use support::{Oracle, commit_all, git_env, run, write};
+use serde_json::Value;
+use support::{commit_all, git_env, run, write};
 use tokio_util::sync::CancellationToken;
 use vanish_git::status::{LocalOptions, RemoteOptions, Status};
 use vanish_git::{Git, GitOptions};
@@ -59,19 +59,7 @@ fn build(root: &Path, files: usize) {
     }
 }
 
-fn ts(oracle: &mut Oracle, op: &str, cwd: &Path) -> Value {
-    let (method, options) = match op {
-        "local" => ("statusDetailsLocal", json!({})),
-        "localWithTotals" => (
-            "statusDetailsLocal",
-            json!({ "includeBranchChanges": true }),
-        ),
-        _ => ("statusDetailsRemote", json!({ "refreshUpstream": false })),
-    };
-    oracle.call(method, json!({ "cwd": cwd, "options": options }))
-}
-
-async fn rs(status: &Status, op: &str, cwd: &Path) -> Value {
+async fn read(status: &Status, op: &str, cwd: &Path) {
     let cancel = CancellationToken::new();
     match op {
         "local" | "localWithTotals" => {
@@ -79,14 +67,16 @@ async fn rs(status: &Status, op: &str, cwd: &Path) -> Value {
                 include_branch_changes: op == "localWithTotals",
                 ..LocalOptions::default()
             };
-            json!({ "ok": status.local_details(cwd, &options, &cancel).await.unwrap() })
+            let details = status.local_details(cwd, &options, &cancel).await;
+            assert!(details.unwrap().is_repo);
         }
         _ => {
             let options = RemoteOptions {
                 without_refresh: true,
                 ..RemoteOptions::default()
             };
-            json!({ "ok": status.remote_details(cwd, &options, &cancel).await.unwrap() })
+            let details = status.remote_details(cwd, &options, &cancel).await;
+            assert!(details.unwrap().is_repo);
         }
     }
 }
@@ -192,8 +182,6 @@ fn summary(times: &[Duration]) -> String {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "builds a large repository and takes minutes"]
 async fn status_cost_on_a_large_repository() {
-    let mut oracle =
-        Oracle::start_script("status.mjs", &[]).expect("the TypeScript server and Node");
     let files = setting("VANISH_BENCH_FILES", 50_000);
     let runs = setting("VANISH_BENCH_RUNS", 5);
     let temporary = tempfile::tempdir().unwrap();
@@ -209,73 +197,32 @@ async fn status_cost_on_a_large_repository() {
     let counting = new_status(Some(&trace));
 
     for op in OPS {
-        // The first call of each side fills its caches.
+        // The first call fills the caches.
         let started = Instant::now();
-        let expected = ts(&mut oracle, op, &repo);
-        let ts_first = started.elapsed();
-        let started = Instant::now();
-        let actual = rs(&status, op, &repo).await;
-        let rs_first = started.elapsed();
-        assert_eq!(actual, expected, "{op}");
-
-        let (mut ts_times, mut rs_times) = (Vec::new(), Vec::new());
-        let (mut ts_cpu, mut rs_cpu) = (0.0, 0.0);
-        for index in 0..runs {
-            // Alternate, so a busy moment does not fall on one side only.
-            for side in [index % 2, (index + 1) % 2] {
-                if side == 0 {
-                    let before = oracle.call("usage", json!({}));
-                    let started = Instant::now();
-                    ts(&mut oracle, op, &repo);
-                    ts_times.push(started.elapsed());
-                    let after = oracle.call("usage", json!({}));
-                    ts_cpu += after["ok"]["cpuMs"].as_f64().unwrap()
-                        - before["ok"]["cpuMs"].as_f64().unwrap();
-                } else {
-                    let before = own_usage().0;
-                    let started = Instant::now();
-                    rs(&status, op, &repo).await;
-                    rs_times.push(started.elapsed());
-                    rs_cpu += own_usage().0 - before;
-                }
-            }
+        read(&status, op, &repo).await;
+        let first = started.elapsed();
+        let mut times = Vec::new();
+        let before = own_usage().0;
+        for _ in 0..runs {
+            let started = Instant::now();
+            read(&status, op, &repo).await;
+            times.push(started.elapsed());
         }
+        let cpu = own_usage().0 - before;
 
-        // Git processes of one call. Each side is counted on its second call in a row: its first
-        // may refresh an index that the other side has rewritten since.
-        oracle.call("trace", json!({ "directory": trace }));
         traced(&trace);
-        eprintln!("{op} ts first:");
-        ts(&mut oracle, op, &repo);
-        let ts_cold = traced(&trace);
-        eprintln!("{op} ts:");
-        ts(&mut oracle, op, &repo);
-        let ts_processes = traced(&trace);
-        oracle.call("trace", json!({ "directory": null }));
-        eprintln!("{op} rs cold:");
-        rs(&counting, op, &repo).await;
-        let rs_cold = traced(&trace);
-        eprintln!("{op} rs:");
-        rs(&counting, op, &repo).await;
-        let rs_processes = traced(&trace);
-
+        read(&counting, op, &repo).await;
+        let cold = traced(&trace);
+        read(&counting, op, &repo).await;
+        let processes = traced(&trace);
         eprintln!(
-            "{op}\n  ts first {} ms, then {}; {ts_processes} git processes ({ts_cold} first); own CPU {:.0} ms/call\n  \
-             rs first {} ms, then {}; {rs_processes} git processes ({rs_cold} cold); own CPU {:.0} ms/call",
-            ts_first.as_millis(),
-            summary(&ts_times),
-            ts_cpu / runs as f64,
-            rs_first.as_millis(),
-            summary(&rs_times),
-            rs_cpu / runs as f64,
+            "{op}: first {} ms, then {}; {processes} git processes ({cold} cold); own CPU {:.0} ms/call",
+            first.as_millis(),
+            summary(&times),
+            cpu / runs as f64,
         );
     }
-    let usage = oracle.call("usage", json!({}));
-    eprintln!(
-        "peak working set: ts {} KiB, rs {} KiB",
-        usage["ok"]["peakRssKb"],
-        own_usage().1
-    );
+    eprintln!("peak working set: {} KiB", own_usage().1);
     status.shutdown();
     counting.shutdown();
 }

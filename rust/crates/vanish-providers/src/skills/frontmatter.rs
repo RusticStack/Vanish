@@ -1,5 +1,5 @@
 //! The head of a `SKILL.md`. The vendors' programs read more than YAML allows, so that values with
-//! special characters are quoted first where YAML refuses them. Replaces `skillFrontmatter.ts`.
+//! special characters are quoted first where YAML refuses them.
 
 use std::collections::HashMap;
 

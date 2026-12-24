@@ -4,7 +4,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use vanish_contracts::{
     CommandId, OrchestrationV2Actor as Actor, OrchestrationV2CreationSource as Source,
-    OrchestrationV2ThreadReference as Reference, OrchestrationV2ThreadShell as Shell,
     OrchestratorMcpDeleteScheduledTaskInput, OrchestratorMcpFailureCode as Code,
     OrchestratorMcpListScheduledTasksInput, OrchestratorMcpSaveScheduledTaskInput,
     OrchestratorMcpScheduleTaskResultWebhookSignature as Signature, OrchestratorMcpScheduledTask,
@@ -17,7 +16,7 @@ use vanish_workflows::tasks::TaskError;
 use vanish_workflows::workflow::{self, Address, Filter, Signal, SignalResult, Start};
 
 use super::{Answer, answer};
-use crate::caller::Call;
+use crate::caller::{Acting, Call};
 use crate::error::{Failure, ToolError};
 use crate::ids::uuid;
 use crate::modes::{resolve_interaction_mode, resolve_runtime_mode};
@@ -26,6 +25,8 @@ use crate::text::{first_line, prefix};
 const TITLE: usize = 80;
 /// Runs in a list nobody asked a page of.
 const RUNS: usize = 500;
+/// What an agent reads before it writes a workflow file: the skill that ships with Vanish.
+const WORKFLOW_FORMAT: &str = include_str!("../../../../../skills/vanish-workflows/SKILL.md");
 
 fn failed(what: &str, error: &TaskError) -> Failure {
     Failure::new(
@@ -101,6 +102,7 @@ enum WorkflowAction {
     Resume,
     Cancel,
     Withdraw,
+    Format,
 }
 
 #[derive(Deserialize)]
@@ -171,7 +173,7 @@ impl Call<'_> {
 
     /// Refused for a task whose runs have more rights than the caller: a new prompt would run
     /// with them.
-    async fn within_task(&self, caller: &Shell, task: &ScheduledTask) -> Result<(), Failure> {
+    async fn within_task(&self, caller: &Acting, task: &ScheduledTask) -> Result<(), Failure> {
         let mut modes = vec![(task.runtime_mode, task.interaction_mode)];
         if let Some(bound) = &task.thread_id
             && let Some(bound) = self.shell(bound).await?
@@ -187,7 +189,7 @@ impl Call<'_> {
 
     async fn changed_task(
         &self,
-        caller: &Shell,
+        caller: &Acting,
         id: &ScheduledTaskId,
     ) -> Result<ScheduledTask, Failure> {
         let tasks = self.tasks("Could not load scheduled task").await?;
@@ -223,7 +225,7 @@ impl Call<'_> {
 
     async fn new_task(
         &self,
-        caller: &Shell,
+        caller: &Acting,
         input: OrchestratorMcpSaveScheduledTaskInput,
     ) -> Result<ScheduledTaskUpsertInput, Failure> {
         let (Some(prompt), Some(schedule)) = (input.prompt, input.schedule) else {
@@ -231,13 +233,21 @@ impl Call<'_> {
                 "A new scheduled task needs `prompt` and `schedule`.",
             ));
         };
-        let project_id = self.project(caller, input.project_id.as_ref());
-        self.require_project(&project_id).await?;
-        let own = caller.project_id == project_id;
+        let project_id = self.project(caller, input.project_id.as_ref())?;
+        let project = self.require_project(&project_id).await?;
+        let own = caller.project_id() == Some(&project_id);
         let bound = input.bind_to_current_thread.unwrap_or(own);
         if bound && !own {
-            return Err(foreign_project());
+            return Err(cannot_bind(caller));
         }
+        let model_selection = match caller.chat() {
+            Some(chat) => chat.model_selection.clone(),
+            None => self.default_model(&project).ok_or_else(|| {
+                Failure::invalid(format!(
+                    "Project {project_id} has no default model, so this caller cannot pick one for it."
+                ))
+            })?,
+        };
         let command_id: Option<CommandId> = match &input.client_request_id {
             Some(key) => Some(self.keys(Some(key)).command("schedule-task")?),
             None => None,
@@ -263,7 +273,7 @@ impl Call<'_> {
             title: title.to_owned(),
             enabled: input.enabled.unwrap_or(true),
             schedule: schedule.0,
-            thread_id: Some(bound.then(|| caller.id.clone())),
+            thread_id: Some(self.own_id().filter(|_| bound).cloned()),
             unbind_thread: None,
             thread_mode: Some(if input.fresh_session == Some(true) {
                 ThreadMode::FreshSession
@@ -274,17 +284,13 @@ impl Call<'_> {
             }),
             send_mode: input.send_mode,
             workspace_strategy: wire(self.task_workspace(bound, &project_id).await?)?,
-            model_selection: caller.model_selection.clone(),
+            model_selection,
             runtime_mode: caller.runtime_mode,
             interaction_mode: caller.interaction_mode,
             gate_script: None,
             created_by: Some(Actor::Agent),
             creation_source: Some(Source::Mcp),
-            created_from: Some(Reference {
-                thread_id: caller.id.clone(),
-                environment_id: None,
-                title: None,
-            }),
+            created_from: self.reference(),
             prompt,
             project_id,
         })
@@ -292,14 +298,14 @@ impl Call<'_> {
 
     async fn updated_task(
         &self,
-        caller: &Shell,
+        caller: &Acting,
         id: &ScheduledTaskId,
         input: OrchestratorMcpSaveScheduledTaskInput,
     ) -> Result<ScheduledTaskUpsertInput, Failure> {
         let task = self.changed_task(caller, id).await?;
         let (bind, fresh) = (input.bind_to_current_thread, input.fresh_session);
-        if bind == Some(true) && caller.project_id != task.project_id {
-            return Err(foreign_project());
+        if bind == Some(true) && caller.project_id() != Some(&task.project_id) {
+            return Err(cannot_bind(caller));
         }
         // A save keeps a bound chat unless the task goes back to new ones, so these two together
         // would leave its runs in the old chat.
@@ -310,7 +316,7 @@ impl Call<'_> {
         }
         let thread_id: Option<ThreadId> = match bind {
             None => task.thread_id.clone(),
-            Some(true) => Some(caller.id.clone()),
+            Some(true) => self.own_id().cloned(),
             Some(false) => None,
         };
         let before = thread_mode(&task);
@@ -363,14 +369,16 @@ impl Call<'_> {
 
     pub(super) async fn list_tasks(&self, input: OrchestratorMcpListScheduledTasksInput) -> Answer {
         let caller = self.reads().await?;
-        let project = self.project(&caller, input.project_id.as_ref());
+        // A program from outside has no project of its own and sees all.
+        let project = input.project_id.as_ref().or(caller.project_id());
         let one = input.scheduled_task_id;
         let tasks: Vec<OrchestratorMcpScheduledTask> = self
             .tasks("Could not list scheduled tasks")
             .await?
             .into_iter()
             .filter(|task| {
-                task.project_id == project && one.as_ref().is_none_or(|id| task.id == *id)
+                project.is_none_or(|project| task.project_id == *project)
+                    && one.as_ref().is_none_or(|id| task.id == *id)
             })
             .map(|task| {
                 let mut row = summary(task);
@@ -435,6 +443,23 @@ impl Call<'_> {
         let workflows = &self.mcp.workflows;
         let needs = |value: Option<String>, name: &str| super::required(value, name);
         match input.action {
+            WorkflowAction::Format => {
+                self.reads().await?;
+                // A file saved a moment ago may not be loaded yet.
+                workflows.reload().await?;
+                let files = workflows.definitions();
+                let (mut loaded, mut problems) = (Vec::new(), files.problems);
+                for file in files.files {
+                    loaded.extend(file.workflows);
+                    problems.extend(file.problems);
+                }
+                return Ok(json!({
+                    "format": WORKFLOW_FORMAT,
+                    "folder": files.directory,
+                    "workflows": loaded,
+                    "problems": problems,
+                }));
+            }
             WorkflowAction::Questions => {
                 self.reads().await?;
                 let mut questions = workflows.questions().await?;
@@ -483,13 +508,20 @@ impl Call<'_> {
                     ..Start::default()
                 };
                 let values = input.input.unwrap_or_else(|| json!({}));
-                workflows.start(&name, values, start).await?
+                workflows.reload().await?;
+                match workflows.start(&name, values, start).await {
+                    Err(
+                        error
+                        @ (workflow::Error::UnknownWorkflow(_) | workflow::Error::NoneDefined),
+                    ) => return Err(self.no_workflow(&error).into()),
+                    started => started?,
+                }
             }
             WorkflowAction::Signal => return self.signal(input).await,
             WorkflowAction::Withdraw => {
                 let run_id = needs(input.run_id, "runId")?;
                 let wait = needs(input.wait, "wait")?;
-                let by = format!("thread {}", self.thread_id());
+                let by = self.signature();
                 let reason = input.reason.unwrap_or_default();
                 let withdrawn = workflows.withdraw(&run_id, &wait, &by, &reason).await?;
                 let withdrawal = if withdrawn { "withdrawn" } else { "not_open" };
@@ -511,6 +543,23 @@ impl Call<'_> {
             }
         };
         answer(workflows.get(&run_id).await?)
+    }
+
+    /// Who answered a workflow's question, for its log.
+    fn signature(&self) -> String {
+        match self.own_id() {
+            Some(id) => format!("thread {id}"),
+            None => "an MCP client outside Vanish".to_owned(),
+        }
+    }
+
+    /// A name nothing loaded may be that of a file with a mistake.
+    fn no_workflow(&self, error: &workflow::Error) -> Failure {
+        let broken = self.mcp.workflows.definition_state().problem;
+        let broken = broken.map(|text| format!("\n{text}")).unwrap_or_default();
+        Failure::invalid(format!(
+            "{error}{broken}\nAction \"format\" tells how a workflow file looks and where it goes."
+        ))
     }
 
     async fn signal(&self, input: WorkflowInput) -> Answer {
@@ -535,7 +584,7 @@ impl Call<'_> {
         };
         let signal = Signal {
             id: Some(input.signal_id.unwrap_or_else(uuid)),
-            answered_by: Some(format!("thread {}", self.thread_id())),
+            answered_by: Some(self.signature()),
             ..Signal::default()
         };
         let delivery = self.mcp.workflows.signal(address, value, signal).await?;
@@ -547,10 +596,12 @@ impl Call<'_> {
     }
 }
 
-fn foreign_project() -> Failure {
-    Failure::invalid(
-        "bindToCurrentThread binds to this thread, which belongs to a different project.",
-    )
+fn cannot_bind(caller: &Acting) -> Failure {
+    Failure::invalid(if caller.chat().is_none() {
+        "bindToCurrentThread needs an agent running inside a Vanish thread."
+    } else {
+        "bindToCurrentThread binds to this thread, which belongs to a different project."
+    })
 }
 
 fn wire<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, Failure> {

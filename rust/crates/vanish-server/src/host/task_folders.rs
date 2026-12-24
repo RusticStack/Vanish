@@ -6,8 +6,8 @@ use std::time::Duration;
 use tokio::runtime::Handle;
 use vanish_contracts::{ProjectId, TaskFolder, ThreadId, WorktreeLayoutCommandKind as Kind};
 use vanish_core::model::{Error, SettingsSource as _};
-use vanish_db::rusqlite::{self, OptionalExtension as _, params_from_iter};
 use vanish_db::Schema;
+use vanish_db::rusqlite::{self, OptionalExtension as _, params_from_iter};
 use vanish_settings::ownership::iso_now;
 use vanish_terminal::process::{OutputMode, RunInput, run};
 use vanish_workspace::taskfolders::{Project, TaskHost, Thread, command_hash};
@@ -59,7 +59,8 @@ pub(crate) async fn all(records: &Records) -> Result<Vec<TaskFolder>, Error> {
     records
         .store
         .read(|conn| {
-            let mut statement = conn.prepare_cached("SELECT body FROM task_folders ORDER BY root")?;
+            let mut statement =
+                conn.prepare_cached("SELECT body FROM task_folders ORDER BY root")?;
             let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
             rows.map(|body| serde_json::from_str(&body?).map_err(unreadable))
                 .collect()

@@ -1,5 +1,4 @@
-//! The MCP servers and skills of the user's settings, as one chat gets them (`resolveAgentTools.ts`,
-//! `agentTools.ts`, `mcpEnvironmentReferences.ts`).
+//! The MCP servers and skills of the user's settings, as one chat gets them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -218,7 +217,7 @@ impl UserTools {
     }
 }
 
-fn summary(transport: &McpServerTransport) -> String {
+pub(crate) fn summary(transport: &McpServerTransport) -> String {
     match transport {
         McpServerTransport::Stdio(stdio) => std::iter::once(&stdio.command)
             .chain(&stdio.args)

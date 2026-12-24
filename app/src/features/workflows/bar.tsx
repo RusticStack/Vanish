@@ -1,7 +1,8 @@
 // What the bar above the Workflows page shows: where it is, and what can be done there.
 import { batch, Clipboard, Text, untracked, View } from "nsh";
 import { client } from "../../shell/api";
-import { Button, ContextMenu, Select, Tabs, toast } from "../../ui";
+import { editorEntries } from "../../shell/files";
+import { Button, ContextMenu, onPhone, Select, Tabs, toast, type MenuEntry } from "../../ui";
 import { openedFile, type OpenFile } from "./files";
 import { TextCrumb } from "./parts";
 import { pickServer, place, scope, server, type Scope } from "./state";
@@ -65,6 +66,14 @@ export function WorkflowsBar() {
     const at = place();
     return at.name === "file" ? at : null;
   };
+  const menu = (name: string): MenuEntry[] => {
+    const open = openedFile();
+    const editors = open?.saved() ? editorEntries(open.server, open.path, {}) : [];
+    return [
+      editors.length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editors },
+      { label: "Copy path", icon: "copy", onSelect: () => void copyPath(open?.path ?? name) },
+    ];
+  };
   const copyPath = async (path: string) => {
     if ((await Clipboard.writeText(path)) === "failed") toast({ type: "error", title: "Failed to copy" });
   };
@@ -80,7 +89,7 @@ export function WorkflowsBar() {
           <>
             <Text class="text-sm text-muted-foreground">/</Text>
             <ContextMenu
-              items={[{ label: "Copy path", icon: "copy", onSelect: () => void copyPath(openedFile()?.path ?? at().file) }]}
+              items={menu(at().file)}
               trigger={<Text class="min-w-0 shrink truncate font-mono text-sm text-foreground">{at().file}</Text>}
             />
           </>
@@ -96,7 +105,14 @@ export function WorkflowsBar() {
           value={scope()}
           onChange={(next) => scope.set(next as Scope)}
         />
-        <Button size="sm" variant="outline" icon="file-code" label="Definitions" onPress={() => place.set({ name: "files", everywhere: false })} />
+        <Button
+          size={onPhone() ? "icon-sm" : "sm"}
+          variant={onPhone() ? "ghost" : "outline"}
+          icon="file-code"
+          label={onPhone() ? undefined : "Definitions"}
+          accessibilityLabel="Definitions"
+          onPress={() => place.set({ name: "files", everywhere: false })}
+        />
       </If>
       <If when={file() && openedFile()}>{(open) => <FileActions file={open()} />}</If>
     </View>

@@ -5,16 +5,17 @@ export { command, listedCommands, registerCommands, runCommand, type Command } f
 export { confirm, prompt } from "./dialogs";
 export { diffColors, DiffStat, shortCount } from "./DiffStat";
 export * from "./contexts";
-export { draft, moveDraft, setDraft, unsentChats, type UnsentChat } from "./drafts";
+export { draft, draftCarries, draftEdits, hasUnsent, moveDraft, readDraft, setDraft, unsentChats, type UnsentChat } from "./drafts";
 export { PullRequestBadge } from "./PullRequestBadge";
 export { chatFolder, type ChatFolderState } from "./folder";
 export { copyReference } from "./copy";
+export { saveAs, shareAs } from "./copies";
 export { remembered } from "./stored";
 export { focusWithin, keyContext, provideKeyContext, type KeyContext } from "./keys/context";
 export { shortcutFor } from "./keys/engine";
-export { modHeld, shiftHeld } from "./keys/held";
+export { controlHeld, modHeld, shiftHeld } from "./keys/held";
 export { canGoBack, canGoForward, currentChat, goBack, goForward, hasSettingsPage, navigate, replace, route, settingsPages, type Route, type SettingsPage } from "./navigation";
-export { activateSurface, closeSurface, keepSurface, markUnsaved, openSurface, panel, panelKey, providePageActions, setPanelOpen, setTerminalOpen, syncSurfaces, type OpenSurfaceOptions, type Surface, type SurfaceKind } from "./panels";
+export { activateSurface, closeSurface, isOpening, keepSurface, markUnsaved, onPanelsOf, openSurface, panel, panelKey, providePageActions, providePageBack, setPanelOpen, setTerminalOpen, syncSurfaces, type OpenSurfaceOptions, type Surface, type SurfaceKind } from "./panels";
 export { browserProfileName, browserProfiles, DEFAULT_PROFILE, firstBrowserProfile, INCOGNITO_PROFILE } from "./browser-profiles";
 export { fitPageSize, PageSizeFields, pageSizeOf, pageSizeOption, pageSizeOptions, turnedPage, type Box } from "./browser-sizes";
 export { Placeholder } from "./Placeholder";
@@ -23,6 +24,7 @@ export { chatInFront } from "./front";
 export { focusRegion, registerRegion, type Region } from "./regions";
 export { clockTime, timeAgo } from "./time";
 export { chatWidths, codeFont, promptFont, terminalFont, type TextFont } from "./appearance";
+export { projectGrouping, setGroupingRule } from "./grouping";
 export { settingsDetails, settingsLabel, settingsNav } from "./settings-nav";
 export { deviceDefaults, setSetting, setting, ZOOM, type DeviceSettings } from "./settings";
 

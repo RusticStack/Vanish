@@ -1,9 +1,11 @@
 //! What the agents' tools ask of the server besides its services.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
+use tokio::sync::mpsc;
 use vanish_contracts::{
     EnvironmentId, ExecutionEnvironmentDescriptor, HostPressure, HostResourcesSnapshot, ProjectId,
     ProviderDriverKind, ProviderInstanceId, SecretRequestError, ServerProvider, ThreadId,
@@ -14,15 +16,21 @@ use vanish_core::model::BoxFuture;
 use vanish_core::pulls::PullRequests;
 use vanish_core::sessions::Sessions;
 use vanish_github::pull::{PullRef, PullRequest};
-use vanish_mcp::host::{Bridge, Browser, BrowserAnswer, Fresh, Host, Saved, SecretError};
+use vanish_mcp::elsewhere::Others;
+use vanish_mcp::host::{
+    AgentConfig, Bridge, Browser, BrowserAnswer, ConfigFormat, Fresh, Host, PagePicture, PageShot,
+    PictureError, Saved, SecretError,
+};
 use vanish_mcp::token::Origin;
 use vanish_preview::{Preview, ToolCaller, ToolContent};
 use vanish_providers::registry::Providers;
 use vanish_workspace::attachments::thread_segment;
 
+use super::elsewhere::OtherComputers;
 use super::secret_requests::{self, SecretRequests};
 use super::source::Source;
 use crate::environment::Environment;
+use crate::mcp_starts;
 use crate::methods::machine::Machine;
 
 pub(crate) struct ToolHost {
@@ -35,12 +43,14 @@ pub(crate) struct ToolHost {
     pub(crate) machine: Arc<Machine>,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) preview: Preview,
+    pub(crate) starts: mpsc::UnboundedSender<mcp_starts::Event>,
     /// As it was at the start; only the name can change.
     pub(crate) descriptor: ExecutionEnvironmentDescriptor,
     /// Not there when the server listens on a socket file only.
     pub(crate) origin: Option<String>,
     pub(crate) bridge: Option<Bridge>,
     pub(crate) runtime: Handle,
+    pub(crate) others: OtherComputers,
 }
 
 fn told(error: &SecretRequestError) -> SecretError {
@@ -83,6 +93,10 @@ impl Host for ToolHost {
         Some(self)
     }
 
+    fn others(&self) -> Option<&dyn Others> {
+        Some(&self.others)
+    }
+
     fn environment_id(&self) -> EnvironmentId {
         self.environment.id.clone()
     }
@@ -118,6 +132,32 @@ impl Host for ToolHost {
         })
     }
 
+    fn picture(&self, page: PageShot) -> BoxFuture<'_, Result<PagePicture, PictureError>> {
+        let shot = vanish_preview::PageShot {
+            html: page.html,
+            width: page.width,
+            scale: page.scale,
+            max_height: page.max_height,
+            transparent: page.transparent,
+            fragment: String::new(),
+            limit: page.limit,
+            install: page.install,
+        };
+        Box::pin(async move {
+            let drawn = self.preview.picture(&shot).await;
+            let drawn = drawn.map_err(|error| PictureError(error.to_string()))?;
+            let line =
+                |line: vanish_preview::PageMessage| json!({"level": line.level, "text": line.text});
+            Ok(PagePicture {
+                png: drawn.png,
+                width: drawn.width,
+                content_height: drawn.content_height,
+                captured_height: drawn.captured_height,
+                console: drawn.console.into_iter().map(line).collect(),
+            })
+        })
+    }
+
     fn driver(&self, instance: &ProviderInstanceId) -> Option<ProviderDriverKind> {
         self.sessions
             .adapter(instance)
@@ -131,7 +171,9 @@ impl Host for ToolHost {
     fn checkout_changed(&self, path: &str) {
         let (source, path) = (Arc::downgrade(&self.source), path.to_owned());
         self.runtime.spawn(async move {
-            let Some(source) = Weak::upgrade(&source) else { return };
+            let Some(source) = Weak::upgrade(&source) else {
+                return;
+            };
             if let Err(error) = source.broadcaster.refresh_status(&path, true).await {
                 tracing::debug!(%error, path, "could not read a changed checkout");
             }
@@ -146,9 +188,46 @@ impl Host for ToolHost {
         self.bridge.clone()
     }
 
+    fn mcp_server_signed_in(&self, server: &str) {
+        // Nobody listens any more while the server ends.
+        let _ = self
+            .starts
+            .send(mcp_starts::Event::SignedIn(server.to_owned()));
+    }
+
     /// Those of the login shell are this process's own, see `login`.
     fn variable(&self, name: &str) -> Option<String> {
         std::env::var(name).ok()
+    }
+
+    /// Not Claude's: the file with its servers holds its account as well.
+    fn agent_configs(&self) -> (Vec<AgentConfig>, PathBuf) {
+        let mut configs: Vec<AgentConfig> = Vec::new();
+        for account in self.providers.accounts() {
+            let config = if let Some(codex) = account.codex() {
+                Some(("Codex", codex.config_file(), ConfigFormat::Toml))
+            } else {
+                let folder = account.antigravity().and_then(|own| own.gemini_folder());
+                folder.map(|folder| {
+                    let file = folder.join("antigravity").join("mcp_config.json");
+                    ("Antigravity", file, ConfigFormat::Json)
+                })
+            };
+            let Some((agent, path, format)) = config.filter(|_| account.enabled()) else {
+                continue;
+            };
+            let snapshot = self.providers.snapshot(account.id());
+            let known = configs.iter().any(|own| own.path == path);
+            if let Some(snapshot) = snapshot.filter(|_| !known) {
+                configs.push(AgentConfig {
+                    agent,
+                    driver: snapshot.driver,
+                    path,
+                    format,
+                });
+            }
+        }
+        (configs, self.environment.home.clone())
     }
 
     fn environment(&self) -> BoxFuture<'_, ExecutionEnvironmentDescriptor> {
@@ -217,7 +296,10 @@ impl Host for ToolHost {
         value: &'a str,
     ) -> BoxFuture<'a, Result<String, SecretError>> {
         Box::pin(async move {
-            let saved = self.secrets.save_pasted(thread, namespace, key, value.to_owned()).await;
+            let saved = self
+                .secrets
+                .save_pasted(thread, namespace, key, value.to_owned())
+                .await;
             saved.map_err(|error| told(&error))
         })
     }

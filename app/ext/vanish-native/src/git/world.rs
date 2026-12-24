@@ -28,6 +28,8 @@ pub struct Chat {
 pub struct Project {
     pub folder: String,
     pub worktree_by_default: bool,
+    /// No setting says where its new chats work, so its own file may.
+    pub asks_file: bool,
     pub from_origin_by_default: bool,
     /// It only holds the chats without a project, or it is not known yet that it does not. Such
     /// chats never get Git.
@@ -78,16 +80,17 @@ pub fn project(server: &ServerKey, id: &str) -> Option<Project> {
     };
     let server = client.server(server)?;
     let project = server.chats.projects.get(id)?;
-    let settings = server.config.as_ref().map(|config| &config.settings);
-    let mode = project
-        .default_thread_env_mode
-        .flatten()
-        .or_else(|| settings.and_then(|settings| settings.default_thread_env_mode));
+    let defaults = server.config.as_ref().map(|config| {
+        let mut chats = server.chats.threads.values();
+        let has_chats = chats.any(|chat| chat.project_id.as_str() == id);
+        wire::workspace_defaults(config, project, has_chats)
+    });
+    let mode = defaults.and_then(|defaults| defaults.mode);
     Some(Project {
         folder: project.workspace_root.clone(),
         worktree_by_default: mode == Some(ThreadEnvMode::Worktree),
-        from_origin_by_default: settings
-            .is_none_or(|settings| settings.new_worktrees_start_from_origin),
+        asks_file: defaults.is_some() && mode.is_none(),
+        from_origin_by_default: defaults.is_none_or(|defaults| defaults.from_origin),
         scratch: server.config.as_ref().is_none_or(|config| {
             let scratch = config.scratch_workspace_root.as_deref();
             scratch.is_some_and(|scratch| same(scratch, &project.workspace_root))
@@ -126,6 +129,19 @@ pub fn previous(
     })
 }
 
+/// The folder of every project of a server.
+pub fn project_folders(server: &ServerKey) -> Vec<String> {
+    match live::client() {
+        Some(client) => client.server(server).map_or_else(Vec::new, |server| {
+            let projects = server.chats.projects.values();
+            projects
+                .map(|project| project.workspace_root.clone())
+                .collect()
+        }),
+        None => invented::project_folders(server),
+    }
+}
+
 /// The worktree nobody uses once this chat is gone.
 pub fn left(server: &ServerKey, thread: &str) -> Option<String> {
     let id = chat(server, thread)?.project;
@@ -137,15 +153,7 @@ pub fn left(server: &ServerKey, thread: &str) -> Option<String> {
     if project(server, &id)?.scratch || cleans_up() == Some(true) {
         return None;
     }
-    let folders: Vec<String> = match live::client() {
-        Some(client) => client.server(server).map_or_else(Vec::new, |server| {
-            let projects = server.chats.projects.values();
-            projects
-                .map(|project| project.workspace_root.clone())
-                .collect()
-        }),
-        None => invented::project_folders(server),
-    };
+    let folders = project_folders(server);
     let folders: Vec<&str> = folders.iter().map(String::as_str).collect();
     with_used(server, |chats| {
         worktree::left(chats, &folders, thread).map(Into::into)

@@ -7,12 +7,44 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest as _, Sha256};
 use vanish_contracts::{ProviderInstanceId, ThreadId};
 
+use crate::elsewhere::Visitor;
+
 /// Whose call it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Origin {
     pub thread_id: ThreadId,
     /// The provider the session was started with. The chat may have moved to another since.
     pub instance_id: ProviderInstanceId,
+}
+
+/// Who calls the tools.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asker {
+    /// An agent in a chat, by the token of its session.
+    Chat(Origin),
+    /// A program Vanish did not start, which has no chat. The session is the one `initialize`
+    /// gave it, or empty.
+    Outside { session: String },
+    /// An agent in a chat on another computer of the user, or a program from outside there.
+    Visitor(Box<Visitor>),
+}
+
+impl Asker {
+    #[must_use]
+    pub fn chat(&self) -> Option<&Origin> {
+        match self {
+            Self::Chat(origin) => Some(origin),
+            Self::Outside { .. } | Self::Visitor(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn visitor(&self) -> Option<&Visitor> {
+        match self {
+            Self::Visitor(visitor) => Some(visitor),
+            Self::Chat(_) | Self::Outside { .. } => None,
+        }
+    }
 }
 
 pub struct Tokens {
@@ -44,10 +76,18 @@ impl Tokens {
         }
     }
 
-    /// What repeated calls of one chat are told apart by (`requestNamespace`).
+    /// What repeated calls of one chat, or of one outside program, are told apart by.
     #[must_use]
-    pub fn namespace(&self, origin: &Origin) -> String {
-        format!("{}:{}", self.run, origin.thread_id)
+    pub fn namespace(&self, asker: &Asker) -> String {
+        match asker {
+            Asker::Chat(origin) => format!("{}:{}", self.run, origin.thread_id),
+            Asker::Outside { session } => format!("{}:outside:{session}", self.run),
+            // It names the run of the server that asks. One of this server's would let a
+            // repeated call start its work again after a restart here.
+            Asker::Visitor(visitor) => {
+                format!("from:{}:{}", visitor.environment_id, visitor.namespace)
+            }
+        }
     }
 
     fn sign(&self, payload: &str) -> String {

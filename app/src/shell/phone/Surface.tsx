@@ -1,12 +1,13 @@
 // A side panel of the desktop as a page: files, a diff, a terminal, a side chat.
-import { computed } from "nsh";
+import { cleanup, computed, effect } from "nsh";
+import { BackHandler } from "nsh/mobile";
 import { fileIcon, Icon } from "../../ui";
 import { findProject, findThread } from "../client";
 import { currentChat } from "../navigation";
-import { pageActionsOf, surfaceKinds, type Surface } from "../panels";
+import { pageActionsOf, pageBackOf, surfaceKinds, type Surface } from "../panels";
 import { SurfaceBody } from "../RightPanel";
 import { Page } from "./page";
-import { leaveSurface, surfaceOf, type SurfacePage } from "./surfaces";
+import { leaveSurface, surfaceOf, surfacePages, type SurfacePage } from "./surfaces";
 
 export function SurfaceView(props: { page: SurfacePage }) {
   // While the page slides away its panel may be gone already.
@@ -17,8 +18,13 @@ export function SurfaceView(props: { page: SurfacePage }) {
     const thread = chat ? findThread(chat) : undefined;
     return thread ? (findProject(thread.server, thread.projectId)?.title ?? thread.title) : undefined;
   };
+  const back = () => pageBackOf(props.page.id)?.() ?? null;
+  effect(() => {
+    const step = back();
+    if (step && surfacePages().at(-1)?.id === props.page.id) cleanup(BackHandler.on("press", () => (step(), true)));
+  });
   return (
-    <Page title={surface()?.title ?? ""} subtitle={about()} onBack={leaveSurface} actions={
+    <Page title={surface()?.title ?? ""} subtitle={about()} onBack={back() ?? leaveSurface} actions={
         <If
           when={pageActionsOf(props.page.id)}
           else={<Icon name={surface()?.kind === "file" ? fileIcon(surface()!.title) : surfaceKinds[surface()?.kind ?? "files"].icon} size="lg" class="mr-3" />}

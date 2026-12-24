@@ -112,6 +112,25 @@ test("removing a project names what goes and shows all projects again", async ()
   await app.waitFor("Your projects");
 });
 
+test("a project on two servers has one name, can be kept apart, and goes from one or from both", async () => {
+  const app = await project({ settings: { servers: ["local", "Workshop"].map((server) => ({ server, settings: {}, away: false })), projects: { twin: true } } });
+  await app.waitFor("Remove this project everywhere");
+  await app.clear("label:Name");
+  await app.type("label:Name", "Harbor");
+  await app.submit("label:Name");
+  await app.press("role:combobox[/^Grouping rule for .+ on This computer$/]");
+  await app.press("role:option[Keep separate]");
+  await app.waitFor("role:button[Remove the project]");
+  await app.press("role:combobox[/^Grouping rule for .+ on This computer$/]");
+  await app.press("role:option[Default (Group by repository)]");
+  await app.press("role:button[Remove the project everywhere]");
+  await app.waitFor("Its 2 checkouts and 7 threads go from Vanish, on every server. The files on the disk are not touched. This cannot be undone.");
+  await app.press("role:alertdialog[Remove Harbor everywhere?] >> role:button[Cancel]");
+  await app.press("role:button[/^Remove the checkout .+ on Workshop$/]");
+  await app.press("role:alertdialog[Remove Harbor from Workshop?] >> role:button[Remove checkout]");
+  await app.waitFor("role:button[Remove the project]");
+});
+
 test("the default actions of a server are changed while all projects are chosen", async () => {
   const app = await page("projects");
   await app.press("role:button[Edit Install]");

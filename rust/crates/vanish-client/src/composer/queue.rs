@@ -17,6 +17,8 @@ pub struct QueuedMessage {
     pub attachments: Vec<ChatAttachment>,
     /// Who wrote it, when not the user.
     pub from: Option<String>,
+    /// The automation that wrote it.
+    pub automation: Option<Id>,
     /// Why it cannot be sent now.
     pub held: Option<String>,
     /// Still on its way to the server.
@@ -169,6 +171,9 @@ pub fn queue(
                 ),
                 attachments: message.map_or_else(Vec::new, |message| message.attachments.clone()),
                 from: message.and_then(|message| author(message, threads)),
+                automation: message
+                    .and_then(|message| message.scheduled_task_id.as_ref())
+                    .map(|task| task.as_str().into()),
                 held: way(data, run).err().map(str::to_owned),
                 saving: false,
             }
@@ -183,6 +188,7 @@ pub fn queue(
         text: message.text.clone(),
         attachments: Vec::new(),
         from: None,
+        automation: None,
         held: Some("It is still being saved".to_owned()),
         saving: true,
     }));

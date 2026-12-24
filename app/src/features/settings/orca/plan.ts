@@ -14,6 +14,9 @@ export interface Plan {
   totals: { accounts: number; servers: number; projects: number; chats: number };
 }
 
+/** Of the programs' own chats, these are ticked at first: nobody wants every old one. */
+const RECENT = 30 * 86_400_000;
+
 /** Chats another program has open, which can only be taken as copies. */
 export const openChatsOf = (scan: OrcaScan) => {
   const present = new Set(scan.present);
@@ -32,9 +35,9 @@ export const chatsByProject = (scan: OrcaScan) => {
   return groups;
 };
 
-/** Why a chat cannot be taken at all, or null. */
-export function obstacle(project: OrcaProject | undefined): string | null {
-  if (!project) return "Its folder is not known.";
+/** Why a chat of this project cannot be taken at all, or null. The scan may know better why it has none. */
+export function obstacle(project: OrcaProject | undefined, reason: string | null = null): string | null {
+  if (!project) return reason ?? "Its folder is not known.";
   return project.missing ? "Its folder no longer exists." : null;
 }
 
@@ -43,6 +46,7 @@ export function planOf(scan: OrcaScan, switched: Switched): Plan {
   const removed = new Set(scan.removed);
   const projects = new Map(scan.projects.map((project) => [project.key, project]));
   const taken = new Set<string>();
+  const since = scan.from === "programs" ? new Date(Date.now() - RECENT).toISOString() : "";
   const counts: Map<string, { taken: number; possible: number; present: number }> = new Map();
   let chats = 0;
   for (const chat of scan.chats) {
@@ -57,8 +61,8 @@ export function planOf(scan: OrcaScan, switched: Switched): Plan {
     count.possible += 1;
     const asked = switched.get(project.key);
     if (asked === false || (removed.has(project.key) && !asked)) continue;
-    // Asking for a removed project asks for its chats too.
-    const usual = !chat.open && chat.historyOnly === undefined && (asked === true || !removed.has(chat.key));
+    // Asking for a project asks for all its chats, also those that are removed or old.
+    const usual = !chat.open && chat.historyOnly === undefined && (asked === true || (!removed.has(chat.key) && chat.updatedAt >= since));
     if (!(switched.get(chat.key) ?? usual)) continue;
     taken.add(chat.key);
     count.taken += 1;
@@ -90,7 +94,10 @@ export function choicesOf(scan: OrcaScan, switched: Switched, plan: Plan): OrcaC
   for (const [key, on] of switched) items[key] = on ? take(key) : "skip";
   for (const chat of scan.chats) {
     // A project that was switched off takes its chats with it.
-    if (chat.project !== undefined && switched.get(chat.project) === false && !plan.taken.has(chat.key)) items[chat.key] = "skip";
+    const off = chat.project !== undefined && switched.get(chat.project) === false;
+    // The server knows no age: it would take an old chat that is not named. The others it leaves out itself, and says why.
+    const old = scan.from === "programs" && !chat.open && chat.historyOnly === undefined && !plan.present.has(chat.key) && !plan.removed.has(chat.key);
+    if ((off || old) && !plan.taken.has(chat.key)) items[chat.key] = "skip";
   }
   // What was removed comes back only when it is named.
   for (const key of plan.removed) if (plan.taken.has(key)) items[key] = take(key);

@@ -133,6 +133,7 @@ impl Outbox {
                 FromServer::Pointer(_)
                     | FromServer::Probe { .. }
                     | FromServer::Clipboard { .. }
+                    | FromServer::Place(_)
                     | FromServer::Popup { .. }
                     | FromServer::Download { .. }
             );

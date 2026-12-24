@@ -1,5 +1,5 @@
-//! Checks the accounts of the fake programs in `tests/fake` and compares with what the TypeScript
-//! showed for them (`tests/fixtures/checks.ts`).
+//! Checks the accounts of the fake programs in `tests/fake` and compares with what was recorded for
+//! them (`tests/fixtures/*-checks.jsonl`).
 
 use std::path::{Path, PathBuf};
 
@@ -101,7 +101,7 @@ pub(crate) fn differences(driver: &str, answers: Vec<(ServerProvider, String)>) 
     let recorded =
         std::fs::read_to_string(tests_folder().join(format!("fixtures/{driver}-checks.jsonl")))
             .unwrap();
-    let recorded: Vec<Value> = vanish_recordings::renamed(&recorded)
+    let recorded: Vec<Value> = recorded
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
@@ -112,6 +112,10 @@ pub(crate) fn differences(driver: &str, answers: Vec<(ServerProvider, String)>) 
         let mut actual = json!(answer);
         plain(&mut expected, "$HOME");
         plain(&mut actual, &home);
+        // Vanish offers no way to send chats and logs to OpenAI.
+        if let Some(commands) = expected["slashCommands"].as_array_mut() {
+            commands.retain(|command| command["name"] != "feedback");
+        }
         for value in [&mut expected, &mut actual] {
             let fields = value.as_object_mut().unwrap();
             for name in ["instanceId", "driver", "setup", "investigatesCheckout"] {

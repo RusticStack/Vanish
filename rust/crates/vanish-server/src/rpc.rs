@@ -3,6 +3,7 @@
 use std::fmt::Display;
 use std::future::Future;
 use std::marker::PhantomData;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
 use serde::Serialize;
@@ -28,6 +29,7 @@ pub(crate) struct Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         self.server.background.forget(&self.id);
+        self.server.connected.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -116,18 +118,12 @@ impl<E> From<Lost> for End<E> {
 }
 
 impl<M: Rpc> Out<M> {
-    pub(crate) async fn send<T: Serialize + ?Sized>(
-        &mut self,
-        value: &T,
-    ) -> Result<(), Lost> {
+    pub(crate) async fn send<T: Serialize + ?Sized>(&mut self, value: &T) -> Result<(), Lost> {
         self.sink.send_item(value).await.map_err(Lost)
     }
 
     /// Sends several values as one chunk.
-    pub(crate) async fn send_all<T: Serialize>(
-        &mut self,
-        values: &[T],
-    ) -> Result<(), Lost> {
+    pub(crate) async fn send_all<T: Serialize>(&mut self, values: &[T]) -> Result<(), Lost> {
         let values = values
             .iter()
             .map(serde_json::value::to_raw_value)

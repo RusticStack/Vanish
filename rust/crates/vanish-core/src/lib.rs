@@ -19,6 +19,7 @@ pub mod dispatch;
 pub mod effects;
 pub mod ids;
 pub mod model;
+pub mod output_schema;
 pub mod pulls;
 pub mod react;
 pub mod read;
@@ -27,6 +28,7 @@ pub mod sessions;
 pub mod settling;
 pub mod store;
 pub mod streams;
+pub mod supervise;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod threads;

@@ -1,7 +1,7 @@
 // What floats over the rows: errors at the top, the way back to the end, and the strip of turns.
 import { computed, effect, signal, Text, View, type Accessor } from "nsh";
 import type { ChatMark } from "vanish-native";
-import { Button, cx, focusRing, Icon, press } from "../../ui";
+import { Button, cx, focusRing, Icon, onPhone, phone, press } from "../../ui";
 import { TextButton } from "./parts";
 import type { Position } from "./Timeline";
 import type { Turns } from "./turns";
@@ -34,7 +34,8 @@ export function ToEnd(props: { view: ChatView; position: Position }) {
           role="button"
           focusable={false}
           accessibilityLabel={["Scroll to end", more()].filter(Boolean).join(", ")}
-          class={cx("h-6 select-none flex-row items-center gap-1.5 rounded-full border border-border bg-popover px-2 shadow-sm hover:border-foreground/20", press)}
+          class={cx("h-6 select-none flex-row items-center gap-1.5 rounded-full border border-border bg-popover px-2 shadow-sm hover:border-foreground/20", phone("h-10 px-3.5"), press)}
+          hitSlop={onPhone() ? 4 : undefined}
           onPress={props.position.toEnd}
         >
           <Icon name="chevron-down" size="sm" />
@@ -62,19 +63,17 @@ const SHORT = 180;
 /** What the agent failed at. Closed, it stays away until something else goes wrong. */
 export function ErrorBanner(props: { view: ChatView }) {
   const closed = props.view.kept<string | null>("closed-error", null);
-  const open = signal(false);
+  // The text shown whole: the next one starts short again.
+  const opened = signal<string | null>(null);
   const text = computed(() => {
     const said = props.view.state().problem ?? null;
     return said === closed() ? null : said;
-  });
-  effect(() => {
-    text();
-    open.set(false);
   });
   return (
     <If when={text()}>
       {(said) => {
         const short = () => messageIn(said());
+        const open = () => opened() === said();
         const folds = () => short() !== said() || said().length > SHORT || said().includes("\n");
         return (
           <View class="pointer-events-box-none absolute inset-x-4 top-3 items-center">
@@ -87,7 +86,7 @@ export function ErrorBanner(props: { view: ChatView }) {
                   <Text class={cx("text-sm text-destructive-foreground", folds() && !open() && "line-clamp-3")}>{open() ? said() : short()}</Text>
                 </View>
                 <If when={folds()}>
-                  <TextButton class="text-sm" tone="muted" label={open() ? "Show less" : "Show full error"} onPress={() => open.set(!open())} />
+                  <TextButton class="text-sm" tone="muted" label={open() ? "Show less" : "Show full error"} onPress={() => opened.set(open() ? null : said())} />
                 </If>
               </View>
               <Button variant="ghost-muted" size="icon-xs" icon="x" class="-my-0.5" accessibilityLabel="Dismiss error" onPress={() => closed.set(said())} />
@@ -156,7 +155,7 @@ export function Minimap(props: { view: ChatView; turns: Turns; room: number }) {
         onMouseEnter={() => hovered.set(true)}
         onMouseLeave={() => hovered.set(false)}
       >
-        <View style={{ height: rail(), marginLeft: wide() ? LEFT : 0, width: wide() ? Math.min(REACH, props.room - LEFT) : Math.min(8, props.room) }}>
+        <View style={{ height: rail(), marginLeft: wide() ? LEFT : 0, width: Math.max(0, wide() ? Math.min(REACH, props.room - LEFT) : Math.min(8, props.room)) }}>
           <If when={wide()}><Turn to="previous" turn={props.turns.previous()} shown={hovered()} class="-top-6.5" onPress={go} /></If>
           <View
             role="button"

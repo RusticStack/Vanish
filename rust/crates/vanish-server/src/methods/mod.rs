@@ -10,11 +10,15 @@ mod folders;
 mod git;
 mod launch;
 pub(crate) mod machine;
+mod mcp;
+mod moves;
 mod orca;
 mod orchestration;
+mod peers;
 mod preview;
 mod projects;
 pub(crate) mod providers;
+mod quit;
 mod secrets;
 mod setup;
 mod source_control;
@@ -44,14 +48,18 @@ pub(crate) fn call(
     // state around.
     macro_rules! one {
         ($method:ident, $work:expr) => {
-            Box::pin(unary::<m::$method, _, _, _, _>(request, move |input| $work(server, input)))
+            Box::pin(unary::<m::$method, _, _, _, _>(request, move |input| {
+                $work(server, input)
+            }))
         };
     }
     macro_rules! many {
         ($method:ident, $work:expr) => {
-            Box::pin(stream::<m::$method, _, _, _>(request, sink, move |input, out| {
-                $work(server, input, out)
-            }))
+            Box::pin(stream::<m::$method, _, _, _>(
+                request,
+                sink,
+                move |input, out| $work(server, input, out),
+            ))
         };
     }
     // For methods that tell one window from another.
@@ -240,7 +248,10 @@ pub(crate) fn call(
             one!(ProviderConsumeResetCredit, providers::consume_reset_credit)
         }
         Method::ServerGetProviderRuntimeModeLimits => {
-            one!(ServerGetProviderRuntimeModeLimits, providers::runtime_mode_limits)
+            one!(
+                ServerGetProviderRuntimeModeLimits,
+                providers::runtime_mode_limits
+            )
         }
         Method::ProviderAuthStart => one!(ProviderAuthStart, providers::start_sign_in),
         Method::ProviderAuthComplete => one!(ProviderAuthComplete, providers::complete_sign_in),
@@ -258,8 +269,24 @@ pub(crate) fn call(
             many!(ProviderInstallSubscribe, providers::install_states)
         }
         Method::LaunchThread => one!(LaunchThread, launch::launch),
+        Method::ThreadHandoffOptions => one!(ThreadHandoffOptions, moves::options),
+        Method::ThreadHandoffStart => one!(ThreadHandoffStart, moves::start),
+        Method::ThreadHandoffCancel => one!(ThreadHandoffCancel, moves::cancel),
+        Method::PeersOffer => many!(PeersOffer, peers::offer),
+        Method::PeersPassOn => one!(PeersPassOn, peers::pass_on),
+        Method::ServerGetQuitEffects => own!(ServerGetQuitEffects, quit::effects),
         Method::OrcaScan => one!(OrcaScan, orca::scan),
         Method::OrcaImport => many!(OrcaImport, orca::import),
+        Method::ProgramsScan => one!(ProgramsScan, orca::scan_programs),
+        Method::ProgramsImport => many!(ProgramsImport, orca::import_programs),
+        Method::ToolsAgentMcpServers
+        | Method::McpServerIcons
+        | Method::McpGatewayServers
+        | Method::McpGatewaySignInStart
+        | Method::McpGatewaySignInComplete
+        | Method::McpGatewaySignOut
+        | Method::ProviderMcpSignInStart
+        | Method::ProviderMcpSignInComplete => mcp::call(&server, method, request),
         _ => Box::pin(std::future::ready(not_available(method))),
     }
 }

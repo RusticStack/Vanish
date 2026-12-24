@@ -3,7 +3,8 @@
 #   VANISH_SERVER_BIN=<vanish> scripts/accounts-test.sh
 # NSH names the nsh program; CARGO_TARGET_DIR is used by its build. The server and the app get a home
 # folder of their own, so nothing of the person running this is read, and nobody is signed in anywhere.
-# KEEP=1 leaves that folder, ONLY_SERVER=<seconds> starts the server alone.
+# KEEP=1 leaves that folder, ONLY_SERVER=<seconds> starts the server alone, WITHOUT_ORCA=1 leaves only
+# the chats of Claude Code and Codex and runs the tests about them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 program=${VANISH_SERVER_BIN:?set VANISH_SERVER_BIN}
@@ -21,6 +22,7 @@ node scripts/invented-programs.mjs "$(windows "$fakes")" "$(windows "$folder")"
 opener=$$
 [ -r "/proc/$$/winpid" ] && opener=$(cat "/proc/$$/winpid")
 OPEN_IN=$opener node scripts/invented-orca.mjs "$(windows "$folder")" "${CHATS:-6}" > /dev/null
+[ -n "${WITHOUT_ORCA:-}" ] && rm -rf "$folder/home/AppData/Roaming/orca" "$folder/home/.config/orca"
 
 home=$(windows "$folder/home")
 path="$(dirname "$(command -v node)"):${SYSTEMROOT:+$(cygpath "$SYSTEMROOT")/System32:}/usr/bin:/bin"
@@ -58,9 +60,9 @@ if real "$without"; then
   echo "an orca or tailscale program is in the PATH of the test: $without" >&2
   exit 1
 fi
-env -u VANISH_SERVER PATH="$without" HOME="$home" USERPROFILE="$home" APPDATA="$home/AppData/Roaming" \
+env -u VANISH_SERVER -u VANISH_REAL_ACCOUNTS -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u ORCA_HOME PATH="$without" HOME="$home" USERPROFILE="$home" APPDATA="$home/AppData/Roaming" \
   LOCALAPPDATA="$home/AppData/Local" XDG_CONFIG_HOME="$home/.config" \
   NSH_HOME="${NSH_HOME:-$(windows "${USERPROFILE:-$HOME}")/.nsh}" \
   VANISH_HOME="$(windows "$folder/data")" VANISH_SERVER_BIN="$(windows "$folder/none")" \
-  VANISH_FIXTURES=0 VANISH_REPLAY=1 TERM=vanish-invented \
+  VANISH_FIXTURES=0 VANISH_REPLAY=1 TERM="vanish-${WITHOUT_ORCA:+programs-}invented" \
   "${apart[@]}" "${NSH:-nsh}" test Accounts.test.tsx "$@" || { tail -40 "$folder/server.log"; exit 1; }

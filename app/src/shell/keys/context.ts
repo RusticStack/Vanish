@@ -11,6 +11,7 @@ export type KeyContext =
   | "previewOpen"
   | "composerFocus"
   | "composerEmpty"
+  | "composerRequiresModifier"
   | "turnRunning"
   | "draftThreadRoute"
   | "rightPanelOpen"

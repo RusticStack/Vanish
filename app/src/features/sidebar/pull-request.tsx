@@ -1,9 +1,10 @@
 // A new chat on a pull request: name it, see which one it is, choose where it is checked out.
 import { signal, Text, untracked, View } from "nsh";
 import { Live, PullRequestChats, type FoundPullRequest } from "vanish-native";
-import { client, currentChat, findProject, findThread, navigate, registerCommands, route, type Project } from "../../shell/api";
+import { client, currentChat, findProject, findThread, registerCommands, route, type Project } from "../../shell/api";
 import { setWorkspaceChoice } from "../../shell/git";
 import { Button, cx, Dialog, Field, Input, Spinner, toast } from "../../ui";
+import { startThread } from "./actions";
 import { fixturePullRequests } from "./add-fixture";
 
 export type PullRequestSource = Pick<typeof PullRequestChats, "reference" | "find" | "checkOut">;
@@ -20,7 +21,15 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 // Typing asks GitHub once it rests.
 const REST = 450;
 
-function Form(props: { project: Project; onClose: () => void }) {
+interface Asked {
+  project: Project;
+  /** Typed in and looked up at once. */
+  reference?: string;
+  /** Sets up the new chat before it is on screen. */
+  onStarted?: (project: { server: string; projectId: string }) => void;
+}
+
+function Form(props: Asked & { onClose: () => void }) {
   const { server, id, title } = untracked(() => props.project);
   const typed = signal("");
   const found = signal<FoundPullRequest | null>(null);
@@ -52,6 +61,8 @@ function Form(props: { project: Project; onClose: () => void }) {
     if (reference !== null) timer = setTimeout(() => void look(reference), REST);
     else if (text.trim() !== "") problem.set("Use the address of a pull request, 123, or #123.");
   };
+  const given = untracked(() => props.reference);
+  if (given) type(given);
   const start = async (mode: "local" | "worktree") => {
     const reference = requests().reference(untracked(typed));
     if (!untracked(found) || !reference || untracked(making)) return;
@@ -59,7 +70,6 @@ function Form(props: { project: Project; onClose: () => void }) {
     problem.set(null);
     try {
       const made = await requests().checkOut(server, id, reference, mode === "worktree");
-      setWorkspaceChoice(server, id, { mode: "local", branch: made.branch, worktreePath: made.worktreePath ?? null, startFromOrigin: false });
       if (!made.upToDate) {
         toast({
           type: "warning",
@@ -68,7 +78,10 @@ function Form(props: { project: Project; onClose: () => void }) {
         });
       }
       props.onClose();
-      navigate({ name: "draft", server, projectId: id });
+      startThread(server, id, () => {
+        setWorkspaceChoice(server, id, { mode: "local", branch: made.branch, worktreePath: made.worktreePath ?? null, startFromOrigin: false });
+        props.onStarted?.({ server, projectId: id });
+      });
     } catch (error) {
       problem.set(reason(error));
       making.set(null);
@@ -120,8 +133,16 @@ function projectHere(): Project | undefined {
   return at.name === "draft" ? findProject(at.server, at.projectId) : client().projects()[0];
 }
 
+const asked = signal<Asked | null>(null);
+
+/** Opens the dialog for a pull request known already: by address, number or `owner/name/12`. */
+export function askForPullRequest(project: { server: string; projectId: string }, reference: string, onStarted: NonNullable<Asked["onStarted"]>) {
+  const found = untracked(() => findProject(project.server, project.projectId));
+  if (found) asked.set({ project: found, reference, onStarted });
+  else toast({ type: "info", title: "Add a project first" });
+}
+
 export function PullRequestHost() {
-  const asked = signal<Project | null>(null);
   registerCommands([
     {
       id: "thread.fromPullRequest",
@@ -129,10 +150,10 @@ export function PullRequestHost() {
       icon: "git-pull-request",
       run: () => {
         const project = projectHere();
-        if (project) asked.set(project);
+        if (project) asked.set({ project });
         else toast({ type: "info", title: "Add a project first" });
       },
     },
   ]);
-  return <If when={asked()}>{(project) => <Form project={project()} onClose={() => asked.set(null)} />}</If>;
+  return <If when={asked()}>{(shown) => <Form project={shown().project} reference={shown().reference} onStarted={shown().onStarted} onClose={() => asked.set(null)} />}</If>;
 }

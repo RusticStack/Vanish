@@ -104,6 +104,29 @@ async fn one_worker_serves_accounts_side_by_side() {
     );
 }
 
+#[tokio::test]
+async fn a_program_that_says_nothing_after_starting_is_given_up() {
+    let claude = common::fake_worker(Duration::from_secs(60));
+    let mut session = open(&claude, common::account(&[]), |o| {
+        o.start_timeout = Duration::from_millis(500);
+    })
+    .await;
+    send(&mut session, "silent").await;
+    let failure = loop {
+        match common::next(&mut session).await.expect("the turn to end") {
+            Event::TurnEnd {
+                status, failure, ..
+            } => {
+                assert_eq!(status, Status::Failed);
+                break failure.expect("a failure");
+            }
+            Event::Closed { error } => panic!("closed early: {error:?}"),
+            _ => {}
+        }
+    };
+    assert!(failure.message.contains("timed out while starting up"));
+}
+
 /// The SDK puts a settings object on the command line, where other programs can read it.
 #[tokio::test]
 async fn settings_reach_the_program_in_a_file_that_leaves_with_the_session() {
@@ -414,6 +437,25 @@ async fn a_failed_query_ends_the_turn_with_its_error() {
 }
 
 #[tokio::test]
+async fn a_refusal_to_run_as_root_says_why() {
+    let claude = common::fake_worker(Duration::from_secs(60));
+    let mut session = open(&claude, common::account(&[]), |_| {}).await;
+    send(&mut session, "as-root").await;
+    let Some(Event::TurnEnd {
+        failure: Some(failure),
+        ..
+    }) = common::next(&mut session).await
+    else {
+        panic!("a failed turn");
+    };
+    assert!(
+        failure.message.contains("cannot be used with root/sudo"),
+        "{}",
+        failure.message
+    );
+}
+
+#[tokio::test]
 async fn questions_plans_controls_and_mcp_pass_through() {
     let claude = common::fake_worker(Duration::from_secs(60));
     let mut session = open(&claude, common::account(&[]), |o| {
@@ -503,9 +545,9 @@ async fn the_installed_sdk_reads_an_accounts_history_and_settings() {
     if !common::crate_dir().join("worker/node_modules").is_dir() {
         panic!("run `npm install --omit=optional` in crates/vanish-claude/worker first");
     }
-    let worker = vanish_claude::WorkerConfig::installed(Duration::from_secs(1));
-    let claude = Claude::new(worker.expect("this program's folder"));
     let temp = tempfile::tempdir().expect("temp dir");
+    let worker = vanish_claude::WorkerConfig::installed(Duration::from_secs(1), temp.path());
+    let claude = Claude::new(worker.expect("this program's folder"));
     let mut account = common::account(&[]);
     account.config_dir = Some(temp.path().to_path_buf());
     let messages = claude

@@ -276,7 +276,13 @@ pub enum BrowserClear {
 thread_local! {
     /// The chats with invented tabs.
     static SAMPLES: RefCell<Vec<Weak<Shared>>> = const { RefCell::new(Vec::new()) };
+    /// The tabs of chats that were on screen, the last one left at the end. A chat that comes
+    /// back shows them at once, and what agents opened meanwhile is new to it.
+    static LEFT: RefCell<Vec<Rc<Shared>>> = const { RefCell::new(Vec::new()) };
 }
+
+/// How many chats are remembered.
+const LEFT_CHATS: usize = 32;
 
 /// Shows an address in an invented tab.
 pub fn go_sample(tab: &str, url: &str) {
@@ -310,6 +316,15 @@ pub struct BrowserTabs(Rc<Shared>);
 #[class]
 impl BrowserTabs {
     pub fn new(server: String, thread: String) -> Self {
+        let left = LEFT.with_borrow_mut(|left| {
+            let of_chat =
+                |chat: &Rc<Shared>| chat.server.as_str() == server && chat.thread == thread;
+            let at = left.iter().position(of_chat)?;
+            Some(left.remove(at))
+        });
+        if let Some(left) = left {
+            return Self(left);
+        }
         let tabs = Tabs::new(thread.clone());
         Self(Rc::new(Shared {
             server: ServerKey::new(server),
@@ -337,6 +352,7 @@ impl BrowserTabs {
         Stop::new(move || {
             if let Some(shared) = shared.upgrade() {
                 shared.listeners.remove(id);
+                shared.leave();
             }
         })
     }
@@ -546,6 +562,22 @@ impl Shared {
         self.ask();
     }
 
+    /// Nobody listens any more: the tabs stay as they are until somebody does.
+    fn leave(self: &Rc<Self>) {
+        if !self.listeners.is_empty() || self.following.take().is_none() {
+            return;
+        }
+        self.tabs.borrow_mut().disconnected();
+        LEFT.with_borrow_mut(|left| {
+            // It may have been on screen in two windows.
+            left.retain(|chat| chat.server != self.server || chat.thread != self.thread);
+            if left.len() == LEFT_CHATS {
+                left.remove(0);
+            }
+            left.push(self.clone());
+        });
+    }
+
     /// Whether the list has to be asked for.
     fn take(&self, step: Step) -> bool {
         match step {
@@ -585,7 +617,12 @@ impl Shared {
 
     fn answered(self: &Rc<Self>, answer: Result<PreviewListResult, String>) {
         self.asking.set(false);
-        if self.again.replace(false) {
+        let again = self.again.replace(false);
+        if self.following.borrow().is_none() {
+            // What it tells is news for whoever listens next.
+            return;
+        }
+        if again {
             return self.ask();
         }
         match answer {

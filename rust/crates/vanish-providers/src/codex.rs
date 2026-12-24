@@ -1,5 +1,5 @@
 //! One Codex account: its folder, how it is doing, its models and skills. Everything is asked of
-//! the user's own `codex app-server`. Replaces `CodexProvider.ts` and `CodexDriver.ts`.
+//! the user's own `codex app-server`.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -271,11 +271,6 @@ fn slash_commands() -> Vec<ServerProviderSlashCommand> {
             "Set a goal Codex keeps working toward until it is done",
             "Objective, or pause, resume, clear",
         ),
-        command(
-            "feedback",
-            "Send this thread and Codex logs to OpenAI",
-            "Describe the issue (optional)",
-        ),
     ]
 }
 
@@ -421,6 +416,10 @@ impl CodexAccount {
         }
     }
 
+    fn limit(&self, usual: Duration) -> Duration {
+        process::limit("CODEX", usual, self.environment())
+    }
+
     pub(crate) fn plan(&self) -> Option<&Plan> {
         self.plan.as_ref()
     }
@@ -459,6 +458,12 @@ impl CodexAccount {
         let alone =
             !settings.home_path.trim().is_empty() && settings.shadow_home_path.trim().is_empty();
         (alone && self.plan.is_none()).then(|| self.sign_in_folder())
+    }
+
+    /// The file with the user's own settings for `codex`, which accounts can share.
+    #[must_use]
+    pub fn config_file(&self) -> PathBuf {
+        self.layout.shared_home().join("config.toml")
     }
 
     /// The folder whose sign-in the account uses.
@@ -593,7 +598,7 @@ impl CodexAccount {
         if !plan.describe(&mut provider) {
             return provider;
         }
-        let limit = Instant::now() + CHECK_LIMIT;
+        let limit = Instant::now() + self.limit(CHECK_LIMIT);
         match timeout_at(limit, self.ask(limit - MARGIN)).await {
             Ok(Ok(report)) => {
                 provider.status = State::Ready;
@@ -625,7 +630,7 @@ impl CodexAccount {
         if let Some(plan) = &self.plan {
             return self.check_plan(plan, provider).await;
         }
-        let limit = Instant::now() + CHECK_LIMIT;
+        let limit = Instant::now() + self.limit(CHECK_LIMIT);
         let mut provider = self.blank(provider);
         let report = match timeout_at(limit, self.ask(limit - MARGIN)).await {
             Ok(Ok(report)) => report,
@@ -723,7 +728,7 @@ impl CodexAccount {
     /// Asked when the app-server stops before it says its version.
     async fn cli_version(&self) -> Option<String> {
         let command = self.probe_launch().program(["--version"]);
-        let output = process::run(command, VERSION_LIMIT)
+        let output = process::run(command, self.limit(VERSION_LIMIT))
             .await
             .inspect_err(|error| tracing::debug!(%error, "codex --version failed"))
             .ok()?;
@@ -742,7 +747,7 @@ impl CodexAccount {
         if self.plan.is_some() {
             return Some((plan::limits(&checked_at), None));
         }
-        let limit = Instant::now() + CHECK_LIMIT;
+        let limit = Instant::now() + self.limit(CHECK_LIMIT);
         let failed = |message: String| {
             usage::unavailable(checked_at.clone(), usage::ProbeFailed, Some(message))
         };
@@ -807,7 +812,7 @@ impl CodexAccount {
                 skills => skills,
             }
         };
-        let skills = tokio::time::timeout(CHECK_LIMIT, work)
+        let skills = tokio::time::timeout(self.limit(CHECK_LIMIT), work)
             .await
             .map_err(|_| Error::Timeout {
                 method: "skills/list".to_owned(),

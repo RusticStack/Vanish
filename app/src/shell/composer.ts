@@ -9,13 +9,17 @@ export interface DraggedChat {
   title: string;
 }
 
-let read: (dragged: unknown) => DraggedChat | null = () => null;
-/** The sidebar says which chat it is that a drag carries. */
-export const provideDraggedChat = (reader: typeof read) => {
+let read: (dragged: unknown) => readonly DraggedChat[] = () => [];
+/** The sidebar says which chats a drag carries: one, those of a group, or the selected ones. */
+export const provideDraggedChats = (reader: typeof read) => {
   read = reader;
 };
-/** Null when something else is dragged. */
-export const draggedChat = (dragged: unknown) => read(dragged);
+/** Empty when something else is dragged. */
+export const draggedChats = (dragged: unknown) => read(dragged);
+
+/** What a drag from the file tree carries: a path from the chat's folder. Null when something else is dragged. */
+export const draggedFile = (dragged: unknown) =>
+  typeof dragged === "object" && dragged !== null && "mention" in dragged ? String(dragged.mention) : null;
 
 /** How a message names a chat, so that its agent can read it. */
 export const chatLink = (chat: ChatRef, title: string) => Composer.chatLink(chat.thread, title);

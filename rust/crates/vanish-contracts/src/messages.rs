@@ -933,6 +933,8 @@ error_message!(UsageReadError, |this, f| {
 });
 error_message!(ScheduledTaskError, |this, f| f.write_str(&this.message));
 error_message!(OrcaError, |this, f| f.write_str(&this.message));
+error_message!(QuitEffectsError, |this, f| f.write_str(&this.message));
+error_message!(PeersPassOnError, |this, f| f.write_str(&this.message));
 error_message!(WorkflowRequestError, |this, f| {
     f.write_str(&this.message)
 });

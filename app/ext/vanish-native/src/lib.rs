@@ -12,10 +12,12 @@
 //!   call goes to [`live::keep_running`].
 
 mod accounts;
+mod agent_news;
 mod alerts;
 #[cfg(target_os = "android")]
 mod android;
 mod ask;
+mod busy_terminals;
 mod chat;
 mod composer;
 mod computers;
@@ -31,14 +33,17 @@ mod machine_load;
 mod machines;
 mod new_project;
 mod orca;
+mod other_apps;
 pub mod pictures;
 mod preview;
 mod projects;
+mod prompt_links;
 mod pull_request;
 mod server;
 mod settings;
 mod sidebar;
 mod terminal;
+mod thread_origin;
 mod thread_panel;
 mod threads;
 mod usage;
@@ -70,13 +75,18 @@ fn native(registry: &mut Registry) {
         .module::<computers::Computers>()
         .module::<connections::Connections>()
         .module::<machines::Machines>()
+        .module::<other_apps::OtherApps>()
         .module::<projects::Projects>()
+        .module::<prompt_links::PromptLinks>()
         .module::<editors::Editors>()
         .module::<new_project::NewProjects>()
         .module::<pull_request::PullRequestChats>()
         .class::<new_project::ProjectClones>()
         .module::<sidebar::Sidebar>()
+        .class::<thread_origin::ThreadOrigins>()
         .class::<thread_panel::ThreadPanelFeed>()
+        .module::<agent_news::AgentProgramNews>()
+        .class::<busy_terminals::BusyTerminalFeed>()
         .class::<dev_servers::DevServers>()
         .class::<machine_load::MachineLoad>()
         .module::<machine_load::MachineWarnings>()
@@ -135,6 +145,7 @@ impl Live {
         }
         let client = live::start(Options {
             cache_dir: folder(nsh_core::cache_dir()).map(|dir| dir.join("client")),
+            saves_power: vanish_launch::saves_power,
             ..Options::default()
         })?;
         if computers::on_phone() {
@@ -170,6 +181,13 @@ impl Live {
             } else {
                 Mode::Minimized
             });
+        }
+    }
+
+    /// Whether the app has the keyboard. Servers do less for a window that was left a while ago.
+    pub fn set_focused(focused: bool) {
+        if let Some(client) = live::client() {
+            client.set_focused(focused);
         }
     }
 

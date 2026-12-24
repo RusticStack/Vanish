@@ -1,5 +1,4 @@
-//! The models of Claude Code and what a selection means for it. Replaces `ClaudeModelCatalog.ts`,
-//! `ClaudeModelManifest.ts`, `ClaudeCodeModelRoutes.ts` and `claudeModelOptions.ts`.
+//! The models of Claude Code and what a selection means for it.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};

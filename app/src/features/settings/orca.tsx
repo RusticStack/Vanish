@@ -1,5 +1,6 @@
-// Moving over from Orca: what is there, what to take, and what became of each item. Vanish only
-// reads from Orca, and doing it again adds only what is missing.
+// Moving over from Orca, or without it from Claude Code and Codex themselves: what is there, what to
+// take, and what became of each item. Vanish only reads there, and doing it again adds only what is
+// missing.
 import { computed, List, signal, Text, untracked, View, type ListRef } from "nsh";
 import { Button as Press } from "nsh/base";
 import { Button, Checkbox, cx, EmptyState, focusRing, Icon, Progress, ProviderIcon, SearchInput, Skeleton, Tabs } from "../../ui";
@@ -53,7 +54,10 @@ function rowsOf(scan: OrcaScan, query: string, opened: ReadonlySet<string>, outc
     const open = narrowed ? found.length > 0 : opened.has(key);
     groups.push({ key: `group:${key}`, kind: "project", project, chats: all.length, open });
     if (!open) return;
-    for (const chat of found) groups.push({ key: chat.key, kind: "chat", chat, blocked: obstacle(project ?? undefined), reason: chat.historyOnly === undefined ? null : (scan.reasons[chat.historyOnly] ?? null) });
+    for (const chat of found) {
+      const reason = chat.historyOnly === undefined ? null : (scan.reasons[chat.historyOnly] ?? null);
+      groups.push({ key: chat.key, kind: "chat", chat, blocked: obstacle(project ?? undefined, reason), reason });
+    }
   };
   for (const project of scan.projects) addGroup(project, project.key);
   if (chats.has(HOMELESS)) addGroup(null, HOMELESS);
@@ -109,6 +113,9 @@ function Items(props: { scan: OrcaScan }) {
   const finished = computed(() => totals() !== null);
   const stage = computed(() => (moving() ? "moving" : finished() ? "finished" : "choosing"));
   const openChats = computed(() => openChatsOf(props.scan));
+  const fromOrca = () => props.scan.from === "orca";
+  /** Where a chat is open: Orca, or whatever runs Claude Code or Codex. */
+  const place = () => (fromOrca() ? "Orca" : "another program");
   /** A chat that is here already gets what was written in Orca since. */
   const refreshable = computed(() => props.scan.chats.some((chat) => plan().present.has(chat.key)));
   const copying = computed(() => openChats().filter((chat) => plan().taken.has(chat.key)).length);
@@ -154,7 +161,7 @@ function Items(props: { scan: OrcaScan }) {
     });
   const move = () => {
     filter.set("all");
-    void attempt("Could not move over from Orca", () => data.move(choicesOf(props.scan, untracked(switched), untracked(plan))));
+    void attempt("Could not move everything over", () => data.move(choicesOf(props.scan, untracked(switched), untracked(plan))));
   };
   const again = () => {
     switched.set(new Map());
@@ -167,10 +174,10 @@ function Items(props: { scan: OrcaScan }) {
     const became = outcome(row.key);
     if (became?.type === "skipped" && row.blocked) return row.blocked;
     if (!became && standing(row.key)) return standing(row.key);
-    if (became) return became.type === "added" && row.chat.open ? "Added as a copy. The chat in Orca stays as it is." : outcomeText(became);
+    if (became) return became.type === "added" && row.chat.open ? `Added as a copy. The chat ${fromOrca() ? "in Orca" : "there"} stays as it is.` : outcomeText(became);
     if (row.blocked) return row.blocked;
     if (row.reason) return `${row.reason} It can be taken for reading only.`;
-    return row.chat.open ? "Open in Orca now. Vanish continues a copy: both go on, and neither sees what the other writes." : null;
+    return row.chat.open ? `Open in ${place()} now. Vanish continues a copy: both go on, and neither sees what the other writes.` : null;
   };
   const accountNote = (account: OrcaAccount) => {
     const became = outcome(account.key);
@@ -207,11 +214,11 @@ function Items(props: { scan: OrcaScan }) {
         <View class="flex-row items-start gap-3 rounded-lg border border-border bg-card px-4 py-3">
           <Icon name="info" tone="info" class="mt-0.5" />
           <View class="min-w-0 flex-1 gap-0.5">
-            <Text class="text-sm font-medium text-foreground">{openChats().length === 1 ? "1 chat is open in Orca" : `${openChats().length} chats are open in Orca`}</Text>
+            <Text class="text-sm font-medium text-foreground">{openChats().length === 1 ? `1 chat is open in ${place()}` : `${openChats().length} chats are open in ${place()}`}</Text>
             <Text class="text-xs text-muted-foreground">
               {openChats().length === 1
-                ? "Two programs must not write one chat. Close it in Orca and look again, or go on with a copy here. The copy and the chat in Orca then no longer follow each other."
-                : "Two programs must not write one chat. Close them in Orca and look again, or go on with copies here. The copies and the chats in Orca then no longer follow each other."}
+                ? `Two programs must not write one chat. Close it ${fromOrca() ? "in Orca" : "there"} and look again, or go on with a copy here. The copy and the chat ${fromOrca() ? "in Orca" : "there"} then no longer follow each other.`
+                : `Two programs must not write one chat. Close them ${fromOrca() ? "in Orca" : "there"} and look again, or go on with copies here. The copies and the chats ${fromOrca() ? "in Orca" : "there"} then no longer follow each other.`}
             </Text>
           </View>
           <Checkbox label={openChats().length === 1 ? "Take a copy" : "Take copies"} checked={copying() === openChats().length} indeterminate={copying() > 0 && copying() < openChats().length} onChange={turnOpen} />
@@ -227,7 +234,7 @@ function Items(props: { scan: OrcaScan }) {
       </Each>
       <View class="min-h-0 flex-1 overflow-hidden rounded-2xl border border-border bg-card">
         <If when={rows().length > 0} else={<EmptyState class="flex-1" title={query() ? "No project or chat matches" : "Nothing here"} />}>
-          <List ref={(node: ListRef) => (list = node)} each={rows()} keyExtractor={(row) => row.key} estimatedItemSize={40} class="flex-1" accessibilityLabel="Found in Orca">
+          <List ref={(node: ListRef) => (list = node)} each={rows()} keyExtractor={(row) => row.key} estimatedItemSize={40} class="flex-1" accessibilityLabel="What was found">
             {(row) => {
               const kind = computed(() => row().kind);
               // A cell is used again for a row of another kind; until its content is exchanged, the old
@@ -290,13 +297,13 @@ function Items(props: { scan: OrcaScan }) {
                         class={cx("min-h-8 min-w-0 flex-1 flex-row items-center gap-2 rounded-md px-1 hover:bg-accent", focusRing)}
                         expanded={at("project").open}
                         disabled={at("project").chats === 0}
-                        accessibilityLabel={`Chats of ${at("project").project?.name ?? "no known folder"}`}
+                        accessibilityLabel={`Chats of ${at("project").project?.name ?? "no project"}`}
                         onPress={() => toggleOpen(at("project").project?.key ?? HOMELESS)}
                       >
                         <Icon name={at("project").open ? "chevron-down" : "chevron-right"} size="sm" class={at("project").chats === 0 ? "opacity-0" : ""} />
                         <View class="min-w-0 flex-1">
                           <View class="flex-row items-center gap-2">
-                            <Text class="min-w-0 shrink text-sm font-medium text-foreground truncate">{at("project").project?.name ?? "Folder not known"}</Text>
+                            <Text class="min-w-0 shrink text-sm font-medium text-foreground truncate">{at("project").project?.name ?? "Not in a project"}</Text>
                             <Text class="min-w-0 flex-1 text-xs text-muted-foreground truncate">{at("project").project?.path ?? ""}</Text>
                           </View>
                           <Note
@@ -305,11 +312,11 @@ function Items(props: { scan: OrcaScan }) {
                               const project = at("project").project;
                               const became = project && outcome(project.key);
                               if (became) return outcomeText(became);
-                              if (!project) return "These chats ran in no folder that can be found.";
+                              if (!project) return "These chats cannot be taken over. Each says why.";
                               if (standing(project.key)) return standing(project.key);
                               if (project.missing) return "Its folder no longer exists.";
                               if (project.hidden) return "Hidden in Orca.";
-                              if (project.fromChats) return "Not a project in Orca. Chats were held in this folder.";
+                              if (project.fromChats && fromOrca()) return "Not a project in Orca. Chats were held in this folder.";
                               return project.worktrees.length > 0 ? `With ${project.worktrees.length === 1 ? "1 worktree" : `${project.worktrees.length} worktrees`}` : null;
                             })()}
                           />
@@ -327,7 +334,9 @@ function Items(props: { scan: OrcaScan }) {
                     </View>
                   ) : kind() === "chat" ? (
                     <View class="min-h-9 flex-row items-center gap-3 py-1 pl-7">
-                      <Mark taken={plan().taken.has(row().key)} present={plan().present.has(row().key)} disabled={moving() || at("chat").blocked !== null} outcome={outcome(row().key)} label={`Take the chat ${at("chat").chat.title}`} onChange={(on) => turnChat(at("chat").chat, on)} />
+                      <If when={at("chat").blocked === null || outcome(row().key) || plan().present.has(row().key)} else={<View class="size-4" />}>
+                        <Mark taken={plan().taken.has(row().key)} present={plan().present.has(row().key)} disabled={moving()} outcome={outcome(row().key)} label={`Take the chat ${at("chat").chat.title}`} onChange={(on) => turnChat(at("chat").chat, on)} />
+                      </If>
                       <ProviderIcon provider={at("chat").chat.provider} size="sm" />
                       <View class="min-w-0 flex-1">
                         <Text class={cx("text-sm truncate", at("chat").blocked ? "text-muted-foreground" : "text-foreground")}>{at("chat").chat.title}</Text>
@@ -365,7 +374,7 @@ function Items(props: { scan: OrcaScan }) {
                   (totals()?.counts.refreshed ?? 0) > 0 && `${totals()?.counts.refreshed} brought up to date`,
                   (totals()?.counts.alreadyThere ?? 0) > 0 && `${totals()?.counts.alreadyThere} were in Vanish already`,
                   (totals()?.counts.failed ?? 0) > 0 && `${totals()?.counts.failed} failed`,
-                  "Orca is as it was",
+                  fromOrca() && "Orca is as it was",
                 ].filter(Boolean).join(" · ")}
               </Text>
             </View>
@@ -387,8 +396,8 @@ function Items(props: { scan: OrcaScan }) {
 
 function Looking() {
   return (
-    <View class="gap-4 rounded-2xl border border-border bg-card p-4" accessibilityLabel="Looking at Orca">
-      <Text class="text-sm text-muted-foreground">Looking at Orca's projects and chats…</Text>
+    <View class="gap-4 rounded-2xl border border-border bg-card p-4" accessibilityLabel="Looking for projects and chats">
+      <Text class="text-sm text-muted-foreground">Looking for projects and chats…</Text>
       <Each of={[0, 1, 2, 3, 4]} key={(index) => index}>
         {() => (
           <View class="flex-row items-center gap-3">
@@ -411,15 +420,19 @@ export function OrcaPage() {
     <View class="min-h-0 flex-1 items-center px-6 pt-6 pb-4">
       <View class="min-h-0 w-full max-w-212 flex-1 gap-4">
         <View class="gap-0.5 px-1">
-          <Text class="text-base font-semibold text-foreground" role="header">Move from Orca</Text>
-          <Text class="text-sm text-muted-foreground">Take your projects, chats, accounts and servers with you. Vanish only reads from Orca, and you can do this again at any time.</Text>
+          <Text class="text-base font-semibold text-foreground" role="header">{data.scan()?.from === "programs" ? "Take over chats" : "Move from Orca"}</Text>
+          <Text class="text-sm text-muted-foreground">
+            {data.scan()?.from === "programs"
+              ? "Orca is not on this computer, but there are chats of Claude Code and Codex. Vanish can go on with them. Those of the last 30 days are ticked."
+              : "Take your projects, chats, accounts and servers with you. Vanish only reads from Orca, and you can do this again at any time."}
+          </Text>
         </View>
         {phase() === "found" ? (
           <If when={data.scan()}>{(scan) => <Items scan={scan()} />}</If>
         ) : phase() === "absent" ? (
-          <View><EmptyState class="min-h-80" icon="folder-input" title="Orca is not on this computer" description="When it is, its projects, chats and accounts show here." actions={<Button variant="outline" icon="refresh-cw" label="Look again" onPress={look} />} /></View>
+          <View><EmptyState class="min-h-80" icon="folder-input" title="Nothing to move over" description="Orca is not on this computer, and there are no chats of Claude Code or Codex." actions={<Button variant="outline" icon="refresh-cw" label="Look again" onPress={look} />} /></View>
         ) : phase() === "failed" ? (
-          <View><EmptyState class="min-h-80" icon="circle-alert" title="Orca could not be read" description={data.message() ?? undefined} actions={<Button variant="outline" icon="refresh-cw" label="Try again" onPress={look} />} /></View>
+          <View><EmptyState class="min-h-80" icon="circle-alert" title="The chats could not be read" description={data.message() ?? undefined} actions={<Button variant="outline" icon="refresh-cw" label="Try again" onPress={look} />} /></View>
         ) : (
           <Looking />
         )}

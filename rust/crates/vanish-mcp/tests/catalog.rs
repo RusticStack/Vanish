@@ -1,9 +1,9 @@
-//! The texts models read: the tools are the TypeScript server's in name and wording, every tool a
-//! text names exists, and the lists keep their size.
+//! The texts models read: the tools keep their recorded names and wording
+//! (`fixtures/catalog.json`), every tool a text names exists, and the lists keep their size.
 #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use regex::Regex;
 use serde_json::Value;
@@ -11,23 +11,18 @@ use vanish_core::sessions::instructions::{
     PULL_REQUEST_LINKING_INSTRUCTIONS, orchestration_instructions, orchestration_sections,
 };
 use vanish_core::sessions::presentation::VANISH_TOOLS;
-use vanish_core::testing::renamed;
 use vanish_mcp::catalog::{Audience, Catalog, When};
 use vanish_mcp::exposure::{Exposure, TOOL_CALL, TOOL_SEARCH, list};
 
-/// The tools whose text says less than it did, for what this server does not have: another
-/// machine, the store of workflows, and the origins only other machines set.
-const SHORTER: [(&str, &[&str]); 10] = [
-    ("delegate_task", &["target"]),
+/// The tools whose text says less than it did, for what this server does not have: the store of
+/// workflows and the origins only other machines set.
+const SHORTER: [(&str, &[&str]); 6] = [
     ("create_threads", &["threads"]),
     ("vanish_thread_launch", &["delegatedFrom", "workflowRun"]),
     ("vanish_thread_group", &["description"]),
     ("vanish_workflow", &["description", "key", "action"]),
-    ("vanish_project_clone", &["description"]),
     ("vanish_environment_read", &["description"]),
-    ("orchestrator_capabilities", &[]),
-    // The way to show a result is not here yet, and every tab is a tab of this server.
-    ("preview_evaluate", &["description"]),
+    // Every tab is a tab of this server.
     ("vanish_preview_list", &["description"]),
 ];
 
@@ -57,6 +52,7 @@ fn plain(mut schema: Value) -> Value {
 }
 
 const EVERYONE: Audience = Audience {
+    chat: true,
     background_wait: true,
     subagent: false,
     thread_groups: true,
@@ -75,9 +71,8 @@ fn names(catalog: &Catalog) -> BTreeSet<&str> {
 #[test]
 fn the_wording_is_kept() {
     let catalog = Catalog::load().unwrap();
-    let old = renamed(include_str!("fixtures/catalog.json"));
-    let old: Vec<Value> = serde_json::from_str(&old).unwrap();
-    assert_eq!(old.len() + 2, catalog.all().len());
+    let old: Vec<Value> = serde_json::from_str(include_str!("fixtures/catalog.json")).unwrap();
+    assert_eq!(old.len() + 6, catalog.all().len());
     for old in old {
         let name = old["name"].as_str().unwrap();
         let tool = catalog
@@ -102,7 +97,7 @@ fn the_wording_is_kept() {
             .as_object()
             .unwrap_or(&empty);
         for (key, was) in before {
-            if key != "environmentId" && !shorter.contains(&key.as_str()) {
+            if !shorter.contains(&key.as_str()) {
                 assert_eq!(
                     plain(was.clone()),
                     now["inputSchema"]["properties"][key],
@@ -156,22 +151,50 @@ fn every_tool_a_text_names_exists() {
             );
         }
     }
-    let listed = Regex::new("\"(vanish_[a-z_]+)\"").unwrap();
-    // The texts and lists a bridge keeps for itself.
-    let sessions = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vanish-core/src/sessions");
-    for file in [
-        "claude/launch.rs",
-        "acp/input.rs",
-        "codex/config.rs",
-        "codex/input.rs",
-    ] {
-        if let Ok(text) = std::fs::read_to_string(sessions.join(file)) {
-            check(&text, true);
-            for found in listed.captures_iter(&text) {
-                assert!(known.contains(&found[1]), "no tool {} in {file}", &found[1]);
-            }
+}
+
+fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            sources(&path, found);
+        } else if path.extension().is_some_and(|kind| kind == "rs") {
+            found.push(path);
         }
     }
+}
+
+/// What Claude Code, Codex and Antigravity are told is spread over the core: instructions,
+/// notices, handoffs, answers. None of it may name a tool that is not there.
+#[test]
+fn the_core_tells_agents_only_of_tools_that_exist() {
+    let catalog = Catalog::load().unwrap();
+    let known = names(&catalog);
+    let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vanish-core/src");
+    let mut files = Vec::new();
+    sources(&core, &mut files);
+    // It takes the names of dropped tools out of recordings.
+    files.retain(|file| !file.ends_with("testing.rs"));
+    // By what the names begin with, which no crate or function shares.
+    let tool = Regex::new(
+        r"\bvanish_(?:thread|project|worktree|environment|mcp|attachment|workflow|background|pending|submit|theme)_[a-z_]*(\*)?",
+    )
+    .unwrap();
+    let mut seen = 0;
+    for file in &files {
+        let text = std::fs::read_to_string(file).unwrap();
+        let shown = file.display();
+        for found in tool.captures_iter(&text) {
+            let name = found[0].trim_end_matches('*');
+            let family = found.get(1).is_some();
+            let exists = known
+                .iter()
+                .any(|tool| *tool == name || (family && tool.starts_with(name)));
+            assert!(exists, "no tool {name} in {shown}");
+            seen += 1;
+        }
+    }
+    assert!(seen > 60, "only {seen} names were found");
 }
 
 #[test]
@@ -181,6 +204,7 @@ fn every_tool_does_something() {
         let own = [TOOL_SEARCH, TOOL_CALL].contains(&tool.name.as_str());
         assert!(
             own || tool.when == Some(When::Browser)
+                || tool.name == "html_preview"
                 || arms.contains(&format!("\"{}\" =>", tool.name)),
             "{}",
             tool.name
@@ -204,7 +228,8 @@ fn the_lists_stay_small() {
         bytes(Exposure::Proxy),
     );
     println!("all {all}, direct {direct}, proxy {proxy}");
-    assert!(all < 58_600, "{all}");
-    assert!(direct < 2_800, "{direct}");
-    assert!(proxy < 4_000, "{proxy}");
+    // 2 KB of it are `environmentId`, which 38 tools have.
+    assert!(all < 62_200, "{all}");
+    assert!(direct < 2_850, "{direct}");
+    assert!(proxy < 4_150, "{proxy}");
 }

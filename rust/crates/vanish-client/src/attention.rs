@@ -7,7 +7,7 @@ use std::rc::Rc;
 use serde::Deserialize;
 use vanish_rpc::{Acks, CallError};
 
-use crate::core::{Core, Session};
+use crate::core::{Core, Server, Session};
 use crate::mode::while_wanted;
 use crate::shell_sync::session_after;
 use crate::{Id, ServerKey};
@@ -20,6 +20,8 @@ const UNSUPPORTED: &str = "This server cannot send background notifications.";
 pub enum Attention {
     Finished,
     Failed,
+    /// A run ended at a usage limit.
+    Limited,
     Approval,
     Question,
     /// Answered or opened elsewhere: take down the notification `clears` names.
@@ -48,7 +50,7 @@ pub struct Notification {
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
-enum Item {
+pub(crate) enum Item {
     Attention {
         sequence: u64,
         thread_id: String,
@@ -59,6 +61,9 @@ enum Item {
         clears: Option<u64>,
         #[serde(default)]
         origin: Option<String>,
+        /// The environment id of that server.
+        #[serde(default)]
+        origin_id: Option<String>,
     },
     /// Older rows than the next one were already dropped by the server.
     Gap {
@@ -121,7 +126,7 @@ async fn follow_session(core: &Rc<Core>, key: &ServerKey, session: &Session, fro
     }
 }
 
-fn unknown_method(error: &CallError) -> bool {
+pub(crate) fn unknown_method(error: &CallError) -> bool {
     matches!(error, CallError::Failed(causes) if causes.iter().any(|cause| {
         matches!(cause, vanish_rpc::Cause::Die { defect } if defect.get().contains("Unknown request tag"))
     }))
@@ -168,6 +173,11 @@ async fn follow(
         *from_now = false;
         set_error(core, key, None);
         core.with(|state| {
+            let own: Vec<_> = state
+                .servers
+                .values()
+                .filter_map(Server::environment_id)
+                .collect();
             let Some(server) = state.servers.get_mut(key) else {
                 return;
             };
@@ -186,8 +196,11 @@ async fn follow(
                         text,
                         clears,
                         origin,
+                        origin_id,
                     } => {
-                        if seen.is_none_or(|seen| sequence > seen) {
+                        // A server this app reaches itself has told it already.
+                        let is_told = origin_id.is_some_and(|id| own.contains(&id));
+                        if !is_told && seen.is_none_or(|seen| sequence > seen) {
                             state.changes.notify(Notification {
                                 server: key.clone(),
                                 sequence,

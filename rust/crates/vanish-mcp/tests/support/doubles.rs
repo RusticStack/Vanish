@@ -33,7 +33,10 @@ use vanish_git::GitDriver;
 use vanish_github::pull::{Detail, PullRef, PullRequest};
 use vanish_http::{Body, Run, Tailscale, empty};
 use vanish_mcp::Mcp;
-use vanish_mcp::host::{Browser, BrowserAnswer, Fresh, Host, Saved, SecretError};
+use vanish_mcp::elsewhere::Others;
+use vanish_mcp::host::{
+    Browser, BrowserAnswer, Fresh, Host, PagePicture, PageShot, PictureError, Saved, SecretError,
+};
 use vanish_mcp::token::Origin;
 use vanish_projects::Enrichment;
 use vanish_settings::settings::Settings;
@@ -123,6 +126,11 @@ pub struct Double {
     pub looked_at: Mutex<Vec<String>>,
     /// Whether there is a browser.
     pub browses: AtomicBool,
+    /// The pages it drew.
+    pub drawn: Mutex<Vec<PageShot>>,
+    /// Its name among several computers.
+    pub place: OnceLock<EnvironmentId>,
+    pub others: OnceLock<Arc<dyn Others>>,
 }
 
 impl Double {
@@ -143,6 +151,9 @@ impl Double {
             secrets: Mutex::default(),
             looked_at: Mutex::default(),
             browses: AtomicBool::default(),
+            drawn: Mutex::default(),
+            place: OnceLock::new(),
+            others: OnceLock::new(),
         }
     }
 
@@ -202,7 +213,8 @@ impl vanish_http::App for Door {
     }
 
     async fn route(&self, request: Request<Incoming>) -> Response<Body> {
-        if request.uri().path() == "/mcp" {
+        let path = request.uri().path();
+        if path == "/mcp" || path.starts_with(vanish_mcp::RELAY) {
             return self.0.clone().handle(request).await;
         }
         empty(StatusCode::NOT_FOUND)
@@ -660,8 +672,28 @@ impl Host for Double {
         self.browses.load(Ordering::Relaxed).then_some(self)
     }
 
+    fn picture(&self, page: PageShot) -> BoxFuture<'_, Result<PagePicture, PictureError>> {
+        if !self.browses.load(Ordering::Relaxed) {
+            return ready(Err(PictureError("No browser".to_owned())));
+        }
+        let picture = PagePicture {
+            png: b"\x89PNG\r\n\x1a\n".to_vec(),
+            width: page.width,
+            content_height: 5000,
+            captured_height: page.max_height,
+            console: vec![json!({"level": "log", "text": "drawn"})],
+        };
+        self.drawn.lock().unwrap().push(page);
+        ready(Ok(picture))
+    }
+
     fn environment_id(&self) -> EnvironmentId {
-        EnvironmentId::new("environment:recorded").unwrap()
+        let place = self.place.get().cloned();
+        place.unwrap_or_else(|| EnvironmentId::new("environment:recorded").unwrap())
+    }
+
+    fn others(&self) -> Option<&dyn Others> {
+        self.others.get().map(|others| &**others)
     }
 
     fn providers<'a>(
@@ -669,7 +701,7 @@ impl Host for Double {
         _: Option<&'a str>,
         _: Fresh<'a>,
     ) -> BoxFuture<'a, Vec<ServerProvider>> {
-        ready(serde_json::from_str(include_str!("../record/providers.json")).unwrap())
+        ready(serde_json::from_str(include_str!("../fixtures/providers.json")).unwrap())
     }
 
     fn driver(&self, instance: &ProviderInstanceId) -> Option<ProviderDriverKind> {
@@ -686,6 +718,9 @@ impl Host for Double {
             secrets: Mutex::default(),
             looked_at: Mutex::default(),
             browses: AtomicBool::default(),
+            drawn: Mutex::default(),
+            place: self.place.clone(),
+            others: OnceLock::new(),
         })
     }
 

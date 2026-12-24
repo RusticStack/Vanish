@@ -1,4 +1,4 @@
-//! Listing, searching and browsing, with the cases of `WorkspaceEntries.test.ts`.
+//! Listing, searching and browsing.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -152,7 +152,8 @@ fn lists_folder_links_as_folders() {
     link_dir(&at(cwd, "realdir"), &at(cwd, "linkdir"));
     link_dir(&outside.path, &at(cwd, "outside-link"));
     let w = workspaces();
-    let root = w.list(cwd, Some("")).unwrap().entries;
+    let mut root = w.list(cwd, Some("")).unwrap().entries;
+    root.sort_by(|a, b| a.path.cmp(&b.path));
     assert_eq!(paths(&root), ["linkdir", "outside-link", "realdir"]);
     assert_eq!(
         w.list(cwd, Some("linkdir")).unwrap().entries,
@@ -509,9 +510,9 @@ fn browses_folders_with_hidden_and_numeric_order() {
     assert!(w.browse("./x", None).is_err());
 }
 
-/// `fixtures/record.mjs` ran the TypeScript service over the same tree.
+/// Against the recorded answers for the same tree.
 #[test]
-fn odd_names_list_and_search_as_the_original_does() {
+fn odd_names_list_and_search_as_recorded() {
     let input: serde_json::Value =
         serde_json::from_str(include_str!("fixtures/odd_names.input.json")).unwrap();
     let expected: serde_json::Value =

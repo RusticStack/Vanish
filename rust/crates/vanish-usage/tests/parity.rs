@@ -1,5 +1,4 @@
-//! The same transcripts, settings and requests as `fixtures/generate.ts` gave the TypeScript
-//! server, compared with what that server answered.
+//! Transcripts, settings and requests (`fixtures/cases.json`), compared with the recorded answers.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -52,7 +51,7 @@ fn portable(value: Value, home: &Home) -> Value {
     match value {
         Value::String(text) => {
             let slashed = text.replace('\\', "/");
-            // Account folders are named as `vanish-acp` names them, not as the old server did.
+            // Account folders are named as `vanish-acp` names them, not as in the recordings.
             let profile = "antigravity/616e746967726176697479";
             if slashed.contains(&home.text()) {
                 Value::String(

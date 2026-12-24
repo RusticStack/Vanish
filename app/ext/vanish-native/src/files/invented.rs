@@ -419,8 +419,13 @@ fn write(folder: &str, input: &Value) -> Result<Value, String> {
     })
 }
 
+const ATTACHMENT: &str = "12:04:31 queue started, 3 workers\n12:04:33 job 118 failed: connection reset\n12:04:33 job 118 tried again in 2 s\n12:04:36 job 118 done\n";
+
 /// A file as an address that has its bytes in itself.
 pub fn address(folder: &str, path: &str) -> Result<String, String> {
+    if folder.starts_with(super::ATTACHED) {
+        return Ok(super::as_url("text/plain", ATTACHMENT.as_bytes()));
+    }
     disk(folder, |files| match files.get(path) {
         Some(Content::Base64(image)) => Ok(format!("data:image/png;base64,{image}")),
         Some(Content::Bytes(bytes)) => Ok(super::as_url("application/octet-stream", bytes)),

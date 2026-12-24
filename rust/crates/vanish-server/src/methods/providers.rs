@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use vanish_claude::{Claude, WorkerConfig};
 use vanish_contracts::{
@@ -82,6 +82,19 @@ pub(crate) fn environment(accounts: &Accounts, inherited: Env) -> Env {
     env
 }
 
+/// The environment with what the user's `PATH` has got since this process started.
+fn read_again() -> Env {
+    let mut env = vanish_providers::env::inherited();
+    #[cfg(windows)]
+    let saved = vanish_machine::saved_paths();
+    #[cfg(unix)]
+    let saved = crate::login::path();
+    for path in saved {
+        vanish_providers::env::add_folders(&mut env, std::env::split_paths(&path));
+    }
+    environment(&Accounts::Real, env)
+}
+
 /// The accounts of the settings, shown with what their last check said. Reads files, so call it off
 /// the async threads.
 ///
@@ -98,7 +111,7 @@ pub(crate) fn open(
         tracing::warn!(%error, "the accounts start with the default settings");
         Arc::default()
     });
-    let mut worker = WorkerConfig::installed(WORKER_IDLE)?;
+    let mut worker = WorkerConfig::installed(WORKER_IDLE, &paths.base_dir)?;
     if let Some(folder) = accounts.fakes() {
         worker.script = folder.join("claude-worker/worker.mjs");
     }
@@ -106,6 +119,7 @@ pub(crate) fn open(
     let options = Options {
         claude: Claude::new(worker),
         env: environment(accounts, vanish_providers::env::inherited()),
+        read_again: (*accounts == Accounts::Real).then_some(read_again as fn() -> Env),
         folder: home.to_owned(),
         cache: paths.provider_status_cache_dir.clone(),
         profiles: folder.join("antigravity"),
@@ -125,6 +139,8 @@ pub(crate) struct Chats {
     pub(crate) usage: Usage,
     /// For the account of the same kind.
     pub(crate) replay: Option<Arc<dyn ProviderAdapter>>,
+    #[cfg(target_os = "linux")]
+    pub(crate) scopes: Arc<vanish_terminal::process::AgentScopes>,
 }
 
 impl McpSessions for Chats {
@@ -139,7 +155,17 @@ impl McpSessions for Chats {
         server: &str,
         failure: Option<McpStartupFailure>,
     ) {
-        self.mcp.report_mcp_startup(thread_id, instance_id, server, failure);
+        self.mcp
+            .report_mcp_startup(thread_id, instance_id, server, failure);
+    }
+
+    fn own_result(
+        &self,
+        thread_id: &ThreadId,
+        tool: &str,
+        same: &dyn Fn(&Value) -> bool,
+    ) -> Option<Value> {
+        self.mcp.own_result(thread_id, tool, same)
     }
 
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
@@ -148,6 +174,32 @@ impl McpSessions for Chats {
 }
 
 impl ChatHost for Chats {
+    /// Each agent runs in a scope of its own, so what it leaves behind ends with it and one that
+    /// takes all memory is killed before the server is.
+    #[cfg(target_os = "linux")]
+    fn place(&self, program: vanish_providers::adapters::Program) -> BoxFuture<'_, Vec<String>> {
+        let input = vanish_terminal::process::WrapInput {
+            command: program.command,
+            name: program.name.to_owned(),
+            shared: program.thread_id.is_none(),
+            thread_id: program.thread_id.map(|id| id.as_str().to_owned()),
+            env: Some(
+                program
+                    .path
+                    .map(|path| ("PATH".to_owned(), path))
+                    .into_iter()
+                    .collect(),
+            ),
+            ..Default::default()
+        };
+        Box::pin(async move {
+            let placed = self.scopes.wrap(input).await;
+            let mut command = vec![placed.command];
+            command.extend(placed.args);
+            command
+        })
+    }
+
     fn attachments_dir(&self) -> PathBuf {
         self.attachments_dir.clone()
     }
@@ -188,7 +240,9 @@ impl ChatHost for Chats {
             let saved = patch
                 .map_err(|error| error.to_string())
                 .and_then(|patch| settings.update(&patch).map_err(|error| error.to_string()));
-            saved.inspect_err(|error| tracing::warn!(%error, "an approved tool was not saved")).is_ok()
+            saved
+                .inspect_err(|error| tracing::warn!(%error, "an approved tool was not saved"))
+                .is_ok()
         }))
     }
 }
@@ -217,7 +271,10 @@ async fn scan_folder(server: &Server, cwd: &str) -> Option<String> {
         return None;
     }
     let managed = server.records.managed_worktree_directories();
-    if !managed.iter().any(|root| paths::inside(Path::new(root), Path::new(cwd))) {
+    if !managed
+        .iter()
+        .any(|root| paths::inside(Path::new(root), Path::new(cwd)))
+    {
         return None;
     }
     let worktrees = server
@@ -226,7 +283,10 @@ async fn scan_folder(server: &Server, cwd: &str) -> Option<String> {
         .await
         .inspect_err(|error| tracing::warn!(%error, "could not read the worktrees"))
         .ok()?;
-    worktrees.into_iter().find(|(_, worktree)| worktree.path == cwd).map(|(_, worktree)| worktree.project_root)
+    worktrees
+        .into_iter()
+        .find(|(_, worktree)| worktree.path == cwd)
+        .map(|(_, worktree)| worktree.project_root)
 }
 
 pub(super) async fn refresh(
@@ -251,7 +311,10 @@ pub(super) async fn consume_reset_credit(
     server: Arc<Server>,
     input: ProviderConsumeResetCreditInput,
 ) -> Result<ProviderConsumeResetCreditResult, ProviderSetupError> {
-    server.providers.consume_reset_credit(&input.instance_id).await
+    server
+        .providers
+        .consume_reset_credit(&input.instance_id)
+        .await
 }
 
 pub(super) async fn runtime_mode_limits(
@@ -275,8 +338,15 @@ pub(super) async fn complete_sign_in(
     server: Arc<Server>,
     input: ProviderAuthCompleteInput,
 ) -> Result<ProviderAuthState, ProviderSetupError> {
-    let ProviderAuthCompleteInput { instance_id, flow_id, callback_url } = input;
-    server.providers.complete_sign_in(&instance_id, &flow_id, &callback_url, USER).await
+    let ProviderAuthCompleteInput {
+        instance_id,
+        flow_id,
+        callback_url,
+    } = input;
+    server
+        .providers
+        .complete_sign_in(&instance_id, &flow_id, &callback_url, USER)
+        .await
 }
 
 pub(super) async fn respond_to_sign_in(
@@ -290,7 +360,9 @@ pub(super) async fn cancel_sign_in(
     server: Arc<Server>,
     input: ProviderAuthCancelInput,
 ) -> Result<ProviderAuthState, ProviderSetupError> {
-    server.providers.cancel_sign_in(&input.instance_id, &input.flow_id, USER)
+    server
+        .providers
+        .cancel_sign_in(&input.instance_id, &input.flow_id, USER)
 }
 
 /// Only the providers Vanish no longer has kept several sign-ins of one account.
@@ -337,7 +409,9 @@ pub(super) async fn cancel_install(
     server: Arc<Server>,
     input: ProviderInstallCancelInput,
 ) -> Result<ProviderInstallState, ProviderSetupError> {
-    server.providers.cancel_install(&input.instance_id, &input.operation_id)
+    server
+        .providers
+        .cancel_install(&input.instance_id, &input.operation_id)
 }
 
 pub(super) async fn remove_install(
@@ -352,7 +426,10 @@ pub(super) async fn install_states(
     input: ProviderSetupInput,
     mut out: Out<m::ProviderInstallSubscribe>,
 ) -> Result<(), End<ProviderSetupError>> {
-    let mut states = server.providers.install_states(&input.instance_id).map_err(End::Failed)?;
+    let mut states = server
+        .providers
+        .install_states(&input.instance_id)
+        .map_err(End::Failed)?;
     loop {
         let state = states.borrow_and_update().clone();
         out.send(&state).await?;
@@ -383,7 +460,9 @@ mod tests {
             ("CODEX_HOME", own.clone()),
             ("PATH", path.into_string().unwrap()),
         ];
-        let inherited: Env = inherited.map(|(name, value)| (name.to_owned(), value)).into();
+        let inherited: Env = inherited
+            .map(|(name, value)| (name.to_owned(), value))
+            .into();
         for accounts in [Accounts::Real, Accounts::Replay] {
             let env = environment(&accounts, inherited.clone());
             assert_eq!(env.keys().collect::<Vec<_>>(), ["CODEX_HOME", "PATH"]);
@@ -397,9 +476,20 @@ mod tests {
     fn fake_programs_get_nothing_of_whoever_runs_them() {
         let owner = std::env::temp_dir().join("owner");
         let mut inherited: Env = [
-            "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "CODEX_HOME",
-            "CLAUDE_CONFIG_DIR", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "PATH", "Path",
-            "HOMEPATH", "NODE_OPTIONS",
+            "HOME",
+            "USERPROFILE",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "XDG_CONFIG_HOME",
+            "CODEX_HOME",
+            "CLAUDE_CONFIG_DIR",
+            "ANTHROPIC_API_KEY",
+            "OPENAI_API_KEY",
+            "GEMINI_API_KEY",
+            "PATH",
+            "Path",
+            "HOMEPATH",
+            "NODE_OPTIONS",
         ]
         .map(|name| (name.to_owned(), text(&owner)))
         .into();

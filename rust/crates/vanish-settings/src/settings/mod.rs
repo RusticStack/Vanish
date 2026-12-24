@@ -1,5 +1,5 @@
-//! The settings service (`serverSettings.ts`): a sparse `settings.json`, secrets kept beside
-//! it, and the patches clients send.
+//! The settings service: a sparse `settings.json`, secrets kept beside it, and the patches clients
+//! send.
 //!
 //! The calls read and write files; call them from a blocking thread in async code.
 
@@ -36,12 +36,26 @@ pub struct Settings {
     /// Held over every read-and-write; holds the settings last handed out.
     cache: Mutex<Option<Arc<ServerSettings>>>,
     changes: broadcast::Sender<Arc<ServerSettings>>,
+    /// Why the file last read is not in use.
+    failure: tokio::sync::watch::Sender<Option<String>>,
 }
 
 fn defaults() -> Value {
     let mut defaults = serde_json::to_value(ServerSettings::default()).unwrap_or_default();
     shape::normalize(&mut defaults);
     defaults
+}
+
+/// The reason without the value that does not fit: it may be a secret in the wrong place.
+fn why_unreadable(error: &serde_json::Error) -> String {
+    let text = error.to_string();
+    if !error.is_data() || text.starts_with("missing field") {
+        return text;
+    }
+    match text.rsplit_once(", expected ") {
+        Some((_, expected)) => format!("a value does not fit its setting, expected {expected}"),
+        None => "a value does not fit its setting".to_owned(),
+    }
 }
 
 impl Settings {
@@ -52,6 +66,7 @@ impl Settings {
             secrets,
             cache: Mutex::new(None),
             changes: broadcast::Sender::new(16),
+            failure: tokio::sync::watch::Sender::new(None),
         }
     }
 
@@ -88,10 +103,10 @@ impl Settings {
     }
 
     fn decode(&self, text: &str) -> std::result::Result<Value, String> {
-        let mut file = files::parse_lenient(text).map_err(|error| error.to_string())?;
+        let mut file = files::parse_lenient(text).map_err(|error| why_unreadable(&error))?;
         shape::read_hand_written(&mut file);
         let typed: ServerSettings =
-            serde_json::from_value(file).map_err(|error| error.to_string())?;
+            serde_json::from_value(file).map_err(|error| why_unreadable(&error))?;
         let mut value = serde_json::to_value(typed).map_err(|error| error.to_string())?;
         shape::normalize(&mut value);
         Ok(value)
@@ -105,8 +120,18 @@ impl Settings {
             .map_err(|error| self.error(ServerSettingsOperation::WriteFile, error))
     }
 
-    /// Reads the file, moving secrets typed into it to the secret store.
     fn load(&self) -> Result<Stored> {
+        let stored = self.read()?;
+        self.failure.send_if_modified(|failure| {
+            let changed = *failure != stored.failure;
+            failure.clone_from(&stored.failure);
+            changed
+        });
+        Ok(stored)
+    }
+
+    /// Reads the file, moving secrets typed into it to the secret store.
+    fn read(&self) -> Result<Stored> {
         let text = match std::fs::read_to_string(&self.path) {
             Ok(text) => text,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -187,11 +212,10 @@ impl Settings {
             .map_err(|error| self.error(ServerSettingsOperation::Normalize, error))
     }
 
-    /// Why the settings file is not in use, if it is not.
+    /// Why the settings file is not in use, if it is not. Known once the settings were read.
     #[must_use]
-    pub fn file_failure(&self) -> Option<String> {
-        let text = std::fs::read_to_string(&self.path).ok()?;
-        self.decode(&text).err()
+    pub fn file_failure(&self) -> tokio::sync::watch::Receiver<Option<String>> {
+        self.failure.subscribe()
     }
 
     #[must_use]

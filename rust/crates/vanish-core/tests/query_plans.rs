@@ -42,7 +42,7 @@ const WHOLE_LIST: [(&str, &str); 9] = [
 ];
 
 /// Indexes that hold only unfinished work, so reading one whole costs what is open.
-const PARTIAL: [&str; 16] = [
+const PARTIAL: [&str; 17] = [
     "runs_owing",
     "runs_live",
     "items_open",
@@ -60,6 +60,8 @@ const PARTIAL: [&str; 16] = [
     // Errors that ended a run, and chats a usage limit stopped: few, whatever the chats hold.
     "items_failed",
     "threads_limit_recovery",
+    // Chats that have a worktree: asked only when one is about to be removed.
+    "threads_worktree",
 ];
 
 const TABLES: [&str; 13] = [
@@ -172,6 +174,7 @@ fn every_read(conn: &Connection) -> Result<(), Error> {
         Some(EffectLane::Housekeeping),
         Some(EffectLane::Titles),
     ] {
+        reads::running_effects(conn, lane.unwrap_or(EffectLane::Turns))?;
         let options = ClaimOptions {
             lane,
             ..ClaimOptions::default()
@@ -271,7 +274,7 @@ const SOURCES: [&str; 11] = [
 ];
 
 /// The files whose decisions have statements of their own.
-const DECISIONS: [&str; 14] = [
+const DECISIONS: [&str; 16] = [
     include_str!("../src/decide/delegation.rs"),
     include_str!("../src/decide/delegation/finalize.rs"),
     include_str!("../src/decide/fork.rs"),
@@ -286,6 +289,8 @@ const DECISIONS: [&str; 14] = [
     include_str!("../src/decide/stop/hold.rs"),
     include_str!("../src/decide/thread_change.rs"),
     include_str!("../src/decide/view.rs"),
+    include_str!("../src/dispatch/launch.rs"),
+    include_str!("../src/dispatch/launch/prepare.rs"),
 ];
 
 #[tokio::test]

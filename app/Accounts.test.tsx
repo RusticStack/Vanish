@@ -6,7 +6,9 @@ import { expect, open, test } from "nsh/test";
 
 /** Real programs answer, on a PC that may be busy. */
 const slow = { timeout: 60_000 };
-const live = (name: string, body: () => Promise<void>) => (process.env.TERM === "vanish-invented" ? test : test.skip)(name, body, 300_000);
+const only = (term: string) => (name: string, body: () => Promise<void>) => (process.env.TERM === term ? test : test.skip)(name, body, 300_000);
+const live = only("vanish-invented");
+const withoutOrca = only("vanish-programs-invented");
 
 const start = (firstRunPending: boolean) =>
   open("./App.tsx", {
@@ -150,6 +152,7 @@ live("this computer has a name and an icon, which its server keeps", async () =>
   await app.type("label:Name", "Workshop");
   await app.submit("label:Name");
   await app.waitFor("Workshop", slow);
+  await app.waitFor("run this once", slow);
 
   const later = await settings("connections", "Workshop");
   await later.press(more);
@@ -159,4 +162,23 @@ live("this computer has a name and an icon, which its server keeps", async () =>
   await again.press(more);
   await again.press("role:menuitem[Icon]");
   await again.waitUntil(() => again.accessibility("role:menuitemcheckbox[Workstation]")?.checked === "true", slow);
+});
+
+withoutOrca("no computer of whoever runs this is found", async () => {
+  await settings("connections", "role:button[Get Tailscale]");
+});
+
+withoutOrca("without Orca the chats of Claude Code and Codex are taken over, and a second time adds nothing", async () => {
+  const app = await start(true);
+  await app.waitFor("role:dialog[Set up your agents]", slow);
+  await app.waitFor("Step 1 of 3", slow);
+  await app.press("role:button[Continue]");
+  await app.waitFor("role:dialog[Take over your chats]", slow);
+  await app.press("role:button[Choose what to take]");
+  await app.waitFor("1 chat is open in another program", slow);
+  await app.press("role:checkbox[Take a copy]");
+  await app.press("role:button[Move over]");
+  await app.waitFor("3 projects and 6 chats added", slow);
+  await app.press("role:button[Look again]");
+  await app.waitFor("Nothing new · 9 in Vanish already", slow);
 });

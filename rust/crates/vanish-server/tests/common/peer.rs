@@ -102,7 +102,9 @@ impl Peer {
         let answer = |chat: &ChatSnapshot| {
             let mut items = chat.data.iter().flat_map(|data| data.turn_items.values());
             items.find_map(|item| match &**item {
-                TurnItem::AssistantMessage(answer) if !answer.streaming => Some(answer.text.clone()),
+                TurnItem::AssistantMessage(answer) if !answer.streaming => {
+                    Some(answer.text.clone())
+                }
                 _ => None,
             })
         };

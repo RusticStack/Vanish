@@ -1,8 +1,9 @@
 // The settings' list of pages in the sidebar, with a search over every setting.
 import { computed, effect, keymap, Scroll, signal, Text, untracked, View, cleanup, type InputRef, type ViewRef } from "nsh";
-import { navigate, route, settingsDetails, settingsLabel, settingsNav, type SettingsPage } from "../../shell/api";
+import { focusWithin, navigate, registerRegion, route, settingsDetails, settingsLabel, settingsNav, type SettingsPage } from "../../shell/api";
 import { Button, editableFocus, Icon, Kbd, ListRow, SearchInput, SectionHeader } from "../../ui";
 import type { Place } from "./catalogue/pages";
+import { keybindingSearch } from "./keybindings/search";
 import { reveal } from "./reveal";
 import { searchSettings } from "./search";
 
@@ -67,6 +68,8 @@ export function SettingsNav() {
   const active = signal(0);
   let field: InputRef | null = null;
   const searching = computed(() => query().trim() !== "");
+  const inside = focusWithin();
+  registerRegion("sidebar", () => field?.focus(), inside.focused);
   const results = () => searchSettings(query());
   const at = () => Math.min(active(), results().length - 1);
 
@@ -75,6 +78,7 @@ export function SettingsNav() {
     active.set(0);
   };
   const open = (place: Place) => {
+    if (place.search) keybindingSearch.set(place.search);
     if (place.id) reveal(place.page, place.id);
     else navigate({ name: "settings", page: place.page });
   };
@@ -90,7 +94,7 @@ export function SettingsNav() {
   });
 
   return (
-    <View class="min-h-0 flex-1 gap-1">
+    <View class="min-h-0 flex-1 gap-1" {...inside.handlers}>
       <View class="px-2 pb-1">
         <SearchInput
           size="sm"
@@ -135,7 +139,7 @@ export function SettingsNav() {
               No settings found
             </Text>
           </If>
-          <Each of={results()} key={(place) => `${place.page}/${place.id ?? ""}`}>
+          <Each of={results()} key={(place) => `${place.page}/${place.title}`}>
             {(place, index) => <Result place={place()} active={index() === at()} onPress={() => open(place())} />}
           </Each>
         </If>

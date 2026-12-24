@@ -19,7 +19,7 @@ use vanish_db::rusqlite::{Connection, OptionalExtension as _, Row, params};
 use super::outbox;
 use super::rows::{self, many, one};
 use crate::model::{
-    ClaimOptions, CommandReceipt, Effect, Error, ImportOrigin, ImportedChat, ProjectRecord,
+    ClaimOptions, CommandReceipt, Effect, EffectLane, Error, ImportOrigin, ImportedChat, ProjectRecord,
     ReceiptStatus, SessionBinding, StoredEvent,
 };
 
@@ -824,6 +824,15 @@ pub fn unsettled_steer_ids(
     )
 }
 
+/// The work of a thread that still waits or runs.
+pub(super) fn open_effect_ids(conn: &Connection, thread_id: &ThreadId) -> Result<Vec<String>, Error> {
+    ids(
+        conn,
+        "SELECT id FROM outbox WHERE thread_id = ?1 AND status IN ('pending', 'running')",
+        [thread_id.as_str()],
+    )
+}
+
 pub(super) fn unsettled_continuation_ids(
     conn: &Connection,
     thread_id: &ThreadId,
@@ -856,6 +865,21 @@ pub fn next_claimable_at(
     _now: DateTimeUtc,
 ) -> Result<Option<DateTimeUtc>, Error> {
     outbox::next_available_at(conn, options)
+}
+
+/// The effects of a lane that are marked running, except those this build cannot decode.
+pub fn running_effects(conn: &Connection, lane: EffectLane) -> Result<Vec<Effect>, Error> {
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT {} FROM outbox INDEXED BY outbox_open WHERE status IN ('pending', 'running')
+           AND status = 'running' AND lane = ?1 ORDER BY rowid",
+        outbox::COLUMNS
+    ))?;
+    let mut found = statement.query([outbox::lane_name(lane)])?;
+    let mut effects = Vec::new();
+    while let Some(row) = found.next()? {
+        effects.extend(outbox::effect_from_row(row).ok());
+    }
+    Ok(effects)
 }
 
 /// The key an imported thread is stored under.
@@ -954,6 +978,39 @@ pub fn import_fork_pending(
         .query_row([thread_id.as_str(), &origin_key(origin)], |row| row.get(0))
         .optional()?
         .unwrap_or(false))
+}
+
+/// The runs of a thread that have not ended, oldest first.
+pub fn live_runs(
+    conn: &Connection,
+    thread_id: &ThreadId,
+) -> Result<Vec<OrchestrationV2Run>, Error> {
+    many(
+        conn,
+        "run",
+        "SELECT body FROM runs WHERE thread_id = ?1
+           AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+         ORDER BY ordinal",
+        [thread_id.as_str()],
+    )
+}
+
+/// The tasks on other servers that are still followed: without a result, or with a stop to send.
+pub fn open_remote_tasks(conn: &Connection) -> Result<Vec<(ThreadId, NodeId)>, Error> {
+    let tasks: Vec<OrchestrationV2Subagent> = many(
+        conn,
+        "subagent",
+        "SELECT body FROM subagents INDEXED BY subagents_remote
+         WHERE remote = 1 AND (json_extract(body, '$.result') IS NULL
+           OR json_extract(body, '$.remoteChild.stoppedThere') = 0
+           OR (status IN ('cancelled', 'interrupted')
+             AND json_extract(body, '$.remoteChild.stoppedThere') IS NULL))",
+        [],
+    )?;
+    Ok(tasks
+        .into_iter()
+        .map(|task| (task.thread_id, task.id))
+        .collect())
 }
 
 /// Whether a thread that held this native session was deleted, imported or started here. What

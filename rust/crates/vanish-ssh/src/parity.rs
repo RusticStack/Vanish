@@ -1,4 +1,4 @@
-//! What the TypeScript original answers (tests/fixtures/generate.mjs) against this crate.
+//! Recorded answers (`tests/fixtures/parity.json`) against this crate.
 
 use serde_json::{Value, json};
 
@@ -89,6 +89,7 @@ fn tells_the_same_failures_apart() {
             port: case["port"]
                 .as_u64()
                 .map(|port| u16::try_from(port).unwrap()),
+            wsl: false,
         };
         let stderr = text(&case["stderr"]);
         let message = host_key_message(

@@ -12,7 +12,7 @@ const VERSION = "0.1.0";
 const machine = (id: string, kind: Machine["kind"], label: string, address: string, rest: Partial<Machine> = {}): Machine => ({
   id, kind, label, address,
   os: "linux", enabled: true, pinned: false, phase: "connected", activity: null, attempt: 0, retryAt: null,
-  diagnosis: null, version: VERSION, updateAvailable: false, managed: kind === "ssh", hint: null, icon: null, seenAs: null, ...rest,
+  diagnosis: null, version: VERSION, updateAvailable: false, managed: kind === "ssh" || kind === "wsl", hint: null, icon: null, seenAs: null, ...rest,
 });
 
 const local = machine("local", "local", "This computer", "DESK", { os: "windows" });
@@ -20,6 +20,7 @@ const local = machine("local", "local", "This computer", "DESK", { os: "windows"
 function invented(now: number): Machine[] {
   return [
     local,
+    machine("ubuntu", "wsl", "Ubuntu", "Ubuntu", { enabled: false, phase: "off", version: null }),
     machine("laptop", "tailscale", "Harbor laptop", "harbor-laptop", { os: "windows", seenAs: "laptop" }),
     machine("attic", "tailscale", "attic-server", "attic-server", { phase: "offline", version: null, enabled: false }),
     machine("tablet", "tailscale", "living-room-pc", "living-room-pc", { os: "windows", phase: "off", enabled: false, version: null, hint: "Vanish does not run there. Start it on that computer." }),
@@ -148,7 +149,7 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
     },
     setEnabled: async (id, enabled) => {
       patch(id, { enabled, ...(enabled ? {} : { phase: "off", activity: null, diagnosis: null }) });
-      if (enabled) void connect(id, ["Connecting…"]);
+      if (enabled) void connect(id, get(id)?.kind === "wsl" ? ["Starting Vanish there…"] : ["Connecting…"]);
     },
     setPinned: async (id, pinned) => patch(id, { pinned }),
     rename: async (id, label) => (id === local.id ? patch(id, { address: label || local.address }) : patch(id, { label })),
@@ -161,7 +162,9 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
     stop: async (id) => patch(id, { enabled: false, phase: "off", activity: null, diagnosis: null }),
     remove: async (id) => {
       await wait(STEP);
-      machines.update((list) => list.filter((item) => item.id !== id));
+      // A distribution is still on this computer.
+      if (get(id)?.kind === "wsl") patch(id, { enabled: false, phase: "off", activity: null, diagnosis: null, version: null });
+      else machines.update((list) => list.filter((item) => item.id !== id));
     },
     setLoadBalancing: async (change) => loadBalancing.update((value) => ({ ...value, ...change })),
     answer: (id, text) => settle(id, text),

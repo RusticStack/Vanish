@@ -402,7 +402,11 @@ impl Dispatcher {
         options: DispatchOptions,
         waiting: Waiting,
     ) -> Result<Written, Error> {
-        let facts = self.facts().await;
+        let mut facts = self.facts().await;
+        let mut outside = self.outside(&command).await?;
+        facts
+            .missing_directories
+            .extend(outside.missing_directory.take());
         let env = self.env.clone();
         // A side chat waits for its source's worktree.
         let held = match client(&command) {
@@ -413,6 +417,7 @@ impl Dispatcher {
             pending_restart_stop: waiting.restart_stop,
             worktree_setup_held: held,
             workspace_retry_stopped: waiting.retry_stopped,
+            outside,
             deferred_start: self
                 .rewinds()
                 .get(command.thread_id())
@@ -618,35 +623,6 @@ impl Dispatcher {
         if let Some(why) = releases_queue(command) {
             self.start_queued_locked(thread_id, why).await?;
         }
-        let claimed = result.stored_events.iter().any(|event| {
-            matches!(&event.event, DomainEvent::SubagentUpdated(event)
-                if event.payload.completion_delivery.as_ref()
-                    .is_some_and(|delivery| delivery.state.as_str() == "claimed"))
-        });
-        let offers_self = match client(command) {
-            Some(Client::NotificationDeliveryAccept(_)) => true,
-            Some(
-                Client::MessageDispatch(_)
-                | Client::QueuedRunCancel(_)
-                | Client::RunInterrupt(_)
-                | Client::QueuedMessagePromoteToSteer(_),
-            ) => claimed,
-            _ => false,
-        };
-        if offers_self {
-            self.offer_completions(thread_id).await?;
-        }
-        let offers_parent = match (client(command), server(command)) {
-            (Some(Client::DelegatedTaskWakePolicy(_)), _) => true,
-            (Some(Client::DelegatedTaskCompletionDeliveryAcknowledge(acknowledge)), _) => {
-                acknowledge.observed_by_run_id.is_none()
-            }
-            (_, Some(ServerCommand::DelegatedTaskRemoteComplete { .. })) => claimed,
-            _ => false,
-        };
-        if offers_parent {
-            self.offer_completions(thread_id).await?;
-        }
         let follows_up = matches!(client(command), Some(Client::MessageDispatch(message))
             if message.steer_follow_up_of_run_id.is_some())
             || matches!(server(command), Some(ServerCommand::ThreadHandoffUpdate { expected, handoff, .. })
@@ -708,18 +684,6 @@ impl Dispatcher {
             session.end_restart_load(run_id.clone()).await;
         }
         Ok(())
-    }
-
-    async fn offer_completions(&self, parent_thread_id: &ThreadId) -> Result<(), Error> {
-        match self
-            .state
-            .completions
-            .get()
-            .and_then(std::sync::Weak::upgrade)
-        {
-            Some(completions) => completions.offer(parent_thread_id).await,
-            None => Ok(()),
-        }
     }
 }
 

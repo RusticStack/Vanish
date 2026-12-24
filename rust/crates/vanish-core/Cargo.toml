@@ -13,6 +13,7 @@ testing = ["dep:flate2", "dep:vanish-recordings"]
 [dependencies]
 base64 = "0.23.1"
 flate2 = { version = "1.1", optional = true }
+fs4 = "1.1.1"
 getrandom = "0.4"
 indexmap = { version = "2", features = ["serde"] }
 pulldown-cmark = { version = "0.13.6", default-features = false }
@@ -21,7 +22,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "raw_value"] }
 sha2 = "0.11.0"
 thiserror = "2.0.24"
-tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
+tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-util = "0.7.20"
 tracing = "0.1.45"
 unicode-normalization = "0.1.26"

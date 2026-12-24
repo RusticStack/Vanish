@@ -1,8 +1,8 @@
-// Running the cleanup rules now, what the last run did, and space the database can give back.
+// Running the cleanup rules now, and what the last run did.
 import { computed, List, signal, Text, View } from "nsh";
-import type { CleanupEntry, CleanupRun, DatabaseSpace } from "vanish-native";
-import { attempt, confirm } from "../../shell/api";
-import { Button, Icon, SettingsGroup, SettingsRow, type IconName, type IconTone } from "../../ui";
+import type { CleanupEntry, CleanupRun } from "vanish-native";
+import { attempt } from "../../shell/api";
+import { Button, Icon, type IconName, type IconTone } from "../../ui";
 import { useNow } from "./accounts/parts";
 import { ago } from "./accounts/words";
 import { serverBound } from "./bound";
@@ -141,62 +141,5 @@ export function DeleteNowRow(props: { entry: Entry }) {
         {(server) => <ServerRun server={server()} />}
       </Each>
     </View>
-  );
-}
-
-function DatabaseRow(props: { server: string; space: DatabaseSpace }) {
-  const restarting = signal(false);
-  const amount = () => bytesText(props.space.reclaimable);
-  const start = async () => {
-    const sure = await confirm({
-      title: `Free ${amount()} on ${serverName(props.server)}?`,
-      description: `The server stops, rebuilds its database and starts again. It is away for about ${props.space.minutes} min, and running agents stop.`,
-      confirmLabel: "Restart and free space",
-    });
-    if (!sure) return;
-    restarting.set(true);
-    if (!(await attempt("Could not free the space", settingsData().Database.reclaim(props.server)))) restarting.set(false);
-  };
-  return (
-    <SettingsRow
-      title={`${amount()} on ${serverName(props.server)}`}
-      description={
-        props.space.failure
-          ? `The last attempt failed: ${props.space.failure}`
-          : props.space.canReclaim
-            ? `The database still holds space of deleted history. Freeing it restarts the server and takes about ${props.space.minutes} min.`
-            : `The database still holds space of deleted history. Free it on the server with: ${props.space.command}`
-      }
-    >
-      <If when={props.space.canReclaim}>
-        <Button
-          variant="outline"
-          size="sm"
-          label={restarting() && !props.space.failure ? "Restarting…" : "Free space"}
-          loading={restarting() && !props.space.failure}
-          onPress={() => void start()}
-        />
-      </If>
-    </SettingsRow>
-  );
-}
-
-/** Shows only while a server's database holds space that a restart gives back. */
-export function DatabaseSection() {
-  return (
-    <Each of={connected()} key={(server) => server}>
-      {(server) => {
-        const space = serverValue(settingsData().Database, server);
-        return (
-          <If when={space()}>
-            {(held) => (
-              <SettingsGroup title="Database">
-                <DatabaseRow server={server()} space={held()} />
-              </SettingsGroup>
-            )}
-          </If>
-        );
-      }}
-    </Each>
   );
 }

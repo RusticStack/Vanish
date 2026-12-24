@@ -56,7 +56,10 @@ cost, and the recorded run endings and session releases).
 attachments folder, and `connect` and `session_changed` when its list of accounts wants to know
 what a session reported. A chat can be copied only when the running `agy` says so. A command that
 runs on after its turn stays a row of that turn; its end, or a reply after a turn, asks for a
-continuation run.
+continuation run. Why a turn failed is read from the stop reason, the answer to the request and the
+last message only (`failure.rs`): a used-up quota with its reset, an account to verify, the network,
+a full disk, and a saved conversation that can no longer be sent. After two failures in a row
+without a reason the next message starts a fresh session with the chat's context.
 
 **Replay (dev)** (`sessions::replay`): `adapter(env, ReplayConfig)` is the same bridge with an
 agent in this process. Each of its `SCENES` is a model; every message plays the scene's next turn.
@@ -160,7 +163,7 @@ after recovery, and `settings_changed` after a settings change.
 | Retry a restart continuation | its start failed | failed continuation that is the thread's newest run |
 | End a restart load | continuation ended with no retry | nothing: the load ends with its process |
 | Give a delegated task its result | child run, subagent or provider thread | `subagents.owes` |
-| Settle and offer a completion wake | delivery run ended, task finished | `runs.owes` |
+| Settle and offer a completion wake | delivery run ended, a run whose delivery is claimed | `runs.owes` |
 | Dismiss a stopped task's questions | task result | pending requests of child threads |
 | Release a finished delegate's session | task result | nothing: no session outlives the server |
 | Tell the parent of a child's question, and withdraw it | request, task, parent run | pending requests; queued question wakes |
@@ -168,6 +171,9 @@ after recovery, and `settings_changed` after a settings change.
 | Agent went on by itself | `Sessions::continuation_requests` | stored at once as a queued run |
 | Usage limit: note the reset, continue | run, request, session, error item, settings | limit error items and `limitRecovery` of threads |
 | Compact an idle thread before its prompt cache ends, unless its account is at its limit | run completed | nothing: a restart skips it, as before |
+
+A command never offers a wake itself: it holds the lock of the chat that the wake needs. Whatever
+claims one also writes the run, and the reaction follows from that.
 
 **The limit reaction starts a turn on the user's account by itself**, so it does so only when the
 setting is on when the limit is noted, at the reset the provider named, on the account the turn
@@ -275,7 +281,8 @@ Differences from the TypeScript:
   too little.
 
 Proof: `tests/reads.rs` and `tests/streams.rs` against `projections.jsonl.gz` and
-`streams.jsonl.gz`; attention has no recording, its rules are `tests/attention.rs`.
+`streams.jsonl.gz`; attention has no recording, its rules are `tests/attention.rs`;
+`tests/query_plans.rs` shows that no client read walks a table that grows with the chats.
 `tests/measure_reads.rs` (ignored, release) measures open times.
 
 ## Recordings

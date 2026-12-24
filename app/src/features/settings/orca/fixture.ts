@@ -5,7 +5,7 @@ import type { Provider } from "../../../shell/api";
 import type { OrcaChat, OrcaChoices, OrcaData, OrcaOutcome, OrcaProject, OrcaReport, OrcaScan } from "./data";
 
 /** "again": most was moved before, and the project orchard was removed in Vanish since. */
-export type OrcaScenario = "content" | "absent" | "failed" | "looking" | "large" | "again";
+export type OrcaScenario = "content" | "programs" | "absent" | "failed" | "looking" | "large" | "again";
 
 const STEP = 60;
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -18,6 +18,7 @@ function small(now: number): OrcaScan {
   const at = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
   const chat = (id: number, provider: Provider, of: string | undefined, title: string, hours: number, rest: Partial<OrcaChat> = {}): OrcaChat => ({ key: `${provider}:chat-${id}`, provider, title, ...(of ? { project: `project:${of}` } : {}), updatedAt: at(hours), ...rest });
   return {
+    from: "orca",
     accounts: [
       { key: "claude:default", provider: "claude", label: "Default", needsSignIn: false, inOrcaFolder: false, selected: true },
       { key: "claude:work", provider: "claude", label: "ada@harbor.example", organization: "Harbor", needsSignIn: false, inOrcaFolder: true, selected: false },
@@ -61,6 +62,27 @@ function small(now: number): OrcaScan {
       { what: "2 chats on “build”", reason: "They live on that server. Connect it, and they stay there." },
     ],
     warnings: [],
+  };
+}
+
+/** Without Orca: chats Claude Code and Codex keep themselves, one of them long ago. */
+function programs(now: number): OrcaScan {
+  const base = small(now);
+  const own = base.chats.filter((chat) => chat.provider !== "antigravity" && chat.historyOnly === undefined);
+  const old = { key: "claude:old", provider: "claude" as const, title: "Try another build tool", updatedAt: new Date(now - 90 * 86_400_000).toISOString() };
+  return {
+    ...base,
+    from: "programs",
+    accounts: [],
+    servers: [],
+    leftOut: [],
+    projects: base.projects.filter((item) => own.some((chat) => chat.project === item.key)).map((item) => ({ ...item, hidden: false, fromChats: true, worktrees: [] })),
+    chats: [
+      ...own,
+      { ...old, project: "project:lantern" },
+      { key: "codex:home", provider: "codex", title: "What does this error mean?", updatedAt: new Date(now - 86_400_000).toISOString(), historyOnly: 0 },
+    ],
+    reasons: ["It ran in your home folder, not in a project."],
   };
 }
 
@@ -155,7 +177,7 @@ export function fixtureOrca(scenario: OrcaScenario = "content"): OrcaData {
         failing = false;
         return phase.set("failed");
       }
-      const found = scenario === "large" ? large(Date.now()) : small(Date.now());
+      const found = (scenario === "large" ? large : scenario === "programs" ? programs : small)(Date.now());
       scan.set({ ...found, present: [...present], removed: [...removed] });
       phase.set("found");
     },

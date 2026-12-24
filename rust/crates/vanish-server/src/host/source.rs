@@ -26,8 +26,8 @@ use vanish_git::status::{
     auto_pull_blocker,
 };
 use vanish_git::{CommitDriver, DriverError, Git, GitCommandError, GitDriver};
-use vanish_github::source::SourceControl;
 use vanish_github::GitHub;
+use vanish_github::source::SourceControl;
 use vanish_workspace::lease::{Lease, Leases};
 use vanish_workspace::paths;
 use vanish_workspace::taskfolders::TaskFolders;
@@ -87,10 +87,51 @@ impl Source {
         }
     }
 
+    /// Pulls the checkout of a project when it is behind and nothing stands in the way.
+    pub(crate) async fn pull_project(&self, root: &str) -> Result<ProjectPull, StatusError> {
+        let cwd = Path::new(root);
+        let options = RemoteOptions {
+            without_ahead_of_default: true,
+            await_fetch: true,
+            ..RemoteOptions::default()
+        };
+        let cancel = CancellationToken::new();
+        let remote = self
+            .host
+            .status
+            .remote_details(cwd, &options, &cancel)
+            .await?;
+        if !remote.is_repo {
+            return Ok(ProjectPull::NoRepository);
+        }
+        let can_pull = remote.is_default_branch
+            && remote.has_upstream
+            && remote.ahead_count == 0
+            && remote.behind_count > 0;
+        let Some(branch) = remote.branch.filter(|_| can_pull) else {
+            return Ok(ProjectPull::NotNeeded);
+        };
+        match self.host.auto_pull_default_branch(cwd, &branch).await? {
+            AutoPull::Pulled => {
+                self.broadcaster.refresh_after_checkout(root).await;
+                Ok(ProjectPull::Pulled)
+            }
+            _ => Ok(ProjectPull::NotNeeded),
+        }
+    }
+
     pub(crate) fn shutdown(&self) {
         self.broadcaster.shutdown();
         self.broadcaster.workflow().status().shutdown();
     }
+}
+
+/// What came of pulling a project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProjectPull {
+    Pulled,
+    NotNeeded,
+    NoRepository,
 }
 
 pub(crate) struct Bases(Status);
@@ -138,7 +179,9 @@ fn real(path: &str) -> String {
 }
 
 fn same_any(path: &str, folders: &[String]) -> bool {
-    folders.iter().any(|folder| same_checkout_path(path, folder))
+    folders
+        .iter()
+        .any(|folder| same_checkout_path(path, folder))
 }
 
 impl GitHost {
@@ -243,8 +286,12 @@ impl GitHost {
                 .iter()
                 .filter(|project| local.contains(project.project_id.as_str()))
                 .filter(|project| {
-                    let folders = std::iter::once(project.workspace_root.clone())
-                        .chain(project.tracked_folders.iter().map(|folder| folder.path.clone()));
+                    let folders = std::iter::once(project.workspace_root.clone()).chain(
+                        project
+                            .tracked_folders
+                            .iter()
+                            .map(|folder| folder.path.clone()),
+                    );
                     look.is_here(
                         &project.workspace_root,
                         folders.collect(),
@@ -295,7 +342,8 @@ struct Look {
 
 impl Look {
     fn shares_repository(&self, folder: &str, roots: &[String]) -> bool {
-        let inside = |root: &String| paths::is_within(root, folder) && !same_checkout_path(folder, root);
+        let inside =
+            |root: &String| paths::is_within(root, folder) && !same_checkout_path(folder, root);
         if !roots.iter().any(inside) {
             return false;
         }
@@ -328,16 +376,17 @@ impl Look {
         let within_project = |root: &String| {
             [workspace_root, resolved[0].as_str()]
                 .iter()
-                .any(|project| paths::is_within(project, root) && !same_checkout_path(root, project))
+                .any(|project| {
+                    paths::is_within(project, root) && !same_checkout_path(root, project)
+                })
         };
         // A repository cloned into the project a moment ago is not on record yet.
         if roots.iter().any(within_project) {
             let discovered = vanish_workspace::folders::discover(workspace_root, &self.home);
             let live = vanish_workspace::folders::merge(discovered, tracked);
-            if live
-                .iter()
-                .any(|folder| same_any(&folder.path, checkouts) || same_any(&real(&folder.path), checkouts))
-            {
+            if live.iter().any(|folder| {
+                same_any(&folder.path, checkouts) || same_any(&real(&folder.path), checkouts)
+            }) {
                 return true;
             }
         }
@@ -350,13 +399,17 @@ impl Look {
 impl StatusHost for GitHost {
     async fn should_poll(&self, cwd: &Path) -> bool {
         let settings = self.records.settings.settings();
-        self.background.wants_git_status(&settings, &cwd.to_string_lossy())
+        self.background
+            .wants_git_status(&settings, &cwd.to_string_lossy())
     }
 
     async fn auto_pull_enabled(&self, cwd: &Path) -> bool {
         let root = cwd.to_string_lossy();
         let projects = self.records.projects().await.unwrap_or_default();
-        let Some(project) = projects.iter().find(|project| project.workspace_root == root) else {
+        let Some(project) = projects
+            .iter()
+            .find(|project| project.workspace_root == root)
+        else {
             return false;
         };
         let settings = self.records.settings.settings();
@@ -492,7 +545,9 @@ impl StackedHost for Stacked<'_> {
             (None, None) => {
                 let root = request.cwd.to_string_lossy();
                 let projects = records.projects().await.unwrap_or_default();
-                let here = projects.into_iter().find(|project| project.workspace_root == root);
+                let here = projects
+                    .into_iter()
+                    .find(|project| project.workspace_root == root);
                 here.map(|project| project.project_id)
             }
         };
@@ -512,7 +567,11 @@ impl StackedHost for Stacked<'_> {
         cwd: &Path,
         cancel: &CancellationToken,
     ) -> Result<Vec<String>, StackedError> {
-        Ok(self.host.driver.list_local_branch_names(cwd, cancel).await?)
+        Ok(self
+            .host
+            .driver
+            .list_local_branch_names(cwd, cancel)
+            .await?)
     }
 
     async fn create_and_switch(
@@ -598,15 +657,6 @@ impl StackedHost for Stacked<'_> {
 }
 
 impl GitHost {
-    pub(crate) fn worktree_options(&self) -> vanish_git::worktree::CreateWorktreeOptions {
-        let settings = self.records.settings.settings();
-        vanish_git::worktree::CreateWorktreeOptions {
-            worktrees_directory: settings.worktrees_directory.clone(),
-            submodules: settings.worktree_submodules.map(super::git::submodules),
-            ..Default::default()
-        }
-    }
-
     /// The pull request of a branch, as far as it is known.
     pub(crate) async fn branch_pull_request(
         &self,

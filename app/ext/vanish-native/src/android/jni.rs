@@ -28,7 +28,7 @@ struct App {
 
 static APP: OnceLock<App> = OnceLock::new();
 
-fn string<'a>(env: &mut JNIEnv<'a>, text: &str) -> Result<JObject<'a>> {
+pub(super) fn string<'a>(env: &mut JNIEnv<'a>, text: &str) -> Result<JObject<'a>> {
     Ok(env.new_string(text)?.into())
 }
 
@@ -83,6 +83,12 @@ fn app() -> Option<&'static App> {
         });
     }
     APP.get()
+}
+
+/// The app's own `Context`.
+pub(super) fn context() -> Result<&'static JObject<'static>> {
+    let app = app().ok_or(nsh::jni::errors::Error::NullPtr("context"))?;
+    Ok(app.context.as_obj())
 }
 
 fn call(f: impl FnOnce(&mut JNIEnv<'_>, &App, &JClass<'_>) -> Result<()>) -> io::Result<()> {

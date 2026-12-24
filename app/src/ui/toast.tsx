@@ -4,6 +4,7 @@ import { Button } from "./button";
 import { cx, popupSurface } from "./cx";
 import { onPhone } from "./form";
 import { Icon, type IconName, type IconTone } from "./icon";
+import { useOwnWindow, windowInFront } from "./own-window";
 
 export type ToastType = "default" | "info" | "success" | "warning" | "error";
 
@@ -21,7 +22,7 @@ export interface ToastOptions {
 }
 
 const manager = new ToastManager();
-const details = new Map<string, ToastOptions>();
+const details = new Map<string, ToastOptions & { window: string }>();
 // Bumped whenever the manager's contents change, which itself is not reactive.
 const version = signal(0);
 let paused = false;
@@ -43,7 +44,7 @@ function tick() {
 /** Shows a short notice in the corner; returns its id. */
 export function toast(options: ToastOptions): string {
   const id = options.id ?? `toast-${++serial}`;
-  details.set(id, options);
+  details.set(id, { ...options, window: windowInFront() });
   const timeout = options.timeout ?? (options.type === "error" ? 0 : 5000);
   manager.push(id, null, { timeout: timeout === 0 ? null : timeout });
   const entries = manager.entries();
@@ -73,11 +74,15 @@ const place = onPhone()
   ? { box: "left-3 right-3 top-0 mt-[calc(env(safe-area-inset-top)+8px)]", width: "w-full", anchor: "topCenter" as const, swipe: "up" as const }
   : { box: "right-3 top-12 w-90", width: "w-90", anchor: "topRight" as const, swipe: "right" as const };
 
-/** Where toasts show. The shell mounts one in each window. */
+/** Where the notices of its window show. Mounted once in each. */
 export function Toaster() {
+  const own = useOwnWindow();
   const visible = () => {
     version();
-    return manager.visible(5).map((entry) => ({ entry, options: details.get(entry.id) }));
+    return manager.visible(5).flatMap((entry) => {
+      const options = details.get(entry.id);
+      return options && own(options.window) ? [{ entry, options }] : [];
+    });
   };
   // Out of the flow: the stack would otherwise take room from the window's content.
   return (
@@ -85,6 +90,8 @@ export function Toaster() {
       <ToastStack
         placement={place.anchor}
         class={place.width}
+        // Escape belongs to what has the keyboard. The stack would take it from everything while a notice shows.
+        closeOnEscape={false}
         onExpandedChange={(event) => {
           paused = event.expanded;
         }}

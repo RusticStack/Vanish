@@ -169,7 +169,8 @@ export function Files(props: { server: string; list: RunList; grouped?: boolean 
 /** What the bar above the page needs of the open file. */
 export interface OpenFile {
   draft: Draft;
-  /** A path to copy. */
+  server: string;
+  /** Its whole path on the server. */
   path: string;
   away: () => boolean;
   /** The file is on the server. */
@@ -182,6 +183,8 @@ export const openedFile = signal<OpenFile | null>(null);
 
 const diagnostics = (problems: readonly WorkflowProblem[]): EditorDiagnostic[] =>
   problems.flatMap(({ line, message }) => (line == null ? [] : [{ range: { start: { line: line - 1, column: 0 }, end: { line: line - 1, column: 10_000 } }, severity: "error" as const, message, source: "workflows" }]));
+
+const pathIn = (folder: string, name: string) => folder + (folder.includes("\\") ? "\\" : "/") + name;
 
 function Editing(props: { folder: Folder; list: RunList; name: string }) {
   const { folder: here, name } = untracked(() => ({ folder: props.folder, name: props.name }));
@@ -228,7 +231,8 @@ function Editing(props: { folder: Folder; list: RunList; name: string }) {
   };
   openedFile.set({
     draft,
-    path: `${untracked(here.files)?.directory ?? ""}/${name}`,
+    server: here.server,
+    path: pathIn(untracked(here.files)?.directory ?? "", name),
     away,
     saved: () => onDisk() !== null,
     save: () => void save(),

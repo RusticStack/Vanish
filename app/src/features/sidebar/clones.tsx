@@ -1,7 +1,8 @@
 // Tells how far the repositories are that a server clones, wherever the user is in the app.
-import { cleanup, effect, signal, untracked } from "nsh";
+import { effect, untracked } from "nsh";
 import { Live, NewProjects, ProjectClones, type ProjectClone } from "vanish-native";
 import { attempt, client, navigate, route } from "../../shell/api";
+import { followInstance } from "../../shell/instance";
 import { dismissToast, toast, type ToastOptions } from "../../ui";
 
 const toastId = (server: string, clone: ProjectClone) => `clone/${server}/${clone.projectId}`;
@@ -43,13 +44,7 @@ function notice(server: string, clone: ProjectClone): ToastOptions {
 
 function ServerClones(props: { server: string }) {
   const server = untracked(() => props.server);
-  const feed = new ProjectClones(server);
-  const clones = signal(feed.now());
-  const stop = feed.onChange(() => clones.set(feed.now()));
-  cleanup(() => {
-    stop();
-    feed.dispose();
-  });
+  const clones = followInstance(new ProjectClones(server));
   // What each notice said last, and those the user closed: they stay closed until the state changes.
   const said = new Map<string, string>();
   const closed = new Set<string>();
