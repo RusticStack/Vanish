@@ -187,68 +187,67 @@ export function Code(props: {
 
   const Header = (header: { index: number; sticky?: boolean }) => {
     const file = computed(() => (drawing(), rust.header(header.index)));
-    const row = (now: DiffHeader) => {
-      const status = statusIcons[now.status];
-      const toggle = () => fold(header.index, !now.open);
-      return (
-        <View
-          class={cx("group h-full w-full flex-row items-center gap-1 bg-card pl-1 pr-3 font-sans hover:bg-message-surface", header.sticky && "border-b border-border")}
-          onPress={toggle}
-          accessibilityElementsHidden={header.sticky}
-        >
-          <Button
-            variant="ghost-muted"
-            size="icon-micro"
-            icon={now.open ? "chevron-down" : "chevron-right"}
-            expanded={now.open}
-            accessibilityLabel={`${now.open ? "Collapse" : "Expand"} ${now.path}`}
-            hint={now.open ? "Collapse diff" : "Expand diff"}
-            onPress={toggle}
-          />
-          <View accessible accessibilityLabel={status.label} tooltip={tooltip(status.label)}>
-            <Icon name={status.icon} size="sm" tone={status.tone} />
-          </View>
-          <View
-            class={cx("min-w-0 shrink flex-row items-center rounded-sm px-1", focusRing)}
-            role="link"
-            focusable
-            accessible
-            accessibilityLabel={`Open ${now.path}`}
-            onPress={() => openFile(props.chat, now.path, { in: "panel", preview: true })}
-          >
-            {now.previous ? <Text class="min-w-0 shrink truncate font-sans text-xs text-muted-foreground">{`${now.previous} → `}</Text> : null}
-            <Text class="min-w-0 shrink truncate font-sans text-xs text-foreground hover:underline">{now.path}</Text>
-          </View>
-          <CopyPath path={now.path} windows={props.windows} />
-          {now.failure ? (
-            <Button variant="ghost-destructive" size="icon-micro" icon="rotate-cw" accessibilityLabel="Retry loading diff" hint="Retry loading diff" onPress={() => rust.retry(header.index)} />
-          ) : null}
-          {now.cut ? (
-            <View accessible accessibilityLabel="Partial diff preview" tooltip={tooltip("This file is too large to show in full. Counts include all changes.")}>
-              <Icon name="info" size="xs" />
-            </View>
-          ) : null}
-          <View class="flex-1" />
-          {now.open && now.expandable ? (
-            <Button
-              variant="ghost-muted"
-              size="micro"
-              icon={now.whole ? "minimize-2" : "maximize-2"}
-              label={now.whole ? "Changes only" : "Whole file"}
-              class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-              onPress={() => void attempt("Could not show the whole file", rust.showWhole(header.index, !now.whole))}
-            />
-          ) : null}
-          <DiffStat added={now.added} deleted={now.deleted} />
-        </View>
-      );
-    };
     return (
-      <View class="h-full w-full">
-        <Each of={file() ? [file()!] : []} key={(now) => JSON.stringify(now)}>
-          {(now) => row(now())}
-        </Each>
-      </View>
+      <If when={file()}>
+        {(now) => {
+          const status = () => statusIcons[now().status];
+          const toggle = () => fold(header.index, !now().open);
+          return (
+            <View
+              class={cx("group h-full w-full flex-row items-center gap-1 bg-card pl-1 pr-3 font-sans hover:bg-message-surface", header.sticky && "border-b border-border")}
+              onPress={toggle}
+              accessibilityElementsHidden={header.sticky}
+            >
+              <Button
+                variant="ghost-muted"
+                size="icon-micro"
+                icon={now().open ? "chevron-down" : "chevron-right"}
+                expanded={now().open}
+                accessibilityLabel={`${now().open ? "Collapse" : "Expand"} ${now().path}`}
+                hint={now().open ? "Collapse diff" : "Expand diff"}
+                onPress={toggle}
+              />
+              <View accessible accessibilityLabel={status().label} tooltip={tooltip(status().label)}>
+                <Icon name={status().icon} size="sm" tone={status().tone} />
+              </View>
+              <View
+                class={cx("min-w-0 shrink flex-row items-center rounded-sm px-1", focusRing)}
+                role="link"
+                focusable
+                accessible
+                accessibilityLabel={`Open ${now().path}`}
+                onPress={() => openFile(props.chat, now().path, { in: "panel", preview: true })}
+              >
+                <If when={now().previous}>
+                  <Text class="min-w-0 shrink truncate font-sans text-xs text-muted-foreground">{`${now().previous} → `}</Text>
+                </If>
+                <Text class="min-w-0 shrink truncate font-sans text-xs text-foreground hover:underline">{now().path}</Text>
+              </View>
+              <CopyPath path={now().path} windows={props.windows} />
+              <If when={now().failure}>
+                <Button variant="ghost-destructive" size="icon-micro" icon="rotate-cw" accessibilityLabel="Retry loading diff" hint="Retry loading diff" onPress={() => rust.retry(header.index)} />
+              </If>
+              <If when={now().cut}>
+                <View accessible accessibilityLabel="Partial diff preview" tooltip={tooltip("This file is too large to show in full. Counts include all changes.")}>
+                  <Icon name="info" size="xs" />
+                </View>
+              </If>
+              <View class="flex-1" />
+              <If when={now().open && now().expandable}>
+                <Button
+                  variant="ghost-muted"
+                  size="micro"
+                  icon={now().whole ? "minimize-2" : "maximize-2"}
+                  label={now().whole ? "Changes only" : "Whole file"}
+                  class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                  onPress={() => void attempt("Could not show the whole file", rust.showWhole(header.index, !now().whole))}
+                />
+              </If>
+              <DiffStat added={now().added} deleted={now().deleted} />
+            </View>
+          );
+        }}
+      </If>
     );
   };
 

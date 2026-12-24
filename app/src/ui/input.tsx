@@ -57,7 +57,7 @@ export function Input(props: InputProps) {
       <Base
         ref={props.ref}
         class={cx(
-          "min-w-0 flex-1 text-foreground placeholder:text-muted-foreground",
+          "min-w-0 flex-1 font-sans text-foreground placeholder:text-muted-foreground",
           props.size === "compact" ? "text-xs" : "text-sm",
           props.multiline && "max-h-64 min-h-16 py-1.5",
         )}

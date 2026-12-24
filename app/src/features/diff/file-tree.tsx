@@ -59,11 +59,11 @@ export function FileTree(props: { shown: Shown; onOpen: (path: string) => void }
         items={items() as never}
         expanded={expanded()}
         selected={selected()}
-        itemClass="group min-h-6 flex-row items-center rounded-md px-1.5 hover:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        itemClass="group min-h-6 w-full flex-row items-center rounded-md px-1.5 hover:bg-accent selected:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
         renderItem={(entry) => {
           const status = entry.folder ? null : (header(entry.id)?.status ?? "modified");
           return (
-            <View class="w-full min-w-0 flex-row items-center gap-1.5" style={{ paddingLeft: entry.depth * 12 }}>
+            <View class="min-w-0 flex-1 flex-row items-center gap-1.5" style={{ paddingLeft: entry.depth * 12 }}>
               {entry.folder ? (
                 <>
                   <Icon name="chevron-right" size="xs" class="group-aria-expanded:rotate-90" />
