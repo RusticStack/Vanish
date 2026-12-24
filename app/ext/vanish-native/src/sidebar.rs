@@ -18,12 +18,12 @@ use vanish_client::{Changes, ChatKey, Client, Phase, ServerKey, ServerSnapshot};
 use crate::live::{self, ListChange, LiveList, LiveValue, Rows};
 use crate::pictures::{self, Place};
 use crate::threads::Provider;
-pub use shape::{SidebarMark, driver, millis, whole};
 use shape::{
     SidebarAction, SidebarChat, SidebarDetails, SidebarDrop, SidebarGroupVerb, SidebarHit,
-    SidebarMenu, SidebarName, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze, SidebarSummary,
-    SidebarVerb, providers,
+    SidebarMenu, SidebarName, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze,
+    SidebarSummary, SidebarVerb, providers,
 };
+pub use shape::{SidebarMark, driver, millis, whole};
 
 /// How many threads a search lists.
 const HITS: usize = 50;
@@ -140,13 +140,8 @@ fn read_projects(client: &Client) -> Vec<SidebarProject> {
 
 /// The projects someone can choose.
 fn entries(servers: &[ServerSnapshot]) -> Vec<side::ProjectEntry> {
-    let (grouping, order, manual) = CHOICES.with_borrow(|choices| {
-        (
-            choices.list(0).grouping,
-            choices.order(),
-            choices.manual(),
-        )
-    });
+    let (grouping, order, manual) = CHOICES
+        .with_borrow(|choices| (choices.list(0).grouping, choices.order(), choices.manual()));
     let mut entries = side::projects(servers, &grouping, order, &manual);
     entries.retain(|entry| !entry.archived && !entry.scratch);
     entries

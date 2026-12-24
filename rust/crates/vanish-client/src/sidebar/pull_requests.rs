@@ -8,6 +8,7 @@ use crate::ThreadShell;
 use crate::contracts::{
     DateTimeUtc, PullRequestState as Remote, ThreadLinkedPullRequest as Reference,
     ThreadPullRequestLink as Link, ThreadPullRequestLinkSource as Source,
+    ThreadPullRequestSnapshot as Snapshot,
 };
 
 use super::model::{Millis, PullRequest, PullRequestState, PullRequests};
@@ -128,7 +129,7 @@ pub(crate) fn of_thread(shell: &ThreadShell) -> PullRequests {
                 url: branch.url.clone(),
             }),
             count: 1,
-            state: PullRequestState::Open,
+            state: state_of(branch.snapshot.as_ref()),
             stacked: false,
         });
     };
@@ -143,9 +144,9 @@ pub(crate) fn of_thread(shell: &ThreadShell) -> PullRequests {
     }
 }
 
-/// The state of one link; what is not known yet counts as open.
-pub(crate) fn state_of(link: &Link) -> PullRequestState {
-    match &link.snapshot {
+/// The state a server last read; what is not known yet counts as open.
+pub(crate) fn state_of(snapshot: Option<&Snapshot>) -> PullRequestState {
+    match snapshot {
         Some(snapshot) => match snapshot.state {
             Remote::Merged => PullRequestState::Merged,
             Remote::Closed => PullRequestState::Closed,
@@ -157,7 +158,11 @@ pub(crate) fn state_of(link: &Link) -> PullRequestState {
 }
 
 fn overall_state(links: &[&Link]) -> PullRequestState {
-    let all = |state| links.iter().all(|link| state_of(link) == state);
+    let all = |state| {
+        links
+            .iter()
+            .all(|link| state_of(link.snapshot.as_ref()) == state)
+    };
     if all(PullRequestState::Draft) {
         PullRequestState::Draft
     } else if links.iter().any(|link| is_open(link)) {

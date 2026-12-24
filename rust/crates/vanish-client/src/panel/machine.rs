@@ -660,6 +660,7 @@ mod tests {
             },
             config: Some(Arc::new(serde_json::from_value(config).unwrap())),
             chats: ChatList::default(),
+            clock_ahead: 0,
             notifications_error: None,
         }
     }
