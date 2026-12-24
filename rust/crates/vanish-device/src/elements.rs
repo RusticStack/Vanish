@@ -1,8 +1,8 @@
 //! What is on the screen, as services for blind people read it.
 
 use quick_xml::Reader;
-use quick_xml::events::{BytesStart, Event};
 use quick_xml::XmlVersion;
+use quick_xml::events::{BytesStart, Event};
 use vanish_contracts::{DeviceElement, DeviceElements, DeviceError, DeviceErrorReason as Reason};
 
 use crate::error::{failed, problem, with_details};
@@ -109,8 +109,7 @@ fn element(node: &BytesStart) -> Option<DeviceElement> {
         bounds: bounds(&value("bounds")?)?,
         kind: kind.rsplit('.').next().unwrap_or(&kind).to_owned(),
         label,
-        id: value("resource-id")
-            .map(|id| id.rsplit('/').next().unwrap_or(&id).to_owned()),
+        id: value("resource-id").map(|id| id.rsplit('/').next().unwrap_or(&id).to_owned()),
         traits: traits
             .iter()
             .filter(|(_, has)| *has)
@@ -138,9 +137,7 @@ mod tests {
     #[test]
     fn only_what_says_or_does_something_is_listed() {
         let node = |attributes: &str, inside: &str| {
-            format!(
-                "<node index=\"0\" enabled=\"true\" {attributes}>{inside}</node>"
-            )
+            format!("<node index=\"0\" enabled=\"true\" {attributes}>{inside}</node>")
         };
         let frame = "class=\"android.widget.FrameLayout\" text=\"\" bounds=\"[0,0][1080,2400]\"";
         let button = "class=\"android.widget.Button\" text=\"Save &amp; close\" clickable=\"true\" resource-id=\"org.x:id/save\" bounds=\"[40,100][240,200]\"";
@@ -173,6 +170,10 @@ mod tests {
                 },
             ]
         );
-        assert!(parse(&text.replace(&node(hidden, ""), &node(button, "").repeat(600))).unwrap().cut);
+        assert!(
+            parse(&text.replace(&node(hidden, ""), &node(button, "").repeat(600)))
+                .unwrap()
+                .cut
+        );
     }
 }

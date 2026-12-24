@@ -199,9 +199,8 @@ impl<W: AsyncWrite + Unpin> Viewer<'_, W> {
         let Some(wanted) = *self.shared.size.borrow() else {
             return Ok(());
         };
-        let keeps = |now: u32, wanted: u32| {
-            wanted <= now && f64::from(wanted) > f64::from(now) * SHRINKS
-        };
+        let keeps =
+            |now: u32, wanted: u32| wanted <= now && f64::from(wanted) > f64::from(now) * SHRINKS;
         if keeps(self.size.width, wanted.width) && keeps(self.size.height, wanted.height) {
             return Ok(());
         }

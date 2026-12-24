@@ -13,12 +13,16 @@ pub(super) const PATH: &str = "/api/device-stream/ws?";
 
 /// Of one device there is a picture, the other one is off.
 pub(super) async fn serve_still(mut stream: TcpStream, head: &str) {
-    let (status, body) = if head.starts_with("GET /api/device-stream/screenshot?deviceId=Pixel+9 ") {
+    let (status, body) = if head.starts_with("GET /api/device-stream/screenshot?deviceId=Pixel+9 ")
+    {
         ("200 OK", "png")
     } else {
         ("409 Conflict", r#"{"message":"Tablet is off."}"#)
     };
-    let answer = format!("HTTP/1.1 {status}\r\ncontent-length: {}\r\n\r\n{body}", body.len());
+    let answer = format!(
+        "HTTP/1.1 {status}\r\ncontent-length: {}\r\n\r\n{body}",
+        body.len()
+    );
     stream.write_all(answer.as_bytes()).await.unwrap();
 }
 
@@ -50,7 +54,9 @@ fn a_shown_screen_draws_and_takes_input_once_it_is_seen() {
         "/api/device-stream/ws?deviceId=Pixel+9&width=540&height=1200&paused=false"
     );
     until("the link", || screen.take().link == ScreenLink::Live);
-    let home = || FromViewer::Button { button: Button::Home };
+    let home = || FromViewer::Button {
+        button: Button::Home,
+    };
     assert!(!screen.send(home()), "nobody presses what they do not see");
     until("the news that it takes long", || screen.take().late);
 
@@ -126,7 +132,9 @@ fn a_screen_says_why_it_shows_nothing_and_comes_back() {
         screen.take().link == ScreenLink::Gone("The device is gone.".to_owned())
     });
 
-    until("the connection", || phase(&client) == Some(Phase::Connected));
+    until("the connection", || {
+        phase(&client) == Some(Phase::Connected)
+    });
     let still = |device: &str| client.device_screenshot(server_key(), device).wait();
     assert_eq!(still("Pixel 9").unwrap(), "png");
     let Err(CommandError::Refused { message, .. }) = still("Tablet") else {

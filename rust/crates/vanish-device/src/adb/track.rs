@@ -68,7 +68,12 @@ R5CT                   no permissions (user in plugdev group; are your udev rule
             .map(|device| (device.serial, device.state, device.model, device.transport))
             .collect();
         let line = |serial: &str, state: &str, model: Option<&str>, id| {
-            (serial.to_owned(), state.to_owned(), model.map(str::to_owned), Some(id))
+            (
+                serial.to_owned(),
+                state.to_owned(),
+                model.map(str::to_owned),
+                Some(id),
+            )
         };
         assert_eq!(
             read,

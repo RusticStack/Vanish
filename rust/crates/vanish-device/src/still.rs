@@ -132,7 +132,9 @@ fn small(bytes: &[u8]) -> Option<Frame> {
     if number(2)? != RGBA || width == 0 || height == 0 {
         return None;
     }
-    let length = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+    let length = (width as usize)
+        .checked_mul(height as usize)?
+        .checked_mul(4)?;
     let pixels = bytes.get(bytes.len().checked_sub(length)?..)?;
     let size = seen(Size { width, height });
     let row = width as usize * 4;

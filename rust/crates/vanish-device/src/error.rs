@@ -60,7 +60,10 @@ pub(crate) fn failed(what: &str, error: &AdbError) -> DeviceError {
             )
         }
         AdbError::Exit { output, .. } => with_details(
-            problem(Reason::Failed, format!("Could not {what}: the device refused.")),
+            problem(
+                Reason::Failed,
+                format!("Could not {what}: the device refused."),
+            ),
             output,
         ),
         other => with_details(

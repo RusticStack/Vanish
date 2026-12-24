@@ -285,9 +285,9 @@ impl Messages {
     async fn next(&mut self) -> Result<Option<Bytes>, ControlError> {
         loop {
             if let Some(length) = self.read.get(1..5) {
-                let length = length.try_into().map_or(usize::MAX, |length| {
-                    u32::from_be_bytes(length) as usize
-                });
+                let length = length
+                    .try_into()
+                    .map_or(usize::MAX, |length| u32::from_be_bytes(length) as usize);
                 if length > LARGEST {
                     return Err(ControlError::Protocol);
                 }
@@ -314,9 +314,7 @@ impl Messages {
     }
 }
 
-async fn within<T>(
-    work: impl Future<Output = Result<T, ControlError>>,
-) -> Result<T, ControlError> {
+async fn within<T>(work: impl Future<Output = Result<T, ControlError>>) -> Result<T, ControlError> {
     tokio::time::timeout(ANSWER_WITHIN, work)
         .await
         .map_err(|_| ControlError::Late)?

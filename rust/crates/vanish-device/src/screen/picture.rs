@@ -108,7 +108,10 @@ mod tests {
 
     #[test]
     fn video_colors_fill_the_range_of_a_picture() {
-        assert_eq!([LUMA[0], LUMA[16], LUMA[126], LUMA[235], LUMA[255]], [0, 0, 128, 255, 255]);
+        assert_eq!(
+            [LUMA[0], LUMA[16], LUMA[126], LUMA[235], LUMA[255]],
+            [0, 0, 128, 255, 255]
+        );
         assert_eq!([CHROMA[16], CHROMA[128], CHROMA[240]], [0, 128, 255]);
     }
 
@@ -133,7 +136,11 @@ mod tests {
             let pixels = decoder.decode().unwrap();
             assert_eq!(decoder.dimensions(), Some((32, 16)));
             let near = |(a, b): (&u8, &u8)| a.abs_diff(*b) <= 3;
-            assert!(pixels.chunks(3).all(|pixel| pixel.iter().zip(&expected).all(near)));
+            assert!(
+                pixels
+                    .chunks(3)
+                    .all(|pixel| pixel.iter().zip(&expected).all(near))
+            );
         }
     }
 }

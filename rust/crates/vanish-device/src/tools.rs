@@ -178,11 +178,15 @@ impl Devices {
             "device_open" => return self.open_tool(chat, common.device_id).await.map(text),
             _ => {}
         }
-        let device = common.device_id.or_else(|| self.opened(chat)).ok_or_else(|| {
-            invalid("No device is open in this chat. Call device_open first.")
-        })?;
+        let device = common
+            .device_id
+            .or_else(|| self.opened(chat))
+            .ok_or_else(|| invalid("No device is open in this chat. Call device_open first."))?;
         if tool == "device_close" {
-            return self.close_tool(chat, &device, &read(input)?).await.map(text);
+            return self
+                .close_tool(chat, &device, &read(input)?)
+                .await
+                .map(text);
         }
         let target = self.started_up(&device).await?;
         match tool {
@@ -219,8 +223,7 @@ impl Devices {
             .iter()
             .map(|device| {
                 let mut sessions = state.sessions.iter();
-                let open = sessions
-                    .any(|one| one.thread_id == *chat && one.device_id == device.id);
+                let open = sessions.any(|one| one.thread_id == *chat && one.device_id == device.id);
                 let mut listed = json!({
                     "deviceId": device.id,
                     "name": device.name,
@@ -276,8 +279,7 @@ impl Devices {
         let size = still::seen(screen(&target).await?);
         let state = self.subscribe().borrow().clone();
         let mut sessions = state.sessions.iter();
-        let shared =
-            sessions.any(|one| one.device_id == target.id && one.thread_id != *chat);
+        let shared = sessions.any(|one| one.device_id == target.id && one.thread_id != *chat);
         let mut answer = json!({
             "deviceId": target.id,
             "adbSerial": target.serial,
@@ -337,7 +339,10 @@ async fn screen(target: &Target) -> Result<Size, DeviceError> {
         Some((width.parse().ok()?, height.trim().parse().ok()?))
     });
     let (width, height) = now.or_else(|| screen_size(&said)).ok_or_else(|| {
-        problem(Reason::Failed, "The device does not tell the size of its screen.")
+        problem(
+            Reason::Failed,
+            "The device does not tell the size of its screen.",
+        )
     })?;
     Ok(Size { width, height })
 }
@@ -411,9 +416,13 @@ async fn press(target: &Target, press: &Press) -> Result<String, DeviceError> {
 
 async fn install(target: &Target, input: &Install) -> Result<String, DeviceError> {
     let path = &input.path;
-    let is_apk = path.extension().is_some_and(|end| end.eq_ignore_ascii_case("apk"));
+    let is_apk = path
+        .extension()
+        .is_some_and(|end| end.eq_ignore_ascii_case("apk"));
     if !path.is_absolute() || !is_apk {
-        return Err(invalid("Pass the absolute path of an .apk file on this computer."));
+        return Err(invalid(
+            "Pass the absolute path of an .apk file on this computer.",
+        ));
     }
     if !tokio::fs::try_exists(path).await.unwrap_or(false) {
         return Err(invalid(format!("There is no file {}.", path.display())));
@@ -508,7 +517,10 @@ fn listed(found: &DeviceElements, filter: Option<&str>) -> String {
         if !element.traits.is_empty() {
             let _ = write!(line, " {}", element.traits.join(","));
         }
-        if filter.as_ref().is_some_and(|filter| !line.to_lowercase().contains(filter)) {
+        if filter
+            .as_ref()
+            .is_some_and(|filter| !line.to_lowercase().contains(filter))
+        {
             continue;
         }
         if text.len() + line.len() > MAX_TEXT {

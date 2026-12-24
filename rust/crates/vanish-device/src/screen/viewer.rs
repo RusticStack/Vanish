@@ -118,7 +118,9 @@ async fn stream<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         lock(&window).acked(Instant::now());
                         acked.notify_one();
                     }
-                    Ok(message @ (FromViewer::Pause | FromViewer::Resume | FromViewer::Size(_))) => {
+                    Ok(
+                        message @ (FromViewer::Pause | FromViewer::Resume | FromViewer::Size(_)),
+                    ) => {
                         match message {
                             FromViewer::Size(new) => size = new.limited(),
                             other => paused = matches!(other, FromViewer::Pause),

@@ -71,10 +71,9 @@ pub(crate) fn messages(act: &Act, (width, height): (u16, u16)) -> Vec<Vec<u8>> {
             vec![message]
         }
         // It turns the screen on first when it is off.
-        Act::Button(Button::Back) => vec![
-            vec![BACK_OR_SCREEN_ON, DOWN],
-            vec![BACK_OR_SCREEN_ON, UP],
-        ],
+        Act::Button(Button::Back) => {
+            vec![vec![BACK_OR_SCREEN_ON, DOWN], vec![BACK_OR_SCREEN_ON, UP]]
+        }
         Act::Button(button) => press(button_code(*button), 0),
         Act::Key { key, shift } => {
             let (code, meta) = key_code(*key);
@@ -188,7 +187,14 @@ mod tests {
         assert_eq!(typed("a b"), [[&[1, 0, 0, 0, 3][..], b"a b"].concat()]);
         assert_eq!(typed(&"x".repeat(301)).len(), 2);
         let pasted = typed("ä");
-        assert_eq!(pasted, [[&[9, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2][..], "ä".as_bytes()].concat()]);
+        assert_eq!(
+            pasted,
+            [[
+                &[9, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2][..],
+                "ä".as_bytes()
+            ]
+            .concat()]
+        );
     }
 
     #[test]

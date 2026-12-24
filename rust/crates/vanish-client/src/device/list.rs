@@ -41,10 +41,10 @@ impl Sessions {
             Some(before) => now
                 .iter()
                 .filter(|session| {
-                    let held = before.iter().find(|held| held.device_id == session.device_id);
-                    held.is_none_or(|held| {
-                        session.by_agent && held.opened_at != session.opened_at
-                    })
+                    let held = before
+                        .iter()
+                        .find(|held| held.device_id == session.device_id);
+                    held.is_none_or(|held| session.by_agent && held.opened_at != session.opened_at)
                 })
                 .map(|session| Opened {
                     device: session.device_id.clone(),

@@ -37,8 +37,14 @@ fn main() -> ExitCode {
     if let Ok(device) = std::env::var("VANISH_TEST_DEVICE") {
         // Its future is too large for the 1 MB of a main thread on Windows.
         let live = std::thread::Builder::new().stack_size(16 << 20);
-        let live = live.spawn(move || runtime.block_on(live::run(&device))).unwrap();
-        return if live.join().is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+        let live = live
+            .spawn(move || runtime.block_on(live::run(&device)))
+            .unwrap();
+        return if live.join().is_ok() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
     }
     macro_rules! tests {
         ($($name:ident),* $(,)?) => {{
@@ -244,13 +250,30 @@ async fn follows_what_is_connected_without_asking() {
     let listed: Vec<_> = state
         .devices
         .iter()
-        .map(|device| (device.id.as_str(), device.name.as_str(), device.kind, device.state))
+        .map(|device| {
+            (
+                device.id.as_str(),
+                device.name.as_str(),
+                device.kind,
+                device.state,
+            )
+        })
         .collect();
     assert_eq!(
         listed,
         [
-            ("Pixel_9", "Pixel 9", DeviceKind::Emulator, DeviceState::Stopped),
-            ("PHONE", "fake", DeviceKind::Phone, DeviceState::Unauthorized),
+            (
+                "Pixel_9",
+                "Pixel 9",
+                DeviceKind::Emulator,
+                DeviceState::Stopped
+            ),
+            (
+                "PHONE",
+                "fake",
+                DeviceKind::Phone,
+                DeviceState::Unauthorized
+            ),
         ]
     );
     android.plug("PHONE", "device");
@@ -352,7 +375,10 @@ async fn shows_and_touches_an_emulator() {
     let (width, height, color) = viewer.until(|_| true).await;
     assert_eq!((width, height), (540, 1200));
     assert!(near(color, [200, 0, 0]), "{color:?}");
-    assert!(viewer.is_quiet(Duration::from_millis(300)).await, "a still screen sends nothing");
+    assert!(
+        viewer.is_quiet(Duration::from_millis(300)).await,
+        "a still screen sends nothing"
+    );
     assert_eq!(android.looks(), 1);
 
     let touch = |phase, x, y| FromViewer::Touch {
@@ -364,9 +390,21 @@ async fn shows_and_touches_an_emulator() {
     android.calls();
     viewer.send(&touch(TouchPhase::Down, 0.5, 0.25)).await;
     viewer.send(&touch(TouchPhase::Up, 0.5, 0.25)).await;
-    viewer.send(&FromViewer::Button { button: Button::Back }).await;
-    viewer.send(&FromViewer::Text { text: "a B".to_owned() }).await;
-    viewer.send(&FromViewer::Text { text: "ä".to_owned() }).await;
+    viewer
+        .send(&FromViewer::Button {
+            button: Button::Back,
+        })
+        .await;
+    viewer
+        .send(&FromViewer::Text {
+            text: "a B".to_owned(),
+        })
+        .await;
+    viewer
+        .send(&FromViewer::Text {
+            text: "ä".to_owned(),
+        })
+        .await;
     assert_eq!(
         told(&android, 8).await,
         [
@@ -378,7 +416,10 @@ async fn shows_and_touches_an_emulator() {
             "key 29 0",
             "key 47 2",
             "key 29 1",
-        ][..].iter().map(|line| (*line).to_owned()).collect::<Vec<_>>()
+        ][..]
+            .iter()
+            .map(|line| (*line).to_owned())
+            .collect::<Vec<_>>()
     );
     // Turned to the left the glass stays as it was.
     let turned = Screen {
@@ -405,7 +446,10 @@ async fn shows_and_touches_an_emulator() {
     tokio::time::sleep(Duration::from_millis(5200)).await;
     assert_eq!(android.looks(), 0, "nobody looks");
     viewer.send(&FromViewer::Resume).await;
-    android.show(Screen { color: [0, 200, 0], ..android.screen() });
+    android.show(Screen {
+        color: [0, 200, 0],
+        ..android.screen()
+    });
     viewer.until(|(.., color)| near(*color, [0, 200, 0])).await;
 
     devices.shutdown("Pixel_9").await.unwrap();
@@ -477,7 +521,9 @@ async fn shows_and_touches_a_phone() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
-    tokio::time::timeout(Duration::from_secs(5), all).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), all)
+        .await
+        .unwrap();
     let controls = android.controls();
     assert_eq!(controls[..2], [2, 0]);
     assert_eq!(controls[10..18], [0, 0, 0, 72, 0, 0, 0, 160]);
@@ -489,7 +535,9 @@ async fn shows_and_touches_a_phone() {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     };
-    tokio::time::timeout(Duration::from_secs(8), ended).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(8), ended)
+        .await
+        .unwrap();
 }
 
 async fn reads_and_changes_settings() {
@@ -505,7 +553,10 @@ async fn reads_and_changes_settings() {
     let detail = devices.detail("PHONE").await.unwrap();
     assert_eq!(detail.appearance, Some(DeviceAppearance::Dark));
     assert_eq!(detail.text_size, Some(DeviceTextSize::Large));
-    assert_eq!((detail.reduce_motion, detail.network), (Some(true), Some(true)));
+    assert_eq!(
+        (detail.reduce_motion, detail.network),
+        (Some(true), Some(true))
+    );
     assert_eq!(detail.foreground_app.as_deref(), Some("org.example.app"));
 
     let act = async |action| {
@@ -524,7 +575,10 @@ async fn reads_and_changes_settings() {
         value: DeviceAppearance::Light,
     })
     .await;
-    assert_eq!((done, calls), (Ok(()), vec!["cmd uimode night no".to_owned()]));
+    assert_eq!(
+        (done, calls),
+        (Ok(()), vec!["cmd uimode night no".to_owned()])
+    );
     let (_, calls) = act(DeviceAction::SetOrientation {
         value: DeviceOrientation::LandscapeLeft,
     })
@@ -551,7 +605,11 @@ async fn reads_and_changes_settings() {
         decision: DevicePermissionDecision::Grant,
     })
     .await;
-    assert!(done.unwrap_err().message.contains("does not ask for this permission"));
+    assert!(
+        done.unwrap_err()
+            .message
+            .contains("does not ask for this permission")
+    );
 
     assert_eq!(&devices.screenshot("PHONE").await.unwrap()[..], fake::PNG);
 }
@@ -570,7 +628,10 @@ async fn gives_agents_what_they_ask_for() {
     };
     let (answer, text) = call("device_screenshot", json!({})).await;
     assert!(answer.is_error);
-    assert_eq!(text, "No device is open in this chat. Call device_open first.");
+    assert_eq!(
+        text,
+        "No device is open in this chat. Call device_open first."
+    );
     let (_, text) = call("device_list", json!({})).await;
     let listed: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(listed["devices"][0]["deviceId"], "Pixel_9");
@@ -580,7 +641,10 @@ async fn gives_agents_what_they_ask_for() {
     let (answer, text) = call("device_open", json!({})).await;
     assert!(!answer.is_error, "{text}");
     let opened: Value = serde_json::from_str(&text).unwrap();
-    assert_eq!((&opened["width"], &opened["height"]), (&json!(540), &json!(1200)));
+    assert_eq!(
+        (&opened["width"], &opened["height"]),
+        (&json!(540), &json!(1200))
+    );
     let state = devices.subscribe().borrow().clone();
     assert!(state.sessions[0].by_agent && is(&state, "Pixel_9", DeviceState::Ready));
 
@@ -589,7 +653,11 @@ async fn gives_agents_what_they_ask_for() {
 
     android.calls();
     for (tool, input, expected) in [
-        ("device_tap", json!({"x": 270, "y": 600}), "input tap 540 1200"),
+        (
+            "device_tap",
+            json!({"x": 270, "y": 600}),
+            "input tap 540 1200",
+        ),
         (
             "device_tap",
             json!({"x": 0, "y": 1200, "holdMs": 800}),
@@ -621,7 +689,10 @@ async fn gives_agents_what_they_ask_for() {
         assert_eq!(android.calls().last().unwrap(), expected);
     }
     let (answer, text) = call("device_tap", json!({"x": 700, "y": 600})).await;
-    assert!(answer.is_error && text.starts_with("The screen is 540 × 1200 now."), "{text}");
+    assert!(
+        answer.is_error && text.starts_with("The screen is 540 × 1200 now."),
+        "{text}"
+    );
     android.calls();
     let (answer, text) = call("device_type", json!({"text": "hello", "submit": true})).await;
     assert!(!answer.is_error, "{text}");
@@ -633,7 +704,10 @@ async fn gives_agents_what_they_ask_for() {
     assert!(!answer.is_error);
     std::fs::write(&app, "bad").unwrap();
     let (answer, text) = call("device_install", json!({ "path": app })).await;
-    assert!(answer.is_error && text.contains("INSTALL_PARSE_FAILED_NOT_APK"), "{text}");
+    assert!(
+        answer.is_error && text.contains("INSTALL_PARSE_FAILED_NOT_APK"),
+        "{text}"
+    );
 
     let (_, text) = call("device_close", json!({"shutdown": true})).await;
     assert_eq!(text, "The device is off.");
@@ -644,7 +718,12 @@ async fn keeps_the_devices_of_each_chat() {
     android.plug("PHONE", "device");
     android.plug("TABLET", "device");
     let mut states = devices.subscribe();
-    for (id, device) in [("a", "PHONE"), ("a", "TABLET"), ("b", "PHONE"), ("a", "PHONE")] {
+    for (id, device) in [
+        ("a", "PHONE"),
+        ("a", "TABLET"),
+        ("b", "PHONE"),
+        ("a", "PHONE"),
+    ] {
         devices.open(chat(id), device, false).await.unwrap();
     }
     let open = |state: &DeviceServiceState| {
@@ -657,11 +736,17 @@ async fn keeps_the_devices_of_each_chat() {
     };
     assert_eq!(open(&states.borrow()), "a:PHONE a:TABLET b:PHONE");
     // A phone that is unplugged stays in its tabs, which say what to do.
-    until(&mut states, |now| now.devices.iter().all(|one| one.version.is_some())).await;
+    until(&mut states, |now| {
+        now.devices.iter().all(|one| one.version.is_some())
+    })
+    .await;
     android.unplug("PHONE");
     let state = until(&mut states, |now| is(now, "PHONE", DeviceState::Offline)).await;
     let phone = state.devices.iter().find(|one| one.id == "PHONE").unwrap();
-    assert_eq!((phone.name.as_str(), &phone.serial), ("Fake Phone 1", &None));
+    assert_eq!(
+        (phone.name.as_str(), &phone.serial),
+        ("Fake Phone 1", &None)
+    );
     let error = devices.detail("PHONE").await.unwrap_err();
     assert!(error.message.starts_with("Fake Phone 1 is not connected."));
     let error = devices.shutdown("TABLET").await.unwrap_err();
@@ -671,7 +756,11 @@ async fn keeps_the_devices_of_each_chat() {
     assert_eq!(open(&states.borrow()), "a:PHONE b:PHONE");
     devices.chat_ended(&chat("a"));
     devices.close(&chat("b"), "PHONE");
-    assert_eq!(states.borrow().devices.len(), 1, "the unplugged phone is forgotten");
+    assert_eq!(
+        states.borrow().devices.len(),
+        1,
+        "the unplugged phone is forgotten"
+    );
     let error = devices.open(chat("a"), "PHONE", false).await.unwrap_err();
     assert_eq!(error.reason, Reason::NotFound);
 }

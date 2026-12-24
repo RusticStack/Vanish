@@ -132,7 +132,10 @@ impl Start<'_> {
             )
         })?;
         let console = free_console(self.taken).ok_or_else(|| {
-            problem(Reason::DidNotStart, "Too many emulators run at the same time.")
+            problem(
+                Reason::DidNotStart,
+                "Too many emulators run at the same time.",
+            )
         })?;
         let failed = |error: std::io::Error| {
             with_details(
@@ -160,7 +163,9 @@ impl Start<'_> {
             command.args(["-gpu", "host"]);
         }
         if let Some(root) = &self.sdk.root {
-            command.env("ANDROID_HOME", root).env("ANDROID_SDK_ROOT", root);
+            command
+                .env("ANDROID_HOME", root)
+                .env("ANDROID_SDK_ROOT", root);
         }
         if let Some(port) = self.adb_port {
             command.env("ANDROID_ADB_SERVER_PORT", port.to_string());
@@ -233,7 +238,11 @@ fn explain(message: &str, said: &str) -> DeviceError {
     ]) {
         "Virtualization is not available on this computer. Turn it on in the BIOS and, on Windows, \
          turn on the Windows Hypervisor Platform."
-    } else if has(&["cannot find avd system path", "missing system image", "broken avd"]) {
+    } else if has(&[
+        "cannot find avd system path",
+        "missing system image",
+        "broken avd",
+    ]) {
         "Its system image is missing. Install it again in Android Studio's Device Manager."
     } else {
         return with_details(problem(Reason::DidNotStart, message), &said);
@@ -277,9 +286,21 @@ mod tests {
                 .set_modified(at)
                 .unwrap();
         };
-        write("pid_1.ini", "port.serial=5554\ngrpc.port=1\ngrpc.token=old", 60);
-        write("pid_2.ini", "port.serial=5554\ngrpc.port=2\ngrpc.token=new=", 1);
-        write("pid_3.ini", "port.serial=5556\ngrpc.port=3\ngrpc.jwks=C:\\x", 1);
+        write(
+            "pid_1.ini",
+            "port.serial=5554\ngrpc.port=1\ngrpc.token=old",
+            60,
+        );
+        write(
+            "pid_2.ini",
+            "port.serial=5554\ngrpc.port=2\ngrpc.token=new=",
+            1,
+        );
+        write(
+            "pid_3.ini",
+            "port.serial=5556\ngrpc.port=3\ngrpc.jwks=C:\\x",
+            1,
+        );
         write("pid_4.ini", "port.serial=5558\navd.id=a", 1);
         let find = |console| endpoint(folder.path(), console);
         assert_eq!(

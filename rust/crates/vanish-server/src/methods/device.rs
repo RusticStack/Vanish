@@ -11,10 +11,7 @@ use vanish_contracts::{
 use crate::rpc::{End, Out};
 use crate::server::Server;
 
-pub(super) async fn list(
-    server: Arc<Server>,
-    _: Empty,
-) -> Result<DeviceServiceState, DeviceError> {
+pub(super) async fn list(server: Arc<Server>, _: Empty) -> Result<DeviceServiceState, DeviceError> {
     let state = server.devices.list().await?;
     Ok(DeviceServiceState::clone(&state))
 }

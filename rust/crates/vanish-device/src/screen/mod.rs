@@ -98,15 +98,10 @@ impl Screen {
     fn change(&self, change: impl FnOnce(&mut Looks)) {
         let mut looks = lock(&self.looks);
         change(&mut looks);
-        let largest = looks
-            .of
-            .values()
-            .flatten()
-            .copied()
-            .reduce(|a, b| Size {
-                width: a.width.max(b.width),
-                height: a.height.max(b.height),
-            });
+        let largest = looks.of.values().flatten().copied().reduce(|a, b| Size {
+            width: a.width.max(b.width),
+            height: a.height.max(b.height),
+        });
         self.wanted.send_if_modified(|wanted| {
             let changed = *wanted != largest;
             *wanted = largest;
@@ -130,7 +125,9 @@ impl Screen {
                 return false;
             }
         }
-        tokio::time::timeout(PERFORM_WITHIN, told).await.is_ok_and(|told| told.is_ok())
+        tokio::time::timeout(PERFORM_WITHIN, told)
+            .await
+            .is_ok_and(|told| told.is_ok())
     }
 
     fn say(&self, status: Option<String>) {
@@ -175,7 +172,7 @@ async fn run(
         viewers.say(Some(error.message));
         drop(viewers);
         // The device may be gone for hours: its next change says when to look again.
-        let mut states = devices.subscribe();
+        let mut states = devices.followed();
         states.mark_unchanged();
         let ready = devices.is_ready(&device);
         tokio::select! {

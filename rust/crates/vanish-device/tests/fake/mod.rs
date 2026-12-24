@@ -50,7 +50,8 @@ fn ask_server(request: &str) -> std::net::TcpStream {
 }
 
 fn adb(args: &[String]) -> ExitCode {
-    let ["-s", serial, "emu", words @ ..] = &args.iter().map(String::as_str).collect::<Vec<_>>()[..]
+    let ["-s", serial, "emu", words @ ..] =
+        &args.iter().map(String::as_str).collect::<Vec<_>>()[..]
     else {
         eprintln!("the fake adb knows only -s <serial> emu");
         return ExitCode::FAILURE;
@@ -388,12 +389,15 @@ impl Fake {
             return;
         };
         let serial = format!("emulator-{console}");
-        let file = self.root.join(format!("Temp/avd/running/pid_{console}.ini"));
-        let text = format!(
-            "port.serial={console}\navd.id={avd}\ngrpc.port={grpc}\ngrpc.token={TOKEN}\n"
-        );
+        let file = self
+            .root
+            .join(format!("Temp/avd/running/pid_{console}.ini"));
+        let text =
+            format!("port.serial={console}\navd.id={avd}\ngrpc.port={grpc}\ngrpc.token={TOKEN}\n");
         std::fs::write(&file, text).unwrap();
-        let listener = TcpListener::bind(format!("127.0.0.1:{grpc}")).await.unwrap();
+        let listener = TcpListener::bind(format!("127.0.0.1:{grpc}"))
+            .await
+            .unwrap();
         let control = tokio::spawn(Arc::clone(&self).control(listener));
         self.plug(Device {
             serial: serial.clone(),
@@ -458,7 +462,9 @@ impl Fake {
             lock(&self.calls).push(command.to_owned());
             let answers = lock(&self.answers);
             let answer = answers.iter().find(|(begins, ..)| command.contains(begins));
-            answer.map_or((String::new(), 0), |(_, output, code)| (output.clone(), *code))
+            answer.map_or((String::new(), 0), |(_, output, code)| {
+                (output.clone(), *code)
+            })
         };
         let mut answer = packet(1, output.as_bytes());
         answer.extend(packet(3, &[code]));
@@ -676,9 +682,11 @@ fn image(screen: Screen, format: &Format) -> Image {
 
 impl Fake {
     async fn control(self: Arc<Self>, listener: TcpListener) {
+        // An emulator that ends takes its connections along.
+        let mut connections = tokio::task::JoinSet::new();
         while let Ok((stream, _)) = listener.accept().await {
             let fake = Arc::clone(&self);
-            tokio::spawn(async move {
+            connections.spawn(async move {
                 let Ok(mut connection) = h2::server::handshake(stream).await else {
                     return;
                 };

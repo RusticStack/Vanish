@@ -79,7 +79,10 @@ impl Session {
                 ),
             )
             .await?;
-        let (said, ended) = (std::sync::Arc::new(std::sync::Mutex::new(String::new())), std::sync::Arc::new(Notify::new()));
+        let (said, ended) = (
+            std::sync::Arc::new(std::sync::Mutex::new(String::new())),
+            std::sync::Arc::new(Notify::new()),
+        );
         let mut running = JoinSet::new();
         running.spawn({
             let (said, ended) = (said.clone(), ended.clone());
@@ -90,7 +93,9 @@ impl Session {
                     };
                     let text = String::from_utf8_lossy(&text);
                     tracing::debug!(text = text.trim(), "scrcpy's server");
-                    let mut said = said.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let mut said = said
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     if said.len() < 4096 {
                         said.push_str(&text);
                     }

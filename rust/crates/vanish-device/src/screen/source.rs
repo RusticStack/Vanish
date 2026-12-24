@@ -63,10 +63,15 @@ struct Source {
 }
 
 impl Source {
-    async fn emulator(target: &Target, endpoint: &emulator::Endpoint, size: Size) -> Result<Self, Broken> {
+    async fn emulator(
+        target: &Target,
+        endpoint: &emulator::Endpoint,
+        size: Size,
+    ) -> Result<Self, Broken> {
         let control = Control::connect(endpoint).await?;
         let mut stream = control.pictures(size).await?;
-        let input = emulator::Input::new(&control, target.adb.clone(), target.serial.clone()).await?;
+        let input =
+            emulator::Input::new(&control, target.adb.clone(), target.serial.clone()).await?;
         let (sender, pictures) = watch::channel(None);
         let (turn, turns) = watch::channel(0);
         let mut reader = JoinSet::new();
@@ -323,6 +328,9 @@ mod tests {
             .chain_update(&last.v)
             .finalize();
         let hash: String = hash.iter().map(|byte| format!("{byte:02x}")).collect();
-        assert_eq!(hash, "1adade8004bb4545c92fcf1f47c4b219732499e41548e59464ac95eff3e63f75");
+        assert_eq!(
+            hash,
+            "1adade8004bb4545c92fcf1f47c4b219732499e41548e59464ac95eff3e63f75"
+        );
     }
 }

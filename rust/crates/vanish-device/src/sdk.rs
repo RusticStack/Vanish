@@ -6,7 +6,11 @@ use std::path::{Path, PathBuf};
 use vanish_contracts::DeviceTools;
 
 const ADB: &str = if cfg!(windows) { "adb.exe" } else { "adb" };
-const EMULATOR: &str = if cfg!(windows) { "emulator.exe" } else { "emulator" };
+const EMULATOR: &str = if cfg!(windows) {
+    "emulator.exe"
+} else {
+    "emulator"
+};
 
 /// What this module reads of the computer, so that tests can invent it.
 pub(crate) type Variables<'a> = &'a (dyn Fn(&str) -> Option<OsString> + Send + Sync);
@@ -99,7 +103,10 @@ pub(crate) fn folder(variables: Variables, name: &str) -> Option<PathBuf> {
 }
 
 pub(crate) fn home(variables: Variables) -> Option<PathBuf> {
-    folder(variables, if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+    folder(
+        variables,
+        if cfg!(windows) { "USERPROFILE" } else { "HOME" },
+    )
 }
 
 #[cfg(test)]
@@ -125,7 +132,10 @@ mod tests {
     #[test]
     fn a_complete_sdk_goes_before_one_that_is_named_first() {
         let folder = tempfile::tempdir().unwrap();
-        let (partial, complete) = (folder.path().join("partial"), folder.path().join("complete"));
+        let (partial, complete) = (
+            folder.path().join("partial"),
+            folder.path().join("complete"),
+        );
         install(&partial, "platform-tools", ADB);
         install(&complete, "platform-tools", ADB);
         install(&complete, "emulator", EMULATOR);

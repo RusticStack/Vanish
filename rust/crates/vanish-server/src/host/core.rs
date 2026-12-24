@@ -16,9 +16,9 @@ use vanish_core::effects::{
     Hold, Host, PromptCommandResult, RepositoryFolder, TitleRequest, WorkspaceFailure,
 };
 use vanish_core::model::{AppContextNote, BoxFuture, Error, ProjectRecord, SettingsSource as _};
+use vanish_device::Devices;
 use vanish_git::broadcaster::Broadcaster;
 use vanish_git::status::StatusHost as _;
-use vanish_device::Devices;
 use vanish_preview::Preview;
 use vanish_providers::registry::Providers;
 use vanish_setup::{Observe, Outcome, SetupScripts, Trigger, resolve_scripts};

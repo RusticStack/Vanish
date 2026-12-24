@@ -90,7 +90,11 @@ fn find(query: &str, wanted: &str) -> Option<String> {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum FromServer {
     /// The pictures pause and come back by themselves, such as while a phone is locked out.
     Waiting { message: String },
@@ -147,7 +151,11 @@ pub enum Key {
 
 /// Positions are parts of the screen as it is turned now: 0 is left and top, 1 right and bottom.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum FromViewer {
     /// The last picture was drawn.
     Ack,
@@ -170,13 +178,17 @@ pub enum FromViewer {
         delta_x: f64,
         delta_y: f64,
     },
-    Button { button: Button },
+    Button {
+        button: Button,
+    },
     Key {
         key: Key,
         #[serde(default)]
         shift: bool,
     },
-    Text { text: String },
+    Text {
+        text: String,
+    },
 }
 
 #[cfg(test)]
@@ -200,7 +212,10 @@ mod tests {
         let odd = Open::parse("deviceId=a&width=99999&height=-1").unwrap();
         assert_eq!((odd.size.width, odd.size.height), (MAX_PICTURE, 1600));
         let path = screenshot_path("a b");
-        assert_eq!(device(path.split_once('?').unwrap().1), Some("a b".to_owned()));
+        assert_eq!(
+            device(path.split_once('?').unwrap().1),
+            Some("a b".to_owned())
+        );
     }
 
     #[test]

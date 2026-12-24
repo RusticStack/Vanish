@@ -208,7 +208,10 @@ async fn devices_are_for_agents_the_user_lets() {
         let reply = world.client.call(&token, &[], "device_tap", &tap).await;
         let result = reply.message()["result"].clone();
         assert_eq!(result["isError"], !offered);
-        (offered, result["content"][0]["text"].as_str().unwrap().to_owned())
+        (
+            offered,
+            result["content"][0]["text"].as_str().unwrap().to_owned(),
+        )
     };
     for patch in [
         json!({}),
@@ -223,7 +226,10 @@ async fn devices_are_for_agents_the_user_lets() {
     let (offered, asked) = used().await;
     let asked: Value = serde_json::from_str(&asked).unwrap();
     assert!(offered);
-    assert_eq!((&asked["tool"], &asked["input"]), (&json!("device_tap"), &tap));
+    assert_eq!(
+        (&asked["tool"], &asked["input"]),
+        (&json!("device_tap"), &tap)
+    );
     allow(json!({
         "projectSettingsOverrides": {
             "project:recorded": { "enableAgentDeviceAccess": false },

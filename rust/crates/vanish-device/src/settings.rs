@@ -158,10 +158,7 @@ pub(crate) async fn act(target: &Target, action: &DeviceAction) -> Result<(), De
             decision,
         } => permit(target, app, *permission, *decision).await,
         DeviceAction::OpenUrl { url } => {
-            let command = format!(
-                "am start -a android.intent.action.VIEW -d {}",
-                quoted(url)
-            );
+            let command = format!("am start -a android.intent.action.VIEW -d {}", quoted(url));
             // It ends with 0 when no app takes the address.
             match target.shell(&command).await {
                 Ok(said) if said.contains("Error:") => Err(with_details(
@@ -292,10 +289,16 @@ mod tests {
     #[test]
     fn the_app_in_front_is_found() {
         let text = "  mCurrentFocus=null\n  mFocusedApp=ActivityRecord{88c u0 com.android.settings/.Settings t12}\n";
-        assert_eq!(foreground_app(text).as_deref(), Some("com.android.settings"));
+        assert_eq!(
+            foreground_app(text).as_deref(),
+            Some("com.android.settings")
+        );
         let window = "mCurrentFocus=Window{1f u10 org.x.y/org.x.y.Main}";
         assert_eq!(foreground_app(window).as_deref(), Some("org.x.y"));
-        assert_eq!(foreground_app("mCurrentFocus=Window{1f u0 NotificationShade}"), None);
+        assert_eq!(
+            foreground_app("mCurrentFocus=Window{1f u0 NotificationShade}"),
+            None
+        );
     }
 
     #[test]
@@ -310,6 +313,9 @@ mod tests {
     fn text_sizes_of_phones_are_named() {
         let names = [0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 2.0].map(text_size);
         use DeviceTextSize::{Default, ExtraLarge, Large, Small};
-        assert_eq!(names, [Small, Small, Default, Large, Large, ExtraLarge, ExtraLarge]);
+        assert_eq!(
+            names,
+            [Small, Small, Default, Large, Large, ExtraLarge, ExtraLarge]
+        );
     }
 }

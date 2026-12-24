@@ -17,7 +17,7 @@ pub(super) const MCP_SERVER_REMOVE: Definition = def(
     false,
 );
 
-pub(super) const TOOLS: [(&str, Definition); 102] = [
+pub(super) const TOOLS: [(&str, Definition); 110] = [
     (
         "link_pull_request",
         def(
@@ -597,13 +597,7 @@ pub(super) const TOOLS: [(&str, Definition); 102] = [
     (
         "device_list",
         def(
-            "List",
-            "Listing",
-            "Listed",
-            "simulators and emulators",
-            "device",
-            Device,
-            false,
+            "List", "Listing", "Listed", "devices", "device", Device, false,
         ),
     ),
     (
@@ -634,6 +628,102 @@ pub(super) const TOOLS: [(&str, Definition); 102] = [
         "device_close",
         def(
             "Close", "Closing", "Closed", "a device", "device", Device, false,
+        ),
+    ),
+    (
+        "device_elements",
+        def(
+            "Read",
+            "Reading",
+            "Read",
+            "what the device shows",
+            "device",
+            Device,
+            false,
+        ),
+    ),
+    (
+        "device_tap",
+        def(
+            "Tap",
+            "Tapping",
+            "Tapped",
+            "on the device",
+            "device",
+            Device,
+            false,
+        ),
+    ),
+    (
+        "device_swipe",
+        def(
+            "Swipe",
+            "Swiping",
+            "Swiped",
+            "on the device",
+            "device",
+            Device,
+            false,
+        ),
+    ),
+    (
+        "device_type",
+        def(
+            "Type",
+            "Typing",
+            "Typed",
+            "on the device",
+            "device",
+            Device,
+            false,
+        ),
+    ),
+    (
+        "device_press",
+        def(
+            "Press",
+            "Pressing",
+            "Pressed",
+            "a key on the device",
+            "device",
+            Device,
+            false,
+        ),
+    ),
+    (
+        "device_install",
+        def(
+            "Install",
+            "Installing",
+            "Installed",
+            "an app on the device",
+            "device",
+            Device,
+            false,
+        ),
+    ),
+    (
+        "device_launch",
+        def(
+            "Start",
+            "Starting",
+            "Started",
+            "an app on the device",
+            "device",
+            Device,
+            false,
+        ),
+    ),
+    (
+        "device_logs",
+        def(
+            "Read",
+            "Reading",
+            "Read",
+            "the device's log",
+            "device",
+            Device,
+            false,
         ),
     ),
     (

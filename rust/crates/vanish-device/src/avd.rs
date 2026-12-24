@@ -130,7 +130,10 @@ mod tests {
         };
         make(
             "Pixel_9",
-            &format!("path={}\r\ntarget=android-36", folder.join("Pixel_9.avd").display()),
+            &format!(
+                "path={}\r\ntarget=android-36",
+                folder.join("Pixel_9.avd").display()
+            ),
             Some("avd.ini.displayname = Pixel 9\nhw.ramSize = 2048"),
         );
         make(

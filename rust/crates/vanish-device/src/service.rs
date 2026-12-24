@@ -122,7 +122,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn now() -> String {
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    let ms = since.map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
+    let ms = since.map_or(0, |since| {
+        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+    });
     let time = DateTimeUtc::from_epoch_millis(ms).unwrap_or_default();
     match serde_json::to_value(time) {
         Ok(serde_json::Value::String(text)) => text,
@@ -265,9 +267,9 @@ fn why_not(device: &DeviceSummary) -> DeviceError {
         DeviceState::Unauthorized => format!(
             "{name} has not allowed this computer yet. Unlock it and confirm \"Allow USB debugging\"."
         ),
-        DeviceState::Offline => format!(
-            "{name} is not connected. Check its cable and that USB debugging is on."
-        ),
+        DeviceState::Offline => {
+            format!("{name} is not connected. Check its cable and that USB debugging is on.")
+        }
         DeviceState::NoPermission => format!(
             "This computer does not let you use {name}. Add yourself to the group plugdev and install your distribution's Android udev rules, then connect it again."
         ),
@@ -329,6 +331,13 @@ impl Devices {
     #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<Arc<DeviceServiceState>> {
         self.0.state.subscribe()
+    }
+
+    /// The same for who waits for a change: nobody else may be there to have the devices followed.
+    pub(crate) fn followed(&self) -> watch::Receiver<Arc<DeviceServiceState>> {
+        let states = self.subscribe();
+        self.follow();
+        states
     }
 
     #[must_use]
@@ -659,7 +668,11 @@ impl Devices {
                         found.work.remove(&avd.id);
                     }
                     if let Err(error) = ended {
-                        tracing::info!(avd = avd.id, error = error.message, "an emulator did not start");
+                        tracing::info!(
+                            avd = avd.id,
+                            error = error.message,
+                            "an emulator did not start"
+                        );
                         found.failures.insert(avd.id, error);
                     }
                 });
@@ -670,7 +683,7 @@ impl Devices {
 
     /// Starts an emulator and waits until it can be used.
     async fn boot(&self, avd: &Avd, cancel: &Notify) -> Result<(), DeviceError> {
-        let mut states = self.subscribe();
+        let mut states = self.followed();
         let (sdk, adb, taken) = {
             let found = lock(&self.0.found);
             let starting = found.work.values().filter_map(|work| match work {
@@ -733,13 +746,17 @@ impl Devices {
         if device.kind != DeviceKind::Emulator {
             return Err(problem(
                 Reason::Unsupported,
-                format!("Only emulators can be turned off from here. {} is a phone.", device.name),
+                format!(
+                    "Only emulators can be turned off from here. {} is a phone.",
+                    device.name
+                ),
             ));
         }
-        let mut states = self.subscribe();
-        self.follow();
+        let mut states = self.followed();
         let console = self.change(|found| {
-            found.sessions.retain(|session| session.of.device_id != device.id);
+            found
+                .sessions
+                .retain(|session| session.of.device_id != device.id);
             let device = found.device(&device.id)?;
             match found.work.get(&device.id) {
                 Some(Work::Starting { cancel, .. }) if device.state != DeviceState::Ready => {
@@ -761,7 +778,8 @@ impl Devices {
         let off = states.wait_for(|state| {
             let mut devices = state.devices.iter();
             // While it stops, only its serial number tells whether it is still there.
-            let on = |one: &DeviceSummary| one.serial.is_some() || one.state == DeviceState::Starting;
+            let on =
+                |one: &DeviceSummary| one.serial.is_some() || one.state == DeviceState::Starting;
             !devices.any(|one| one.id == device.id && on(one))
         });
         let off = tokio::time::timeout(STOP_WITHIN, off).await.is_ok();
@@ -794,8 +812,8 @@ impl Devices {
 
     /// The device once it has started.
     pub(crate) async fn started_up(&self, device: &str) -> Result<Target, DeviceError> {
-        let mut states = self.subscribe();
         let id = self.find(device).await?.id;
+        let mut states = self.followed();
         let settled = |state: &Arc<DeviceServiceState>| {
             let mut devices = state.devices.iter();
             !devices.any(|one| one.id == id && one.state == DeviceState::Starting)
@@ -818,8 +836,7 @@ impl Devices {
 
     /// Ends when a device is not listed any more.
     pub(crate) async fn lost(&self, device: &str) {
-        let mut states = self.subscribe();
-        self.follow();
+        let mut states = self.followed();
         let gone = |state: &Arc<DeviceServiceState>| {
             !state.enabled || state.listed && !state.devices.iter().any(|one| one.id == device)
         };
@@ -887,8 +904,7 @@ impl Found {
 const PROPERTIES: &str = "for name in ro.boot.qemu.avd_name ro.kernel.qemu.avd_name ro.boot.qemu ro.kernel.qemu \
     ro.product.manufacturer ro.product.model ro.build.version.release sys.boot_completed; \
     do getprop $name; done";
-const UNTIL_BOOTED: &str =
-    "while [ \"$(getprop sys.boot_completed)\" != 1 ]; do sleep 1; done";
+const UNTIL_BOOTED: &str = "while [ \"$(getprop sys.boot_completed)\" != 1 ]; do sleep 1; done";
 
 /// Asks a device about itself, and again once it has started.
 async fn learn(devices: Weak<Inner>, adb: Adb, serial: String) {
@@ -941,7 +957,9 @@ impl About {
             // Many begin with it already.
             Some(maker) if !model.to_lowercase().starts_with(&maker.to_lowercase()) => {
                 let mut letters = maker.chars();
-                let first = letters.next().map(|letter| letter.to_uppercase().to_string());
+                let first = letters
+                    .next()
+                    .map(|letter| letter.to_uppercase().to_string());
                 format!("{}{} {model}", first.unwrap_or_default(), letters.as_str())
             }
             _ => model.to_owned(),

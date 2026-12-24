@@ -205,7 +205,13 @@ impl Input {
                     until: Instant::now(),
                 };
                 self.touch(control, SCROLLER, at.x, at.y, 1).await?;
-                let slop = |delta: f64| if delta == 0.0 { 0.0 } else { SLOP.copysign(delta) };
+                let slop = |delta: f64| {
+                    if delta == 0.0 {
+                        0.0
+                    } else {
+                        SLOP.copysign(delta)
+                    }
+                };
                 Scrolling {
                     x: at.x - slop(right),
                     y: at.y - slop(down),
@@ -307,7 +313,9 @@ impl Input {
             control.call::<Empty>("sendKey", &event).await?;
             return Ok(());
         }
-        control.call::<Empty>("setClipboard", &ClipData { text }).await?;
+        control
+            .call::<Empty>("setClipboard", &ClipData { text })
+            .await?;
         // The clipboard of the device changes a moment after this one.
         tokio::time::sleep(Duration::from_millis(150)).await;
         self.key(control, Key::Paste, false).await

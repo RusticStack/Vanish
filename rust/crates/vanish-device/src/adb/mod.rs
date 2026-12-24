@@ -179,7 +179,10 @@ impl Adb {
             // A device that refuses closes its end before it has read everything.
             let sent = tokio::io::copy(&mut file, &mut stream).await;
             let mut answer = Vec::new();
-            (&mut stream).take(64 << 10).read_to_end(&mut answer).await?;
+            (&mut stream)
+                .take(64 << 10)
+                .read_to_end(&mut answer)
+                .await?;
             let answer = String::from_utf8_lossy(&answer).trim().to_owned();
             if answer.starts_with("Success") {
                 return Ok(());

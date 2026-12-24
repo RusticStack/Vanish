@@ -33,7 +33,10 @@ pub async fn run(id: &str) {
     drop(ready.await.unwrap());
     println!("ready after {:?}", started.elapsed());
 
-    let test = Live { devices, id: id.to_owned() };
+    let test = Live {
+        devices,
+        id: id.to_owned(),
+    };
     test.see().await;
     test.read_and_type().await;
     test.turn().await;
@@ -68,14 +71,21 @@ fn middle(screen: &DeviceElements, element: &DeviceElement) -> (f64, f64) {
 impl Live {
     async fn act(&self, action: DeviceAction) -> vanish_contracts::DeviceDetail {
         let device_id = self.id.clone();
-        self.devices.action(&DeviceActionInput { device_id, action }).await.unwrap()
+        self.devices
+            .action(&DeviceActionInput { device_id, action })
+            .await
+            .unwrap()
     }
 
     async fn settings(&self) {
         let app = SETTINGS.to_owned();
-        self.act(DeviceAction::TerminateApp { app: app.clone() }).await;
+        self.act(DeviceAction::TerminateApp { app: app.clone() })
+            .await;
         self.act(DeviceAction::LaunchApp { app }).await;
-        self.shows("the settings", |element| element.label.as_deref() == Some("Settings")).await;
+        self.shows("the settings", |element| {
+            element.label.as_deref() == Some("Settings")
+        })
+        .await;
     }
 
     /// Reads the screen until it has such an element.
@@ -101,7 +111,14 @@ impl Live {
     async fn tap(&self, viewer: &mut Viewer, (x, y): (f64, f64)) {
         for phase in [TouchPhase::Down, TouchPhase::Up] {
             let finger = 0;
-            viewer.send(&FromViewer::Touch { phase, x, y, finger }).await;
+            viewer
+                .send(&FromViewer::Touch {
+                    phase,
+                    x,
+                    y,
+                    finger,
+                })
+                .await;
         }
     }
 
@@ -111,7 +128,11 @@ impl Live {
         let started = Instant::now();
         let mut viewer = Viewer::open(&self.devices, &self.id, 540, 1200).await;
         let first = viewer.bytes().await;
-        println!("first picture after {:?}, {} bytes", started.elapsed(), first.len());
+        println!(
+            "first picture after {:?}, {} bytes",
+            started.elapsed(),
+            first.len()
+        );
         keep("first.jpeg", &first);
         viewer.send(&FromViewer::Ack).await;
         let mut quiet = 0;
@@ -125,7 +146,12 @@ impl Live {
         let before = self.devices.elements(&self.id).await.unwrap();
         let started = Instant::now();
         viewer
-            .send(&FromViewer::Scroll { x: 0.5, y: 0.6, delta_x: 0.0, delta_y: 15.0 })
+            .send(&FromViewer::Scroll {
+                x: 0.5,
+                y: 0.6,
+                delta_x: 0.0,
+                delta_y: 15.0,
+            })
             .await;
         let (mut count, mut size) = (0, 0);
         while let Ok(bytes) = tokio::time::timeout(Duration::from_secs(1), viewer.bytes()).await {
@@ -141,13 +167,25 @@ impl Live {
         let after = self.devices.elements(&self.id).await.unwrap();
         assert_ne!(before.elements, after.elements);
         viewer
-            .send(&FromViewer::Scroll { x: 0.5, y: 0.4, delta_x: 0.0, delta_y: -40.0 })
+            .send(&FromViewer::Scroll {
+                x: 0.5,
+                y: 0.4,
+                delta_x: 0.0,
+                delta_y: -40.0,
+            })
             .await;
-        self.shows("top", |element| element.label.as_deref() == Some("Settings")).await;
+        self.shows("top", |element| {
+            element.label.as_deref() == Some("Settings")
+        })
+        .await;
         // Both wheels must not have opened anything.
         let detail = self.devices.detail(&self.id).await.unwrap();
         assert_eq!(detail.foreground_app.as_deref(), Some(SETTINGS));
-        viewer.send(&FromViewer::Button { button: Button::Home }).await;
+        viewer
+            .send(&FromViewer::Button {
+                button: Button::Home,
+            })
+            .await;
         for _ in 0..20 {
             let detail = self.devices.detail(&self.id).await.unwrap();
             if detail.foreground_app.as_deref() != Some(SETTINGS) {
@@ -172,18 +210,38 @@ impl Live {
         let editable = |element: &DeviceElement| element.traits.iter().any(|one| one == "editable");
         self.shows("field", editable).await;
         for text in ["Vanish", " äöü €", " it's \"100%\" & <b>"] {
-            viewer.send(&FromViewer::Text { text: text.to_owned() }).await;
+            viewer
+                .send(&FromViewer::Text {
+                    text: text.to_owned(),
+                })
+                .await;
         }
         let holds = |text: &'static str| {
-            move |element: &DeviceElement| editable(element) && element.label.as_deref() == Some(text)
+            move |element: &DeviceElement| {
+                editable(element) && element.label.as_deref() == Some(text)
+            }
         };
-        self.shows("text", holds("Vanish äöü € it's \"100%\" & <b>")).await;
+        self.shows("text", holds("Vanish äöü € it's \"100%\" & <b>"))
+            .await;
         for (key, shift) in [(Key::SelectAll, false), (Key::Backspace, false)] {
             viewer.send(&FromViewer::Key { key, shift }).await;
         }
-        viewer.send(&FromViewer::Text { text: "abc".to_owned() }).await;
-        viewer.send(&FromViewer::Key { key: Key::Left, shift: true }).await;
-        viewer.send(&FromViewer::Text { text: "d".to_owned() }).await;
+        viewer
+            .send(&FromViewer::Text {
+                text: "abc".to_owned(),
+            })
+            .await;
+        viewer
+            .send(&FromViewer::Key {
+                key: Key::Left,
+                shift: true,
+            })
+            .await;
+        viewer
+            .send(&FromViewer::Text {
+                text: "d".to_owned(),
+            })
+            .await;
         self.shows("shorter text", holds("abd")).await;
         let long = "word ".repeat(400);
         let started = Instant::now();
@@ -196,8 +254,16 @@ impl Live {
         })
         .await;
         println!("a long text took less than {:?}", started.elapsed());
-        viewer.send(&FromViewer::Button { button: Button::Back }).await;
-        viewer.send(&FromViewer::Button { button: Button::Home }).await;
+        viewer
+            .send(&FromViewer::Button {
+                button: Button::Back,
+            })
+            .await;
+        viewer
+            .send(&FromViewer::Button {
+                button: Button::Home,
+            })
+            .await;
     }
 
     /// On its side the picture is wide, and a finger still hits what it points at.
@@ -209,7 +275,8 @@ impl Live {
             self.act(DeviceAction::SetOrientation { value }).await;
             self.settings().await;
             let limit = Duration::from_secs(20);
-            let wide = tokio::time::timeout(limit, viewer.until(|(width, height, _)| width > height));
+            let wide =
+                tokio::time::timeout(limit, viewer.until(|(width, height, _)| width > height));
             println!("{value:?}: {:?}", wide.await.unwrap());
             let (screen, element) = self
                 .shows("entry", |element| {
@@ -224,9 +291,16 @@ impl Live {
                 ["Navigate up", "Back"].contains(&label)
             })
             .await;
-            viewer.send(&FromViewer::Button { button: Button::Home }).await;
+            viewer
+                .send(&FromViewer::Button {
+                    button: Button::Home,
+                })
+                .await;
         }
-        self.act(DeviceAction::SetOrientation { value: Turn::Portrait }).await;
+        self.act(DeviceAction::SetOrientation {
+            value: Turn::Portrait,
+        })
+        .await;
         viewer.until(|(width, height, _)| width < height).await;
     }
 
@@ -234,25 +308,40 @@ impl Live {
         let before = self.devices.detail(&self.id).await.unwrap();
         println!("{before:?}");
         let dark = DeviceAppearance::Dark;
-        let detail = self.act(DeviceAction::SetAppearance { value: dark.clone() }).await;
+        let detail = self
+            .act(DeviceAction::SetAppearance {
+                value: dark.clone(),
+            })
+            .await;
         assert_eq!(detail.appearance, Some(dark));
         let large = DeviceTextSize::Large;
-        let detail = self.act(DeviceAction::SetTextSize { value: large.clone() }).await;
+        let detail = self
+            .act(DeviceAction::SetTextSize {
+                value: large.clone(),
+            })
+            .await;
         assert_eq!(detail.text_size, Some(large));
-        let detail = self.act(DeviceAction::SetReduceMotion { value: true }).await;
+        let detail = self
+            .act(DeviceAction::SetReduceMotion { value: true })
+            .await;
         assert_eq!(detail.reduce_motion, Some(true));
         let detail = self.act(DeviceAction::SetNetwork { value: false }).await;
         assert_eq!(detail.network, Some(false));
         let detail = self.act(DeviceAction::SetNetwork { value: true }).await;
         assert_eq!(detail.network, Some(true));
-        self.act(DeviceAction::SetReduceMotion { value: false }).await;
+        self.act(DeviceAction::SetReduceMotion { value: false })
+            .await;
         if let Some(value) = before.text_size {
             self.act(DeviceAction::SetTextSize { value }).await;
         }
         if let Some(value) = before.appearance {
             self.act(DeviceAction::SetAppearance { value }).await;
         }
-        self.act(DeviceAction::SetLocation { latitude: 52.52, longitude: 13.405 }).await;
+        self.act(DeviceAction::SetLocation {
+            latitude: 52.52,
+            longitude: 13.405,
+        })
+        .await;
         let still = self.devices.screenshot(&self.id).await.unwrap();
         assert!(still.starts_with(b"\x89PNG"));
         println!("a still of {} bytes", still.len());
@@ -265,7 +354,10 @@ impl Live {
             ("device_open", json!({ "deviceId": self.id })),
             ("device_launch", json!({ "app": SETTINGS, "restart": true })),
             ("device_elements", json!({})),
-            ("device_swipe", json!({ "fromX": 200, "fromY": 900, "toX": 200, "toY": 300 })),
+            (
+                "device_swipe",
+                json!({ "fromX": 200, "fromY": 900, "toX": 200, "toY": 300 }),
+            ),
             ("device_tap", json!({ "x": 200, "y": 500 })),
             ("device_press", json!({ "key": "back" })),
             ("device_screenshot", json!({})),
