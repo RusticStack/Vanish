@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::OsString;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
@@ -38,6 +38,30 @@ pub struct WorkerConfig {
     pub script: PathBuf,
     /// How long the worker may stay without sessions before it is stopped.
     pub idle_timeout: Duration,
+}
+
+impl WorkerConfig {
+    /// The worker and its Node.js in the folder `claude` beside this program, as
+    /// `worker/ship.mjs` makes it. A development build without that folder runs the worker of the
+    /// source tree with the `node` on `PATH`.
+    ///
+    /// # Errors
+    ///
+    /// When the system does not say where this program is.
+    pub fn installed(idle_timeout: Duration) -> io::Result<Self> {
+        let mut folder = std::env::current_exe()?.with_file_name("claude");
+        let mut runtime = folder.join(format!("node{}", std::env::consts::EXE_SUFFIX));
+        if cfg!(debug_assertions) && !runtime.is_file() {
+            folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("worker");
+            runtime = "node".into();
+        }
+        Ok(Self {
+            runtime,
+            runtime_args: Vec::new(),
+            script: folder.join("worker.mjs"),
+            idle_timeout,
+        })
+    }
 }
 
 /// Why the worker could not serve a request.

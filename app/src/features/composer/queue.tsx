@@ -113,8 +113,12 @@ export function GoalLine(props: { data: Composing }) {
             {shown().objective}
           </Text>
           {shown().progress ? <Text class="shrink-0 text-xs text-muted-foreground">{shown().progress}</Text> : null}
-          {shown().canResume ? <Button variant="ghost-muted" size="xs" label="Resume" onPress={() => void attempt("Could not resume the goal", props.data.setGoal("resume"))} /> : null}
-          {shown().canClear ? <Button variant="ghost-muted" size="xs" label="Clear" accessibilityLabel="Clear the goal" onPress={() => void attempt("Could not clear the goal", props.data.setGoal("clear"))} /> : null}
+          <If when={shown().canResume}>
+            <Button variant="ghost-muted" size="xs" label="Resume" onPress={() => void attempt("Could not resume the goal", props.data.setGoal("resume"))} />
+          </If>
+          <If when={shown().canClear}>
+            <Button variant="ghost-muted" size="xs" label="Clear" accessibilityLabel="Clear the goal" onPress={() => void attempt("Could not clear the goal", props.data.setGoal("clear"))} />
+          </If>
         </View>
       )}
     </If>

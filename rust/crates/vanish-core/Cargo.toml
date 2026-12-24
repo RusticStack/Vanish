@@ -21,7 +21,7 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "raw_value"] }
 sha2 = "0.11.0"
 thiserror = "2.0.24"
-tokio = { version = "1.55.0", features = ["fs", "macros", "rt", "sync", "time"] }
+tokio = { version = "1.55.0", features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
 tokio-util = "0.7.20"
 tracing = "0.1.45"
 unicode-normalization = "0.1.26"
@@ -43,7 +43,7 @@ vanish-timeline = { path = "../vanish-timeline" }
 # The query plan tests record the statements the reads run.
 rusqlite = { version = "0.44.0", features = ["trace"] }
 tempfile = "3.27.0"
-tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "test-util"] }
+tokio = { version = "1.55.0", features = ["io-util", "macros", "rt-multi-thread", "test-util"] }
 # Integration tests use `vanish_core::testing`.
 vanish-core = { path = ".", features = ["testing"] }
 

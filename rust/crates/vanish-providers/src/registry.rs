@@ -29,7 +29,7 @@ use crate::env::Env;
 use crate::install::Installs;
 use crate::instances::{self, Driver, DriverSettings, Instance};
 use crate::maintenance::Maintenance;
-use crate::replay::ReplayAccount;
+use crate::replay::{ReplayAccount, Scene};
 use crate::snapshot::{self, blank, now};
 use crate::usage::Live;
 use crate::compat;
@@ -51,8 +51,10 @@ pub struct Options {
     pub cache: PathBuf,
     /// Where the folders of Antigravity accounts are.
     pub profiles: PathBuf,
-    /// Offers the replay provider.
-    pub development: bool,
+    /// Where sign-ins with ChatGPT are kept.
+    pub plans: PathBuf,
+    /// Offers the replay provider with these scenes, on development servers only.
+    pub replay: Option<Vec<Scene>>,
 }
 
 #[derive(Debug)]
@@ -97,7 +99,7 @@ impl Account {
         let folder = options.folder.as_path();
         let kind = match &instance.settings {
             DriverSettings::Codex(settings) => Kind::Codex(
-                CodexAccount::new(&instance, settings, env, folder).map_err(|error| error.to_string())?,
+                CodexAccount::new(&instance, settings, env, folder, &options.plans).map_err(|error| error.to_string())?,
             ),
             DriverSettings::Claude(settings) => {
                 Kind::Claude(ClaudeAccount::new(&instance, settings, env, options.claude.clone(), folder))
@@ -105,10 +107,10 @@ impl Account {
             DriverSettings::Antigravity(settings) => {
                 Kind::Antigravity(AntigravityAccount::new(&instance, settings, env, &options.profiles, folder))
             }
-            DriverSettings::Replay(_) if !options.development => {
-                return Err("The replay agent runs on development servers only.".to_owned());
-            }
-            DriverSettings::Replay(_) => Kind::Replay(ReplayAccount::default()),
+            DriverSettings::Replay(_) => match &options.replay {
+                Some(scenes) => Kind::Replay(ReplayAccount::new(scenes.clone())),
+                None => return Err("The replay agent runs on development servers only.".to_owned()),
+            },
         };
         let sign_in = Flow::new(&instance.id, auth::methods(&kind));
         Ok(Self { instance, kind, sign_in, check: Flight::default(), live: Mutex::default() })
@@ -573,7 +575,9 @@ impl Providers {
             shown.checks_for_updates = settings.enable_provider_update_checks;
             let mut before = std::mem::take(&mut shown.accounts);
             let mut unavailable = Vec::new();
-            for (id, config) in instances::configured(settings) {
+            let configured = instances::configured(settings, options.replay.is_some());
+            let known: Vec<ProviderInstanceId> = configured.keys().cloned().collect();
+            for (id, config) in configured {
                 let known = before.shift_remove(&id);
                 let read = Instance::read(&id, &config).map_err(|error| error.to_string());
                 if let (Some(known), Ok(read)) = (&known, &read)
@@ -612,7 +616,6 @@ impl Providers {
             for provider in unavailable {
                 shown.set(provider);
             }
-            let known: Vec<ProviderInstanceId> = instances::configured(settings).into_keys().collect();
             shown.providers.retain(|provider| known.contains(&provider.instance_id));
             shown.updates.retain(|id, _| known.contains(id));
             Vec::new()
@@ -919,7 +922,7 @@ impl Providers {
     async fn redeem(&self, id: &ProviderInstanceId) -> Result<ProviderConsumeResetCreditResult, String> {
         let unsupported = || "This provider has no reset credits to use from Vanish.".to_owned();
         let account = self.account(id).filter(|account| account.enabled()).ok_or_else(unsupported)?;
-        let codex = account.codex().ok_or_else(unsupported)?;
+        let codex = account.codex().filter(|codex| codex.plan().is_none()).ok_or_else(unsupported)?;
         let failed = "Codex could not redeem the reset credit.";
         let turn = lock(&self.0.redemptions).entry(account.sign_in_key()).or_default().clone();
         let mut key = turn.lock().await;

@@ -57,7 +57,7 @@ function Node(props: { node: When; depth: number; onChange: (node: When) => void
     <If
       when={fact()}
       else={
-        negated() ? (
+        <If when={negated()} else={<Group node={node()} depth={props.depth} onChange={props.onChange} onRemove={props.onRemove} />}>
           <View class="gap-1.5">
             <View class="flex-row items-center gap-1.5">
               <Text class="min-w-0 flex-1 text-xs text-muted-foreground">Not all of this:</Text>
@@ -68,9 +68,7 @@ function Node(props: { node: When; depth: number; onChange: (node: When) => void
               <Node node={negated()!} depth={props.depth + 1} onChange={(inner) => props.onChange({ type: "not", node: inner })} />
             </View>
           </View>
-        ) : (
-          <Group node={node()} depth={props.depth} onChange={props.onChange} onRemove={props.onRemove} />
-        )
+        </If>
       }
     >
       {(name) => <Fact name={name()} negated={negated() !== null} onChange={props.onChange} onRemove={props.onRemove} />}
@@ -153,20 +151,20 @@ export function WhenEditor(props: { value: string; onChange: (when: string) => v
       <If
         when={tree()}
         else={
-          wrong() ? null : (
+          <If when={!wrong()}>
             <View class="flex-row gap-2">
               <Button variant="outline" size="xs" icon="plus" label="Condition" onPress={() => put(first)} />
               <Button variant="outline" size="xs" icon="plus" label="Group" onPress={() => put({ type: "or", left: first, right: { type: "not", node: first } })} />
             </View>
-          )
+          </If>
         }
       >
         {(node) => (
           <View class="gap-2">
             <Node node={node()} depth={0} onChange={put} onRemove={() => put(null)} />
-            {node().type === "identifier" || node().type === "not" ? (
+            <If when={node().type === "identifier" || node().type === "not"}>
               <Button variant="outline" size="xs" class="self-start" icon="plus" label="Condition" onPress={() => put({ type: "and", left: node(), right: first })} />
-            ) : null}
+            </If>
           </View>
         )}
       </If>

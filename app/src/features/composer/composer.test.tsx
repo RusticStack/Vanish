@@ -313,7 +313,7 @@ test("a dropped folder is named in the text, a secret is added under its name", 
   await app.type("label:Name", "DEPLOY_KEY");
   await app.type("label:Value", "hunter22");
   await app.press("role:button[Add to message]");
-  await app.waitUntil(() => text(app)!.includes("DEPLOY_KEY (saved in"));
+  await app.waitUntil(() => text(app)!.startsWith("[assets](C:/work/assets) DEPLOY_KEY (saved in"));
   expect(JSON.stringify(app.storage())).not.toContain("hunter22");
 });
 
@@ -363,4 +363,13 @@ test("the shell's shortcuts work from the field, and Control and B makes a selec
   await app.waitUntil(() => !app.shows("label:Command palette"));
   await app.type(message, "still selected");
   expect(text(app)).toBe("still selected");
+});
+
+test("a reply quotes the answer, and the next key goes on below it", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.press("label:Reply to this response >> nth=1");
+  await app.waitUntil(() => text(app)!.startsWith("> One test expected"));
+  await app.keyboard.press("x");
+  expect(text(app)!.endsWith("\n\nx")).toBe(true);
 });

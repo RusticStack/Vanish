@@ -151,19 +151,23 @@ fn skill_settings(settings: &Map<String, Value>) -> Option<(Overrides, Map<Strin
     Some((overrides, map("enabledPlugins")?))
 }
 
-fn rules(folder: &Path, cwd: Option<&Path>, env: &Env) -> Rules {
-    let shared = cwd.map(|cwd| cwd.join(".claude/settings.json"));
-    let managed = managed_settings(env);
+/// The settings files of a folder; each overrules the ones before it.
+fn settings_files(folder: &Path, cwd: Option<&Path>, env: &Env) -> Vec<PathBuf> {
     let mut paths = vec![folder.join("settings.json")];
-    paths.extend(shared.clone());
+    paths.extend(cwd.map(|cwd| cwd.join(".claude/settings.json")));
     paths.extend(cwd.map(|cwd| cwd.join(".claude/settings.local.json")));
     if let Some(root) = cwd.and_then(repository).filter(|root| Some(*root) != cwd) {
         paths.push(root.join(".claude/settings.local.json"));
     }
-    paths.extend(managed.iter().cloned());
+    paths.extend(managed_settings(env));
+    paths
+}
 
+fn rules(folder: &Path, cwd: Option<&Path>, env: &Env) -> Rules {
+    let shared = cwd.map(|cwd| cwd.join(".claude/settings.json"));
+    let managed = managed_settings(env);
     let mut rules = Rules::default();
-    for path in paths {
+    for path in settings_files(folder, cwd, env) {
         let Some(settings) = read_settings(&path) else { continue };
         let Some((overrides, plugins)) = skill_settings(&settings) else {
             tracing::debug!(path = %path.display(), "ignored the skill settings of a file");
@@ -194,7 +198,7 @@ fn rules(folder: &Path, cwd: Option<&Path>, env: &Env) -> Rules {
 }
 
 /// `--add-dir` takes every word up to the next flag.
-fn added_folders(arguments: &[String]) -> Vec<String> {
+pub(crate) fn added_folders(arguments: &[String]) -> Vec<String> {
     let mut folders = Vec::new();
     let mut collecting = false;
     for word in arguments.iter().take_while(|word| *word != "--") {
@@ -656,6 +660,14 @@ impl Sources {
         let sent = read_settings(&folder.join("remote-settings.json"));
         let managed = managed_settings(&self.env).into_iter().filter_map(|path| read_settings(&path));
         (read_settings(&folder.join("settings.json")), managed.chain(sent).collect())
+    }
+
+    /// What Claude Code takes for a setting in a folder.
+    pub(crate) fn setting(&self, cwd: Option<&Path>, name: &str) -> Option<Value> {
+        settings_files(&self.config(cwd), cwd, &self.env)
+            .into_iter()
+            .filter_map(|path| read_settings(&path)?.get(name).cloned())
+            .last()
     }
 
     /// The plugin folders set in the user's or an organization's settings.

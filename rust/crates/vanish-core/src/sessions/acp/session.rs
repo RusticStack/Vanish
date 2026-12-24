@@ -102,6 +102,13 @@ impl AcpSession {
         self.shared.agency.driver.as_str()
     }
 
+    /// For error texts; empty once the session is gone.
+    async fn provider_thread_id(&self) -> String {
+        self.with(|state| state.provider_thread.id.as_str().to_owned())
+            .await
+            .unwrap_or_default()
+    }
+
     async fn call(&self, method: &'static str, params: Value) -> Result<Value, Fault> {
         let answer = self
             .with(move |state| state.call(method, params))
@@ -385,22 +392,22 @@ impl ProviderSession for AcpSession {
     fn steer(&self, input: SteerInput) -> BoxFuture<'_, ProviderResult<()>> {
         Box::pin(async move {
             let turn_id = input.provider_turn_id.as_str().to_owned();
-            self.send_steer(input)
-                .await
-                .map_err(|refusal| match refusal {
-                    SteerRefusal::Declined => ProviderError::new(
-                        ProviderErrorKind::SteerDeclined,
-                        "The agent waits for an answer, so the message has to wait too.",
+            match self.send_steer(input).await {
+                Ok(()) => Ok(()),
+                Err(SteerRefusal::Declined) => Err(ProviderError::new(
+                    ProviderErrorKind::SteerDeclined,
+                    "The agent waits for an answer, so the message has to wait too.",
+                )),
+                Err(SteerRefusal::Failed(cause)) => Err(failed(
+                    ProviderErrorKind::SteerRun,
+                    format!(
+                        "Failed to steer active run {turn_id} on {} provider thread {}.",
+                        self.driver(),
+                        self.provider_thread_id().await
                     ),
-                    SteerRefusal::Failed(cause) => failed(
-                        ProviderErrorKind::SteerRun,
-                        format!(
-                            "Failed to steer active run {turn_id} on {} provider thread.",
-                            self.driver()
-                        ),
-                        &cause,
-                    ),
-                })
+                    &cause,
+                )),
+            }
         })
     }
 
@@ -493,10 +500,11 @@ impl ProviderSession for AcpSession {
         _: Vec<OrchestrationV2ProviderTurn>,
     ) -> BoxFuture<'_, ProviderResult<OrchestrationV2ProviderThread>> {
         Box::pin(async move {
+            let id = self.provider_thread_id().await;
             self.rewind().await.map_err(|fault| {
                 failed(
                     ProviderErrorKind::RollbackThread,
-                    format!("Failed to roll back {} provider thread.", self.driver()),
+                    format!("Failed to roll back {} provider thread {id}.", self.driver()),
                     &fault,
                 )
             })

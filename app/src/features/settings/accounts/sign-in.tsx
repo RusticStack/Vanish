@@ -169,7 +169,7 @@ export function SignInRow(props: { server: string; account: Account; title?: str
   const open = computed(() => running() || auth().phase === "failed");
   return (
     <SettingsRow title={props.title ?? "Account"} description={words()} below={open() ? <SignInSteps server={props.server} account={props.account} /> : undefined}>
-      <View class="flex-row flex-wrap items-center justify-end gap-2">
+      <View class="max-w-full flex-row flex-wrap items-center gap-2">
         {running() ? (
           <Button size="sm" variant="outline" label="Cancel" accessibilityLabel="Cancel sign-in" onPress={() => void attempt("Could not cancel the sign-in", () => data.cancelSignIn(props.server, props.account.id))} />
         ) : (
