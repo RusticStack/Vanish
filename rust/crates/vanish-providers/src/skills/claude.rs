@@ -1,5 +1,5 @@
 //! The skills Claude Code finds for an account and a folder: managed, of the user, of the project,
-//! of plugins, and those synced from claude.ai. Replaces `ClaudeSkills.ts`.
+//! of plugins, and those synced from claude.ai.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

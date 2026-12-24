@@ -9,7 +9,6 @@ mod diagnosis;
 mod environment;
 mod hub;
 mod saved;
-mod tailnet;
 
 use std::path::PathBuf;
 use std::pin::Pin;

@@ -54,7 +54,7 @@ fn scope_of(checkpoint_ref: &str) -> &str {
         .map_or("", |at| &checkpoint_ref[..=at])
 }
 
-/// The original's string hash, so directory names stay the same.
+/// Names directories that outlive this process: with another hash they would be orphans.
 fn hash_hex(value: &str) -> String {
     let units: Vec<u16> = value.encode_utf16().collect();
     let mut hash: i32 = 5381;

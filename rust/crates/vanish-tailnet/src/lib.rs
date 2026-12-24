@@ -1,4 +1,6 @@
-//! Whether and how this process may ask Tailscale.
+//! Whether and how this process may ask Tailscale, and which computers the owner has in it.
+
+pub mod computers;
 
 use std::ffi::OsStr;
 use std::path::PathBuf;

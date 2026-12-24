@@ -22,7 +22,7 @@ pub(crate) struct Key {
 }
 
 impl Key {
-    fn new(host: &str, repository: &str, number: u64) -> Self {
+    pub(crate) fn new(host: &str, repository: &str, number: u64) -> Self {
         let mut key = String::with_capacity(host.len() + repository.len() + 1);
         for part in [host.trim(), "/", repository.trim()] {
             key.extend(part.chars().flat_map(char::to_lowercase));
@@ -117,6 +117,13 @@ pub(crate) fn collect(shell: &ThreadShell, keys: &mut HashSet<Key>) {
             keys.insert(Key::of_reference(reference));
         }
     }
+}
+
+/// Whether a thread names this pull request.
+pub(crate) fn is_about(shell: &ThreadShell, key: &Key) -> bool {
+    let mut keys = HashSet::new();
+    collect(shell, &mut keys);
+    keys.contains(key)
 }
 
 /// What a row shows of its thread's pull requests.

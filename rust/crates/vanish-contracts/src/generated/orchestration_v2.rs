@@ -580,6 +580,19 @@ pub struct OrchestrationV2ThreadHandoffDeparting {
         deserialize_with = "de_option_string_4"
     )]
     pub sent_scratch: Option<String>,
+    // Not in the TypeScript contracts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<OrchestrationV2ThreadHandoffStep>,
+}
+
+string_enum! {
+pub enum OrchestrationV2ThreadHandoffStep {
+Packing = "packing",
+Sending = "sending",
+Arriving = "arriving",
+// The other computer does not answer; it is asked again.
+Waiting = "waiting",
+}
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

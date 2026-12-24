@@ -920,6 +920,8 @@ export class DevServers {
   onChange(_listener: (servers: DevServer[]) => void): () => void { return () => {}; }
   dispose() {}
   static stop(_server: string, _pid: number, _port: number): Promise<void> { return no(); }
+  static openHere(_server: string, _url: string): Promise<string> { return no(); }
+  static closeHere(_server: string, _port: number) {}
 }
 
 /** Processors, memory or disk of a computer. */

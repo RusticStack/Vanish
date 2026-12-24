@@ -1,5 +1,4 @@
-//! What a side-by-side comparison cannot drive: cancelling, the background index refresh and
-//! the refs cache. Ported from the TypeScript driver's tests.
+//! What recordings cannot show: cancelling, the background index refresh and the refs cache.
 
 // Test code, helpers included.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

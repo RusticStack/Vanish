@@ -1,5 +1,4 @@
-//! Listing refs and creating, switching, renaming and deleting branches, compared with the
-//! TypeScript driver.
+//! Listing refs and creating, switching, renaming and deleting branches, as recorded.
 
 // Test code, helpers included.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -9,9 +8,9 @@ mod support;
 
 use std::path::Path;
 
-use driver_support::{Oracle, Step, call, compare};
+use driver_support::{Step, call, compare};
 use serde_json::{Value, json};
-use support::{commit_all, remove, run, write};
+use support::{Recording, commit_all, remove, run, write};
 
 /// A commit on the current branch at its own time, so date ordering shows.
 fn commit_at(repo: &Path, seconds: u64, message: &str) {
@@ -94,11 +93,8 @@ fn succeeded(answer: &Value) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn lists_refs_like_the_typescript_driver() {
-    let Some(mut oracle) = Oracle::start() else {
-        return;
-    };
-    let oracle = &mut oracle;
+async fn lists_refs_as_recorded() {
+    let recording = &Recording::open("list_refs");
 
     let outside_change = |root: &Path| {
         run(&root.join("repo"), &["branch", "made-outside"]);
@@ -134,7 +130,7 @@ async fn lists_refs_like_the_typescript_driver() {
             json!([{ "cwd": "$ROOT/repo", "remoteName": "origin", "refName": "remote-only" }]),
         ),
     ];
-    let answers = compare(oracle, "crowded", &crowded, &steps).await;
+    let answers = compare(recording, "crowded", &crowded, &steps).await;
     assert!(
         !names(&answers[0])
             .iter()
@@ -168,7 +164,7 @@ async fn lists_refs_like_the_typescript_driver() {
         let (ok, _) = support::try_run(&root.join("rebased"), &["rebase", "theirs"]);
         assert!(!ok);
     };
-    compare(oracle, "busy worktrees", &busy, &[list(json!({}))]).await;
+    compare(recording, "busy worktrees", &busy, &[list(json!({}))]).await;
 
     for (name, change) in [
         ("detached", &["checkout", "-q", "--detach"][..]),
@@ -178,7 +174,7 @@ async fn lists_refs_like_the_typescript_driver() {
             crowded(root);
             run(&root.join("repo"), change);
         };
-        compare(oracle, name, &setup, &[list(json!({}))]).await;
+        compare(recording, name, &setup, &[list(json!({}))]).await;
     }
 
     let bare_folder = |root: &Path| write(root, "repo/a.txt", "a\n");
@@ -188,7 +184,7 @@ async fn lists_refs_like_the_typescript_driver() {
         call("initRepo", json!([{ "cwd": "$ROOT/repo" }])),
         list(json!({ "refresh": true })),
     ];
-    let answers = compare(oracle, "not a repository", &bare_folder, &steps).await;
+    let answers = compare(recording, "not a repository", &bare_folder, &steps).await;
     assert_eq!(answers[0]["ok"]["isRepo"], json!(false), "{}", answers[0]);
 }
 
@@ -200,18 +196,16 @@ fn branch_op(op: &'static str, extra: Value) -> Step<'static> {
     call(op, json!([input]))
 }
 
-async fn run_cases(oracle: &mut Oracle, cases: Vec<(&str, Step<'static>, bool)>) {
+async fn run_cases(recording: &Recording, cases: Vec<(&str, Step<'static>, bool)>) {
     for (name, step, expected) in cases {
-        let answers = compare(oracle, name, &crowded, &[step, list(json!({}))]).await;
+        let answers = compare(recording, name, &crowded, &[step, list(json!({}))]).await;
         assert_eq!(succeeded(&answers[0]), expected, "{name}: {}", answers[0]);
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn renames_and_deletes_branches_like_the_typescript_driver() {
-    let Some(mut oracle) = Oracle::start() else {
-        return;
-    };
+async fn renames_and_deletes_branches_as_recorded() {
+    let recording = &Recording::open("rename_and_delete_branches");
     let cases: Vec<(&str, Step<'static>, bool)> = vec![
         (
             "rename",
@@ -285,15 +279,12 @@ async fn renames_and_deletes_branches_like_the_typescript_driver() {
             false,
         ),
     ];
-    run_cases(&mut oracle, cases).await;
+    run_cases(recording, cases).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn creates_and_switches_branches_like_the_typescript_driver() {
-    let Some(mut oracle) = Oracle::start() else {
-        return;
-    };
-    let oracle = &mut oracle;
+async fn creates_and_switches_branches_as_recorded() {
+    let recording = &Recording::open("create_and_switch_branches");
 
     let create = |extra| branch_op("createRef", extra);
     let switch = |name: &str| branch_op("switchRef", json!({ "refName": name }));
@@ -349,7 +340,7 @@ async fn creates_and_switches_branches_like_the_typescript_driver() {
         ("switch option-like", switch("--orphan"), false),
         ("switch to a path", switch("a.txt"), false),
     ];
-    run_cases(oracle, cases).await;
+    run_cases(recording, cases).await;
 
     // Local changes that a switch would overwrite stay.
     let dirty = |root: &Path| {
@@ -362,6 +353,6 @@ async fn creates_and_switches_branches_like_the_typescript_driver() {
         remove(root, "repo/dir/b.txt");
         write(root, "repo/untracked.txt", "u\n");
     };
-    let answers = compare(oracle, "local changes", &dirty, &[switch("other")]).await;
+    let answers = compare(recording, "local changes", &dirty, &[switch("other")]).await;
     assert!(!succeeded(&answers[0]), "{}", answers[0]);
 }

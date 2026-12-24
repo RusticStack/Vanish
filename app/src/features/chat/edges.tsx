@@ -3,7 +3,7 @@ import { computed, Text, View } from "nsh";
 import type { ChatOrigin } from "vanish-native";
 import { openSurface, setting } from "../../shell/api";
 import { nextModel } from "../../shell/next-model";
-import { cx, focusRing, type IconName } from "../../ui";
+import { cx, focusRing, phone, type IconName } from "../../ui";
 import { openChat, serverLabel } from "./links";
 import { Now } from "./now";
 import { LineIcon } from "./parts";
@@ -57,7 +57,7 @@ function Origin(props: { view: ChatView; origin: ChatOrigin }) {
   return (
     <View
       role={leads() ? "button" : undefined}
-      class={cx("group mb-2 min-h-8 w-full select-none flex-row items-center gap-1.5 rounded-md px-0.5 py-1", leads() && focusRing)}
+      class={cx("group mb-2 min-h-8 w-full select-none flex-row items-center gap-1.5 rounded-md px-0.5 py-1", phone("min-h-12"), leads() && focusRing)}
       accessibilityLabel={`${look().label} ${title()}`}
       onPress={leads() ? open : undefined}
     >

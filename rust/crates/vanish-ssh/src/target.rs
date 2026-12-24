@@ -1,5 +1,4 @@
-//! The machine a saved server points at. These are the shapes of `DesktopSshEnvironmentTarget` and
-//! `DesktopDiscoveredSshHost` (contracts `ipc.ts`), which vanish-contracts does not have.
+//! The machine a saved server points at.
 
 use std::fmt;
 
