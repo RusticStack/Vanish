@@ -7,6 +7,7 @@ pub mod auth;
 pub mod claude;
 pub mod codex;
 pub mod compat;
+mod confine;
 pub mod env;
 pub mod install;
 pub mod instances;

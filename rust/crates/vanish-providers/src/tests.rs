@@ -71,6 +71,7 @@ impl Setup {
             profiles: path("profiles"),
             plans: path("plans"),
             replay: None,
+            only_in: None,
         };
         Self { folder, options }
     }
@@ -207,6 +208,24 @@ async fn accounts_this_server_cannot_use_are_shown_with_the_reason() {
     let replay = until(&providers, "replay", |provider| provider.status == State::Ready).await;
     assert_eq!((replay.auth.status, replay.supports_text_generation), (Auth::Authenticated, Some(false)));
     assert!(replay.version_advisory.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_confined_server_uses_nothing_else_and_asks_for_no_updates() {
+    let mut setup = Setup::new();
+    setup.options.only_in = Some(setup.folder.path().to_owned());
+    // The fakes of these tests lie elsewhere, and so does the inherited PATH.
+    let mut asked = settings(&json!({ "codex": codex(), "antigravity": antigravity() }));
+    asked.enable_provider_update_checks = true;
+    let providers = Providers::new(setup.options.clone(), &asked);
+    providers.apply_settings(&asked);
+    providers.check_new();
+    providers.refresh().await;
+    assert!(providers.accounts().is_empty());
+    let provider = providers.snapshot(&id("codex")).unwrap();
+    assert!(provider.unavailable_reason.is_some_and(|reason| reason.contains("its own folder")));
+    assert!(!providers.checks_for_updates());
+    assert_eq!(setup.log(), "", "a program was started");
 }
 
 #[tokio::test(flavor = "multi_thread")]

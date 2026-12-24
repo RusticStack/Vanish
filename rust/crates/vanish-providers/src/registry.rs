@@ -32,7 +32,7 @@ use crate::maintenance::Maintenance;
 use crate::replay::{ReplayAccount, Scene};
 use crate::snapshot::{self, blank, now};
 use crate::usage::Live;
-use crate::compat;
+use crate::{compat, confine};
 
 /// How long the commands and skills of a folder are good for.
 const FOLDER_KEPT_MILLIS: i64 = 5 * 60 * 1000;
@@ -55,6 +55,9 @@ pub struct Options {
     pub plans: PathBuf,
     /// Offers the replay provider with these scenes, and no other. On development servers only.
     pub replay: Option<Vec<Scene>>,
+    /// Refuses accounts that lead anywhere outside of this folder, and never looks for updates.
+    /// For tests with fakes of the programs.
+    pub only_in: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -96,6 +99,10 @@ impl Flight {
 
 impl Account {
     fn new(instance: Instance, options: &Options, env: &Env) -> Result<Self, String> {
+        let refusal = options.only_in.as_ref().and_then(|only| confine::refusal(&instance, env, only));
+        if let Some(reason) = refusal {
+            return Err(reason);
+        }
         let folder = options.folder.as_path();
         let kind = match &instance.settings {
             // Its tests and screens must not start the user's programs.
@@ -420,6 +427,11 @@ impl Providers {
         lock(&self.0.shown)
     }
 
+    #[cfg(test)]
+    pub(crate) fn checks_for_updates(&self) -> bool {
+        self.shown().checks_for_updates
+    }
+
     /// All accounts, in the order of the app's list.
     #[must_use]
     pub fn snapshots(&self) -> Arc<[ServerProvider]> {
@@ -576,7 +588,7 @@ impl Providers {
         let options = &self.0.options;
         let mut changes = Changes::default();
         self.change(|shown| {
-            shown.checks_for_updates = settings.enable_provider_update_checks;
+            shown.checks_for_updates = settings.enable_provider_update_checks && options.only_in.is_none();
             let mut before = std::mem::take(&mut shown.accounts);
             let mut unavailable = Vec::new();
             let configured = instances::configured(settings, options.replay.is_some());
@@ -649,7 +661,7 @@ impl Providers {
             signed_out || !before.iter().any(|known| Arc::ptr_eq(known, account))
         });
         self.check_later(new);
-        if !checked && settings.enable_provider_update_checks {
+        if !checked && self.shown().checks_for_updates {
             for account in self.accounts() {
                 let providers = self.clone();
                 tokio::spawn(async move { providers.advise(&account, false).await });

@@ -334,6 +334,7 @@ impl CodexAccount {
             binary: env::expand_home(binary, &user).to_string_lossy().into_owned(),
             launch_args: settings.launch_args.clone(),
             env: env.clone().into_iter().collect(),
+            clear_env: true,
             ..Launch::new(folder)
         };
         layout.apply(&mut launch);
