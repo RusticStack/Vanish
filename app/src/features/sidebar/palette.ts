@@ -5,7 +5,7 @@ import type { PaletteItem } from "../../ui";
 import { openHit, openThread } from "./actions";
 import { ago } from "./clock";
 import { sidebarData, type SearchHit } from "./data";
-import { draftIn, findEntry } from "./menus";
+import { findEntry, threadIn } from "./menus";
 import { markOf } from "./project-badge";
 import { query as listQuery } from "./search";
 
@@ -81,5 +81,5 @@ export function openFound(id: string) {
   const latest = kind === "project" ? sidebarData().latest(key) : null;
   if (latest) return openThread(latest);
   const entry = findEntry(key);
-  if (entry) draftIn(entry);
+  if (entry) threadIn(entry);
 }

@@ -28,7 +28,7 @@ use self::types::{
     ComposerApprovalDecision, ComposerAttachment, ComposerChat, ComposerChoice, ComposerContextUse,
     ComposerDelivery, ComposerFile, ComposerGoal, ComposerGoalAction, ComposerGroup,
     ComposerInteractionMode, ComposerMachine, ComposerMessage, ComposerModelSelection,
-    ComposerNotice, ComposerProvider, ComposerQueuedMessage, ComposerRequest, ComposerRuntimeMode,
+    ComposerNotice, ComposerPlace, ComposerProvider, ComposerQueuedMessage, ComposerRequest, ComposerRuntimeMode,
     ComposerStashed, ComposerStatus, ComposerSuggestion, ComposerSuggestionMarker, ComposerTurn,
     ComposerWorkspaceMode,
 };
@@ -97,6 +97,18 @@ fn start(client: &Client) {
             Err(error) => eprintln!("vanish: {error}"),
         }
     });
+}
+
+fn shared_at(place: ComposerPlace) -> Rc<Shared> {
+    let shared = Shared::of(Target {
+        server: ServerKey::new(place.server),
+        thread: place.thread.map(|thread| thread.as_str().into()),
+        project: place.project.map(|project| project.as_str().into()),
+    });
+    if let Some(client) = live::client() {
+        start(&client);
+    }
+    shared
 }
 
 impl Composer {
@@ -281,14 +293,11 @@ fn workspace(choice: Option<types::ComposerWorkspace>) -> Workspace {
 impl Composer {
     /// The composer of a chat, or without one of the new chat of a project.
     pub fn new(server: String, thread: Option<String>, project: Option<String>) -> Self {
-        let shared = Shared::of(Target {
-            server: ServerKey::new(server),
-            thread: thread.map(|thread| thread.as_str().into()),
-            project: project.map(|project| project.as_str().into()),
+        let shared = shared_at(ComposerPlace {
+            server,
+            thread,
+            project,
         });
-        if let Some(client) = live::client() {
-            start(&client);
-        }
         shared.enter();
         Self {
             shared,
@@ -299,6 +308,16 @@ impl Composer {
     /// A chat as a part of a message to another one, as picking it after @ puts it there.
     pub fn chat_link(thread: String, title: String) -> String {
         logic::thread_link(&thread, &title)
+    }
+
+    /// What was attached at one place goes to another, with what was chosen for a new chat.
+    pub fn hand_over(from: ComposerPlace, to: ComposerPlace) {
+        shared_at(from).hand_over(&shared_at(to));
+    }
+
+    /// Throws away what was attached at a place.
+    pub fn drop_files(place: ComposerPlace) {
+        shared_at(place).drop_files();
     }
 
     /// The screen goes away. What the user attached and chose stays for the next one.

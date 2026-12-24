@@ -14,6 +14,7 @@ import { bringBack, popOut } from "./popout";
 import { focusNextRegion } from "./regions";
 import { setSetting, setting } from "./settings";
 import { resetZoom, zoomBy } from "./zoom";
+import { startNewChat } from "./unsent";
 
 /** The project of what is on screen, else the first. */
 function currentProject() {
@@ -28,7 +29,7 @@ function newThread(withProject: boolean) {
   const project = currentProject();
   if (withProject && !project) return openPalette("new-thread");
   const server = project?.server ?? client().connections()[0]?.server ?? "local";
-  navigate({ name: "draft", server, projectId: withProject ? project!.id : null });
+  void startNewChat({ server, projectId: withProject ? project!.id : null });
 }
 
 /** Opens a surface, or closes the panel when it already shows it. */

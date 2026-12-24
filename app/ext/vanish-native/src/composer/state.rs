@@ -710,6 +710,37 @@ impl Shared {
             .finish(&mode, taken);
     }
 
+    /// What the user attached goes to another composer, and what they chose for a new chat too.
+    /// What stands there by default is not a choice: the other one has its own.
+    pub fn hand_over(self: &Rc<Self>, to: &Rc<Self>) {
+        if Rc::ptr_eq(self, to) {
+            return;
+        }
+        if self.target.thread.is_none() && to.target.thread.is_none() {
+            let (selection, runtime_mode, interaction_mode) = {
+                let mut local = self.local.borrow_mut();
+                (
+                    std::mem::take(&mut local.selection),
+                    std::mem::take(&mut local.runtime_mode),
+                    std::mem::take(&mut local.interaction_mode),
+                )
+            };
+            let mut other = to.local.borrow_mut();
+            // An account of one server means nothing to another.
+            other.selection = if self.target.server == to.target.server {
+                selection
+            } else {
+                Choices::default()
+            };
+            other.runtime_mode = runtime_mode;
+            other.interaction_mode = interaction_mode;
+            drop(other);
+            self.reread(Stale::CHAT);
+            to.reread(Stale::CHAT);
+        }
+        self.move_files(to);
+    }
+
     /// The next new chat starts with the defaults again.
     pub fn forget_choices(&self) {
         let mut local = self.local.borrow_mut();

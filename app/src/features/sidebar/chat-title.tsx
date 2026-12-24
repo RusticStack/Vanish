@@ -2,6 +2,7 @@
 import { cleanup, signal, Text, untracked, View, type Accessor, type JSX } from "nsh";
 import { Live, ThreadOrigins, type ThreadOrigin } from "vanish-native";
 import { chatKey, findThread, navigate, type ChatRef } from "../../shell/api";
+import { followInstance } from "../../shell/instance";
 import { openSurface } from "../../shell/panels";
 import { cx, focusRing, Icon, Menu, tooltip } from "../../ui";
 import { chatEntries } from "./menus";
@@ -12,14 +13,7 @@ function followOrigin(chat: ChatRef): Accessor<ThreadOrigin | null> {
     const from = findThread({ server: chat.server, thread: "queue" });
     return () => (chat.thread === "deploy" && from ? { kind: "fork", id: from.id, title: from.title, description: `Forked from ${from.title}` } : null);
   }
-  const feed = new ThreadOrigins(chat.server, chat.thread);
-  const origin = signal(feed.now());
-  const stop = feed.onChange(() => origin.set(feed.now()));
-  cleanup(() => {
-    stop();
-    feed.dispose();
-  });
-  return origin;
+  return followInstance(new ThreadOrigins(chat.server, chat.thread));
 }
 
 /** A name before the title. With `onPress` it leads somewhere, and `hint` says where. */

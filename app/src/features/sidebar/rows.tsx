@@ -6,7 +6,7 @@ import { discardDraft, openDraft } from "./actions";
 import { sidebarData, type DraftRow, type FolderRow, type GroupRow, type MoreRow, type ShelfRow } from "./data";
 import { DropLine, folderDrag, rowDrag, takes } from "./drag";
 import { filesOver, rowTakesFiles } from "./file-drop";
-import { draftIn, findEntry, folderEntries, groupEntries, projectEntries } from "./menus";
+import { findEntry, folderEntries, groupEntries, projectEntries, threadIn } from "./menus";
 import { placed } from "./places";
 import { ProjectBadge } from "./project-badge";
 import { showMoreSettled, toggleGroup, toggleProjectFolder, toggleProjectRest, toggleShelf } from "./state";
@@ -75,7 +75,7 @@ function Folder(props: { id: string; row: FolderRow }) {
           <If when={props.row.dot}>{(dot) => <View class={cx("size-1.5 rounded-full", dots[dot()])} />}</If>
           <If when={props.row.collapsed && props.row.hidden > 0}><Text class="text-xs tabular-nums text-sidebar-muted-foreground group-hover:hidden">{`${props.row.hidden}`}</Text></If>
           <View class="hidden group-hover:flex">
-            <Button size="icon-micro" variant="ghost-muted" icon="plus" hint={`New thread in ${props.row.title}`} onPress={() => project() && draftIn(project()!)} />
+            <Button size="icon-micro" variant="ghost-muted" icon="plus" hint={`New thread in ${props.row.title}`} onPress={() => project() && threadIn(project()!)} />
           </View>
           <Icon name={props.row.collapsed ? "chevron-right" : "chevron-down"} size="xs" tone="sidebar-muted" />
           <DropLine id={props.id} />
@@ -128,7 +128,7 @@ function More(props: { id: string; row: MoreRow }) {
 function Draft(props: { id: string; row: DraftRow }) {
   const title = () => findEntry(props.row.project)?.title;
   const discard = () => void discardDraft(props.row.draft);
-  const open = () => openDraft(props.row.server, props.row.projectId ?? null);
+  const open = () => openDraft(props.row.draft);
   return (
     <ContextMenu
       items={[...projectEntries(props.row), { label: "Discard draft", icon: "trash-2", destructive: true, onSelect: discard }]}

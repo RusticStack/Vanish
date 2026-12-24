@@ -1,5 +1,6 @@
 // What of the threads and projects has to work while the sidebar is hidden.
 import { useAgentCommands } from "../../shell/family";
+import { useDiscarded } from "../../shell/unsent";
 import { AddProjectHost } from "./add-project";
 import { CloneNotices } from "./clones";
 import { GroupDialog } from "./group-dialog";
@@ -16,6 +17,7 @@ export function ThreadsHost() {
   useRunningTerminals();
   useSelectionKeys();
   useAgentCommands();
+  useDiscarded();
   return (
     <>
       <AddProjectHost />

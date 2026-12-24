@@ -8,6 +8,7 @@ import {
   chatWidths,
   currentChat,
   draft,
+  draftCarries,
   draftContexts,
   draftKey,
   provideKeyContext,
@@ -25,6 +26,7 @@ import { scrollChat } from "../../shell/chat-scroll";
 import { chatLink, draggedChats } from "../../shell/composer";
 import { pathOf } from "../../shell/file-uri";
 import { setNextModel } from "../../shell/next-model";
+import { provideDraftFiles } from "../../shell/unsent";
 import { BranchNotice } from "../../shell/git";
 import { AddSecretDialog } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
@@ -45,6 +47,7 @@ import { Strip } from "./strip";
 import { SuggestionList, suggestions } from "./suggestions";
 
 provideComposing(Live.fixtures() ? fixtureComposing : nativeComposing);
+if (Live.fixtures()) provideDraftFiles({ move: (from, to) => void fixtureComposing(from).moveTo(to), drop: (at) => fixtureComposing(at).set.attachments.set([]) });
 
 /** A lost connection is mentioned after this long: most come back sooner. */
 const OFFLINE_AFTER = 2_000;
@@ -72,6 +75,13 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   const gate = typingGate();
   gate.reset(untracked(data.requests));
   effect(() => gate.arrived(data.requests()));
+  // The list of chats marks what is not sent. Files of an earlier run come a little later.
+  let attached = 0;
+  effect(() => {
+    const now = data.attachments().length;
+    if (now !== attached) draftCarries(key, "files", now);
+    attached = now;
+  });
   const waiting = computed(() => data.requests().filter((request) => !gate.held().has(request.id)));
   const front = computed(() => frontRequest(state, waiting()));
   const question = computed(() => {

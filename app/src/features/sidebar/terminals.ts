@@ -2,6 +2,7 @@
 import { cleanup, computed, effect, signal, untracked } from "nsh";
 import { BusyTerminalFeed, Live, type BusyTerminals } from "vanish-native";
 import { chatKey, client, type ChatRef } from "../../shell/api";
+import { instanceState } from "../../shell/instance";
 
 const sample = (server: string): BusyTerminals[] => (server === "local" ? ["queue", "run"].map((thread) => ({ thread, terminals: ["term-1"] })) : []);
 
@@ -26,12 +27,10 @@ export function useRunningTerminals() {
         continue;
       }
       const feed = new BusyTerminalFeed(server);
-      untracked(() => take(server, feed.now()));
-      const stop = feed.onChange(() => take(server, feed.now()));
-      cleanup(() => {
-        stop();
-        feed.dispose();
-      });
+      const read = (): void => untracked(() => take(server, state()));
+      const { state, end } = instanceState(feed, () => feed.now(), read);
+      read();
+      cleanup(end);
     }
   });
 }

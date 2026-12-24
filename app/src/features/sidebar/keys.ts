@@ -5,7 +5,7 @@ import { chatInFront, type ChatRef, client, type Command, findThread, modHeld, r
 import { openProjectSettings } from "../../shell/project-settings";
 import { act, newThreadIn, openDraft, openThread } from "./actions";
 import { sidebarData, type Action, type MenuState, type Row } from "./data";
-import { becomeProject, copy, draftBeside } from "./menus";
+import { becomeProject, copy, threadBeside } from "./menus";
 import { askMove } from "./move-dialog";
 import { switchRecent, useRecent } from "./recent";
 import { askSnooze } from "./snooze-dialog";
@@ -17,7 +17,7 @@ export const jumpHints = () => setting("sidebarOpen") && modHeld();
 /** A thread or an unsent chat; the other rows lead nowhere. */
 function openRow(row: Row) {
   if (row.thread) openThread({ server: row.thread.server, thread: row.thread.thread });
-  else if (row.draft) openDraft(row.draft.server, row.draft.projectId ?? null);
+  else if (row.draft) openDraft(row.draft.draft);
 }
 
 function rows(): Row[] {
@@ -68,7 +68,7 @@ function menuCommands(): Command[] {
       },
       icon: "square-pen",
       enabled: () => offered()?.branch != null,
-      run: () => draftBeside(chat(), untracked(offered)!),
+      run: () => threadBeside(chat(), untracked(offered)!),
     },
     { id: "thread.copyBranch", title: "Copy branch name", icon: "copy", enabled: () => offered()?.branch != null, run: () => void copy(untracked(offered)!.branch!, "Branch") },
     { id: "thread.copyPath", title: "Copy path", icon: "copy", enabled: () => offered()?.path != null, run: () => void copy(untracked(offered)!.path!, "Path") },

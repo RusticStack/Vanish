@@ -21,6 +21,8 @@ interface Step {
   /** The threads, or the draft, it was done to. */
   keys: ReadonlySet<string>;
   back(keys: ReadonlySet<string>): Promise<void>;
+  /** It is not offered any more and was not taken back. */
+  over?(): void;
 }
 
 const OFFERED_FOR = 5_000;
@@ -49,7 +51,11 @@ export function offerUndo(step: Step) {
   steps.update((all) => [...all, step]);
   offeredAt.set(untracked(draftEdits));
   if (timer !== null) clearTimeout(timer);
-  timer = setTimeout(() => steps.set([]), OFFERED_FOR);
+  timer = setTimeout(() => {
+    const all = untracked(steps);
+    steps.set([]);
+    for (const step of all) step.over?.();
+  }, OFFERED_FOR);
 }
 
 /** Something newer happened to these: an older step would work against it. */

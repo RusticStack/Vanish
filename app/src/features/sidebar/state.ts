@@ -1,6 +1,7 @@
 // What the sidebar remembers on this device: what is folded, filtered and selected.
 import { batch, cleanup, computed, effect, keymap, signal, Storage, untracked } from "nsh";
 import { client, currentChat, draftKey, route, setting, unsentChats, type ChatRef } from "../../shell/api";
+import { projectOfDraft } from "../../shell/unsent";
 import { rowKey, sidebarData, type Options, type ProjectEntry } from "./data";
 import { rowsWillMove } from "./motion";
 
@@ -111,11 +112,7 @@ function openDraft(): string | null {
   return first ? draftKey({ chat: null, server: first.server, projectId: first.id }) : null;
 }
 
-/** "new/server/project" as its parts; a chat without a project has none. */
-function draftOf({ key, preview, startedAt }: ReturnType<typeof unsentChats>[number]): Options["drafts"][number] {
-  const [, server = "", ...project] = key.split("/");
-  return { key, server, projectId: project.join("/") || null, preview, createdAt: startedAt };
-}
+const draftOf = ({ key, preview, startedAt }: ReturnType<typeof unsentChats>[number]): Options["drafts"][number] => ({ key, ...projectOfDraft(key), preview, createdAt: startedAt });
 
 /** Keeps the list on the user's choices while the caller lives. */
 export function useOptions() {

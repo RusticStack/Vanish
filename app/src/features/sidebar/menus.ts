@@ -1,13 +1,13 @@
 // The menus of a thread, a group and a project folder. They read their state when they open.
 import { Clipboard, untracked } from "nsh";
-import { attempt, chatKey, draftKey, findThread, navigate, prompt, setting, shortcutFor, type ChatRef } from "../../shell/api";
+import { attempt, chatKey, draftKey, findThread, prompt, setting, shortcutFor, type ChatRef } from "../../shell/api";
 import { setDraftGroup } from "../../shell/draft-group";
 import { setWorkspaceChoice } from "../../shell/git";
 import { commandEntry } from "../../shell/menu";
 import { popOut } from "../../shell/popout";
 import { openProjectSettings } from "../../shell/project-settings";
 import { onPhone, toast, type MenuEntry } from "../../ui";
-import { act, agreed, carryOut } from "./actions";
+import { act, agreed, carryOut, startThread } from "./actions";
 import { rowKey, sidebarData, type DraftRow, type FolderRow, type GroupRow, type GroupVerb, type MenuState, type ProjectEntry, type ThreadRow, type Verb } from "./data";
 import { askGroup } from "./group-dialog";
 import { rowsWillMove } from "./motion";
@@ -76,10 +76,11 @@ const copyEntries = (chat: ChatRef, state: MenuState): MenuEntry[] => [
 export const becomeProject = (chat: ChatRef) => attempt("Could not make a project", sidebarData().becomeProject(chat));
 
 /** A new chat in the folder and on the branch of this one. */
-export function draftBeside(chat: ChatRef, state: MenuState) {
+export function threadBeside(chat: ChatRef, state: MenuState) {
   const projectId = untracked(() => findThread(chat))?.projectId ?? null;
-  setWorkspaceChoice(chat.server, projectId, { mode: "local", branch: state.branch ?? null, worktreePath: state.worktree ?? null, startFromOrigin: false });
-  navigate({ name: "draft", server: chat.server, projectId });
+  startThread(chat.server, projectId, () =>
+    setWorkspaceChoice(chat.server, projectId, { mode: "local", branch: state.branch ?? null, worktreePath: state.worktree ?? null, startFromOrigin: false }),
+  );
 }
 
 /** The menu of the chat on screen, at its title. It has more than its row in the list. */
@@ -93,7 +94,7 @@ export function chatEntries(chat: ChatRef, rename: () => void): MenuEntry[] {
   return [
     commandEntry("chat.find", "Find in thread"),
     setting("threadPopoutWindowsEnabled") && { label: "Pop out into window", icon: "app-window", keys: shortcutFor("thread.popout"), onSelect: () => popOut(chat) },
-    state.branch != null && { label: `New thread on ${state.branch}`, icon: "square-pen", onSelect: () => draftBeside(chat, state) },
+    state.branch != null && { label: `New thread on ${state.branch}`, icon: "square-pen", onSelect: () => threadBeside(chat, state) },
     { label: pinned ? "Unpin thread" : "Pin thread", icon: pinned ? "pin-off" : "pin", keys: shortcutFor("thread.pin"), onSelect: () => void act(chats, { verb: pinned ? "unpin" : "pin" }) },
     { label: settled ? "Un-settle thread" : "Settle thread", icon: settled ? "undo-2" : "circle-check", keys: shortcutFor("thread.settle"), onSelect: () => void act(chats, { verb: settled ? "unsettle" : "settle" }) },
     snoozed
@@ -206,10 +207,7 @@ function placesOf(row: GroupRow) {
     const key = draftKey({ chat: null, server: project.server, projectId: project.id });
     found.set(key, {
       label: several ? `${details.projectTitle} · ${details.server}` : (details.projectTitle ?? ""),
-      start: () => {
-        setDraftGroup(key, { id: row.group, name: row.name, icon: row.icon });
-        navigate({ name: "draft", server: project.server, projectId: project.id });
-      },
+      start: () => startThread(project.server, project.id, () => setDraftGroup(key, { id: row.group, name: row.name, icon: row.icon })),
     });
   }
   return [...found.values()];
@@ -218,9 +216,9 @@ function placesOf(row: GroupRow) {
 export const findEntry = (key: string | null | undefined): ProjectEntry | undefined =>
   key == null ? undefined : sidebarData().project(key);
 
-export function draftIn(project: ProjectEntry) {
+export function threadIn(project: ProjectEntry) {
   const member = project.members[0];
-  if (member) navigate({ name: "draft", server: member.server, projectId: member.id });
+  if (member) startThread(member.server, member.id);
 }
 
 export function projectSettings(project: ProjectEntry) {
@@ -248,7 +246,7 @@ export function folderEntries(row: FolderRow): MenuEntry[] {
   if (!project) return [];
   const path = project.members[0]?.path;
   return [
-    { label: "New thread", icon: "square-pen", onSelect: () => draftIn(project) },
+    { label: "New thread", icon: "square-pen", onSelect: () => threadIn(project) },
     path !== undefined && { label: "Copy path", icon: "copy", onSelect: () => void copy(path, "Path") },
     { label: row.pinned ? "Unpin project" : "Pin project", icon: row.pinned ? "pin-off" : "pin", onSelect: () => void pinProject(row.project, !row.pinned) },
     { label: "Project settings", icon: "settings", onSelect: () => projectSettings(project) },

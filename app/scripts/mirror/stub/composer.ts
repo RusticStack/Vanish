@@ -324,9 +324,17 @@ const idle = async (): Promise<never> => {
   throw new Error("Not connected to a server.");
 };
 
+export interface ComposerPlace {
+  server: string;
+  thread?: string;
+  project?: string;
+}
+
 export class Composer {
   constructor(_server: string, _thread: string | null, _project: string | null) {}
   static chatLink = (thread: string, title: string) => `[${title}](vanish-context://v1/thread/thread_${thread})`;
+  static handOver = (_from: ComposerPlace, _to: ComposerPlace) => {};
+  static dropFiles = (_place: ComposerPlace) => {};
   close: () => void = () => {};
   status: () => ComposerStatus = () => ({ connected: false, blocked: null, started: false });
   onStatus: (listener: (value: ComposerStatus) => void) => () => void = none;

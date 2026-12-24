@@ -423,6 +423,15 @@ impl Shared {
         }
     }
 
+    /// Forgets all files.
+    pub fn drop_files(&self) {
+        let items = std::mem::take(&mut self.local.borrow_mut().items);
+        for item in items {
+            self.let_go(item, Keep::Nothing);
+        }
+        self.show_attachments();
+    }
+
     pub fn detach(&self, id: &str) {
         let item = {
             let mut local = self.local.borrow_mut();

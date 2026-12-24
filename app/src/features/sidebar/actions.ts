@@ -1,11 +1,11 @@
 // What a click, a menu line, a shortcut or a drop does to threads, with its question before
 // and its way back after.
 import { untracked } from "nsh";
-import { attempt, chatKey, clearContexts, client, confirm, currentChat, findThread, navigate, putContext, readContexts, readDraft, route, setDraft, setting, takeDraftFiles, type ChatRef } from "../../shell/api";
-import { draftGroup, setDraftGroup } from "../../shell/draft-group";
+import { attempt, chatKey, client, confirm, currentChat, findThread, navigate, route, setting, type ChatRef } from "../../shell/api";
 import { askedToFind } from "../../shell/find";
 import { askAboutWorktree } from "../../shell/git";
 import { openPalette } from "../../shell/Palette";
+import { discardMessage, openUnsent, startNewChat } from "../../shell/unsent";
 import { onPhone, toast } from "../../ui";
 import { sidebarData, type Action, type ProjectEntry, type SearchHit, type Verb } from "./data";
 import { rowsWillMove } from "./motion";
@@ -98,27 +98,11 @@ export async function act(chats: ChatRef[], action: Action) {
   for (const cleanUp of cleanups) await attempt("Could not remove the worktree", cleanUp());
 }
 
-/** Throws an unsent chat away, with a way back. */
+/** Throws an unsent message away, with a way back. */
 export async function discardDraft(key: string) {
-  const [text, contexts] = await Promise.all([readDraft(key), readContexts(key)]);
-  const group = untracked(() => draftGroup(key));
-  const restoreFiles = takeDraftFiles(key);
   rowsWillMove();
-  setDraft(key, "");
-  clearContexts(key);
-  setDraftGroup(key, null);
-  offerUndo({
-    id: newStep(),
-    past: "Discarded",
-    keys: new Set([key]),
-    back: async () => {
-      if ((await readDraft(key)).trim() || (await readContexts(key)).length > 0) throw new Error("The draft has new content.");
-      setDraft(key, text);
-      for (const context of contexts) putContext(key, context);
-      setDraftGroup(key, group);
-      restoreFiles();
-    },
-  });
+  const { back, forget } = await discardMessage(key);
+  offerUndo({ id: newStep(), past: "Discarded", keys: new Set([key]), back, over: forget });
 }
 
 export function openThread(chat: ChatRef) {
@@ -134,9 +118,10 @@ export function openHit(hit: SearchHit) {
   if (hit.find) askedToFind.set({ chat, query: hit.find, message: hit.message });
 }
 
-export function openDraft(server: string, projectId: string | null) {
+/** An unsent chat of the list. */
+export function openDraft(key: string) {
   clearSelection();
-  navigate({ name: "draft", server, projectId });
+  void openUnsent(key);
 }
 
 /** The project of the chat or the new chat on screen. */
@@ -145,14 +130,22 @@ function projectInUse(): { server: string; projectId: string | null } | null {
   if (at.name === "draft") return at;
   const chat = untracked(currentChat);
   const thread = chat && untracked(() => findThread(chat));
-  return thread ? { server: thread.server, projectId: thread.projectId ?? null } : null;
+  if (thread) return { server: thread.server, projectId: thread.projectId ?? null };
+  const first = untracked(() => client().projects()[0]);
+  return first ? { server: first.server, projectId: first.id } : null;
+}
+
+/** An empty new chat; one that is being written stays in the list. `prepare` sets up the new one. */
+export function startThread(server: string, projectId: string | null, prepare?: () => void) {
+  clearSelection();
+  void startNewChat({ server, projectId }, prepare);
 }
 
 /** Of a project on several servers, the one in use. */
 function startIn(project: ProjectEntry) {
   const here = projectInUse();
   const member = project.members.find((one) => one.server === here?.server && one.id === here.projectId) ?? project.members[0];
-  if (member) openDraft(member.server, member.id);
+  if (member) startThread(member.server, member.id);
 }
 
 /** A new chat in the one project there is or that is shown; with several the palette asks. */
@@ -171,8 +164,8 @@ export function newThread() {
   const only = untracked(scoped);
   if (only.length === 1) return startIn(only[0]!);
   const here = projectInUse();
-  if (here) return openDraft(here.server, here.projectId);
+  if (here) return startThread(here.server, here.projectId);
   // The first screen of a phone is the list itself, not a new chat.
-  if (onPhone()) return openDraft(untracked(() => client().connections()[0]?.server) ?? "local", null);
+  if (onPhone()) return startThread(untracked(() => client().connections()[0]?.server) ?? "local", null);
   navigate({ name: "home" });
 }

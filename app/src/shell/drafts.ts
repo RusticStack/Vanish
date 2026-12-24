@@ -24,9 +24,14 @@ const PREVIEW = 160;
 
 const unsent = signal<readonly UnsentChat[]>([]);
 
+const DISCARDED = "/#discarded-";
+const isDiscarded = ({ key }: UnsentChat) => key.includes(DISCARDED);
+
 /** New chats with text or something attached, newest first. It follows typing a little behind, so a list that shows
  *  them is not redrawn at every key. */
-export const unsentChats = () => unsent();
+export const unsentChats = () => unsent().filter((item) => !isDiscarded(item));
+/** The keys of those that wait to be forgotten. */
+export const discardedDrafts = () => unsent().filter(isDiscarded).map((item) => item.key);
 
 const isUnsent = (item: unknown): item is UnsentChat =>
   typeof item === "object" && item !== null &&
@@ -96,7 +101,10 @@ function list(keys: readonly string[]) {
     typedIn.set(typed);
     void Storage.setItem(TYPED, JSON.stringify([...typed])).catch((error) => console.warn("the chats with unsent text could not be saved", error));
   }
-  if (next === before) return;
+  if (next !== before) keepListed(next);
+}
+
+function keepListed(next: readonly UnsentChat[]) {
   unsent.set(next);
   void Storage.setItem(LISTED, JSON.stringify(next)).catch((error) => console.warn("the unsent chats could not be saved", error));
 }
@@ -147,20 +155,25 @@ export async function readDraft(key: string) {
   return untracked(draft);
 }
 
-let files: (key: string) => () => void = () => () => {};
-/** The composer keeps the files of a draft. `take` drops them and gives the way back. */
-export const provideDraftFiles = (take: (key: string) => () => void) => (files = take);
-export const takeDraftFiles = (key: string) => files(key);
-
 /** The draft under a key (a chat, or a project's new chat). Reactive. */
 export const draft = (key: string) => entry(key)();
 
 /** What is typed goes to another key, under what is there already. */
 export function moveDraft(from: string, to: string) {
+  if (from === to) return;
+  const all = untracked(unsent);
+  const listed = all.find((item) => item.key === from);
+  // It keeps its place in the list.
+  if (listed && to.startsWith(NEW) && !all.some((item) => item.key === to)) keepListed(all.map((item) => (item === listed ? { ...item, key: to } : item)));
+  const [left, there] = [carriedBy(from), carriedBy(to)];
+  carried.set(to, { ...there, files: there.files + left.files });
+  carried.set(from, { ...left, files: 0 });
   const text = untracked(() => draft(from));
-  if (!text || from === to) return;
-  setDraft(to, [untracked(() => draft(to)).trimEnd(), text].filter(Boolean).join("\n\n"));
-  setDraft(from, "");
+  if (text) {
+    setDraft(to, [untracked(() => draft(to)).trimEnd(), text].filter(Boolean).join("\n\n"));
+    setDraft(from, "");
+  }
+  list([from, to]);
 }
 
 const edits = signal(0);

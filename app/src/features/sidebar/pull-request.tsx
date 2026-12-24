@@ -1,9 +1,10 @@
 // A new chat on a pull request: name it, see which one it is, choose where it is checked out.
 import { signal, Text, untracked, View } from "nsh";
 import { Live, PullRequestChats, type FoundPullRequest } from "vanish-native";
-import { client, currentChat, findProject, findThread, navigate, registerCommands, route, type Project } from "../../shell/api";
+import { client, currentChat, findProject, findThread, registerCommands, route, type Project } from "../../shell/api";
 import { setWorkspaceChoice } from "../../shell/git";
 import { Button, cx, Dialog, Field, Input, Spinner, toast } from "../../ui";
+import { startThread } from "./actions";
 import { fixturePullRequests } from "./add-fixture";
 
 export type PullRequestSource = Pick<typeof PullRequestChats, "reference" | "find" | "checkOut">;
@@ -69,7 +70,6 @@ function Form(props: Asked & { onClose: () => void }) {
     problem.set(null);
     try {
       const made = await requests().checkOut(server, id, reference, mode === "worktree");
-      setWorkspaceChoice(server, id, { mode: "local", branch: made.branch, worktreePath: made.worktreePath ?? null, startFromOrigin: false });
       if (!made.upToDate) {
         toast({
           type: "warning",
@@ -78,7 +78,9 @@ function Form(props: Asked & { onClose: () => void }) {
         });
       }
       props.onClose();
-      navigate({ name: "draft", server, projectId: id });
+      startThread(server, id, () =>
+        setWorkspaceChoice(server, id, { mode: "local", branch: made.branch, worktreePath: made.worktreePath ?? null, startFromOrigin: false }),
+      );
       props.onStarted?.({ server, projectId: id });
     } catch (error) {
       problem.set(reason(error));

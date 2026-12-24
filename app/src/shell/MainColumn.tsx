@@ -26,6 +26,7 @@ import { setSetting, setting } from "./settings";
 import { settingsLabel } from "./settings-nav";
 import { BrandCorner } from "./SidebarFrame";
 import { Slot } from "./Slot";
+import { startNewChat } from "./unsent";
 
 /** What a chat or draft route shows: the draft of `home` is in the first project. It changes
  *  only with what it names, not with every change of the thread. */
@@ -65,7 +66,7 @@ function Title() {
     return pageTitles[current.name];
   };
   const chat = () => target()?.chat ?? null;
-  const newThread = (project: Project) => navigate({ name: "draft", server: project.server, projectId: project.id });
+  const newThread = (project: Project) => void startNewChat({ server: project.server, projectId: project.id });
   const menu = (): MenuEntry[] => {
     const open = chat();
     if (open) return chatEntries(open, () => titleTyped.set(chatKey(open)));

@@ -311,3 +311,28 @@ test("selected threads go together into a message, and Escape ends the selection
   // Only one thread can be renamed.
   await app.waitFor("Rename…");
 });
+
+test("a new thread leaves the one being written in the list, and each opens again with all it has", async () => {
+  const app = await start();
+  const written = () => app.value("label:Message") ?? "";
+  await app.type("label:Message", "Draw the map");
+  await app.dropFiles("id:composer", ["file:///C:/work/map.png"]);
+  await app.waitFor("map.png");
+  await app.keyboard.press("mod+shift+n");
+  await app.waitUntil(() => written() === "");
+  expect(app.shows("map.png")).toBe(false);
+  await app.type("label:Message", "Count the boats");
+  await app.press("role:button[Draft: Draw the map]");
+  await app.waitUntil(() => written() === "Draw the map");
+  await app.waitFor("map.png");
+  await app.press("role:button[Draft: Count the boats]");
+  await app.waitUntil(() => written() === "Count the boats");
+  expect(app.shows("map.png")).toBe(false);
+  // Thrown away and taken back, it still has its file.
+  await app.hover("role:button[Draft: Draw the map]");
+  await app.press("label:Discard draft");
+  await app.waitFor("role:button[Draft: Draw the map]", { state: "gone" });
+  await app.press("role:button[Undo]");
+  await app.press("role:button[Draft: Draw the map]");
+  await app.waitFor("map.png");
+});

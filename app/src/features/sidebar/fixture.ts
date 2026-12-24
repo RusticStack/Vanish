@@ -76,7 +76,12 @@ export function fixtureSidebar(): SidebarData {
       .sort((a, b) => b.updatedAt - a.updatedAt);
     const of = (section: Section) => shown.filter((thread) => sectionOf(thread) === section);
     let jump = 0;
-    const add = (thread: Thread) => made.set(keyOf(thread), { kind: "thread", jump: ++jump <= 9 ? jump : null, thread: rowOf(thread) });
+    const number = () => (++jump <= 9 ? jump : null);
+    const add = (thread: Thread) => made.set(keyOf(thread), { kind: "thread", jump: number(), thread: rowOf(thread) });
+    for (const { key, server, projectId, preview } of [...(now?.drafts ?? [])].sort((a, b) => b.createdAt - a.createdAt)) {
+      made.set(`draft:${key}`, { kind: "draft", jump: number(), draft: { draft: key, server, projectId, project: projectId && `${server}/${projectId}`, preview, open: now?.openDraft === key } });
+    }
+    if (made.size > 0) made.set("drafts", { kind: "divider" });
     of("pinned").forEach(add);
     of("active").forEach(add);
     for (const section of ["snoozed", "settled"] as const) {

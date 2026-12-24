@@ -4,7 +4,7 @@ import { signal, Text, untracked, View } from "nsh";
 import { attempt, offerFiles } from "../../shell/api";
 import { pathOf } from "../../shell/file-uri";
 import { Icon, toast } from "../../ui";
-import { openDraft } from "./actions";
+import { startThread } from "./actions";
 import { adding } from "./add-data";
 
 /** What the files are over: the key of a row, or `LIST`. */
@@ -29,7 +29,7 @@ async function addFolders(paths: readonly string[]) {
   let last: string | null = null;
   // One after the other, so the last one is the one that stays open.
   for (const path of paths) await attempt(`Could not add "${nameOf(path)}"`, adding().addFolder(server, path).then((id) => (last = id)));
-  if (last !== null) openDraft(server, last);
+  if (last !== null) startThread(server, last);
 }
 
 function dropped(uris: readonly string[], target: Target | null) {
