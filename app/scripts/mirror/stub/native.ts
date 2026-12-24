@@ -25,7 +25,7 @@ export type AlertKind = "finished" | "failed" | "limited" | "approval" | "questi
 export interface Alert { server: string; thread: string; title: string; kind: AlertKind; text: string; origin?: string | null }
 export interface AlertsModule { listen(listener: (alerts: Alert[]) => void): () => void }
 export const Alerts: AlertsModule = { listen: () => () => {} };
-export const Updates = { prepare: () => false };
+export const Updates = { prepare: (_id: string, _version: string) => false };
 interface AllThreads extends ThreadsModule {
   working(): number;
   onWorking(listener: (count: number) => void): () => void;

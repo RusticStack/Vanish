@@ -3,11 +3,12 @@
 use std::ops::Range;
 
 use bytes::Bytes;
+use jpeg_encoder::EncodingError;
 use vanish_contracts::{DeviceError, DeviceErrorReason as Reason};
 use vanish_device_wire::Size;
 
 use crate::adb::AdbError;
-use crate::emulator::{Control, Frame};
+use crate::emulator::{Control, Frame, turns};
 use crate::error::{failed, problem};
 use crate::screen::Raw;
 use crate::service::{Devices, Target};
@@ -45,11 +46,16 @@ impl Devices {
     pub async fn screenshot(&self, device: &str) -> Result<Bytes, DeviceError> {
         let target = self.ready(device).await?;
         if let Some(control) = self.control(&target).await
-            && let Ok(png) = control.still().await
+            && let (Ok((png, turns)), told) =
+                tokio::join!(control.still(), turns::now(&target.adb, &target.serial))
+            && told.is_none_or(|told| told == turns)
         {
             return Ok(png);
         }
-        let taken = target.adb.exec(&target.serial, "screencap -p").await;
+        let taken = target
+            .adb
+            .exec(&target.serial, &quietly("screencap -p"))
+            .await;
         let png = taken.map_err(|error| failed(WHAT, &error))?;
         if !png.starts_with(PNG) {
             return Err(refused(&png));
@@ -73,21 +79,27 @@ impl Devices {
                     width: LONGEST,
                     height: LONGEST,
                 };
-                control.frame(size).await.ok()
+                let (frame, told) =
+                    tokio::join!(control.frame(size), turns::now(&target.adb, &target.serial));
+                frame.ok().map(|frame| (told.unwrap_or(frame.turns), frame))
             }
             None => None,
         };
-        let frame = match frame {
+        let (turns, frame) = match frame {
             Some(frame) => frame,
-            None => captured(target).await?,
+            None => (0, captured(target).await?),
         };
-        let size = Size {
-            width: frame.width,
-            height: frame.height,
-        };
-        let jpeg = tokio::task::spawn_blocking(move || Raw::Rgb(frame).jpeg()).await;
-        match jpeg {
-            Ok(Ok(jpeg)) => Ok(Shot { jpeg, size }),
+        let shot = tokio::task::spawn_blocking(move || {
+            let frame = frame.turned(turns);
+            let size = Size {
+                width: frame.width,
+                height: frame.height,
+            };
+            let jpeg = Raw::Rgb(frame, turns).jpeg()?;
+            Ok::<_, EncodingError>(Shot { jpeg, size })
+        });
+        match shot.await {
+            Ok(Ok(shot)) => Ok(shot),
             _ => Err(problem(Reason::Failed, format!("Could not {WHAT}."))),
         }
     }
@@ -98,9 +110,14 @@ fn refused(said: &[u8]) -> DeviceError {
     failed(WHAT, &AdbError::Exit { code: 1, output })
 }
 
+/// A phone with two screens warns before the picture, in the same stream. Only what goes wrong counts.
+fn quietly(command: &str) -> String {
+    format!("{command} 2>/dev/null || {command}")
+}
+
 /// A picture of any device, made smaller here: phones make a PNG in a second, this in half of one.
 async fn captured(target: &Target) -> Result<Frame, DeviceError> {
-    let taken = target.adb.exec(&target.serial, "screencap").await;
+    let taken = target.adb.exec(&target.serial, &quietly("screencap")).await;
     let bytes = taken.map_err(|error| failed(WHAT, &error))?;
     let small = tokio::task::spawn_blocking(move || small(&bytes).ok_or(bytes));
     match small.await {

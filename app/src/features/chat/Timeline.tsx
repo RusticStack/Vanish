@@ -263,7 +263,7 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position |
     >
       {(key) => (
         <View class={`mx-auto w-full ${widths[setting("chatWidth")]}`}>
-          <Row view={view} row={view.rows.row(key())} />
+          <If when={view.rows.row(key())}>{(row) => <Row view={view} row={row()} />}</If>
         </View>
       )}
     </List>

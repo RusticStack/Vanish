@@ -38,7 +38,8 @@ export interface UpdateSource {
 let source: UpdateSource = {
   installed: () => shellInfo().version ?? null,
   async look() {
-    if (!Updates.prepare()) throw new Error("No computer with Vanish is connected.");
+    const { id, version } = appInfo();
+    if (!Updates.prepare(id ?? "", version ?? "")) throw new Error("No computer with Vanish is connected.");
     const found = await checkForUpdate();
     return found && { version: found.version, notes: found.notes ?? "", installs: found.canInstall };
   },
@@ -103,6 +104,8 @@ export const hideUpdate = () => void kept.change({ hidden: untracked(newVersion)
 function sentence(error: unknown) {
   const { code, message } = error as { code?: string; message?: string };
   if (code === "ERR_NSH_UPDATE_PERMISSION_REQUIRED") return "Android does not let Vanish install apps yet. Allow it in the system's settings and update again.";
+  if (/signature does not match|has no latest\.json\.sig/.test(message ?? "")) return "The newest release is not signed with the key of Vanish, so it is not installed.";
+  if (message?.startsWith("update download:")) return "What arrived is not the file that the release names, so nothing was changed.";
   // The updater puts the address in front of what the computer said.
   return (message ?? String(error)).replace(/^https:\S+: /, "");
 }
@@ -166,7 +169,7 @@ async function comeBack(popOut: (chat: ChatRef) => void) {
   await kept.ready;
   const { leaving } = untracked(kept.now);
   if (!leaving) return;
-  await kept.change({ leaving: null });
+  await kept.change({ leaving: null, trouble: null });
   navigate(leaving.route);
   leaving.windows.forEach(popOut);
   if (source.installed() === leaving.version) {

@@ -445,7 +445,11 @@ pub(super) async fn take(
     let (console_entries, network_entries, action_timeline) = {
         let state = tab.state();
         (
-            state.console.iter().cloned().collect(),
+            state
+                .console
+                .iter()
+                .map(|line| line.entry.clone())
+                .collect(),
             state.network.iter().cloned().collect(),
             state.actions.iter().cloned().collect(),
         )

@@ -3,6 +3,7 @@ import { effect, linkedSignal, signal, Text, untracked, View, type InputRef } fr
 import { Browser, type BrowserNote, type BrowserSize, type BrowserTab } from "vanish-native";
 import { browserProfileName, browserProfiles, DEFAULT_PROFILE, drag, fitPageSize, registerCommands, setPanelOpen, setting, type Box, type Surface } from "../../shell/api";
 import { Button, cx, EmptyState, emptyQuery, FindBar, Icon, Input, Menu, onPhone, Progress, Spinner, toast, type MenuEntry } from "../../ui";
+import { Console, consoleLines } from "./console";
 import { DeviceBar } from "./device-bar";
 import { keepNote, keepShot, NoteBar } from "./note";
 import { drawn, filling, sameSize } from "./sizes";
@@ -134,9 +135,10 @@ interface Actions {
   reload: () => void;
   zoom: (by: 1 | -1 | 0) => void;
   toggleSize: () => void;
+  toggleConsole: () => void;
 }
 
-function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Actions; ref: (input: InputRef) => void }) {
+function Bar(props: { session: Session; tab: BrowserTab; page: Page; logging: boolean; actions: Actions; ref: (input: InputRef) => void }) {
   const typed = signal<string | null>(null);
   let field: InputRef | undefined;
   const ours = () => props.page.ours();
@@ -192,6 +194,7 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
     { label: "Hard reload", icon: "refresh-cw", disabled: !ours() || !opened(), onSelect: () => adjust({ hardReload: true }) },
     { label: "Find on page", icon: "text-search", keys: "mod+f", disabled: !ours() || !opened(), onSelect: props.actions.find },
     { label: props.page.state().recording ? "Stop recording" : "Record the page", icon: props.page.state().recording ? "circle-stop" : "film", disabled: !props.page.state().canOperate || !opened(), onSelect: () => record() },
+    { label: props.logging ? "Hide console" : "Show console", icon: "square-terminal", disabled: !opened(), onSelect: props.actions.toggleConsole },
     { label: props.tab.size ? "Hide device toolbar" : "Show device toolbar", icon: "smartphone", disabled: !ours(), onSelect: () => props.actions.toggleSize() },
     {
       label: "Appearance",
@@ -368,6 +371,8 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
   // A search ends when somebody else gets the page.
   const finding = linkedSignal(() => (page.ours(), false));
   let search: InputRef | undefined;
+  const logging = signal(false);
+  const log = consoleLines(id);
   const steps = Browser.zoomSteps();
   const actions: Actions = {
     find: () => {
@@ -393,6 +398,10 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
       ratio.set(null);
       if (props.tab.size) return void resize(null);
       void resize(setting("browserDefaultViewport") ?? filling({ width: room().width, height: Math.max(1, room().height - 38) }, props.tab.zoom));
+    },
+    toggleConsole: () => {
+      logging.update((on) => !on);
+      page.view()?.console(untracked(logging));
     },
   };
 
@@ -425,7 +434,7 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
   };
   return (
     <View class="min-h-0 flex-1">
-      <Bar session={session} tab={props.tab} page={page} actions={actions} ref={(input) => (address = input)} />
+      <Bar session={session} tab={props.tab} page={page} logging={logging()} actions={actions} ref={(input) => (address = input)} />
       <If when={size()}>
         {(size) => <DeviceBar size={size()} ratio={ratio()} onRatio={ratio.set} onChange={(size) => void resize(size)} onClose={() => actions.toggleSize()} />}
       </If>
@@ -434,7 +443,7 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
           class={box() ? "min-h-0" : "min-h-0 flex-1"}
           style={box() ? { width: box()!.width + 2 * RAIL, height: box()!.height + RAIL, paddingHorizontal: RAIL, paddingBottom: RAIL } : undefined}
         >
-          <Stage home={session.home} tab={props.tab} page={page} followSize onPopup={popup} onOpen={(url) => void newTab(session, { url, profile: props.tab.profile })} onNote={noted} onShot={(shot) => keepShot(session.home, shot)} onLeave={() => address?.focus()} />
+          <Stage home={session.home} tab={props.tab} page={page} followSize onPopup={popup} onOpen={(url) => void newTab(session, { url, profile: props.tab.profile })} onNote={noted} onShot={(shot) => keepShot(session.home, shot)} onConsole={log.add} onLeave={() => address?.focus()} />
           <If when={size() && page.ours()}>
             <>
               {rails.map((rail) => (
@@ -460,6 +469,16 @@ function TabPanel(props: { session: Session; tab: BrowserTab }) {
         </If>
       </View>
       <If when={page.ours() ? page.state().note : null}>{(marks) => <NoteBar page={page} marks={marks()} words={words()} onWords={words.set} onDone={finishNote} />}</If>
+      <If when={logging()}>
+        <Console
+          lines={log.lines()}
+          onClear={log.clear}
+          onClose={() => {
+            actions.toggleConsole();
+            page.view()?.focus();
+          }}
+        />
+      </If>
       <View class="border-t border-border">
         <ControlBar page={page} />
       </View>

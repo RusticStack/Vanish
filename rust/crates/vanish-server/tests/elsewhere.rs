@@ -383,7 +383,7 @@ fn a_dev_server_there_is_opened_here() {
         assert!(answer.ends_with(&format!("from there {path}")), "{answer}");
     }
     let lists = |ports: &[ForwardedPort]| (client.server(key)?.ports == ports).then_some(());
-    wait("the port is not listed", || lists(&[opened.clone()]));
+    wait("the port is not listed", || lists(std::slice::from_ref(&opened)));
     client.close_port(key.clone(), port);
     wait("the port stays listed", || lists(&[]));
     wait("the port stays open", || {

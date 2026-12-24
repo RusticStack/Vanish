@@ -42,7 +42,7 @@ pub(super) fn carries_system_prompt(info: &SessionInfo) -> bool {
     info.agent["agentCapabilities"]["_meta"]["antigravity"]["systemPrompt"]["append"] == true
 }
 
-pub(super) fn policy(policy: &RuntimePolicy) -> vanish_acp::RuntimePolicy {
+pub(super) fn policy(shared: &Shared, policy: &RuntimePolicy) -> vanish_acp::RuntimePolicy {
     let parsed = |value: &Option<Value>| value.clone();
     vanish_acp::RuntimePolicy {
         runtime_mode: match policy.runtime_mode {
@@ -66,6 +66,7 @@ pub(super) fn policy(policy: &RuntimePolicy) -> vanish_acp::RuntimePolicy {
             .filter_map(Value::as_str)
             .map(PathBuf::from)
             .collect(),
+        own_files: shared.config.launch.own_files.clone(),
     }
 }
 
@@ -89,7 +90,7 @@ pub(super) fn session_options(
         Source::Resume(session) => options.resume = Some(session),
         Source::Fork(session) => options.fork = Some(session),
     }
-    options.policy = policy(runtime);
+    options.policy = policy(shared, runtime);
     options.read_roots = vec![shared.host.attachments_dir()];
     options.system_prompt_append = Some(PULL_REQUEST_LINKING_INSTRUCTIONS.to_owned());
     if let Some(mcp) = mcp {
@@ -306,6 +307,16 @@ pub(super) fn mode(
     Some(Setting { method, params })
 }
 
+/// Whether the agent may decide itself what to ask: with full access, or while it reviews its own
+/// calls, which not every account can.
+pub(super) fn decides_itself(info: &SessionInfo, policy: &vanish_acp::RuntimePolicy) -> bool {
+    let offered = info.mode_ids();
+    let reviews = session_modes(policy.runtime_mode)
+        .iter()
+        .any(|mode| offered.contains(mode));
+    !policy.holds_back() && (policy.runtime_mode != vanish_acp::RuntimeMode::Auto || reviews)
+}
+
 /// What a request of [`Setting`] changed.
 pub(super) fn applied(info: &mut SessionInfo, setting: &Setting, result: &Value) {
     if result["configOptions"].is_array() {
@@ -459,5 +470,24 @@ mod tests {
             let sent = mode_of(info, runtime_mode, pick, build);
             assert_eq!(sent.as_deref(), Some(expected), "{runtime_mode:?} {pick}");
         }
+
+        let decides = |info: &SessionInfo, runtime_mode, sandbox| {
+            let policy = vanish_acp::RuntimePolicy {
+                runtime_mode,
+                sandbox,
+                ..vanish_acp::RuntimePolicy::default()
+            };
+            decides_itself(info, &policy)
+        };
+        assert!(!decides(&agy, ApprovalRequired, None));
+        assert!(!decides(&agy, AutoAcceptEdits, None));
+        assert!(decides(&agy, Auto, None));
+        assert!(!decides(&without_auto, Auto, None));
+        assert!(decides(&without_auto, FullAccess, None));
+        assert!(!decides(
+            &agy,
+            FullAccess,
+            Some(vanish_acp::Sandbox::ReadOnly)
+        ));
     }
 }

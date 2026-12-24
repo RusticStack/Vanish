@@ -8,7 +8,7 @@ const inverse: Partial<Record<Verb, Verb>> = { settle: "unsettle", snooze: "wake
 /** Every invented thread. */
 function threads(): Thread[] {
   const list = client().threads;
-  return list.keys().map(list.row);
+  return list.keys().flatMap((key) => list.row(key) ?? []);
 }
 
 /** The worktree of a thread that has a branch of its own. */

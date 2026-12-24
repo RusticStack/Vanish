@@ -417,7 +417,8 @@ impl Viewer {
             | FromViewer::NoteStyle { .. }
             | FromViewer::NoteDone
             | FromViewer::Shoot
-            | FromViewer::Record { .. } => {}
+            | FromViewer::Record { .. }
+            | FromViewer::Console { .. } => {}
         }
         Ok(())
     }

@@ -1,6 +1,6 @@
 // The sidebar of the real servers: the module `Sidebar` of vanish-native, as signals.
 import { batch, signal, untracked, type Signal } from "nsh";
-import { Sidebar, type SidebarProject } from "vanish-native";
+import { Sidebar, type SidebarProject, type SidebarRow } from "vanish-native";
 import { liveList, liveValue } from "../../shell/api";
 import { hour24 } from "./clock";
 import type { SidebarData } from "./data";
@@ -8,6 +8,9 @@ import type { SidebarData } from "./data";
 /** Typing goes on for a moment before the servers are asked. */
 const PAUSE = 200;
 const DAY = 86_400_000;
+
+/** For a row that left before it was ever drawn: it has no part, so nothing of it shows. */
+const LEFT: SidebarRow = { kind: "thread" };
 
 /** Each project by its key. A change of one, such as its picture, redraws only what shows it. */
 function projectsByKey() {
@@ -66,7 +69,7 @@ export function liveSidebar(): SidebarData {
 
   return {
     keys: list.keys,
-    row: list.row,
+    row: (key) => list.row(key) ?? LEFT,
     summary,
     projects,
     project: byKey,

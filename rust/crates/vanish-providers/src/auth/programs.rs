@@ -344,7 +344,7 @@ async fn sign_in_antigravity(
                 _ => "Antigravity could not finish Google sign-in. Start sign-in again.".to_owned(),
             }
         };
-        let login = vanish_acp::Login::start(&account.launch()?)
+        let login = vanish_acp::Login::start(&account.sign_in_launch()?)
             .await
             .map_err(failed)?;
         let asked = credentials(context.id, "code", "Code from the Antigravity page", false);
@@ -363,6 +363,7 @@ async fn sign_in_antigravity(
         };
         context.verifying();
         login.finish(&code).await.map_err(failed)?;
+        account.signed_in_here().await?;
     }
     context.verifying();
     account.refresh_models().await.map_err(|error| {

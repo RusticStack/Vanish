@@ -108,6 +108,26 @@ fn place(home: &str, driver: &str, config: Option<&Value>) -> Option<Place> {
     }
 }
 
+/// Where a live account keeps its sign-in. The settings alone do not tell: a variable can name the
+/// folder, and Antigravity starts with the one of the computer.
+fn place_in_use(account: &vanish_providers::registry::Account, driver: &str) -> Option<Place> {
+    match driver {
+        "claudeAgent" => Some(Place::Folder(folder_key(
+            &account.claude()?.sign_in_folder(),
+        ))),
+        "codex" => Some(Place::Folder(folder_key(
+            &account.codex()?.sign_in_folder(),
+        ))),
+        "antigravity" => {
+            let antigravity = account.antigravity()?;
+            let (gemini, data) = (antigravity.gemini_folder()?, antigravity.data_folder()?);
+            let name = paths::text(data.strip_prefix(&gemini).ok()?);
+            Some(Place::Antigravity(folder_key(&gemini), name))
+        }
+        _ => None,
+    }
+}
+
 /// The account at this place: the user's own ones first, then the one each program has anyway.
 fn account_at(settings: &ServerSettings, home: &str, driver: &str, at: &Place) -> Option<String> {
     let held = &settings.provider_instances;
@@ -417,6 +437,17 @@ impl OrcaHost {
         }
     }
 
+    /// The account that is or works at this place already.
+    fn account_at(&self, settings: &ServerSettings, driver: &str, at: &Place) -> Option<String> {
+        account_at(settings, &self.home(), driver, at).or_else(|| {
+            let accounts = self.server.providers.accounts();
+            let mut accounts = accounts.iter();
+            let found =
+                accounts.find(|account| place_in_use(account, driver).as_ref() == Some(at))?;
+            Some(found.id().to_string())
+        })
+    }
+
     /// Adds the account to the settings under a new id.
     async fn save_account(
         &self,
@@ -494,12 +525,12 @@ impl OrcaHost {
         } = &chat.chat.continuation
         else {
             let default = place(&home, driver, None);
-            let held = default.and_then(|at| account_at(&settings, &home, driver, &at));
+            let held = default.and_then(|at| self.account_at(&settings, driver, &at));
             return Ok(held.unwrap_or_else(|| driver.to_owned()));
         };
         // `agy` finds a conversation only with the pair of folders that holds it.
         let at = Place::Antigravity(folder_key(gemini_dir), app_data_dir.clone());
-        if let Some(id) = account_at(&settings, &home, driver, &at) {
+        if let Some(id) = self.account_at(&settings, driver, &at) {
             return Ok(id);
         }
         let name =
@@ -582,7 +613,7 @@ impl Host for OrcaHost {
         let settings = self.settings()?;
         let driver = driver(account.provider);
         let at = self.place_of(account);
-        let held = at.and_then(|at| account_at(&settings, &self.home(), driver, &at));
+        let held = at.and_then(|at| self.account_at(&settings, driver, &at));
         if let Some(id) = held {
             self.remember(&account.key, &id).await?;
             return Ok(Some(Known::Here(id)));

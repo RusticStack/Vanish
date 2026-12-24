@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
-use support::{Site, executable};
+use support::{Reply, Site, executable};
 use vanish_preview::browser::{Browser, BrowserOptions};
 use vanish_preview::page::{
     Button, Observer, Page, PageError, PageEvent, PageOptions, Progress, Size, WaitUntil,
@@ -24,12 +24,18 @@ struct Running {
 }
 
 async fn started() -> Running {
+    started_with(None).await
+}
+
+async fn started_with(switch: Option<String>) -> Running {
     let folder = tempfile::tempdir().unwrap();
     let user_data = folder.path().join("user");
     let agent = identity::user_agent("159.0.8154.112");
+    let mut arguments = launch::arguments(&user_data, agent.as_deref());
+    arguments.extend(switch.map(Into::into));
     let browser = Browser::start(BrowserOptions {
         executable: &executable(),
-        arguments: launch::arguments(&user_data, agent.as_deref()),
+        arguments,
         temporary: vec![user_data],
         downloads: folder.path().join("downloads"),
         page: Box::new(|version| PageOptions {
@@ -158,6 +164,51 @@ async fn a_page_opens_answers_and_takes_a_click() {
     running.browser.close().await;
     notes.until("closed").await;
     drop(running.folder);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VANISH_TEST_BROWSER"]
+async fn only_a_page_of_this_computer_reaches_its_servers() {
+    let server =
+        Site::new(|_| Reply::html("Orders").header("access-control-allow-origin", "*")).await;
+    let asks = format!(
+        "<title>Asks</title><script>fetch('{}').then(() => 'read', () => 'refused')\
+         .then(answer => document.title = answer)</script>",
+        server.url("/orders")
+    );
+    let site = || {
+        let asks = asks.clone();
+        Site::new(move |_| Reply::html(&asks))
+    };
+    let (website, local) = (site().await, site().await);
+    // The browser takes this one for a server of the internet.
+    let public = format!(
+        "--ip-address-space-overrides=127.0.0.1:{}=public",
+        website.port
+    );
+    let running = started_with(Some(public)).await;
+    let incognito = running.browser.new_context().await.unwrap();
+    for context in [None, Some(&*incognito)] {
+        for (site, answer) in [(&website, "refused"), (&local, "read")] {
+            server.asked.lock().unwrap().clear();
+            let page = running.browser.new_page(context).await.unwrap();
+            page.goto(&site.url("/"), WaitUntil::Load, PATIENCE)
+                .await
+                .unwrap();
+            let mut title = page.title().await;
+            for _ in 0..200 {
+                if title != "Asks" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+                title = page.title().await;
+            }
+            assert_eq!(title, answer, "{context:?}");
+            let came = !server.asked.lock().unwrap().is_empty();
+            assert_eq!(came, answer == "read", "{context:?}");
+        }
+    }
+    running.browser.close().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

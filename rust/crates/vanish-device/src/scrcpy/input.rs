@@ -1,6 +1,6 @@
 //! What a phone is told, as scrcpy's server reads it.
 
-use crate::act::Act;
+use crate::act::{Act, is_typed};
 use vanish_device_wire::{Button, Key, TouchPhase};
 
 const KEYCODE: u8 = 0;
@@ -10,15 +10,13 @@ const SCROLL: u8 = 3;
 const BACK_OR_SCREEN_ON: u8 = 4;
 const SET_CLIPBOARD: u8 = 9;
 
-/// The longest text it takes at once.
-const LONGEST_TEXT: usize = 300;
-
 const DOWN: u8 = 0;
 const UP: u8 = 1;
 const MOVE: u8 = 2;
 const CANCEL: u8 = 3;
 
 const SHIFT: u32 = 0x41;
+const SHIFT_KEY: u32 = 59;
 const CONTROL: u32 = 0x3000;
 
 /// Lines that one step of a mouse wheel scrolls.
@@ -77,48 +75,41 @@ pub(crate) fn messages(act: &Act, (width, height): (u16, u16)) -> Vec<Vec<u8>> {
         Act::Button(button) => press(button_code(*button), 0),
         Act::Key { key, shift } => {
             let (code, meta) = key_code(*key);
-            press(code, if *shift { meta | SHIFT } else { meta })
+            if !shift {
+                return press(code, meta);
+            }
+            // A text is only selected while the key itself is held.
+            let mut messages = vec![key_event(DOWN, SHIFT_KEY, SHIFT)];
+            messages.extend(press(code, meta | SHIFT));
+            messages.push(key_event(UP, SHIFT_KEY, 0));
+            messages
         }
-        Act::Text(text) => write(text),
+        Act::Text(text) => vec![write(text)],
     }
 }
 
 fn press(code: u32, meta: u32) -> Vec<Vec<u8>> {
-    [DOWN, UP]
-        .into_iter()
-        .map(|action| {
-            let mut message = vec![KEYCODE, action];
-            for number in [code, 0, meta] {
-                message.extend(number.to_be_bytes());
-            }
-            message
-        })
-        .collect()
+    vec![key_event(DOWN, code, meta), key_event(UP, code, meta)]
 }
 
-fn write(text: &str) -> Vec<Vec<u8>> {
-    let length = |text: &str| u32::try_from(text.len()).unwrap_or(u32::MAX).to_be_bytes();
-    // Its keyboard has only the letters of one; anything else is pasted.
-    if text.bytes().all(|byte| matches!(byte, b' '..=b'~')) {
-        return text
-            .as_bytes()
-            .chunks(LONGEST_TEXT)
-            .map(|part| {
-                let part = String::from_utf8_lossy(part);
-                let mut message = vec![TEXT];
-                message.extend(length(&part));
-                message.extend(part.as_bytes());
-                message
-            })
-            .collect();
+fn key_event(action: u8, code: u32, meta: u32) -> Vec<u8> {
+    let mut message = vec![KEYCODE, action];
+    for number in [code, 0, meta] {
+        message.extend(number.to_be_bytes());
     }
-    // Without a number of ours it does not answer.
-    let mut message = vec![SET_CLIPBOARD];
-    message.extend([0; 8]);
-    message.push(1);
-    message.extend(length(text));
+    message
+}
+
+fn write(text: &str) -> Vec<u8> {
+    let mut message = if is_typed(text) {
+        vec![TEXT]
+    } else {
+        // Without a number of ours it does not answer. The last one makes it paste.
+        [&[SET_CLIPBOARD][..], &[0; 8], &[1]].concat()
+    };
+    message.extend(u32::try_from(text.len()).unwrap_or(u32::MAX).to_be_bytes());
     message.extend(text.as_bytes());
-    vec![message]
+    message
 }
 
 pub(crate) fn button_code(button: Button) -> u32 {
@@ -182,10 +173,10 @@ mod tests {
     }
 
     #[test]
-    fn letters_no_keyboard_has_are_pasted() {
+    fn long_text_and_letters_no_keyboard_has_are_pasted() {
         let typed = |text: &str| messages(&Act::Text(text.to_owned()), (1, 1));
         assert_eq!(typed("a b"), [[&[1, 0, 0, 0, 3][..], b"a b"].concat()]);
-        assert_eq!(typed(&"x".repeat(301)).len(), 2);
+        assert!(typed("a longer text")[0].starts_with(&[9]));
         let pasted = typed("ä");
         assert_eq!(
             pasted,

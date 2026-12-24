@@ -9,6 +9,7 @@ use vanish_preview_wire::stream::FromServer;
 use vanish_rpc::ws::PictureWindow;
 
 use super::End;
+use crate::tabs::DIAGNOSTICS;
 
 /// A viewer that reads nothing gets at most this much of its past.
 const MESSAGES: usize = 64;
@@ -54,6 +55,18 @@ impl Outbox {
             let kind = std::mem::discriminant(&message);
             self.messages
                 .retain(|waiting| std::mem::discriminant(waiting) != kind);
+        }
+        if let FromServer::Console { lines } = &message {
+            let waiting = self.messages.iter_mut().find_map(|waiting| match waiting {
+                FromServer::Console { lines } => Some(lines),
+                _ => None,
+            });
+            if let Some(waiting) = waiting {
+                waiting.extend_from_slice(lines);
+                let old = waiting.len().saturating_sub(DIAGNOSTICS);
+                waiting.drain(..old);
+                return;
+            }
         }
         if self.messages.len() >= MESSAGES {
             let missable = matches!(

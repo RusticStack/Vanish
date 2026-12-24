@@ -532,6 +532,7 @@ impl Providers {
     /// until [`Providers::check_new`].
     #[must_use]
     pub fn new(options: Options, settings: &ServerSettings) -> Self {
+        crate::antigravity::tidy(&options.profiles);
         let providers = Self(Arc::new(Inner {
             env: Mutex::new(options.env.clone()),
             shown: Mutex::default(),
@@ -860,7 +861,7 @@ impl Providers {
     fn check_later(&self, accounts: impl IntoIterator<Item = Arc<Account>>) {
         for account in accounts.into_iter().filter(|account| account.enabled()) {
             let providers = self.clone();
-            tokio::spawn(async move { providers.check(&account, false).await });
+            tokio::spawn(async move { providers.check_patiently(&account).await });
         }
     }
 
@@ -1086,33 +1087,62 @@ impl Providers {
         }
     }
 
-    /// As [`Self::check`], but one failure of an account that was fine is not shown.
+    /// As [`Self::check`], but a failure is looked at again: the first start of a program after an
+    /// update or a restart of the computer can take longer than a check waits, and what it has
+    /// loaded by then makes the next one fast. One failure of an account that was fine is not
+    /// shown.
     async fn check_patiently(&self, account: &Arc<Account>) {
-        for is_last in [false, true] {
-            let mut repeat = false;
-            let was_fine = self
-                .snapshot(account.id())
-                .is_some_and(|provider| provider.status == State::Ready);
+        let is_first = !account.is_checked();
+        let was_fine = self
+            .snapshot(account.id())
+            .is_some_and(|provider| provider.status == State::Ready);
+        for attempt in 1..=3 {
+            let mut failed = false;
+            let mut hidden = false;
             account
                 .check
                 .run(async {
                     let next = account.ask(false).await;
                     account.checked.store(true, Ordering::Release);
-                    repeat = !is_last
-                        && was_fine
-                        && next.status == State::Error
-                        && next.auth.status != Auth::Unauthenticated;
-                    if !repeat {
+                    failed = next.status == State::Error
+                        && next.auth.status != Auth::Unauthenticated
+                        && (was_fine || (is_first && next.installed));
+                    hidden = failed && was_fine && attempt == 1;
+                    if !hidden {
                         self.put(account, next);
                     }
                 })
                 .await;
-            if !repeat {
+            if !hidden {
+                self.advise(account, Want::Show).await;
+            }
+            if !failed {
+                self.first_models(account).await;
+            }
+            if !failed || attempt == 3 || !self.shown().is_current(account) {
                 break;
             }
             tokio::time::sleep(REPEAT_AFTER).await;
         }
-        self.advise(account, Want::Show).await;
+    }
+
+    /// Reads the models of an account that nobody signed in to here, once, when none are known
+    /// from an earlier start.
+    async fn first_models(&self, account: &Arc<Account>) {
+        let is_unknown = self.snapshot(account.id()).is_some_and(|provider| {
+            provider.installed
+                && provider.status != State::Error
+                && provider.auth.status == Auth::Unknown
+        });
+        if is_unknown
+            && self.shown().is_current(account)
+            && account
+                .antigravity()
+                .is_some_and(AntigravityAccount::wants_models)
+        {
+            // The account shows what went wrong.
+            let _ = self.refresh_models(account.id()).await;
+        }
     }
 
     pub(crate) async fn check(&self, account: &Arc<Account>, fresh: bool) {
