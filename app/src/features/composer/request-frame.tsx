@@ -1,6 +1,6 @@
 // What the cards of the agent's requests share.
-import { cleanup, effect, keymap, Text, View, type JSX } from "nsh";
-import { Button, Icon, Kbd, type ButtonVariant, type IconName } from "../../ui";
+import { cleanup, effect, keymap, signal, Text, View, type JSX } from "nsh";
+import { Button, cx, Icon, Kbd, onPhone, type ButtonVariant, type IconName } from "../../ui";
 import { keyContext } from "../../shell/api";
 import type { AgentRequest, Composing } from "./data";
 import { hasKeys, type ComposerState } from "./state";
@@ -51,20 +51,24 @@ export function KeyButton(props: {
   onPress: () => void;
 }) {
   return (
-    <Button size="sm" variant={props.variant ?? "outline"} icon={props.icon} disabled={props.disabled} hint={props.hint} accessibilityLabel={props.label} onPress={props.onPress}>
-      <Text class="truncate text-sm font-medium">{props.label}</Text>
+    // What is allowed must be read in full: it goes on in a second line.
+    <Button size="sm" class={cx("min-w-0 max-w-full shrink", !onPhone() && "h-auto min-h-7 py-1")} variant={props.variant ?? "outline"} icon={props.icon} disabled={props.disabled} hint={props.hint} accessibilityLabel={props.label} onPress={props.onPress}>
+      <Text class="min-w-0 shrink text-sm font-medium">{props.label}</Text>
       <If when={props.keys}><Kbd keys={props.keys} variant={props.variant === "default" ? "on-primary" : "default"} /></If>
     </Button>
   );
 }
+
+/** Narrower than this, the heading has no room for a note or for words on its buttons. */
+const ROOMY = 420;
 
 /** The frame every request sits in: attached to the composer below it. */
 export function RequestFrame(props: {
   icon: IconName;
   title: string;
   note?: string | null;
-  /** Buttons at the end of the heading. */
-  actions?: JSX.Element;
+  /** Buttons at the end of the heading. They have no words while it is `tight`. */
+  actions?: (tight: () => boolean) => JSX.Element;
   onFold: () => void;
   children: JSX.Element;
   footer?: JSX.Element;
@@ -72,18 +76,23 @@ export function RequestFrame(props: {
 }) {
   // Read once: every read makes its buttons.
   const footer = props.footer;
+  const tight = signal(false);
+  const actions = props.actions?.(tight);
+  // "1/2" stays beside the title.
+  const below = () => tight() && (props.note?.length ?? 0) > 8;
   return (
-    <View class="gap-2.5 px-3 pb-3 pt-2.5">
+    <View class="gap-2.5 px-3 pb-3 pt-2.5" onLayout={(event) => tight.set(event.bounds.size.width < ROOMY)}>
       <View class="min-h-6 flex-row items-center gap-2">
         <Icon name={props.icon} tone="warning" />
         <Text class="shrink truncate text-sm font-medium text-foreground" role="header">
           {props.title}
         </Text>
-        <If when={props.note}><Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{props.note}</Text></If>
+        <If when={!below() && props.note}><Text class="min-w-0 shrink truncate text-sm text-muted-foreground">{props.note}</Text></If>
         <View class="flex-1" />
-        {props.actions}
+        {actions}
         <Button variant="ghost-muted" size="icon-xs" icon="chevron-down" accessibilityLabel="Fold away" hint="Fold away" onPress={props.onFold} />
       </View>
+      <If when={below() && props.note}><Text class="-mt-1.5 text-sm text-muted-foreground">{props.note}</Text></If>
       {props.children}
       <If when={props.problem}>
         <View class="flex-row items-center gap-1.5" role="alert">

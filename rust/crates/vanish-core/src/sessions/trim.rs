@@ -1,6 +1,5 @@
-//! Bounds what one stored turn item can hold (`toolItemStorage.ts`, `toolOutputImageBytes.ts`,
-//! `boundFileChangeForStorage`): long command and tool text keeps both ends, diffs end at the
-//! wire limit, and image bytes nobody serves are dropped. Trimming twice changes nothing.
+//! Bounds what one stored turn item can hold: long command and tool text keeps both ends, diffs end
+//! at the wire limit, and image bytes nobody serves are dropped. Trimming twice changes nothing.
 
 use std::sync::LazyLock;
 

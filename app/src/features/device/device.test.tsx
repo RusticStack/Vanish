@@ -2,7 +2,7 @@ import { expect, open, test, type App } from "nsh/test";
 import { fitted } from "./screen";
 import { placeOf } from "./tools";
 
-const SHOTS = "C:/Projects/Vanish-port-audit/shots/device";
+const SHOTS = ".nsh/test";
 const start = async (settings: object = {}) => {
   const app = await open("../../../App.tsx", { platform: "windows", width: 1440, height: 900, storage: { "vanish.settings": JSON.stringify({ introSeen: true, ...settings }) } });
   await app.press("role:button[Refactor the event queue]");

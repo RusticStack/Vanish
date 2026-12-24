@@ -95,6 +95,14 @@ pub(super) fn silent(label: &str) -> String {
     format!("{label} is not answering right now.")
 }
 
+fn failed(label: &str, error: &CallError) -> Halt {
+    Halt::Failed(match error {
+        CallError::Refused { message, .. } => message.clone(),
+        CallError::Off(_) => silent(label),
+        CallError::Unreachable(_) => format!("{label} stopped answering."),
+    })
+}
+
 /// Asks whether such a chat can come there.
 pub(super) async fn ask(address: &Address, question: &Question) -> Result<Prospect, CallError> {
     let within = Duration::from_secs(20);
@@ -263,7 +271,7 @@ impl Departures {
             project_id: handoff.project_id.clone(),
         };
         let prospect = ask(&address, &question).await;
-        let prospect = prospect.map_err(|error| Halt::Failed(error.to_string()))?;
+        let prospect = prospect.map_err(|error| failed(&handoff.label, &error))?;
         if let Some(refusal) = prospect.refusal {
             return Err(Halt::Failed(refusal));
         }
@@ -296,7 +304,7 @@ impl Departures {
                 Ok(_) => Ok(()),
                 Err(error) => {
                     tracing::warn!(?error, "a chat could not be sent to another computer");
-                    Err(Halt::Failed(error.to_string()))
+                    Err(failed(&handoff.label, &error))
                 }
             }
         };

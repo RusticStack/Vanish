@@ -1,5 +1,4 @@
-//! One thread command: locks, receipt, decision, commit and what follows it
-//! (`dispatchWithReceipt`, `dispatchCommandWithReceipt`, `ThreadCommandExecutor.ts`).
+//! One thread command: locks, receipt, decision, commit and what follows it.
 
 use tokio::sync::OwnedMutexGuard;
 use vanish_contracts::{

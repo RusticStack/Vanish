@@ -1,6 +1,5 @@
-//! Usage-limit recovery (`usageLimitRecovery.ts`, the candidates of `ProjectionStore`): which
-//! failed runs wait for a reset, what is written when one is found, and when it is due. Read from
-//! the rows of one thread, so a restart finds the same answer. Package D.
+//! Usage-limit recovery: which failed runs wait for a reset, what is written when one is found, and
+//! when it is due. Read from the rows of one thread, so a restart finds the same answer.
 
 use vanish_contracts::{
     CommandId, DateTimeUtc, OrchestrationV2AppThread,
@@ -493,8 +492,7 @@ fn notice_reset_at<'a>(
     }
 }
 
-/// Whether the thread's failed run waits for a reset and goes on by itself
-/// (`heldForLimitRecovery` in `storageCleanup.ts`).
+/// Whether the thread's failed run waits for a reset and goes on by itself.
 pub(crate) fn held(
     conn: &Connection,
     thread_id: &ThreadId,

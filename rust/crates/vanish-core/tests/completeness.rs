@@ -2,9 +2,9 @@
 //! accepted case must load with no row missing: everything the command names, everything its
 //! rows point to, and everything its events change is in the state (or is made by the case).
 //!
-//! A state is a dump of the whole database the test had. So a row that is not there was not
-//! there in TypeScript either: what these checks find is what the tests never stored, and a
-//! replay must get the recorded result without it. Never in a state: receipts and the event log.
+//! A state is a dump of the whole database the test had. So a row that is not there was not there
+//! in the original either: what these checks find is what the tests never stored, and a replay must
+//! get the recorded result without it. Never in a state: receipts and the event log.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::{BTreeMap, BTreeSet};

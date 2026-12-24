@@ -390,9 +390,28 @@ pub struct ComposerAttachment {
     pub size_bytes: f64,
     /// An address for `Image`.
     pub preview: Option<String>,
+    /// Its text can be looked at.
+    pub text: bool,
     pub state: ComposerAttachmentState,
     pub progress: Option<u32>,
     pub problem: Option<String>,
+}
+
+/// The start of an attached file.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ComposerFileText {
+    pub text: String,
+    /// The file goes on.
+    pub cut: bool,
+}
+
+impl From<logic::FileText> for ComposerFileText {
+    fn from(file: logic::FileText) -> Self {
+        Self {
+            text: file.text,
+            cut: file.cut,
+        }
+    }
 }
 
 /// A file that the server has.
@@ -418,6 +437,7 @@ pub fn stored(attachment: ChatAttachment) -> Option<ComposerAttachment> {
         kind,
         size_bytes: count(size),
         preview: None,
+        text: false,
         state: ComposerAttachmentState::Ready,
         progress: None,
         problem: None,
@@ -1076,10 +1096,20 @@ pub struct ComposerPlace {
     pub project: Option<String>,
 }
 
+/// The window of another program that a picture shows.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ComposerWindow {
+    pub app: String,
+    pub title: String,
+    /// ISO time.
+    pub taken_at: String,
+}
+
 /// A file to attach: one of this computer by its path, or bytes under a name.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ComposerFile {
     pub path: Option<String>,
     pub name: String,
     pub bytes: Option<Vec<u8>>,
+    pub window: Option<ComposerWindow>,
 }

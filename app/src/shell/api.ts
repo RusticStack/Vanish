@@ -12,7 +12,7 @@ export { copyReference } from "./copy";
 export { saveAs, shareAs } from "./copies";
 export { remembered } from "./stored";
 export { focusWithin, keyContext, provideKeyContext, type KeyContext } from "./keys/context";
-export { shortcutFor } from "./keys/engine";
+export { commandOn, shortcutFor } from "./keys/engine";
 export { controlHeld, modHeld, shiftHeld } from "./keys/held";
 export { canGoBack, canGoForward, currentChat, goBack, goForward, hasSettingsPage, navigate, replace, route, settingsPages, type Route, type SettingsPage } from "./navigation";
 export { activateSurface, closeSurface, isOpening, keepSurface, markUnsaved, onPanelsOf, openSurface, panel, panelKey, providePageActions, providePageBack, setPanelOpen, setTerminalOpen, syncSurfaces, type OpenSurfaceOptions, type Surface, type SurfaceKind } from "./panels";
@@ -28,6 +28,8 @@ export { clockTime, timeAgo } from "./time";
 export { chatWidths, codeFont, promptFont, terminalFont, type TextFont } from "./appearance";
 export { projectGrouping, setGroupingRule } from "./grouping";
 export { settingsDetails, settingsLabel, settingsNav } from "./settings-nav";
+export { ReleaseNotes, UpdateButton, UpdateProgress, updateText } from "./UpdateNotice";
+export { lookedForUpdate, lookForUpdate, newVersion, updatesItself, updateStep } from "./updates";
 export { deviceDefaults, setSetting, setting, ZOOM, type DeviceSettings } from "./settings";
 
 import type { ChatRef } from "./client";

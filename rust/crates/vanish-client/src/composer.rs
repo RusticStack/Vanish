@@ -34,14 +34,14 @@ mod words;
 mod tests;
 
 pub use actions::{
-    GoalStep, act, answer_handoff, change_goal, find_files, handoff_options, mode_limits,
+    GoalStep, act, answer_handoff, change_goal, dismiss, find_files, handoff_options, mode_limits,
     set_favorite, skill_text,
 };
 pub use answers::AnswerBook;
 pub use context::{CompactionOffer, ContextUse, compaction_offer, context_use};
 pub use files::{
-    FileKind, Intake, MAX_ATTACHMENTS, MAX_PICTURES, NewFile, Prepared, ServerPlace, discard,
-    prepare,
+    CapturedWindow, FileKind, FileText, Intake, MAX_ATTACHMENTS, MAX_PICTURES, NewFile, Prepared,
+    ServerPlace, discard, file_text, prepare,
 };
 pub use goal::{Goal, goal, token_text};
 pub use history::written_before;

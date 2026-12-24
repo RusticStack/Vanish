@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
-const targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-linux-android"];
+const targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl", "aarch64-linux-android"];
 const [nsh, claude] = process.argv.slice(2);
 if (!existsSync(join(nsh ?? "", "LICENSE-APACHE")) || !existsSync(join(claude ?? "", "NODE-LICENSE"))) {
   console.error("usage: node app/scripts/licenses.mjs <folder of nsh> <folder that vanish-claude/worker/ship.mjs made>");

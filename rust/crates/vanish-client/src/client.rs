@@ -31,7 +31,7 @@ use crate::rewind;
 use crate::shell::ShellStore;
 use crate::snapshot::{ChatSnapshot, ServerSnapshot};
 use crate::terminal::{self, Printer};
-use crate::transfers::{self, AssetAddress, SaveStep};
+use crate::transfers::{self, AssetAddress, Piece, SaveStep};
 use crate::{
     Changes, ChatKey, ConnectionStatus, Id, ServerKey, ServerTarget, Wake, attention, connection,
     lend, shell_sync,
@@ -486,6 +486,12 @@ impl Client {
         to: PathBuf,
     ) -> Feed<SaveStep> {
         self.transfer(move |core, id, out| transfers::save(core, server, id, resource, to, out))
+    }
+
+    /// Reads what a path of the server gives, from the byte `from`. The feed does not wake the
+    /// app: whoever reads it waits for it, on a thread of their own.
+    pub fn read_path(&self, server: ServerKey, path: String, from: u64) -> Feed<Piece> {
+        self.transfer(move |core, _, out| transfers::read_path(core, server, path, from, out))
     }
 
     /// Unlike a subscription it is not stopped from outside: it notices when nobody listens and

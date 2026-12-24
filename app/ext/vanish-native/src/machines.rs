@@ -218,7 +218,7 @@ pub fn start(folder: Option<PathBuf>) {
     let started = machines::Machines::start(machines::Options {
         file: folder.join("computers.json"),
         binaries: machines::ServerBinaries {
-            version: env!("CARGO_PKG_VERSION").to_owned(),
+            version: vanish_client::VERSION.to_owned(),
             linux_x64: beside(&["linux-x64", "vanish"]),
             linux_arm64: beside(&["linux-arm64", "vanish"]),
         },
@@ -524,7 +524,7 @@ fn read(client: &Client) -> MachineList {
         let icon = |of: fn(&ServerConfig) -> Option<EnvironmentMachineKind>| {
             Some(of(config.as_ref()?)?.to_string())
         };
-        let current = env!("CARGO_PKG_VERSION");
+        let current = vanish_client::VERSION;
         Machine {
             id: machine.id.clone(),
             kind: match machine.kind {

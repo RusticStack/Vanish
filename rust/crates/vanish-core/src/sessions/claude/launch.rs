@@ -437,7 +437,7 @@ mod tests {
     }
 
     #[test]
-    fn a_policy_is_the_mode_the_typescript_adapter_picks() {
+    fn a_policy_is_the_mode_the_original_picks() {
         use PermissionMode as Mode;
         use RuntimeMode as Run;
         let cases = [

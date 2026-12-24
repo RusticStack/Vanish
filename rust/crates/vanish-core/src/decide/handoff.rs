@@ -1,6 +1,5 @@
-//! Carrying a conversation to another provider or thread: what `message.dispatch` adds when the
-//! new run starts with context (the context path of today's `Orchestrator.ts`), and
-//! `thread.handoff.update`, the move of a thread to another machine. Package D.
+//! Carrying a conversation to another provider or thread: what `message.dispatch` adds when the new
+//! run starts with context, and `thread.handoff.update`, the move of a thread to another machine.
 
 pub(crate) mod history;
 mod prepare;

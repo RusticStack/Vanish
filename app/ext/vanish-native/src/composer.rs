@@ -21,16 +21,17 @@ use vanish_client::{
 };
 
 pub use self::attachments::{files_folder, give_back, has_room};
+pub use self::types::ComposerHandoffPlace;
 
 use self::attachments::folder;
 use self::part::Part;
 use self::state::{Shared, Stale, Target, Unsure, keep_running, now};
 use self::types::{
     ComposerAnswerFiles, ComposerApprovalDecision, ComposerAttachment, ComposerChat,
-    ComposerChoice, ComposerContextUse, ComposerDelivery, ComposerFile, ComposerGoal,
-    ComposerGoalAction, ComposerGroup, ComposerInteractionMode, ComposerMachine, ComposerMessage,
-    ComposerModeLimit, ComposerModelSelection, ComposerNotice, ComposerPastedKey, ComposerPlace,
-    ComposerProvider, ComposerQueuedEdit, ComposerQueuedMessage, ComposerRequest,
+    ComposerChoice, ComposerContextUse, ComposerDelivery, ComposerFile, ComposerFileText,
+    ComposerGoal, ComposerGoalAction, ComposerGroup, ComposerInteractionMode, ComposerMachine,
+    ComposerMessage, ComposerModeLimit, ComposerModelSelection, ComposerNotice, ComposerPastedKey,
+    ComposerPlace, ComposerProvider, ComposerQueuedEdit, ComposerQueuedMessage, ComposerRequest,
     ComposerRuntimeMode, ComposerStashed, ComposerStatus, ComposerSuggestion,
     ComposerSuggestionMarker, ComposerTurn, ComposerWorkspaceMode,
 };
@@ -93,6 +94,7 @@ impl Drop for ComposerFiles {
 
 #[class]
 impl ComposerFiles {
+    /// `slot` names the text of the chat.
     pub fn new(server: String, thread: String, slot: String) -> Self {
         let target = Target {
             server: ServerKey::new(server),
@@ -142,6 +144,12 @@ impl ComposerFiles {
         self.shared.detach(&id);
     }
 
+    /// Reads a file to look at.
+    pub async fn file_text(this: Instance<Self>, id: String) -> Result<ComposerFileText, String> {
+        let reply = this.with(|own| own.shared.file_text(&id))?;
+        told(reply.await).map(Into::into)
+    }
+
     /// Uploads a file again.
     pub fn retry_attachment(&self, id: String) {
         self.shared.retry(&id);
@@ -167,6 +175,11 @@ fn new_files(files: Vec<ComposerFile>) -> Vec<logic::NewFile> {
             (None, Some(bytes)) => Some(logic::NewFile::Bytes {
                 name: file.name,
                 bytes,
+                window: file.window.map(|window| logic::CapturedWindow {
+                    app: window.app,
+                    title: window.title,
+                    taken_at: window.taken_at,
+                }),
             }),
             (None, None) => None,
         })
@@ -841,6 +854,12 @@ impl Composer {
         self.shared.detach(&id);
     }
 
+    /// Reads a file to look at.
+    pub async fn file_text(this: Instance<Self>, id: String) -> Result<ComposerFileText, String> {
+        let reply = this.with(|own| own.shared.file_text(&id))?;
+        told(reply.await).map(Into::into)
+    }
+
     /// Uploads a file again.
     pub fn retry_attachment(&self, id: String) {
         self.shared.retry(&id);
@@ -1348,9 +1367,11 @@ impl Composer {
     ) -> Result<(), String> {
         let reply = this.with(|composer| {
             let Some(name) = action else {
+                let server = &composer.shared.target.server;
+                let forgets = logic::dismiss(&*client()?, server, composer.shared.chat(), &notice);
                 composer.shared.local.borrow_mut().dismissed.insert(notice);
                 composer.shared.reread(Stale::CHAT);
-                return Ok(None);
+                return Ok(forgets);
             };
             let action = {
                 let local = composer.shared.local.borrow();
@@ -1360,17 +1381,14 @@ impl Composer {
                 actions.find(|(action, _)| action.name() == name)
             };
             let (action, _) = action.ok_or("That is no longer possible.")?;
-            Ok::<_, String>(Some(logic::act(
+            Ok::<_, String>(logic::act(
                 &*client()?,
                 &composer.shared.target.server,
                 composer.shared.chat(),
                 action,
-            )))
+            ))
         })?;
-        match reply {
-            Some(reply) => told(reply.await),
-            None => Ok(()),
-        }
+        told(reply.await)
     }
 
     /// What the user may want to write next, as the provider expects it.

@@ -25,14 +25,28 @@ const MAX_REMOTE_FILE: u64 = 2 * 1024 * 1024 * 1024;
 #[derive(Clone)]
 pub enum NewFile {
     Path(PathBuf),
-    Bytes { name: String, bytes: Vec<u8> },
+    Bytes {
+        name: String,
+        bytes: Vec<u8>,
+        window: Option<CapturedWindow>,
+    },
+}
+
+/// The window of another program that a picture shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapturedWindow {
+    pub app: String,
+    pub title: String,
+    /// ISO time.
+    pub taken_at: String,
 }
 
 impl std::fmt::Debug for NewFile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Path(path) => f.debug_tuple("Path").field(path).finish(),
-            Self::Bytes { name, bytes } => f
+            Self::Bytes { name, bytes, .. } => f
                 .debug_struct("Bytes")
                 .field("name", name)
                 .field("bytes", &bytes.len())
@@ -70,9 +84,22 @@ pub struct Prepared {
     pub size: u64,
     /// Of the source, to notice the same file twice.
     pub digest: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<CapturedWindow>,
 }
 
 impl Prepared {
+    /// Whether it may have text to look at. Many files of code have no kind of their own.
+    #[must_use]
+    pub fn may_be_text(&self) -> bool {
+        let other = [
+            "application/json",
+            "application/xml",
+            "application/octet-stream",
+        ];
+        self.mime.starts_with("text/") || other.contains(&self.mime.as_str())
+    }
+
     /// Whether two attachments are the same file.
     #[must_use]
     pub fn same_as(&self, other: &Self) -> bool {
@@ -183,6 +210,7 @@ fn attach_picture(
         owned: true,
         size: bytes.len() as u64,
         digest,
+        window: None,
     })
 }
 
@@ -198,14 +226,18 @@ fn intake(
     place: ServerPlace,
     resize: bool,
 ) -> Result<Intake, CommandError> {
-    let (name, bytes, path) = match file {
-        NewFile::Bytes { name, bytes } => (name, Some(bytes), None),
+    let (name, bytes, window, path) = match file {
+        NewFile::Bytes {
+            name,
+            bytes,
+            window,
+        } => (name, Some(bytes), window, None),
         NewFile::Path(path) => {
             let name = path
                 .file_name()
                 .map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy())
                 .into_owned();
-            (name, None, Some(path))
+            (name, None, None, Some(path))
         }
     };
     let unreadable = || told(format!("'{name}' is empty or could not be read."));
@@ -250,6 +282,7 @@ fn intake(
                 owned: false,
                 size,
                 digest: None,
+                window: None,
             }));
         }
         (None, path) => {
@@ -264,7 +297,8 @@ fn intake(
     if bytes.len() as u64 <= MAX_SOURCE
         && let Some(format) = picture::kind(&bytes)
     {
-        return attach_picture(folder, &name, &bytes, format, resize).map(Intake::Attached);
+        let picture = attach_picture(folder, &name, &bytes, format, resize)?;
+        return Ok(Intake::Attached(Prepared { window, ..picture }));
     }
     if bytes.len() as u64 > MAX_FILE {
         return Err(told(format!(
@@ -289,6 +323,7 @@ fn intake(
         owned,
         size: bytes.len() as u64,
         digest: Some(digest(&bytes)),
+        window: None,
     }))
 }
 
@@ -315,6 +350,52 @@ pub fn prepare(
     })
 }
 
+/// The start of a file that has text in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileText {
+    pub text: String,
+    /// The file goes on.
+    pub cut: bool,
+}
+
+/// What is shown of a text at most.
+const MAX_SHOWN: u64 = 1024 * 1024;
+
+/// Reads an attached file to look at.
+pub fn file_text(client: &Client, path: PathBuf) -> Reply<FileText> {
+    run(client, move |_| {
+        blocking(move || {
+            let mut bytes = Vec::new();
+            let read = File::open(&path).and_then(|file| {
+                let size = file.metadata()?.len();
+                file.take(MAX_SHOWN).read_to_end(&mut bytes)?;
+                Ok(size > MAX_SHOWN)
+            });
+            let refused = |message: String| CommandError::Refused { tag: None, message };
+            let cut =
+                read.map_err(|error| refused(format!("The file cannot be read: {error}.")))?;
+            let text = text_in(bytes, cut)
+                .ok_or_else(|| refused("This file has no text to show.".to_owned()))?;
+            Ok(FileText { text, cut })
+        })
+    })
+}
+
+/// The text of a file, or none for anything else. The end of a cut one can be half a letter.
+fn text_in(mut bytes: Vec<u8>, cut: bool) -> Option<String> {
+    if bytes.contains(&0) {
+        return None;
+    }
+    if let Err(error) = std::str::from_utf8(&bytes) {
+        if !cut || error.error_len().is_some() {
+            return None;
+        }
+        bytes.truncate(error.valid_up_to());
+    }
+    let text = String::from_utf8(bytes).ok()?;
+    Some(text.trim_start_matches('\u{feff}').to_owned())
+}
+
 /// Removes a copy that is no longer needed.
 pub fn discard(client: &Client, prepared: &Prepared) {
     if !prepared.owned {
@@ -338,6 +419,7 @@ mod tests {
         NewFile::Bytes {
             name: name.to_owned(),
             bytes: bytes.to_vec(),
+            window: None,
         }
     }
 
@@ -374,5 +456,12 @@ mod tests {
         assert!(matches!(linked, Intake::Linked(link) if link.starts_with('[')));
         assert!(take(path, ServerPlace::Elsewhere).is_err());
         assert!(take(bytes("a.txt", b""), ServerPlace::Elsewhere).is_err());
+    }
+
+    #[test]
+    fn only_text_is_shown_and_a_cut_end_loses_half_a_letter() {
+        assert_eq!(text_in(b"a\xc3".to_vec(), true).as_deref(), Some("a"));
+        assert_eq!(text_in(b"a\xc3".to_vec(), false), None);
+        assert_eq!(text_in(b"MZ\0\x01".to_vec(), true), None);
     }
 }

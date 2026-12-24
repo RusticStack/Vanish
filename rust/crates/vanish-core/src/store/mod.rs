@@ -1,5 +1,5 @@
-//! The database: one commit writes receipt, events, rows and outbox, and only then is it
-//! published. No clock and no decisions here. Package A.
+//! The database: one commit writes receipt, events, rows and outbox, and only then is it published.
+//! No clock and no decisions here.
 
 pub(crate) mod apply;
 pub(crate) mod attachments;
@@ -55,7 +55,7 @@ struct Signals {
 }
 
 impl Store {
-    /// Creates the tables this database does not have yet (DESIGN.md section 2).
+    /// Closes the database.
     pub async fn close(&self) -> Result<(), Error> {
         Ok(self.db.close().await?)
     }

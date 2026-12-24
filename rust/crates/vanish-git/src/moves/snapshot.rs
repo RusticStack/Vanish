@@ -41,6 +41,9 @@ pub(super) struct Snapshot {
     pub(super) commit: String,
     /// The index on top of the tip, when it is not the tip's own tree.
     pub(super) staged: Option<String>,
+    /// Changed files that git could not make again from the snapshot, byte for byte. Only a
+    /// checkout has them.
+    pub(super) exact: Option<String>,
     pub(super) uncommitted: bool,
     pub(super) tip_tree: String,
     pub(super) index_tree: String,
@@ -48,7 +51,7 @@ pub(super) struct Snapshot {
 }
 
 /// The private index, gone with this value.
-struct ScratchIndex(PathBuf);
+pub(super) struct ScratchIndex(pub(super) PathBuf);
 
 impl Drop for ScratchIndex {
     fn drop(&mut self) {
@@ -76,11 +79,11 @@ struct UserIndex {
 }
 
 /// Runs git on the private index.
-struct Scratch<'a> {
-    run: Run<'a>,
-    top_level: &'a Path,
+pub(super) struct Scratch<'a> {
+    pub(super) run: Run<'a>,
+    pub(super) top_level: &'a Path,
     index: ScratchIndex,
-    env: EnvChanges,
+    pub(super) env: EnvChanges,
 }
 
 /// Commits the working tree and the index of a checkout. Ignored files stay behind unless the
@@ -154,9 +157,14 @@ pub(super) async fn take(run: Run<'_>, input: SnapshotInput<'_>) -> Result<Snaps
         }
         Shape::Branch => tip.to_owned(),
     };
+    let exact = match shape {
+        Shape::Checkout => scratch.commit_exact(&tip_tree, &tree, tip).await?,
+        Shape::Branch => None,
+    };
     Ok(Snapshot {
         commit,
         staged,
+        exact,
         uncommitted,
         tip_tree,
         index_tree,
@@ -165,11 +173,11 @@ pub(super) async fn take(run: Run<'_>, input: SnapshotInput<'_>) -> Result<Snaps
 }
 
 impl Scratch<'_> {
-    fn hookless(&self, args: &[&str]) -> GitCommand {
+    pub(super) fn hookless(&self, args: &[&str]) -> GitCommand {
         hookless(self.top_level, args).envs(&self.env)
     }
 
-    async fn text(&self, args: &[&str]) -> Result<String, MoveError> {
+    pub(super) async fn text(&self, args: &[&str]) -> Result<String, MoveError> {
         let output = self.run.run(self.hookless(args)).await?;
         Ok(output.stdout.trim().to_owned())
     }
@@ -315,7 +323,12 @@ impl Scratch<'_> {
         self.text(&["write-tree"]).await
     }
 
-    async fn commit(&self, tree: &str, parent: &str, message: &str) -> Result<String, MoveError> {
+    pub(super) async fn commit(
+        &self,
+        tree: &str,
+        parent: &str,
+        message: &str,
+    ) -> Result<String, MoveError> {
         self.text(&["commit-tree", tree, "-p", parent, "-m", message])
             .await
     }

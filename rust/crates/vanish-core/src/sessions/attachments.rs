@@ -1,5 +1,5 @@
-//! How a prompt names the files sent with it (`attachmentPrompt.ts`) and where they lie
-//! (`attachmentStore.ts`). Every bridge puts the same paths into the text.
+//! How a prompt names the files sent with it and where they lie. Every bridge puts the same paths
+//! into the text.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};

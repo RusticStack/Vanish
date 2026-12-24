@@ -91,8 +91,8 @@ async fn workspace(launches: &Launches, launch: &Launch) -> WorkspaceStrategy {
                 title: launch.title.clone(),
                 generate_title: None,
                 model_selection: launch.model_selection.clone(),
-                runtime_mode: launch.runtime_mode.clone(),
-                interaction_mode: launch.interaction_mode.clone(),
+                runtime_mode: launch.runtime_mode,
+                interaction_mode: launch.interaction_mode,
                 workspace_strategy: strategy,
                 group: None,
                 initial_message: None,
@@ -206,8 +206,8 @@ impl WorkflowHost {
         let runtime_mode = match &start.runtime_mode {
             Some(mode) => serde_json::from_value(mode.as_str().into()).map_err(failed)?,
             None => own
-                .and_then(|own| own.default_runtime_mode.clone())
-                .unwrap_or_else(|| settings.default_runtime_mode.clone()),
+                .and_then(|own| own.default_runtime_mode)
+                .unwrap_or(settings.default_runtime_mode),
         };
         let interaction_mode = start.interaction_mode.as_deref().unwrap_or("default");
         let workspace_strategy = match start.workspace {

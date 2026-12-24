@@ -1,4 +1,4 @@
-//! The transactions of commands and of everything else that writes events (`EventSink.ts`).
+//! The transactions of commands and of everything else that writes events.
 
 use vanish_contracts::{ApplicationProjectEvent, CommandId, DateTimeUtc, ThreadId};
 use vanish_db::rusqlite::{Connection, params};

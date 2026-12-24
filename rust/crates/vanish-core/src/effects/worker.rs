@@ -1,4 +1,4 @@
-//! Claiming, running and settling outbox rows (`EffectWorker.ts`).
+//! Claiming, running and settling outbox rows.
 //!
 //! One task per lane. It waits for a commit that queued or settled an effect, for one of its
 //! executions to end, or for the next row that is waiting out a retry delay. With nothing
@@ -42,7 +42,7 @@ pub enum Failure {
     RunStateMissing(String),
     /// The attempt took longer than its effect type may.
     TimedOut(Duration),
-    /// What the effect could not do, in today's words.
+    /// What the effect could not do, for people.
     Execution(String),
     /// A delegated start whose account lost its room before the prompt went out. It waits
     /// again inside the same attempt and never reaches the outbox.
@@ -80,7 +80,7 @@ impl Failure {
     }
 }
 
-/// An error with its cause, which many of today's errors keep out of their message.
+/// An error with its cause, which many errors keep out of their message.
 #[must_use]
 pub fn describe(error: &Error) -> String {
     let cause = match error {

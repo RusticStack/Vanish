@@ -3,7 +3,7 @@
 import { View } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { SettingsNav } from "../features/settings/Nav";
-import { AgentNewsNotice, MachineWarningButton, Sidebar, UndoNotice } from "../features/sidebar";
+import { AgentNewsNotice, lastUndo, MachineWarningButton, Sidebar, UndoNotice } from "../features/sidebar";
 import { Button } from "../ui";
 import { Brand } from "./brand/Brand";
 import { runCommand } from "./commands";
@@ -11,6 +11,7 @@ import { shortcutFor } from "./keys/engine";
 import { canGoBack, canGoForward, goBack, goForward, leaveUtility, navigate, route } from "./navigation";
 import { setting } from "./settings";
 import { Slot } from "./Slot";
+import { UpdateNotice } from "./UpdateNotice";
 
 /** Toggle and brand: at the sidebar's top, or in the main bar while it is closed. */
 export function BrandCorner() {
@@ -48,6 +49,8 @@ function Footer() {
         <Button variant="ghost" size="sm" icon="arrow-left" label="Back" onPress={leaveUtility} />
       </If>
       <View class="min-w-0 flex-1 flex-row"><UndoNotice /></View>
+      {/* The way back is offered for seconds, and both do not fit. */}
+      <If when={!lastUndo()}><UpdateNotice /></If>
       <MachineWarningButton />
     </View>
   );

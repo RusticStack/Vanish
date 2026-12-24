@@ -1,6 +1,5 @@
-//! Whether a file restore would reach only the thread's own work
-//! (`CheckpointRestoreSafety.ts`). Checkpoints restore whole checkouts, which may have become
-//! shared. Reads the file system, so it runs on a blocking thread.
+//! Whether a file restore would reach only the thread's own work. Checkpoints restore whole
+//! checkouts, which may have become shared. Reads the file system, so it runs on a blocking thread.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

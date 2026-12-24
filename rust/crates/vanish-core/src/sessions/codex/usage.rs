@@ -1,5 +1,5 @@
-//! Token usage of a native thread's turns (`CodexTurnTokenUsage.ts`). Codex reports the
-//! thread's running total and the last response's share; a turn's usage is what was added.
+//! Token usage of a native thread's turns. Codex reports the thread's running total and the last
+//! response's share; a turn's usage is what was added.
 
 use std::collections::HashMap;
 

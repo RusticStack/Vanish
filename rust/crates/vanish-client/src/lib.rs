@@ -67,7 +67,7 @@ pub use ports::ForwardedPort;
 pub use reach::{Found, Reach, Trouble, is_tailnet};
 pub use shell::{ChatList, ProjectShell, Projects, ThreadShell, Threads};
 pub use snapshot::{ChatSnapshot, PendingMessage, ServerSnapshot};
-pub use transfers::{AssetAddress, SaveStep};
+pub use transfers::{AssetAddress, Piece, SaveStep};
 /// The protocol's types, as this crate's snapshots use them.
 pub use vanish_contracts as contracts;
 pub use vanish_contracts::ServerConfig;

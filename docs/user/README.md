@@ -15,6 +15,7 @@ There is no account to make for Vanish. Your projects and chats stay on the comp
 
 ## All pages
 
+- [Install and update](installing.md): Windows, Linux and the phone.
 - [Accounts](accounts.md): install an agent, sign in, use several accounts, choose models.
 - [Usage](usage.md): limits of your plans, and what your work would cost.
 - [Chats](chats.md): start a chat, permissions, attachments, follow-ups, plans, rewinding, side chats.
@@ -22,6 +23,7 @@ There is no account to make for Vanish. Your projects and chats stay on the comp
 - [Files and Git](files-and-git.md): read and edit files, review changes, commit, push, worktrees, pull requests.
 - [Terminal](terminal.md): terminals, project actions, dev servers.
 - [Browser](browser.md): look at pages beside a chat and send notes about them.
+- [Devices](devices.md): see and control an Android emulator or phone beside a chat.
 - [Workflows and scheduled tasks](workflows.md): work that starts by itself, with the file format.
 - [Project file](project-file.md): what `vanish.json` in a project can set.
 - [Secrets and tools](secrets-and-tools.md): keys, MCP servers, skills, and what agents can do in Vanish.

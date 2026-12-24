@@ -376,6 +376,8 @@ export interface SidebarMenu {
   autoSettles: boolean;
   /** A single thread can move to another project. */
   canMove: boolean;
+  /** A single thread can go on on another computer. */
+  canMoveAway: boolean;
   /** The folder of a single chat without a project can become one. */
   canBecomeProject: boolean;
 }
@@ -727,6 +729,10 @@ export interface SidebarModule {
   menu(chats: (SidebarChat)[]): SidebarMenu | null;
   /** Moves a thread to a project of its server. The conversation goes along, files stay in their folder. */
   moveToProject(server: string, thread: string, project: string): Promise<void>;
+  /** The computers a thread could go on on, and why not on some of them. */
+  places(server: string, thread: string): Promise<(import("./composer").ComposerHandoffPlace)[]>;
+  /** Starts to move a thread to another computer, with its conversation and its files. */
+  moveAway(server: string, thread: string, environment: string, project: string | null): Promise<void>;
   /** Makes a project of the folder in which a thread without one works. */
   becomeProject(server: string, thread: string): Promise<void>;
   /** The hover card of a thread; null when it is gone. */
@@ -935,7 +941,7 @@ export const Sidebar: SidebarModule = {
   keys: () => [], row: () => null, onChange: none, summary: () => ({ empty: "loading" }), onSummary: none, projects: () => [], onProjects: none,
   setOptions() {}, tick() {}, menu: () => null, details: () => null, snoozes: () => [], run: done, undo: done, next: () => null,
   dropTarget: () => null, drop: done, dropProject: () => null, canSnoozeGroup: () => false, runGroup: done, editGroup: done, iconProblem: () => null, lookForPicture: done, pictureFailed() {},
-  search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
+  search: () => [], recent: () => [], latest: () => null, searchProjects: () => [], rank: () => [], moveToProject: done, places: async () => [], moveAway: done, becomeProject: done, searchesMessages: () => false, searchMessages: async () => true, setProjectPinned: done,
 };
 
 // The chats, agents and servers beside a chat.
@@ -964,6 +970,10 @@ export interface FamilyRow {
   kind: FamilyKind;
   /** The chat a press opens; null when there is none. */
   thread?: string | null;
+  /** The server of that chat, when it is not the one of the chat it belongs to. */
+  server?: string | null;
+  /** The name of the other computer on which an agent works. */
+  computer?: string | null;
   title: string;
   /** Whose agent it is. */
   provider?: Provider | null;

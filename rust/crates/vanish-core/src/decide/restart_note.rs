@@ -1,5 +1,4 @@
-//! Which runs a restart may continue from, and which lost work its note reports (the pure parts
-//! of `RestartBackgroundNote.ts`). Package C.
+//! Which runs a restart may continue from, and which lost work its note reports.
 
 use vanish_contracts::{
     DateTimeUtc, OrchestrationV2AppThread, OrchestrationV2AppThreadSettledOverride as Settled,

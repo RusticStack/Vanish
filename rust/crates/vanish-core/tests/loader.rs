@@ -17,7 +17,7 @@ use vanish_core::model::{
 };
 use vanish_core::testing::{Fixture, compare, diff, differences, is_placeholder, outbox_snapshot};
 
-/// What the contract types change on the way through, all of it also done by TypeScript when it
+/// What the contract types change on the way through, all of it also done by the original when it
 /// reads a stored value: decoding defaults and spellings of older rows.
 const CONTRACT_CHANGES: [&str; 9] = [
     ".pendingBackgroundTasks: not in the recording: []",
@@ -31,7 +31,7 @@ const CONTRACT_CHANGES: [&str; 9] = [
     ".linkedPullRequest.host: missing, expected \"github.com\"",
 ];
 
-/// What some TypeScript tests fed in on purpose: a field no schema has, and untrimmed text.
+/// What some recorded tests fed in on purpose: a field no schema has, and untrimmed text.
 const TEST_EXTRAS: [&str; 3] = [
     "$.payload.openedAt: missing",
     "$.event.node.extra: missing",
@@ -119,7 +119,7 @@ fn check_state_rows(fixture: &Fixture, failures: &mut Failures) {
                     continue;
                 }
             };
-            // Rows with today's columns are converted, not copied.
+            // Rows with the original's columns are converted, not copied.
             if matches!(table, "effect_outbox" | "projection_projects") {
                 continue;
             }
