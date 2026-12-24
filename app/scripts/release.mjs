@@ -73,7 +73,8 @@ function checksum(file) {
   });
 }
 
-/** An update must have the key of the app it replaces, so a debug key must never get out. */
+/** Android takes an update only with the key of the app it replaces. This is that key's certificate. */
+const CERTIFICATE = "6fbc6d584c546c4b51a6a5e8d85cfa075631cfbad44b3400179eee2c4bf945ce";
 function checkKey(apk) {
   const tools = join(process.env.ANDROID_HOME ?? "", "build-tools");
   const newest = existsSync(tools) && readdirSync(tools).sort((a, b) => a.localeCompare(b, "en", { numeric: true })).at(-1);
@@ -81,7 +82,8 @@ function checkKey(apk) {
   const java = join(process.env.JAVA_HOME ?? "", "bin/java");
   const said = spawnSync(java, ["-jar", join(tools, newest, "lib/apksigner.jar"), "verify", "--print-certs", apk], { encoding: "utf8" });
   if (said.status !== 0) stop(`The APK is not signed right:\n${said.stderr}${said.error ?? ""}`);
-  if (/CN=Android Debug/i.test(said.stdout)) stop("The APK is signed with a debug key. ANDROID_KEYSTORE must name the release key.");
+  const keys = [...said.stdout.matchAll(/certificate SHA-256 digest: ([0-9a-f]{64})/g)].map((match) => match[1]);
+  if (keys.length === 0 || keys.some((key) => key !== CERTIFICATE)) stop(`The APK has another key than the release key, so no phone would take it as an update. ANDROID_KEYSTORE must name the release key.\n${said.stdout}`);
 }
 
 /** Runs a line of bash in WSL, with files of this computer as what it reads and writes. */
