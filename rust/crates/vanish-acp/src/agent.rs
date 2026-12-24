@@ -222,7 +222,10 @@ pub(crate) async fn handshake(
         limit: options.timeouts.startup,
     };
     let agent = startup
-        .call("initialize", initialize_params(&options.client, options.serves_files))
+        .call(
+            "initialize",
+            initialize_params(&options.client, options.serves_files),
+        )
         .await?;
     if let Some(method) = options.launch.auth_method {
         startup

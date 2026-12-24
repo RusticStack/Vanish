@@ -10,7 +10,7 @@ import { ProgramRow } from "../accounts/program";
 import { SignInRow } from "../accounts/sign-in";
 import { accountsData } from "../accounts/source";
 import { programNames } from "../accounts/words";
-import { choicesOf, planOf, reportTotals, totalsText } from "../orca/plan";
+import { choicesOf, openChatsOf, planOf, reportTotals, totalsText } from "../orca/plan";
 import { orcaData } from "../orca/source";
 
 type Step = "agents" | "orca" | "project";
@@ -27,7 +27,7 @@ const isReady = (account: Account) => account.enabled && account.installed && ac
 
 function AgentRow(props: { server: string; account: Account }) {
   const data = accountsData();
-  const state = computed(() => (!props.account.installed ? "missing" : !props.account.enabled ? "off" : "here"));
+  const state = computed(() => (props.account.status === "checking" ? "here" : !props.account.installed ? "missing" : !props.account.enabled ? "off" : "here"));
   // The vendor's own account goes by the program's name here; one the owner added keeps its name.
   const title = () => (props.account.builtIn ? programNames[props.account.provider] : props.account.name);
   return (
@@ -60,7 +60,7 @@ function Agents(props: { server: string }) {
   return (
     <ScrollArea class="max-h-96 rounded-lg border border-border bg-card">
       {phase() === "ready" ? (
-        <Each of={rows()} key={(account) => account.id}>
+        <Each of={rows()} key={(account) => `${props.server}/${account.id}`}>
           {(account) => <AgentRow server={props.server} account={account()} />}
         </Each>
       ) : phase() === "failed" ? (
@@ -89,7 +89,7 @@ function Found(props: { icon: IconName; text: string }) {
 function FromOrca(props: { copies: boolean; onCopies: (on: boolean) => void }) {
   const data = orcaData();
   const plan = computed(() => (data.scan() ? planOf(data.scan()!, new Map()) : null));
-  const open = () => (data.scan()?.chats ?? []).filter((chat) => chat.open && chat.provider !== "antigravity" && chat.historyOnly === undefined).length;
+  const open = () => (data.scan() ? openChatsOf(data.scan()!).length : 0);
   const signIns = () => (data.scan()?.accounts ?? []).filter((account) => account.needsSignIn).length;
   const stage = computed(() => (data.progress() ? "moving" : data.report() ? "done" : plan() ? "found" : "looking"));
   const result = () => (data.report() ? reportTotals(data.report()!) : null);
@@ -163,7 +163,7 @@ export function FirstRun() {
     const scan = untracked(() => orca.scan());
     if (!scan) return;
     const switched = new Map<string, boolean>();
-    if (untracked(copies)) for (const chat of scan.chats) if (chat.open && chat.provider !== "antigravity" && chat.historyOnly === undefined) switched.set(chat.key, true);
+    if (untracked(copies)) for (const chat of openChatsOf(scan)) switched.set(chat.key, true);
     void attempt("Could not move over from Orca", () => orca.move(choicesOf(scan, switched, planOf(scan, switched))));
   };
 

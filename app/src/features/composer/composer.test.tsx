@@ -373,3 +373,32 @@ test("a reply quotes the answer, and the next key goes on below it", async () =>
   await app.keyboard.press("x");
   expect(text(app)!.endsWith("\n\nx")).toBe(true);
 });
+
+test("of a chat and its side chat, the one used last has the shortcuts", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.press("label:Toggle right panel");
+  await app.waitFor("Open a surface");
+  await app.keyboard.press("s");
+  await app.waitUntil(() => app.count(message) === 2);
+  expect(sentOf(app, "startSideChat")).toEqual([""]);
+  await app.wait(100);
+  await app.keyboard.press("y");
+  expect(app.value(`${message} >> nth=1`)).toBe("y");
+  await change(app, { thread: "queue", ask: "command" });
+  await app.waitFor("id:request");
+  await app.wait(2000);
+  await app.keyboard.press("alt+1");
+  await app.wait(100);
+  expect(sentOf(app, "decide").length).toBe(0);
+  await app.type(`${message} >> nth=0`, "z");
+  await app.wait(2000);
+  await app.keyboard.press("alt+1");
+  await app.waitUntil(() => sentOf(app, "decide").length === 1);
+  await openChat(app, "Seed the database with sample orchards");
+  await openChat(app, "Refactor the event queue");
+  await app.waitUntil(() => app.count(message) === 2);
+  await app.wait(100);
+  await app.keyboard.press("w");
+  expect(app.value(`${message} >> nth=0`)).toBe("zw");
+});
