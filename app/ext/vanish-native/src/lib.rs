@@ -4,6 +4,8 @@
 //!
 //! Live data goes through `live`; README.md shows how an area adds its own module.
 
+#[cfg(target_os = "android")]
+mod android;
 mod accounts;
 mod alerts;
 mod ask;
@@ -32,12 +34,15 @@ mod usage;
 mod workflows;
 mod work;
 
+#[cfg(not(target_os = "android"))]
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use nsh_core::prelude::*;
-use vanish_client::{Mode, Options, Quiet, Wake};
+#[cfg(not(target_os = "android"))]
+use vanish_client::{Mode, Quiet};
+use vanish_client::{Options, Wake};
 
 /// How many log lines TSX is given.
 const RECENT: usize = 100;
@@ -71,8 +76,13 @@ fn native(registry: &mut Registry) {
     terminal::register(registry);
     usage::register(registry);
     workflows::register(registry);
+    #[cfg(target_os = "android")]
+    registry.module::<android::Background>();
+    #[cfg(target_os = "android")]
+    registry.module::<android::Background>();
 }
 
+#[cfg(not(target_os = "android"))]
 thread_local! {
     static ONLINE: Cell<bool> = const { Cell::new(true) };
 }
@@ -111,6 +121,11 @@ impl Live {
             cache_dir: folder(nsh_core::cache_dir()).map(|dir| dir.join("client")),
             ..Options::default()
         })?;
+        if cfg!(target_os = "android") {
+            // A phone runs no server of its own; android.rs connects to the one that was named.
+            machines::do_without();
+            return Ok(());
+        }
         let named = asked("VANISH_SERVER");
         if named.is_none() {
             machines::start(folder(nsh_core::data_dir()));
@@ -128,15 +143,18 @@ impl Live {
 
     /// Whether any window can be seen. While none can, less is followed.
     pub fn set_visible(visible: bool) {
-        let mode = if visible {
-            Mode::Foreground
-        } else if cfg!(any(target_os = "android", target_os = "ios")) {
-            Mode::Background(Quiet::default())
-        } else {
-            Mode::Minimized
-        };
+        // A phone's connection is shared with its service, which also sets the timing.
+        #[cfg(target_os = "android")]
+        android::set_visible(visible);
+        #[cfg(not(target_os = "android"))]
         if let Some(client) = live::client() {
-            client.set_mode(mode);
+            client.set_mode(if visible {
+                Mode::Foreground
+            } else if cfg!(target_os = "ios") {
+                Mode::Background(Quiet::default())
+            } else {
+                Mode::Minimized
+            });
         }
     }
 
@@ -150,6 +168,10 @@ impl Live {
 
     /// Whether there is a network at all.
     pub fn set_online(online: bool) {
+        // On a phone a network alone is not enough: Tailscale has to be up too.
+        #[cfg(target_os = "android")]
+        android::set_online(online);
+        #[cfg(not(target_os = "android"))]
         if let Some(client) = live::client()
             && ONLINE.replace(online) != online
         {
