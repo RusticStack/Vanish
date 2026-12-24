@@ -7,17 +7,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
+use vanish_assets::Assets;
 use vanish_contracts::{
     OrchestrationV2AppThread, ProjectId, ProviderInstanceId, Redacted, RuntimeMode, ThreadId,
 };
 use vanish_core::decide::policy::PolicyHost;
-use vanish_assets::Assets;
 use vanish_core::effects::{
     Hold, Host, PromptCommandResult, RepositoryFolder, TitleRequest, WorkspaceFailure,
 };
-use vanish_core::model::{
-    AppContextNote, BoxFuture, Error, ProjectRecord, SettingsSource as _,
-};
+use vanish_core::model::{AppContextNote, BoxFuture, Error, ProjectRecord, SettingsSource as _};
 use vanish_git::broadcaster::Broadcaster;
 use vanish_git::status::StatusHost as _;
 use vanish_preview::Preview;
@@ -364,10 +362,7 @@ impl Host for CoreHost {
         })
     }
 
-    fn app_context<'a>(
-        &'a self,
-        _thread_id: &'a ThreadId,
-    ) -> BoxFuture<'a, Vec<AppContextNote>> {
+    fn app_context<'a>(&'a self, _thread_id: &'a ThreadId) -> BoxFuture<'a, Vec<AppContextNote>> {
         Box::pin(std::future::ready(Vec::new()))
     }
 
@@ -453,10 +448,7 @@ impl Host for CoreHost {
         })
     }
 
-    fn cleanup_previews<'a>(
-        &'a self,
-        thread_id: &'a ThreadId,
-    ) -> BoxFuture<'a, Result<(), Error>> {
+    fn cleanup_previews<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, Result<(), Error>> {
         self.preview.close_thread(thread_id.as_str());
         Box::pin(std::future::ready(Ok(())))
     }

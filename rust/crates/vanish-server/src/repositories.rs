@@ -40,7 +40,12 @@ impl Repositories {
     }
 
     /// Runs until the server stops.
-    pub(crate) async fn run(&self, records: Records, streams: Arc<CoreStreams>, projects: Projects) {
+    pub(crate) async fn run(
+        &self,
+        records: Records,
+        streams: Arc<CoreStreams>,
+        projects: Projects,
+    ) {
         loop {
             self.wanted.notified().await;
             let listed = match records.store.read(reads::projects).await {
@@ -50,8 +55,10 @@ impl Repositories {
                     continue;
                 }
             };
-            let listed: Vec<_> =
-                listed.into_iter().filter(|project| project.deleted_at.is_none()).collect();
+            let listed: Vec<_> = listed
+                .into_iter()
+                .filter(|project| project.deleted_at.is_none())
+                .collect();
             let mut looks = JoinSet::new();
             for project in &listed {
                 let folder = project.workspace_root.clone();
@@ -61,7 +68,9 @@ impl Repositories {
                 let identities = Arc::clone(&self.identities);
                 looks.spawn_blocking(move || {
                     let before = identities.known(&folder).flatten();
-                    identities.resolve(&folder, false).is_ok_and(|now| now != before)
+                    identities
+                        .resolve(&folder, false)
+                        .is_ok_and(|now| now != before)
                 });
             }
             while let Some(changed) = looks.join_next().await {

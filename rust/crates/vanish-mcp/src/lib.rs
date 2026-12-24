@@ -47,12 +47,12 @@ use vanish_workflows::tasks::ScheduledTasks;
 use vanish_workflows::workflow::Workflows;
 
 use caller::Call;
-use catalog::{Audience, Catalog};
+use catalog::{Audience, Catalog, When};
 use error::{Failure, ToolError};
 use exposure::{TOOL_CALL, TOOL_SEARCH};
 use gateway::Gateway;
 pub use gateway::relay::PREFIX as RELAY;
-use host::Host;
+use host::{BrowserAnswer, Host};
 use protocol::{Active, Cancel};
 use token::{Asker, Tokens};
 
@@ -61,6 +61,14 @@ use token::{Asker, Tokens};
 pub struct Caller {
     pub asker: Asker,
     pub cancel: Cancel,
+}
+
+/// What a tool gives back.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Answer {
+    /// Shown to the model as JSON.
+    Value(Value),
+    Browser(BrowserAnswer),
 }
 
 /// The services behind the tools, which the server shares with its clients' methods.
@@ -173,14 +181,17 @@ impl Mcp {
             .env()
             .store
             .read(move |conn| vanish_core::read::thread_shell(conn, &id));
-        let subagent = shell.await.ok().flatten().is_some_and(|shell| {
-            shell.lineage.relationship_to_parent == Some(Relationship::Subagent)
-        });
+        let shell = shell.await.ok().flatten();
         Audience {
             chat: true,
             background_wait: driver
                 .is_some_and(|driver| matches!(driver.as_str(), "claudeAgent" | "antigravity")),
-            subagent,
+            subagent: shell.as_ref().is_some_and(|shell| {
+                shell.lineage.relationship_to_parent == Some(Relationship::Subagent)
+            }),
+            browser: shell.is_some_and(|shell| {
+                tools::browser_for(&*self.host, &settings, &shell.project_id).is_some()
+            }),
             ..everyone
         }
     }
@@ -194,7 +205,7 @@ impl Mcp {
         caller: &Caller,
         name: &str,
         arguments: Map<String, Value>,
-    ) -> Result<Value, ToolError> {
+    ) -> Result<Answer, ToolError> {
         let unknown = || ToolError::Arguments(format!("Tool '{name}' not found"));
         let tool = self.catalog.get(name).ok_or_else(unknown)?;
         if name == TOOL_CALL {
@@ -220,7 +231,7 @@ impl Mcp {
         caller: &Caller,
         tool: &catalog::Tool,
         arguments: Map<String, Value>,
-    ) -> Result<Value, ToolError> {
+    ) -> Result<Answer, ToolError> {
         if tool.needs_chat() && caller.asker.chat().is_none() {
             return Err(Failure::new(
                 Code::ThreadCredentialRequired,
@@ -238,14 +249,21 @@ impl Mcp {
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             let audience = self.audience(&caller.asker).await;
-            return Ok(exposure::search(&self.catalog, audience, query));
+            return Ok(Answer::Value(exposure::search(
+                &self.catalog,
+                audience,
+                query,
+            )));
         }
         let call = Call {
             mcp: self,
             caller,
             tool,
         };
-        call.run(arguments).await
+        if tool.when == Some(When::Browser) {
+            return call.browse(arguments).await.map(Answer::Browser);
+        }
+        call.run(arguments).await.map(Answer::Value)
     }
 }
 

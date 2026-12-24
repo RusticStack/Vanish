@@ -86,7 +86,10 @@ fn query(query: &str, name: &str) -> Option<String> {
 /// The rows of a chat before the ones a client has.
 async fn history(server: &Server, id: Option<ThreadId>, cursor: String) -> Response<Body> {
     let refused = |status, tag: &str, code: &str, reason: &str| {
-        json_response(status, &json!({ "_tag": tag, "code": code, "reason": reason }))
+        json_response(
+            status,
+            &json!({ "_tag": tag, "code": code, "reason": reason }),
+        )
     };
     let missing = || {
         let tag = "EnvironmentResourceNotFoundError";
@@ -94,14 +97,21 @@ async fn history(server: &Server, id: Option<ThreadId>, cursor: String) -> Respo
     };
     let Some(id) = id else { return missing() };
     let store = &server.records.store;
-    let page = store.read(move |conn| vanish_core::read::history_page(conn, &id, &cursor)).await;
+    let page = store
+        .read(move |conn| vanish_core::read::history_page(conn, &id, &cursor))
+        .await;
     let error = match page.map(serde_json::to_value) {
         Ok(Ok(page)) => return json_response(StatusCode::OK, &page),
         Ok(Err(error)) => error.to_string(),
         Err(Error::ThreadNotFound { .. }) => return missing(),
         Err(Error::InvalidHistoryCursor) => {
             let tag = "EnvironmentRequestInvalidError";
-            return refused(StatusCode::BAD_REQUEST, tag, "invalid_request", "invalid_history_cursor");
+            return refused(
+                StatusCode::BAD_REQUEST,
+                tag,
+                "invalid_request",
+                "invalid_history_cursor",
+            );
         }
         Err(error) => error.to_string(),
     };
@@ -132,7 +142,13 @@ async fn hook(
     token: String,
 ) -> Response<Body> {
     let (head, body) = request.into_parts();
-    let known = [Method::GET, Method::POST, Method::PUT, Method::PATCH, Method::HEAD];
+    let known = [
+        Method::GET,
+        Method::POST,
+        Method::PUT,
+        Method::PATCH,
+        Method::HEAD,
+    ];
     if !known.contains(&head.method) {
         return empty(StatusCode::NOT_FOUND);
     }

@@ -34,8 +34,13 @@ Options of browser setup:
 
 #[derive(Debug, PartialEq, Eq)]
 enum Command {
-    Serve { options: Options, with_parent: bool },
-    BrowserSetup { base_dir: Option<PathBuf> },
+    Serve {
+        options: Options,
+        with_parent: bool,
+    },
+    BrowserSetup {
+        base_dir: Option<PathBuf>,
+    },
     /// Connects one agent to a server behind a socket file.
     #[cfg(unix)]
     McpBridge,
@@ -194,7 +199,9 @@ fn set_browser_up(base_dir: Option<PathBuf>) -> ExitCode {
 
 #[cfg(unix)]
 fn mcp_bridge() -> ExitCode {
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build();
     match runtime.and_then(|runtime| runtime.block_on(vanish_mcp::bridge::run())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

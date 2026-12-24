@@ -62,7 +62,7 @@ renewed in the background: the first request after the end of a token renews it.
 
 ## Later
 
-`preview_*`, `html_preview`, `html_render`, `device_*`; other machines (`environmentId` and
+`html_preview`, `html_render`, `device_*`; other machines (`environmentId` and
 `vanish_environment_link*`, `vanish_thread_handoff`); signing in to the user's MCP servers for
 agents where the server has no address (the bridge); servers that are programs, started only when
 they are used.

@@ -12,12 +12,12 @@ use vanish_core::sessions::instructions::{
 };
 use vanish_core::sessions::presentation::VANISH_TOOLS;
 use vanish_core::testing::renamed;
-use vanish_mcp::catalog::{Audience, Catalog};
+use vanish_mcp::catalog::{Audience, Catalog, When};
 use vanish_mcp::exposure::{Exposure, TOOL_CALL, TOOL_SEARCH, list};
 
 /// The tools whose text says less than it did, for what this server does not have: another
 /// machine, the store of workflows, and the origins only other machines set.
-const SHORTER: [(&str, &[&str]); 8] = [
+const SHORTER: [(&str, &[&str]); 10] = [
     ("delegate_task", &["target"]),
     ("create_threads", &["threads"]),
     ("vanish_thread_launch", &["delegatedFrom", "workflowRun"]),
@@ -26,7 +26,35 @@ const SHORTER: [(&str, &[&str]); 8] = [
     ("vanish_project_clone", &["description"]),
     ("vanish_environment_read", &["description"]),
     ("orchestrator_capabilities", &[]),
+    // The way to show a result is not here yet, and every tab is a tab of this server.
+    ("preview_evaluate", &["description"]),
+    ("vanish_preview_list", &["description"]),
 ];
+
+/// The bounds of a schema in the words `tools.json` keeps to: whole numbers without
+/// `exclusive…`, and no pattern, which only asked for text without spaces around it.
+fn plain(mut schema: Value) -> Value {
+    if let Some(items) = schema.as_array_mut() {
+        items.iter_mut().for_each(|item| *item = plain(item.take()));
+    }
+    if let Some(fields) = schema.as_object_mut() {
+        fields
+            .values_mut()
+            .for_each(|field| *field = plain(field.take()));
+        if fields.get("type").is_some_and(Value::is_string) {
+            fields.shift_remove("pattern");
+            for (exclusive, bound, step) in [
+                ("exclusiveMinimum", "minimum", 1),
+                ("exclusiveMaximum", "maximum", -1),
+            ] {
+                if let Some(limit) = fields.shift_remove(exclusive) {
+                    fields.insert(bound.to_owned(), (limit.as_i64().unwrap() + step).into());
+                }
+            }
+        }
+    }
+    schema
+}
 
 const EVERYONE: Audience = Audience {
     chat: true,
@@ -34,6 +62,7 @@ const EVERYONE: Audience = Audience {
     subagent: false,
     thread_groups: true,
     workflows: true,
+    browser: true,
 };
 
 fn names(catalog: &Catalog) -> BTreeSet<&str> {
@@ -76,7 +105,8 @@ fn the_wording_is_kept() {
         for (key, was) in before {
             if key != "environmentId" && !shorter.contains(&key.as_str()) {
                 assert_eq!(
-                    *was, now["inputSchema"]["properties"][key],
+                    plain(was.clone()),
+                    now["inputSchema"]["properties"][key],
                     "{key} of {name}"
                 );
             }
@@ -180,7 +210,8 @@ fn every_tool_does_something() {
     for tool in Catalog::load().unwrap().all() {
         let own = [TOOL_SEARCH, TOOL_CALL].contains(&tool.name.as_str());
         assert!(
-            own || arms.contains(&format!("\"{}\" =>", tool.name)),
+            own || tool.when == Some(When::Browser)
+                || arms.contains(&format!("\"{}\" =>", tool.name)),
             "{}",
             tool.name
         );
@@ -203,7 +234,7 @@ fn the_lists_stay_small() {
         bytes(Exposure::Proxy),
     );
     println!("all {all}, direct {direct}, proxy {proxy}");
-    assert!(all < 47_500, "{all}");
+    assert!(all < 58_600, "{all}");
     assert!(direct < 2_800, "{direct}");
     assert!(proxy < 4_000, "{proxy}");
 }

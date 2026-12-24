@@ -21,6 +21,9 @@ pub enum When {
     Workflows,
     /// The tool acts for the chat that calls it, which a program from outside does not have.
     Chat,
+    /// The browser agents share with the user, where there is one and the setting
+    /// `enableAgentBrowserAccess` lets them. Such a tool is refused without it.
+    Browser,
 }
 
 /// What of the caller and the settings [`When`] asks about.
@@ -31,6 +34,7 @@ pub struct Audience {
     pub subagent: bool,
     pub thread_groups: bool,
     pub workflows: bool,
+    pub browser: bool,
 }
 
 impl When {
@@ -41,6 +45,7 @@ impl When {
             Self::ThreadGroups => audience.thread_groups,
             Self::Workflows => audience.workflows,
             Self::Chat => audience.chat,
+            Self::Browser => audience.browser,
         }
     }
 }
@@ -64,7 +69,10 @@ impl Tool {
     /// Whether the tool is about the calling chat and can do nothing without one.
     #[must_use]
     pub fn needs_chat(&self) -> bool {
-        matches!(self.when, Some(When::Chat | When::BackgroundWait))
+        matches!(
+            self.when,
+            Some(When::Chat | When::BackgroundWait | When::Browser)
+        )
     }
 
     /// The arguments the tool takes.

@@ -24,7 +24,7 @@ use crate::error::ToolError;
 use crate::exposure::{self, Exposure};
 use crate::gateway::relay;
 use crate::token::Asker;
-use crate::{Caller, Mcp};
+use crate::{Answer, Caller, Mcp};
 
 pub const EXPOSURE_HEADER: &str = "x-vanish-tool-exposure";
 pub const DIRECT_HEADER: &str = "x-vanish-direct-tools";
@@ -517,19 +517,18 @@ fn internal(id: &Value) -> String {
 }
 
 /// The answer to `tools/call`.
-fn envelope(id: &Value, outcome: Result<Value, ToolError>, extras: Map<String, Value>) -> Value {
-    let (text, structured, is_error) = match outcome {
+fn envelope(id: &Value, outcome: Result<Answer, ToolError>, extras: Map<String, Value>) -> Value {
+    let text = |text: String| json!([{"type": "text", "text": text}]);
+    let (content, structured, is_error) = match outcome {
         Err(ToolError::Arguments(message)) => return failure(id, INVALID_PARAMS, &message),
-        Ok(value) => (value.to_string(), Some(value), false),
-        Err(ToolError::Text(text)) => (text, None, true),
-        Err(ToolError::Json(value)) => (value.to_string(), None, true),
-        Err(ToolError::Failure(failure)) => (failure.json().to_string(), None, true),
+        Ok(Answer::Value(value)) => (text(value.to_string()), Some(value), false),
+        Ok(Answer::Browser(answer)) => (answer.content.into(), answer.structured, answer.is_error),
+        Err(ToolError::Text(message)) => (text(message), None, true),
+        Err(ToolError::Json(value)) => (text(value.to_string()), None, true),
+        Err(ToolError::Failure(failure)) => (text(failure.json().to_string()), None, true),
     };
     let mut result = extras;
-    result.insert(
-        "content".to_owned(),
-        json!([{"type": "text", "text": text}]),
-    );
+    result.insert("content".to_owned(), content);
     if let Some(value) = structured.filter(Value::is_object) {
         result.insert("structuredContent".to_owned(), value);
     }

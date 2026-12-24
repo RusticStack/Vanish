@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
+use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use vanish_contracts::{
     EnvironmentId, ExecutionEnvironmentDescriptor, HostPressure, HostResourcesSnapshot, ProjectId,
@@ -14,8 +15,13 @@ use vanish_core::model::BoxFuture;
 use vanish_core::pulls::PullRequests;
 use vanish_core::sessions::Sessions;
 use vanish_github::pull::{PullRef, PullRequest};
-use vanish_mcp::host::{AgentConfig, Bridge, ConfigFormat, Fresh, Host, Saved, SecretError};
+use vanish_mcp::host::{
+    AgentConfig, Bridge, Browser, BrowserAnswer, ConfigFormat, Fresh, Host, Saved, SecretError,
+};
+use vanish_mcp::token::Origin;
+use vanish_preview::{Preview, ToolCaller, ToolContent};
 use vanish_providers::registry::Providers;
+use vanish_workspace::attachments::thread_segment;
 
 use super::secret_requests::{self, SecretRequests};
 use super::source::Source;
@@ -31,6 +37,7 @@ pub(crate) struct ToolHost {
     pub(crate) pulls: PullRequests,
     pub(crate) machine: Arc<Machine>,
     pub(crate) secrets: Arc<SecretRequests>,
+    pub(crate) preview: Preview,
     /// As it was at the start; only the name can change.
     pub(crate) descriptor: ExecutionEnvironmentDescriptor,
     /// Not there when the server listens on a socket file only.
@@ -43,7 +50,42 @@ fn told(error: &SecretRequestError) -> SecretError {
     SecretError(error.to_string())
 }
 
+impl Browser for ToolHost {
+    fn call<'a>(
+        &'a self,
+        origin: &'a Origin,
+        tool: &'a str,
+        input: Value,
+    ) -> BoxFuture<'a, BrowserAnswer> {
+        let caller = ToolCaller {
+            environment_id: self.environment.id.clone(),
+            thread_id: origin.thread_id.clone(),
+            session: origin.instance_id.to_string(),
+            attachments: thread_segment(origin.thread_id.as_str())
+                .unwrap_or_else(|| "preview".to_owned()),
+        };
+        Box::pin(async move {
+            let answer = self.preview.tool(&caller, tool, input).await;
+            let part = |part| match part {
+                ToolContent::Text(text) => json!({"type": "text", "text": text}),
+                ToolContent::Image(png) => {
+                    json!({"type": "image", "data": png, "mimeType": "image/png"})
+                }
+            };
+            BrowserAnswer {
+                content: answer.content.into_iter().map(part).collect(),
+                structured: answer.structured,
+                is_error: answer.is_error,
+            }
+        })
+    }
+}
+
 impl Host for ToolHost {
+    fn browser(&self) -> Option<&dyn Browser> {
+        Some(self)
+    }
+
     fn environment_id(&self) -> EnvironmentId {
         self.environment.id.clone()
     }
@@ -92,7 +134,9 @@ impl Host for ToolHost {
     fn checkout_changed(&self, path: &str) {
         let (source, path) = (Arc::downgrade(&self.source), path.to_owned());
         self.runtime.spawn(async move {
-            let Some(source) = Weak::upgrade(&source) else { return };
+            let Some(source) = Weak::upgrade(&source) else {
+                return;
+            };
             if let Err(error) = source.broadcaster.refresh_status(&path, true).await {
                 tracing::debug!(%error, path, "could not read a changed checkout");
             }
@@ -131,7 +175,12 @@ impl Host for ToolHost {
             let snapshot = self.providers.snapshot(account.id());
             let known = configs.iter().any(|own| own.path == path);
             if let Some(snapshot) = snapshot.filter(|_| !known) {
-                configs.push(AgentConfig { agent, driver: snapshot.driver, path, format });
+                configs.push(AgentConfig {
+                    agent,
+                    driver: snapshot.driver,
+                    path,
+                    format,
+                });
             }
         }
         (configs, self.environment.home.clone())
@@ -203,7 +252,10 @@ impl Host for ToolHost {
         value: &'a str,
     ) -> BoxFuture<'a, Result<String, SecretError>> {
         Box::pin(async move {
-            let saved = self.secrets.save_pasted(thread, namespace, key, value.to_owned()).await;
+            let saved = self
+                .secrets
+                .save_pasted(thread, namespace, key, value.to_owned())
+                .await;
             saved.map_err(|error| told(&error))
         })
     }

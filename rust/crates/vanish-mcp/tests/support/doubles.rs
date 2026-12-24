@@ -3,6 +3,7 @@
 use std::io;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -32,7 +33,8 @@ use vanish_git::GitDriver;
 use vanish_github::pull::{Detail, PullRef, PullRequest};
 use vanish_http::{Body, Run, Tailscale, empty};
 use vanish_mcp::Mcp;
-use vanish_mcp::host::{Fresh, Host, Saved, SecretError};
+use vanish_mcp::host::{Browser, BrowserAnswer, Fresh, Host, Saved, SecretError};
+use vanish_mcp::token::Origin;
 use vanish_projects::Enrichment;
 use vanish_settings::settings::Settings;
 use vanish_workflows::host as flows;
@@ -119,6 +121,8 @@ pub struct Double {
     pub secrets: Mutex<Vec<(TurnItemId, String)>>,
     /// The checkouts whose state was asked for again.
     pub looked_at: Mutex<Vec<String>>,
+    /// Whether there is a browser.
+    pub browses: AtomicBool,
 }
 
 impl Double {
@@ -138,6 +142,7 @@ impl Double {
             port: OnceLock::new(),
             secrets: Mutex::default(),
             looked_at: Mutex::default(),
+            browses: AtomicBool::default(),
         }
     }
 
@@ -631,7 +636,31 @@ impl flows::Host for Double {
     fn notify(&self, _: flows::RunEvent) {}
 }
 
+/// Repeats what it was asked, as text and with a picture. Closing a tab fails.
+impl Browser for Double {
+    fn call<'a>(
+        &'a self,
+        origin: &'a Origin,
+        tool: &'a str,
+        input: Value,
+    ) -> BoxFuture<'a, BrowserAnswer> {
+        let asked = json!({ "thread": origin.thread_id, "tool": tool, "input": input });
+        ready(BrowserAnswer {
+            content: vec![
+                json!({ "type": "text", "text": asked.to_string() }),
+                json!({ "type": "image", "data": "AAAA", "mimeType": "image/png" }),
+            ],
+            structured: Some(asked),
+            is_error: tool == "vanish_preview_close",
+        })
+    }
+}
+
 impl Host for Double {
+    fn browser(&self) -> Option<&dyn Browser> {
+        self.browses.load(Ordering::Relaxed).then_some(self)
+    }
+
     fn environment_id(&self) -> EnvironmentId {
         EnvironmentId::new("environment:recorded").unwrap()
     }
@@ -657,6 +686,7 @@ impl Host for Double {
             port: self.port.clone(),
             secrets: Mutex::default(),
             looked_at: Mutex::default(),
+            browses: AtomicBool::default(),
         })
     }
 

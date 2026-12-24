@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use serde_json::Value;
 use vanish_contracts::{
     EnvironmentId, ExecutionEnvironmentDescriptor, HostPressure, HostResourcesSnapshot, ProjectId,
     ProviderDriverKind, ProviderInstanceId, ServerProvider, ThreadId, TurnItemId,
@@ -10,6 +11,8 @@ use vanish_contracts::{
 use vanish_core::dispatch::launch::LaunchHost;
 use vanish_core::model::BoxFuture;
 use vanish_github::pull::{PullRef, PullRequest};
+
+use crate::token::Origin;
 
 /// How new the accounts' states must be.
 #[derive(Debug, Clone, Copy)]
@@ -61,6 +64,24 @@ pub enum Saved {
 #[error("{0}")]
 pub struct SecretError(pub String);
 
+/// What a browser tool answers, in the parts of an MCP result.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BrowserAnswer {
+    pub content: Vec<Value>,
+    pub structured: Option<Value>,
+    pub is_error: bool,
+}
+
+/// The browser agents share with the user (`preview_*`).
+pub trait Browser: Send + Sync {
+    fn call<'a>(
+        &'a self,
+        origin: &'a Origin,
+        tool: &'a str,
+        input: Value,
+    ) -> BoxFuture<'a, BrowserAnswer>;
+}
+
 /// The server's side. Every method reads or does what the user could by hand.
 pub trait Host: Send + Sync + 'static {
     /// The id of this computer in links.
@@ -87,6 +108,11 @@ pub trait Host: Send + Sync + 'static {
 
     /// Set when the server listens on a Unix socket only, as on a computer reached over SSH.
     fn bridge(&self) -> Option<Bridge> {
+        None
+    }
+
+    /// `None`: agents are offered no browser.
+    fn browser(&self) -> Option<&dyn Browser> {
         None
     }
 
