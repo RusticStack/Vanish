@@ -4,6 +4,7 @@ import { computed, effect, signal, Text, untracked, View } from "nsh";
 import type { FoundServer, McpDraft, McpFailure, McpServerRow, McpState } from "vanish-native";
 import { attempt, client, confirm, navigate } from "../../shell/api";
 import { Button, SettingsGroup, SettingsRow, Select } from "../../ui";
+import { DamagedFiles } from "./damaged-file";
 import { PageColumn } from "./page";
 import { ScopeBar } from "./ScopeBar";
 import { scope } from "./scope";
@@ -249,6 +250,7 @@ export function ToolsPage() {
   return (
     <PageColumn>
       <ScopeBar />
+      <DamagedFiles />
       <Each of={serversInView()} key={(server) => server.server}>
         {(server) => (
           <If

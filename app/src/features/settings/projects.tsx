@@ -6,6 +6,7 @@ import { attempt, client, confirm, findProject, navigate, runCommand, type Proje
 import { Badge, Button, cx, EmptyState, focusRing, Icon, Input, ProjectIcon, SettingsGroup, SettingsRow, Switch } from "../../ui";
 import { entryOf } from "./catalogue";
 import { ModelRow } from "./models";
+import { DamagedFiles } from "./damaged-file";
 import { PageColumn } from "./page";
 import { Actions } from "./projects/actions";
 import { Folders, LayoutCommands } from "./projects/folders";
@@ -208,6 +209,7 @@ export function ProjectsPage() {
   return (
     <PageColumn>
       <ScopeBar />
+      <DamagedFiles />
       <If when={chosen().length === 0}><AllProjects /></If>
       <Each of={chosen()} key={(at) => `${at.server}/${at.project}`}>{(at) => <OneProject at={at()} />}</Each>
     </PageColumn>

@@ -118,12 +118,23 @@ fn an_unreadable_file_is_kept_and_refuses_changes() {
     let settings = json_of(&store.get().unwrap());
     assert_eq!(settings["defaultRuntimeMode"], "approval-required");
     assert_eq!(settings["enableAgentBrowserAccess"], false);
-    assert!(store.file_failure().is_some());
+    let mut failure = store.file_failure();
+    assert!(failure.borrow_and_update().is_some());
     let error = store
         .update(&change(json!({"addProjectBaseDirectory": "x"})))
         .unwrap_err();
     assert_eq!(error.operation, ServerSettingsOperation::ReadFile);
     assert_eq!(std::fs::read_to_string(store.path()).unwrap(), "{ broken");
+    // Another fault is told, without the value that is wrong.
+    std::fs::write(store.path(), r#"{"providerInstances": "sk-typed"}"#).unwrap();
+    store.reload().unwrap();
+    assert!(failure.has_changed().unwrap());
+    let told = failure.borrow_and_update().clone().unwrap();
+    assert!(told.contains("expected") && !told.contains("sk-typed"), "{told}");
+    // A repair is told also when the settings stay what they were.
+    std::fs::write(store.path(), "{}").unwrap();
+    store.reload().unwrap();
+    assert_eq!(*failure.borrow_and_update(), None);
 }
 
 #[test]

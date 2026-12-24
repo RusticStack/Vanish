@@ -10,6 +10,7 @@ import { attempt, Page, useNow } from "./accounts/parts";
 import { UpdateAll } from "./accounts/program";
 import { accountsData } from "./accounts/source";
 import { ago } from "./accounts/words";
+import { DamagedFile } from "./damaged-file";
 import { scope, setScope } from "./scope";
 
 /** Below this width the list stands above the details. */
@@ -103,6 +104,7 @@ export function ProvidersPage() {
       }
     >
       <If when={several()}><Tabs variant="segmented" accessibilityLabel="Computer" tabs={servers().map((item) => ({ value: item.server, label: item.connected ? item.label : `${item.label} (offline)` }))} value={id()} onChange={chosen.set} /></If>
+      <If when={server()?.connected}><DamagedFile server={id()} /></If>
       {view() === "none" ? (
         <EmptyState class="min-h-80" icon="server" title="No computer connected" description="Accounts belong to the computer their programs run on." />
       ) : view() === "offline" ? (

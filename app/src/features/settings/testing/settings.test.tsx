@@ -90,13 +90,22 @@ test("servers that differ are shown as mixed and one change makes them the same"
   await app.waitUntil(() => !app.shows("The servers differ. A change goes to all of them."));
 });
 
+test("a damaged settings file is named where its settings are", async () => {
+  const app = await page("worktrees", { settings: { settingsFile: { path: "C:\\Users\\sam\\.vanish\\userdata\\settings.json", message: "expected value at line 3 column 5" } } });
+  await app.waitFor("C:\\Users\\sam\\.vanish\\userdata\\settings.json: expected value at line 3 column 5");
+  await app.openWithUrl("vanish://settings/providers");
+  await app.waitFor("role:button[Open file]");
+});
+
 test("GitHub: not installed, not signed in, then signed in", async () => {
-  const off = { installed: false, signedIn: "unknown" as const };
+  const off = { gitMissing: "Install Git.", installed: false, signedIn: "unknown" as const };
   const out = { installed: true, version: "2.83.1", signedIn: "no" as const };
   const app = await page("source-control", { settings: { github: [off, out, "The server did not answer.", { ...out, signedIn: "yes", account: "octocat" }] } });
   await app.waitFor("The GitHub CLI is not installed");
+  expect(app.shows("Git is not installed")).toBe(true);
   await app.press("role:button[Check again]");
   await app.waitFor("Not signed in to GitHub");
+  expect(app.shows("Git is not installed")).toBe(false);
   await app.press("role:button[Check again]");
   await app.waitFor("Could not check again: The server did not answer.");
   await app.press("role:button[Check again]");

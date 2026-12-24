@@ -30,7 +30,7 @@ export interface ModelChoicesModule {
 }
 
 export type SignedIn = "yes" | "no" | "unknown";
-export interface GitHubState { installed: boolean; version?: string | null; signedIn: SignedIn; account?: string | null; host?: string | null; detail?: string | null; hint?: string | null }
+export interface GitHubState { gitMissing?: string | null; installed: boolean; version?: string | null; signedIn: SignedIn; account?: string | null; host?: string | null; detail?: string | null; hint?: string | null }
 export interface GitHubModule { check(server: string): Promise<GitHubState> }
 
 export interface KeyRule { command: string; keys: string; when?: string | null }
@@ -56,11 +56,11 @@ export interface CleanupModule {
   run(server: string): Promise<void>;
 }
 
-export interface DatabaseSpace { reclaimable: number; canReclaim: boolean; command: string; minutes: number; failure?: string | null }
-export interface DatabaseModule {
-  now(server: string): DatabaseSpace | null;
-  onChange(server: string, listener: (space: DatabaseSpace | null) => void): () => void;
-  reclaim(server: string): Promise<void>;
+export interface SettingsFileFault { path: string; message: string }
+export interface SettingsFileModule {
+  now(server: string): SettingsFileFault | null;
+  onChange(server: string, listener: (fault: SettingsFileFault | null) => void): () => void;
+  open(server: string): Promise<void>;
 }
 
 // MCP servers, with the texts to show.

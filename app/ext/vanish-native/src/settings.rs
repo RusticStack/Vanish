@@ -14,6 +14,7 @@ mod models;
 mod project_file;
 mod projects;
 mod secrets;
+mod settings_file;
 mod storage;
 mod tasks;
 
@@ -47,8 +48,8 @@ pub fn register(registry: &mut Registry) {
         .module::<models::ModelChoices>()
         .module::<projects::ProjectDetails>()
         .module::<secrets::SecretStores>()
+        .module::<settings_file::SettingsFile>()
         .module::<storage::Cleanup>()
-        .module::<storage::Database>()
         .module::<tasks::Tasks>();
 }
 
