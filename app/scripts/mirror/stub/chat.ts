@@ -322,7 +322,15 @@ export interface ChatState {
   parent?: string | null;
   lastPrompt?: string | null;
   lastAnswer?: string | null;
+  needs?: ChatNeeds | null;
+  stop?: ChatStop | null;
   waiting?: ChatWaiting | null;
+  rest?: ChatRest | null;
+}
+export type ChatAssetKind = "attachment" | "file" | "output";
+export interface ChatAddress {
+  url: string;
+  expiresAt: number;
 }
 export interface ChatLiveOutput {
   output: ChatOutputText;
@@ -345,6 +353,7 @@ export interface ChatMark {
 }
 export interface ChatMember {
   thread: string;
+  parent?: string | null;
   title: string;
   provider?: Provider | null;
   model: string;
@@ -364,11 +373,42 @@ export interface ChatHit {
   item?: string | null;
   occurrence: number;
 }
+export interface ChatOther {
+  thread: string;
+  title: string;
+  question: boolean;
+}
+export interface ChatNeeds {
+  title: string;
+  chats: ChatOther[];
+}
+export interface ChatStop {
+  run: string;
+  since: number;
+  unresponsive: boolean;
+  canForce: boolean;
+}
+export interface ChatTask {
+  id: string;
+  kind: "subagent" | "command" | "monitor" | "task" | "pullRequest";
+  title: string;
+  awaited: boolean;
+  startedAt?: number | null;
+  thread?: string | null;
+  needs?: string | null;
+  command?: ChatCommand | null;
+  link?: string | null;
+}
 export interface ChatWaiting {
   title: string;
   detail?: string | null;
   commands: boolean;
   startedAt?: number | null;
+  tasks: ChatTask[];
+}
+export interface ChatRest {
+  kind: "snoozed" | "settled" | "woke";
+  at?: number | null;
 }
 
 // --- stand-ins: enough of the timeline to look at the screen, not its rules ---
@@ -529,6 +569,13 @@ export class ChatFeed {
   async fetch(_line: string) {}
   loadEarlier() {}
   reload() {}
+  async asset(_kind: ChatAssetKind, at: string, _index: number | null): Promise<ChatAddress> {
+    if (at.includes("missing")) throw new Error("The file does not exist.");
+    return { url: `data:image/png;base64,${PICTURE}`, expiresAt: Date.now() + 3_600_000 };
+  }
+  async saveAsset(_kind: ChatAssetKind, _at: string, _index: number | null, _to: string) {}
+  async forceStop(_run: string): Promise<string | null> { this.say({ ...this.now, stop: null }); return "The agent is still shutting down."; }
+  async resume() { this.say({ ...this.now, rest: null }); }
   async stop() { this.say({ ...this.now, waiting: null }); }
   async cancelSetup() { if (this.setupRow) this.setupRow = { ...this.setupRow, phase: "cancelled" }; this.build(); }
   text(item: string) { return this.items.find((held) => held.id === item)?.text ?? null; }
@@ -580,7 +627,7 @@ export class ChatOutput {
   dispose() {}
 }
 
-const member = (thread: string, title: string, rest: Partial<ChatMember>): ChatMember => ({ thread, title, provider: "claude", model: "Opus 5.5", state: "running", needs: null, level: 0, children: 0, branch: null, detail: null, startedAt: Date.now() - 190_000, endedAt: null, changedAt: Date.now() - 60_000, ...rest });
+const member = (thread: string, title: string, rest: Partial<ChatMember>): ChatMember => ({ thread, parent: "limits", title, provider: "claude", model: "Opus 5.5", state: "running", needs: null, level: 0, children: 0, branch: null, detail: null, startedAt: Date.now() - 190_000, endedAt: null, changedAt: Date.now() - 60_000, ...rest });
 
 export class ChatFamily {
   constructor(_server: string, private thread: string) {}
@@ -598,12 +645,26 @@ export class ChatFamily {
   dispose() {}
 }
 
+/** A subagent that takes no messages; here the ones below the first. */
+export class ChatAlone {
+  constructor(_server: string, private thread: string) {}
+  now(): ChatMember | null {
+    if (!/^t\d$/.test(this.thread)) return null;
+    return new ChatFamily("", "limits").now().find((one) => one.thread === this.thread) ?? null;
+  }
+  onChange(_listener: Listen<ChatMember | null>) { return () => {}; }
+  dispose() {}
+}
+
 export const ChatLinks: ChatLinksModule = {
   fileLink(url) {
     const found = /^([^:]+?)(?::(\d+))?$/.exec(url);
     return found ? { path: found[1]!, line: found[2] ? Number(found[2]) : null, endLine: null, column: null } : null;
   },
 };
+
+/** A small drawing of a window. */
+const PICTURE = "iVBORw0KGgoAAAANSUhEUgAAAHgAAABLCAIAAAA06NSGAAAA3ElEQVR42u3bMRGAQAwEQGRQoOIrtKAEiSihwQQOKCjgc78zp2DJZy4FU2urfJAJAWjQAho0aAqgo6DneZEPAho0aAFdE/o8rz4DGjRo0KBBgwYNWo8GDVpAg5YX0Nt+BAR0rGkUtNXBdNQd3cm31DrUO9ACGjRoBOpdVB/PhDbR496NlaDtaHscdDfvQ70DDVpAgwaNQI+OunFyoE20W7wCtB3tFgfd5ftQ70CDFtCgQSNQ76JunNrQJtot7gT/6VsOCm2ih/zPUECDFtCgQYt6V+5urAdtopk+Qd+qRRBfElHx/QAAAABJRU5ErkJggg==";
 
 /** The first message of the sample that shows every kind of row. */
 const EVENTS = "Show every kind of event.";

@@ -1,7 +1,7 @@
 // The right panel's subagents: everything a chat started, as a tree, with how it stands.
 import { cleanup, computed, List, signal, Text, View } from "nsh";
 import { ChatFamily, type ChatMember } from "vanish-native";
-import { chatKey, liveValue, navigate, openSurface, setting, type ChatRef, type PanelProps } from "../../shell/api";
+import { chatKey, liveValue, navigate, openSurface, setting, timeAgo, type ChatRef, type PanelProps } from "../../shell/api";
 import { cx, EmptyState, focusRing, Icon, ProviderIcon, tooltip } from "../../ui";
 
 type State = ChatMember["state"];
@@ -19,21 +19,13 @@ const looks: Record<State, { word: string; dot: string; text: string }> = {
 };
 
 /** "5s", "2m", "1h 02m", from ten hours on "12h". */
-function short(ms: number) {
+export function short(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.floor(seconds / 60);
   if (minutes < 60) return `${minutes}m`;
   const hours = Math.floor(minutes / 60);
   return hours < 10 ? `${hours}h ${String(minutes % 60).padStart(2, "0")}m` : `${hours}h`;
-}
-
-function ago(ms: number) {
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h ago` : `${Math.floor(hours / 24)}d ago`;
 }
 
 const INDENT = 20;
@@ -97,7 +89,7 @@ function MemberRow(props: { member: ChatMember; server: string; now: number }) {
           <If when={member().detail} else={<View class="flex-1" />}>
             {(detail) => <Text class={cx("min-w-0 flex-1 truncate text-2xs", member().state === "failed" ? "text-destructive-foreground" : "text-muted-foreground")}>{`· ${detail()}`}</Text>}
           </If>
-          <If when={!works(member())}><Text class="shrink-0 text-2xs text-muted-foreground tabular-nums">{ago(props.now - member().changedAt)}</Text></If>
+          <If when={!works(member())}><Text class="shrink-0 text-2xs text-muted-foreground tabular-nums">{timeAgo(member().changedAt, props.now)}</Text></If>
         </View>
       </View>
     </View>

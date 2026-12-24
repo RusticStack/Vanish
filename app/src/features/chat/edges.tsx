@@ -1,11 +1,11 @@
 // What stands before the first row and after the last one.
 import { Text, View } from "nsh";
-import type { ChatWaiting } from "vanish-native";
 import { findThread, setting } from "../../shell/api";
-import { cx, focusRing, Icon, type IconName } from "../../ui";
+import { cx, focusRing } from "../../ui";
 import { openChat } from "./links";
-import { clock, elapsed, LineIcon, TextButton } from "./parts";
-import { act, type ChatView } from "./view";
+import { Now } from "./now";
+import { LineIcon } from "./parts";
+import type { ChatView } from "./view";
 import { widths } from "./widths";
 
 function EarlierButton(props: { view: ChatView }) {
@@ -60,30 +60,10 @@ export function Head(props: { view: ChatView }) {
   );
 }
 
-const Counting = (props: { since: number }) => {
-  const now = clock();
-  return <Text class="shrink-0 text-xs text-muted-foreground tabular-nums">{elapsed(now() - props.since)}</Text>;
-};
-
-/** Commands, monitors and tasks that go on after the turn ended. */
-function Waiting(props: { view: ChatView; waiting: ChatWaiting }) {
-  const icon = (): IconName => (props.waiting.commands ? "terminal" : "circle-dashed");
-  return (
-    <View class="min-h-6 w-full select-none flex-row items-center gap-1.5 px-1" role="status">
-      <Icon name={icon()} size="sm" />
-      <Text class="shrink-0 text-xs text-muted-foreground">{props.waiting.title}</Text>
-      <If when={props.waiting.detail}>{(detail) => <Text class="min-w-0 shrink truncate text-xs text-muted-foreground opacity-70">{detail()}</Text>}</If>
-      <View class="flex-1" />
-      <If when={props.waiting.startedAt != null}><Counting since={props.waiting.startedAt ?? 0} /></If>
-      <TextButton class="text-xs font-medium" tone="foreground" label="Stop" hint="Stop background work" onPress={() => void act(props.view, "Failed to stop background work.", props.view.feed.stop())} />
-    </View>
-  );
-}
-
 export function Foot(props: { view: ChatView }) {
   return (
     <View class={cx("mx-auto w-full pb-4", widths[setting("chatWidth")])}>
-      <If when={props.view.state().waiting}>{(waiting) => <Waiting view={props.view} waiting={waiting()} />}</If>
+      <Now view={props.view} />
     </View>
   );
 }

@@ -1,22 +1,25 @@
 // Pictures in messages, and the large view of them.
 import { Image, keymap, signal, Text, View } from "nsh";
 import { Dialog as Base } from "nsh/base";
-import { Button, cx, Icon } from "../../ui";
-import type { ChatView } from "./view";
+import { Button, cx, Icon, tooltip } from "../../ui";
+import { loading, type Asset } from "./assets";
+import { once, type ChatView } from "./view";
 
-/** Whether the app can load it: from the web, or data in the text itself. */
-export const loadable = (src: string) => /^(https?:|data:image\/|file:)/i.test(src);
+/** Opens a picture large, with those beside it. */
+export function show(view: ChatView, asset: Asset, beside: readonly Asset[] = [asset]) {
+  view.gallery.set({ images: beside, at: Math.max(0, beside.findIndex((other) => other.at === asset.at && other.index === asset.index)) });
+}
 
-export function Picture(props: { view: ChatView; src: string; name: string; class?: string; gallery?: readonly { name: string; src: string }[] }) {
-  const failed = signal(false);
-  const label = () => props.name || "image";
+export function Picture(props: { view: ChatView; asset: Asset; beside?: readonly Asset[]; class?: string; size?: { width: number; height: number } | null }) {
+  const picture = loading(props.view, once(() => props.asset));
+  const label = () => props.asset.name || "image";
   return (
     <If
-      when={loadable(props.src) && !failed()}
+      when={!picture.failed()}
       else={
-        <View class="flex-row items-center gap-1.5 self-start rounded-md border border-border bg-muted px-2 py-1">
+        <View class="flex-row items-center gap-1.5 self-start rounded-md border border-border bg-muted px-2 py-1" tooltip={tooltip(props.asset.kind === "output" ? label() : props.asset.at.slice(0, 200))}>
           <Icon name="triangle-alert" size="sm" />
-          <Text class="text-xs text-muted-foreground">{`Image unavailable${props.name ? ` · ${props.name}` : ""}`}</Text>
+          <Text class="text-xs text-muted-foreground">{`Image unavailable${props.asset.name ? ` · ${props.asset.name}` : ""}`}</Text>
         </View>
       }
     >
@@ -24,12 +27,24 @@ export function Picture(props: { view: ChatView; src: string; name: string; clas
         role="button"
         accessibilityLabel={`Preview ${label()}`}
         class="max-w-full self-start rounded-lg focus-visible:ring-2 focus-visible:ring-ring"
-        onPress={() => {
-          const images = props.gallery ?? [{ name: props.name, src: props.src }];
-          props.view.gallery.set({ images, at: Math.max(0, images.findIndex((image) => image.src === props.src)) });
-        }}
+        style={props.size ?? undefined}
+        onPress={() => show(props.view, props.asset, props.beside)}
       >
-        <Image src={props.src} class={cx("object-contain max-h-120 max-w-120 rounded-lg border border-border", props.class)} onError={() => failed.set(true)} />
+        <If when={picture.src()} else={<View class={cx("rounded-lg bg-muted/60", props.size ? "h-full w-full" : "h-32 w-56 max-w-full")} accessibilityLabel="Loading image" />}>
+          {(src) => <Image src={src()} class={cx("rounded-lg border border-border object-contain", props.size ? "h-full w-full" : "max-h-120 max-w-120", props.class)} onError={picture.onError} />}
+        </If>
+      </View>
+    </If>
+  );
+}
+
+/** The picture of the large view. */
+function Large(props: { view: ChatView; asset: Asset; twice: boolean; onPress: () => void }) {
+  const picture = loading(props.view, once(() => props.asset));
+  return (
+    <If when={!picture.failed()} else={<Text class="text-sm text-white">Image unavailable. The file may have been moved or deleted.</Text>}>
+      <View class={cx("h-full w-full transition-transform duration-200 motion-reduce:transition-none", props.twice && "scale-200")} onPress={props.onPress}>
+        <If when={picture.src()}>{(src) => <Image src={src()} class="h-full w-full object-contain" onError={picture.onError} />}</If>
       </View>
     </If>
   );
@@ -82,13 +97,9 @@ export function GalleryDialog(props: { view: ChatView }) {
         <Button variant="ghost" size="icon" icon="x" accessibilityLabel="Close image preview" onPress={close} />
       </View>
       <View class="min-h-0 flex-1 items-center justify-center overflow-hidden" onPress={close} accessibilityElementsHidden>
-        <If when={shown()}>
-          {(shown) => (
-            <View class={cx("h-full w-full transition-transform duration-200 motion-reduce:transition-none", twice() && "scale-200")} onPress={() => twice.set(!twice())}>
-              <Image src={shown().src} class="h-full w-full object-contain" />
-            </View>
-          )}
-        </If>
+        <Each of={shown() ? [shown()!] : []} key={(asset) => `${asset.kind} ${asset.at} ${asset.index ?? 0}`}>
+          {(asset) => <Large view={props.view} asset={asset()} twice={twice()} onPress={() => twice.set(!twice())} />}
+        </Each>
       </View>
     </Base>
   );

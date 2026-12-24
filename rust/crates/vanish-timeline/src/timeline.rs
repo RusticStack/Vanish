@@ -112,6 +112,23 @@ pub struct Timeline {
     epoch: u64,
     segments: Vec<Segment>,
     rows: Vec<Arc<Row>>,
+    pass: Pass,
+}
+
+/// Several changes told as one: the rows before them.
+#[derive(Debug)]
+#[must_use]
+pub struct Batch(Vec<Arc<Row>>);
+
+/// When a change walks the chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    /// At once.
+    Now,
+    /// At the end of the batch.
+    Later,
+    /// At the end of the batch, and something asked for it. The rows are behind until then.
+    Due,
 }
 
 fn zone(name: &str) -> Result<TimeZone, TimelineError> {
@@ -138,7 +155,30 @@ impl Timeline {
             epoch: 0,
             segments: Vec::new(),
             rows: Vec::new(),
+            pass: Pass::Now,
         })
+    }
+
+    /// Until [`Timeline::finish`], changes share one walk over the chat instead of taking one each.
+    /// The updates they return are empty and the rows may be behind.
+    pub fn begin(&mut self) -> Batch {
+        self.pass = Pass::Later;
+        Batch(self.rows.clone())
+    }
+
+    /// Brings the rows up to date and says what all changes since [`Timeline::begin`] did.
+    pub fn finish(&mut self, batch: Batch) -> Update {
+        if std::mem::replace(&mut self.pass, Pass::Now) == Pass::Due {
+            self.recompute();
+        }
+        let (rows, update) = diff(&batch.0, std::mem::take(&mut self.rows));
+        self.rows = rows;
+        update
+    }
+
+    /// What a change returns: inside a batch only the end of it tells.
+    fn told(&self, update: Update) -> Update {
+        if self.pass == Pass::Now { update } else { Update::default() }
     }
 
     #[must_use]
@@ -218,10 +258,11 @@ impl Timeline {
         });
         if let Some(at) = existing {
             let old = std::mem::replace(&mut self.slots[at], slot);
-            if self.changes_one_line(&old.source, at)
+            if self.pass != Pass::Due
+                && self.changes_one_line(&old.source, at)
                 && let Some(update) = self.patch_entry(at)
             {
-                return update;
+                return self.told(update);
             }
         } else {
             if let Some(&at) = self.slot_of.get(id) {
@@ -289,13 +330,18 @@ impl Timeline {
         };
         if streaming_answer && matches!(slot.derived, Derived::Message(_)) {
             let source = Arc::clone(&slot.source);
-            if let Some(update) = self.patch_answer(&source) {
-                return update;
+            if self.pass != Pass::Due
+                && let Some(update) = self.patch_answer(&source)
+            {
+                return self.told(update);
             }
         } else {
             slot.derived = entry::derive(&slot.source, paths);
-            if !streaming_answer && let Some(update) = self.patch_entry(at) {
-                return update;
+            if !streaming_answer
+                && self.pass != Pass::Due
+                && let Some(update) = self.patch_entry(at)
+            {
+                return self.told(update);
             }
         }
         self.recompute()
@@ -467,11 +513,26 @@ impl Timeline {
     }
 
     pub fn set_context(&mut self, context: ChatContext) -> Update {
+        if self.context == context {
+            return Update::default();
+        }
+        self.apply_context(context);
+        self.recompute()
+    }
+
+    /// Changes parts of the context in place. For a caller that knows what differs and would
+    /// otherwise copy all of it.
+    pub fn change_context(&mut self, change: impl FnOnce(&mut ChatContext)) -> Update {
+        let mut context = std::mem::take(&mut self.context);
+        change(&mut context);
         self.apply_context(context);
         self.recompute()
     }
 
     pub fn set_client(&mut self, client: ClientState) -> Update {
+        if self.client == client {
+            return Update::default();
+        }
         if self.client.subagent_requests != client.subagent_requests {
             self.epoch += 1;
         }
@@ -480,10 +541,11 @@ impl Timeline {
     }
 
     pub fn set_view(&mut self, view: View) -> Update {
-        if self.view != view {
-            self.epoch += 1;
-            self.view = view;
+        if self.view == view {
+            return Update::default();
         }
+        self.epoch += 1;
+        self.view = view;
         self.recompute()
     }
 
@@ -767,6 +829,10 @@ impl Timeline {
     }
 
     fn recompute(&mut self) -> Update {
+        if self.pass != Pass::Now {
+            self.pass = Pass::Due;
+            return Update::default();
+        }
         self.state = state::run_state(&self.context, &self.client, &self.sources());
         let mut entries = self.collect_entries();
         let unsettled = crate::folds::unsettled_run(

@@ -2,6 +2,7 @@
 
 use nsh_core::prelude::*;
 
+use super::chips;
 use super::rows::shared;
 
 /// A file a link or a code span names.
@@ -24,9 +25,14 @@ impl ChatLinks {
     pub fn file_link(url: String) -> Option<ChatFileLink> {
         file_link(&url)
     }
+
+    /// The text with its links to files and contexts marked for chips, or null when it has none.
+    pub fn marked(text: String) -> Option<String> {
+        chips::marked(&text)
+    }
 }
 
-fn file_link(url: &str) -> Option<ChatFileLink> {
+pub(super) fn file_link(url: &str) -> Option<ChatFileLink> {
     let url = url.trim();
     let local = url.strip_prefix("file://").map(|path| {
         // `file:///C:/a` is `C:/a`, `file:///a` is `/a`.

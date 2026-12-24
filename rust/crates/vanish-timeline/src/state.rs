@@ -170,7 +170,7 @@ pub(crate) fn run_state(context: &ChatContext, client: &ClientState, items: &[So
         "idle".to_owned()
     } else {
         live.or(presented)
-            .map_or_else(|| "idle".to_owned(), |run| wire(&run.status))
+            .map_or_else(|| "idle".to_owned(), |run| wire(&run.status).into())
     };
     let busy = matches!(
         phase.as_str(),
@@ -197,7 +197,7 @@ pub(crate) fn run_state(context: &ChatContext, client: &ClientState, items: &[So
     RunState {
         latest: latest.map(|run| LatestRun {
             id: run.id.as_str().to_owned(),
-            status: wire(&run.status),
+            status: wire(&run.status).into(),
             started_at: run.started_at.map(|at| at.epoch_millis()),
             completed_at: run.completed_at.map(|at| at.epoch_millis()),
             turn_ended: is_activity(run) && turn_ended(context, run),
@@ -942,7 +942,7 @@ pub(crate) fn turn_diffs(context: &ChatContext, items: &[Source]) -> Vec<TurnDif
                 run_id: run.to_owned(),
                 turn_count,
                 checkpoint_ref: checkpoint.r#ref.as_str().to_owned(),
-                status,
+                status: status.into(),
                 files: checkpoint.files.clone(),
                 files_total: checkpoint.files_total.clone(),
                 repositories: repositories.get(run).cloned().unwrap_or_default(),

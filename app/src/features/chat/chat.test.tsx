@@ -99,3 +99,26 @@ test("a chat without messages says what to do", async () => {
   const app = await chat("Ideas for the release notes");
   await app.waitFor("No messages yet");
 });
+
+test("the page keys turn the chat while a message is written", async () => {
+  const app = await chat(long);
+  await app.waitFor("Go on with part 698.");
+  await app.type("id:message", "");
+  await app.keyboard.press("pageup");
+  await app.waitFor("role:button[Scroll to end]");
+  await app.keyboard.press("pagedown");
+  await app.waitFor("role:button[Scroll to end]", { state: "gone" });
+  await app.keyboard.press("home");
+  await app.waitFor("Go on with part 1.");
+  await app.keyboard.press("end");
+  await app.waitFor("Go on with part 698.");
+});
+
+test("a chat opens at the last message when the settings say so", async () => {
+  const app = await open("../../../App.tsx", { platform: "windows", width: 1280, height: 480, storage: { "vanish.settings": JSON.stringify({ introSeen: true, threadPanelOpen: false, openThreadsAtLastUserMessage: true }) } });
+  await app.waitFor("Seed the database with sample orchards");
+  await app.press("role:button[Write the setup guide]");
+  const last = "text:/^Why does message 699 wait/";
+  await app.waitFor(last);
+  expect(app.layout(last)!.y - app.layout("label:Conversation")!.y < 60).toBe(true);
+});

@@ -2,7 +2,6 @@
 import { Text, View, windowSize, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
-import { Composer } from "../features/composer";
 import { SettingsActions, SettingsContent } from "../features/settings";
 import { TerminalDrawer } from "../features/terminal";
 import { ThreadPanel } from "../features/thread-panel";
@@ -18,6 +17,7 @@ import { commandEntry } from "./menu";
 import { currentChat, route } from "./navigation";
 import { panel } from "./panels";
 import { hasNoProjects, NewThreadHero, NoProjects } from "./projects";
+import { Reply } from "./Reply";
 import { setSetting, setting } from "./settings";
 import { settingsLabel } from "./settings-nav";
 import { BrandCorner } from "./SidebarFrame";
@@ -172,7 +172,7 @@ function Body() {
             </Slot>
           )}
           <Slot name="Composer">
-            <Composer chat={target().chat} server={target().server} projectId={target().projectId} />
+            <Reply chat={target().chat} server={target().server} projectId={target().projectId} />
           </Slot>
           {/* A new chat keeps its question and composer in the middle. */}
           {target().chat ? null : <View class="flex-1" />}

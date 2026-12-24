@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use nsh_core::prelude::*;
 use vanish_client::contracts::{
     OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
-    OrchestrationV2ShellThreadStatus as Status,
+    OrchestrationV2CreationSource as CreationSource, OrchestrationV2ShellThreadStatus as Status,
 };
 use vanish_client::{Client, ServerConfig, ServerKey, ThreadShell};
 
@@ -18,6 +18,8 @@ use crate::threads::{Provider, provider};
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatMember {
     pub thread: SharedString,
+    /// The chat that started it.
+    pub parent: Option<SharedString>,
     pub title: SharedString,
     pub provider: Option<Provider>,
     pub model: SharedString,
@@ -64,6 +66,53 @@ impl ChatFamily {
     pub fn on_change(&self, #[args(members)] listener: Callback<Vec<ChatMember>>) -> Stop {
         self.0.on_change(listener)
     }
+}
+
+/// Follows a chat for as long as nobody can write to it: a subagent its provider runs by itself.
+#[class]
+pub struct ChatAlone(LiveValue<Option<ChatMember>>);
+
+#[class]
+impl ChatAlone {
+    pub fn new(server: String, thread: String) -> ChatAlone {
+        let server = ServerKey::new(server);
+        let key = server.clone();
+        let id = thread.clone();
+        ChatAlone(LiveValue::new(
+            move |changes| {
+                let changed = changes.servers.get(&key);
+                changed.is_some_and(|server| {
+                    server.chats_reset || server.config || server.chats.iter().any(|chat| **chat == *id)
+                })
+            },
+            move |client| alone(client, &server, &thread),
+        ))
+    }
+
+    /// Null when it takes messages.
+    pub fn now(&self) -> Option<ChatMember> {
+        self.0.now()
+    }
+
+    /// Hears every later state.
+    pub fn on_change(&self, #[args(member)] listener: Callback<Option<ChatMember>>) -> Stop {
+        self.0.on_change(listener)
+    }
+}
+
+fn alone(client: &Client, server: &ServerKey, thread: &str) -> Option<ChatMember> {
+    let server = client.server(server)?;
+    let shell = server.chats.threads.get(thread)?;
+    let subagent = shell.lineage.relationship_to_parent == Some(Relationship::Subagent);
+    if !subagent || shell.creation_source != CreationSource::Provider {
+        return None;
+    }
+    let context = Context {
+        children: &Children::new(),
+        branch: shell.branch.as_deref(),
+        config: server.config.as_deref(),
+    };
+    Some(context.member(shell, 0))
 }
 
 fn runs(thread: &ThreadShell) -> bool {
@@ -153,6 +202,7 @@ impl Context<'_> {
         });
         ChatMember {
             thread: shared(thread.id.as_str()),
+            parent: thread.lineage.parent_thread_id.as_ref().map(|parent| shared(parent.as_str())),
             title: shared(if thread.title.trim().is_empty() { "Subagent" } else { &thread.title }),
             provider: provider(self.config, thread),
             model: shared(&*thread.model_selection.model),

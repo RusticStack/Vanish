@@ -2,7 +2,6 @@
 import { keymap, Text, untracked, View, type JSX, type ViewRef } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
-import { Composer } from "../features/composer";
 import { DevicePanel } from "../features/device";
 import { DiffPanel } from "../features/diff";
 import { FilesPanel } from "../features/files";
@@ -19,6 +18,7 @@ import { shortcutFor } from "./keys/engine";
 import { currentChat, route } from "./navigation";
 import { activateSurface, closeSurface, openSurface, panel, surfaceKinds, type Surface, type SurfaceKind } from "./panels";
 import { registerRegion } from "./regions";
+import { Reply } from "./Reply";
 import { Slot } from "./Slot";
 
 function SideChat(props: PanelProps) {
@@ -33,7 +33,7 @@ function SideChat(props: PanelProps) {
   return (
     <View class="min-h-0 flex-1">
       <Chat chat={chat()} server={server()} projectId={projectId()} embedded />
-      <Composer chat={chat()} server={server()} projectId={projectId()} />
+      <Reply chat={chat()} server={server()} projectId={projectId()} />
     </View>
   );
 }

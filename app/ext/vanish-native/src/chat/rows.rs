@@ -9,6 +9,7 @@ use vanish_client::chat::ChatData;
 use vanish_client::contracts::{self, OrchestrationV2TurnItem as Item};
 use vanish_timeline::{self as timeline, RowKind as Kind, SubagentRequest, Timeline};
 
+use super::contexts::{ChatPromptContext, contexts};
 use super::detail::ChatDetail;
 
 /// One row of a chat.
@@ -176,6 +177,8 @@ pub struct ChatPrompt {
     /// The first line, for a message that is shown folded.
     pub summary: SharedString,
     pub files: Vec<ChatFile>,
+    /// What the text names with a link of its own, and what came beside it.
+    pub contexts: Vec<ChatPromptContext>,
     pub time: ChatTime,
     pub delivery: Option<ChatDelivery>,
     /// The turn count a rewind to before this message goes back to.
@@ -692,6 +695,7 @@ impl Context<'_> {
             text: shared(text),
             summary: shared(text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default()),
             files: Vec::new(),
+            contexts: Vec::new(),
             time: self.time(message.created_at),
             delivery: delivery(message),
             rewind_to: message.revert_turn_count.map(number),
@@ -705,6 +709,7 @@ impl Context<'_> {
         };
         prompt.id = shared(item.message_id.as_str());
         prompt.files = item.attachments.iter().filter_map(file).collect();
+        prompt.contexts = contexts(item.context.as_ref(), text);
         prompt.fresh = item.fresh_context == Some(true);
         prompt.sender = match (&item.sender_thread_id, &item.linked_sender) {
             (Some(thread), _) => Some(self.chat(thread.as_str())),

@@ -111,7 +111,7 @@ pub(crate) fn detail(item: &TurnItem) -> Option<Cow<'_, str>> {
         }
         TurnItem::Error(v) => Some(Cow::Owned(provider_error(v).1)),
         TurnItem::ApprovalRequest(v) => Some(Cow::Owned(
-            v.prompt.clone().unwrap_or_else(|| wire(&v.request_kind)),
+            v.prompt.clone().unwrap_or_else(|| wire(&v.request_kind).into()),
         )),
         _ => None,
     }
@@ -878,7 +878,7 @@ pub(crate) fn tool_facts(item: &TurnItem) -> ToolFacts {
     };
     let (source, source_kind) = match retained {
         Some((source, kind)) if surface != Some(Surface::Computer) || kind == "computer" => {
-            (Some(Arc::new(source)), Some(kind))
+            (Some(Arc::new(source)), Some(kind.into()))
         }
         _ if surface == Some(Surface::Computer) => (
             Some(Arc::new(ToolSource {

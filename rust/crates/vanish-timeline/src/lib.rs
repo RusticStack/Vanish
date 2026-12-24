@@ -25,4 +25,4 @@ pub use input::*;
 pub use row::*;
 pub use state::{BackgroundKind, BackgroundTask, RepositoryChanges, TaskList, TurnDiff, Working};
 pub use time::format_duration;
-pub use timeline::{FoldRef, Timeline, TimelineError, Update};
+pub use timeline::{Batch, FoldRef, Timeline, TimelineError, Update};

@@ -3,6 +3,7 @@ import { Clipboard, computed, effect, signal, Text, View } from "nsh";
 import { TextView, type TextViewClasses, type TextViewCodeBlock, type TextViewRange, type TextViewRef, type TextViewTable } from "nsh/base";
 import { Button, cx, Menu, toast } from "../../ui";
 import { setting } from "../../shell/api";
+import { assetAt } from "./assets";
 import { Picture } from "./images";
 import { openLink } from "./links";
 import { CopyButton } from "./parts";
@@ -91,7 +92,7 @@ export const runnable = (block: TextViewCodeBlock) => shell.test(block.language 
 
 /** Where a text has what find looks for, in its plain text. Any space is like any other. */
 function matches(markdown: string, query: string): TextViewRange[] {
-  const words = query.trim().split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\export function Markdown(props: { view: ChatView; text: string; voice: Voice; streaming?: boolean; class?: string }) {").replaceAll("'", "['‘’]").replaceAll('"', '["“”]'));
+  const words = query.trim().split(/\s+/).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replaceAll("'", "['‘’]").replaceAll('"', '["“”]'));
   const found = TextView.plainText(TextView.parse(markdown)).matchAll(new RegExp(words.join("\\s+"), "giu"));
   return Array.from(found, (match) => ({ start: match.index, end: match.index + match[0].length }));
 }
@@ -121,7 +122,7 @@ export function Markdown(props: { view: ChatView; text: string; voice: Voice; st
       codeBlockLanguageLabel={false}
       renderCodeBlock={(block) => <Code block={block} />}
       renderTableActions={(table) => <TableActions table={table} />}
-      renderImage={(image) => <Picture view={props.view} src={image.src} name={image.alt ?? ""} />}
+      renderImage={(image) => <Picture view={props.view} asset={assetAt(image.src, image.alt ?? "")} />}
       contextMenu={[{ id: "openLink", label: "Open link" }, { id: "copyLink", label: "Copy link" }]}
       onLinkPress={(event) => openLink(props.view, event.url)}
     />

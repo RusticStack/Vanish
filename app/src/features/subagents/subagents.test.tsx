@@ -27,3 +27,15 @@ test("a chat without subagents says so", async () => {
   await app.press("role:button[Subagents]");
   await app.waitFor("No subagents yet");
 });
+
+test("a subagent that runs on its own has a bar in place of the message field", async () => {
+  const app = await open("../../../App.tsx", { platform: "windows", width: 1440, height: 860, storage: settled });
+  await app.waitFor("role:button[Add rate limits to the public routes]");
+  await app.press("role:button[Add rate limits to the public routes]");
+  await app.press("role:button[Toggle right panel]");
+  await app.press("role:button[Subagents]");
+  await app.press("role:button[Read the old parser, Done]");
+  await app.waitFor("Completed in 1m");
+  await app.press("role:button[Open parent]");
+  await app.waitFor("role:header[Add rate limits to the public routes]");
+});

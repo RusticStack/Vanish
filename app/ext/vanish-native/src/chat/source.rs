@@ -1,8 +1,12 @@
 //! A chat of the client in the shape the timeline takes.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
-use vanish_client::chat::{ChatData, Records, Row, Thread};
+use indexmap::IndexMap;
+use vanish_client::chat::{
+    ChatData, Checkpoint, CheckpointScope, ContextHandoff, ExecutionNode, Plan, ProviderSession,
+    ProviderThread, ProviderTurn, Records, Row, Run, RunAttempt, RuntimeRequest, Thread,
+};
 use vanish_client::contracts::{
     self as contracts, OrchestrationV2ProjectedTurnItem as ProjectedItem,
     OrchestrationV2TurnItem as Item, WorktreeSetupSnapshot,
@@ -50,22 +54,54 @@ pub fn text(item: &Item) -> Option<&str> {
     }
 }
 
-pub fn context(data: &ChatData, has_more_history: bool) -> ChatContext {
-    ChatContext {
-        thread: Some(Thread::clone(&data.thread)),
-        runs: values(&data.runs),
-        attempts: values(&data.attempts),
-        nodes: values(&data.nodes),
-        plans: values(&data.plans),
-        checkpoints: values(&data.checkpoints),
-        runtime_requests: values(&data.runtime_requests),
-        provider_threads: values(&data.provider_threads),
-        provider_sessions: values(&data.provider_sessions),
-        provider_turns: values(&data.provider_turns),
-        context_handoffs: values(&data.context_handoffs),
-        checkpoint_scopes: values(&data.checkpoint_scopes),
-        has_more_history,
-    }
+macro_rules! seen {
+    ($($table:ident: $record:ty,)+) => {
+        /// Which tables of a chat the timeline has. The client changes a table in place, or in a new
+        /// one while a reader holds it; a `Weak` makes it always a new one, without a copy.
+        #[derive(Default)]
+        pub struct Seen {
+            thread: Weak<Thread>,
+            $($table: Weak<IndexMap<Id, Arc<$record>>>,)+
+            has_more_history: bool,
+        }
+
+        impl Seen {
+            /// Whether the timeline has to hear of the context again.
+            pub fn differs(&self, data: &ChatData, has_more_history: bool) -> bool {
+                self.has_more_history != has_more_history
+                    || self.thread.as_ptr() != Arc::as_ptr(&data.thread)
+                    $(|| self.$table.as_ptr() != Arc::as_ptr(&data.$table))+
+            }
+
+            /// Copies the tables that differ into the context.
+            pub fn update(&mut self, context: &mut ChatContext, data: &ChatData, has_more_history: bool) {
+                context.has_more_history = has_more_history;
+                self.has_more_history = has_more_history;
+                if self.thread.as_ptr() != Arc::as_ptr(&data.thread) {
+                    context.thread = Some(Thread::clone(&data.thread));
+                    self.thread = Arc::downgrade(&data.thread);
+                }
+                $(if self.$table.as_ptr() != Arc::as_ptr(&data.$table) {
+                    context.$table = values(&data.$table);
+                    self.$table = Arc::downgrade(&data.$table);
+                })+
+            }
+        }
+    };
+}
+
+seen! {
+    runs: Run,
+    attempts: RunAttempt,
+    nodes: ExecutionNode,
+    plans: Plan,
+    checkpoints: Checkpoint,
+    runtime_requests: RuntimeRequest,
+    provider_threads: ProviderThread,
+    provider_sessions: ProviderSession,
+    provider_turns: ProviderTurn,
+    context_handoffs: ContextHandoff,
+    checkpoint_scopes: CheckpointScope,
 }
 
 /// What this client knows and the server's record of the chat does not say.

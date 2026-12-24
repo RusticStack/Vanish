@@ -5,6 +5,7 @@ import { ChatOutput, type ChatCommand, type ChatDetail, type ChatEdit, type Chat
 import { fileMenu, openDiff, openFile } from "../../shell/files";
 import { liveValue, setting, type ChatRef } from "../../shell/api";
 import { Button, ContextMenu, cx, Icon, type IconName } from "../../ui";
+import type { Asset } from "./assets";
 import { Picture } from "./images";
 import { openWeb } from "./links";
 import { Markdown } from "./markdown";
@@ -93,7 +94,7 @@ function Output(props: { output: ChatOutputText; running: boolean }) {
 
 const LINES = 4;
 
-function Command(props: { view: ChatView; line: string; command: ChatCommand }) {
+export function Command(props: { view: ChatView; line: string; command: ChatCommand }) {
   const full = () => props.view.kept(`command:${props.line}`, false);
   const long = () => props.command.command.split("\n").length > LINES || props.command.command.length > 400;
   return (
@@ -340,9 +341,17 @@ function Field(props: { field: ChatField }) {
 }
 
 function Tool(props: { view: ChatView; tool: ChatTool }) {
+  const pictures = computed((): Asset[] => {
+    const { image, images, item } = props.tool;
+    const name = "Tool output image";
+    if (image) return [{ kind: "file", at: image, name }];
+    return Array.from({ length: images }, (_, index) => ({ kind: "output", at: item, index, name }));
+  });
   return (
     <View class="mt-1 gap-1.5">
-      <If when={props.tool.image}>{(image) => <Picture view={props.view} src={image()} name="Tool output image" class="max-h-64" />}</If>
+      <Each of={pictures()} key={(asset) => `${asset.kind} ${asset.at} ${asset.index}`}>
+        {(asset) => <Picture view={props.view} asset={asset()} beside={pictures()} class="max-h-64" />}
+      </Each>
       <Each of={props.tool.input} key={(field) => field.name}>
         {(field) => <Field field={field()} />}
       </Each>

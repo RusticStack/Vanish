@@ -1,7 +1,8 @@
 // What the user wrote, and what other chats and automations wrote in the user's place.
 import { Scroll, signal, Text, View } from "nsh";
-import type { ChatFile, ChatPrompt } from "vanish-native";
-import { Button, cx, Icon, tooltip, type IconName } from "../../ui";
+import type { ChatPrompt } from "vanish-native";
+import { Button, cx, Icon, tooltip } from "../../ui";
+import { Files } from "./attachments";
 import { openChat } from "./links";
 import { Markdown } from "./markdown";
 import { CopyButton, onHover, TextButton, Time } from "./parts";
@@ -9,37 +10,6 @@ import type { ChatView } from "./view";
 
 /** Longer messages are cut to half of this until they are unfolded. */
 const LONG = 352;
-
-const fileIcons: Record<ChatFile["kind"], IconName> = { image: "image", video: "play", audio: "play", file: "paperclip" };
-
-function File(props: { file: ChatFile }) {
-  return (
-    <View class="w-64 flex-row items-center gap-3 rounded-2xl bg-message-surface py-2 pl-2 pr-3" tooltip={tooltip(`${props.file.name}\n${props.file.size}`)}>
-      <View class="size-9 items-center justify-center rounded-lg bg-background/60">
-        <Icon name={fileIcons[props.file.kind]} />
-      </View>
-      <View class="min-w-0 flex-1">
-        <Text class="truncate text-sm font-medium text-foreground">{props.file.name}</Text>
-        <Text class="truncate text-xs text-muted-foreground">{props.file.size}</Text>
-      </View>
-    </View>
-  );
-}
-
-function Files(props: { view: ChatView; prompt: ChatPrompt }) {
-  const all = props.view.kept(`files:${props.prompt.id}`, false);
-  const shown = () => (all() || props.prompt.files.length <= 4 ? props.prompt.files : props.prompt.files.slice(0, 3));
-  return (
-    <View class="items-end gap-1">
-      <Each of={shown()} key={(file) => file.id}>
-        {(file) => <File file={file()} />}
-      </Each>
-      <If when={props.prompt.files.length > 4}>
-        <Button variant="ghost-muted" size="xs" label={all() ? "Show less" : `Show ${props.prompt.files.length - 3} more`} expanded={all()} onPress={() => all.set(!all())} />
-      </If>
-    </View>
-  );
-}
 
 function Actions(props: { view: ChatView; prompt: ChatPrompt }) {
   return (
