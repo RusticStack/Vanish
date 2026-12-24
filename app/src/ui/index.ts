@@ -13,6 +13,7 @@ export * from "./comment";
 export * from "./cx";
 export * from "./dialog";
 export * from "./empty";
+export * from "./file-icon";
 export * from "./find-bar";
 export * from "./focus";
 export * from "./focus-keys";
