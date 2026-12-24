@@ -49,19 +49,10 @@ pub(crate) fn blocked_by_clone(clones: &CloneTracker, project: &ProjectId) -> Op
 impl ChatStarts {
     async fn start(&self, request: SetupScriptRequest) -> Result<Option<SetupScript>, String> {
         let text = |error: vanish_core::model::Error| error.to_string();
-        let Some(thread) = self
-            .records
-            .thread(&request.thread_id)
-            .await
-            .map_err(text)?
-        else {
+        let Some(thread) = self.records.thread(&request.thread_id).await.map_err(text)? else {
             return Err("The chat no longer exists.".to_owned());
         };
-        let project = self
-            .records
-            .project(&request.project_id)
-            .await
-            .map_err(text)?;
+        let project = self.records.project(&request.project_id).await.map_err(text)?;
         let Some(project) = project else {
             return Ok(None);
         };

@@ -70,11 +70,7 @@ const PAUSE: &str = "VANISH_REPLAY_PAUSE";
 pub(crate) fn offer(settings: &Settings) -> Result<(), String> {
     let text = |error: &dyn std::fmt::Display| error.to_string();
     let current = settings.get().map_err(|error| text(&error))?;
-    if current
-        .provider_instances
-        .keys()
-        .any(|id| id.as_str() == DRIVER)
-    {
+    if current.provider_instances.keys().any(|id| id.as_str() == DRIVER) {
         return Ok(());
     }
     let account: ProviderInstanceMutation = serde_json::from_value(json!({
@@ -100,9 +96,7 @@ pub(crate) fn scenes() -> Vec<Scene> {
 
 /// The agent of [`offer`].
 pub(crate) fn agent(env: Env, attachments_dir: PathBuf) -> Option<AcpAdapter> {
-    let pause = std::env::var(PAUSE)
-        .ok()
-        .and_then(|value| value.parse().ok());
+    let pause = std::env::var(PAUSE).ok().and_then(|value| value.parse().ok());
     let config = ReplayConfig {
         instance_id: ProviderInstanceId::new(DRIVER).ok()?,
         attachments_dir,

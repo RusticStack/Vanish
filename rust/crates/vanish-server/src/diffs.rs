@@ -119,9 +119,7 @@ fn repository_range<'a>(
         .collect();
     ready.sort_by_key(|checkpoint| checkpoint.ordinal_within_scope);
     let from = *ready.first()?;
-    let to = *ready
-        .iter()
-        .rfind(|checkpoint| checkpoint.run_id.is_some())?;
+    let to = *ready.iter().rfind(|checkpoint| checkpoint.run_id.is_some())?;
     (from.id != to.id).then_some((from, to))
 }
 
@@ -297,11 +295,7 @@ impl Diffs {
                 if last.ends_with(TRUNCATED) {
                     break;
                 }
-                if self
-                    .retained(&comparison)
-                    .await
-                    .is_some_and(|files| files.is_empty())
-                {
+                if self.retained(&comparison).await.is_some_and(|files| files.is_empty()) {
                     continue;
                 }
                 last.push_str(TRUNCATED);
@@ -525,11 +519,7 @@ mod tests {
         let batches = batches(&files);
         assert_eq!(batches.iter().map(Vec::len).sum::<usize>(), 300);
         assert!(batches.len() > 1);
-        assert!(
-            batches
-                .iter()
-                .all(|batch| batch.len() * 116 <= MAX_PATHSPEC_CHARS)
-        );
+        assert!(batches.iter().all(|batch| batch.len() * 116 <= MAX_PATHSPEC_CHARS));
     }
 
     #[test]

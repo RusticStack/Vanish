@@ -25,10 +25,7 @@ pub(super) async fn start_clone(
     input: ProjectCloneStartInput,
 ) -> Result<ProjectCloneStartResult, ProjectCloneStartError> {
     let source = &server.source.control;
-    server
-        .projects
-        .start_clone(input, source, &server.clones)
-        .await
+    server.projects.start_clone(input, source, &server.clones).await
 }
 
 pub(super) async fn ensure_scratch(

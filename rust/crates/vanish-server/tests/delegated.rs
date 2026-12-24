@@ -57,44 +57,30 @@ impl World {
             if let Some(found) = look() {
                 return found;
             }
-            assert!(
-                began.elapsed() < Duration::from_secs(120),
-                "{what}: {:#?}",
-                self.logged()
-            );
+            assert!(began.elapsed() < Duration::from_secs(120), "{what}: {:#?}", self.logged());
             std::thread::sleep(Duration::from_millis(20));
         }
     }
 
     fn logged(&self) -> Vec<Value> {
         let log = std::fs::read_to_string(&self.log).unwrap();
-        log.lines()
-            .filter_map(|line| serde_json::from_str(line).ok())
-            .collect()
+        log.lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
     }
 
     /// What the tool told the agent.
     fn answer(&self) -> Option<String> {
         let logged = self.logged();
-        let answer = logged
-            .iter()
-            .find(|entry| entry["method"] == "delegate_task")?;
+        let answer = logged.iter().find(|entry| entry["method"] == "delegate_task")?;
         Some(answer["answer"].as_str().unwrap().to_owned())
     }
 
     fn claude_worked(&self) -> bool {
-        self.logged()
-            .iter()
-            .any(|entry| entry["program"] == "claude")
+        self.logged().iter().any(|entry| entry["program"] == "claude")
     }
 
     fn child(&self) -> Option<String> {
         let server = self.peer.client.server(&self.peer.key)?;
-        let child = server
-            .chats
-            .threads
-            .values()
-            .find(|thread| thread.title == "Counting")?;
+        let child = server.chats.threads.values().find(|thread| thread.title == "Counting")?;
         Some(child.id.to_string())
     }
 }
@@ -102,9 +88,7 @@ impl World {
 #[test]
 fn a_task_waits_until_its_account_is_known() {
     let world = World::new("log.hold");
-    world.wait("the agent does not work", || {
-        (!world.logged().is_empty()).then_some(())
-    });
+    world.wait("the agent does not work", || (!world.logged().is_empty()).then_some(()));
     std::thread::sleep(Duration::from_millis(500));
     assert!(world.answer().is_none() && !world.claude_worked() && world.child().is_none());
 

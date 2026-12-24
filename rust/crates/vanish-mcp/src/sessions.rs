@@ -133,8 +133,8 @@ impl ChatSessions {
             servers: tools.servers,
             disabled_skills: tools.disabled_skills,
             disabled_agent_servers: tools.disabled_agent_servers,
-            browser_tools: settings.is_some_and(|settings| {
-                browser_for(&*mcp.host, &settings, &thread.project_id).is_some()
+            browser_tools: settings.as_ref().is_some_and(|settings| {
+                browser_for(&*mcp.host, settings, &thread.project_id).is_some()
             }),
             ..McpSession::default()
         };

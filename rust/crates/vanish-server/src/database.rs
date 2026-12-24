@@ -72,9 +72,8 @@ impl DatabaseCare {
     pub(crate) async fn reclaim(&self, stop: &CancellationToken) -> Result<(), Error> {
         while !stop.is_cancelled() {
             let freed = self.records.store.transact(|tx| {
-                let mut statement = tx
-                    .conn()
-                    .prepare(&format!("PRAGMA incremental_vacuum({PAGES_AT_ONCE})"))?;
+                let mut statement =
+                    tx.conn().prepare(&format!("PRAGMA incremental_vacuum({PAGES_AT_ONCE})"))?;
                 let mut rows = statement.query([])?;
                 let mut freed = 0_u32;
                 while rows.next()?.is_some() {
@@ -94,13 +93,7 @@ impl DatabaseCare {
     /// Work that commands asked for and that was done more than a week ago.
     async fn forget_done_work(&self, stop: &CancellationToken) -> Result<(), Error> {
         while !stop.is_cancelled() {
-            if self
-                .records
-                .store
-                .transact(|tx| tx.prune_settled(now()))
-                .await?
-                == 0
-            {
+            if self.records.store.transact(|tx| tx.prune_settled(now())).await? == 0 {
                 break;
             }
             tokio::time::sleep(BETWEEN_WRITES).await;
@@ -109,8 +102,7 @@ impl DatabaseCare {
     }
 
     async fn forget_old_events(&self, stop: &CancellationToken) -> Result<(), Error> {
-        let Ok(before) = DateTimeUtc::from_epoch_millis(now().epoch_millis() - KEEP_EVENTS_MS)
-        else {
+        let Ok(before) = DateTimeUtc::from_epoch_millis(now().epoch_millis() - KEEP_EVENTS_MS) else {
             return Ok(());
         };
         let mut removed = 0;

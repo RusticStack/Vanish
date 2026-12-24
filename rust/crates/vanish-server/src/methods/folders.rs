@@ -46,8 +46,9 @@ pub(super) async fn scan(
     input: WorkspaceScanFoldersInput,
 ) -> Result<WorkspaceScanFoldersResult, WorkspaceFoldersError> {
     blocking(move || {
-        folders::scan(&input.workspace_root, &server.disk.server_paths.home)
-            .map_err(|error| folders_error(WorkspaceFoldersErrorOperation::Scan, error.to_string()))
+        folders::scan(&input.workspace_root, &server.disk.server_paths.home).map_err(|error| {
+            folders_error(WorkspaceFoldersErrorOperation::Scan, error.to_string())
+        })
     })
     .await
 }
@@ -65,12 +66,7 @@ pub(super) async fn list(
             tracing::warn!(%error, "could not read a project");
             failed("Failed to read project.".to_owned())
         })?
-        .ok_or_else(|| {
-            failed(format!(
-                "Project {} was not found.",
-                input.project_id.as_str()
-            ))
-        })?;
+        .ok_or_else(|| failed(format!("Project {} was not found.", input.project_id.as_str())))?;
     let classified = blocking({
         let server = Arc::clone(&server);
         move || {
@@ -109,11 +105,7 @@ async fn with_commits(server: &Server, mut folder: WorkspaceFolder) -> Workspace
         .args(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])
         .allow_failure();
     // With `--quiet`, an unresolved HEAD exits 1; a broken repository exits 128.
-    if let Ok(output) = server
-        .disk
-        .git
-        .run(command, &server.stop.child_token())
-        .await
+    if let Ok(output) = server.disk.git.run(command, &server.stop.child_token()).await
         && output.exit_code == 1
     {
         folder.has_commits = Some(false);

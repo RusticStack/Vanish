@@ -26,9 +26,12 @@ pub(crate) struct TerminalHost {
 
 /// What brings the worktree of `thread` back when it is gone.
 pub(crate) fn restore_thread(thread: &OrchestrationV2AppThread) -> RestoreThread {
-    let fenced = thread.link_origin.as_ref().is_some_and(|origin| {
-        origin.access != Some(AuthMcpClientAccess::FullAccess) && origin.adopted.is_none()
-    });
+    let fenced = thread
+        .link_origin
+        .as_ref()
+        .is_some_and(|origin| {
+            origin.access != Some(AuthMcpClientAccess::FullAccess) && origin.adopted.is_none()
+        });
     RestoreThread {
         project_id: thread.project_id.clone(),
         worktree_path: thread.worktree_path.clone(),

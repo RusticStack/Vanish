@@ -41,9 +41,9 @@ impl Host for AssetHost {
     ) -> BoxFuture<'a, Result<Option<ProjectIcon>, HostError>> {
         Box::pin(async move {
             let projects = self.records.projects().await.map_err(failed)?;
-            let project = projects.into_iter().find(|project| {
-                paths::relative_within(&project.workspace_root, cwd).as_deref() == Some("")
-            });
+            let project = projects
+                .into_iter()
+                .find(|project| paths::relative_within(&project.workspace_root, cwd).as_deref() == Some(""));
             Ok(project.map(|project| {
                 let clone = self.clones.get(project.project_id.as_str());
                 ProjectIcon {
