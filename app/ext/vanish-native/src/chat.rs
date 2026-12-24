@@ -4,6 +4,7 @@ mod detail;
 mod feed;
 mod links;
 mod output;
+mod overview;
 mod rows;
 mod source;
 
