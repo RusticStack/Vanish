@@ -59,7 +59,7 @@ function StoreDialog(props: { editing: Editing; onClose: () => void }) {
       <Field label="Account" error={problem()?.account ?? undefined} help="The short name, the sign-in address without https://, or the ID that op account list shows.">
         <Input accessibilityLabel="Account" placeholder="my.1password.com" value={account()} invalid={Boolean(problem()?.account)} onChange={account.set} onSubmit={() => void save()} />
       </Field>
-      {failure() ? <Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="polite">{failure()}</Text> : null}
+      <If when={failure()}><Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="polite">{failure()}</Text></If>
     </Dialog>
   );
 }

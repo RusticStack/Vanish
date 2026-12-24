@@ -86,7 +86,7 @@ function Task(props: { server: string; task: TaskRow; onEdit: () => void; onRequ
               <Button size="xs" variant="link" label={`Scheduled by ${props.task.madeIn!.title}`} onPress={() => navigate({ name: "chat", chat: { server: props.server, thread: props.task.madeIn!.thread } })} />
             </If>
           </View>
-          {props.task.error ? <Text class="text-xs text-destructive-foreground">{props.task.error}</Text> : null}
+          <If when={props.task.error}><Text class="text-xs text-destructive-foreground">{props.task.error}</Text></If>
         </View>
       }
     >

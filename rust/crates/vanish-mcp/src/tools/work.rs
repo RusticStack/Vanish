@@ -7,7 +7,7 @@ use vanish_contracts::{
     OrchestrationV2ThreadReference as Reference, OrchestrationV2ThreadShell as Shell,
     OrchestratorMcpDeleteScheduledTaskInput, OrchestratorMcpFailureCode as Code,
     OrchestratorMcpListScheduledTasksInput, OrchestratorMcpSaveScheduledTaskInput,
-    OrchestratorMcpScheduledTask, OrchestratorMcpScheduleTaskResultWebhookSignature as Signature,
+    OrchestratorMcpScheduleTaskResultWebhookSignature as Signature, OrchestratorMcpScheduledTask,
     ProjectId, ScheduledTask, ScheduledTaskDeleteInput, ScheduledTaskId,
     ScheduledTaskRunStatus as RunStatus, ScheduledTaskSendMode as SendMode,
     ScheduledTaskThreadMode as ThreadMode, ScheduledTaskUpsertInput, ScheduledTaskUpsertSchedule,
@@ -16,7 +16,7 @@ use vanish_contracts::{
 use vanish_workflows::tasks::TaskError;
 use vanish_workflows::workflow::{self, Address, Filter, Signal, SignalResult, Start};
 
-use super::answer;
+use super::{Answer, answer};
 use crate::caller::Call;
 use crate::error::{Failure, ToolError};
 use crate::ids::uuid;
@@ -27,10 +27,11 @@ const TITLE: usize = 80;
 /// Runs in a list nobody asked a page of.
 const RUNS: usize = 500;
 
-type Answer = Result<Value, ToolError>;
-
 fn failed(what: &str, error: &TaskError) -> Failure {
-    Failure::new(Code::OrchestrationError, format!("{what}: {}", error.message))
+    Failure::new(
+        Code::OrchestrationError,
+        format!("{what}: {}", error.message),
+    )
 }
 
 fn thread_mode(task: &ScheduledTask) -> ThreadMode {
@@ -138,20 +139,18 @@ impl Call<'_> {
 
     /// The branch new worktrees of a task start from: the remote's default one while it exists.
     async fn task_base(&self, folder: &str) -> String {
-        let host = &self.mcp.host;
         let usual = ["main", "master"];
-        if let Some(remote) = host.remote(folder).await {
-            let default = host.default_branch(folder, &remote).await;
+        if let Some((remote, default)) = self.remote_default(folder).await {
             for branch in default.as_deref().into_iter().chain(usual) {
                 let name = format!("refs/remotes/{remote}/{branch}");
-                if host.commit(folder, &name).await.is_some() {
+                if self.commit(folder, &name).await.is_some() {
                     return format!("{remote}/{branch}");
                 }
             }
         }
         for branch in usual {
             let name = format!("refs/heads/{branch}");
-            if host.commit(folder, &name).await.is_some() {
+            if self.commit(folder, &name).await.is_some() {
                 return branch.to_owned();
             }
         }
@@ -362,10 +361,7 @@ impl Call<'_> {
         })
     }
 
-    pub(super) async fn list_tasks(
-        &self,
-        input: OrchestratorMcpListScheduledTasksInput,
-    ) -> Answer {
+    pub(super) async fn list_tasks(&self, input: OrchestratorMcpListScheduledTasksInput) -> Answer {
         let caller = self.reads().await?;
         let project = self.project(&caller, input.project_id.as_ref());
         let one = input.scheduled_task_id;
@@ -392,8 +388,14 @@ impl Call<'_> {
         input: OrchestratorMcpDeleteScheduledTaskInput,
     ) -> Answer {
         let caller = self.acts().await?;
-        let id = self.changed_task(&caller, &input.scheduled_task_id).await?.id;
-        let deleted = self.mcp.tasks.delete(ScheduledTaskDeleteInput { id: id.clone() });
+        let id = self
+            .changed_task(&caller, &input.scheduled_task_id)
+            .await?
+            .id;
+        let deleted = self
+            .mcp
+            .tasks
+            .delete(ScheduledTaskDeleteInput { id: id.clone() });
         deleted
             .await
             .map_err(|error| failed("Could not delete scheduled task", &error))?;

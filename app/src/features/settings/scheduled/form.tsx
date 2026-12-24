@@ -87,7 +87,7 @@ function Filters(props: Part) {
               </If>
               <Button size="icon-sm" variant="ghost-destructive" icon="x" accessibilityLabel={`Remove filter ${index() + 1}`} hint="Remove" onPress={() => props.change({ filters: filters().filter((_, place) => place !== index()) })} />
             </View>
-            {props.at("filter", index()) ? <Text class="text-xs text-destructive-foreground">{props.at("filter", index())}</Text> : null}
+            <If when={props.at("filter", index())}><Text class="text-xs text-destructive-foreground">{props.at("filter", index())}</Text></If>
           </View>
         )}
       </Each>
@@ -113,7 +113,7 @@ function Address(props: { server: string; id: string | null }) {
             <Button size="sm" variant="outline" icon={copied() ? "check" : "copy"} label={copied() ? "Copied" : "Copy"} onPress={() => copy(address())} />
             <Button size="sm" variant="outline" icon="refresh-cw" label="New address" onPress={() => void change()} />
           </View>
-          {task()?.addressNote ? <Text class="text-xs text-muted-foreground">{task()!.addressNote}</Text> : null}
+          <If when={task()?.addressNote}><Text class="text-xs text-muted-foreground">{task()!.addressNote}</Text></If>
         </View>
       )}
     </If>
@@ -183,9 +183,9 @@ function When(props: Part & { zone: string | null }) {
                 <Calendar value={props.draft.date} firstDayOfWeek={1} onChange={(date) => typeof date === "string" && props.change({ date })} />
               </Popover>
             </If>
-            {props.draft.kind === "once" ? <Text class="text-sm text-foreground">at</Text> : null}
+            <If when={props.draft.kind === "once"}><Text class="text-sm text-foreground">at</Text></If>
             <TimeInput label="Time" value={props.draft.time} onChange={(time) => props.change({ time })} />
-            {props.zone ? <Text class="text-xs text-muted-foreground">{props.zone}</Text> : null}
+            <If when={props.zone}><Text class="text-xs text-muted-foreground">{props.zone}</Text></If>
             <If when={props.draft.kind === "time"}>
               <View class="flex-row items-center gap-1" role="group" accessibilityLabel="Days to run">
                 <Text class="pr-1 text-sm text-foreground">on</Text>
@@ -202,7 +202,7 @@ function When(props: Part & { zone: string | null }) {
           <NumberControl label="Interval" unit={props.draft.minutes === "1" ? "minute" : "minutes"} min={1} max={525_600} value={Number(props.draft.minutes)} onChange={(minutes) => props.change({ minutes: String(minutes) })} />
         </View>
       </If>
-      {props.at("time") || props.at("minutes") ? <Text class="text-xs text-destructive-foreground">{props.at("time") ?? props.at("minutes")}</Text> : null}
+      <If when={props.at("time") || props.at("minutes")}><Text class="text-xs text-destructive-foreground">{props.at("time") ?? props.at("minutes")}</Text></If>
     </View>
   );
 }
@@ -267,7 +267,7 @@ export function TaskForm(props: { server: string; draft: TaskDraft; servers: rea
       }
     >
       <ScrollArea class="max-h-128 min-h-0 shrink" contentClass="gap-4 px-1 pb-1">
-        {failure() || gone() ? <Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="polite">{gone() ? "This task was deleted. Copy what you need before you close this." : failure()}</Text> : null}
+        <If when={failure() || gone()}><Text class="text-sm text-destructive-foreground" accessibilityLiveRegion="polite">{gone() ? "This task was deleted. Copy what you need before you close this." : failure()}</Text></If>
         <Field label="Title" error={at("title")}>
           <Input accessibilityLabel="Title" placeholder="Nightly dependency check" value={draft().title} autoFocus={!saved} invalid={at("title") !== undefined} onChange={(title) => change({ title })} />
         </Field>

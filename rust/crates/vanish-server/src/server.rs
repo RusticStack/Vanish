@@ -284,12 +284,16 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     let store = Store::open(db.clone()).await?;
     db.migrate(task_folders::SCHEMA).await?;
 
+    let replay = environment_variable(replay::ENV).is_some_and(|value| value == "1");
     let (settings, keybindings, environment, stored) = blocking({
         let paths = paths.clone();
         move || {
             let secrets = SecretStore::open(&paths.secrets_dir)?;
             let stored = Stored::open(&secrets)?;
             let settings = Arc::new(Settings::new(paths.settings_path, secrets));
+            if replay && let Err(error) = replay::offer(&settings) {
+                tracing::error!(error, "the replay agent is not offered");
+            }
             let keybindings = Arc::new(Keybindings::new(paths.keybindings_path));
             if let Err(error) = keybindings.sync_defaults() {
                 tracing::warn!(%error, "could not bring the shortcuts up to date");
@@ -329,7 +333,6 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     );
     let identities = Arc::new(RepositoryIdentities::new(Arc::clone(&disk.runner)));
     let core = Core::new(&records, &disk, Arc::clone(&identities));
-    let replay = environment_variable(replay::ENV).is_some_and(|value| value == "1");
     if replay {
         match Replay::new(core.env.clone()) {
             Ok(agent) => core.sessions.use_adapters(vec![Arc::new(agent)]),

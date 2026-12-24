@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use vanish_contracts::{
     ModelSelection, OrchestrationV2Actor as Actor,
@@ -28,7 +28,7 @@ use vanish_contracts::{
 };
 use vanish_core::decide::View;
 use vanish_core::decide::queue::queued_runs_in_delivery_order;
-use vanish_core::model::{Command, DispatchResult, Error};
+use vanish_core::model::{DispatchResult, Error};
 use vanish_core::store::reads;
 use vanish_core::threads::{
     Delivery, Interrupt, Interrupted, Send, SendMode, Settled, StopTasks, ThreadError, Threads,
@@ -36,6 +36,7 @@ use vanish_core::threads::{
 };
 
 use super::tasks::{RUNNING_NEXT, stop_reason};
+use super::{Answer, given, required};
 use crate::caller::{Call, command, is_native_subagent};
 use crate::error::{Failure, ToolError, above_limit, dispatch_failure, told};
 use crate::host::Fresh;
@@ -53,18 +54,7 @@ const QUEUE_PAGE: usize = 20;
 const LISTED_CHARS: usize = 1000;
 const READ_CHARS: usize = 16_000;
 
-type Answer = Result<Value, ToolError>;
-
-/// Tells `null`, which counts as given, from a field that is absent.
-fn given<'de, D: Deserializer<'de>, T: Deserialize<'de>>(from: D) -> Result<Option<T>, D::Error> {
-    T::deserialize(from).map(Some)
-}
-
-fn required<T>(value: Option<T>, name: &str) -> Result<T, Failure> {
-    value.ok_or_else(|| Failure::invalid(format!("This action needs `{name}`.")))
-}
-
-fn refused(error: ThreadError) -> Failure {
+pub(super) fn refused(error: ThreadError) -> Failure {
     match error {
         ThreadError::Core(error) => dispatch_failure(error),
         error => error.into(),
@@ -311,7 +301,7 @@ impl Call<'_> {
             .stored_events
             .iter()
             .find_map(|stored| match &stored.event {
-                Event::ThreadMetadataUpdated(event) => Some(event.payload.clone()),
+                Event::ThreadArchived(event) => Some(event.payload.clone()),
                 _ => None,
             });
         // The events of a repeated command may be gone; the chat still tells its title.
@@ -346,6 +336,27 @@ impl Call<'_> {
         })
     }
 
+    /// Refuses a message to a subagent that its own program runs.
+    pub(super) fn sendable(&self, target: &Shell) -> Result<(), Failure> {
+        if !is_native_subagent(target) {
+            return Ok(());
+        }
+        let next = match &target.lineage.parent_thread_id {
+            Some(parent) if parent == self.thread_id() => {
+                " It is your own subagent: use your provider's subagent tool if it can still reach it.".to_owned()
+            }
+            Some(parent) => format!(" To change its work, message its parent thread {parent}."),
+            None => String::new(),
+        };
+        Err(Failure::new(
+            Code::ThreadNotSendable,
+            format!(
+                "Nothing was sent: thread {} is a subagent its provider runs, so it is read-only. Do not send to it again. vanish_thread_read shows its work.{next}",
+                target.id
+            ),
+        ))
+    }
+
     pub(super) async fn send_message(
         &self,
         input: OrchestratorMcpThreadSendInput,
@@ -353,22 +364,7 @@ impl Call<'_> {
         let id = &input.thread_id;
         let (_, threads) = self.acts_on(&[id]).await?;
         let target = self.named(id).await?;
-        if is_native_subagent(&target) {
-            let parent = target.lineage.parent_thread_id.as_ref();
-            let next = match parent {
-                Some(parent) if parent == self.thread_id() => {
-                    " It is your own subagent: use your provider's subagent tool if it can still reach it.".to_owned()
-                }
-                Some(parent) => format!(" To change its work, message its parent thread {parent}."),
-                None => String::new(),
-            };
-            return Err(Failure::new(
-                Code::ThreadNotSendable,
-                format!(
-                    "Nothing was sent: thread {id} is a subagent its provider runs, so it is read-only. Do not send to it again. vanish_thread_read shows its work.{next}"
-                ),
-            ));
-        }
+        self.sendable(&target)?;
         let keys = self.keys(input.client_request_id.as_deref());
         let message_id = keys.message("thread-send")?;
         let sent = threads
@@ -445,7 +441,7 @@ impl Call<'_> {
         // The first run of a task does not name it, and what follows it continues the task until
         // there is a result.
         let task = tagged.clone().or_else(|| match &target.forked_from {
-            Some(ForkedFrom::Node(node)) => Some(node.node_id.clone()),
+            Some(Some(ForkedFrom::Node(node))) => Some(node.node_id.clone()),
             _ => None,
         });
         let Some(task) = task else {
@@ -490,7 +486,7 @@ impl Call<'_> {
         let next = waited.timed_out
             && outcome != Some(RunStatus::Waiting)
             && self.wakes_caller(&target, run).await?;
-        let status = outcome.as_ref().map_or("idle", RunStatus::as_str);
+        let status = outcome.map_or("idle", RunStatus::as_str);
         Ok(OrchestratorMcpThreadWaitResult {
             pending_question_request_ids: waited.pending_questions,
             thread_id: input.thread_id,

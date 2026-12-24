@@ -10,6 +10,7 @@ use vanish_contracts::{
     OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem,
     OrchestrationV2TurnItemStatus as ItemStatus, RunId, ScheduledTaskId, ThreadId,
 };
+use vanish_core::decide::background::{task_holds_completion, task_run_id};
 use vanish_core::decide::thread_state::latest_root_provider_failure;
 use vanish_core::model::{Error, Publication};
 use vanish_core::store::reads;
@@ -185,6 +186,16 @@ pub(super) async fn is_unread(
     Ok(!waiting.is_empty())
 }
 
+/// As the core tells them: such a message starts a turn of its own.
+fn is_slash_command(text: &str) -> bool {
+    let Some(rest) = text.trim().strip_prefix('/') else {
+        return false;
+    };
+    let name = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-');
+    let after = rest.trim_start_matches(name);
+    after.len() < rest.len() && after.chars().next().is_none_or(char::is_whitespace)
+}
+
 /// An earlier prompt of a task that its chat has not got to. A fresh session leaves the one
 /// before alive, so a run that still waits for its background work would go on beside the next.
 pub(super) fn unfinished_occurrence(
@@ -220,7 +231,7 @@ pub(super) fn unfinished_occurrence(
     }
     for provider_thread in reads::provider_threads(conn, thread)? {
         for held in &provider_thread.pending_background_tasks {
-            let Some(run_id) = held.run_id.as_ref().filter(|_| holds_completion(held)) else {
+            let Some(run_id) = task_run_id(held).filter(|_| task_holds_completion(held)) else {
                 continue;
             };
             if let Some(run) = runs.iter().find(|run| run.id == *run_id)

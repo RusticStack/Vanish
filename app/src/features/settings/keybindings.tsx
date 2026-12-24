@@ -249,8 +249,8 @@ function NewShortcut(props: { rows: readonly KeyRow[]; onDone: () => void }) {
             <Text class="text-xs text-muted-foreground">When</Text>
             <When when={when()} label="the new shortcut" disabled={saving()} onChange={when.set} />
           </View>
-          {clash().length > 0 ? <Text class="text-xs text-warning-foreground">{`Also used by ${clash().slice(0, 3).join(", ")}. Where both apply, the newest rule wins.`}</Text> : null}
-          {error() ? <Text class="text-xs text-destructive-foreground">{`Not saved: ${error()}`}</Text> : null}
+          <If when={clash().length > 0}><Text class="text-xs text-warning-foreground">{`Also used by ${clash().slice(0, 3).join(", ")}. Where both apply, the newest rule wins.`}</Text></If>
+          <If when={error()}><Text class="text-xs text-destructive-foreground">{`Not saved: ${error()}`}</Text></If>
         </View>
       }
     >

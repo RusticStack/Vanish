@@ -7,6 +7,7 @@
 mod arguments;
 mod caller;
 pub mod catalog;
+mod chains;
 pub mod error;
 pub mod exposure;
 pub mod host;
@@ -24,12 +25,20 @@ mod tools;
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
+use vanish_assets::Assets;
 use vanish_contracts::{
     OrchestrationV2AppThreadLineageRelationshipToParent as Relationship, ProjectId, ThreadId,
 };
+use vanish_core::dispatch::launch::Launches;
 use vanish_core::model::ProjectRecord;
 use vanish_core::store::reads;
 use vanish_core::threads::Threads;
+use vanish_github::clone::CloneTracker;
+use vanish_github::source::SourceControl;
+use vanish_projects::{Projects, Workspaces};
+use vanish_settings::settings::Settings;
+use vanish_workflows::tasks::ScheduledTasks;
+use vanish_workflows::workflow::Workflows;
 
 use caller::Call;
 use catalog::{Audience, Catalog};
@@ -46,14 +55,41 @@ pub struct Caller {
     pub cancel: Cancel,
 }
 
+/// The services behind the tools, which the server shares with its clients' methods.
+pub struct Services {
+    pub threads: Threads,
+    pub launches: Launches,
+    pub tasks: ScheduledTasks,
+    pub workflows: Workflows,
+    pub projects: Projects,
+    pub workspaces: Workspaces,
+    pub assets: Assets,
+    pub settings: Arc<Settings>,
+    pub source: SourceControl,
+    pub clones: CloneTracker,
+    pub host: Arc<dyn Host>,
+}
+
 pub struct Mcp {
     catalog: Catalog,
     tokens: Tokens,
     active: Arc<Active>,
     threads: Threads,
+    launches: Launches,
+    tasks: ScheduledTasks,
+    workflows: Workflows,
+    projects: Projects,
+    workspaces: Workspaces,
+    assets: Assets,
+    settings: Arc<Settings>,
+    source: SourceControl,
+    clones: CloneTracker,
     host: Arc<dyn Host>,
     /// Chats join thread groups one at a time.
     grouping: tokio::sync::Mutex<()>,
+    uploads: tools::Uploads,
+    watches: tools::Watches,
+    handoffs: tools::Handoffs,
 }
 
 /// Why the tools cannot be offered. Neither happens on a working computer.
@@ -68,27 +104,35 @@ pub enum StartError {
 impl Mcp {
     /// # Errors
     /// See [`StartError`].
-    pub fn new(threads: Threads, host: Arc<dyn Host>) -> Result<Self, StartError> {
+    pub fn new(services: Services) -> Result<Self, StartError> {
         let tokens = Tokens::new().map_err(StartError::Random)?;
-        Ok(Self::with_tokens(threads, host, tokens)?)
+        Ok(Self::with_tokens(services, tokens)?)
     }
 
     /// With tokens of the caller's own, for tests.
     ///
     /// # Errors
     /// When `tools.json` cannot be read.
-    pub fn with_tokens(
-        threads: Threads,
-        host: Arc<dyn Host>,
-        tokens: Tokens,
-    ) -> Result<Self, serde_json::Error> {
+    pub fn with_tokens(services: Services, tokens: Tokens) -> Result<Self, serde_json::Error> {
         Ok(Self {
             catalog: Catalog::load()?,
             tokens,
             active: Arc::default(),
-            threads,
-            host,
+            threads: services.threads,
+            launches: services.launches,
+            tasks: services.tasks,
+            workflows: services.workflows,
+            projects: services.projects,
+            workspaces: services.workspaces,
+            assets: services.assets,
+            settings: services.settings,
+            source: services.source,
+            clones: services.clones,
+            host: services.host,
             grouping: tokio::sync::Mutex::default(),
+            uploads: tools::Uploads::default(),
+            watches: tools::Watches::default(),
+            handoffs: tools::Handoffs::default(),
         })
     }
 

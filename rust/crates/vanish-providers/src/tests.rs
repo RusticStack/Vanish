@@ -113,7 +113,7 @@ async fn until(providers: &Providers, name: &str, test: impl Fn(&ServerProvider)
 
 /// Follows a sign-in to the state `test` accepts.
 async fn state(providers: &Providers, name: &str, client: &str, test: impl Fn(&ProviderAuthState) -> bool) -> ProviderAuthState {
-    let mut states = providers.sign_in_states(&id(name), client).unwrap();
+    let mut states = providers.sign_in_states(&id(name), client);
     tokio::time::timeout(LONG, async {
         loop {
             let state = states.next().await.unwrap();
@@ -362,7 +362,7 @@ async fn a_folder_is_read_once_and_sent_on_demand() {
 
     let config = view::for_config(
         &all,
-        ConfigView { usage_limits_command: true, folders_on_demand: true, catalogs_on_demand: true, catalog_digests: true },
+        ConfigView { usage_limits_command: true, folders_on_demand: true, catalogs_on_demand: true, catalog_digests: true, deltas: false },
     );
     assert!(config.iter().all(|provider| provider.workspace_snapshots.is_none() && provider.skills.is_empty()));
     assert_eq!(config[0].catalog_digest.as_ref().unwrap().len(), 16);
@@ -421,4 +421,113 @@ async fn an_installation_shows_its_progress_and_can_be_stopped() {
     let done = ended(ProviderInstallStatePhase::Succeeded).await;
     assert_eq!(done.installed_version.or(done.version).as_deref(), Some("0.179.0"), "{:?}", done.message);
     until(&providers, "codex", |provider| provider.installed && provider.version.is_some()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_is_told_what_changed() {
+    let setup = Setup::new();
+    let providers = setup.start(&json!({ "codex": codex() }));
+    let mut statuses = providers.statuses(ConfigView { deltas: true, ..ConfigView::default() });
+    let position = |event: &Value| {
+        let sent = event["payload"]["providers"].as_array().unwrap();
+        sent.iter().position(|provider| provider["instanceId"] == "codex").unwrap()
+    };
+    providers.check_new();
+    let event = tokio::time::timeout(LONG, statuses.next()).await.unwrap().unwrap();
+    assert_eq!(event["type"], "providerStatusDeltas");
+    let codex = &event["payload"]["providers"][position(&event)];
+    assert_eq!(codex["auth"]["status"], "unauthenticated");
+    until(&providers, "codex", |provider| provider.auth.status == Auth::Unauthenticated).await;
+
+    // The same answer again is no news.
+    providers.refresh_account(&id("codex")).await;
+    let mut version = providers.snapshot(&id("codex")).unwrap().version_advisory;
+    let quiet = tokio::time::timeout(Duration::from_secs(2), async {
+        while let Some(event) = statuses.next().await {
+            let codex = &event["payload"]["providers"][position(&event)];
+            assert!(codex.get("models").is_none(), "unchanged lists are left out");
+            let advisory = providers.snapshot(&id("codex")).unwrap().version_advisory;
+            assert_ne!(advisory, version.take(), "{codex}");
+            version = advisory;
+        }
+    });
+    assert!(quiet.await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chatgpt_connection_waits_for_its_own_sign_in() {
+    let setup = Setup::new();
+    let mut account = codex();
+    account["config"]["setupMode"] = json!("managed");
+    let providers = setup.start(&json!({ "codex_plan": account }));
+    providers.check_new();
+    let signed_out = until(&providers, "codex_plan", |provider| provider.auth.status == Auth::Unauthenticated).await;
+    assert_eq!(signed_out.message.as_deref(), Some("Sign in with ChatGPT to use Codex."));
+    assert_eq!((signed_out.status, signed_out.version.as_deref()), (State::Warning, Some("0.179.0")));
+    assert!(signed_out.slash_commands.iter().all(|command| command.name != "feedback"));
+    assert_eq!(setup.log(), "start --version\n", "without a sign-in nothing is asked of Codex");
+    let first = state(&providers, "codex_plan", "me", |_| true).await;
+    assert_eq!(first.methods.unwrap()[1].id, "chatgpt-change-account");
+    // OpenAI's page answers to this computer only.
+    providers.start_sign_in(&start("codex_plan", "chatgpt"), "me").unwrap();
+    let failed = state(&providers, "codex_plan", "me", |state| state.phase == Phase::Failed).await;
+    assert!(failed.message.unwrap().contains("on the computer that runs the server"));
+    let account = providers.account(&id("codex_plan")).unwrap();
+    let error = account.codex().unwrap().ready(&setup.path("home")).await.unwrap_err();
+    assert_eq!(error.to_string(), "Sign in with ChatGPT to use managed Codex.");
+}
+
+struct NoTools;
+
+impl vanish_core::sessions::mcp::McpSessions for NoTools {
+    fn mcp_session<'a>(
+        &'a self,
+        _: &'a vanish_contracts::ThreadId,
+    ) -> vanish_core::model::BoxFuture<'a, Option<vanish_core::sessions::mcp::McpSession>> {
+        Box::pin(async { None })
+    }
+}
+
+impl crate::adapters::ChatHost for NoTools {
+    fn attachments_dir(&self) -> PathBuf {
+        PathBuf::new()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn chats_run_on_the_accounts_of_the_settings() {
+    let setup = Setup::new();
+    let claude = json!({ "driver": "claudeAgent", "config": { "binaryPath": fake("claude") } });
+    let providers = setup.start(&json!({ "codex": codex(), "claudeAgent": claude, "antigravity": antigravity() }));
+    let db = vanish_db::Database::open(setup.path("test.sqlite")).unwrap();
+    let clock = Arc::new(vanish_core::testing::FixedClock(crate::snapshot::clock()));
+    let env = vanish_core::Env {
+        store: vanish_core::store::Store::open(db).await.unwrap(),
+        ids: Arc::new(vanish_core::ids::RandomIds::new(clock.clone())),
+        clock,
+        settings: Arc::new(vanish_core::testing::FixedSettings(Arc::default())),
+    };
+    let sessions = vanish_core::sessions::Sessions::new(env.clone(), Arc::default(), Vec::new());
+    let task = providers.serve_chats(&sessions, env, Arc::new(NoTools));
+    let mut keys = Vec::new();
+    for name in ["codex", "claudeAgent", "antigravity"] {
+        let adapter = sessions.adapter(&id(name)).unwrap();
+        assert!(adapter.enabled() && adapter.driver().as_str() == name);
+        keys.push(adapter.continuation_key().unwrap());
+    }
+    assert_eq!(keys[2], "antigravity:instance:antigravity");
+
+    let mut other = codex();
+    other["config"]["homePath"] = json!(setup.path("other").display().to_string());
+    providers.apply_settings(&settings(&json!({ "codex": { "driver": "codex", "enabled": false }, "codex_other": other })));
+    let added = async {
+        while sessions.adapter(&id("codex_other")).is_none() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(LONG, added).await.unwrap();
+    assert!(!sessions.adapter(&id("codex")).unwrap().enabled());
+    assert_ne!(sessions.adapter(&id("codex_other")).unwrap().continuation_key().unwrap(), keys[0]);
+    assert!(!providers.has_working_sessions(&[id("codex_other")], LONG).await);
+    task.abort();
 }
