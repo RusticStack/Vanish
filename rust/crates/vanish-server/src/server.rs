@@ -811,6 +811,8 @@ fn agents_tools(
         workspaces: server.workspaces.clone(),
         assets: server.assets.clone(),
         settings: Arc::clone(&server.settings),
+        secrets: SecretStore::open(&server.paths.secrets_dir).map_err(|error| error.to_string())?,
+        sessions: Arc::clone(&server.core.sessions),
         source: server.source.control.clone(),
         clones: server.clones.clone(),
         host: Arc::new(ToolHost {

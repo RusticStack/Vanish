@@ -36,8 +36,8 @@ project setup scripts use `open_closing_on_cancel`.
 
 ## Proof
 
-`tests/fixtures/record.mjs` records the original's sanitizer, history limits, restored history and
-unfinished sequences; `src/parity.rs` compares. `tests/` runs the service on a fake PTY and on the
+`tests/fixtures` holds recordings of the sanitizer, history limits, restored history and unfinished
+sequences; `src/parity.rs` compares. `tests/` runs the service on a fake PTY and on the
 real one. `examples/measure.rs` measures memory and CPU.
 
 ## Replaces

@@ -109,7 +109,10 @@ pub(crate) fn start(folder: &Path) -> io::Result<()> {
     let levels = std::env::var(LEVEL_ENV)
         .ok()
         .and_then(|levels| levels.parse::<Targets>().ok())
-        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO));
+        .unwrap_or_else(|| Targets::new().with_default(LevelFilter::INFO))
+        // Below this they write the codes and addresses of sign-ins.
+        .with_target("rmcp", LevelFilter::INFO)
+        .with_target("oauth2", LevelFilter::INFO);
     let file = tracing_subscriber::fmt::layer()
         .with_ansi(false)
         .with_writer(log);

@@ -220,7 +220,7 @@ pub struct BrowserPlace {
 }
 
 /// What the menu of a page does with its text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, JsEnum)]
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
 pub enum BrowserEdit {
     Cut,
     Copy,
