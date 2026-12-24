@@ -2,6 +2,7 @@
 //! The rules are in `vanish_client::composer`; here they meet the connection and TSX.
 
 mod attachments;
+mod next_prompt;
 mod part;
 mod state;
 mod types;
@@ -16,7 +17,7 @@ use nsh_core::JsonValue;
 use nsh_core::prelude::*;
 use vanish_client::composer as logic;
 use vanish_client::{
-    ChatKey, Client, CommandError, Id, ServerKey, ServerSnapshot, ThreadCommand, Workspace,
+    ChatKey, Client, CommandError, History, Id, ServerKey, ServerSnapshot, ThreadCommand, Workspace,
 };
 
 pub use self::attachments::{files_folder, give_back, has_room};
@@ -25,19 +26,23 @@ use self::attachments::folder;
 use self::part::Part;
 use self::state::{Shared, Stale, Target, keep_running, now};
 use self::types::{
-    ComposerApprovalDecision, ComposerAttachment, ComposerChat, ComposerChoice, ComposerContextUse,
-    ComposerDelivery, ComposerFile, ComposerGoal, ComposerGoalAction, ComposerGroup,
-    ComposerInteractionMode, ComposerMachine, ComposerMessage, ComposerModelSelection,
-    ComposerNotice, ComposerProvider, ComposerQueuedMessage, ComposerRequest, ComposerRuntimeMode,
-    ComposerStashed, ComposerStatus, ComposerSuggestion, ComposerSuggestionMarker, ComposerTurn,
-    ComposerWorkspaceMode,
+    ComposerAnswerFiles, ComposerApprovalDecision, ComposerAttachment, ComposerChat,
+    ComposerChoice, ComposerContextUse, ComposerDelivery, ComposerFile, ComposerGoal,
+    ComposerGoalAction, ComposerGroup, ComposerInteractionMode, ComposerMachine, ComposerMessage,
+    ComposerModeLimit, ComposerModelSelection, ComposerNotice, ComposerPastedKey, ComposerPlace,
+    ComposerProvider, ComposerQueuedEdit, ComposerQueuedMessage, ComposerRequest,
+    ComposerRuntimeMode, ComposerStashed, ComposerStatus, ComposerSuggestion,
+    ComposerSuggestionMarker, ComposerTurn, ComposerWorkspaceMode,
 };
-use crate::live;
+use crate::{live, machines};
 
 const OFFLINE: &str = "Not connected to a server.";
 const NO_CHAT: &str = "Send a first message, then try again.";
 /// Files are searched when the user stops typing for this long.
 const TYPING: Duration = Duration::from_millis(120);
+/// Going back through what the user wrote loads this many pages of older messages at most.
+const EARLIER_PAGES: usize = 8;
+const EARLIER_WAITS: usize = 200;
 
 thread_local! {
     static STASH: Rc<Part<Vec<ComposerStashed>>> = Rc::default();
@@ -46,7 +51,10 @@ thread_local! {
 }
 
 pub fn register(registry: &mut Registry) {
-    registry.class::<Composer>().module::<NewChats>();
+    registry
+        .class::<Composer>()
+        .class::<ComposerFiles>()
+        .module::<NewChats>();
 }
 
 /// New chats before their first message.
@@ -61,6 +69,108 @@ impl NewChats {
         let project = project.map(|project| Id::from(project.as_str()));
         state::next_chat(&ServerKey::new(server), project.as_ref()).to_string()
     }
+
+    /// The unsent chat of one project goes to another, with all that belongs to its id.
+    pub fn hand_over(server: String, from: Option<String>, to: Option<String>) {
+        let id = |project: Option<String>| project.map(|project| Id::from(project.as_str()));
+        state::hand_over_next(&ServerKey::new(server), id(from).as_ref(), id(to).as_ref());
+    }
+}
+
+/// The files of another text of a chat than its next message: of an answer, or of a waiting
+/// message that is edited.
+#[class]
+pub struct ComposerFiles {
+    shared: Rc<Shared>,
+    shown: Cell<bool>,
+}
+
+impl Drop for ComposerFiles {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+#[class]
+impl ComposerFiles {
+    pub fn new(server: String, thread: String, slot: String) -> Self {
+        let target = Target {
+            server: ServerKey::new(server),
+            thread: Some(thread.as_str().into()),
+            project: None,
+        };
+        let shared = Shared::at(target, Some(slot));
+        shared.enter();
+        Self {
+            shared,
+            shown: Cell::new(true),
+        }
+    }
+
+    /// Nobody sees them any more. They stay for the next one.
+    pub fn close(&self) {
+        if self.shown.replace(false) {
+            self.shared.leave();
+        }
+    }
+
+    /// The files.
+    pub fn attachments(&self) -> Vec<ComposerAttachment> {
+        self.shared.parts.attachments.now()
+    }
+
+    /// Hears when they change.
+    pub fn on_attachments(
+        &self,
+        #[args(attachments)] listener: Callback<Vec<ComposerAttachment>>,
+    ) -> Stop {
+        self.shared.parts.attachments.on_change(listener)
+    }
+
+    /// Attaches files, as `Composer.attach` does.
+    pub async fn attach(
+        this: Instance<Self>,
+        files: Vec<ComposerFile>,
+        resize: bool,
+    ) -> Result<String, String> {
+        let shared = this.with(|files| Rc::clone(&files.shared));
+        keep_running(shared.attach(new_files(files), resize)).await
+    }
+
+    /// Removes a file.
+    pub fn detach(&self, id: String) {
+        self.shared.detach(&id);
+    }
+
+    /// Uploads a file again.
+    pub fn retry_attachment(&self, id: String) {
+        self.shared.retry(&id);
+    }
+
+    /// Removes all files.
+    pub fn clear(&self) {
+        self.shared.start_with(Vec::new());
+    }
+
+    /// The text went into the chat's next message: its files do too.
+    pub fn move_to_message(&self) {
+        self.shared
+            .move_files(&Shared::of(self.shared.target.clone()));
+    }
+}
+
+fn new_files(files: Vec<ComposerFile>) -> Vec<logic::NewFile> {
+    let files = files.into_iter();
+    files
+        .filter_map(|file| match (file.path, file.bytes) {
+            (Some(path), _) => Some(logic::NewFile::Path(path.into())),
+            (None, Some(bytes)) => Some(logic::NewFile::Bytes {
+                name: file.name,
+                bytes,
+            }),
+            (None, None) => None,
+        })
+        .collect()
 }
 
 /// Everything the composer of one target needs. All instances of a target share what the user
@@ -111,6 +221,18 @@ fn start(client: &Client) {
             Err(error) => eprintln!("vanish: {error}"),
         }
     });
+}
+
+fn shared_at(place: ComposerPlace) -> Rc<Shared> {
+    let shared = Shared::of(Target {
+        server: ServerKey::new(place.server),
+        thread: place.thread.map(|thread| thread.as_str().into()),
+        project: place.project.map(|project| project.as_str().into()),
+    });
+    if let Some(client) = live::client() {
+        start(&client);
+    }
+    shared
 }
 
 impl Composer {
@@ -213,36 +335,54 @@ impl Composer {
 
     fn compose(&self, message: ComposerMessage) -> Result<Leaving, String> {
         let (client, server) = self.server()?;
-        let contexts: Vec<logic::DraftContext> = serde_json::from_value(message.contexts)
-            .map_err(|_| "What is attached to the message cannot be read.".to_owned())?;
+        let files = self.shared.take_for_sending(&message.attachments)?;
+        let outgoing = match self.outgoing(message, &files, self.shared.chat_to_be().thread) {
+            Ok(outgoing) => outgoing,
+            Err(problem) => {
+                self.shared.give_back(files);
+                return Err(problem);
+            }
+        };
+        let queued = outgoing.delivery == vanish_client::Delivery::Queue;
+        let sending = logic::send(&client, &server.key, outgoing);
+        if queued {
+            let mut local = self.shared.local.borrow_mut();
+            local.sent.push(sending.message.clone());
+        }
+        Ok(Leaving { files, sending })
+    }
+
+    /// The message for a chat, which is `thread` when it is a new one.
+    fn outgoing(
+        &self,
+        message: ComposerMessage,
+        files: &attachments::Taken,
+        thread: Id,
+    ) -> Result<logic::Outgoing, String> {
+        let client = client()?;
+        let contexts = read_contexts(message.contexts)?;
         let selection = message.selection.map(logic::Selection::from);
         let selection = self.wire_selection(selection)?;
-        let new_chat = match (&self.shared.target.thread, &self.shared.target.project) {
-            (Some(_), _) => None,
-            (None, Some(project)) => Some(project.clone()),
-            (None, None) => return Err("Choose a project first.".to_owned()),
-        };
-        let files = self.shared.take_for_sending(&message.attachments)?;
         let linked = logic::linked_threads(&client.servers(), &message.text);
         let (text, context) =
             logic::message_text(&message.text, &contexts, &linked, !files.is_empty());
-        let chat = self.shared.chat_to_be();
-        let target = match new_chat {
-            None => logic::OutgoingTarget::Chat(chat.thread),
-            Some(project) => logic::OutgoingTarget::New {
-                thread: chat.thread,
-                project,
+        let target = if self.shared.target.thread.is_some() {
+            logic::OutgoingTarget::Chat(thread)
+        } else {
+            logic::OutgoingTarget::New {
+                thread,
+                project: self.shared.target.project.clone(),
                 workspace: workspace(message.workspace),
                 group: message.group.map(ComposerGroup::chosen).transpose()?,
                 title: logic::title_seed(&message.text, &contexts, files.first_name().as_deref()),
-            },
+            }
         };
         let delivery = match message.delivery {
             ComposerDelivery::Auto => vanish_client::Delivery::Auto,
             ComposerDelivery::Queue => vanish_client::Delivery::Queue,
             ComposerDelivery::Steer => vanish_client::Delivery::Steer,
         };
-        let outgoing = logic::Outgoing {
+        Ok(logic::Outgoing {
             target,
             text,
             context,
@@ -253,14 +393,13 @@ impl Composer {
             delivery,
             fresh_context: message.fresh_context,
             compact_first: message.compact_first,
-        };
-        let sending = logic::send(&client, &server.key, outgoing);
-        if delivery == vanish_client::Delivery::Queue {
-            let mut local = self.shared.local.borrow_mut();
-            local.sent.push(sending.message.clone());
-        }
-        Ok(Leaving { files, sending })
+        })
     }
+}
+
+fn read_contexts(contexts: JsonValue) -> Result<Vec<logic::DraftContext>, String> {
+    serde_json::from_value(contexts)
+        .map_err(|_| "What is attached to the message cannot be read.".to_owned())
 }
 
 /// A message on its way, with the files to give back when it does not arrive.
@@ -295,14 +434,11 @@ fn workspace(choice: Option<types::ComposerWorkspace>) -> Workspace {
 impl Composer {
     /// The composer of a chat, or without one of the new chat of a project.
     pub fn new(server: String, thread: Option<String>, project: Option<String>) -> Self {
-        let shared = Shared::of(Target {
-            server: ServerKey::new(server),
-            thread: thread.map(|thread| thread.as_str().into()),
-            project: project.map(|project| project.as_str().into()),
+        let shared = shared_at(ComposerPlace {
+            server,
+            thread,
+            project,
         });
-        if let Some(client) = live::client() {
-            start(&client);
-        }
         shared.enter();
         Self {
             shared,
@@ -313,6 +449,16 @@ impl Composer {
     /// A chat as a part of a message to another one, as picking it after @ puts it there.
     pub fn chat_link(thread: String, title: String) -> String {
         logic::thread_link(&thread, &title)
+    }
+
+    /// What was attached at one place goes to another, with what was chosen for a new chat.
+    pub fn hand_over(from: ComposerPlace, to: ComposerPlace) {
+        shared_at(from).hand_over(&shared_at(to));
+    }
+
+    /// Throws away what was attached at a place.
+    pub fn drop_files(place: ComposerPlace) {
+        shared_at(place).drop_files();
     }
 
     /// The screen goes away. What the user attached and chose stays for the next one.
@@ -571,43 +717,116 @@ impl Composer {
         }
     }
 
-    /// Before the new chat goes to another machine or project: files and modes go along.
-    pub fn move_to(&self, server: String, project: Option<String>) {
-        let to = Shared::of(Target {
-            server: ServerKey::new(server),
-            thread: None,
-            project: project.map(|project| project.as_str().into()),
+    /// The machine of this project with the most room, when the user lets Vanish choose it.
+    pub async fn least_busy(this: Instance<Self>) -> Result<Option<String>, String> {
+        let asked = this.with(|composer| {
+            let shares = machines::shares()?;
+            let target = &composer.shared.target;
+            let client = live::client()?;
+            let places =
+                logic::machines(&client.servers(), &target.server, target.project.as_ref());
+            let selection = composer.shared.selection()?;
+            Some(logic::least_busy(
+                &client,
+                &places,
+                &shares,
+                &selection.instance,
+            ))
         });
-        if Rc::ptr_eq(&to, &self.shared) {
-            return;
+        match asked {
+            Some(asked) => Ok(told(asked.await)?.map(|server| server.to_string())),
+            None => Ok(None),
         }
-        let choice = self.shared.parts.choice.now();
-        to.choose_runtime_mode(choice.runtime_mode.into());
-        to.choose_interaction_mode(choice.interaction_mode.into());
-        self.shared.move_files(&to);
     }
 
-    /// What the user wrote in this chat, 0 for the newest.
-    pub fn history(&self, before: u32) -> Option<String> {
-        let chat = live::client()?.chat(&self.shared.chat()?)?;
-        logic::written_before(chat.data.as_deref()?, usize::try_from(before).ok()?)
+    /// What the user wrote in this chat, 0 for the newest. Older messages are loaded for it.
+    pub async fn history(this: Instance<Self>, before: u32) -> Result<Option<String>, String> {
+        let Some(key) = this.with(|composer| composer.shared.chat()) else {
+            return Ok(None);
+        };
+        let before = usize::try_from(before).unwrap_or(usize::MAX);
+        let chat = || live::client().and_then(|client| client.chat(&key));
+        for _ in 0..=EARLIER_PAGES {
+            let Some(now) = chat() else {
+                return Ok(None);
+            };
+            let data = now.data.as_deref();
+            let found = data.and_then(|data| logic::written_before(data, before));
+            if found.is_some() || data.is_none() || !now.has_more_history {
+                return Ok(found);
+            }
+            client()?.load_earlier(key.clone(), History::Page);
+            for _ in 0..EARLIER_WAITS {
+                timer(Duration::from_millis(50)).await;
+                if chat().is_none_or(|chat| !chat.loading_history) {
+                    break;
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// The permission modes that the user's own settings of the agent turn off here.
+    pub async fn mode_limits(this: Instance<Self>) -> Result<Vec<ComposerModeLimit>, String> {
+        let reply = this.with(|composer| {
+            let (client, server) = composer.server()?;
+            let chosen = composer.shared.selection().zip(composer.folder(&server));
+            Ok::<_, String>(chosen.map(|(selection, folder)| {
+                logic::mode_limits(&client, server.key.clone(), &selection.instance, &folder)
+            }))
+        })?;
+        let Some(reply) = reply else {
+            return Ok(Vec::new());
+        };
+        let limits = told(reply.await)?.into_iter();
+        Ok(limits
+            .map(|(mode, why)| ComposerModeLimit {
+                mode: mode.into(),
+                why: why.to_owned(),
+            })
+            .collect())
+    }
+
+    /// What the file of a skill tells the agent.
+    pub async fn skill_text(this: Instance<Self>, name: String) -> Result<String, String> {
+        let reply = this.with(|composer| {
+            let (client, server) = composer.server()?;
+            let place = server.config.as_deref().zip(composer.shared.selection());
+            let file =
+                place.and_then(|(config, selection)| logic::skill_file(config, &selection, &name));
+            let folder = composer.folder(&server);
+            let (Some(file), Some(folder)) = (file, folder) else {
+                return Err("The skill has no file here.".to_owned());
+            };
+            Ok(logic::skill_text(
+                &client,
+                server.key.clone(),
+                &folder,
+                &file,
+            ))
+        })?;
+        told(reply.await)
+    }
+
+    /// A pasted address of a chat as the message names the chat, when its agent can read it.
+    pub fn pasted_chat(&self, text: String) -> Option<String> {
+        let server = &self.shared.target.server;
+        let address = text.trim().strip_prefix("vanish://thread/")?;
+        let thread = address.strip_prefix(server.as_str())?.strip_prefix('/')?;
+        let known = live::client()?.server(server)?;
+        let thread = known.chats.threads.get(thread)?;
+        Some(logic::thread_link(thread.id.as_str(), &thread.title))
     }
 
     /// Attaches files. Resolves to links for the message to those that stay where they are.
-    pub async fn attach(this: Instance<Self>, files: Vec<ComposerFile>) -> Result<String, String> {
+    /// `resize` makes large pictures smaller, as the models do anyway.
+    pub async fn attach(
+        this: Instance<Self>,
+        files: Vec<ComposerFile>,
+        resize: bool,
+    ) -> Result<String, String> {
         let shared = this.with(|composer| Rc::clone(&composer.shared));
-        let files = files
-            .into_iter()
-            .filter_map(|file| match (file.path, file.bytes) {
-                (Some(path), _) => Some(logic::NewFile::Path(path.into())),
-                (None, Some(bytes)) => Some(logic::NewFile::Bytes {
-                    name: file.name,
-                    bytes,
-                }),
-                (None, None) => None,
-            })
-            .collect();
-        keep_running(shared.attach(files)).await
+        keep_running(shared.attach(new_files(files), resize)).await
     }
 
     /// Removes a file from the message.
@@ -635,6 +854,18 @@ impl Composer {
         told(reply.await)
     }
 
+    /// A text that is one key and nothing else.
+    pub fn only_key(&self, text: String) -> Option<ComposerPastedKey> {
+        let mut keys = logic::pasted_keys(&text);
+        let key = keys.pop().filter(|_| keys.is_empty())?;
+        let outside = [text.get(..key.line.start)?, text.get(key.line.end..)?];
+        let alone = outside.iter().all(|rest| rest.trim().is_empty());
+        alone.then_some(ComposerPastedKey {
+            name: key.name,
+            value: key.value,
+        })
+    }
+
     /// The same for one value under a name.
     pub async fn store_secret(
         this: Instance<Self>,
@@ -648,12 +879,14 @@ impl Composer {
         told(reply.await)
     }
 
-    /// What can follow a marker. An older question than the newest has no answers.
+    /// What can follow a marker. An older question than the newest has no answers. `skills` lists
+    /// them among the commands too.
     pub async fn suggest(
         this: Instance<Self>,
         marker: ComposerSuggestionMarker,
         query: String,
         at_start: bool,
+        skills: bool,
     ) -> Result<Vec<ComposerSuggestion>, String> {
         let (shared, asked) = this.with(|composer| {
             let mut local = composer.shared.local.borrow_mut();
@@ -661,7 +894,8 @@ impl Composer {
             (Rc::clone(&composer.shared), local.asked)
         });
         if marker != ComposerSuggestionMarker::Mention {
-            return this.with(|composer| composer.suggest_commands(marker, &query, at_start));
+            return this
+                .with(|composer| composer.suggest_commands(marker, &query, at_start, skills));
         }
         let old = || shared.local.borrow().asked != asked;
         if !query.trim().is_empty() {
@@ -673,7 +907,12 @@ impl Composer {
         let (mut found, files) = this.with(|composer| {
             let (client, server) = composer.server()?;
             let own = composer.shared.target.thread.as_ref();
-            let threads = logic::suggest_threads(&client.servers(), &server.key, own, &query);
+            let mut threads = logic::suggest_threads(&server, own, &query);
+            let project = composer.shared.project(&server);
+            if let Some(config) = server.config.as_deref() {
+                threads.extend(logic::suggest_models(config, project.as_deref(), &query));
+            }
+            threads.extend(logic::suggest_projects(&server, project.as_ref(), &query));
             let folder = composer.folder(&server);
             let files = folder
                 .map(|folder| logic::find_files(&client, server.key.clone(), &folder, &query));
@@ -719,6 +958,68 @@ impl Composer {
             }))
         })?;
         work.await
+    }
+
+    /// Sends the first message to several models at once, each in a chat of its own. Resolves to
+    /// why it did not arrive, for each of them; null where it did.
+    pub async fn send_to_models(
+        this: Instance<Self>,
+        message: ComposerMessage,
+        models: Vec<ComposerModelSelection>,
+    ) -> Result<Vec<Option<String>>, String> {
+        let work = this.with(|composer| {
+            let (client, server) = composer.server()?;
+            let files = composer.shared.take_for_sending(&message.attachments)?;
+            let each = models.into_iter().map(|model| {
+                let message = ComposerMessage {
+                    selection: Some(model),
+                    ..message.clone()
+                };
+                composer.outgoing(message, &files, vanish_client::new_id())
+            });
+            let all = match each.collect::<Result<Vec<_>, String>>() {
+                Ok(all) => all,
+                Err(problem) => {
+                    composer.shared.give_back(files);
+                    return Err(problem);
+                }
+            };
+            let replies: Vec<_> = all
+                .into_iter()
+                .map(|outgoing| logic::send(&client, &server.key, outgoing).reply)
+                .collect();
+            let shared = Rc::clone(&composer.shared);
+            Ok::<_, String>(keep_running(async move {
+                let mut problems = Vec::with_capacity(replies.len());
+                for reply in replies {
+                    problems.push(told(reply.await).err());
+                }
+                if problems.iter().all(Option::is_none) {
+                    shared.release(files, true);
+                    shared.forget_choices();
+                } else {
+                    shared.give_back(files);
+                }
+                shared.reread(Stale::CHAT);
+                problems
+            }))
+        })?;
+        Ok(work.await)
+    }
+
+    /// A new chat starts with the model and the mode of a chat of its server, unless its project
+    /// has its own or the user chooses others.
+    pub fn start_like(&self, thread: String) {
+        let of = Target {
+            server: self.shared.target.server.clone(),
+            thread: Some(thread.as_str().into()),
+            project: None,
+        };
+        let choice = Shared::of(of).parts.choice.now();
+        self.shared.start_like(
+            choice.selection.map(Into::into),
+            choice.interaction_mode.into(),
+        );
     }
 
     /// Stops the turn.
@@ -768,21 +1069,55 @@ impl Composer {
         told(reply.await)
     }
 
-    /// Changes the text of a waiting message.
+    /// A waiting message to edit: its text, what stands beside it, and the model it waits with.
+    /// Its files are those of the text `slot` from now on. Null when it no longer waits.
+    pub fn open_queued(&self, run_id: String, slot: String) -> Option<ComposerQueuedEdit> {
+        let chat = live::client()?.chat(&self.shared.chat()?)?;
+        let written = logic::waiting(chat.data.as_deref()?, &run_id)?;
+        Shared::at(self.shared.target.clone(), Some(slot)).start_with(written.attachments);
+        Some(ComposerQueuedEdit {
+            text: written.text,
+            contexts: JsonValue::Array(written.contexts),
+            selection: Some(written.selection.into()),
+        })
+    }
+
+    /// Changes a waiting message, with the files of the text `slot`.
     pub async fn edit_queued(
         this: Instance<Self>,
         run_id: String,
-        text: String,
+        slot: String,
+        edit: ComposerQueuedEdit,
     ) -> Result<(), String> {
-        let reply = this.with(|composer| {
-            Ok::<_, String>(logic::edit_queued(
-                &*client()?,
-                &composer.chat()?,
-                &run_id,
-                &text,
-            ))
+        let work = this.with(|composer| {
+            let client = client()?;
+            let chat = composer.chat()?;
+            let contexts = read_contexts(edit.contexts)?;
+            let selection = edit.selection.map(logic::Selection::from);
+            let selection = composer.wire_selection(selection)?;
+            let shared = Shared::at(composer.shared.target.clone(), Some(slot));
+            let files = shared.take_all()?;
+            let linked = logic::linked_threads(&client.servers(), &edit.text);
+            let (text, context) =
+                logic::message_text(&edit.text, &contexts, &linked, !files.is_empty());
+            let edit = logic::QueuedEdit {
+                text,
+                context,
+                attachments: files.stored(),
+                selection,
+            };
+            let reply = logic::edit_queued(&client, &chat, &run_id, edit);
+            Ok::<_, String>(keep_running(async move {
+                let outcome = reply.await;
+                if outcome.is_ok() {
+                    shared.release(files, true);
+                } else {
+                    shared.give_back(files);
+                }
+                told(outcome)
+            }))
         })?;
-        told(reply.await)
+        work.await
     }
 
     /// Moves a waiting message in front of another one, or to the end.
@@ -826,18 +1161,59 @@ impl Composer {
         }
     }
 
-    /// Answers questions, by their ids.
+    /// Answers questions, by their ids, each with the files of a text.
     pub async fn answer(
         this: Instance<Self>,
         thread: String,
         request: String,
         answers: JsonValue,
+        files: Vec<ComposerAnswerFiles>,
     ) -> Result<(), String> {
-        let answer = logic::RequestAnswer::Answers(answers);
-        match this.with(|composer| composer.respond(&thread, request, answer))? {
-            Some(work) => work.await,
-            None => Ok(()),
+        let mut taken = Vec::new();
+        let give_back = |taken: Vec<(Rc<Shared>, attachments::Taken)>| {
+            for (shared, files) in taken {
+                shared.give_back(files);
+            }
+        };
+        let mut attached = BTreeMap::new();
+        for answer in files {
+            let target = this.with(|composer| composer.shared.target.clone());
+            let shared = Shared::at(target, Some(answer.slot));
+            match shared.take_all() {
+                Ok(files) if files.is_empty() => {}
+                Ok(files) => {
+                    attached.insert(answer.question, files.stored());
+                    taken.push((shared, files));
+                }
+                Err(problem) => {
+                    give_back(taken);
+                    return Err(problem);
+                }
+            }
         }
+        let answer = logic::RequestAnswer::Answers {
+            answers,
+            files: attached,
+        };
+        let work = match this.with(|composer| composer.respond(&thread, request, answer)) {
+            Ok(Some(work)) => work,
+            refused => {
+                give_back(taken);
+                return refused.map(drop);
+            }
+        };
+        let done = keep_running(async move {
+            let outcome = work.await;
+            if outcome.is_ok() {
+                for (shared, files) in taken {
+                    shared.release(files, true);
+                }
+            } else {
+                give_back(taken);
+            }
+            outcome
+        });
+        done.await
     }
 
     /// Closes questions without an answer.
@@ -967,12 +1343,32 @@ impl Composer {
                 actions.find(|(action, _)| action.name() == name)
             };
             let (action, _) = action.ok_or("That is no longer possible.")?;
-            Ok::<_, String>(Some(logic::act(&*client()?, composer.chat()?, action)))
+            Ok::<_, String>(Some(logic::act(
+                &*client()?,
+                &composer.shared.target.server,
+                composer.shared.chat(),
+                action,
+            )))
         })?;
         match reply {
             Some(reply) => told(reply.await),
             None => Ok(()),
         }
+    }
+
+    /// What the user may want to write next, as the provider expects it.
+    pub fn next_prompt(&self) -> Option<String> {
+        self.shared.parts.next_prompt.now()
+    }
+
+    /// Hears when that changes.
+    pub fn on_next_prompt(&self, #[args(text)] listener: Callback<Option<String>>) -> Stop {
+        self.shared.parts.next_prompt.on_change(listener)
+    }
+
+    /// Puts that text away until the next answer.
+    pub fn dismiss_next_prompt(&self) {
+        self.shared.dismiss_next_prompt();
     }
 
     /// Goes on with the goal, or drops it.
@@ -987,14 +1383,19 @@ impl Composer {
         told(reply.await)
     }
 
-    /// Puts a text and the files aside.
-    pub async fn stash(this: Instance<Self>, text: String) -> Result<(), String> {
+    /// Puts a text and the files aside. Resolves to the id they have there.
+    /// The files are those of the message, or of the text `slot`.
+    pub async fn stash(
+        this: Instance<Self>,
+        text: String,
+        slot: Option<String>,
+    ) -> Result<Option<String>, String> {
         let work = this.with(|composer| {
             let client = client()?;
             let folder = folder()?;
-            let files = composer.shared.take_for_stash()?;
+            let shared = Shared::at(composer.shared.target.clone(), slot);
+            let files = shared.take_for_stash()?;
             let reply = logic::put_aside(&client, folder, text, files.files());
-            let shared = Rc::clone(&composer.shared);
             Ok::<_, String>(keep_running(async move {
                 let outcome = reply.await;
                 match &outcome {
@@ -1004,7 +1405,7 @@ impl Composer {
                     }
                     Err(_) => shared.give_back(files),
                 }
-                told(outcome.map(drop))
+                told(outcome.map(|stashed| Some(stashed.first()?.id.clone())))
             }))
         })?;
         work.await
@@ -1077,6 +1478,7 @@ impl Composer {
         marker: ComposerSuggestionMarker,
         query: &str,
         at_start: bool,
+        skills: bool,
     ) -> Result<Vec<ComposerSuggestion>, String> {
         let (client, server) = self.server()?;
         let chat = self.shared.chat().and_then(|chat| client.chat(&chat));
@@ -1087,6 +1489,7 @@ impl Composer {
             config: server.config.as_deref(),
             selection: selection.as_ref(),
             folder: folder.as_deref(),
+            skills_are_commands: skills,
         };
         let found = logic::suggest(place, marker.into(), query, at_start);
         Ok(found.into_iter().map(ComposerSuggestion::from).collect())

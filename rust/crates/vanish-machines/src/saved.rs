@@ -26,6 +26,25 @@ pub(crate) enum Kind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         port: Option<u16>,
     },
+    /// A WSL distribution of this computer.
+    Wsl {
+        distribution: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        port: Option<u16>,
+    },
+}
+
+impl Kind {
+    /// What `vanish-ssh` connects to, and the last local port.
+    pub fn target(&self) -> Option<(SshTarget, Option<u16>)> {
+        match self {
+            Self::Local | Self::Tailscale { .. } => None,
+            Self::Ssh { target, port } => Some((target.clone(), *port)),
+            Self::Wsl { distribution, port } => {
+                Some((SshTarget::distribution(distribution), *port))
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

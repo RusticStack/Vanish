@@ -14,6 +14,7 @@ use crate::askpass::{self, Askpass, Broker, Secrets, Waited};
 use crate::error::{SshError, classify};
 use crate::process::{self, Guard, Tail};
 use crate::target::SshTarget;
+use crate::wsl;
 
 /// How long each step may take.
 #[derive(Debug, Clone, Copy)]
@@ -108,6 +109,12 @@ impl Ssh {
             return Err(SshError::InvalidInput(
                 "SSH target is missing its alias/hostname.".to_owned(),
             ));
+        }
+        if target.wsl {
+            return Ok(Prepared {
+                command: wsl::command(target, remote),
+                broker: None,
+            });
         }
         let mut command = Command::new(&self.options.program);
         if let Some(config) = &self.options.config_file {
@@ -221,7 +228,8 @@ impl Ssh {
             }
             _ => None,
         };
-        let mut child = Guard::spawn(&mut command).map_err(|error| SshError::spawn(&error))?;
+        let mut child =
+            Guard::spawn(&mut command).map_err(|error| SshError::spawn(target, &error))?;
         let (stdin, stdout, stderr) = match child.child() {
             Some(child) => (child.stdin.take(), child.stdout.take(), child.stderr.take()),
             None => (None, None, None),
@@ -259,10 +267,11 @@ impl Ssh {
             };
             tokio::select! {
                 biased;
-                status = work => status.map_err(|error| SshError::local("Failed to run ssh", &error)),
+                status = work => status.map_err(|error| SshError::local(&format!("Failed to run {}", target.program()), &error)),
                 error = refused => Err(error),
                 () = waited.deadline(Instant::now(), limit) => Err(SshError::TimedOut(format!(
-                    "SSH command timed out after {}ms.",
+                    "{} command timed out after {}ms.",
+                    if target.wsl { "WSL" } else { "SSH" },
                     limit.as_millis()
                 ))),
             }
@@ -291,6 +300,7 @@ impl Ssh {
             hostname: alias,
             username: None,
             port: None,
+            wsl: false,
         };
         let printed = self
             .run(

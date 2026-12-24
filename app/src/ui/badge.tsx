@@ -1,6 +1,7 @@
 import { Text, View } from "nsh";
 import { Button as Press } from "nsh/base";
 import { cx, focusRing } from "./cx";
+import { onPhone } from "./form";
 import { Icon, type IconName, type IconTone } from "./icon";
 import { tooltip } from "./tooltip";
 
@@ -48,6 +49,7 @@ export function Badge(props: {
       accessibilityLabel={props.hint ?? props.label}
       tooltip={props.hint ? tooltip(props.hint) : undefined}
       class={cx(box(), "hover:opacity-80", focusRing)}
+      hitSlop={onPhone() ? 12 : undefined}
       onPress={props.onPress}
     >
       {content()}

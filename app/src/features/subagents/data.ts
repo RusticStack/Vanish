@@ -1,8 +1,9 @@
 // The chats and agents that belong to a chat. Rust works them out; tests and pictures bring
 // invented ones.
-import { cleanup, computed, effect, signal, untracked, type Accessor } from "nsh";
+import { computed, effect, signal, untracked, type Accessor } from "nsh";
 import { AgentsFeed, FamilyFeed, Live, type AgentsSummary, type ChatFamily, type FamilyRow } from "vanish-native";
-import { liveList, liveValue, type ChatRef, type LiveList } from "../../shell/api";
+import { liveList, type ChatRef, type LiveList } from "../../shell/api";
+import { followInstance } from "../../shell/instance";
 import { fixtureAgents, fixtureFamily } from "./fixture";
 
 export type { AgentsSummary, ChatFamily, FamilyKind, FamilyRow, FamilyTone } from "vanish-native";
@@ -58,8 +59,7 @@ function complete(incomplete: () => boolean, ask: () => Promise<void>) {
 export function openFamily(chat: ChatRef): Family {
   if (Live.fixtures()) return fixtureFamily(chat);
   const feed = new FamilyFeed(chat.server, chat.thread);
-  cleanup(() => feed.dispose());
-  const state = liveValue(feed);
+  const state = followInstance(feed);
   complete(() => state().incomplete, () => feed.complete());
   return {
     state,
@@ -74,8 +74,7 @@ export function openFamily(chat: ChatRef): Family {
 export function openAgents(chat: ChatRef): Agents {
   if (Live.fixtures()) return fixtureAgents(chat);
   const feed = new AgentsFeed(chat.server, chat.thread);
-  cleanup(() => feed.dispose());
-  const summary = liveValue({ now: () => feed.summary(), onChange: (listener) => feed.onSummary(listener) });
+  const summary = followInstance({ now: () => feed.summary(), onChange: (listener) => feed.onSummary(listener), dispose: () => feed.dispose() });
   return {
     rows: liveList(feed),
     summary,

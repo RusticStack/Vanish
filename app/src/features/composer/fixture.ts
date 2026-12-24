@@ -1,24 +1,25 @@
 // Invented data behind the composer's interface, for tests and pictures.
-import { host, signal, Storage, untracked, type Signal } from "nsh";
+import { batch, host, signal, Storage, untracked, type Signal } from "nsh";
 import { chatKey, client, findThread, type ChatRef } from "../../shell/api";
 import type {
   AgentRequest,
-  Answers,
   ApprovalDecision,
   Attachment,
   Composing,
   ContextUse,
+  Files,
   Goal,
   InteractionMode,
   Model,
   ModelOption,
   ModelSelection,
-  NewFile,
   Notice,
   Outgoing,
   ProviderInstance,
   QueuedMessage,
+  Reach,
   RuntimeMode,
+  SlotFiles,
   Stashed,
   Suggestion,
   Target,
@@ -322,6 +323,7 @@ const queued = (runId: string, text: string, rest: Partial<QueuedMessage> = {}):
   text,
   attachments: [],
   from: null,
+  automation: null,
   held: null,
   saving: false,
   ...rest,
@@ -333,8 +335,12 @@ const running: Turn = { phase: "running", runId: "run-1", canSteer: true, stopTi
 /** One target's data as signals a test can set. */
 export interface FixtureComposing extends Composing {
   target: Target;
+  /** What the shell does with the files of a new chat that goes to another project. */
+  moveTo(target: Target): void;
   set: {
     connected: Signal<boolean>;
+    server: Signal<Reach>;
+    nextPrompt: Signal<string | null>;
     blocked: Signal<string | null>;
     turn: Signal<Turn>;
     requests: Signal<readonly AgentRequest[]>;
@@ -380,6 +386,15 @@ host.on("composer", (data) => {
 });
 
 const open = new Map<string, FixtureComposing>();
+/** What automatic choice of a machine finds, for tests. */
+// Prompts put aside are the same in every chat.
+const stashed = signal<readonly Stashed[]>([]);
+const texts = new Map<string, string>();
+let made = 0;
+
+export const leastBusy: { server: string | null } = { server: null };
+/** What the user's own settings of the agent turn off. */
+export const modeLimits: { mode: RuntimeMode; why: string }[] = [];
 /** Projects of one repository on other machines: `server/project here` to the project there. */
 export const elsewhere = new Map<string, string>();
 const keyOf = (target: Target) => (target.chat ? chatKey(target.chat) : `new/${target.server}/${target.projectId ?? ""}`);
@@ -409,6 +424,8 @@ function create(target: Target): FixtureComposing {
   const from = start(target);
   const set: FixtureComposing["set"] = {
     connected: signal(true),
+    server: signal<Reach>({ label: "Workstation", givenUp: false, reason: "The connection was refused", remote: true }),
+    nextPrompt: signal<string | null>(null),
     blocked: signal<string | null>(null),
     turn: signal((from.turn as Turn | undefined) ?? idle),
     requests: signal((from.requests as AgentRequest[] | undefined) ?? []),
@@ -426,11 +443,8 @@ function create(target: Target): FixtureComposing {
   const runtimeMode = signal<RuntimeMode>("full-access");
   const interactionMode = signal<InteractionMode>("default");
   const favorites = signal<readonly string[]>(["claude/claude-opus-5-6"]);
-  const stashed = signal<readonly Stashed[]>([]);
-  const texts = new Map<string, string>();
   const sent: FixtureComposing["sent"] = [];
   let failure: string | null = null;
-  let made = 0;
 
   const command = async (name: string, value: unknown) => {
     sent.push({ command: name, value });
@@ -449,6 +463,41 @@ function create(target: Target): FixtureComposing {
     resolved(request.id);
   };
 
+  const filesIn = (list: Signal<readonly Attachment[]>): Files => ({
+    attachments: list,
+    attach: async (added) => {
+      const folders = added.flatMap((file) => ("path" in file && !/\.[^\\/]+$/.test(file.path) ? [file.path] : []));
+      for (const file of added) {
+        if ("path" in file && folders.includes(file.path)) continue;
+        made += 1;
+        const name = "path" in file ? file.path.split(/[\\/]/).pop()! : "file" in file ? file.file.name : file.name;
+        const size = "path" in file ? 24_600 : "file" in file ? file.file.size : "bytes" in file ? file.bytes.length : file.text.length;
+        const image = /\.(png|jpe?g|gif|webp)$/i.test(name);
+        list.update((all) => [...all, { id: `file-${made}`, name, kind: image ? "image" : "file", sizeBytes: size, preview: image && "path" in file ? `file:///${file.path.replaceAll("\\", "/")}` : null, state: "ready", progress: null, problem: null }]);
+      }
+      return folders.map((path) => `[${path.split(/[\\/]/).pop()}](${path})`).join(" ");
+    },
+    detach: (id) => list.update((all) => all.filter((item) => item.id !== id)),
+    retryAttachment: (id) => list.update((all) => all.map((item) => (item.id === id ? { ...item, state: "ready", problem: null } : item))),
+  });
+  const ownFiles = filesIn(set.attachments);
+  const slots = new Map<string, Signal<readonly Attachment[]>>();
+  const slotOf = (slot: string) => {
+    let list = slots.get(slot);
+    if (!list) slots.set(slot, (list = signal<readonly Attachment[]>([])));
+    return list;
+  };
+  const filesOf = (slot: string): SlotFiles => ({
+    ...filesIn(slotOf(slot)),
+    clear: () => slotOf(slot).set([]),
+    moveToMessage: () => {
+      const files = untracked(slotOf(slot));
+      slotOf(slot).set([]);
+      if (files.length > 0) set.attachments.update((list) => [...list, ...files]);
+    },
+  });
+  const namesIn = (slot: string) => untracked(slotOf(slot)).map((file) => file.name);
+
   return {
     target,
     set,
@@ -457,16 +506,20 @@ function create(target: Target): FixtureComposing {
       failure = text;
     },
     connected: set.connected,
+    server: set.server,
+    reconnect: () => void command("reconnect", null),
+    disconnect: () => command("disconnect", null),
     blocked: set.blocked,
     turn: set.turn,
     followUp: () => "steer",
     requests: set.requests,
     queue: set.queue,
     goal: set.goal,
+    nextPrompt: set.nextPrompt,
+    dismissNextPrompt: () => set.nextPrompt.set(null),
     notices: set.notices,
     context: set.context,
     compaction: set.compaction,
-    attachments: set.attachments,
     providers: () => providers,
     favorites,
     setFavorite: async (id, on) => {
@@ -485,35 +538,32 @@ function create(target: Target): FixtureComposing {
           connected: connection.connected,
           projectId: connection.server === target.server ? target.projectId : (elsewhere.get(`${connection.server}/${target.projectId}`) ?? null),
         })),
-    moveTo: async (to) => {
+    leastBusy: async () => leastBusy.server,
+    moveTo: (to) => {
       const files = untracked(set.attachments);
       fixtureComposing(to).set.attachments.update((list) => [...list, ...files]);
       set.attachments.set([]);
     },
     started: () => target.chat !== null,
+    startLike: (chat) => {
+      const like = open.get(keyOf({ ...target, chat }));
+      if (like) untracked(() => batch(() => (selection.set(like.selection()), interactionMode.set(like.interactionMode()))));
+    },
     canSwitchTo: (instanceId) => target.chat === null || providers.find((item) => item.instanceId === instanceId)?.driver === driver,
     history: async (before) => ["Add `clamp` next to `sum` and run the tests.", "What does the queue do on shutdown?"][before] ?? null,
-    attach: async (added: readonly NewFile[]) => {
-      const folders = added.flatMap((file) => ("path" in file && !/\.[^\\/]+$/.test(file.path) ? [file.path] : []));
-      added = added.filter((file) => !("path" in file && folders.includes(file.path)));
-      for (const file of added) {
-        made += 1;
-        const name = "path" in file ? file.path.split(/[\\/]/).pop()! : "file" in file ? file.file.name : file.name;
-        const size = "path" in file ? 24_600 : "file" in file ? file.file.size : "bytes" in file ? file.bytes.length : file.text.length;
-        const image = /\.(png|jpe?g|gif|webp)$/i.test(name);
-        set.attachments.update((list) => [
-          ...list,
-          { id: `file-${made}`, name, kind: image ? "image" : "file", sizeBytes: size, preview: null, state: "ready", progress: null, problem: null },
-        ]);
-      }
-      return folders.map((path) => `[${path.split(/[\\/]/).pop()}](${path})`).join(" ");
-    },
+    ...ownFiles,
+    filesOf,
     storeSecret: async (name) => {
       await command("storeSecret", name);
       return `${name} (saved in \`key-2\`; read it inside commands and never print it)`;
     },
-    detach: (id) => set.attachments.update((list) => list.filter((item) => item.id !== id)),
-    retryAttachment: (id) => set.attachments.update((list) => list.map((item) => (item.id === id ? { ...item, state: "ready", problem: null } : item))),
+    modeLimits: async () => modeLimits,
+    skillText: async (name) => `Do what ${name} says.`,
+    pastedChat: (text) => (text === "vanish://thread/studio/docs" ? "[Write the docs](vanish-context://v1/thread/thread_docs)" : null),
+    onlyKey: (text) => {
+      const value = /^\s*(?:\w+=)?(sk-[A-Za-z0-9-]{16,})\s*$/.exec(text)?.[1];
+      return value ? { name: "OPENAI_API_KEY", value } : null;
+    },
     hasKey: (text) => /\bsk-[A-Za-z0-9-]{16,}/.test(text),
     secure: async (text) => {
       await command("secure", null);
@@ -528,7 +578,7 @@ function create(target: Target): FixtureComposing {
           const cut = path.lastIndexOf("/");
           found.push({ id: path, kind: "file", label: path.slice(cut + 1), detail: cut < 0 ? null : path.slice(0, cut), badge: null, insert: `@${path}`, action: null, disabled: null });
         }
-      } else if (marker === "$") {
+      } else if (marker === "$" || marker === ":") {
         for (const [name, detail, scope] of skills.filter(([name]) => has(name)))
           found.push({ id: name, kind: "skill", label: name, detail, badge: scope, insert: `$${name}`, action: null, disabled: null });
       } else {
@@ -564,6 +614,10 @@ function create(target: Target): FixtureComposing {
       set.turn.update((turn) => ({ ...turn, phase: "stopping" }));
       await command("stop", null);
     },
+    sendToModels: async (message, models) => {
+      await command("sendToModels", { ...message, models: models.map((model) => model.model) });
+      return models.map(() => null);
+    },
     resume: async () => {
       await command("resume", null);
       set.turn.set(running);
@@ -572,9 +626,17 @@ function create(target: Target): FixtureComposing {
       await command("sendQueued", runId);
       set.queue.update((list) => list.filter((item) => item.runId !== runId));
     },
-    editQueued: async (runId, text) => {
-      await command("editQueued", { runId, text });
-      set.queue.update((list) => list.map((item) => (item.runId === runId ? { ...item, text } : item)));
+    openQueued: (runId, slot) => {
+      const message = untracked(set.queue).find((item) => item.runId === runId);
+      if (!message) return null;
+      slotOf(slot).set(message.attachments);
+      return { text: message.text, contexts: [], selection: untracked(selection) };
+    },
+    editQueued: async (runId, slot, edit) => {
+      const attachments = untracked(slotOf(slot));
+      await command("editQueued", { runId, ...edit, files: namesIn(slot) });
+      set.queue.update((list) => list.map((item) => (item.runId === runId ? { ...item, text: edit.text, attachments } : item)));
+      slotOf(slot).set([]);
     },
     moveQueued: async (runId, before) => {
       await command("moveQueued", { runId, before });
@@ -590,7 +652,11 @@ function create(target: Target): FixtureComposing {
       set.queue.update((list) => list.filter((item) => item.runId !== runId));
     },
     decide: (request, decision: ApprovalDecision, feedback) => respond("decide", request, { decision, feedback }),
-    answer: (request, answers: Answers) => respond("answer", request, answers),
+    answer: async (request, answers, files) => {
+      const attached = Object.fromEntries(files.map(({ question, slot }) => [question, namesIn(slot)]));
+      await respond("answer", request, files.length === 0 ? answers : { answers, files: attached });
+      for (const { slot } of files) slotOf(slot).set([]);
+    },
     dismissQuestion: (request) => respond("dismissQuestion", request, null),
     implement: async (request, newChat) => {
       await respond("implement", request, { newChat });
@@ -608,12 +674,14 @@ function create(target: Target): FixtureComposing {
       if (action === "clear") set.goal.set(null);
     },
     stashed,
-    stash: async (text) => {
+    stash: async (text, slot) => {
       await command("stash", text);
       made += 1;
-      stashed.update((list) => [{ id: `stash-${made}`, snippet: text.slice(0, 90), files: untracked(set.attachments).length, at: Date.now() }, ...list]);
+      const files = slot === null ? set.attachments : slotOf(slot);
+      stashed.update((list) => [{ id: `stash-${made}`, snippet: text.slice(0, 90), files: untracked(files).length, at: Date.now() }, ...list]);
       texts.set(`stash-${made}`, text);
-      set.attachments.set([]);
+      files.set([]);
+      return `stash-${made}`;
     },
     unstash: async (id) => {
       await command("unstash", id);

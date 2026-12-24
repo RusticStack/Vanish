@@ -129,7 +129,7 @@ function FromOrca(props: { copies: boolean; onCopies: (on: boolean) => void }) {
           <If when={open() > 0}>
             <View class="gap-1.5 border-t border-border pt-3">
               <Checkbox label={open() === 1 ? `Also copy the chat that is open in ${place()}` : `Also copy the ${open()} chats that are open in ${place()}`} checked={props.copies} onChange={props.onCopies} />
-              <Text class="pl-6 text-xs text-muted-foreground">{`A copy goes on here. The chat ${place() === "Orca" ? "in Orca" : "there"} stays as it is.`}</Text>
+              <Text class="pl-6 text-xs text-muted-foreground">{open() === 1 ? `A copy goes on here. The chat ${place() === "Orca" ? "in Orca" : "there"} stays as it is.` : `Copies go on here. The chats ${place() === "Orca" ? "in Orca" : "there"} stay as they are.`}</Text>
             </View>
           </If>
         </View>
@@ -149,10 +149,15 @@ export function FirstRun() {
 
   const server = () => client().connections()[0]?.server ?? "local";
   const orcaKnown = computed(() => orca.phase() !== "unknown" && orca.phase() !== "looking");
+  /** Chats that are old, or cannot be taken, are no reason for a step. */
+  const nothing = computed(() => {
+    const scan = orca.scan();
+    return scan?.from === "programs" && !orca.report() && openChatsOf(scan).length === 0 && planOf(scan, new Map()).totals.chats === 0;
+  });
   // A step that was shown stays counted, so that the numbers do not jump.
   const steps = computed<readonly Step[]>(() => {
     const list: Step[] = ["agents"];
-    if (passed().includes("orca") || (orca.phase() !== "absent" && orca.phase() !== "failed")) list.push("orca");
+    if (passed().includes("orca") || (orca.phase() !== "absent" && orca.phase() !== "failed" && !nothing())) list.push("orca");
     if (client().projects().length === 0 && !((orca.report() ? reportTotals(orca.report()!).added.projects : 0) > 0)) list.push("project");
     return list;
   });

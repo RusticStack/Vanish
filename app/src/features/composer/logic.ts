@@ -37,6 +37,9 @@ export function triggerAt(line: string, firstLine: boolean): Trigger | null {
       return /[/\\]/.test(query) ? null : { marker: "/", query, start, atStart };
     case "$":
       return AMOUNT.test(query) ? null : { marker: "$", query, start, atStart };
+    case ":":
+      // One letter is a smiley more often than a skill.
+      return /^[\p{L}\p{N}_-]{2,}$/u.test(query) ? { marker: ":", query, start, atStart } : null;
     default:
       return null;
   }
@@ -82,11 +85,24 @@ export interface Chip {
   label: string | null;
 }
 
-const CHIPS = /\[((?:[^\]\n\\]|\\.){1,200})\]\([^)\s]+\)|(?<![^\s(])\$[A-Za-z][\w:-]*/g;
+const CHIPS = /\[((?:[^\]\n\\]|\\.){1,200})\]\([^)\s]+\)|(?<![^\s(])(?:\$[A-Za-z][\w:-]*|model:[\w-]+\/[\w./-]*\w)/g;
 /** The link a caret stands right behind. */
 export const CHIP_BEFORE = /\[(?:[^\]\n\\]|\\.){1,200}\]\([^)\s]+\)$/;
 
 const unescape = (label: string) => label.replace(/\\(.)/g, "$1").replaceAll("&#91;", "[").replaceAll("&#93;", "]");
+
+const CITED = /^\[[^\]]*\]\(vanish-citation:[^)]*?[?&]text=([^&)]*)/;
+/** What a link is called: a quoted answer by its first words. */
+function labelOf(link: string, label: string) {
+  const cited = CITED.exec(link)?.[1];
+  if (!cited) return unescape(label);
+  try {
+    const words = decodeURIComponent(cited.replaceAll("+", " ")).replace(/\s+/g, " ").trim();
+    return `“${words.length > 48 ? `${words.slice(0, 48).trimEnd()}…` : words}”`;
+  } catch {
+    return unescape(label);
+  }
+}
 
 /** Every chip of a text. It reads all of it: not for every key. */
 export function chipsOf(text: string): Chip[] {
@@ -100,9 +116,73 @@ export function chipsOf(text: string): Chip[] {
       lineStart = at + 1;
     }
     const start = match.index - lineStart;
-    chips.push({ line, start, end: start + match[0].length, label: match[1] === undefined ? null : unescape(match[1]) });
+    chips.push({ line, start, end: start + match[0].length, label: match[1] === undefined ? null : labelOf(match[0], match[1]) });
   }
   return chips;
+}
+
+/** A part of the text drawn as the Markdown it is. The text keeps its marks, only paler. */
+export interface Styled {
+  line: number;
+  start: number;
+  end: number;
+  kind: "mark" | "strong" | "emphasis" | "strike" | "code" | "heading" | "quote" | "block";
+}
+
+const MAX_STYLED = 1_000;
+const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
+/** What a pair of marks makes of the text between them. Code comes first: nothing counts inside it. */
+const PAIRS: readonly [RegExp, number, Styled["kind"]][] = [
+  [/`([^`]+)`/g, 1, "code"],
+  [/\*\*(?=\S)(.+?)(?<=\S)\*\*|(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)/g, 2, "strong"],
+  [/~~(?=\S)(.+?)(?<=\S)~~/g, 2, "strike"],
+  [/(?<![*\w])\*(?=[^\s*])([^*]*[^\s*])\*(?![*\w])|(?<![_\w])_(?=[^\s_])([^_]*[^\s_])_(?![_\w])/g, 1, "emphasis"],
+];
+
+/** The Markdown of a text, up to so many parts. It reads all of it: not for every key of a long one. */
+export function styledOf(text: string): Styled[] {
+  const found: Styled[] = [];
+  let fence: string | null = null;
+  const lines = text.split("\n");
+  for (let line = 0; line < lines.length && found.length < MAX_STYLED; line++) {
+    const whole = lines[line]!;
+    const add = (start: number, end: number, kind: Styled["kind"]) => {
+      if (end > start) found.push({ line, start, end, kind });
+    };
+    const mark = FENCE.exec(whole)?.[1];
+    if (fence !== null) {
+      const closes = mark !== undefined && mark.startsWith(fence) && whole.trim() === mark;
+      add(0, whole.length, closes ? "mark" : "block");
+      if (closes) fence = null;
+      continue;
+    }
+    if (mark) {
+      fence = mark;
+      add(0, whole.length, "mark");
+      continue;
+    }
+    const heading = /^#{1,6} (?=\S)/.exec(whole)?.[0].length;
+    if (heading) {
+      add(0, heading, "mark");
+      add(heading, whole.length, "heading");
+    } else {
+      const quote = /^(?:> ?)+/.exec(whole)?.[0].length;
+      if (quote) add(quote, whole.length, "quote");
+      add(0, quote ?? ITEM.exec(whole)?.[0].length ?? 0, "mark");
+    }
+    let rest = whole;
+    for (const [pair, size, kind] of PAIRS) {
+      if (!/[`*_~]/.test(rest)) break;
+      for (const { 0: all, index } of rest.matchAll(pair)) {
+        const end = index + all.length;
+        add(index, index + size, "mark");
+        add(index + size, end - size, kind);
+        add(end - size, end, "mark");
+        if (kind === "code") rest = rest.slice(0, index) + " ".repeat(all.length) + rest.slice(end);
+      }
+    }
+  }
+  return found;
 }
 
 /** How a message goes out while a turn runs. */
@@ -123,15 +203,19 @@ export function tooLong(length: number): string | null {
 export interface AnswerDraft {
   selected: readonly string[];
   text: string;
+  /** Files are attached to it. */
+  files: boolean;
 }
 
-export const EMPTY_ANSWER: AnswerDraft = { selected: [], text: "" };
+export const EMPTY_ANSWER: AnswerDraft = { selected: [], text: "", files: false };
 
 /** The answer of a question; undefined leaves it out, null means it is not complete. */
 export function resolveAnswer(question: Question, draft: AnswerDraft): string | readonly string[] | null | undefined {
   const mustSelect = question.multiSelect && question.required === true && question.minSelections !== null;
   const typed = question.initialAnswer === null ? draft.text.trim() : draft.text;
   if (typed && !mustSelect) return typed;
+  // The server says in its place where the files are.
+  if (draft.files && !mustSelect && draft.selected.length === 0) return undefined;
   if (question.multiSelect) {
     if (draft.selected.length === 0) return question.required === false ? undefined : null;
     return draft.selected.length >= (question.minSelections ?? 1) ? draft.selected : null;

@@ -1,5 +1,4 @@
-//! Connection behaviour, ported from the TypeScript cases in
-//! `packages/effect-codex-app-server` and `provider/CodexThreadRevert.test.ts`.
+//! Connection and thread revert behaviour, against a fake app-server.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,

@@ -2,8 +2,8 @@
 import type { FoundServer, McpDraft, McpModule, McpServerRow, McpState } from "vanish-native";
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
-const row = (name: string, address: string, more: Partial<McpServerRow> = {}): McpServerRow => ({ name, address, command: !address.startsWith("http"), group: "other", note: null, canSignIn: false, unreachable: false, off: false, eager: address.startsWith("http") ? null : false, ...more });
-const agent = (name: string, address: string, from: string, agents: string[], more: Partial<FoundServer> = {}): FoundServer => ({ name, address, command: !address.startsWith("http"), from, files: from, agents, state: "new", eager: null, ...more });
+const row = (name: string, address: string, more: Partial<McpServerRow> = {}): McpServerRow => ({ name, address, command: !address.startsWith("http"), group: "other", note: null, canSignIn: false, unreachable: false, off: false, ...more });
+const agent = (name: string, address: string, from: string, agents: string[], more: Partial<FoundServer> = {}): FoundServer => ({ name, address, command: !address.startsWith("http"), from, files: from, agents, state: "new", ...more });
 
 export interface McpScenario {
   state?: Partial<McpState>;
@@ -25,8 +25,8 @@ const first = (): McpState => ({
   error: null,
   gatewayOff: null,
   found: [
-    agent("figma", "https://mcp.figma.com/mcp", "Claude, Codex", ["claudeAgent", "codex"]),
-    agent("filesystem", "npx @modelcontextprotocol/server-filesystem C:\\projects", "Claude · harbor-api", ["claudeAgent"]),
+    agent("figma", "https://mcp.figma.com/mcp", "Codex, Antigravity", ["codex", "antigravity"]),
+    agent("filesystem", "npx @modelcontextprotocol/server-filesystem C:\\projects", "Antigravity", ["antigravity"]),
     agent("context7", "https://mcp.context7.com/mcp", "Codex", ["codex"], { state: "added" }),
     agent("old-search", "", "Antigravity", ["antigravity"], { address: null, state: "unsupported" }),
   ],
@@ -103,10 +103,6 @@ export function fixtureMcp(scenario: McpScenario = {}): McpModule {
       await work();
       if (found) put(server, { found: all(server).found!.map((entry) => (entry.name === name ? { ...entry, state: "new" } : entry)) });
       else change(server, name, { off: false, note: null });
-    },
-    async setEager(server, name, eager) {
-      await work();
-      change(server, name, { eager });
     },
     async remove(server, project, name, origin) {
       await work();

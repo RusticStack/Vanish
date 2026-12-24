@@ -13,7 +13,7 @@ import { chatKey, client, findThread } from "../client";
 import { DialogHost } from "../dialogs";
 import { GitHost } from "../git";
 import { useShortcuts } from "../keys/engine";
-import { parseLink } from "../links";
+import { openVanishLink } from "../prompt-links";
 import { currentChat, goBack, navigate, openFresh, pages, type Route } from "../navigation";
 import { useNotifications } from "../notify";
 import { closePalette, Palette } from "../Palette";
@@ -36,10 +36,8 @@ type PhonePage = Route | SurfacePage;
 /** Links and pressed notifications open right on the list: back leads there. */
 function useLinks() {
   UrlScheme.on("open", ({ url }) => {
-    const to = parseLink(url);
-    if (!to) return console.warn("ignored a link that is not one of Vanish's shapes");
     closePalette();
-    openFresh(to);
+    if (!openVanishLink(url, openFresh)) console.warn("ignored a link that is not one of Vanish's shapes");
   });
 }
 

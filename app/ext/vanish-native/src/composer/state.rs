@@ -16,6 +16,7 @@ use vanish_client::{
 };
 
 use super::attachments::Item;
+use super::next_prompt::NextPrompt;
 use super::part::Part;
 use super::types::{
     ComposerAttachment, ComposerChoice, ComposerContextUse, ComposerGoal, ComposerMachine,
@@ -110,9 +111,12 @@ pub struct Local {
     timer: Option<(i64, Kept<()>)>,
     /// The newest question for suggestions.
     pub asked: u64,
+    pub next_prompt: NextPrompt,
     /// Screens that show this composer, and what is followed for them.
     screens: usize,
     listening: Vec<Listening>,
+    /// Of a new chat: the model and mode of the chat it was started from.
+    like: Option<(Option<logic::Selection>, ProviderInteractionMode)>,
 }
 
 impl Local {
@@ -163,10 +167,15 @@ pub struct Parts {
     pub switchable: Rc<Part<Vec<String>>>,
     pub machines: Rc<Part<Vec<ComposerMachine>>>,
     pub attachments: Rc<Part<Vec<ComposerAttachment>>>,
+    /// What the user may want to write next.
+    pub next_prompt: Rc<Part<Option<String>>>,
 }
 
 pub struct Shared {
     pub target: Target,
+    /// Another text of the chat than its next message: an answer, or a waiting message that is
+    /// edited. Such a one has only its files.
+    pub slot: Option<String>,
     pub local: RefCell<Local>,
     pub parts: Parts,
 }
@@ -196,7 +205,7 @@ impl Stale {
 }
 
 thread_local! {
-    static KEPT: RefCell<HashMap<Target, Rc<Shared>>> = RefCell::default();
+    static KEPT: RefCell<HashMap<(Target, Option<String>), Rc<Shared>>> = RefCell::default();
     /// The ids of new chats, read at the first question.
     static NEXT: RefCell<Option<logic::NextChats>> = const { RefCell::new(None) };
 }
@@ -221,6 +230,11 @@ pub fn next_chat(server: &ServerKey, project: Option<&Id>) -> Id {
                 .is_some_and(|server| server.chats.threads.contains_key(id))
         })
     })
+}
+
+/// What was to be the next chat of one project is that of another now.
+pub fn hand_over_next(server: &ServerKey, from: Option<&Id>, to: Option<&Id>) {
+    next_chats(|next| next.hand_over(server, from, to));
 }
 
 pub fn now() -> i64 {
@@ -250,15 +264,22 @@ fn concerns(client: &Client, chat: &ChatKey, changes: &ChatChanges) -> bool {
 impl Shared {
     /// The composer of a target, the same one each time.
     pub fn of(target: Target) -> Rc<Self> {
-        if let Some(shared) = KEPT.with_borrow(|kept| kept.get(&target).cloned()) {
+        Self::at(target, None)
+    }
+
+    /// The files of another text of the target.
+    pub fn at(target: Target, slot: Option<String>) -> Rc<Self> {
+        let place = (target, slot);
+        if let Some(shared) = KEPT.with_borrow(|kept| kept.get(&place).cloned()) {
             return shared;
         }
         let shared = Rc::new(Self {
-            target: target.clone(),
+            target: place.0.clone(),
+            slot: place.1.clone(),
             local: RefCell::default(),
             parts: Parts::default(),
         });
-        KEPT.with_borrow_mut(|kept| kept.insert(target, Rc::clone(&shared)));
+        KEPT.with_borrow_mut(|kept| kept.insert(place, Rc::clone(&shared)));
         shared.take_kept();
         shared
     }
@@ -307,6 +328,7 @@ impl Shared {
         let listening = std::mem::take(&mut local.listening);
         let children = std::mem::take(&mut local.children);
         let timer = local.timer.take();
+        local.next_prompt.stop();
         // Outside the borrow: closing a chat can call back.
         drop(local);
         if let Some((_, timer)) = timer {
@@ -317,6 +339,17 @@ impl Shared {
 
     fn follow(self: &Rc<Self>) -> Vec<Listening> {
         let weak = Rc::downgrade(self);
+        if self.slot.is_some() {
+            self.go_on_uploading();
+            return vec![live::listen(move |_, changes| {
+                if let Some(shared) = weak.upgrade()
+                    && let Some(server) = changes.servers.get(&shared.target.server)
+                    && server.connection
+                {
+                    shared.go_on_uploading();
+                }
+            })];
+        }
         let mut all = vec![live::listen(move |client, changes| {
             let Some(shared) = weak.upgrade() else { return };
             let mut stale = Stale {
@@ -338,6 +371,7 @@ impl Shared {
                     stale.chat = true;
                 }
             }
+            stale.chat |= shared.local.borrow_mut().next_prompt.hear(changes);
             shared.read(client, stale);
         })];
         if let Some(chat) = self.chat() {
@@ -454,6 +488,8 @@ impl Shared {
         if stale.chat || stale.config {
             self.read_choice(&server, chat.as_deref());
             self.read_chat(client, &server, chat.as_deref());
+            let data = chat.as_ref().and_then(|chat| chat.data.as_deref());
+            self.read_next_prompt(client, &server, data);
         }
         // The chosen model is listed although it is hidden or gone.
         if stale.config || self.selection() != selection {
@@ -468,13 +504,26 @@ impl Shared {
         let data = chat.and_then(|chat| chat.data.as_deref());
         let blocked = if self.target.thread.is_some() {
             logic::blocked(chat.map_or(SyncStatus::Empty, |chat| chat.status), data)
-        } else if self.target.project.is_none() {
-            Some("Choose a project first".to_owned())
         } else {
-            None
+            let config = server.config.as_deref();
+            let refused = self.target.project.is_none()
+                && config.is_some_and(|config| config.scratch_workspace_root.is_none());
+            refused.then(|| {
+                "Choose a project first: this server starts no chats without one".to_owned()
+            })
         };
+        let connection = &server.connection;
         ComposerStatus {
-            connected: server.connection.phase == Phase::Connected,
+            connected: connection.phase == Phase::Connected,
+            server: server.label.clone(),
+            given_up: !matches!(
+                connection.phase,
+                Phase::Connected | Phase::Connecting | Phase::Reconnecting
+            ),
+            reason: connection
+                .failure
+                .as_ref()
+                .map(|failure| failure.message.clone()),
             blocked,
             started: data.is_some_and(|data| !data.runs.is_empty()),
         }
@@ -520,7 +569,8 @@ impl Shared {
                 return None;
             }
             let threads = &server.chats.threads;
-            logic::default_selection(config?, project.map(AsRef::as_ref), threads, now())
+            let like = local.like.as_ref().and_then(|(like, _)| like.as_ref());
+            logic::default_selection(config?, project.map(AsRef::as_ref), threads, like)
         });
         let runtime_mode = local
             .runtime_mode
@@ -534,6 +584,7 @@ impl Shared {
             .interaction_mode
             .get()
             .or_else(|| data.map(|data| data.thread.interaction_mode))
+            .or_else(|| local.like.as_ref().map(|(_, mode)| *mode))
             .unwrap_or(ProviderInteractionMode::Default);
         let chosen = selection.as_ref();
         self.parts.choice.set(ComposerChoice {
@@ -754,6 +805,42 @@ impl Shared {
             .finish(&mode, taken);
     }
 
+    /// What the user attached goes to another composer, and what they chose for a new chat too.
+    /// What stands there by default is not a choice: the other one has its own.
+    pub fn hand_over(self: &Rc<Self>, to: &Rc<Self>) {
+        if Rc::ptr_eq(self, to) {
+            return;
+        }
+        if self.target.thread.is_none() && to.target.thread.is_none() {
+            let (selection, runtime_mode, interaction_mode) = {
+                let mut local = self.local.borrow_mut();
+                (
+                    std::mem::take(&mut local.selection),
+                    std::mem::take(&mut local.runtime_mode),
+                    std::mem::take(&mut local.interaction_mode),
+                )
+            };
+            let mut other = to.local.borrow_mut();
+            // An account of one server means nothing to another.
+            other.selection = if self.target.server == to.target.server {
+                selection
+            } else {
+                Choices::default()
+            };
+            other.like = if self.target.server == to.target.server {
+                self.local.borrow().like.clone()
+            } else {
+                None
+            };
+            other.runtime_mode = runtime_mode;
+            other.interaction_mode = interaction_mode;
+            drop(other);
+            self.reread(Stale::CHAT);
+            to.reread(Stale::CHAT);
+        }
+        self.move_files(to);
+    }
+
     /// The next new chat starts with the defaults again.
     pub fn forget_choices(&self) {
         next_chats(|next| next.renew(&self.target.server, self.target.project.as_ref()));
@@ -763,5 +850,14 @@ impl Shared {
         local.interaction_mode = Choices::default();
         drop(local);
         self.keep();
+    }
+
+    pub fn start_like(
+        self: &Rc<Self>,
+        selection: Option<logic::Selection>,
+        mode: ProviderInteractionMode,
+    ) {
+        self.local.borrow_mut().like = Some((selection, mode));
+        self.reread(Stale::CHAT);
     }
 }

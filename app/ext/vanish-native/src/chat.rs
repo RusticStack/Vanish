@@ -25,6 +25,7 @@ mod standing;
 
 use nsh_core::prelude::*;
 
+pub use about::{ChatOriginKind, origin, server_of};
 pub use detail::change_patch;
 
 pub fn register(registry: &mut Registry) {

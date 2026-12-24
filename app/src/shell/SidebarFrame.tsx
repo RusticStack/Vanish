@@ -3,12 +3,13 @@
 import { View } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { SettingsNav } from "../features/settings/Nav";
-import { MachineWarningButton, Sidebar } from "../features/sidebar";
+import { AgentNewsNotice, MachineWarningButton, Sidebar, UndoNotice } from "../features/sidebar";
 import { Button } from "../ui";
 import { Brand } from "./brand/Brand";
 import { runCommand } from "./commands";
 import { shortcutFor } from "./keys/engine";
 import { canGoBack, canGoForward, goBack, goForward, leaveUtility, navigate, route } from "./navigation";
+import { setting } from "./settings";
 import { Slot } from "./Slot";
 import { UpdateNotice } from "./UpdateNotice";
 
@@ -39,13 +40,15 @@ function Footer() {
         else={
           <View class="flex-row items-center gap-1">
             <Button variant="ghost" size="icon-sm" icon="settings" accessibilityLabel="Settings" hint="Settings" keys={shortcutFor("settings.open")} onPress={() => runCommand("settings.open")} />
-            <Button variant="ghost" size="icon-sm" icon="chart-no-axes-column" accessibilityLabel="Usage" hint="Usage" keys={shortcutFor("usage.open")} onPress={() => navigate({ name: "usage" })} />
+            <If when={setting("usageInSidebar")}>
+              <Button variant="ghost" size="icon-sm" icon="chart-no-axes-column" accessibilityLabel="Usage" hint="Usage" keys={shortcutFor("usage.open")} onPress={() => navigate({ name: "usage" })} />
+            </If>
           </View>
         }
       >
         <Button variant="ghost" size="sm" icon="arrow-left" label="Back" onPress={leaveUtility} />
       </If>
-      <View class="flex-1" />
+      <View class="min-w-0 flex-1 flex-row"><UndoNotice /></View>
       <UpdateNotice />
       <MachineWarningButton />
     </View>
@@ -72,6 +75,7 @@ export function SidebarFrame() {
       >
         <SettingsNav />
       </If>
+      <AgentNewsNotice />
       <Footer />
     </View>
   );

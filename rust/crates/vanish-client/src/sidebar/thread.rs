@@ -232,6 +232,11 @@ impl<'a> Thread<'a> {
         regeneration.as_ref().is_some_and(Option::is_some)
     }
 
+    /// The server settles it on its own after a while.
+    pub fn auto_settles(&self) -> bool {
+        self.shell.auto_settle_disabled_at.flatten().is_none()
+    }
+
     pub fn is_pinned(&self) -> bool {
         self.shell.pinned_at.flatten().is_some()
     }

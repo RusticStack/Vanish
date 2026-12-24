@@ -112,6 +112,10 @@ pub(crate) fn differences(driver: &str, answers: Vec<(ServerProvider, String)>) 
         let mut actual = json!(answer);
         plain(&mut expected, "$HOME");
         plain(&mut actual, &home);
+        // Vanish offers no way to send chats and logs to OpenAI.
+        if let Some(commands) = expected["slashCommands"].as_array_mut() {
+            commands.retain(|command| command["name"] != "feedback");
+        }
         for value in [&mut expected, &mut actual] {
             let fields = value.as_object_mut().unwrap();
             for name in ["instanceId", "driver", "setup", "investigatesCheckout"] {

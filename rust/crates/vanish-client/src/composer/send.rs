@@ -1,5 +1,6 @@
 //! What leaves the composer: messages, answers, and going on with work that stopped.
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use serde_json::{Value, json};
@@ -56,7 +57,8 @@ pub enum OutgoingTarget {
     New {
         /// The id it gets.
         thread: Id,
-        project: Id,
+        /// `None`: the server keeps a project for chats that have none.
+        project: Option<Id>,
         workspace: Workspace,
         /// The thread group it starts in.
         group: Option<ThreadGroup>,
@@ -168,7 +170,10 @@ async fn deliver(
             title,
         } => {
             new_chat = Some(NewChat {
-                project,
+                project: match project {
+                    Some(project) => project,
+                    None => project_of_none(core, &chat.server).await?,
+                },
                 title,
                 generate_title: true,
                 model_selection: message
@@ -217,6 +222,12 @@ async fn deliver(
     commands::send_message(core.clone(), chat.server, send, crate::new_id()).await
 }
 
+/// The project of chats without a project. The server makes it with the first of them.
+async fn project_of_none(core: &Core, server: &ServerKey) -> Result<Id, CommandError> {
+    let made = call::<methods::ProjectsEnsureScratch>(core, server, &json!({}), true).await?;
+    Ok(made.project_id.as_str().into())
+}
+
 /// Goes on with the turn that was cut off, or with the messages that wait behind it.
 pub fn resume(client: &Client, chat: ChatKey, selection: Option<ModelSelection>) -> Reply<()> {
     run(client, move |core| async move {
@@ -262,15 +273,32 @@ pub fn send_queued(client: &Client, chat: ChatKey, run_id: Id) -> Reply<()> {
     })
 }
 
-/// Changes the text of a waiting message. Its attachments and contexts stay.
-pub fn edit_queued(client: &Client, chat: &ChatKey, run: &str, text: &str) -> Reply<()> {
-    let command = json!({
+/// What a waiting message is to be.
+#[derive(Debug, Clone)]
+pub struct QueuedEdit {
+    pub text: String,
+    pub context: Option<Value>,
+    pub attachments: Vec<ChatAttachment>,
+    /// Another model than it waits with.
+    pub selection: Option<ModelSelection>,
+}
+
+/// Changes a waiting message.
+pub fn edit_queued(client: &Client, chat: &ChatKey, run: &str, edit: QueuedEdit) -> Reply<()> {
+    // Without a context the server keeps the old one.
+    let none = || json!({ "version": 1, "records": [] });
+    let mut command = json!({
         "type": "queued-run.edit",
         "commandId": &*crate::new_id(),
         "threadId": &*chat.thread,
         "runId": run,
-        "text": text,
+        "text": edit.text,
+        "context": edit.context.unwrap_or_else(none),
+        "attachments": edit.attachments,
     });
+    if let Some(selection) = edit.selection {
+        command["modelSelection"] = json!(selection);
+    }
     send_command(client, chat, command)
 }
 
@@ -300,7 +328,11 @@ pub enum RequestAnswer {
         decision: ProviderApprovalDecision,
         feedback: Option<String>,
     },
-    Answers(Value),
+    Answers {
+        answers: Value,
+        /// By question.
+        files: BTreeMap<String, Vec<ChatAttachment>>,
+    },
     Dismissed,
 }
 
@@ -310,7 +342,7 @@ impl RequestAnswer {
     pub fn value(&self) -> Value {
         match self {
             Self::Decision { decision, feedback } => json!([decision, feedback]),
-            Self::Answers(answers) => answers.clone(),
+            Self::Answers { answers, files } => json!([answers, files]),
             Self::Dismissed => Value::Null,
         }
     }
@@ -325,16 +357,24 @@ pub fn answer_request(
     command_id: &str,
 ) -> Reply<()> {
     let request = request.clone();
+    let mut attached = BTreeMap::new();
     let command = match answer {
         RequestAnswer::Decision { decision, feedback } => ThreadCommand::Approve {
             request,
             decision,
             feedback,
         },
-        RequestAnswer::Answers(answers) => ThreadCommand::Answer { request, answers },
+        RequestAnswer::Answers { answers, files } => {
+            attached = files;
+            ThreadCommand::Answer { request, answers }
+        }
         RequestAnswer::Dismissed => ThreadCommand::DismissQuestion { request },
     };
-    send_command(client, chat, command.wire(&chat.thread, command_id))
+    let mut command = command.wire(&chat.thread, command_id);
+    if !attached.is_empty() {
+        command["attachmentsByQuestionId"] = json!(attached);
+    }
+    send_command(client, chat, command)
 }
 
 /// Gives the agent a secret, or declines. `values` are by the names of the request's fields; one

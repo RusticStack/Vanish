@@ -136,7 +136,7 @@ export function StepCard(props: { server: string; card: WorkflowCard; told?: str
       <If when={said()}>
         {(text) => (
           <View class="mt-3 gap-1 border-t border-border/60 pt-3">
-            <Markdown text={text()} />
+            <Markdown text={text()} server={props.server} />
             <If when={props.card.start}>
               <TextButton label={all() ? "Show less" : "Show more"} onPress={() => all.set(!all())} />
             </If>
@@ -219,11 +219,11 @@ export function QuestionCard(props: { server: string; question: WorkflowQuestion
       <Text class="mt-1 text-sm font-semibold text-foreground" role="header">
         {props.question.title}
       </Text>
-      <If when={props.question.body}>{(body) => <Markdown text={body()} class="mt-1" />}</If>
+      <If when={props.question.body}>{(body) => <Markdown text={body()} server={props.server} class="mt-1" />}</If>
       <If when={props.question.links.length > 0}>
         <View class="mt-2 flex-row flex-wrap gap-2">
           <Each of={props.question.links} key={(link) => link.url}>
-            {(link) => <Button size="sm" variant="outline" label={link().label} trailingIcon="external-link" onPress={() => void openWeb(link().url)} />}
+            {(link) => <Button size="sm" variant="outline" label={link().label} trailingIcon="external-link" onPress={() => void openWeb(link().url, props.server)} />}
           </Each>
         </View>
       </If>

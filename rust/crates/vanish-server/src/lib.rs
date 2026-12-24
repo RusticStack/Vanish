@@ -14,6 +14,7 @@ mod diffs;
 mod disk;
 mod environment;
 mod errors;
+mod files_door;
 mod host;
 mod ids;
 mod intake;
@@ -30,6 +31,8 @@ mod repositories;
 mod routes;
 mod rpc;
 mod server;
+#[cfg(target_os = "linux")]
+mod service;
 #[cfg(windows)]
 mod session_end;
 mod signals;

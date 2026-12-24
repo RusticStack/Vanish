@@ -82,7 +82,7 @@ export function Decision(props: {
                     )}
                   </Each>
                   <Each of={props.question.links} key={(link) => link.url}>
-                    {(link) => <PageLink link={link()} />}
+                    {(link) => <PageLink server={props.server} link={link()} />}
                   </Each>
                 </View>
               </If>
@@ -94,7 +94,7 @@ export function Decision(props: {
               <Text class="text-sm font-medium text-foreground">
                 {props.question.title}
               </Text>
-              <If when={props.question.body}>{(body) => <Markdown text={body()} class="mt-1.5" />}</If>
+              <If when={props.question.body}>{(body) => <Markdown text={body()} server={props.server} class="mt-1.5" />}</If>
               <If when={evidence().length > 0}>
                 <View class="mt-4 gap-1 border-t border-border pt-3">
                   <Text class="pb-0.5 text-xs font-medium text-muted-foreground" role="header">

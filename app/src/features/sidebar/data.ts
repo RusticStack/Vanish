@@ -2,7 +2,7 @@
 // `sidebar`), and its types come from there; this file only names them. Tests and pictures
 // bring their own.
 import { Live, type SidebarAction, type SidebarChat, type SidebarDetails, type SidebarDrop, type SidebarGroupVerb, type SidebarHit, type SidebarMark, type SidebarMenu, type SidebarName, type SidebarOptions, type SidebarProject, type SidebarRow, type SidebarSnooze, type SidebarSummary } from "vanish-native";
-import { findProject } from "../../shell/api";
+import { client, findProject } from "../../shell/api";
 import { fixtureSidebar } from "./fixture";
 import { liveSidebar } from "./live-data";
 
@@ -51,19 +51,19 @@ export interface SidebarData {
   details(chat: SidebarChat): SidebarDetails | null;
   snoozePresets(server: string): SidebarSnooze[];
   /** Rejects with what the server said. The list shows the change before that. */
-  run(chats: SidebarChat[], action: SidebarAction): Promise<void>;
-  /** Takes back the last action that can be, exactly as it was before. */
-  undo(): Promise<void>;
+  run(chats: SidebarChat[], action: SidebarAction, step: number): Promise<void>;
+  /** Takes back what a step did to these, exactly as it was before. */
+  undo(step: number, chats: SidebarChat[]): Promise<void>;
   /** The chat to show once these left the list; null starts a new one. */
   next(parked: SidebarChat[]): SidebarChat | null;
   /** `lower`: the pointer is in the lower half of the row it is over. */
   dropTarget(dragged: string, over: string, lower: boolean): SidebarDrop | null;
-  drop(dragged: string, over: string, lower: boolean): Promise<void>;
+  drop(dragged: string, over: string, lower: boolean, step: number): Promise<void>;
   /** The order of the projects after such a drop, for `manualOrder`. */
   dropProject(dragged: string, over: string, lower: boolean): string[] | null;
   /** `key` is the key of the group's row. */
   canSnoozeGroup(key: string): boolean;
-  runGroup(key: string, verb: SidebarGroupVerb, until?: number): Promise<void>;
+  runGroup(key: string, verb: SidebarGroupVerb, until: number | null, step: number): Promise<void>;
   /** Without an icon the group has none. */
   editGroup(key: string, name: string, icon: SidebarMark | null): Promise<void>;
   /** Why what was typed is no icon, or null. */
@@ -97,6 +97,12 @@ export const sidebarData = () => (data ??= fixtureSidebar());
 
 /** Other data in its place, before anything is drawn: the pictures' samples. */
 export const provideSidebarData = (other: SidebarData) => void (data = other);
+
+/** The servers a project is on, by name, once there are several to choose from. */
+export function serversOf(project: SidebarProject): string[] {
+  const all = client().connections();
+  return all.length < 2 ? [] : all.filter((one) => project.members.some((member) => member.server === one.server)).map((one) => one.label);
+}
 
 /** The entry a project stands under. A folder has one, which names only the newest of its projects. */
 export function entryOf(server: string, id: string | null): SidebarProject | undefined {

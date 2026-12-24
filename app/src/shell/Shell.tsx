@@ -4,6 +4,7 @@ import { Application } from "nsh/desktop";
 import { TurnOpening } from "../features/diff";
 import { FilesOverlays } from "../features/files";
 import { SshPrompts } from "../features/settings/connections/ssh-prompts";
+import { FileNotices } from "../features/settings/file-notices";
 import { FirstRun } from "../features/settings/first-run/first-run";
 import { Split, SplitPanel, Toaster } from "../ui";
 import { Intro, QuickIntro } from "./brand/Intro";
@@ -14,11 +15,10 @@ import { useShortcuts } from "./keys/engine";
 import { heldKeys, useHeldKeys } from "./keys/held";
 import { useKeybindingProblems } from "./keys/problems";
 import { useLaunchFolder } from "./launch-folder";
-import { parseLink } from "./links";
 import { MainColumn } from "./MainColumn";
-import { navigate } from "./navigation";
 import { focusMain, useNotifications } from "./notify";
 import { closePalette, Palette } from "./Palette";
+import { openVanishLink } from "./prompt-links";
 import { PanelsOf } from "./panels";
 import { popOut, usePopouts } from "./popout";
 import { ThreadsHost } from "./projects";
@@ -38,10 +38,8 @@ const MAIN_MIN = 640;
 
 function useLinks() {
   UrlScheme.on("open", ({ url }) => {
-    const to = parseLink(url);
-    if (!to) return console.warn("ignored a link that is not one of Vanish's shapes");
     closePalette();
-    navigate(to);
+    if (!openVanishLink(url)) return console.warn("ignored a link that is not one of Vanish's shapes");
     focusMain();
   });
   Application.on("reopen", () => focusMain());
@@ -147,6 +145,7 @@ export function Shell() {
       <Toaster />
       <StartAnimation />
       <SshPrompts />
+      <FileNotices />
     </View>
   );
 }

@@ -258,6 +258,27 @@ fn html_render(value: Option<&Value>) -> Option<Value> {
     if let (Some(heights), Some(reference)) = (heights, reference.as_object_mut()) {
         reference.insert("heights".to_owned(), json!(heights));
     }
+    let pictures = value.get("pictures").filter(|pictures| {
+        pictures
+            .as_array()
+            .is_some_and(|pictures| !pictures.is_empty())
+    });
+    let picture = |picture: &Value| {
+        let size = |name: &str| {
+            let size = picture.get(name)?.as_u64()?;
+            (1..=10_000).contains(&size).then_some(size)
+        };
+        Some(json!({
+            "attachmentId": bounded_id(picture.get("attachmentId"))?,
+            "width": size("width")?,
+            "height": size("height")?,
+        }))
+    };
+    if let (Some(pictures), Some(reference)) =
+        (read_entries(pictures, picture), reference.as_object_mut())
+    {
+        reference.insert("pictures".to_owned(), pictures);
+    }
     Some(reference)
 }
 

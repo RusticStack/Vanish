@@ -5,6 +5,10 @@ use vanish_contracts::{
     OrchestrationV2RunStatus as RunStatus,
 };
 
+use serde_json::Value;
+
+use super::models::Selection;
+use super::records::draft_of;
 use super::turn::{active_run, compacts, session, steers, stop_request};
 use crate::chat::{ChatData, Message, Run};
 use crate::{ChatSnapshot, Id, Threads};
@@ -17,6 +21,8 @@ pub struct QueuedMessage {
     pub attachments: Vec<ChatAttachment>,
     /// Who wrote it, when not the user.
     pub from: Option<String>,
+    /// The automation that wrote it.
+    pub automation: Option<Id>,
     /// Why it cannot be sent now.
     pub held: Option<String>,
     /// Still on its way to the server.
@@ -115,6 +121,34 @@ fn way(data: &ChatData, run: &Run) -> Result<SendNow, &'static str> {
     })
 }
 
+/// A waiting message as it was written.
+pub struct Written {
+    pub text: String,
+    /// What stands beside the text, as a draft keeps it.
+    pub contexts: Vec<Value>,
+    pub attachments: Vec<ChatAttachment>,
+    /// The model it waits with.
+    pub selection: Selection,
+}
+
+/// A waiting message to edit; none when it no longer waits.
+#[must_use]
+pub fn waiting(data: &ChatData, run: &str) -> Option<Written> {
+    let run = queued(data)
+        .into_iter()
+        .find(|queued| queued.id.as_str() == run)?;
+    let message = message(data, run)?;
+    let records = message.context.as_ref();
+    let records = records.map_or(&[][..], |context| &context.records);
+    let (text, contexts) = draft_of(&message.text, records);
+    Some(Written {
+        text,
+        contexts,
+        attachments: message.attachments.clone(),
+        selection: Selection::read(&run.model_selection),
+    })
+}
+
 /// How a waiting message is sent now.
 ///
 /// # Errors
@@ -169,6 +203,9 @@ pub fn queue(
                 ),
                 attachments: message.map_or_else(Vec::new, |message| message.attachments.clone()),
                 from: message.and_then(|message| author(message, threads)),
+                automation: message
+                    .and_then(|message| message.scheduled_task_id.as_ref())
+                    .map(|task| task.as_str().into()),
                 held: way(data, run).err().map(str::to_owned),
                 saving: false,
             }
@@ -183,6 +220,7 @@ pub fn queue(
         text: message.text.clone(),
         attachments: Vec::new(),
         from: None,
+        automation: None,
         held: Some("It is still being saved".to_owned()),
         saving: true,
     }));

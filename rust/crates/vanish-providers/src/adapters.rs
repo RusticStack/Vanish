@@ -4,11 +4,13 @@
 //! time a chat opens, so a changed account is used from the next chat on.
 
 use std::collections::{BTreeSet, HashMap};
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use serde_json::Value;
 use tokio::task::{AbortHandle, JoinHandle};
 use vanish_acp::{Agent, SessionInfo, SessionOptions};
 use vanish_claude::event::RateLimit;
@@ -25,7 +27,7 @@ use vanish_core::model::{
 use vanish_core::sessions::Sessions;
 use vanish_core::sessions::acp::{AcpAdapter, AcpConfig, AcpHost};
 use vanish_core::sessions::claude::{ClaudeAdapter, ClaudeApp, ClaudeConfig, CompiledModel, Skill};
-use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost};
+use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost, SampleUsage};
 use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure};
 
 use crate::claude::launch::Chat;
@@ -34,8 +36,26 @@ use crate::usage::{self, Login};
 
 const WORK_CHECK: Duration = Duration::from_secs(30);
 
+/// A program that runs chats, before it starts.
+#[derive(Debug, Clone)]
+pub struct Program {
+    /// What it is, such as `claude`.
+    pub name: &'static str,
+    /// `None` when several chats share it.
+    pub thread_id: Option<ThreadId>,
+    pub command: String,
+    /// The `PATH` a bare command is searched in.
+    pub path: Option<String>,
+}
+
 /// What chats need from the server around the accounts.
 pub trait ChatHost: McpSessions + 'static {
+    /// The command that starts the program: the program itself, or one that ends with it, such as
+    /// one that puts it in a control group.
+    fn place(&self, program: Program) -> BoxFuture<'_, Vec<String>> {
+        Box::pin(std::future::ready(vec![program.command]))
+    }
+
     /// The folder of attached files.
     fn attachments_dir(&self) -> PathBuf;
 
@@ -49,6 +69,11 @@ pub trait ChatHost: McpSessions + 'static {
         let _ = approval;
         Box::pin(std::future::ready(false))
     }
+
+    /// Counts a `thread/sample` request of a Codex account: it leaves no rollout to read.
+    fn record_sample(&self, instance_id: &ProviderInstanceId, sample: SampleUsage<'_>) {
+        let _ = (instance_id, sample);
+    }
 }
 
 /// The sign-in the process of a bridge was started with.
@@ -60,6 +85,8 @@ struct Link {
     providers: Providers,
     account: Arc<Account>,
     host: Arc<dyn ChatHost>,
+    /// The chat it was made for. Codex runs all chats of an account in one process.
+    thread_id: Option<ThreadId>,
     /// Ends the process before its token does.
     renewal: Arc<Mutex<Option<AbortHandle>>>,
     /// Set for Codex, whose process outlives a new sign-in of its account.
@@ -67,14 +94,48 @@ struct Link {
 }
 
 impl Link {
-    fn new(providers: &Providers, account: &Arc<Account>, host: &Arc<dyn ChatHost>) -> Self {
+    fn new(
+        providers: &Providers,
+        account: &Arc<Account>,
+        host: &Arc<dyn ChatHost>,
+        thread_id: Option<&ThreadId>,
+    ) -> Self {
         Self {
             providers: providers.clone(),
             account: account.clone(),
             host: host.clone(),
+            thread_id: thread_id.cloned(),
             renewal: Arc::default(),
             login: Arc::default(),
         }
+    }
+
+    /// `None` when the program is started as it is.
+    async fn place(
+        &self,
+        name: &'static str,
+        command: String,
+        path: Option<String>,
+    ) -> Option<Vec<String>> {
+        let program = Program {
+            name,
+            thread_id: self.thread_id.clone(),
+            command,
+            path,
+        };
+        Some(self.host.place(program).await).filter(|placed| placed.len() > 1)
+    }
+
+    async fn start_codex(
+        &self,
+        mut launch: Launch,
+    ) -> Result<(Codex, Events), vanish_codex::Error> {
+        let command = launch.executable().to_string_lossy().into_owned();
+        let path = launch
+            .variable("PATH")
+            .and_then(|path| path.into_string().ok());
+        launch.launcher = self.place("codex", command, path).await.unwrap_or_default();
+        Codex::spawn(&launch).await
     }
 
     fn opened_login(&self) -> Option<OpenedLogin> {
@@ -140,6 +201,15 @@ impl McpSessions for Link {
             .report_mcp_startup(thread_id, instance_id, server, failure);
     }
 
+    fn own_result(
+        &self,
+        thread_id: &ThreadId,
+        tool: &str,
+        same: &dyn Fn(&Value) -> bool,
+    ) -> Option<Value> {
+        self.host.own_result(thread_id, tool, same)
+    }
+
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
         self.host.has_pending_wake(thread_id)
     }
@@ -151,7 +221,19 @@ impl AcpHost for Link {
         options: &'a SessionOptions,
     ) -> BoxFuture<'a, Result<(Agent, SessionInfo), vanish_acp::Error>> {
         Box::pin(async move {
-            let result = Agent::start(options).await;
+            let mut options = options.clone();
+            let launch = &mut options.launch;
+            let path = launch
+                .env
+                .get(OsStr::new("PATH"))
+                .and_then(|path| path.clone().into_string().ok());
+            let command = launch.program.to_string_lossy().into_owned();
+            if let Some(placed) = self.place("acp", command, path).await {
+                let mut placed = placed.into_iter();
+                launch.program = placed.next().unwrap_or_default().into();
+                launch.args.splice(0..0, placed.map(OsString::from));
+            }
+            let result = Agent::start(&options).await;
             if let Some(antigravity) = self.account.antigravity() {
                 match &result {
                     Ok((_, info)) => {
@@ -198,10 +280,10 @@ impl CodexHost for Link {
                 .clone();
             *lock(&self.login) = Some(login);
             let Some(plan) = self.account.codex().and_then(|codex| codex.plan()) else {
-                return Codex::spawn(launch).await;
+                return self.start_codex(launch.clone()).await;
             };
             let ready = plan.ready(launch.clone()).await?;
-            let started = Codex::spawn(&ready.launch).await?;
+            let started = self.start_codex(ready.launch).await?;
             self.renew_after(ready.lasts);
             Ok(started)
         })
@@ -220,6 +302,10 @@ impl CodexHost for Link {
             .snapshot(self.account.id())
             .map(|provider| provider.models)
             .unwrap_or_default()
+    }
+
+    fn sample_usage(&self, sample: SampleUsage<'_>) {
+        self.host.record_sample(self.account.id(), sample);
     }
 
     fn usage_limits(&self, windows: &[UsageWindow]) {
@@ -259,12 +345,47 @@ impl McpSessions for ClaudeLink {
             .report_mcp_startup(thread_id, instance_id, server, failure);
     }
 
+    fn own_result(
+        &self,
+        thread_id: &ThreadId,
+        tool: &str,
+        same: &dyn Fn(&Value) -> bool,
+    ) -> Option<Value> {
+        self.link.own_result(thread_id, tool, same)
+    }
+
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
         self.link.has_pending_wake(thread_id)
     }
 }
 
 impl ClaudeApp for ClaudeLink {
+    fn place<'a>(
+        &'a self,
+        _thread_id: &'a ThreadId,
+        mut options: vanish_claude::SessionOptions,
+    ) -> BoxFuture<'a, vanish_claude::SessionOptions> {
+        Box::pin(async move {
+            // Scripts are run by Node, which would get the arguments.
+            let is_script = options.executable.extension().is_some_and(|extension| {
+                ["js", "mjs", "tsx", "ts", "jsx"]
+                    .iter()
+                    .any(|script| extension == *script)
+            });
+            if is_script {
+                return options;
+            }
+            let command = options.executable.to_string_lossy().into_owned();
+            let path = options.account.environment().remove("PATH");
+            if let Some(placed) = self.link.place("claude", command, path).await {
+                let mut placed = placed.into_iter();
+                options.executable = placed.next().unwrap_or_default().into();
+                options.executable_args = placed.collect();
+            }
+            options
+        })
+    }
+
     fn model(&self, selection: &ModelSelection) -> CompiledModel {
         let Some(account) = self.link.account.claude() else {
             return CompiledModel::plain(selection);
@@ -286,6 +407,13 @@ impl ClaudeApp for ClaudeLink {
             ultracode: found.ultracode,
             pinned_alias: found.pinned_alias,
             context_window: found.context_window,
+        }
+    }
+
+    fn model_slug(&self, reported: &str) -> String {
+        match self.link.account.claude() {
+            Some(account) => account.catalog(self.cwd.as_deref()).reported_slug(reported),
+            None => reported.to_owned(),
         }
     }
 
@@ -381,7 +509,10 @@ fn bridge(
             continuation_key: codex.continuation_key(),
             enabled: account.enabled(),
         };
-        return Ok(Arc::new(CodexAdapter::new(env, Arc::new(link), config)));
+        let providers = link.providers.clone();
+        let adapter = CodexAdapter::new(env, Arc::new(link), config);
+        providers.keep_codex(adapter.downgrade());
+        return Ok(Arc::new(adapter));
     }
     if let Some(claude) = account.claude() {
         let config = ClaudeConfig {
@@ -431,21 +562,36 @@ impl Chats {
         self.providers.account(&self.id)
     }
 
-    fn link(&self, account: &Arc<Account>) -> Link {
-        Link::new(&self.providers, account, &self.host)
+    fn link(&self, account: &Arc<Account>, thread_id: Option<&ThreadId>) -> Link {
+        Link::new(&self.providers, account, &self.host, thread_id)
     }
 
     /// The account's bridge; a new one for each folder where the folder decides how to start.
-    fn bridge(&self, account: &Arc<Account>, cwd: Option<&Path>) -> ProviderResult<Bridge> {
+    fn bridge(
+        &self,
+        account: &Arc<Account>,
+        cwd: Option<&Path>,
+        thread_id: &ThreadId,
+    ) -> ProviderResult<Bridge> {
         if let Some(claude) = account.claude() {
             let chat = claude
                 .chat(cwd)
                 .map_err(|error| refused(error.to_string()))?;
-            return bridge(self.link(account), self.env.clone(), cwd, chat);
+            return bridge(
+                self.link(account, Some(thread_id)),
+                self.env.clone(),
+                cwd,
+                chat,
+            );
         }
         if account.antigravity().is_some() {
             // The default model is known better after each chat.
-            return bridge(self.link(account), self.env.clone(), None, Chat::default());
+            return bridge(
+                self.link(account, Some(thread_id)),
+                self.env.clone(),
+                None,
+                Chat::default(),
+            );
         }
         let mut kept = lock(&self.bridge);
         if let Some(kept) = kept
@@ -454,7 +600,7 @@ impl Chats {
         {
             return Ok(kept.bridge.clone());
         }
-        let link = self.link(account);
+        let link = self.link(account, None);
         let bridge = bridge(link.clone(), self.env.clone(), None, Chat::default())?;
         *kept = Some(Kept {
             account: account.clone(),
@@ -465,6 +611,7 @@ impl Chats {
     }
 
     async fn open_chat(&self, request: OpenSession) -> ProviderResult<Opened> {
+        self.providers.before_start(&self.id).await;
         let account = self
             .account()
             .filter(|account| account.enabled())
@@ -496,7 +643,14 @@ impl Chats {
             ));
         }
         let cwd = request.runtime_policy.cwd.clone().map(PathBuf::from);
-        self.bridge(&account, cwd.as_deref())?.open(request).await
+        let opened = self
+            .bridge(&account, cwd.as_deref(), &request.thread_id)?
+            .open(request)
+            .await;
+        if opened.is_err() {
+            self.providers.start_failed(&account);
+        }
+        opened
     }
 }
 
@@ -565,7 +719,7 @@ impl OpenSessions for std::sync::Weak<Sessions> {
 impl Providers {
     fn adapters(&self, env: &vanish_core::Env, host: &Arc<dyn ChatHost>) -> Vec<Bridge> {
         let chats = |account: Arc<Account>| -> Option<Bridge> {
-            let link = Link::new(self, &account, host);
+            let link = Link::new(self, &account, host, None);
             let capabilities = match bridge(link, env.clone(), None, Chat::default()) {
                 Ok(bridge) => bridge.capabilities(),
                 Err(error) => {

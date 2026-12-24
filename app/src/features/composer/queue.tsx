@@ -2,11 +2,12 @@
 import { signal, Text, View } from "nsh";
 import { Button, cx, Icon, onPhone, ScrollArea, tooltip } from "../../ui";
 import { attempt, shortcutFor } from "../../shell/api";
+import { editSchedule } from "../../shell/schedules";
 import type { Composing, Goal, Notice, QueuedMessage } from "./data";
 
 const FOLDED = 2;
 
-function QueueRow(props: { message: QueuedMessage; first: boolean; last: boolean; editing: boolean; disabled: boolean; onMove: (step: 1 | -1) => void; onSend: () => void; onEdit: () => void; onRemove: () => void }) {
+function QueueRow(props: { message: QueuedMessage; server: string; first: boolean; last: boolean; editing: boolean; editable: boolean; disabled: boolean; onMove: (step: 1 | -1) => void; onSend: () => void; onEdit: () => void; onRemove: () => void }) {
   const over = signal(false);
   const actions = () => over() || props.editing || props.first;
   return (
@@ -31,6 +32,9 @@ function QueueRow(props: { message: QueuedMessage; first: boolean; last: boolean
       <If when={props.editing}><Text class="shrink-0 text-xs text-muted-foreground">Editing below</Text></If>
       {/* Kept in place, so that a row does not jump under the pointer. */}
       <View class={cx("shrink-0 flex-row items-center", !actions() && "opacity-0")}>
+        <If when={props.message.automation}>
+          {(task) => <Button variant="ghost-muted" size="icon-xs" icon="calendar-clock" accessibilityLabel="Open the scheduled task" hint="Open the scheduled task" onPress={() => editSchedule(props.server, task())} />}
+        </If>
         {props.first && props.last ? null : (
           <>
             <Button variant="ghost-muted" size="icon-xs" icon="chevron-up" accessibilityLabel="Move up" hint="Move up" disabled={props.disabled || props.first} onPress={() => props.onMove(-1)} />
@@ -47,14 +51,14 @@ function QueueRow(props: { message: QueuedMessage; first: boolean; last: boolean
           disabled={props.disabled || props.message.held !== null}
           onPress={props.onSend}
         />
-        <Button variant="ghost-muted" size="icon-xs" icon="pencil" accessibilityLabel="Edit" hint="Edit in the message field" keys={props.last ? shortcutFor("thread.editQueuedMessage") : undefined} disabled={props.disabled || props.editing} onPress={props.onEdit} />
+        <Button variant="ghost-muted" size="icon-xs" icon="pencil" accessibilityLabel="Edit" hint={props.editable || props.editing ? "Edit in the message field" : "Save or cancel the message you are editing first"} keys={props.last ? shortcutFor("thread.editQueuedMessage") : undefined} disabled={props.disabled || !props.editable} onPress={props.onEdit} />
         <Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Remove from queue" hint="Remove from queue" disabled={props.disabled} onPress={props.onRemove} />
       </View>
     </View>
   );
 }
 
-export function Queue(props: { data: Composing; editing: string | null; onEdit: (message: QueuedMessage) => void }) {
+export function Queue(props: { data: Composing; server: string; editing: string | null; onEdit: (message: QueuedMessage) => void }) {
   const all = signal(false);
   const busy = signal(false);
   const messages = () => props.data.queue();
@@ -80,9 +84,11 @@ export function Queue(props: { data: Composing; editing: string | null; onEdit: 
               {(message, index) => (
                 <QueueRow
                   message={message()}
+                  server={props.server}
                   first={index() === 0}
                   last={index() === messages().length - 1}
                   editing={props.editing === message().runId}
+                  editable={props.editing === null}
                   disabled={busy() || message().saving || !props.data.connected()}
                   onMove={(step) => move(index(), step)}
                   onSend={() => void run("Could not send the message", () => props.data.sendQueued(message().runId))}
