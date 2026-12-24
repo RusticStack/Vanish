@@ -21,9 +21,11 @@ An MCP server gives agents more tools, such as your issue tracker. A server you 
 
 Instead of a value you can write `${NAME}`. Vanish then reads the variable `NAME` of its server's own environment. `${NAME:-text}` uses the text when there is no such variable. If a variable is missing and has no text, agents do not get this MCP server.
 
-To change or remove a server, ask an agent in a chat with **Full access**.
+The pencil beside a server changes it, the bin removes it.
 
-Servers you set up in Claude Code, Codex or Antigravity itself keep working in Vanish. If one needs a sign-in, do it in that program, for example with `/mcp` in Claude Code in a terminal.
+Servers you set up in Claude Code, Codex or Antigravity itself keep working in Vanish. They are listed under **Found in your agents**. Adding one copies it to Vanish, so that the other agents get it too.
+
+Some servers want you to sign in. Press **Sign in** beside the server, or on the card in the chat that needs it, and finish in your browser. Each agent's program signs in for itself. To sign in once for all of them, turn on **MCP gateway** in **Settings → Labs**. Agents use it from their next start.
 
 ## Skills
 
@@ -43,3 +45,13 @@ Agents in Vanish have tools for Vanish itself. You ask in plain words. For examp
 An agent can never do more than its chat may. Projects, settings and workflows need a chat with **Full access**, and an agent cannot give another chat more rights than its own.
 
 Codex can ask before it uses one of these tools. Those you chose to always allow are in **Settings → Tools** under **Always allowed tools**, where **Revoke** takes one back.
+
+## Use Vanish from a program of your own
+
+A coding agent that you started outside Vanish, such as Claude Code in a terminal, can use these tools too while Vanish runs on the same computer:
+
+```
+claude mcp add --transport http vanish http://127.0.0.1:8264/mcp --header "x-vanish-app: 1"
+```
+
+It may do everything you may do in Vanish.
