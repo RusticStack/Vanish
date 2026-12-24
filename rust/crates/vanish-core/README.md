@@ -119,10 +119,11 @@ worker, `recovery::prepare_for_shutdown`, stop the sessions, `recovery::after_sh
 step also when the one before failed.
 
 Proof: `tests/recovery.rs` builds 86 states and recovers each in five ways (430 cases); the
-original did the same for `tests/fixtures/recovery.jsonl.gz` (`tests/fixtures/README.md`). Differences from the original: a damaged thread does not
-stop the recovery, and the last step (outbox and resends) is one transaction. With 2,000 threads
-of 21 turns (341 MB), 20 of them at work, a debug build on a busy PC took 0.9 s to stop, 0.7 s to
-recover from a crash and 0.05 s to start after a planned stop (the ignored test in the same file).
+original did the same for `tests/fixtures/recovery.jsonl.gz` (`tests/fixtures/README.md`).
+Differences from the original: a damaged thread does not stop the recovery, and the last step
+(outbox and resends) is one transaction. With 2,000 threads of 21 turns (341 MB), 20 of them at
+work, a debug build on a busy PC took 0.9 s to stop, 0.7 s to recover from a crash and 0.05 s to
+start after a planned stop (the ignored test in the same file).
 
 ## Reactions (`react`)
 
@@ -241,9 +242,9 @@ Nothing runs for a thread nobody looks at: no task, no timer, no memory. A subsc
 table it needs and then follows the publications of the store; one that falls more than 1,000
 events or 8 MiB behind fails and the client subscribes again with its sequence.
 
-**Attention**, for notifications of an app in the background: the commit that changes a run or a request
-also writes the row, so nothing is lost between commit and send. A subscription with no cursor gets
-the requests still open; with one, every later row. `cleared` is only sent for items the
+**Attention**, for notifications of an app in the background: the commit that changes a run or a
+request also writes the row, so nothing is lost between commit and send. A subscription with no
+cursor gets the requests still open; with one, every later row. `cleared` is only sent for items the
 subscriber has. The table keeps 1,000 rows and 30 days; an older cursor gets a `gap`.
 
 Differences from the original:
