@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 
 use crate::contracts::DateTimeUtc;
 use crate::{
-    ChatKey, ChatList, ConnectionStatus, Id, Phase, ServerKey, ServerSnapshot, SyncStatus,
-    ThreadShell,
+    ChatKey, ChatList, ConnectionStatus, Id, Phase, ProjectShell, ServerKey, ServerSnapshot,
+    SyncStatus, ThreadShell,
 };
 
 use super::model::Millis;
@@ -54,6 +54,50 @@ pub(super) fn home(threads: &[(&str, Value)]) -> ServerSnapshot {
         },
         notifications_error: None,
     }
+}
+
+/// The server with a real one's config, after a change.
+pub(super) fn with_config(
+    mut server: ServerSnapshot,
+    change: impl FnOnce(&mut Value),
+) -> ServerSnapshot {
+    let config = include_str!("../../tests/fixtures/server-config.json");
+    let mut config: Value = serde_json::from_str(config).unwrap();
+    change(&mut config);
+    server.config = Some(Arc::new(serde_json::from_value(config).unwrap()));
+    server
+}
+
+/// The server with thread groups switched on.
+pub(super) fn with_groups(server: ServerSnapshot) -> ServerSnapshot {
+    with_config(server, |config| {
+        config["settings"]["threadGroupsEnabled"] = true.into();
+    })
+}
+
+/// The server with projects, each named by its id and in a folder of that name.
+pub(super) fn with_projects(
+    mut server: ServerSnapshot,
+    projects: &[(&str, Value)],
+) -> ServerSnapshot {
+    let projects = projects.iter().map(|(id, fields)| {
+        let mut shell = json!({
+            "id": id,
+            "title": id,
+            "workspaceRoot": format!("/work/{id}"),
+            "defaultModelSelection": null,
+            "scripts": [],
+            "createdAt": at(-9 * HOUR),
+            "updatedAt": at(-9 * HOUR),
+        });
+        for (name, value) in fields.as_object().unwrap() {
+            shell[name] = value.clone();
+        }
+        let shell: ProjectShell = serde_json::from_value(shell).unwrap();
+        (Id::from(*id), Arc::new(shell))
+    });
+    server.chats.projects = Arc::new(projects.collect());
+    server
 }
 
 fn thread(id: &str) -> Value {

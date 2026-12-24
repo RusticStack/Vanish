@@ -1,5 +1,5 @@
-//! What leaves a record on its way to a client (\`WireProjection.ts\`): tool output, diffs and
-//! other large bodies are cut or left out, and \`getTurnItem\` reads them on demand.
+//! What leaves a record on its way to a client (`WireProjection.ts`): tool output, diffs and
+//! other large bodies are cut or left out, and `getTurnItem` reads them on demand.
 
 use serde_json::{Map, Value, json};
 use vanish_contracts::{
@@ -19,7 +19,7 @@ const MAX_DETAIL_BYTES: usize = 32_768;
 const MAX_ON_DEMAND_BYTES: usize = 256 * 1024;
 const TRUNCATION_MARKER: &str = "\n… output truncated for transport";
 
-/// \`value\` within \`limit\` bytes, saying so when it was cut.
+/// `value` within `limit` bytes, saying so when it was cut.
 pub(crate) fn truncate_detail(value: &str, limit: usize) -> String {
     if value.len() <= limit {
         return value.to_owned();
@@ -44,16 +44,15 @@ pub(crate) fn checkpoint(mut value: OrchestrationV2Checkpoint) -> OrchestrationV
         value.files.truncate(MAX_CHECKPOINT_FILES);
     }
     // A runless checkpoint after the first one only rewinds the conversation.
-    if value.app_run_ordinal.is_none()
-        && value.run_id.is_none()
-        && value.ordinal_within_scope > 0
-    {
+    if value.app_run_ordinal.is_none() && value.run_id.is_none() && value.ordinal_within_scope > 0 {
         value.conversation_only = Some(lit::True);
     }
     value
 }
 
-pub(crate) fn context_handoff(mut value: OrchestrationV2ContextHandoff) -> OrchestrationV2ContextHandoff {
+pub(crate) fn context_handoff(
+    mut value: OrchestrationV2ContextHandoff,
+) -> OrchestrationV2ContextHandoff {
     value.history = None;
     value.body_omitted = None;
     value.summary_text = String::new();
@@ -80,8 +79,10 @@ fn has_value(value: &Value) -> bool {
 pub(crate) fn turn_item(mut item: TurnItem) -> TurnItem {
     match &mut item {
         TurnItem::Notification(notification) => {
-            if matches!(notification.source, OrchestrationV2NotificationSource::Command(_))
-                && let Some(detail) = &notification.detail
+            if matches!(
+                notification.source,
+                OrchestrationV2NotificationSource::Command(_)
+            ) && let Some(detail) = &notification.detail
                 && detail.len() > MAX_DETAIL_BYTES
             {
                 notification.detail = Some(truncate_detail(detail, MAX_DETAIL_BYTES));
@@ -156,7 +157,7 @@ pub(crate) fn projected_row(
     row
 }
 
-/// A whole thread. \`items\` are its turn items as stored, before [\`turn_item\`].
+/// A whole thread. `items` are its turn items as stored, before [`turn_item`].
 pub(crate) fn projection(
     mut value: OrchestrationV2ThreadProjection,
     items: Vec<TurnItem>,
@@ -298,7 +299,8 @@ fn bounded_app_result(result: &Value) -> Value {
     rest.insert("content".to_owned(), Value::Array(Vec::new()));
     let Some(mut remaining) = MAX_ON_DEMAND_BYTES.checked_sub(json_len(&rest.clone().into()))
     else {
-        let text = format!("Tool result is too large to show here (over {MAX_ON_DEMAND_BYTES} bytes).");
+        let text =
+            format!("Tool result is too large to show here (over {MAX_ON_DEMAND_BYTES} bytes).");
         return json!({ "content": [{ "type": "text", "text": text }], "isError": true });
     };
     let mut kept = Vec::new();
@@ -361,12 +363,15 @@ fn bounded_output(output: &Value) -> Value {
     }
 }
 
-/// The item a client asks for when it opens a row, or \`None\` when its output has expired.
+/// The item a client asks for when it opens a row, or `None` when its output has expired.
 pub(crate) fn turn_item_detail(mut item: TurnItem) -> Option<TurnItem> {
     let cut = |text: &str| truncate_detail(text, MAX_ON_DEMAND_BYTES);
     match &mut item {
         TurnItem::Notification(notification) => {
-            if matches!(notification.source, OrchestrationV2NotificationSource::Command(_)) {
+            if matches!(
+                notification.source,
+                OrchestrationV2NotificationSource::Command(_)
+            ) {
                 notification.detail = notification.detail.as_deref().map(cut);
             }
         }

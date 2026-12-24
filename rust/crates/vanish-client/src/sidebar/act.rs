@@ -208,7 +208,7 @@ mod tests {
             ),
             (
                 "pinned",
-                json!({ "pinnedAt": at(-HOUR), "pinOrderKey": "a1" }),
+                json!({ "pinnedAt": at(-HOUR), "pinOrderKey": "h" }),
             ),
             (
                 "asleep",
@@ -277,7 +277,7 @@ mod tests {
         assert!(plan.in_order);
         assert!(plan.undo.is_empty());
         assert_eq!(plan.commands.len(), 5);
-        let mut above = "a1".to_owned();
+        let mut above = "h".to_owned();
         for (_, command) in plan.commands {
             let ThreadCommand::Pin {
                 order_key: Some(order_key),
@@ -310,8 +310,8 @@ mod tests {
             "thread",
             json!({
                 "pinnedAt": at(-HOUR),
-                "pinOrderKey": "a3",
-                "activeOrderKey": "a7",
+                "pinOrderKey": "k",
+                "activeOrderKey": "p",
                 "unsettledAt": unsettled,
                 "snoozedAt": at(-HOUR),
                 "snoozedUntil": until,
@@ -326,7 +326,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let pin = ThreadCommand::Pin {
-            order_key: Some("a3".to_owned()),
+            order_key: Some("k".to_owned()),
         };
         let snooze = ThreadCommand::Snooze { until };
         assert_eq!(undo(Act::Unpin), [pin.clone(), snooze.clone()]);
@@ -342,7 +342,7 @@ mod tests {
                     restore_unsettled_at: Some(Some(unsettled)),
                 },
                 ThreadCommand::ReorderActive {
-                    order_key: "a7".to_owned(),
+                    order_key: "p".to_owned(),
                 },
                 pin,
                 snooze,

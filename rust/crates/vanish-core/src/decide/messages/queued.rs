@@ -1,14 +1,13 @@
 //! A message that waits in the queue behind the run that holds the thread.
 
 use vanish_contracts::{
-    OrchestrationV2ThreadReference,
-    MessageId, OrchestrationV2ContextHandoffStrategy, OrchestrationV2ConversationMessage as Message,
     OrchestrationV2ExecutionNodeStatus as NodeStatus, OrchestrationV2ProviderThread,
     OrchestrationV2ProviderThreadStatus as ProviderThreadStatus, OrchestrationV2Run,
-    OrchestrationV2RunAttemptReason as AttemptReason, OrchestrationV2RunAttemptStatus as AttemptStatus,
-    OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2TurnItemUserMessage,
-    OrchestrationV2UserMessageInputIntent as Intent, RunId, lit,
+    OrchestrationV2RunAttemptReason as AttemptReason,
+    OrchestrationV2RunAttemptStatus as AttemptStatus, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2ThreadReference, OrchestrationV2TurnItem,
+    OrchestrationV2TurnItemStatus as ItemStatus, OrchestrationV2UserMessageInputIntent as Intent,
+    RunId,
 };
 
 use super::*;
@@ -87,15 +86,12 @@ pub(super) fn queue_run(
     };
     let capabilities = match &session {
         Some(session) => &session.capabilities,
-        None => facts
-            .capabilities
-            .as_deref()
-            .ok_or_else(|| {
-                refused(
-                    command,
-                    format!("Provider instance {instance} is not available."),
-                )
-            })?,
+        None => facts.capabilities.as_deref().ok_or_else(|| {
+            refused(
+                command,
+                format!("Provider instance {instance} is not available."),
+            )
+        })?,
     };
     policy::ensure_queued_messages(&policy::Check {
         command_id: &command.command_id,
@@ -176,11 +172,9 @@ pub(super) fn queue_run(
         _ => false,
     };
     let user_item = ids::user_turn_item(&command.message_id);
-    let existing = view.turn_item(&user_item)?.filter(|item| {
-        match item {
-            OrchestrationV2TurnItem::UserMessage(item) => item.message_id == command.message_id,
-            _ => command.steer_follow_up_of_run_id.is_some(),
-        }
+    let existing = view.turn_item(&user_item)?.filter(|item| match item {
+        OrchestrationV2TurnItem::UserMessage(item) => item.message_id == command.message_id,
+        _ => command.steer_follow_up_of_run_id.is_some(),
     });
     // A declined steer keeps its place: ahead of everything sent after it.
     let follow_up_position = match command.steer_follow_up_after_run_ordinal {

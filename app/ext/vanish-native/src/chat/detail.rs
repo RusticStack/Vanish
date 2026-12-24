@@ -12,7 +12,7 @@ use vanish_client::contracts::{
 };
 use vanish_timeline::{Timeline, WorkEntry};
 
-use super::rows::{number, shared, wire};
+use super::rows::{ChatFile, file, number, shared, wire};
 
 /// The most characters of one text that go to the screen; the rest is said to be left out.
 const MOST_TEXT: usize = 64 * 1024;
@@ -81,13 +81,19 @@ pub struct ChatOutputText {
 /// A command.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatCommand {
-    /// The turn item, to follow its output while it runs.
+    /// The turn item, to follow its output while it runs. Empty when it is not known.
     pub item: SharedString,
+    /// The chat it runs in, when that is another one.
+    pub thread: Option<SharedString>,
     pub command: SharedString,
     pub output: ChatOutputText,
     /// Known only after its end.
     pub exit_code: Option<f64>,
     pub running: bool,
+    /// The server is asked for the output.
+    pub loading: bool,
+    /// Why the output is not shown.
+    pub missing: Option<ChatMissing>,
 }
 
 /// A file an edit changed.
@@ -147,9 +153,13 @@ pub struct ChatFound {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatSearch {
     pub pattern: Option<SharedString>,
+    /// The pattern, also when the line of the search says it already.
+    pub looked: Option<SharedString>,
     pub files: Vec<ChatFound>,
     /// Found lines that are not listed here.
     pub more: f64,
+    /// What a failed search said.
+    pub failure: Option<SharedString>,
 }
 
 /// A page a web search found.
@@ -209,6 +219,10 @@ pub struct ChatTool {
     /// How many images its output has.
     pub images: f64,
     pub cut: bool,
+    /// The server is asked for the output.
+    pub loading: bool,
+    /// Why the output is not shown.
+    pub missing: Option<ChatMissing>,
 }
 
 /// A question to the user.
@@ -217,6 +231,8 @@ pub struct ChatQuestion {
     pub question: SharedString,
     pub options: Vec<SharedString>,
     pub answer: Option<SharedString>,
+    /// Files the user gave as the answer, or with it.
+    pub files: Vec<ChatFile>,
 }
 
 /// Questions the agent asked at once.
@@ -236,7 +252,11 @@ pub fn left_out(item: &Item) -> bool {
         Item::CommandExecution(command) => {
             command.output_omitted == Some(true) && !running(&command.status)
         }
-        Item::DynamicTool(tool) => tool.output_omitted == Some(true),
+        Item::DynamicTool(tool) => {
+            tool.output_omitted == Some(true)
+                || tool.input.get("truncated") == Some(&Value::Bool(true))
+                    && tool.input.get("summary").is_some_and(Value::is_string)
+        }
         Item::Reasoning(thought) => thought.text_omitted.is_some(),
         Item::Notification(notice) => notice.detail_truncated == Some(true),
         _ => false,
@@ -249,15 +269,26 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
     match item {
         Item::CommandExecution(command) => ChatDetail::Command(ChatCommand {
             item: shared(command.id.as_str()),
+            thread: None,
             command: shared(cut(&command.input).0),
             output: printed(command.output.as_deref().unwrap_or_default()),
             exit_code: command.exit_code.map(number),
             running: running(&command.status),
+            loading: false,
+            missing: None,
         }),
         Item::FileChange(change) => ChatDetail::Edit(edit(change, entry.failed)),
-        Item::FileSearch(search) if !entry.failed => {
+        Item::FileSearch(search) => {
             let mut files: Vec<ChatFound> = Vec::new();
             let results = search.results.as_deref().unwrap_or_default();
+            // A failed search has its error as the only result.
+            let failure = match results {
+                [only] if search.status == Status::Failed && only.line.is_none() => {
+                    only.preview.as_deref().map(said_error)
+                }
+                _ => None,
+            };
+            let results = if failure.is_some() { &[] } else { results };
             for found in results.iter().take(MOST_FOUND) {
                 let line = found.preview.as_deref().map(|text| ChatFoundLine {
                     line: found.line.map(number),
@@ -275,13 +306,15 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
                 }
             }
             ChatDetail::Search(ChatSearch {
+                looked: search.pattern.as_ref().map(shared),
                 pattern: search
                     .pattern
                     .as_ref()
-                    .filter(|text| !text.is_empty())
+                    .filter(|text| !text.is_empty() && !entry.label.contains(&***text))
                     .map(shared),
                 files,
                 more: number(results.len().saturating_sub(MOST_FOUND) as i64),
+                failure: failure.map(shared),
             })
         }
         Item::WebSearch(search) => ChatDetail::Web(ChatWeb {
@@ -331,6 +364,14 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
             {
                 return ChatDetail::Read(read);
             }
+            if let Some(path) = path
+                && entry.failed
+                && is_not_found(&output.text)
+            {
+                let message = shared(format!("File not found: {path}"));
+                let failed = true;
+                return ChatDetail::Missing(ChatMissing { message, failed });
+            }
             let (text, left) = cut(&output.text);
             ChatDetail::Tool(ChatTool {
                 item: shared(tool.id.as_str()),
@@ -340,6 +381,8 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
                 image: tool.viewed_image_path.as_ref().map(shared),
                 images: number(output.images),
                 cut: left,
+                loading: false,
+                missing: None,
             })
         }
         Item::Reasoning(thought) => ChatDetail::Thought(ChatText {
@@ -358,6 +401,11 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
                     answer
                 }))
             };
+            let files = |question: &str| {
+                let answer = request.question_answer.as_ref();
+                let files = answer.and_then(|all| all.attachments_by_question_id.get(question));
+                files.into_iter().flatten().filter_map(file).collect()
+            };
             ChatDetail::Question(ChatQuestions {
                 questions: request
                     .questions
@@ -370,6 +418,7 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
                             .map(|option| shared(&option.label))
                             .collect(),
                         answer: answer(&question.question),
+                        files: files(&question.id),
                     })
                     .collect(),
             })
@@ -403,6 +452,37 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
             text: shared(cut(&timeline.entry_detail(entry).unwrap_or_default()).0),
         }),
     }
+}
+
+/// What an opened line shows while the server is asked for the rest, or when it does not come.
+pub fn without_rest(
+    timeline: &Timeline,
+    entry: &WorkEntry,
+    missing: Option<ChatMissing>,
+) -> ChatDetail {
+    let loading = missing.is_none();
+    match of(timeline, entry, &entry.source.item) {
+        ChatDetail::Command(command) => ChatDetail::Command(ChatCommand {
+            loading,
+            missing,
+            ..command
+        }),
+        ChatDetail::Tool(tool) => ChatDetail::Tool(ChatTool {
+            loading,
+            missing,
+            ..tool
+        }),
+        _ => missing.map_or(ChatDetail::Loading, ChatDetail::Missing),
+    }
+}
+
+/// The words of an error, which some agents send as `{"message": …}`.
+fn said_error(text: &str) -> String {
+    let parsed: Option<Value> = serde_json::from_str(text).ok();
+    let message = parsed
+        .as_ref()
+        .and_then(|error| error.get("message")?.as_str());
+    message.unwrap_or(text).trim().to_owned()
 }
 
 /// The most lines a search lists.
@@ -447,12 +527,18 @@ pub fn painted(output: &Output) -> ChatOutputText {
 }
 
 fn given_diff(change: &OrchestrationV2TurnItemFileChange) -> Option<&str> {
-    change.diff_str.as_deref().filter(|diff| !diff.trim().is_empty())
+    change
+        .diff_str
+        .as_deref()
+        .filter(|diff| !diff.trim().is_empty())
 }
 
 /// The whole diff of an edit, as the agent gave it or made of its two texts.
 pub fn change_patch(change: &OrchestrationV2TurnItemFileChange, failed: bool) -> Option<String> {
-    let deleted = change.operation.as_ref().is_some_and(|operation| wire(operation) == "delete");
+    let deleted = change
+        .operation
+        .as_ref()
+        .is_some_and(|operation| wire(operation) == "delete");
     match (given_diff(change), &change.old_str, &change.new_str) {
         (Some(diff), ..) if failed && !diff.contains("@@") => None,
         (Some(diff), ..) if diff.contains("@@") => Some(whole_patch(&change.file_name, diff)),
@@ -682,6 +768,15 @@ fn said(output: &Value) -> Said {
         json: true,
         images: said.images,
     }
+}
+
+/// Whether a tool failed because its file is not there.
+fn is_not_found(said: &str) -> bool {
+    let said = said.to_lowercase();
+    ["does not exist", "no such file", "file not found", "enoent"]
+        .iter()
+        .any(|words| said.contains(words))
+        && said.lines().count() < 4
 }
 
 /// The text of a read tool, which numbers its lines: `   12→text`.

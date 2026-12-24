@@ -1,5 +1,6 @@
 // The vendor's program on a computer: whether it is there, and getting or updating it.
-import { computed, Text, untracked, View } from "nsh";
+import { computed, signal, Text, untracked, View } from "nsh";
+import { client } from "../../../shell/api";
 import { Button, Icon, Progress, SettingsRow } from "../../../ui";
 import type { Account, ProgramUpdate } from "./data";
 import { attempt, openWebPage, useCopy } from "./parts";
@@ -40,6 +41,25 @@ export function ProgramRow(props: { server: string; account: Account }) {
       </View>
     </SettingsRow>
   );
+}
+
+/** Updates the programs of every connected computer. The accounts of a vendor share one program. */
+export function UpdateAll() {
+  const data = accountsData();
+  const busy = signal(false);
+  const found = computed(() =>
+    client().connections().filter((computer) => computer.connected).flatMap(({ server, label }) => {
+      const able = data.accounts(server).filter((account) => account.enabled && account.update?.canUpdate && account.update.phase !== "running");
+      return able.filter((account, index) => able.findIndex((other) => other.provider === account.provider) === index).map((account) => ({ server, label, account }));
+    }),
+  );
+  const words = () => found().map(({ label, account }) => `${programNames[account.provider]} on ${label}`).join(", ");
+  const start = async () => {
+    busy.set(true);
+    await Promise.all(untracked(found).map(({ server, account }) => attempt(`Could not update ${programNames[account.provider]}`, () => data.updateProgram(server, account.id))));
+    busy.set(false);
+  };
+  return <If when={busy() || found().length > 0}><Button size="xs" variant="ghost-muted" icon="circle-arrow-up" loading={busy()} label={busy() ? "Updating…" : "Update all"} hint={words()} onPress={() => void start()} /></If>;
 }
 
 /** A newer version, or one that is too old to work. */

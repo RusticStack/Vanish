@@ -5,11 +5,16 @@ use std::collections::HashSet;
 use nsh_core::prelude::*;
 use serde::Serialize;
 use serde_json::Value;
-use vanish_client::chat::ChatData;
+use vanish_client::chat::{ChatData, handoff_sides, switch_label};
 use vanish_client::contracts::{self, OrchestrationV2TurnItem as Item};
 use vanish_timeline::{self as timeline, RowKind as Kind, SubagentRequest, Timeline};
 
+use super::begin::ChatHandoff;
+use super::contexts::{ChatPromptContext, ChatPromptContextKind, contexts};
 use super::detail::ChatDetail;
+use super::sign_in::{self, ChatSignIn};
+use crate::sidebar::driver;
+use crate::threads::Provider;
 
 /// One row of a chat.
 #[derive(Debug, Clone, PartialEq, JsObject)]
@@ -31,6 +36,8 @@ pub enum ChatRowBody {
     AnswerMeta(ChatAnswerMeta),
     /// Text the agent sent with its own tool.
     Sent(ChatSent),
+    /// What the agents of a workflow do, in place of a first message.
+    Script(ChatScript),
     Work(ChatWork),
     Live(ChatLive),
     Group(ChatGroup),
@@ -119,6 +126,8 @@ pub struct ChatTime {
 /// A link to another chat.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatLink {
+    /// None on the server of this chat.
+    pub server: Option<SharedString>,
     pub thread: SharedString,
     /// None when this app does not know the chat.
     pub title: Option<SharedString>,
@@ -142,6 +151,8 @@ pub struct ChatFile {
     pub kind: ChatFileKind,
     /// `1.2 MB`.
     pub size: SharedString,
+    /// It is a long text the user pasted, and its name says nothing.
+    pub pasted: bool,
 }
 
 /// How a file is shown.
@@ -171,11 +182,15 @@ pub struct ChatPrompt {
     pub author: ChatAuthor,
     /// The chat an agent's message came from.
     pub sender: Option<ChatLink>,
+    /// The scheduled task that sent it.
+    pub task: Option<SharedString>,
     /// Markdown; empty when it is only files.
     pub text: SharedString,
     /// The first line, for a message that is shown folded.
     pub summary: SharedString,
     pub files: Vec<ChatFile>,
+    /// What the text names with a link of its own, and what came beside it.
+    pub contexts: Vec<ChatPromptContext>,
     pub time: ChatTime,
     pub delivery: Option<ChatDelivery>,
     /// The turn count a rewind to before this message goes back to.
@@ -198,8 +213,19 @@ pub struct ChatAnswer {
     pub streaming: bool,
     /// The answer ended and has no text, and nothing else says so.
     pub empty: bool,
+    /// Of the pictures its text shows.
+    pub sizes: Vec<ChatSize>,
     /// The line under it, when it stands there.
     pub meta: Option<ChatAnswerMeta>,
+}
+
+/// How large a picture is, in points.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatSize {
+    /// Its address in the text.
+    pub at: SharedString,
+    pub width: f64,
+    pub height: f64,
 }
 
 /// The line with the time and the actions of an answer.
@@ -213,6 +239,8 @@ pub struct ChatAnswerMeta {
     pub can_copy: bool,
     /// The turn to fork from.
     pub fork_run: Option<SharedString>,
+    /// The chat that has the turn, when this one took it over.
+    pub fork_chat: Option<SharedString>,
     pub can_reply: bool,
 }
 
@@ -222,12 +250,29 @@ pub struct ChatSent {
     pub text: SharedString,
 }
 
+/// The script of an agent's workflow.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatScript {
+    pub id: SharedString,
+    pub text: SharedString,
+}
+
 /// Lines of work: tool calls, thoughts and notices.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatWork {
     pub lines: Vec<ChatLine>,
     /// They belong to an open group.
     pub grouped: bool,
+    /// The group has nothing but thoughts: their Markdown is shown instead of lines.
+    pub thoughts: bool,
+}
+
+/// A picture a tool has of its own, drawn in place of the icon.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ChatLogo {
+    pub url: SharedString,
+    /// Another one for a dark window.
+    pub dark: Option<SharedString>,
 }
 
 /// How a line of work looks.
@@ -249,6 +294,7 @@ pub struct ChatLine {
     pub id: SharedString,
     pub label: SharedString,
     pub icon: ChatIcon,
+    pub logo: Option<ChatLogo>,
     pub look: ChatLineLook,
     /// The answer after an answered question.
     pub answer: Option<SharedString>,
@@ -261,6 +307,11 @@ pub struct ChatLine {
     pub link: Option<SharedString>,
     /// Chats the line is about.
     pub chats: Vec<ChatLink>,
+    /// Words before the chats: `answered by`.
+    pub before_chats: Option<SharedString>,
+    /// The subagent whose end the line tells, drawn in place of the line.
+    pub agent: Option<ChatAgent>,
+    pub sign_in: Option<ChatSignIn>,
 }
 
 /// Why a turn ended early.
@@ -283,7 +334,10 @@ pub struct ChatFailure {
 pub struct ChatLive {
     pub group: SharedString,
     pub label: SharedString,
+    /// The label in words, where on screen a sign stands for the verb.
+    pub spoken: SharedString,
     pub icon: ChatIcon,
+    pub logo: Option<ChatLogo>,
     pub failed: bool,
     pub active: bool,
     pub open: bool,
@@ -297,6 +351,8 @@ pub struct ChatGroup {
     pub group: SharedString,
     pub label: SharedString,
     pub icon: ChatIcon,
+    pub logo: Option<ChatLogo>,
+    pub time: ChatTime,
     pub failed: bool,
     pub open: bool,
 }
@@ -316,6 +372,10 @@ pub struct ChatWorking {
     /// Epoch milliseconds of the server.
     pub started_at: Option<f64>,
     pub compacting: bool,
+    /// The chat's worktree is made; no agent works yet.
+    pub preparing: bool,
+    /// The setup script that still runs beside the agent.
+    pub setup: Option<ChatSetup>,
     /// Subagents that work, and the group that shows them.
     pub agents: Option<f64>,
     pub group: Option<SharedString>,
@@ -355,11 +415,15 @@ pub struct ChatMarker {
     pub label: SharedString,
     /// Quieter words after the label.
     pub detail: Option<SharedString>,
+    /// The models that handed the chat over.
+    pub handoff: Option<ChatHandoff>,
     pub failed: bool,
     /// The chat a press opens.
     pub chat: Option<ChatLink>,
     /// What the press does: `Open source conversation`.
     pub action: Option<SharedString>,
+    /// The chat's name is part of the line: it is what stopped the run.
+    pub named: bool,
     /// Drawn as a card with a button.
     pub card: bool,
     /// The run whose workspace can be prepared again.
@@ -393,15 +457,19 @@ pub enum ChatAgentState {
 pub struct ChatAgent {
     pub id: SharedString,
     pub title: SharedString,
-    pub provider: SharedString,
+    pub provider: Option<Provider>,
     pub state: ChatAgentState,
     /// `Needs approval` or `Needs input`.
     pub needs: Option<SharedString>,
     /// Its progress or its result, in one line.
     pub detail: Option<SharedString>,
+    /// What happened to it and when, in a line about that: `Finished 09:41`.
+    pub event: Option<SharedString>,
     pub started_at: Option<f64>,
     pub ended_at: Option<f64>,
     pub thread: Option<SharedString>,
+    /// The server that has its chat, when it is another one.
+    pub server: Option<SharedString>,
 }
 
 /// A plan the agent proposes.
@@ -467,7 +535,14 @@ pub struct ChatSetupStage {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatSetup {
     pub phase: ChatSetupPhase,
+    /// The agent works already.
     pub embedded: bool,
+    /// The project is still checked: too early to cancel.
+    pub checking: bool,
+    /// The chat can go on in the project's own folder instead.
+    pub can_go_local: bool,
+    pub script_started: bool,
+    pub script_failed: bool,
     pub stages: Vec<ChatSetupStage>,
     pub error: Option<SharedString>,
     pub branch: Option<SharedString>,
@@ -491,37 +566,47 @@ pub enum ChatTurn {
     Stopped,
 }
 
-/// How the newest turn stands, from its run's id and status.
-pub fn turn(data: &ChatData, latest: Option<&(String, String)>) -> Option<ChatTurn> {
+/// How the newest turn stands, from its run's id and status, and the request or run that says so.
+pub fn turn(data: &ChatData, latest: Option<&(String, String)>) -> Option<(ChatTurn, String)> {
     let pending = data
         .runtime_requests
         .values()
         .filter(|request| wire(&request.status) == "pending");
-    let kinds: Vec<String> = pending.map(|request| wire(&request.kind)).collect();
-    if kinds
-        .iter()
-        .any(|kind| kind == "user_input" || kind == "mcp_elicitation")
-    {
-        return Some(ChatTurn::NeedsInput);
+    let mut approval = None;
+    for request in pending {
+        let id = || request.id.as_str().to_owned();
+        match wire(&request.kind).as_str() {
+            "user_input" | "mcp_elicitation" => return Some((ChatTurn::NeedsInput, id())),
+            "auth_refresh" | "dynamic_tool_call" => {}
+            _ => approval = approval.or_else(|| Some(id())),
+        }
     }
-    if kinds
-        .iter()
-        .any(|kind| !matches!(kind.as_str(), "auth_refresh" | "dynamic_tool_call"))
-    {
-        return Some(ChatTurn::NeedsApproval);
+    if let Some(request) = approval {
+        return Some((ChatTurn::NeedsApproval, request));
     }
-    Some(match latest?.1.as_str() {
+    let (run, status) = latest?;
+    let turn = match status.as_str() {
         "completed" => ChatTurn::Done,
         "failed" => ChatTurn::Failed,
         "interrupted" | "cancelled" => ChatTurn::Stopped,
         "rolled_back" => return None,
         _ => ChatTurn::Working,
-    })
+    };
+    Some((turn, run.clone()))
 }
 
-/// Whether a row shows an item.
+/// What the server's find and the rows call an item: a message by its own id.
+pub fn entry_id(source: &timeline::Source) -> &str {
+    match &source.item {
+        Item::UserMessage(message) => message.message_id.as_str(),
+        Item::AssistantMessage(message) => message.message_id.as_str(),
+        _ => source.source_item_id.as_str(),
+    }
+}
+
+/// Whether a row shows an item, named as [`entry_id`] does.
 pub fn shows(kind: &Kind, item: &str) -> bool {
-    let is = |source: &timeline::Source| source.source_item_id.as_str() == item;
+    let is = |source: &timeline::Source| entry_id(source) == item;
     match kind {
         Kind::Message(message) => is(&message.source),
         Kind::Work(work) => work.entries.iter().any(|entry| is(&entry.source)),
@@ -534,6 +619,8 @@ pub fn shows(kind: &Kind, item: &str) -> bool {
 
 /// What a row needs besides itself to be put into words.
 pub struct Context<'a> {
+    /// The accounts of the server, which name the models.
+    pub providers: &'a [contracts::ServerProvider],
     pub timeline: &'a Timeline,
     /// Lines the user opened.
     pub opened: &'a HashSet<String>,
@@ -543,8 +630,12 @@ pub struct Context<'a> {
     pub requests: &'a [(String, SubagentRequest)],
     /// The run whose workspace can be prepared again.
     pub retry_run: Option<&'a str>,
+    /// The chat can start again without its worktree.
+    pub can_go_local: bool,
     /// The title of a chat this app knows.
     pub title_of: &'a dyn Fn(&str) -> Option<String>,
+    /// The server of an environment, when it is not the one of this chat.
+    pub server_of: &'a dyn Fn(&str) -> Option<SharedString>,
     /// What an open line shows.
     pub detail_of: &'a dyn Fn(&timeline::WorkEntry) -> ChatDetail,
 }
@@ -582,6 +673,7 @@ impl Context<'_> {
 
     fn chat(&self, thread: &str) -> ChatLink {
         ChatLink {
+            server: None,
             thread: shared(thread),
             title: (self.title_of)(thread).map(shared),
         }
@@ -599,29 +691,58 @@ impl Context<'_> {
     fn body(&self, kind: &Kind) -> ChatRowBody {
         match kind {
             Kind::Message(message) if message.role == timeline::Role::User => {
-                ChatRowBody::User(self.prompt(message))
+                match &message.source.item {
+                    Item::UserMessage(item) if item.workflow_script == Some(true) => {
+                        ChatRowBody::Script(ChatScript {
+                            id: shared(item.message_id.as_str()),
+                            text: shared(item.text.trim_end()),
+                        })
+                    }
+                    _ => ChatRowBody::User(self.prompt(message)),
+                }
             }
             Kind::Message(message) => ChatRowBody::Answer(self.answer(message)),
-            Kind::AssistantMeta(meta) => ChatRowBody::AnswerMeta(self.meta(
-                &meta.source.item,
-                meta.show_copy_button && !meta.copy_streaming,
-            )),
+            Kind::AssistantMeta(meta) => ChatRowBody::AnswerMeta(
+                self.meta(&meta.source, meta.show_copy_button && !meta.copy_streaming),
+            ),
             Kind::SentMessage(text) => ChatRowBody::Sent(ChatSent { text: shared(text) }),
             Kind::Work(work) => match self.failure(work) {
                 Some(failure) => ChatRowBody::Failure(failure),
-                None => ChatRowBody::Work(ChatWork {
-                    lines: work
-                        .entries
-                        .iter()
-                        .map(|entry| self.line(entry, work.display_label.as_deref()))
-                        .collect(),
-                    grouped: work.expanded_tool_group,
-                }),
+                None => {
+                    let thoughts = work.expanded_tool_group
+                        && work
+                            .entries
+                            .iter()
+                            .all(|entry| matches!(entry.source.item, Item::Reasoning(_)));
+                    let lines = work.entries.iter().map(|entry| {
+                        let mut line = self.line(entry, work.display_label.as_deref());
+                        if thoughts {
+                            line.detail = Some((self.detail_of)(entry));
+                        }
+                        line
+                    });
+                    ChatRowBody::Work(ChatWork {
+                        lines: lines.collect(),
+                        grouped: work.expanded_tool_group,
+                        thoughts,
+                    })
+                }
             },
             Kind::WorkLive(live) => ChatRowBody::Live(ChatLive {
                 group: shared(&live.group_id),
-                label: shared(&live.label),
+                spoken: spoken(&live.entry.source.item, &live.label),
+                // The thought stands above the line, which says that it goes on.
+                label: match (&live.thought, &live.entry.source.item) {
+                    (Some(_), Item::Reasoning(_)) if !live.expanded => {
+                        if live.active { "Thinking" } else { "Thought" }.into()
+                    }
+                    _ => shared(&live.label),
+                },
                 icon: icon(live.entry.icon),
+                logo: logo(
+                    live.entry.tool_icon.as_deref(),
+                    live.entry.tool_source.as_deref(),
+                ),
                 failed: live.entry.failed,
                 active: live.active,
                 open: live.expanded,
@@ -631,6 +752,8 @@ impl Context<'_> {
                 group: shared(&group.group_id),
                 label: shared(&group.summary),
                 icon: summary_icon(group),
+                logo: logo(group.icon.as_deref(), group.tool_source.as_deref()),
+                time: self.time(group.created_at),
                 failed: group.has_failure,
                 open: group.expanded,
             }),
@@ -642,6 +765,11 @@ impl Context<'_> {
             Kind::Working(working) => ChatRowBody::Working(ChatWorking {
                 started_at: working.started_at.map(number),
                 compacting: working.compacting,
+                preparing: working.preparing,
+                setup: working
+                    .background_setup
+                    .as_deref()
+                    .map(|setup| setup_row(setup, true)),
                 agents: working
                     .agents
                     .as_ref()
@@ -694,7 +822,10 @@ impl Context<'_> {
                     tool: word("tool"),
                 })
             }
-            Kind::WorktreeSetup(setup) => ChatRowBody::Setup(setup_row(setup)),
+            Kind::WorktreeSetup(setup) => ChatRowBody::Setup(ChatSetup {
+                can_go_local: self.can_go_local && !setup.embedded,
+                ..setup_row(&setup.snapshot, setup.embedded)
+            }),
         }
     }
 
@@ -705,10 +836,11 @@ impl Context<'_> {
             author: match message.author {
                 timeline::Author::You => ChatAuthor::You,
                 timeline::Author::Agent => ChatAuthor::Agent,
-                timeline::Author::T3Code => ChatAuthor::Vanish,
+                timeline::Author::Vanish => ChatAuthor::Vanish,
                 timeline::Author::Automation => ChatAuthor::Automation,
             },
             sender: None,
+            task: None,
             text: shared(text),
             summary: shared(
                 text.lines()
@@ -717,6 +849,7 @@ impl Context<'_> {
                     .unwrap_or_default(),
             ),
             files: Vec::new(),
+            contexts: Vec::new(),
             time: self.time(message.created_at),
             delivery: delivery(message),
             rewind_to: message.revert_turn_count.map(number),
@@ -730,21 +863,33 @@ impl Context<'_> {
         };
         prompt.id = shared(item.message_id.as_str());
         prompt.files = item.attachments.iter().filter_map(file).collect();
+        prompt.contexts = contexts(item.context.as_ref(), text, self.server_of);
+        // The picture of an annotation stands on its card.
+        let shots: Vec<&SharedString> = prompt
+            .contexts
+            .iter()
+            .filter(|context| context.kind == ChatPromptContextKind::Annotation)
+            .filter_map(|context| context.target.as_ref())
+            .collect();
+        prompt.files.retain(|file| !shots.contains(&&file.id));
         prompt.fresh = item.fresh_context == Some(true);
+        prompt.task = item
+            .scheduled_task_id
+            .as_ref()
+            .map(|id| shared(id.as_str()));
         prompt.sender = match (&item.sender_thread_id, &item.linked_sender) {
             (Some(thread), _) => Some(self.chat(thread.as_str())),
             (None, Some(sender)) => Some(ChatLink {
+                server: (self.server_of)(sender.environment_id.as_str()),
                 thread: shared(sender.thread_id.as_str()),
                 title: Some(shared(&sender.title)),
             }),
             (None, None) => None,
         };
-        prompt.model_switch = item.model_switch.as_ref().and_then(|switch| {
-            let switch = serde_json::to_value(switch).ok()?;
-            let model = |side: &str| Some(switch.get(side)?.get("model")?.as_str()?.to_owned());
-            let (from, to) = (model("from")?, model("to")?);
-            (from != to).then(|| shared(format!("{from} → {to}")))
-        });
+        prompt.model_switch = item
+            .model_switch
+            .as_ref()
+            .and_then(|switch| switch_label(self.providers, &switch.from, &switch.to).map(shared));
         prompt
     }
 
@@ -757,7 +902,7 @@ impl Context<'_> {
         let interrupted = matches!(&message.source.item, Item::AssistantMessage(item) if wire(&item.status) == "interrupted");
         let meta = if message.show_assistant_meta && !message.assistant_meta_below {
             Some(self.meta(
-                &message.source.item,
+                &message.source,
                 message.show_copy_button && !message.copy_streaming,
             ))
         } else if interrupted && !message.assistant_meta_below {
@@ -767,6 +912,7 @@ impl Context<'_> {
                 time: None,
                 can_copy: false,
                 fork_run: None,
+                fork_chat: None,
                 can_reply: false,
             })
         } else {
@@ -777,21 +923,56 @@ impl Context<'_> {
             text: shared(text),
             streaming: message.streaming,
             empty: text.trim().is_empty() && !message.streaming && !message.suppress_empty_response,
+            sizes: match &message.source.item {
+                Item::AssistantMessage(item) => {
+                    let sizes = item.media_sizes.iter().flatten();
+                    let size = |(at, size): (&String, &contracts::AssetImageDimensions)| ChatSize {
+                        at: shared(at),
+                        width: number(size.width),
+                        height: number(size.height),
+                    };
+                    sizes.map(size).collect()
+                }
+                _ => Vec::new(),
+            },
             meta,
         }
     }
 
-    fn meta(&self, item: &Item, can_copy: bool) -> ChatAnswerMeta {
-        let Item::AssistantMessage(answer) = item else {
+    /// Whether a new chat can go on after this answer. A provider nobody knows about any more may.
+    fn can_fork(&self, provider_thread: Option<&contracts::ProviderThreadId>) -> bool {
+        let context = self.timeline.context();
+        let mut threads = context.provider_threads.iter();
+        let thread = threads.find(|one| Some(&one.id) == provider_thread);
+        let session = thread.and_then(|thread| thread.provider_session_id.as_ref());
+        let session = context
+            .provider_sessions
+            .iter()
+            .find(|one| Some(&one.id) == session);
+        session.is_none_or(|session| {
+            let can = &session.capabilities;
+            can.context.supports_full_thread_handoff
+                || can.threads.can_fork_thread
+                    && can.threads.can_fork_from_turn
+                    && can.identity.native_thread_ids
+                        == contracts::OrchestrationV2NativeRefStrength::Strong
+        })
+    }
+
+    fn meta(&self, source: &timeline::Source, can_copy: bool) -> ChatAnswerMeta {
+        let Item::AssistantMessage(answer) = &source.item else {
             return ChatAnswerMeta {
                 id: SharedString::default(),
                 badge: None,
                 time: None,
                 can_copy: false,
                 fork_run: None,
+                fork_chat: None,
                 can_reply: false,
             };
         };
+        let own = self.timeline.context().thread.as_ref();
+        let inherited = own.is_some_and(|own| own.id != source.source_thread_id);
         let status = wire(&answer.status);
         let has_text = !answer.text.trim().is_empty();
         ChatAnswerMeta {
@@ -802,8 +983,11 @@ impl Context<'_> {
             fork_run: answer
                 .run_id
                 .as_ref()
-                .filter(|_| status == "completed")
+                .filter(|_| {
+                    status == "completed" && self.can_fork(answer.provider_thread_id.as_ref())
+                })
                 .map(|run| shared(run.as_str())),
+            fork_chat: inherited.then(|| shared(source.source_thread_id.as_str())),
             can_reply: has_text && !answer.streaming,
         }
     }
@@ -813,11 +997,16 @@ impl Context<'_> {
         let answer = entry.question.as_ref().map(|card| {
             let answers: Vec<&str> = card.answers.iter().map(|answer| &*answer.answer).collect();
             let answers = answers.join(" · ");
-            shared(if answers.trim().is_empty() {
-                "None selected"
+            if answers.replace(" · ", "").trim().is_empty() {
+                let names = attached(&entry.source.item).join(", ");
+                shared(if names.is_empty() {
+                    "None selected"
+                } else {
+                    &names
+                })
             } else {
-                &answers
-            })
+                shared(answers)
+            }
         });
         let question = entry
             .question
@@ -827,10 +1016,14 @@ impl Context<'_> {
             .or(question.map(|answer| &*answer.question))
             .unwrap_or(&entry.label);
         let notice = matches!(entry.source.item, Item::SystemNotice(_));
+        let chats = self.chats_of(entry);
+        let answered = matches!(entry.source.item, Item::UserInputRequest(_)) && !chats.is_empty();
         ChatLine {
             id: shared(&entry.id),
             label: shared(label),
             icon: icon(entry.icon),
+            logo: logo(entry.tool_icon.as_deref(), entry.tool_source.as_deref())
+                .filter(|_| !matches!(look(entry), ChatLineLook::Error | ChatLineLook::Warning)),
             look: look(entry),
             answer,
             time: (!notice).then(|| self.time(entry.created_at)),
@@ -838,24 +1031,80 @@ impl Context<'_> {
             open,
             detail: open.then(|| (self.detail_of)(entry)),
             link: entry.link.as_ref().map(shared),
-            chats: self.chats_of(&entry.source.item),
+            chats,
+            before_chats: answered.then(|| "answered by".into()),
+            agent: self.finished(&entry.source.item, entry.created_at),
+            sign_in: sign_in::of(&entry.source.item),
         }
     }
 
-    fn chats_of(&self, item: &Item) -> Vec<ChatLink> {
+    /// The subagent a notice tells about.
+    fn finished(&self, item: &Item, at: i64) -> Option<ChatAgent> {
+        use contracts::OrchestrationV2NotificationSource as From;
         let Item::Notification(notice) = item else {
-            return Vec::new();
+            return None;
         };
-        let threads = notice.threads.iter().flatten();
-        threads
-            .map(|thread| {
-                let link = self.chat(thread.thread_id.as_str());
-                ChatLink {
-                    title: link.title.or_else(|| thread.title.as_ref().map(shared)),
-                    ..link
-                }
-            })
-            .collect()
+        let (child, tasks) = match &notice.source {
+            From::Subagent(source) => (source.child_thread_id.as_ref()?, Vec::new()),
+            From::DelegatedTask(source) => (
+                source.child_thread_id.as_ref()?,
+                source.task_ids.iter().map(|id| id.as_str()).collect(),
+            ),
+            _ => return None,
+        };
+        let source = self.timeline.subagent(child.as_str(), &tasks)?;
+        let mut agent = self.agent(&source.item)?;
+        agent.thread = Some(shared(child.as_str()));
+        let (state, word) = match wire(&notice.outcome).as_str() {
+            "failed" => (ChatAgentState::Failed, "Failed"),
+            "cancelled" => (ChatAgentState::Stopped, "Stopped"),
+            "updated" => (agent.state, "Updated"),
+            "completed" => (ChatAgentState::Completed, "Finished"),
+            _ => (agent.state, "Finished"),
+        };
+        // It went on after this was said: the line shows how it stands now.
+        if agent.started_at.is_some_and(|started| started > number(at)) {
+            return Some(agent);
+        }
+        agent.state = state;
+        agent.event = Some(shared(format!("{word} {}", self.time(at).short)));
+        Some(agent)
+    }
+
+    /// The chats a line names: those a notice is about, who answered a question, and the one a tool
+    /// call read, wrote to or stopped.
+    fn chats_of(&self, entry: &timeline::WorkEntry) -> Vec<ChatLink> {
+        let named = |thread: &contracts::OrchestrationV2ThreadReference| {
+            let environment = thread.environment_id.as_ref().map(|id| id.as_str());
+            let title = thread.title.as_deref();
+            self.chat_in(thread.thread_id.as_str(), environment, title)
+        };
+        match &entry.source.item {
+            Item::Notification(notice) => notice.threads.iter().flatten().map(named).collect(),
+            Item::UserInputRequest(request) => request.answered_by.iter().map(named).collect(),
+            Item::ThreadCreated(created) => {
+                let title = created.title.as_deref();
+                vec![self.chat_in(created.target_thread_id.as_str(), None, title)]
+            }
+            _ => entry
+                .chat()
+                .map(|(thread, environment)| self.chat_in(&thread, environment.as_deref(), None))
+                .into_iter()
+                .collect(),
+        }
+    }
+
+    fn chat_in(&self, thread: &str, environment: Option<&str>, title: Option<&str>) -> ChatLink {
+        let server = environment.and_then(|environment| (self.server_of)(environment));
+        let link = self.chat(thread);
+        ChatLink {
+            title: link
+                .title
+                .filter(|_| server.is_none())
+                .or_else(|| title.filter(|title| !title.is_empty()).map(shared)),
+            server,
+            ..link
+        }
     }
 
     fn event(&self, event: &timeline::EventRow) -> ChatRowBody {
@@ -876,9 +1125,11 @@ impl Context<'_> {
             icon: ChatIcon::MessageSquare,
             label: shared(&event.label),
             detail: None,
+            handoff: None,
             failed: false,
             chat: None,
             action: None,
+            named: false,
             card: false,
             retry_run: None,
         };
@@ -911,7 +1162,8 @@ impl Context<'_> {
             Item::Handoff(handoff) => {
                 marker.icon = ChatIcon::ArrowRightLeft;
                 marker.label = "Context handoff".into();
-                marker.detail = handoff_models(handoff);
+                let runs = &self.timeline.context().runs;
+                marker.handoff = Some(handoff_sides(self.providers, handoff, runs).into());
             }
             Item::RunInterruptResult(result) => {
                 marker.icon = ChatIcon::CircleStop;
@@ -925,6 +1177,7 @@ impl Context<'_> {
                     }
                 });
                 marker.action = marker.chat.as_ref().map(|_| "Open thread".into());
+                marker.named = marker.chat.is_some();
                 marker.retry_run = self.retry(result.run_id.as_ref());
             }
             Item::ThreadCreated(created) => {
@@ -1043,15 +1296,41 @@ impl Context<'_> {
         Some(ChatAgent {
             id: shared(agent.id.as_str()),
             title: shared(&title),
-            provider: shared(agent.driver.as_str()),
+            provider: driver(agent.driver.as_str()),
             state,
             needs: needs.map(Into::into),
             detail: detail.map(shared),
+            event: None,
             started_at: agent.started_at.map(|at| number(at.epoch_millis())),
             ended_at: agent.completed_at.map(|at| number(at.epoch_millis())),
-            thread: child.map(shared),
+            thread: child
+                .or(agent
+                    .remote_child
+                    .as_ref()
+                    .map(|chat| chat.thread_id.as_str()))
+                .map(shared),
+            server: agent
+                .remote_child
+                .as_ref()
+                .filter(|_| child.is_none())
+                .and_then(|chat| (self.server_of)(chat.environment_id.as_str())),
         })
     }
+}
+
+/// A step as a screen reader says it.
+fn spoken(item: &Item, label: &str) -> SharedString {
+    let said = |words: &[&str]| words.iter().any(|word| label.starts_with(word));
+    let verb = match item {
+        Item::Reasoning(_) => return "Thinking".into(),
+        Item::FileChange(_) if !said(&["Created ", "Deleted ", "Edited ", "File change"]) => {
+            "Editing"
+        }
+        Item::FileSearch(_) if !said(&["Search"]) => "Searching for",
+        Item::WebSearch(_) if !said(&["Search"]) => "Searching the web for",
+        _ => return shared(label),
+    };
+    shared(format!("{verb} {label}"))
 }
 
 /// The first 300 characters in one line.
@@ -1072,7 +1351,7 @@ pub fn one_line(text: &str) -> String {
 }
 
 /// `/root/a/some_name` is `Some Name`; `Subagent: x` is `x`.
-fn agent_title(title: &str) -> String {
+pub fn agent_title(title: &str) -> String {
     let title = title.trim();
     let title = title.strip_prefix("Subagent:").map_or(title, str::trim);
     if title.is_empty() {
@@ -1090,28 +1369,6 @@ fn agent_title(title: &str) -> String {
         })
     });
     words.collect::<Vec<_>>().join(" ")
-}
-
-fn handoff_models(handoff: &contracts::OrchestrationV2TurnItemHandoff) -> Option<SharedString> {
-    let value = serde_json::to_value(handoff).ok()?;
-    let from = value.get("fromModelSelections").and_then(Value::as_array);
-    let from = from
-        .into_iter()
-        .flatten()
-        .filter_map(|model| model.get("model")?.as_str());
-    let mut from: Vec<&str> = from.collect();
-    if from.is_empty() {
-        from = handoff
-            .from_provider_instance_ids
-            .iter()
-            .map(|id| id.as_str())
-            .collect();
-    }
-    let to = handoff
-        .to_model
-        .as_deref()
-        .unwrap_or(handoff.to_provider_instance_id.as_str());
-    Some(shared(format!("{} → {to}", from.join(", "))))
 }
 
 fn compaction_marker(row: &timeline::CompactionRow) -> ChatMarker {
@@ -1133,9 +1390,11 @@ fn compaction_marker(row: &timeline::CompactionRow) -> ChatMarker {
         },
         label: shared(label),
         detail: detail.map(shared),
+        handoff: None,
         failed: row.failed,
         chat: None,
         action: None,
+        named: false,
         card: false,
         retry_run: None,
     }
@@ -1166,7 +1425,7 @@ fn plan_row(row: &timeline::ProposedPlanRow) -> ChatPlan {
         body = after.trim();
     }
     ChatPlan {
-        id: shared(&row.plan_id),
+        id: shared(entry_id(&row.source)),
         title: shared(title),
         text: shared(body),
         streaming,
@@ -1174,21 +1433,27 @@ fn plan_row(row: &timeline::ProposedPlanRow) -> ChatPlan {
     }
 }
 
-fn setup_row(row: &timeline::WorktreeSetupRow) -> ChatSetup {
+fn setup_row(snapshot: &contracts::WorktreeSetupSnapshot, embedded: bool) -> ChatSetup {
     use contracts::{
         WorktreeSetupPhase as Phase, WorktreeSetupStageId as Stage,
         WorktreeSetupStageStatus as Status,
     };
-    let snapshot = &row.snapshot;
     let script = snapshot.setup_script.as_ref();
+    let stage = |id: Stage| snapshot.stages.iter().find(|stage| stage.id == id);
     ChatSetup {
+        can_go_local: false,
+        checking: stage(Stage::CheckProject).is_some_and(|stage| stage.status == Status::Running),
+        script_failed: stage(Stage::SetupScript)
+            .is_some_and(|stage| stage.status == Status::Failed),
+        script_started: stage(Stage::SetupScript)
+            .is_some_and(|stage| !matches!(stage.status, Status::Pending | Status::Skipped)),
         phase: match snapshot.phase {
             Phase::Running => ChatSetupPhase::Running,
             Phase::Done => ChatSetupPhase::Done,
             Phase::Failed => ChatSetupPhase::Failed,
             Phase::Cancelled => ChatSetupPhase::Cancelled,
         },
-        embedded: row.embedded,
+        embedded,
         stages: snapshot
             .stages
             .iter()
@@ -1233,7 +1498,23 @@ fn setup_row(row: &timeline::WorktreeSetupRow) -> ChatSetup {
     }
 }
 
-fn file(attachment: &impl Serialize) -> Option<ChatFile> {
+/// The names of the files that answer a question.
+fn attached(item: &Item) -> Vec<&str> {
+    use contracts::UserInputAttachmentAnswerPayloadAttachmentsByQuestionIdValueItem as Answer;
+    let Item::UserInputRequest(request) = item else {
+        return Vec::new();
+    };
+    let answer = request.question_answer.iter();
+    let files = answer.flat_map(|answer| answer.attachments_by_question_id.values().flatten());
+    files
+        .map(|file| match file {
+            Answer::Image(file) => file.name.as_str(),
+            Answer::File(file) => file.name.as_str(),
+        })
+        .collect()
+}
+
+pub(super) fn file(attachment: &impl Serialize) -> Option<ChatFile> {
     let value = serde_json::to_value(attachment).ok()?;
     let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default();
     let mime = text("mimeType");
@@ -1250,6 +1531,9 @@ fn file(attachment: &impl Serialize) -> Option<ChatFile> {
         size: shared(size(
             value.get("sizeBytes").and_then(Value::as_u64).unwrap_or(0),
         )),
+        pasted: value
+            .pointer("/source/_tag")
+            .is_some_and(|tag| tag == "pasted-text"),
     })
 }
 
@@ -1334,7 +1618,7 @@ fn icon(icon: timeline::Icon) -> ChatIcon {
         Icon::Eye => ChatIcon::Eye,
         Icon::Globe => ChatIcon::Globe,
         Icon::Hammer => ChatIcon::Hammer,
-        Icon::MessageCircle | Icon::T3Code => ChatIcon::MessageCircle,
+        Icon::MessageCircle | Icon::Vanish => ChatIcon::MessageCircle,
         Icon::Search => ChatIcon::Search,
         Icon::SquarePen => ChatIcon::SquarePen,
         Icon::Terminal => ChatIcon::Terminal,
@@ -1342,6 +1626,43 @@ fn icon(icon: timeline::Icon) -> ChatIcon {
         Icon::Wrench => ChatIcon::Wrench,
         Icon::X => ChatIcon::X,
         Icon::Zap => ChatIcon::Zap,
+    }
+}
+
+/// The picture a tool reported, else the one of the integration it belongs to.
+fn logo(icon: Option<&Value>, source: Option<&timeline::ToolSource>) -> Option<ChatLogo> {
+    let icon = icon.or_else(|| source?.icon.as_deref())?;
+    let web = |key: &str| {
+        let url = icon.get(key)?.as_str()?;
+        (url.len() <= 4096 && (url.starts_with("https://") || url.starts_with("data:image/")))
+            .then(|| shared(url))
+    };
+    match icon.get("_tag")?.as_str()? {
+        "themed-logo" => Some(ChatLogo {
+            url: web("logoUrl")?,
+            dark: web("logoUrlDark"),
+        }),
+        "website" => {
+            let host = web("pageUrl")?;
+            let host = host
+                .strip_prefix("https://")?
+                .split(['/', '?', '#'])
+                .next()?;
+            if host.eq_ignore_ascii_case("github.com") {
+                const MARK: &str = "https://github.githubassets.com/favicons/favicon";
+                return Some(ChatLogo {
+                    url: shared(format!("{MARK}.svg")),
+                    dark: Some(shared(format!("{MARK}-dark.svg"))),
+                });
+            }
+            Some(ChatLogo {
+                url: web("faviconUrl")
+                    .unwrap_or_else(|| shared(format!("https://{host}/favicon.ico"))),
+                dark: web("faviconUrlDark"),
+            })
+        }
+        // The icons of apps on the server's computer are not asked for.
+        _ => None,
     }
 }
 
@@ -1353,16 +1674,15 @@ fn summary_icon(group: &timeline::WorkToggleRow) -> ChatIcon {
         SummaryKind::Command => ChatIcon::Terminal,
         SummaryKind::Edit => ChatIcon::SquarePen,
         SummaryKind::Read => ChatIcon::Eye,
-        SummaryKind::Search | SummaryKind::CodeSearch | SummaryKind::FileSearch => ChatIcon::Search,
+        SummaryKind::Search => ChatIcon::Globe,
+        SummaryKind::CodeSearch | SummaryKind::FileSearch => ChatIcon::Search,
         SummaryKind::Browser => ChatIcon::AppWindow,
         SummaryKind::Device => ChatIcon::Smartphone,
         SummaryKind::ThreadCreate => ChatIcon::MessageSquare,
         SummaryKind::AgentTool => ChatIcon::Bot,
-        SummaryKind::DynamicTool
-        | SummaryKind::Tool
-        | SummaryKind::Update
-        | SummaryKind::Other
-        | SummaryKind::Mixed => ChatIcon::Wrench,
+        SummaryKind::DynamicTool | SummaryKind::Update | SummaryKind::Mixed => ChatIcon::Hammer,
+        SummaryKind::Tool => ChatIcon::Zap,
+        SummaryKind::Other => ChatIcon::Wrench,
     }
 }
 

@@ -6,12 +6,15 @@ use vanish_contracts::ThreadId;
 use vanish_core::Env;
 use vanish_core::decide::policy::{LiveRuntimePolicy, PolicyHost};
 use vanish_core::dispatch::{Completions, Dispatcher};
-use vanish_core::effects::{Effects, Host};
+use vanish_core::effects::launches::Accounts;
+use vanish_core::effects::{Effects, Host, Launches};
 use vanish_core::ids::RandomIds;
 use vanish_core::model::{BoxFuture, Error};
 use vanish_core::react::Reactors;
+use vanish_core::recovery;
 use vanish_core::sessions::Sessions;
 use vanish_core::streams::{CoreStreams, Live};
+use vanish_db::rusqlite::Connection;
 use vanish_git::checkpoint::Checkpoints;
 
 use crate::disk::Disk;
@@ -33,6 +36,8 @@ pub(crate) struct Core {
     pub(crate) dispatcher: Arc<Dispatcher>,
     pub(crate) streams: Arc<CoreStreams>,
     pub(crate) reactors: Arc<Reactors>,
+    /// Which account may start its next turn, and when.
+    launches: Arc<Launches>,
     /// The dispatcher only borrows it.
     _offers: Arc<Offers>,
 }
@@ -42,6 +47,7 @@ impl Core {
         records: &Records,
         disk: &Disk,
         repositories: Arc<Repositories>,
+        accounts: Arc<dyn Accounts>,
     ) -> Self {
         let clock = Arc::new(Clock);
         let env = Env {
@@ -53,6 +59,8 @@ impl Core {
         let live = Arc::new(Live::default());
         let sessions = Sessions::new(env.clone(), Arc::clone(&live), Vec::new());
         sessions.use_git(disk.driver.clone());
+        let launches = Launches::new(accounts, Arc::clone(&env.clock));
+        sessions.use_launches(Arc::clone(&launches));
         sessions.use_viewers({
             let live = Arc::clone(&live);
             Arc::new(move |thread_id| live.viewers(thread_id) > 0)
@@ -73,6 +81,7 @@ impl Core {
         Self {
             dispatcher,
             reactors,
+            launches,
             _offers: offers,
             streams: Arc::new(
                 CoreStreams::new(env.clone(), live).with_opened(opened).with_repository_identities(move |folder| {
@@ -84,7 +93,12 @@ impl Core {
         }
     }
 
-    pub(crate) fn effects(&self, disk: &Disk, host: Arc<dyn Host>, policy: Arc<dyn PolicyHost>) -> Effects {
+    pub(crate) fn effects(
+        &self,
+        disk: &Disk,
+        host: Arc<dyn Host>,
+        policy: Arc<dyn PolicyHost>,
+    ) -> Effects {
         self.dispatcher.use_policy_host(Arc::clone(&policy));
         let settings = Arc::clone(&self.env.settings);
         Effects::new(
@@ -95,6 +109,17 @@ impl Core {
             Arc::new(LiveRuntimePolicy::new(settings).with_host(policy)),
             Checkpoints::new(disk.git.clone()),
             disk.git.clone(),
+            Arc::clone(&self.launches),
         )
+    }
+
+    /// Before the first turn, or a task that waits for its account runs into the limit again.
+    pub(crate) async fn remember_limits(&self) -> Result<(), Error> {
+        let now = self.env.clock.now();
+        let read = move |conn: &Connection| recovery::active_usage_limits(conn, now);
+        for limit in self.env.store.read(read).await? {
+            self.launches.observe_persisted(&limit);
+        }
+        Ok(())
     }
 }

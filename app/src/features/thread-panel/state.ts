@@ -7,6 +7,7 @@ export const parts = [
   { id: "scripts", label: "Project scripts" },
   { id: "git", label: "Branch and changes" },
   { id: "servers", label: "Servers" },
+  { id: "automations", label: "Automations" },
   { id: "lineage", label: "Lineage" },
   { id: "sideChats", label: "Side chats" },
   { id: "usage", label: "Usage limits" },

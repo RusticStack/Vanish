@@ -1,11 +1,11 @@
-//! What the screen knows of a chat besides its rows: its turns, what goes on in the background, what find found.
+//! What the screen knows of a chat besides its rows: its turns, and what find found.
 
 use nsh_core::prelude::*;
 use vanish_client::ChatKey;
 use vanish_client::contracts::{OrchestrationV2SearchThreadInput, methods};
-use vanish_timeline::{BackgroundKind, BackgroundTask, Role, RowKind, Timeline};
+use vanish_timeline::{Role, RowKind, Timeline};
 
-use super::rows::{millis, shared};
+use super::rows::{entry_id, shared};
 use crate::live;
 
 /// One message of the user, for the strip at the edge of the chat.
@@ -15,17 +15,6 @@ pub struct ChatMark {
     pub text: SharedString,
     /// How the last answer to it starts.
     pub answer: Option<SharedString>,
-}
-
-/// Work that goes on after the turn ended.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct ChatWaiting {
-    pub title: SharedString,
-    pub detail: Option<SharedString>,
-    /// Only commands and monitors.
-    pub commands: bool,
-    /// Epoch milliseconds, when it is one task.
-    pub started_at: Option<f64>,
 }
 
 /// A match of find.
@@ -78,89 +67,41 @@ pub fn marks(timeline: &Timeline) -> Vec<ChatMark> {
     marks
 }
 
-/// The newest message of the user, and the newest finished answer.
+/// The newest message of the user, and the newest one of the agent after which it went on: the
+/// answer that closes a turn is never that.
 pub fn latest(timeline: &Timeline) -> (Option<SharedString>, Option<SharedString>) {
-    let mut found = (None, None);
+    let mut said = None;
+    let mut went_on = false;
     for row in timeline.rows().iter().rev() {
-        let RowKind::Message(message) = &row.kind else {
-            continue;
+        let message = match &row.kind {
+            RowKind::Message(message) => message,
+            RowKind::Work(_)
+            | RowKind::WorkLive(_)
+            | RowKind::WorkToggle(_)
+            | RowKind::ProposedPlan(_) => {
+                went_on = true;
+                continue;
+            }
+            _ => continue,
         };
-        let id = || Some(shared(message.source.source_item_id.as_str()));
+        let id = || Some(shared(entry_id(&message.source)));
         if message.role == Role::User {
-            found.0 = id();
-            break;
+            return (id(), said);
         }
-        if found.1.is_none() && !message.streaming {
-            found.1 = id();
+        if said.is_none() && went_on && !message.streaming {
+            said = id();
         }
+        went_on = true;
     }
-    found
+    (None, said)
 }
 
-fn word(kind: BackgroundKind) -> &'static str {
-    match kind {
-        BackgroundKind::Subagent => "subagent",
-        BackgroundKind::Command => "command",
-        BackgroundKind::Monitor => "monitor",
-        BackgroundKind::BackgroundTask => "background task",
-    }
-}
-
-/// "2 subagents, 1 command and 1 monitor".
-fn counted(tasks: &[BackgroundTask]) -> String {
-    use BackgroundKind::{BackgroundTask, Command, Monitor, Subagent};
-    let parts: Vec<String> = [Subagent, Command, Monitor, BackgroundTask]
-        .into_iter()
-        .filter_map(|kind| {
-            let count = tasks.iter().filter(|task| task.kind == kind).count();
-            let plural = if count == 1 { "" } else { "s" };
-            (count > 0).then(|| format!("{count} {}{plural}", word(kind)))
-        })
-        .collect();
-    match parts.split_last() {
-        Some((last, [])) => last.clone(),
-        Some((last, before)) => format!("{} and {last}", before.join(", ")),
-        None => String::new(),
-    }
-}
-
-pub fn waiting(timeline: &Timeline) -> Option<ChatWaiting> {
-    let tasks = timeline.background_work();
-    let held = tasks.iter().any(|task| task.awaited);
-    let commands = tasks
-        .iter()
-        .all(|task| matches!(task.kind, BackgroundKind::Command | BackgroundKind::Monitor));
-    let names: Vec<&str> = tasks
-        .iter()
-        .filter_map(|task| task.description.as_deref())
-        .collect();
-    let (title, detail, started_at) = match tasks.as_slice() {
-        [] => return None,
-        [task] => {
-            let doing = if held { "Waiting" } else { "Running" };
-            let title = match &task.description {
-                Some(name) => format!("{doing} · {name}"),
-                None if held => format!("Waiting on a {}", word(task.kind)),
-                None => format!("Running a {}", word(task.kind)),
-            };
-            let item = timeline.item(task.native_item_id.as_deref().unwrap_or(&task.task_id));
-            let started = item.and_then(|source| serde_json::to_value(&source.item).ok());
-            let started = started
-                .as_ref()
-                .and_then(|item| item.get("startedAt")?.as_str());
-            (title, None, millis(started))
-        }
-        tasks => {
-            let doing = if held { "Waiting on" } else { "Running" };
-            let detail = (!names.is_empty()).then(|| shared(names.join(", ")));
-            (format!("{doing} {}", counted(tasks)), detail, None)
-        }
-    };
-    Some(ChatWaiting {
-        title: shared(title),
-        detail,
-        commands,
-        started_at,
+/// The first message at or below a row.
+pub fn message_from(timeline: &Timeline, row: &str) -> Option<String> {
+    let mut rows = timeline.rows().iter().skip_while(|one| *one.key != *row);
+    rows.find_map(|row| match &row.kind {
+        RowKind::Message(message) => Some(entry_id(&message.source).to_owned()),
+        _ => None,
     })
 }
 
@@ -207,7 +148,7 @@ pub fn search_rows(
     for row in timeline.rows() {
         if let RowKind::Message(message) = &row.kind {
             let count = message.text().to_lowercase().matches(&query).count() as u64;
-            let id = message.source.source_item_id.as_str();
+            let id = entry_id(&message.source);
             hits.extend((0..count).map(|occurrence| (id.to_owned(), occurrence)));
         }
     }

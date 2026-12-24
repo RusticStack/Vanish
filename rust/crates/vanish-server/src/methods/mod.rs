@@ -19,6 +19,7 @@ mod setup;
 mod source_control;
 mod storage;
 mod terminals;
+mod tools;
 mod usage;
 
 use std::pin::Pin;
@@ -62,6 +63,7 @@ pub(crate) fn call(
     }
     match method {
         Method::ServerProbe => one!(ServerProbe, config::probe),
+        Method::ToolsList => one!(ToolsList, tools::list),
         Method::ServerGetConfig => one!(ServerGetConfig, config::get),
         Method::SubscribeServerConfig => many!(SubscribeServerConfig, config::subscribe),
         Method::SubscribeServerLifecycle => many!(SubscribeServerLifecycle, config::lifecycle),

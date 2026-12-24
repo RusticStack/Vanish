@@ -153,7 +153,7 @@ export function CommandPalette(props: {
           <View class="min-w-0 flex-1 py-1">
             <View class="min-w-0 flex-row items-center gap-2">
               <If when={item()?.mark}>{(mark) => mark()()}</If>
-              <If when={item()?.icon}>{(icon) => <Icon name={icon()} />}</If>
+              <If when={item()?.icon} else={<If when={!item()?.mark}><View class="size-4 shrink-0" /></If>}>{(icon) => <Icon name={icon()} />}</If>
               <Text class="min-w-0 shrink truncate text-sm text-popover-foreground">{item()?.label ?? ""}</Text>
               <Text class="min-w-20 flex-1 truncate text-xs text-muted-foreground">{item()?.detail ?? ""}</Text>
               <If when={item()?.keys}>{(keys) => <Kbd keys={keys()} />}</If>

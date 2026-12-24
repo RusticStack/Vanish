@@ -1,16 +1,32 @@
 // A chat in a window of its own, as the web app's pop-out.
 import { Text, View } from "nsh";
-import { currentWindow, Window } from "nsh/desktop";
+import { currentWindow, Window, windows } from "nsh/desktop";
 import { Chat } from "../features/chat";
-import { Composer } from "../features/composer";
-import { Button } from "../ui";
+import { Button, EmptyState } from "../ui";
 import { findThread, type ChatRef } from "./client";
 import { navigate } from "./navigation";
 import { chatWindowId, focusMain } from "./notify";
+import { Reply } from "./Reply";
 import { Slot } from "./Slot";
 
+/** Reactive. */
+export const isPoppedOut = (chat: ChatRef) => windows().some((window) => window.id === chatWindowId(chat));
 
-export const isPoppedOut = (chat: ChatRef) => Window.get(chatWindowId(chat)) !== null;
+/** What the main window shows of a chat that is in a window of its own. */
+export function PoppedOut(props: { chat: ChatRef }) {
+  const window = () => Window.get(chatWindowId(props.chat));
+  return (
+    <EmptyState
+      title="This thread is in its own window"
+      actions={
+        <>
+          <Button size="sm" label="Bring back here" onPress={() => window()?.close()} />
+          <Button variant="outline" size="sm" label="Show window" onPress={() => window()?.focus()} />
+        </>
+      }
+    />
+  );
+}
 
 function PopoutContent(props: { chat: ChatRef }) {
   const window = currentWindow();
@@ -29,7 +45,7 @@ function PopoutContent(props: { chat: ChatRef }) {
       </View>
       <Slot name="Chat">
         <Chat chat={props.chat} server={props.chat.server} projectId={findThread(props.chat)?.projectId ?? null} />
-        <Composer chat={props.chat} server={props.chat.server} projectId={findThread(props.chat)?.projectId ?? null} />
+        <Reply chat={props.chat} server={props.chat.server} projectId={findThread(props.chat)?.projectId ?? null} />
       </Slot>
     </View>
   );

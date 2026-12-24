@@ -16,7 +16,9 @@ pub(super) fn email(account: &Value) -> Option<String> {
 
 /// Another backend than Anthropic's: a cloud, with its own sign-in.
 fn cloud(account: &Value) -> Option<&str> {
-    account["apiProvider"].as_str().filter(|provider| *provider != "firstParty")
+    account["apiProvider"]
+        .as_str()
+        .filter(|provider| *provider != "firstParty")
 }
 
 fn has_key(account: &Value) -> bool {
@@ -45,7 +47,11 @@ fn titled(text: &str) -> String {
         .filter(|word| !word.is_empty())
         .map(|word| {
             let mut letters = word.chars();
-            let first: String = letters.next().into_iter().flat_map(char::to_uppercase).collect();
+            let first: String = letters
+                .next()
+                .into_iter()
+                .flat_map(char::to_uppercase)
+                .collect();
             first + &letters.as_str().to_lowercase()
         })
         .collect::<Vec<_>>()
@@ -62,8 +68,16 @@ fn plan_label(plan: &str) -> String {
         "free" | "claudefreesubscription" => "Free",
         _ => &titled(plan),
     };
-    let start = if joined(name).starts_with("claude") { "" } else { "Claude " };
-    let end = if joined(name).ends_with("subscription") { "" } else { " Subscription" };
+    let start = if joined(name).starts_with("claude") {
+        ""
+    } else {
+        "Claude "
+    };
+    let end = if joined(name).ends_with("subscription") {
+        ""
+    } else {
+        " Subscription"
+    };
     format!("{start}{name}{end}")
 }
 
@@ -71,12 +85,17 @@ fn plan_label(plan: &str) -> String {
 pub(super) fn describe(account: &Value, endpoint: Option<&Url>) -> ServerProviderAuth {
     let token = account["tokenSource"].as_str().map(joined);
     let by_key = has_key(account)
-        || matches!(token.as_deref(), Some("apikey" | "anthropicapikey" | "anthropicauthtoken"));
+        || matches!(
+            token.as_deref(),
+            Some("apikey" | "anthropicapikey" | "anthropicauthtoken")
+        );
     let plan = text(account, "subscriptionType");
     let known = match (cloud(account), plan) {
         (Some("bedrock"), _) => Some(("bedrock", "Amazon Bedrock".to_owned())),
         (Some(_), _) => Some(("cloudProvider", "Cloud provider".to_owned())),
-        (None, _) if endpoint.is_some() => Some(("customEndpoint", "Custom API endpoint".to_owned())),
+        (None, _) if endpoint.is_some() => {
+            Some(("customEndpoint", "Custom API endpoint".to_owned()))
+        }
         (None, _) if by_key => Some(("apiKey", "Claude API Key".to_owned())),
         (None, Some(plan)) => Some((plan, plan_label(plan))),
         (None, None) => None,

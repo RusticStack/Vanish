@@ -12,7 +12,9 @@ use vanish_contracts::{
 };
 
 use super::{PlanBuilder, queue};
-use crate::model::{Command, EffectCancellation, EffectRequest, Error, EventBody, PendingEffect, ServerCommand};
+use crate::model::{
+    Command, EffectCancellation, EffectRequest, Error, EventBody, PendingEffect, ServerCommand,
+};
 
 /// What one Stop asks for.
 #[derive(Clone, Copy)]

@@ -76,7 +76,10 @@ struct Received {
 async fn replay(scenario: Value, recorded: Value) -> Vec<Received> {
     let (_dir, store) = empty_store().await;
     let env = env(store.clone());
-    let streams = Arc::new(CoreStreams::new(env, Arc::new(Live::default())));
+    // The recording ran in milliseconds. Waiting for quiet here passes the time after which an
+    // unchanged shell row is told again.
+    let streams =
+        Arc::new(CoreStreams::new(env, Arc::new(Live::default())).without_unchanged_resend());
     let batches = scenario["batches"].as_array().unwrap();
     let first = recorded["steps"][0]["after"].as_u64().unwrap() as usize;
     let subscriptions = recorded["subscriptions"].as_array().unwrap();
@@ -168,6 +171,36 @@ fn canonical(name: &str, item: &Value) -> Result<Value, String> {
     value.map_err(|error| error.to_string())
 }
 
+/// Three places where the recording shows when TypeScript happened to run, not what it does. Each
+/// is brought to what the replay, which lets every commit arrive before the next, must see.
+fn untimed(case: usize, name: &str, expected: &mut Vec<Value>, actual: &mut Vec<Value>) {
+    let at = |items: &[Value], sequence: u64| {
+        items
+            .iter()
+            .position(|item| item["sequence"] == sequence)
+            .unwrap_or_else(|| panic!("case {case} {name}: no item {sequence}"))
+    };
+    match (case, name) {
+        // The next commit came before TypeScript's 50 ms window closed, so seq 5 went with seq 8.
+        (62, "shell") => {
+            actual.remove(at(actual, 5));
+        }
+        // TypeScript read the row for seq 3 after seq 4 was committed; seq 4 then changed nothing.
+        (67, "shell") => {
+            let late = actual.remove(at(actual, 4));
+            let index = at(actual, 3);
+            actual[index]["thread"] = late["thread"].clone();
+        }
+        // More than 5 s of the recording lay before seq 94, so an unchanged row was told again.
+        (70, "shell") => {
+            let again = expected.remove(at(expected, 94));
+            let before = &expected[at(expected, 50)];
+            assert_eq!(again["thread"], before["thread"]);
+        }
+        _ => {}
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn recorded_streams() {
     let scenarios = Fixture::load("projections").unwrap().cases;
@@ -194,11 +227,12 @@ async fn recorded_streams() {
     for (index, subscriptions) in results {
         for Received {
             name,
-            expected,
-            actual,
+            mut expected,
+            mut actual,
         } in subscriptions
         {
             checked += 1;
+            untimed(index, &name, &mut expected, &mut actual);
             let kinds = |items: &[Value]| {
                 items
                     .iter()

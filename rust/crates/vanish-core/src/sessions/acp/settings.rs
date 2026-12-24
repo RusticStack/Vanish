@@ -16,8 +16,8 @@ use vanish_contracts::{
 use super::Shared;
 use crate::model::{OptionChange, RuntimePolicy};
 use crate::sessions::instructions::PULL_REQUEST_LINKING_INSTRUCTIONS;
-use crate::sessions::mcp::McpSession;
-use crate::sessions::presentation::t3_tools;
+use crate::sessions::mcp::{BRIDGE_ARGUMENTS, McpSession, PROXY, Reach};
+use crate::sessions::presentation::vanish_tools;
 
 /// Our own MCP server, as the agent sees it.
 pub(super) const OWN_SERVER: &str = "vanish";
@@ -100,7 +100,7 @@ pub(super) fn session_options(
         options.mcp_servers = mcp_servers(mcp, &configured_mcp_servers(&options.launch));
         options.own_mcp_tools = Some(OwnMcpTools {
             server: OWN_SERVER.to_owned(),
-            tools: t3_tools().map(str::to_owned).collect(),
+            tools: vanish_tools().map(str::to_owned).collect(),
         });
     }
     options
@@ -133,15 +133,27 @@ fn pairs(variables: &[McpServerVariable]) -> Vec<Value> {
 
 /// Our server and those of the user, without the `configured` ones the agent starts by itself.
 fn mcp_servers(mcp: &McpSession, configured: &HashSet<String>) -> Vec<Value> {
-    let own = json!({
-        "type": "http",
-        "name": OWN_SERVER,
-        "url": mcp.endpoint,
-        "headers": [
-            {"name": "Authorization", "value": mcp.authorization.expose()},
-            {"name": EXPOSURE.0, "value": EXPOSURE.1},
-        ],
-    });
+    let named = |name: &str, value: &str| json!({ "name": name, "value": value });
+    let own = match &mcp.reach {
+        Reach::Http(url) => {
+            let mut headers = vec![
+                named("Authorization", mcp.authorization.expose()),
+                named(EXPOSURE.0, EXPOSURE.1),
+            ];
+            headers.extend(mcp.headers.iter().map(|(name, value)| named(name, value)));
+            json!({ "type": "http", "name": OWN_SERVER, "url": url, "headers": headers })
+        }
+        Reach::Bridge { program, socket } => json!({
+            "name": OWN_SERVER,
+            "command": program,
+            "args": BRIDGE_ARGUMENTS,
+            "env": mcp
+                .bridge_environment(socket, Some(PROXY))
+                .iter()
+                .map(|(name, value)| named(name, value))
+                .collect::<Vec<Value>>(),
+        }),
+    };
     let missing = mcp
         .servers
         .iter()
