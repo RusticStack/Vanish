@@ -8,9 +8,10 @@ use serde_json::Value;
 use vanish_contracts::{
     ChatAttachment, CheckpointScopeId, CommandId, NodeId, OrchestrationV2CheckpointScope,
     OrchestrationV2CheckpointScopeKind as ScopeKind, OrchestrationV2Command,
-    OrchestrationV2CommandProviderSessionDetach, OrchestrationV2ProviderSessionDetached,
-    OrchestrationV2RunOutput, OrchestrationV2RunOutputSubmitted,
-    OrchestrationV2RunStatus as RunStatus, ProviderThreadId, RunId, ThreadId,
+    OrchestrationV2CommandProviderSessionDetach, OrchestrationV2ProviderSession,
+    OrchestrationV2ProviderSessionDetached, OrchestrationV2RunOutput,
+    OrchestrationV2RunOutputSubmitted, OrchestrationV2RunStatus as RunStatus, ProviderThreadId,
+    RunId, ThreadId,
 };
 
 use super::messages::is_active;
@@ -165,7 +166,6 @@ fn detach(
     command: &OrchestrationV2CommandProviderSessionDetach,
 ) -> Result<(), Error> {
     let view = plan.decision().view;
-    let now = plan.decision().now;
     let thread_id = &command.thread_id;
     if plan.thread(thread_id)?.is_none() {
         return Err(policy::thread_not_found(thread_id));
@@ -185,27 +185,42 @@ fn detach(
             ),
         ));
     };
+    detach_session(
+        plan,
+        &command.command_id,
+        &session,
+        thread_id,
+        command.reason.as_deref(),
+    )
+}
+
+/// Takes a session from its thread, and closes it once that is stored.
+pub(super) fn detach_session(
+    plan: &mut PlanBuilder<'_>,
+    command_id: &CommandId,
+    session: &OrchestrationV2ProviderSession,
+    thread_id: &ThreadId,
+    reason: Option<&str>,
+) -> Result<(), Error> {
     let meta = plan
         .meta(thread_id)?
         .driver(&session.driver)
         .instance(&session.provider_instance_id);
+    let detached_at = plan.decision().now;
     plan.push(
         meta,
         EventBody::ProviderSessionDetached(Box::new(OrchestrationV2ProviderSessionDetached {
             provider_session_id: session.id.clone(),
-            detached_at: now,
-            reason: command.reason.clone(),
+            detached_at,
+            reason: reason.map(str::to_owned),
         })),
     );
     plan.effect(
-        format!(
-            "effect:{}:provider-session.detach:{}",
-            command.command_id, command.provider_session_id
-        ),
+        format!("effect:{command_id}:provider-session.detach:{}", session.id),
         thread_id,
         EffectRequest::ProviderSessionDetach {
-            provider_session_id: command.provider_session_id.clone(),
-            detail: command.reason.clone(),
+            provider_session_id: session.id.clone(),
+            detail: reason.map(str::to_owned),
             revoke_mcp_credential: None,
             handoff_provider_thread: None,
             handoff_run_id: None,
