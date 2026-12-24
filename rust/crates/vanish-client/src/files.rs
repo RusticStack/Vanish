@@ -3,12 +3,16 @@
 //! view draws. Everything here is plain state; the binding asks the servers and hands in
 //! their answers.
 
+pub mod archive;
+pub mod database;
 pub mod diff;
 pub mod document;
 pub mod kind;
+pub mod notebook;
 pub mod order;
 pub mod patch;
 pub mod paths;
+pub mod picture;
 pub mod search;
 pub mod table;
 pub mod text;

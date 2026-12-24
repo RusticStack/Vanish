@@ -146,7 +146,12 @@ impl ArchiveFile {
     pub async fn open(this: Instance<Self>, password: Option<String>) -> ArchiveInfo {
         let (server, folder, path, held) = this.with(|file| {
             let held = file.bytes.borrow().clone();
-            (file.server.clone(), file.folder.clone(), file.path.clone(), held)
+            (
+                file.server.clone(),
+                file.folder.clone(),
+                file.path.clone(),
+                held,
+            )
         });
         let failed = |message: String| ArchiveInfo {
             phase: ArchivePhase::Failed,
@@ -203,7 +208,11 @@ impl ArchiveFile {
             return Vec::new();
         };
         let archive = archive.lock().unwrap_or_else(PoisonError::into_inner);
-        archive.list(&folder).into_iter().map(ArchiveRow::from).collect()
+        archive
+            .list(&folder)
+            .into_iter()
+            .map(ArchiveRow::from)
+            .collect()
     }
 
     /// A text or a picture inside it.
@@ -311,7 +320,11 @@ impl DatabaseFile {
     }
 
     /// The rows of one page of a table, counted from 0.
-    pub async fn page(this: Instance<Self>, table: String, page: u32) -> Result<DatabasePage, String> {
+    pub async fn page(
+        this: Instance<Self>,
+        table: String,
+        page: u32,
+    ) -> Result<DatabasePage, String> {
         let database = this.with(|file| file.database.borrow().clone());
         let database = database.ok_or(GONE)?;
         let work = blocking(move || {

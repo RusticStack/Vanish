@@ -177,7 +177,9 @@ impl Files {
             TextHit {
                 path: shared(&hit.path),
                 line: u32::try_from(hit.line_number).unwrap_or(u32::MAX),
-                column: ranges.first().map_or(1, |(start, _)| u32::try_from(start + 1).unwrap_or(1)),
+                column: ranges
+                    .first()
+                    .map_or(1, |(start, _)| u32::try_from(start + 1).unwrap_or(1)),
                 text: shared(shown.text),
                 ranges: shown
                     .ranges

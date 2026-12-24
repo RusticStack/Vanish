@@ -103,7 +103,12 @@ pub struct Archive {
 }
 
 /// Reads at most `limit` bytes; more is `refusal`.
-fn read_up_to(source: impl Read, limit: usize, refusal: Refusal, damaged: Refusal) -> Result<Vec<u8>, Refusal> {
+fn read_up_to(
+    source: impl Read,
+    limit: usize,
+    refusal: Refusal,
+    damaged: Refusal,
+) -> Result<Vec<u8>, Refusal> {
     let mut bytes = Vec::new();
     source
         .take(limit as u64 + 1)
@@ -127,7 +132,13 @@ fn is_tar(bytes: &[u8]) -> bool {
             let sum = block
                 .iter()
                 .enumerate()
-                .map(|(at, byte)| if (148..156).contains(&at) { 32 } else { u32::from(*byte) })
+                .map(|(at, byte)| {
+                    if (148..156).contains(&at) {
+                        32
+                    } else {
+                        u32::from(*byte)
+                    }
+                })
                 .sum::<u32>();
             header.cksum().is_ok_and(|stored| stored == sum)
         })
@@ -198,9 +209,20 @@ impl Archive {
                 month: time.month(),
                 day: time.day(),
             });
-            let place = if entry.is_dir() { Place::Folder } else { Place::Zip(index) };
+            let place = if entry.is_dir() {
+                Place::Folder
+            } else {
+                Place::Zip(index)
+            };
             let name = entry.name().map_err(|_| Refusal::DamagedZip)?.into_owned();
-            found.push((name, Item { place, size: entry.size(), changed }));
+            found.push((
+                name,
+                Item {
+                    place,
+                    size: entry.size(),
+                    changed,
+                },
+            ));
         }
         let password = password.map(|text| text.as_bytes().to_vec());
         if let Some((_, index)) = locked {
@@ -228,8 +250,13 @@ impl Archive {
             }
             let kind = entry.header().entry_type();
             let name = String::from_utf8_lossy(&entry.path_bytes()).into_owned();
-            let changed = entry.header().mtime().ok().and_then(|time| i64::try_from(time).ok());
-            let start = usize::try_from(entry.raw_file_position()).map_err(|_| Refusal::DamagedTar)?;
+            let changed = entry
+                .header()
+                .mtime()
+                .ok()
+                .and_then(|time| i64::try_from(time).ok());
+            let start =
+                usize::try_from(entry.raw_file_position()).map_err(|_| Refusal::DamagedTar)?;
             let mut item = Item {
                 place: Place::Bytes(start),
                 size: entry.size(),
@@ -273,7 +300,10 @@ impl Archive {
         if name.len() > MOST_PATH {
             return Err(Refusal::PathTooLong);
         }
-        let parts: Vec<&str> = name.split('/').filter(|part| !part.is_empty() && *part != ".").collect();
+        let parts: Vec<&str> = name
+            .split('/')
+            .filter(|part| !part.is_empty() && *part != ".")
+            .collect();
         for count in 1..parts.len() {
             let above = Item {
                 place: Place::Folder,
@@ -303,22 +333,47 @@ impl Archive {
     /// What is in a folder, folders first; `""` is the top.
     #[must_use]
     pub fn list(&self, folder: &str) -> Vec<Row> {
-        let start = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+        let start = if folder.is_empty() {
+            String::new()
+        } else {
+            format!("{folder}/")
+        };
         let mut rows: Vec<Row> = self
             .items
             .range(start.clone()..)
             .take_while(|(path, _)| path.starts_with(&start))
             .filter(|(path, _)| !path[start.len()..].contains('/'))
-            .map(|(path, item)| Row {
-                name: path[start.len()..].to_owned(),
-                path: path.clone(),
-                folder: matches!(item.place, Place::Folder),
-                size: item.size,
-                changed: item.changed,
+            .map(|(path, item)| {
+                let folder = matches!(item.place, Place::Folder);
+                Row {
+                    name: path[start.len()..].to_owned(),
+                    path: path.clone(),
+                    folder,
+                    size: if folder {
+                        self.size_of(path)
+                    } else {
+                        item.size
+                    },
+                    changed: item.changed,
+                }
             })
             .collect();
-        rows.sort_by(|a, b| b.folder.cmp(&a.folder).then_with(|| natural(&a.name, &b.name)));
+        rows.sort_by(|a, b| {
+            b.folder
+                .cmp(&a.folder)
+                .then_with(|| natural(&a.name, &b.name))
+        });
         rows
+    }
+
+    /// All that is in a folder.
+    fn size_of(&self, folder: &str) -> u64 {
+        let start = format!("{folder}/");
+        let inside = self.items.range(start.clone()..);
+        inside
+            .take_while(|(path, _)| path.starts_with(&start))
+            .map(|(_, item)| item.size)
+            .sum()
     }
 
     /// The bytes of a file inside it.
@@ -328,11 +383,16 @@ impl Archive {
             return Err(Refusal::EntryTooLarge);
         }
         match (&mut self.held, item.place) {
-            (Held::Zip(zip, password), Place::Zip(index)) => unpack(zip, index, password.as_deref()),
+            (Held::Zip(zip, password), Place::Zip(index)) => {
+                unpack(zip, index, password.as_deref())
+            }
             (Held::Plain(bytes), Place::Bytes(start)) => {
                 let size = usize::try_from(item.size).map_err(|_| Refusal::EntryTooLarge)?;
                 let range: Range<usize> = start..start.saturating_add(size);
-                bytes.get(range).map(<[u8]>::to_vec).ok_or(Refusal::DamagedEntry)
+                bytes
+                    .get(range)
+                    .map(<[u8]>::to_vec)
+                    .ok_or(Refusal::DamagedEntry)
             }
             _ => Err(Refusal::NoSuchEntry),
         }
@@ -351,7 +411,11 @@ fn unpack(zip: &mut Zip, index: usize, password: Option<&[u8]>) -> Result<Vec<u8
         _ => Refusal::DamagedEntry,
     })?;
     // With a password, what cannot be read was most likely the wrong one.
-    let damaged = if entry.encrypted() { Refusal::WrongPassword } else { Refusal::DamagedEntry };
+    let damaged = if entry.encrypted() {
+        Refusal::WrongPassword
+    } else {
+        Refusal::DamagedEntry
+    };
     read_up_to(entry, MOST_ENTRY as usize, Refusal::EntryTooLarge, damaged)
 }
 
@@ -397,13 +461,25 @@ mod tests {
     }
 
     fn names(archive: &Archive, folder: &str) -> Vec<String> {
-        archive.list(folder).into_iter().map(|row| row.name).collect()
+        archive
+            .list(folder)
+            .into_iter()
+            .map(|row| row.name)
+            .collect()
     }
 
     #[test]
     fn folders_that_only_their_files_name_are_listed_first() {
-        let files: &[(&str, &[u8])] = &[("b10.txt", b"x"), ("b2.txt", b"y"), ("src/deep/a.rs", b"fn")];
-        for bytes in [zip(files, SimpleFileOptions::default()), tar(files), gzip(&tar(files))] {
+        let files: &[(&str, &[u8])] = &[
+            ("b10.txt", b"x"),
+            ("b2.txt", b"y"),
+            ("src/deep/a.rs", b"fn"),
+        ];
+        for bytes in [
+            zip(files, SimpleFileOptions::default()),
+            tar(files),
+            gzip(&tar(files)),
+        ] {
             let mut archive = read("files", bytes, None).unwrap();
             assert_eq!(names(&archive, ""), ["src", "b2.txt", "b10.txt"]);
             assert_eq!(names(&archive, "src"), ["deep"]);
@@ -437,11 +513,22 @@ mod tests {
     #[test]
     fn what_unpacks_too_far_is_refused() {
         let zeros = vec![0; 11 * 1024 * 1024];
-        let mut archive = read("a.zip", zip(&[("zeros", &zeros)], SimpleFileOptions::default()), None).unwrap();
+        let mut archive = read(
+            "a.zip",
+            zip(&[("zeros", &zeros)], SimpleFileOptions::default()),
+            None,
+        )
+        .unwrap();
         assert_eq!(archive.open("zeros"), Err(Refusal::EntryTooLarge));
-        assert_eq!(read("a.gz", gzip(&zeros), None).map(|_| ()), Err(Refusal::ExpandsTooFar));
+        assert_eq!(
+            read("a.gz", gzip(&zeros), None).map(|_| ()),
+            Err(Refusal::ExpandsTooFar)
+        );
         let damaged = read("a.zip", b"PK\x03\x04 and no more".to_vec(), None);
         assert_eq!(damaged.map(|_| ()), Err(Refusal::DamagedZip));
-        assert_eq!(read("a.tar", vec![1; 2048], None).map(|_| ()), Err(Refusal::DamagedTar));
+        assert_eq!(
+            read("a.tar", vec![1; 2048], None).map(|_| ()),
+            Err(Refusal::DamagedTar)
+        );
     }
 }

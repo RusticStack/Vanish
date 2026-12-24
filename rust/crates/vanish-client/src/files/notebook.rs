@@ -57,7 +57,8 @@ fn text(value: Option<&Value>, limit: usize) -> String {
 /// Text as a terminal leaves it: without colors, and a line that was written over only as its
 /// last state.
 fn plain(text: &str) -> String {
-    static CODES: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\x1b\[[0-9;?]*[ -/]*[@-~]").ok());
+    static CODES: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"\x1b\[[0-9;?]*[ -/]*[@-~]").ok());
     let text = match &*CODES {
         Some(codes) => codes.replace_all(text, ""),
         None => text.into(),
@@ -84,7 +85,10 @@ fn picture(data: &Map<String, Value>) -> Option<String> {
     if drawing.is_empty() || drawing.ends_with('…') {
         return None;
     }
-    Some(format!("data:image/svg+xml;charset=utf-8,{}", escaped(drawing)))
+    Some(format!(
+        "data:image/svg+xml;charset=utf-8,{}",
+        escaped(drawing)
+    ))
 }
 
 /// Text inside an address: all but letters and digits as `%` codes.
@@ -103,7 +107,10 @@ fn escaped(text: &str) -> String {
 
 fn words(output: &Map<String, Value>) -> String {
     let empty = Map::new();
-    let data = output.get("data").and_then(Value::as_object).unwrap_or(&empty);
+    let data = output
+        .get("data")
+        .and_then(Value::as_object)
+        .unwrap_or(&empty);
     for kind in ["text/plain", "text/markdown"] {
         let words = plain(&text(data.get(kind), TEXT));
         if !words.trim().is_empty() {
@@ -117,12 +124,18 @@ fn words(output: &Map<String, Value>) -> String {
     // The frames of a trace may lack the line break at their end.
     let trace = output.get("traceback").and_then(Value::as_array);
     let frames = trace.into_iter().flatten().filter_map(Value::as_str);
-    let trace: Vec<String> = frames.map(|frame| plain(frame.trim_end_matches('\n'))).collect();
+    let trace: Vec<String> = frames
+        .map(|frame| plain(frame.trim_end_matches('\n')))
+        .collect();
     if !trace.is_empty() {
         return trace.join("\n");
     }
     let parts = ["ename", "evalue"].map(|key| plain(&text(output.get(key), TEXT)));
-    let said: Vec<&str> = parts.iter().map(String::as_str).filter(|part| !part.trim().is_empty()).collect();
+    let said: Vec<&str> = parts
+        .iter()
+        .map(String::as_str)
+        .filter(|part| !part.trim().is_empty())
+        .collect();
     if !said.is_empty() {
         return said.join(": ");
     }
@@ -147,7 +160,9 @@ fn outputs(cell: &Map<String, Value>) -> Vec<Output> {
             let name = text(output.get("name"), 40);
             let piece = text(output.get("text"), TEXT);
             match &mut stream {
-                Some((open, written)) if *open == name && written.len() < TEXT => written.push_str(&piece),
+                Some((open, written)) if *open == name && written.len() < TEXT => {
+                    written.push_str(&piece)
+                }
                 _ => {
                     end(&mut stream, &mut shown);
                     stream = Some((name, piece));
@@ -174,8 +189,14 @@ fn language(notebook: &Map<String, Value>) -> String {
         metadata.and_then(|data| data.pointer("/language_info/name")),
         kernel.and_then(|kernel| kernel.get("language")),
     ];
-    let said = said.into_iter().flatten().filter_map(Value::as_str).find(|name| !name.is_empty());
-    let name = kernel.and_then(|kernel| kernel.get("name")).and_then(Value::as_str);
+    let said = said
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .find(|name| !name.is_empty());
+    let name = kernel
+        .and_then(|kernel| kernel.get("name"))
+        .and_then(Value::as_str);
     let name = name.unwrap_or_default().to_lowercase();
     let guessed = match name.as_str() {
         "python3" => "python",
@@ -183,8 +204,17 @@ fn language(notebook: &Map<String, Value>) -> String {
         _ => "",
     };
     let clean = |letter: &char| letter.is_ascii_alphanumeric() || "+#-".contains(*letter);
-    let language: String = said.unwrap_or(guessed).chars().filter(clean).take(40).collect();
-    if language.is_empty() { "text".to_owned() } else { language }
+    let language: String = said
+        .unwrap_or(guessed)
+        .chars()
+        .filter(clean)
+        .take(40)
+        .collect();
+    if language.is_empty() {
+        "text".to_owned()
+    } else {
+        language
+    }
 }
 
 /// The cells of a notebook of format 4. `None`: it is no such notebook, or too long to show.
@@ -236,12 +266,15 @@ mod tests {
         assert_eq!(notebook.language, "python");
         assert_eq!(notebook.cells[0].kind, CellKind::Markdown);
         assert_eq!(notebook.cells[0].source, "# Tides\nBy hour.");
-        assert_eq!(notebook.cells[1].outputs, [
-            Output::Text("100%\ndone\n".to_owned()),
-            Output::Picture("data:image/png;base64,iVBORw0K".to_owned()),
-            Output::Text("1".to_owned()),
-            Output::Text("ValueError: no tide".to_owned()),
-        ]);
+        assert_eq!(
+            notebook.cells[1].outputs,
+            [
+                Output::Text("100%\ndone\n".to_owned()),
+                Output::Picture("data:image/png;base64,iVBORw0K".to_owned()),
+                Output::Text("1".to_owned()),
+                Output::Text("ValueError: no tide".to_owned()),
+            ]
+        );
         assert_eq!(notebook.cells[2].kind, CellKind::Raw);
     }
 
