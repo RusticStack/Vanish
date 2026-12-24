@@ -98,10 +98,6 @@ impl History {
         self.rows
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.lines.is_empty()
-    }
-
     pub fn clear(&mut self) {
         *self = Self::new(self.cols);
     }

@@ -1440,6 +1440,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulldown-cmark"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
+dependencies = [
+ "bitflags",
+ "memchr",
+ "unicase",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2030,6 +2041,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
+name = "unicase"
+version = "2.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2192,7 +2209,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "indexmap",
- "memchr",
  "parking_lot",
  "regex",
  "serde",
@@ -2236,6 +2252,16 @@ dependencies = [
  "serde_json",
  "url",
  "vanish-contracts",
+ "vanish-contracts-derive",
+]
+
+[[package]]
+name = "vanish-contracts-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2246,6 +2272,7 @@ dependencies = [
  "flate2",
  "getrandom 0.4.4",
  "indexmap",
+ "pulldown-cmark",
  "regex",
  "rusqlite",
  "serde",
@@ -2266,6 +2293,7 @@ dependencies = [
  "vanish-core",
  "vanish-db",
  "vanish-git",
+ "vanish-github",
  "vanish-rpc",
 ]
 
@@ -2390,12 +2418,14 @@ dependencies = [
  "getrandom 0.4.4",
  "indexmap",
  "regex-lite",
+ "saphyr-parser",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror",
  "tokio",
  "tracing",
+ "url",
  "vanish-acp",
  "vanish-claude",
  "vanish-codex",

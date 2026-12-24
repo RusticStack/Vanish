@@ -8,7 +8,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use vanish_contracts::{
-    ProviderDriverKind, ProviderInstanceId, ProviderOptionDescriptor, RuntimeMode, ServerProvider,
+    DateTimeUtc, ProviderDriverKind, ProviderInstanceId, ProviderOptionDescriptor, RuntimeMode, ServerProvider,
     ServerProviderAuth, ServerProviderAuthStatus as Auth, ServerProviderAvailability,
     ServerProviderModel, ServerProviderSetup, ServerProviderSlashCommand,
     ServerProviderState as State, ServerProviderWorkspaceSnapshot,
@@ -19,6 +19,20 @@ use crate::version::alphabetical;
 
 /// How many folders' commands and skills are kept per account.
 const MAX_WORKSPACES: usize = 16;
+
+/// The time now.
+pub(crate) fn clock() -> DateTimeUtc {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(since.as_millis())
+        .ok()
+        .and_then(|millis| DateTimeUtc::from_epoch_millis(millis).ok())
+        .unwrap_or_default()
+}
+
+/// The time now, as snapshots write it.
+pub(crate) fn now() -> String {
+    clock().to_string()
+}
 
 pub(crate) fn compact_command() -> ServerProviderSlashCommand {
     ServerProviderSlashCommand {

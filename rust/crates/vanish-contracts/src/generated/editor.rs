@@ -59,7 +59,7 @@ Mdns = "mdns",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteOpenTarget {
     pub kind: RemoteOpenTargetKind,
@@ -73,7 +73,7 @@ pub struct RemoteOpenTarget {
     pub username: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalLauncherBrowserSpawnError {
     #[serde(rename = "_tag")]
@@ -84,7 +84,7 @@ pub struct ExternalLauncherBrowserSpawnError {
     pub target: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalLauncherCommandNotFoundError {
     #[serde(rename = "_tag")]
@@ -93,7 +93,7 @@ pub struct ExternalLauncherCommandNotFoundError {
     pub command: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalLauncherEditorSpawnError {
     #[serde(rename = "_tag")]
@@ -118,7 +118,7 @@ ExternalLauncherEditorSpawnError(ExternalLauncherEditorSpawnError) = Some("Exter
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalLauncherUnknownEditorError {
     #[serde(rename = "_tag")]
@@ -126,7 +126,7 @@ pub struct ExternalLauncherUnknownEditorError {
     pub editor: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalLauncherUnsupportedEditorError {
     #[serde(rename = "_tag")]
@@ -134,7 +134,7 @@ pub struct ExternalLauncherUnsupportedEditorError {
     pub editor: EditorId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalLauncherUnsupportedTargetError {
     #[serde(rename = "_tag")]
@@ -142,7 +142,7 @@ pub struct ExternalLauncherUnsupportedTargetError {
     pub editor: EditorId,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalLauncherRevealTargetMissingError {
     #[serde(rename = "_tag")]
@@ -151,7 +151,7 @@ pub struct ExternalLauncherRevealTargetMissingError {
     pub target: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalLauncherNoDesktopSessionError {
     #[serde(rename = "_tag")]
@@ -160,7 +160,7 @@ pub struct ExternalLauncherNoDesktopSessionError {
     pub target: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchEditorInput {
     #[serde(deserialize_with = "de_string_2")]
@@ -178,7 +178,7 @@ pub struct LaunchEditorInput {
     pub reveal: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct LaunchEditorInputPosition {
     #[serde(

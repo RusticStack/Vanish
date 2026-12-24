@@ -35,7 +35,7 @@ impl Tokens {
         })
     }
 
-    #[cfg(any(test, feature = "testing"))]
+    /// For tests that compare ids with a recording.
     #[must_use]
     pub fn fixed(run: &str) -> Self {
         Self {
@@ -85,8 +85,8 @@ impl Tokens {
         let text = String::from_utf8(URL_SAFE_NO_PAD.decode(payload).ok()?).ok()?;
         let (thread, instance) = text.split_once('\n')?;
         Some(Origin {
-            thread_id: thread.parse().ok()?,
-            instance_id: instance.parse().ok()?,
+            thread_id: ThreadId::new(thread).ok()?,
+            instance_id: ProviderInstanceId::new(instance).ok()?,
         })
     }
 }

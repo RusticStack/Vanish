@@ -1687,7 +1687,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "indexmap",
- "memchr",
  "parking_lot",
  "regex",
  "serde",
@@ -1709,6 +1708,16 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
+ "vanish-contracts-derive",
+]
+
+[[package]]
+name = "vanish-contracts-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

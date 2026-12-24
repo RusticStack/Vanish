@@ -7,7 +7,7 @@ use crate::contracts::{
     OrchestrationV2PendingRuntimeRequestSummaryKind as RequestKind,
     OrchestrationV2ShellThreadStatus as Status, OrchestrationV2ThreadHandoff as Handoff,
 };
-use crate::{ChatKey, Phase, ServerSnapshot, SyncStatus};
+use crate::{ChatKey, Phase, ServerSnapshot, SyncStatus, ThreadShell};
 
 use super::model::Millis;
 use super::thread::{ChildRequest, Thread, millis};
@@ -371,6 +371,11 @@ impl<'a> World<'a> {
             }
         }
     }
+}
+
+/// Whether the conversation went on on another server, and this is what it left behind.
+pub(crate) fn has_departed(shell: &ThreadShell) -> bool {
+    matches!(shell.handoff, Some(Handoff::Departed(_)))
 }
 
 /// Whether a child still works, so that the thread above waits for it.

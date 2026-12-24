@@ -25,7 +25,7 @@ StackDismissed = "stack-dismissed",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadLinkedPullRequest {
     pub project_id: ProjectId,
@@ -37,7 +37,7 @@ pub struct ThreadLinkedPullRequest {
     pub url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadPullRequestLink {
     #[serde(deserialize_with = "de_string")]
@@ -68,7 +68,7 @@ pub struct ThreadPullRequestLink {
     pub ended_watch: Option<ThreadPullRequestWatch>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadPullRequestSnapshot {
     pub state: PullRequestState,
@@ -136,7 +136,7 @@ pub struct ThreadPullRequestSnapshot {
     pub rebase_required: Option<bool>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadPullRequestStack {
     pub kind: lit::Native,
@@ -151,7 +151,7 @@ pub struct ThreadPullRequestStack {
     pub layers: Vec<ThreadPullRequestStackLayer>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadPullRequestStackLayer {
     #[serde(deserialize_with = "de_u64")]
@@ -161,7 +161,7 @@ pub struct ThreadPullRequestStackLayer {
     pub state: PullRequestState,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadPullRequestWatch {
     pub started_at: String,
@@ -225,7 +225,7 @@ Checks = "checks",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadPullRequestKey {
     #[serde(deserialize_with = "de_string")]
