@@ -13,7 +13,7 @@ export interface BrowserTab {
   id: string; phase: BrowserPhase; url: string; title: string; failure?: BrowserFailure | null; back: boolean; forward: boolean;
   size?: BrowserSize | null; zoom: number; appearance: BrowserAppearance; profile: string; quiet: boolean;
 }
-export interface BrowserTabList { ready: boolean; error?: string | null; tabs: BrowserTab[] }
+export interface BrowserTabList { ready: boolean; current: boolean; error?: string | null; tabs: BrowserTab[] }
 export interface BrowserReveal { tab: string; force: boolean }
 export interface BrowserClosed { tab: string; opener?: string | null }
 export interface BrowserNews { revealed: BrowserReveal[]; closed: BrowserClosed[] }
@@ -114,7 +114,7 @@ export class BrowserTabs {
     this.chat = chatOf(server, thread);
   }
   now(): BrowserTabList {
-    return { ready: true, error: null, tabs: this.chat.tabs };
+    return { ready: true, current: true, error: null, tabs: this.chat.tabs };
   }
   onChange(listener: (news: BrowserNews) => void) {
     this.chat.listeners.add(listener);

@@ -15,11 +15,11 @@ function Arrows(props: { step: (by: number) => void }) {
   return null;
 }
 
-const Missing = (props: { asset: Asset }) => (
+const Missing = (props: { view: ChatView; asset: Asset }) => (
   <View class="items-center gap-3" onPress={() => {}}>
     <Text class="text-sm text-white">{`${props.asset.media ? "File" : "Image"} unavailable. The file may have been moved or deleted.`}</Text>
     <If when={isWebPage.test(props.asset.at)}>
-      <Button variant="outline" size="sm" icon="external-link" label="Open original" onPress={() => void openWeb(props.asset.at)} />
+      <Button variant="outline" size="sm" icon="external-link" label="Open original" onPress={() => void openWeb(props.view, props.asset.at)} />
     </If>
   </View>
 );
@@ -28,7 +28,7 @@ function Large(props: { view: ChatView; asset: Asset; onStep: (by: number) => vo
   const picture = loading(props.view, () => props.asset);
   const { asset } = props;
   return (
-    <If when={!picture.failed()} else={<Missing asset={asset} />}>
+    <If when={!picture.failed()} else={<Missing view={props.view} asset={asset} />}>
       <ContextMenu
         class="h-full w-full items-center justify-center"
         items={mediaMenu(props.view, asset)}

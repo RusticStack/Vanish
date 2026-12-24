@@ -16,6 +16,7 @@ use vanish_core::effects::{
     Hold, Host, PromptCommandResult, RepositoryFolder, TitleRequest, WorkspaceFailure,
 };
 use vanish_core::model::{AppContextNote, BoxFuture, Error, ProjectRecord, SettingsSource as _};
+use vanish_device::Devices;
 use vanish_git::broadcaster::Broadcaster;
 use vanish_git::status::StatusHost as _;
 use vanish_preview::Preview;
@@ -80,6 +81,7 @@ pub(crate) struct CoreHost {
     pub(crate) assets: Assets,
     pub(crate) terminals: TerminalManager,
     pub(crate) preview: Preview,
+    pub(crate) devices: Devices,
     pub(crate) scheduled: ScheduledTasks,
     pub(crate) preparing: Preparing,
     pub(crate) setup_scripts: SetupScripts,
@@ -452,6 +454,7 @@ impl Host for CoreHost {
 
     fn cleanup_previews<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, Result<(), Error>> {
         self.preview.close_thread(thread_id.as_str());
+        self.devices.chat_ended(thread_id);
         Box::pin(std::future::ready(Ok(())))
     }
 

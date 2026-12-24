@@ -1,6 +1,6 @@
-//! The client against a fake Vanish server, for what today's server cannot show: the quiet
-//! background connection, counted in wake-ups and frames, and measurements under load. The
-//! server's payloads are recordings of the TypeScript server (tests/fixtures).
+//! The client against a fake Vanish server, for what a real one cannot show: the quiet background
+//! connection, counted in wake-ups and frames, and measurements under load. The server's payloads
+//! are recordings (tests/fixtures).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::net::SocketAddr;
@@ -264,7 +264,10 @@ fn host(fake: &Arc<Fake>) -> Host {
                 else {
                     return;
                 };
-                if request.target.starts_with(preview::PATH) {
+                if [preview::PATH, device::PATH]
+                    .iter()
+                    .any(|path| request.target.starts_with(path))
+                {
                     return preview::serve(&request.target, socket, &fake).await;
                 }
                 assert!(
@@ -635,6 +638,7 @@ fn a_server_that_moves_keeps_its_list_and_connects_at_the_new_address() {
     assert_eq!(list.1["afterSequence"], 100, "from where it was");
 }
 
+mod device;
 mod measure;
 mod preview;
 mod transfers;

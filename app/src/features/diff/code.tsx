@@ -89,6 +89,15 @@ export function Code(props: {
     const quote = rust.relocate(now.path, now.diff, now.first, now.last);
     return quote && quote.line >= 0 ? quote : null;
   });
+  // The lines it is about stay marked while it is written.
+  let more = 0;
+  const mark = (now: Quote) => view?.setSelectedLines({ side: now.side, start: Math.max(0, now.line - more), end: now.line });
+  effect(() => {
+    const now = draft();
+    if (!now) return;
+    mark(now);
+    return () => view?.setSelectedLines(null);
+  });
   const annotations = computed(() => [
     ...placed().map(({ comment, quote }) => ({ id: comment.id, side: quote.side, line: quote.line })),
     ...(draft() ? [{ id: "draft", side: draft()!.side, line: draft()!.line }] : []),
@@ -96,9 +105,9 @@ export function Code(props: {
   const write = (range: DiffLineRange) => {
     const quote = rust.quote(range.side, range.start, range.end);
     if (!quote) return;
+    more = range.end - range.start;
     writing.set(quote);
     written.set("");
-    view?.setSelectedLines(null);
     picked = null;
   };
   const add = (comment: string) => {
@@ -344,7 +353,10 @@ export function Code(props: {
 
   // One line waits for the button beside it: a press on a number can also be meant to copy the line.
   const released = () => {
-    if (picked && picked.end > picked.start) write(picked);
+    const now = untracked(draft);
+    if (now) mark(now);
+    else if (picked && picked.end > picked.start) write(picked);
+    picked = null;
   };
   return (
     <View class="min-h-0 min-w-0 flex-1" onTouchEnd={released}>
@@ -371,7 +383,9 @@ export function Code(props: {
         renderFileHeader={(file: DiffFile) => <Header index={file.index} />}
         renderSeparator={(separator: DiffSeparator) => <Between index={separator.gap} />}
         renderAddAnnotation={(range: DiffLineRange) => (
-          <Button size="icon-micro" icon="plus" accessibilityLabel="Comment on these lines" onPress={() => write(range)} />
+          <If when={!draft()}>
+            <Button size="icon-micro" icon="plus" accessibilityLabel="Comment on these lines" onPress={() => write(range)} />
+          </If>
         )}
         renderAnnotation={(annotation) => (
           <If when={annotation.id === "draft"} else={<Comment id={annotation.id} comments={comments()} onDelete={() => removeContext(key, annotation.id)} />}>

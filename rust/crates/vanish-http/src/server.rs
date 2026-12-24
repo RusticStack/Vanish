@@ -506,7 +506,7 @@ fn check(
             "Web pages cannot use this server.",
         ));
     }
-    if !cfg!(feature = "ts-client") && !addressed && !headers.contains_key(APP_HEADER) {
+    if !addressed && !headers.contains_key(APP_HEADER) {
         return Err(refused(
             "app_header_missing",
             "This request does not come from the Vanish app: it has no x-vanish-app header.",
@@ -571,10 +571,6 @@ async fn handle<A: App>(
     };
     let addressed = by_signed_address(&request) || by_secret_address(&request);
     if let Err(response) = check(request.headers(), host, names, addressed) {
-        return response;
-    }
-    #[cfg(feature = "ts-client")]
-    if let Some(response) = crate::ts_client::answer(request.method(), request.uri().path()) {
         return response;
     }
     match (request.method(), request.uri().path()) {

@@ -1,5 +1,5 @@
-//! What a model selection means for Claude Code (`claudeModelOptions.ts`) and which changes a
-//! running process takes without a restart.
+//! What a model selection means for Claude Code and which changes a running process takes without a
+//! restart.
 
 use serde_json::{Map, Value, json};
 use vanish_contracts::{ModelSelection, ProviderOptionSelectionValue, ProviderOptionSelections};

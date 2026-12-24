@@ -1,5 +1,4 @@
-//! The pull requests of chats: their state, their watches and the pull request of a branch
-//! (`PullRequestSyncReactor.ts`, `PullRequestWatchReactor.ts`, `ThreadPullRequestService.ts`).
+//! The pull requests of chats: their state, their watches and the pull request of a branch.
 //!
 //! One loop reads all of them together: what is linked and open, what is watched, and what a
 //! workflow waits for. GitHub answers 25 of them in one request, and only a watched one whose

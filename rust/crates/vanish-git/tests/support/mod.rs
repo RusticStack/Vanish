@@ -20,7 +20,7 @@ use vanish_git::{Git, GitOptions};
 
 mod recording;
 
-pub use recording::{Recording, Scenario};
+pub use recording::{Recording, Scenario, step_name};
 
 /// An empty file standing in for the user's global and system config.
 pub fn empty_config() -> &'static Path {

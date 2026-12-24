@@ -1,5 +1,4 @@
-//! Chats that settle by themselves, against a real store and dispatcher and a clock the tests
-//! move (`ThreadSettlementService.test.ts`, `PendingSettleScripts.test.ts`).
+//! Chats that settle by themselves, against a real store and dispatcher and a clock the tests move.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};

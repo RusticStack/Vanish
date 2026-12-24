@@ -1,9 +1,10 @@
 // The Git part of the card over a chat: its branch, what can be done, its changes, and the
 // project's other repositories.
-import { cleanup, computed, effect, signal, Text, untracked, View, type JSX } from "nsh";
+import { computed, Text, untracked, View, type JSX } from "nsh";
 import { Checkout, Git, type CheckoutState, type GitActionKind, type GitChanges, type GitLines, type GitPlace } from "vanish-native";
 import { DiffStat, findThread, type ChatRef } from "../../shell/api";
 import { openNewDiff } from "../../shell/files";
+import { useClock } from "../../shell/time";
 import { Button, cx, HoverCard, Icon, Menu, PanelChevron, PanelRow, Skeleton, Spinner, tooltip, type IconName, type MenuEntry } from "../../ui";
 import { gitDialog, initialize, run } from "./actions";
 import { BranchPicker } from "./branch-picker";
@@ -19,11 +20,7 @@ export const lasting = (from: number, to: number) => {
 };
 
 function Elapsed(props: { since: number }) {
-  const now = signal(Date.now());
-  effect(() => {
-    const timer = setInterval(() => now.set(Date.now()), 1000);
-    cleanup(() => clearInterval(timer));
-  });
+  const now = useClock(1000);
   return <Text class="shrink-0 text-2xs tabular-nums text-muted-foreground">{lasting(props.since, now())}</Text>;
 }
 

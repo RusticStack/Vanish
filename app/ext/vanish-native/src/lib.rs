@@ -23,7 +23,9 @@ mod composer;
 mod computers;
 mod connections;
 mod dev_servers;
+mod device;
 mod editors;
+mod elsewhere;
 mod family;
 mod files;
 mod git;
@@ -80,6 +82,7 @@ fn native(registry: &mut Registry) {
         .module::<prompt_links::PromptLinks>()
         .module::<editors::Editors>()
         .module::<new_project::NewProjects>()
+        .module::<elsewhere::Elsewhere>()
         .module::<pull_request::PullRequestChats>()
         .class::<new_project::ProjectClones>()
         .module::<sidebar::Sidebar>()
@@ -99,6 +102,7 @@ fn native(registry: &mut Registry) {
     orca::register(registry);
     chat::register(registry);
     composer::register(registry);
+    device::register(registry);
     files::register(registry);
     git::register(registry);
     preview::register(registry);
@@ -186,6 +190,8 @@ impl Live {
 
     /// Whether the app has the keyboard. Servers do less for a window that was left a while ago.
     pub fn set_focused(focused: bool) {
+        #[cfg(target_os = "android")]
+        android::set_in_front(focused);
         if let Some(client) = live::client() {
             client.set_focused(focused);
         }

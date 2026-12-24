@@ -1,6 +1,4 @@
-//! The pull requests of chats against a fake `gh` and a clock the tests move
-//! (`PullRequestSyncReactor.test.ts`, `PullRequestWatchReactor.test.ts`,
-//! `ThreadPullRequestService.test.ts`).
+//! The pull requests of chats against a fake `gh` and a clock the tests move.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;

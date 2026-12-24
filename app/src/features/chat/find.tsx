@@ -119,7 +119,7 @@ export function Find(props: { view: ChatView; /** The first row in view. */ firs
     return now.total === 0 ? "0/0" : `${now.at + 1}/${now.total}`;
   };
   return (
-    <View class="pointer-events-box-none absolute inset-x-3 top-3 items-end">
+    <View class="pointer-events-box-none absolute left-3 right-6 top-3 items-end">
       <View
         class={cx(
           "h-9 w-70 max-w-full select-none flex-row items-center gap-0.5 rounded-2xl border border-border bg-popover pr-1.5 shadow-lg",

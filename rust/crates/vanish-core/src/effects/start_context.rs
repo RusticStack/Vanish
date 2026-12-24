@@ -1,5 +1,5 @@
-//! What a turn start reads, and what follows from it (`ProviderTurnStartService.ts`). Every
-//! function here is synchronous and reads at most the rows it names.
+//! What a turn start reads, and what follows from it. Every function here is synchronous and reads
+//! at most the rows it names.
 
 use std::collections::{HashMap, HashSet};
 

@@ -1,6 +1,5 @@
 //! How tool calls are named on screen: Vanish's own tools, other MCP servers, and the tools whose
-//! input says more than their name (`t3McpToolPresentation.ts`, `mcpToolPresentation.ts`,
-//! `toolActivity.ts`, `toolOutput.ts`). Shared by the provider bridges.
+//! input says more than their name. Shared by the provider bridges.
 
 use std::sync::LazyLock;
 
@@ -85,6 +84,18 @@ pub const VANISH_TOOLS: &[&str] = &[
     "vanish_preview_close",
     "tool_search",
     "tool_call",
+    "device_list",
+    "device_open",
+    "device_close",
+    "device_screenshot",
+    "device_elements",
+    "device_tap",
+    "device_swipe",
+    "device_type",
+    "device_press",
+    "device_install",
+    "device_launch",
+    "device_logs",
 ];
 
 /// The names Vanish's MCP server goes by. Codex registers the `-direct` ones for tools kept out of

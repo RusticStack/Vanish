@@ -184,6 +184,11 @@ fn hostname() -> String {
     name.and_then(|name| some_text(&name)).unwrap_or_default()
 }
 
+/// What this computer calls itself.
+pub(crate) fn computer_name() -> String {
+    machine_label(&hostname())
+}
+
 fn machine_label(hostname: &str) -> String {
     if let Some(label) = std::env::var(LABEL_ENV)
         .ok()

@@ -1,4 +1,4 @@
-//! Cuts that count like JavaScript: limits of today's server are in UTF-16 code units. Package D.
+//! Cuts that count UTF-16 code units, the unit of the limits on texts.
 
 use unicode_segmentation::UnicodeSegmentation;
 

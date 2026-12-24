@@ -3,6 +3,7 @@ import { cleanup, computed, effect, keymap, signal, Text, untracked, View, type 
 import { currentWindow, focusedWindow } from "nsh/desktop";
 import { ChatFeed, Live, type ChatClock } from "vanish-native";
 import { chatKey, client, currentChat, findThread, focusRegion, focusWithin, navigate, registerCommands, registerRegion, replace, sameChat, setting, type ChatProps, type ChatRef, type Command } from "../../shell/api";
+import { longAway } from "../../shell/away";
 import { askedToFind } from "../../shell/find";
 import { Button, cx, EmptyState, Icon, onPhone } from "../../ui";
 import { announceTo } from "./announcer";
@@ -95,8 +96,8 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
   const width = signal(0);
   const height = signal(0);
   let area: ViewRef | null = null;
-  const selected = selection(view, () => area);
   const inside = focusWithin();
+  const selected = selection(view, () => area, inside.focused);
   if (!view.embedded) registerRegion("chat", () => area?.focus(), inside.focused);
   readWhileSeen(chat);
   const scrollKeys = { pageup: () => position()?.page(-1), pagedown: () => position()?.page(1), home: () => position()?.toStart(), end: () => position()?.toEnd() };
@@ -137,7 +138,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
       class="min-h-0 flex-1"
       onLayout={(event) => {
         width.set(event.bounds.size.width);
-        view.wide.set(Math.min(event.bounds.size.width - 2 * EDGE, chatColumn()) >= 592);
+        view.column.set(Math.min(event.bounds.size.width - 2 * EDGE, chatColumn()));
         height.set(event.bounds.size.height);
       }}
     >
@@ -185,7 +186,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
 
 export function Chat(props: ChatProps) {
   return (
-    <Each of={props.chat ? [props.chat] : []} key={chatKey}>
+    <Each of={props.chat && !longAway() ? [props.chat] : []} key={chatKey}>
       {(chat) => <Open chat={chat()} embedded={props.embedded ?? false} focused={props.focused ?? false} />}
     </Each>
   );

@@ -25,11 +25,13 @@ use vanish_core::store::Store;
 use vanish_core::supervise;
 use vanish_core::threads::Threads;
 use vanish_db::{Database, LockError, OwnerLock, Schema};
+use vanish_device::Devices;
 use vanish_git::checkpoint::Checkpoints;
 use vanish_github::clone::CloneTracker;
 use vanish_github::{GhProgram, GitHub};
 use vanish_http::secrets::{SecretError, SecretStore};
 use vanish_http::{Body, Limits, ListenError, ServerOptions};
+use vanish_launch::Launch;
 use vanish_machine::{Editors, HostResources, LocalServers, Processes};
 use vanish_mcp::host::Bridge;
 use vanish_mcp::sessions::ChatSessions;
@@ -53,6 +55,8 @@ use vanish_workflows::workflow::{self, Workflows};
 use vanish_workspace::identity::RepositoryIdentities;
 
 use crate::background::Background;
+#[cfg(target_os = "linux")]
+use crate::commands;
 use crate::core::Core;
 use crate::database::DatabaseCare;
 use crate::diffs::Diffs;
@@ -192,6 +196,8 @@ pub(crate) struct Server {
     pub(crate) threads: Threads,
     /// The browser of agents and the user.
     pub(crate) preview: Preview,
+    /// Android emulators and phones of this computer.
+    pub(crate) devices: Devices,
     /// Where that browser reaches the files the server shows; see `files_door`.
     pub(crate) files_origin: tokio::sync::OnceCell<String>,
     /// Set once the server listens.
@@ -217,10 +223,22 @@ pub(crate) struct Server {
     connections: AtomicU64,
     /// How many of them are open.
     pub(crate) connected: AtomicU32,
-    pub(crate) is_service: bool,
+    pub(crate) is_service: AtomicBool,
+    /// How this computer would start this server by itself. Nothing behind a socket file: the app
+    /// starts such a server over SSH.
+    pub(crate) launch: Option<Launch>,
 }
 
 impl Server {
+    /// Whether it goes on when the app quits.
+    pub(crate) fn goes_on_alone(&self) -> bool {
+        self.is_service.load(Ordering::Relaxed)
+            || self
+                .launch
+                .as_ref()
+                .is_some_and(|launch| launch.service().is_chosen())
+    }
+
     /// Runs background work until it is done or the server stops.
     pub(crate) fn spawn(&self, work: impl Future<Output = ()> + Send + 'static) {
         let stop = self.stop.clone();
@@ -415,6 +433,14 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         whose,
     } = prepared?;
     tracing::info!(version = VERSION, folder = %paths.base_dir.display(), "starting");
+    // Asked now: once an update replaced the file, Linux names a deleted one.
+    let program = std::env::current_exe().ok();
+    let launch = program.clone().map(|program| Launch {
+        program,
+        base_dir: paths.base_dir.clone(),
+        port: options.port,
+    });
+    let launch = launch.filter(|_| options.socket.is_none());
 
     let db = blocking({
         let path = paths.db_path.clone();
@@ -601,6 +627,13 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     #[cfg(target_os = "linux")]
     {
         terminals.agent_scopes = Some(Arc::clone(&scopes));
+        let script = program.as_deref().map_or(Ok(None), |program| {
+            commands::browser_script(program, &paths.base_dir, &paths.state_dir)
+        });
+        terminals.browser_command = script.unwrap_or_else(|error| {
+            tracing::warn!(%error, "pages that agents open do not go to Vanish's browser");
+            None
+        });
     }
     let terminals = TerminalManager::start(terminals).map_err(StartError::Terminals)?;
     let mut usage = vanish_usage::Config::new(
@@ -625,6 +658,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         #[cfg(target_os = "linux")]
         &scopes,
     );
+    let devices = crate::device::start(&paths, &settings);
     let stop = CancellationToken::new();
     let setup_scripts = SetupScripts::new(terminals.clone(), stop.clone());
     let core_host = CoreHost {
@@ -639,6 +673,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         assets: assets.clone(),
         terminals: terminals.clone(),
         preview: preview.clone(),
+        devices: devices.clone(),
         scheduled: scheduled.clone(),
         preparing,
         setup_scripts: setup_scripts.clone(),
@@ -755,6 +790,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         providers,
         threads,
         preview,
+        devices,
         files_origin: tokio::sync::OnceCell::new(),
         on_tailnet: OnceLock::new(),
         tools: Arc::default(),
@@ -808,7 +844,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         setups,
         connections: AtomicU64::new(1),
         connected: AtomicU32::new(0),
-        is_service: options.is_service,
+        is_service: AtomicBool::new(options.is_service),
+        launch,
     });
     watch_files(&server);
     // Before anybody can ask for a turn, or it would end what they just started.
@@ -878,6 +915,10 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         follow_deletions(server).await;
         Ok(())
     });
+    server.spawn(crate::device::follow_settings(
+        server.devices.clone(),
+        Arc::clone(&server.settings),
+    ));
     server.spawn({
         let preview = server.preview.clone();
         async move {
@@ -896,7 +937,16 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         #[cfg(unix)]
         Some(path) => {
             let door = vanish_http::Server::bind_socket(app, path, Limits::default())?;
-            (door, path.display().to_string(), None)
+            // For the commands. Port 0 is one that nobody else can take for a server to join.
+            let address = std::path::absolute(path)
+                .unwrap_or_else(|_| path.clone())
+                .display()
+                .to_string();
+            let state = RuntimeState {
+                origin: address.clone(),
+                ..RuntimeState::current(None, 0, Some(VERSION))
+            };
+            (door, address, published(&server, &state))
         }
         #[cfg(not(unix))]
         Some(_) => return Err(StartError::Tailscale("no socket files here".to_owned())),
@@ -916,10 +966,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             // Nobody could ask for it before.
             let _ = server.files_origin.set(address.clone());
             let _ = server.on_tailnet.set(door.on_tailnet());
-            let published = ownership::publish(&server.paths.runtime_state_path, &state)
-                .inspect_err(|error| tracing::warn!(%error, "could not publish the address"))
-                .ok();
-            (door, address, published)
+            (door, address, published(&server, &state))
         }
     };
 
@@ -955,6 +1002,13 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         owner,
         accounts,
     })
+}
+
+/// Says where the server listens, to programs of this computer.
+fn published(server: &Server, state: &RuntimeState) -> Option<Published> {
+    ownership::publish(&server.paths.runtime_state_path, state)
+        .inspect_err(|error| tracing::warn!(%error, "could not publish the address"))
+        .ok()
 }
 
 /// Vanish's own tools, for the agents of its chats.
@@ -1003,6 +1057,7 @@ fn agents_tools(
             machine: Arc::clone(&server.machine),
             secrets: Arc::clone(&server.secrets),
             preview: server.preview.clone(),
+            devices: server.devices.clone(),
             starts,
             descriptor,
             origin: bridge.is_none().then(|| address.to_owned()),

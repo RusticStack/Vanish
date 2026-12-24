@@ -1,5 +1,4 @@
 //! The real program, driven by the client the apps use.
-#![cfg(not(feature = "ts-client"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;

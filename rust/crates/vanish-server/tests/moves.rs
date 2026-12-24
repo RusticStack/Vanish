@@ -1,5 +1,4 @@
 //! Chats that move between two servers of one person, both the real program with the replay agent.
-#![cfg(not(feature = "ts-client"))]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 #[allow(dead_code, reason = "shared with the other tests")]
@@ -46,6 +45,10 @@ impl World {
             &["clone", "--quiet", source.to_str().unwrap(), "."],
         );
         git(&target, &["remote", "set-url", "origin", ORIGIN]);
+        // The servers run the Git of this computer, which may be set to change line ends.
+        for folder in [&source, &target] {
+            git(folder, &["config", "core.autocrlf", "false"]);
+        }
         here.peer().create_project(&source);
         there.peer().create_project(&target);
 

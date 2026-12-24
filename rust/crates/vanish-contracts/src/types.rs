@@ -252,12 +252,6 @@ impl<T> Redacted<T> {
     pub const fn expose(&self) -> &T {
         &self.0
     }
-
-    /// For the rules that normalise a secret while it is read.
-    #[cfg(feature = "legacy-client")]
-    pub(crate) const fn expose_mut(&mut self) -> &mut T {
-        &mut self.0
-    }
 }
 
 impl<T> std::fmt::Debug for Redacted<T> {

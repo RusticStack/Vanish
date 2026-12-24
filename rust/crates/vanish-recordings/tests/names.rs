@@ -17,7 +17,7 @@ const FOLDERS: [&str; 7] = [
 ];
 
 /// Files that may name T3 Code, and why.
-const ALLOWED: [(&str, &str); 10] = [
+const ALLOWED: [(&str, &str); 9] = [
     ("vanish-recordings/", "this is the translation"),
     (
         "vanish-settings/src/paths.rs",
@@ -47,10 +47,6 @@ const ALLOWED: [(&str, &str); 10] = [
     (
         "vanish-native/src/settings/licenses.json",
         "the license of T3 Code goes along",
-    ),
-    (
-        "vanish-client/tests/ts_server.rs",
-        "starts the TypeScript server",
     ),
 ];
 

@@ -1,6 +1,6 @@
-//! The effect `thread-title.generate` (`ThreadTitleRegenerationService.ts`): collect what a
-//! title is made from, ask the provider's program once, and report the outcome. The run itself
-//! is the host's; it is the one model call of this effect.
+//! The effect `thread-title.generate`: collect what a title is made from, ask the provider's
+//! program once, and report the outcome. The run itself is the host's; it is the one model call of
+//! this effect.
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -316,7 +316,7 @@ fn failure_message(detail: &str) -> String {
     format!("{kept}…")
 }
 
-/// Length as JavaScript counts it.
+/// Length in UTF-16 units.
 fn units(text: &str) -> usize {
     text.encode_utf16().count()
 }

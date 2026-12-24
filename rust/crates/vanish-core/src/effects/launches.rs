@@ -1,7 +1,7 @@
-//! When a delegated turn may start (`DelegateLaunches.ts`). Agents start children in batches; sent all
-//! at once they run an account into its limit together. So starts of one account queue here: a
-//! limit holds them until it resets, a refused request slows them down, and parents take turns.
-//! A turn the user starts never waits here.
+//! When a delegated turn may start. Agents start children in batches; sent all at once they run an
+//! account into its limit together. So starts of one account queue here: a limit holds them until
+//! it resets, a refused request slows them down, and parents take turns. A turn the user starts
+//! never waits here.
 //!
 //! Nothing runs in the background. Time that passed is made up for by the next call, and only
 //! starts that wait have a timer.

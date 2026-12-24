@@ -10,11 +10,11 @@ use vanish_core::testing::Fixture;
 const ACCEPTED: &[(&str, &str)] = &[
     (
         r##"{"type":"object","properties":{"a":{"type":"string"}},"additionalProperties":{"type":"number"}}"##,
-        "taken here: other properties of another type were a limit of the TypeScript library",
+        "taken here: other properties of another type were a limit of the original's library",
     ),
     (
         r##"{"anyOf":[{"type":"object","properties":{"a":{"type":"string"}}},{"type":"object","properties":{"b":{"type":"string"}}}],"allOf":[{"anyOf":[{"type":"object","required":["a"]},{"type":"object","required":["b"]}]}]}"##,
-        "taken here: overlapping unions were a limit of the TypeScript library",
+        "taken here: overlapping unions were a limit of the original's library",
     ),
     (
         r##"{"type":"object","required":["a"],"additionalProperties":false}"##,

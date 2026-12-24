@@ -14,7 +14,7 @@ import { Folders, LayoutCommands } from "./projects/folders";
 import { IconDialog } from "./projects/icon";
 import { forAll, projectOf, projectValue, type At } from "./projects/use";
 import { SettingRow } from "./row";
-import { scope, serverName, setScope } from "./scope";
+import { scope, serverInText, serverName, setScope } from "./scope";
 import { ScopeBar } from "./ScopeBar";
 import { AwayRow, LoadingRows, serversInView } from "./servers";
 import { settingsData } from "./source";
@@ -77,7 +77,7 @@ function AllProjects() {
               <If
                 when={connection().connected}
                 else={
-                  <SettingsGroup title={`Default actions on ${connection().label}`}>
+                  <SettingsGroup title={`Default actions on ${serverInText(server)}`}>
                     <AwayRow label={connection().label} />
                   </SettingsGroup>
                 }
@@ -85,7 +85,7 @@ function AllProjects() {
                 <Actions
                   server={server}
                   project={null}
-                  title={several() ? `Default actions on ${connection().label}` : "Default actions"}
+                  title={several() ? `Default actions on ${serverInText(server)}` : "Default actions"}
                   description="Every project has these actions until it gets a list of its own."
                 />
               </If>
@@ -164,7 +164,7 @@ function ThisProject(props: { at: At; details: ProjectInfo }) {
     const none = threads === "0 threads";
     const agreed = await confirm(
       one && left.length > 0
-        ? { title: `Remove ${name} from ${serverName(one.server)}?`, description: `${none ? `${one.path} goes` : `${one.path} and its ${threads} go`} from Vanish, the other checkouts stay. The files on the disk are not touched. This cannot be undone.`, confirmLabel: "Remove checkout", destructive: true }
+        ? { title: `Remove ${name} from ${serverInText(one.server)}?`, description: `${none ? `${one.path} goes` : `${one.path} and its ${threads} go`} from Vanish, the other checkouts stay. The files on the disk are not touched. This cannot be undone.`, confirmLabel: "Remove checkout", destructive: true }
         : one
           ? { title: `Remove ${name}?`, description: `${none ? "The project goes" : `The project and its ${threads} go`} from Vanish. The files on the disk are not touched. This cannot be undone.`, confirmLabel: "Remove project", destructive: true }
           : { title: `Remove ${name} everywhere?`, description: `${none ? `Its ${gone.length} checkouts go` : `Its ${gone.length} checkouts and ${threads} go`} from Vanish, on every server. The files on the disk are not touched. This cannot be undone.`, confirmLabel: "Remove all", destructive: true },
@@ -172,7 +172,7 @@ function ThisProject(props: { at: At; details: ProjectInfo }) {
     if (!agreed) return;
     // This page lives as long as its own checkout, which therefore goes last.
     for (const checkout of [...gone].sort((a, b) => Number(isThis(a)) - Number(isThis(b)))) {
-      const what = gone.length > 1 ? `Could not remove the project from ${serverName(checkout.server)}` : "Could not remove the project";
+      const what = gone.length > 1 ? `Could not remove the project from ${serverInText(checkout.server)}` : "Could not remove the project";
       if (!(await attempt(what, data.remove(checkout.server, checkout.project)))) return;
       setGroupingRule(checkout.checkout, null);
       if (isThis(checkout)) setScope(left[0] ? { server: left[0].server, project: left[0].project } : { server });

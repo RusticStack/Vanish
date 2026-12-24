@@ -258,7 +258,7 @@ impl Case {
     }
 }
 
-/// `tests/recovery_record/launches.test.ts` recorded what the original did in each case.
+/// The recording is what the original did in each case.
 #[tokio::test(start_paused = true)]
 async fn starts_go_when_they_did() {
     let cases = Fixture::load("launches").unwrap().cases;
@@ -396,7 +396,7 @@ impl World {
     }
 }
 
-/// `EffectWorker.test.ts`: "a 429 delays only that provider and retries rotate parents".
+/// A 429 delays only that provider, and retries rotate the parents.
 #[tokio::test(start_paused = true)]
 async fn a_refusal_delays_only_its_account_and_parents_take_turns() {
     let world = World::new(vec![instance("codex", true), instance("other", true)]);

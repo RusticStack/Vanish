@@ -1,4 +1,4 @@
-//! The outbox's writes (`EffectOutbox.ts`). Its reads are in [`super::reads`]. Package A.
+//! The outbox's writes. Its reads are in [`super::reads`].
 
 use vanish_contracts::{CommandId, DateTimeUtc, ThreadId};
 use vanish_db::rusqlite::{Connection, Row, ToSql, params, params_from_iter};

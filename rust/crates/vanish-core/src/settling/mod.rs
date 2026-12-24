@@ -1,5 +1,5 @@
-//! Chats that settle by themselves (`ThreadSettlementService.ts`): after quiet days, after their
-//! pull request was merged or closed, and delegates once their work is done.
+//! Chats that settle by themselves: after quiet days, after their pull request was merged or
+//! closed, and delegates once their work is done.
 //!
 //! There is no sweep. Each open chat has the next time at which it can become due, and nothing
 //! is read before that time unless something happens to the chat.

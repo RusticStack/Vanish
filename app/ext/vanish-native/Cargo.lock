@@ -2512,8 +2512,15 @@ checksum = "3db2be46835f013dd3f4fa7f5f7402c537787b54ebb6fe2b94bbdd7e2669bb7b"
 dependencies = [
  "bitflags 2.13.2",
  "memchr",
+ "pulldown-cmark-escape",
  "unicase",
 ]
+
+[[package]]
+name = "pulldown-cmark-escape"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "007d8adb5ddab6f8e3f491ac63566a7d5002cc7ed73901f72057943fa71ae1ae"
 
 [[package]]
 name = "pxfm"
@@ -3455,6 +3462,7 @@ dependencies = [
  "merman",
  "parking_lot",
  "percent-encoding",
+ "pulldown-cmark",
  "regex",
  "rusqlite",
  "serde",
@@ -3468,6 +3476,7 @@ dependencies = [
  "unicode-width",
  "url",
  "vanish-contracts",
+ "vanish-device-wire",
  "vanish-preview-wire",
  "vanish-rpc",
  "zip",
@@ -3497,9 +3506,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vanish-device-wire"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "url",
+]
+
+[[package]]
 name = "vanish-launch"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "serde",
  "serde_json",
  "thiserror 2.0.24",

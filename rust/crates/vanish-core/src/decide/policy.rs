@@ -1,5 +1,5 @@
-//! The live runtime policy (`RuntimePolicy.ts`), and the command rules of
-//! `CommandPolicy.ts`, which are private to the planners. Package C.
+//! The live runtime policy, and the rules about what a provider can do, which are private to the
+//! planners.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

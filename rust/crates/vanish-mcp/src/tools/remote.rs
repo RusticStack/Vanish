@@ -1,5 +1,5 @@
 //! Tools on the user's other computers, the tasks an agent has done there, and moving the chat to
-//! one of them (`PeerForwarding.ts`, `RemoteDelegation.ts`).
+//! one of them.
 
 use std::time::{Duration, Instant};
 
@@ -213,7 +213,8 @@ impl Call<'_> {
             .properties()
             .is_some_and(|all| all.contains_key("clientRequestId"));
         let own_key = arguments.contains_key("clientRequestId");
-        if takes_key && !own_key {
+        // A list takes the key as a filter.
+        if takes_key && !own_key && !self.tool.read_only {
             arguments.insert("clientRequestId".to_owned(), uuid().into());
         }
         if self.tool.name == WAIT {

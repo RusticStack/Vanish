@@ -1,4 +1,4 @@
-//! Project commands (`ProjectCommands.ts`): one event each, or a refusal.
+//! Project commands: one event each, or a refusal.
 
 use std::borrow::Cow;
 

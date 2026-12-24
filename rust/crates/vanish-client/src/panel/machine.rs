@@ -13,7 +13,7 @@ const HOUR: i64 = 60 * 60 * 1000;
 
 /// "840 B", "1.25 GB", "64.0 GB", "512 GB".
 #[allow(clippy::cast_precision_loss)]
-fn bytes(count: u64) -> String {
+pub(crate) fn bytes(count: u64) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
     if count < 1024 {
         return format!("{count} B");

@@ -1,6 +1,6 @@
-//! Replays what `CodexAdapter.ts` did in its own tests (`codex_record/`) against the Rust bridge:
-//! the same calls, the same messages from a fake app-server, and every request, answer and update
-//! compared in the order they happened.
+//! Replays what the original's Codex adapter did in its own tests against our bridge: the same
+//! calls, the same messages from a fake app-server, and every request, answer and update compared
+//! in the order they happened.
 //!
 //! `VANISH_CODEX_TEST` runs only the tests whose name contains it.
 
@@ -33,7 +33,7 @@ use vanish_core::model::{
 use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost};
 use vanish_core::sessions::mcp::{McpServer, McpSession, McpSessions, Reach};
 use vanish_core::store::Store;
-use vanish_core::testing::{FixedClock, FixedSettings, renamed};
+use vanish_core::testing::{FixedClock, FixedSettings};
 use vanish_db::Database;
 
 /// Virtual time a step may take; the clock is paused, so this costs nothing.
@@ -51,7 +51,7 @@ fn recording() -> Vec<(String, Vec<Value>)> {
     let mut tests: Vec<(String, Vec<Value>)> = Vec::new();
     let mut index = HashMap::new();
     for line in BufReader::new(GzDecoder::new(file)).lines() {
-        let line = renamed(&line.expect("a line"));
+        let line = line.expect("a line");
         let row: Value = serde_json::from_str(&line).expect("a JSON line");
         let name = row["t"].as_str().unwrap_or_default().to_owned();
         let at = *index.entry(name.clone()).or_insert_with(|| {
@@ -226,15 +226,15 @@ impl Matcher {
     }
 }
 
-/// Lists where an empty one and none are the same to every reader of the record: the contract
-/// types write some that TypeScript leaves out, and the other way around.
+/// Lists where an empty one and none are the same to every reader of the record: the contract types
+/// write some that the recording leaves out, and the other way around.
 fn defaulted(key: &str, value: &Value) -> bool {
     matches!(key, "pendingBackgroundTasks" | "options" | "issues")
         && (value.is_null() || value.as_array().is_some_and(Vec::is_empty))
 }
 
-/// The bridge's clock stands at the epoch here; the TypeScript tests moved theirs, and read the
-/// real one in other places. A recorded time Codex never sent is such a read.
+/// The bridge's clock stands at the epoch here; the recorded tests moved theirs, and read the real
+/// one in other places. A recorded time Codex never sent is such a read.
 fn clock_read(expected: &str, actual: &str, codex: &HashSet<i64>) -> bool {
     actual == "1970-01-01T00:00:00.000Z"
         && serde_json::from_value::<DateTimeUtc>(json!(expected))
@@ -1323,7 +1323,7 @@ impl Replay {
                 }
                 let expected = self.matcher.translate(&row["params"]);
                 let mut sent = frame["params"].clone();
-                // That test resumed a thread of no app thread; the port always has one.
+                // That test resumed a thread of no app thread; ours always has one.
                 if self
                     .test
                     .contains("without requesting history and reports startup phases")
@@ -1426,8 +1426,8 @@ impl Replay {
                     Some(actual) => actual,
                     None => self.next_update(s, &kind).await?,
                 };
-                // A steer that waited for a retried turn: the port records that turn first,
-                // the adapter the steer. Neither row refers to the other.
+                // A steer that waited for a retried turn: we record that turn first, the original
+                // the steer. Neither row refers to the other.
                 if kind == "steer.updated" && actual["providerTurn"]["status"] == "running" {
                     self.early.insert(s, actual);
                     actual = self.next_update(s, &kind).await?;
@@ -1479,8 +1479,8 @@ impl Replay {
     }
 }
 
-/// What the recording's own temporary folder held: the bytes the audio checks read, rebuilt
-/// as `CodexAdapter.test.ts` wrote them.
+/// What the recording's own temporary folder held: the bytes the audio checks read, rebuilt as the
+/// recorded test wrote them.
 fn attachment_bytes(test: &str, name: &str, size: u64) -> Vec<u8> {
     fn boxed(kind: &str, data: &[u8]) -> Vec<u8> {
         let mut out = u32::try_from(8 + data.len())
@@ -1598,7 +1598,7 @@ fn write_attachments(test: &str, rows: &[Value], folder: &std::path::Path) -> Re
     Ok(())
 }
 
-/// The model catalog the TypeScript test gave the adapter, where it matters.
+/// The model catalog the recorded test gave the adapter, where it matters.
 fn catalog(test: &str) -> Result<Vec<ServerProviderModel>, String> {
     let model = |extra: Value| {
         let mut model = json!({
@@ -1636,7 +1636,7 @@ fn catalog(test: &str) -> Result<Vec<ServerProviderModel>, String> {
     Ok(Vec::new())
 }
 
-/// Recorded behavior the port leaves to another part, or leaves out.
+/// Recorded behavior that is another part's here, or left out.
 fn left_out(test: &str) -> Option<&'static str> {
     if test.contains("MCP resource read") || test.contains("app's resource") {
         return Some("MCP app resource reads are left out: a plain tool row");
@@ -1770,8 +1770,8 @@ async fn replay(test: &str, rows: &[Value]) -> Result<(), String> {
         .filter_map(|recorded| recorded.server.as_mut())
         .flat_map(Server::unasked)
         .collect();
-    // The TypeScript adapter reads a child's model from a forked fiber with a raw request,
-    // which its test double records only when it runs before the test ends.
+    // The original reads a child's model beside the turn, and its test double records that request
+    // only when it goes out before the test ends.
     extra.retain(|request| !request.contains(r#""method":"thread/read""#));
     if extra.is_empty() {
         Ok(())
@@ -1780,9 +1780,8 @@ async fn replay(test: &str, rows: &[Value]) -> Result<(), String> {
     }
 }
 
-/// An imported chat another program may have open goes on in a copy and leaves the original
-/// alone; an import without that flag resumes the original. Not recorded: the TypeScript server
-/// had no such import.
+/// An imported chat another program may have open goes on in a copy and leaves the original alone;
+/// an import without that flag resumes the original. Not recorded: the original had no such import.
 #[test]
 fn an_imported_chat_open_elsewhere_is_forked_and_never_written() {
     let runtime = tokio::runtime::Builder::new_current_thread()

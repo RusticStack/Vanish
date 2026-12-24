@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/desktopBrowser.ts`.
-
 use crate::check::{self, Rule};
 use crate::de;
 use crate::json;

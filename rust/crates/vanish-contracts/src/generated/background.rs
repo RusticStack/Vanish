@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/background.ts`.
-
 use crate::check::{self, Rule};
 use crate::de;
 use crate::json;

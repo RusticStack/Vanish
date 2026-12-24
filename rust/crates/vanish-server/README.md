@@ -15,18 +15,21 @@ the Windows session and `POST /api/shutdown` from this PC end it.
 
 ## Modules
 
-| Module | Replaces (apps/server/src) |
+| Module | What it does |
 | --- | --- |
-| `cli`, `signals`, `session_end`, `logs`, `server` | `bin.ts`, `server.ts`, `serverRuntimeStartup.ts`, `bootstrap.ts`, `serverOwnership.ts`, `serverLogger.ts` |
-| `environment`, `lifecycle`, `methods/config` | `environment/ServerEnvironment.ts`, `serverLifecycleEvents.ts`, the config stream of `ws.ts` |
-| `methods/*`, `rpc` | `ws.ts` |
-| `routes`, `wrong_tokens` | `http.ts`, the webhook routes, assets and uploads |
-| `host/*` | the layers that join services in `server.ts`; each file implements the host trait of one crate over storage |
-| `host/secret_requests` | `secrets/SecretRequests.ts` |
-| `diffs` | `checkpointing/CheckpointDiffQuery.ts` |
-| `stopping` | `forceStopThread` and `stopWorkflow` of `ThreadManagementService.ts` |
-| `intake` | `orchestration-v2/ThreadMessageIntake.ts` |
-| `database` | `persistence/DatabaseStorage.ts`, pruning of old events |
+| `cli`, `signals`, `session_end`, `logs` | the command line, what tells the server to stop, its log |
+| `server` | one running server: what it is made of, the order it starts and stops in |
+| `core`, `disk`, `replay`, `login` | puts together the core and the projects on disk; which accounts are used; the environment of the login shell |
+| `environment`, `lifecycle`, `methods/config` | who this server is and what it can do, that it is ready, its config and settings |
+| `methods/*`, `rpc` | the method table and what answers each method |
+| `routes`, `wrong_tokens`, `preview` | the HTTP paths besides the socket: webhooks, `/mcp`, assets, uploads, the browser's streams; what a caller with a wrong token waits for |
+| `host/*` | each file implements the host trait of one crate over storage |
+| `host/secret_requests` | secrets a person gives an agent |
+| `diffs` | what the turns of a chat changed |
+| `stopping` | stops that go past a chat's own Stop button: its agent's process, one workflow of it |
+| `intake` | a person's command on its way to the dispatcher, with its uploads |
+| `repositories`, `background`, `awake` | which repository a project belongs to, whether anybody is looking, keeping the computer awake |
+| `database` | prunes old events and gives free pages back to the disk |
 
 ## Start and stop
 
@@ -34,7 +37,7 @@ Start: folders, owner lock, log, database, settings, hosts, tasks and workflows,
 Stop: the published address goes, the door closes, workflows close, background work, terminals, the
 log, the database, the lock. Whoever started the server can wait for the lock.
 
-`server.getQuitEffects` (not in the TypeScript server) tells the app what would stop with the server when
+`server.getQuitEffects` tells the app what would stop with the server when
 its last window closes. A server started with `--service` answers that it goes on.
 
 While nobody is connected and no chat works, only file watches and the next due task are waited for.
@@ -77,7 +80,7 @@ then the same as in a terminal.
 ## Other computers
 
 What servers of the same person do for each other is in `vanish-peers`, below `/api/peer/`. The app
-of a computer calls `peers.offer` and `peers.passOn` (not in the TypeScript server) on the server
+of a computer calls `peers.offer` and `peers.passOn` on the server
 there: the first lends it the app's way to an SSH server, the second hands on what that server says
 needs the user, so that a phone hears it over the one connection it has.
 
@@ -94,15 +97,16 @@ capability is announced only when its methods work (`environment`).
 
 | Methods | |
 | --- | --- |
-| `provider.chatgpt.handoff.subscribe` | nobody asks for it |
-| `server.listTextGeneratorModels` | dropped with the text generators that need a key |
-| `server.checkSecretSource` | dropped with secrets from password managers |
-| `mcpApps.*`, `subscribeHtmlPreviewTheme`, `device.*`, `subscribeDeviceState` | dropped: widgets and devices |
-| `peerLinks.*`, `threadHandoff.adopt`, `agentSessions.*` | dropped: linking computers, old imports |
-| `server.updateServer*`, `server.commitDesktopUpdate`, `server.getNpmRelease` | dropped: the app updates the server |
-| `server.getDatabaseStorage`, `server.reclaimDatabaseSpace` | dropped: the database gives its space back by itself |
-| `server.getTraceDiagnostics`, `server.checkOtlpEndpoint`, `server.prepareTriage`, `provider.uploadFeedback` | dropped: telemetry and triage |
-| `sourceControl.star`, `sourceControl.starred`, `workflows.about` | dropped with sign-in to GitHub, issues and pull request pages |
+| `provider.chatgpt.*` | later: a second ChatGPT profile |
+| `server.listTextGeneratorModels` | left out: there are no text generators that need a key |
+| `server.checkSecretSource` | left out: there are no secrets from password managers |
+| `tools.agentMcpServers` | left out: the files it reads can hold keys |
+| `mcpApps.*`, `subscribeHtmlPreviewTheme` | left out: widgets |
+| `peerLinks.*`, `threadHandoff.adopt`, `agentSessions.*` | left out: linking computers, imports other than Orca's |
+| `server.updateServer*`, `server.commitDesktopUpdate`, `server.getNpmRelease` | left out: the app updates the server |
+| `server.getDatabaseStorage`, `server.reclaimDatabaseSpace` | left out: the database gives its space back by itself |
+| `server.getTraceDiagnostics`, `server.checkOtlpEndpoint`, `server.prepareTriage`, `provider.uploadFeedback` | left out: telemetry and triage |
+| `sourceControl.star`, `sourceControl.starred`, `workflows.about` | left out: there is no sign-in to GitHub and no issue or pull request page |
 
-Dropped as a whole, with their methods: sign-in and sessions, guest links, relay, themes,
+Left out as a whole, and without a method: sign-in and sessions, guest links, relay, themes,
 publishing a repository, managed policy, voice.

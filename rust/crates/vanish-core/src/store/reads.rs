@@ -1,5 +1,5 @@
 //! Record reads on an open connection, for decisions, reactions, recovery and effects. Client
-//! queries have their own SQL in [`crate::read`]. Package A.
+//! queries have their own SQL in [`crate::read`].
 
 use std::borrow::Borrow;
 

@@ -291,68 +291,6 @@ impl Serialize for ProviderInstanceEnvironmentVariable {
     }
 }
 
-/// Host kinds travel in separate lists; decoded they are all in `hosts`.
-const HOST_LISTS: [(&str, &[&str]); 3] = [
-    ("hosts", &["local"]),
-    ("easHosts", &["eas"]),
-    ("simlockHosts", &["simlock"]),
-];
-
-fn host_kind(host: &Value) -> &str {
-    host.get("kind").and_then(Value::as_str).unwrap_or_default()
-}
-
-impl<'de> Deserialize<'de> for DeviceServiceState {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let mut value = Value::deserialize(deserializer)?;
-        let Value::Object(object) = &mut value else {
-            return Err(D::Error::custom("expected an object"));
-        };
-        let mut hosts = Vec::new();
-        for (field, kinds) in HOST_LISTS {
-            match object.shift_remove(field) {
-                Some(Value::Array(list)) => {
-                    if list.iter().any(|host| !kinds.contains(&host_kind(host))) {
-                        return Err(D::Error::custom(format_args!(
-                            "unexpected host kind in {field}"
-                        )));
-                    }
-                    hosts.extend(list);
-                }
-                None | Some(Value::Null) if field != "hosts" => {}
-                _ => return Err(D::Error::custom(format_args!("expected a list in {field}"))),
-            }
-        }
-        object.insert("hosts".to_owned(), Value::Array(hosts));
-        DeviceServiceState::deserialize(value).map_err(D::Error::custom)
-    }
-}
-
-impl Serialize for DeviceServiceState {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut value = DeviceServiceState::serialize(self, serde_json::value::Serializer)
-            .map_err(S::Error::custom)?;
-        if let Value::Object(object) = &mut value {
-            let hosts = match object.shift_remove("hosts") {
-                Some(Value::Array(hosts)) => hosts,
-                _ => Vec::new(),
-            };
-            let mut lists: [Vec<Value>; 3] = Default::default();
-            for host in hosts {
-                let kind = host_kind(&host);
-                let list = HOST_LISTS
-                    .iter()
-                    .position(|(_, kinds)| kinds.contains(&kind));
-                lists[list.unwrap_or_default()].push(host);
-            }
-            for ((field, _), list) in HOST_LISTS.into_iter().zip(lists) {
-                object.insert(field.to_owned(), Value::Array(list));
-            }
-        }
-        value.serialize(serializer)
-    }
-}
-
 /// An icon from another server; `None` for a kind this build does not draw.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReceivedProjectIcon(pub Option<ProjectIconOverride>);

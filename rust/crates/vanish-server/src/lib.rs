@@ -8,8 +8,10 @@ mod awake;
 mod background;
 pub mod cli;
 mod clock;
+mod commands;
 mod core;
 mod database;
+mod device;
 mod diffs;
 mod disk;
 mod environment;
@@ -31,8 +33,6 @@ mod repositories;
 mod routes;
 mod rpc;
 mod server;
-#[cfg(target_os = "linux")]
-mod service;
 #[cfg(windows)]
 mod session_end;
 mod signals;

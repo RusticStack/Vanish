@@ -1,5 +1,5 @@
 //! What the app of a computer does for the server next to it, which has no way of its own to
-//! servers that are reached over SSH. Not in the TypeScript contracts.
+//! servers that are reached over SSH.
 
 use serde::Serialize;
 
@@ -33,7 +33,7 @@ pub struct PassedAttention {
     pub sequence: u64,
     pub thread_id: ThreadId,
     pub title: String,
-    /// `finished`, `failed`, `approval`, `question` or `cleared`.
+    /// `finished`, `failed`, `limited`, `approval`, `question` or `cleared`.
     pub attention: String,
     pub text: String,
     /// On `cleared`: the sequence of the item it withdraws.
