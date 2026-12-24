@@ -3,6 +3,7 @@
 // would land.
 import { computed, signal, Text, untracked, View } from "nsh";
 import { attempt, setting, type ChatRef } from "../../shell/api";
+import { provideDraggedChat } from "../../shell/composer";
 import { cx } from "../../ui";
 import { act } from "./actions";
 import { sidebarData, type DropTarget } from "./data";
@@ -118,6 +119,12 @@ interface Way {
 
 const isKey = (value: unknown): value is string => typeof value === "string";
 const isFolder = (key: string) => untracked(() => sidebarData().row(key)).kind === "folder";
+
+// A thread can be dropped on a message too.
+provideDraggedChat((dragged) => {
+  const thread = isKey(dragged) ? untracked(() => sidebarData().row(dragged)).thread : null;
+  return thread ? { chat: { server: thread.server, thread: thread.thread }, title: thread.title } : null;
+});
 
 function drag(key: () => string, folder: boolean, way: Way) {
   return {

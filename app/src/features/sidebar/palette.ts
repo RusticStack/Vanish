@@ -2,7 +2,7 @@
 import { effect, untracked, type Accessor } from "nsh";
 import { chatKey, navigate } from "../../shell/api";
 import type { PaletteItem } from "../../ui";
-import { openThread } from "./actions";
+import { openHit, openThread } from "./actions";
 import { ago } from "./clock";
 import { sidebarData, type SearchHit } from "./data";
 import { draftIn, findEntry } from "./menus";
@@ -15,8 +15,12 @@ const IN_MESSAGES = 10;
 /** Next to threads that match, other groups show only their best few. */
 const BESIDE_THREADS = 3;
 
+// The threads on show, by their lines.
+let hits: readonly SearchHit[] = [];
+const idOf = (hit: SearchHit) => `thread:${chatKey(hit)}`;
+
 const threadItem = (group: string) => (hit: SearchHit): PaletteItem => ({
-  id: `thread:${chatKey(hit)}`,
+  id: idOf(hit),
   label: hit.title,
   detail: [hit.projectTitle, hit.pullRequest == null ? null : `#${hit.pullRequest}`, hit.time == null ? null : ago(hit.time, Date.now())].filter(Boolean).join(" · "),
   icon: "message-square",
@@ -24,7 +28,7 @@ const threadItem = (group: string) => (hit: SearchHit): PaletteItem => ({
   excerpt: hit.excerpt.length > 0 ? hit.excerpt : undefined,
 });
 
-export const recentThreads = () => sidebarData().recent(RECENT).map(threadItem("Recent threads"));
+export const recentThreads = () => (hits = sidebarData().recent(RECENT)).map(threadItem("Recent threads"));
 
 /** The projects a query finds. Choosing one opens its latest thread, or with `draft` a new one in it. */
 export const foundProjects = (query: string, group: string, kind: "project" | "draft" = "project"): PaletteItem[] =>
@@ -41,7 +45,7 @@ export const foundItems = (query: string, items: readonly PaletteItem[]): Palett
 
 /** Everything a query finds: what one can do, threads, projects, settings, then threads by their messages. */
 export function foundAnywhere(query: string, actions: readonly PaletteItem[], settings: readonly PaletteItem[]): PaletteItem[] {
-  const hits = sidebarData().search(query);
+  hits = sidebarData().search(query);
   const threads = hits.filter((hit) => hit.excerpt.length === 0).slice(0, THREADS);
   const messages = hits.filter((hit) => hit.excerpt.length > 0).slice(0, IN_MESSAGES);
   const some = (items: PaletteItem[]) => (threads.length > 0 ? items.slice(0, BESIDE_THREADS) : items);
@@ -71,8 +75,8 @@ export function openFound(id: string) {
   const key = id.slice(colon + 1);
   const kind = id.slice(0, colon);
   if (kind === "thread") {
-    const slash = key.indexOf("/");
-    return openThread({ server: key.slice(0, slash), thread: key.slice(slash + 1) });
+    const hit = hits.find((hit) => idOf(hit) === id);
+    return hit && openHit(hit);
   }
   const latest = kind === "project" ? sidebarData().latest(key) : null;
   if (latest) return openThread(latest);

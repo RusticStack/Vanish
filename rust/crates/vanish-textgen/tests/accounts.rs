@@ -49,7 +49,7 @@ async fn an_account_opens_as_its_own_program() {
     let settings = Arc::new(Settings::new(settings_path, secrets));
 
     let home_text = home.to_string_lossy().into_owned();
-    let env = ["HOME", "USERPROFILE", "LOCALAPPDATA"]
+    let env = ["HOME", "USERPROFILE", "LOCALAPPDATA", "PATH"]
         .map(|name| (name.to_owned(), home_text.clone()))
         .into_iter()
         .collect();
@@ -67,6 +67,7 @@ async fn an_account_opens_as_its_own_program() {
         profiles: path("profiles"),
         plans: path("plans"),
         replay: None,
+        only_in: Some(folder.path().to_owned()),
     };
     let accounts = ServerAccounts {
         providers: Providers::new(options, &settings.get().unwrap()),

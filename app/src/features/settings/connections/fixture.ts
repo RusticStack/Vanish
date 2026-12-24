@@ -12,7 +12,7 @@ const VERSION = "0.1.0";
 const machine = (id: string, kind: Machine["kind"], label: string, address: string, rest: Partial<Machine> = {}): Machine => ({
   id, kind, label, address,
   os: "linux", enabled: true, pinned: false, phase: "connected", activity: null, attempt: 0, retryAt: null,
-  diagnosis: null, version: VERSION, updateAvailable: false, managed: kind === "ssh", hint: null, ...rest,
+  diagnosis: null, version: VERSION, updateAvailable: false, managed: kind === "ssh", hint: null, icon: null, seenAs: null, ...rest,
 });
 
 const local = machine("local", "local", "This computer", "DESK", { os: "windows" });
@@ -20,10 +20,10 @@ const local = machine("local", "local", "This computer", "DESK", { os: "windows"
 function invented(now: number): Machine[] {
   return [
     local,
-    machine("laptop", "tailscale", "Harbor laptop", "harbor-laptop", { os: "windows" }),
+    machine("laptop", "tailscale", "Harbor laptop", "harbor-laptop", { os: "windows", seenAs: "laptop" }),
     machine("attic", "tailscale", "attic-server", "attic-server", { phase: "offline", version: null, enabled: false }),
     machine("tablet", "tailscale", "living-room-pc", "living-room-pc", { os: "windows", phase: "off", enabled: false, version: null, hint: "Vanish does not run there. Start it on that computer." }),
-    machine("build", "ssh", "build", "ada@build.harbor.example:2222", { pinned: true, version: "0.0.9", updateAvailable: true }),
+    machine("build", "ssh", "build", "ada@build.harbor.example:2222", { pinned: true, seenAs: "cloud", version: "0.0.9", updateAvailable: true }),
     machine("gpu", "ssh", "gpu-box", "ada@gpu.lantern.example", {
       phase: "reconnecting", attempt: 3, retryAt: now + 14_000,
       diagnosis: {
@@ -151,7 +151,8 @@ export function fixtureConnections(scenario: ConnectionsScenario = "content"): C
       if (enabled) void connect(id, ["Connecting…"]);
     },
     setPinned: async (id, pinned) => patch(id, { pinned }),
-    rename: async (id, label) => patch(id, { label }),
+    rename: async (id, label) => (id === local.id ? patch(id, { address: label || local.address }) : patch(id, { label })),
+    setIcon: async (id, icon) => patch(id, { icon }),
     retry: async (id) => {
       patch(id, { retryAt: null });
       await connect(id, ["Connecting…"]);

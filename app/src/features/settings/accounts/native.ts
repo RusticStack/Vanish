@@ -23,6 +23,7 @@ function account(value: NativeAccount): Account {
     name: value.name ?? providerLabels[provider],
     color: value.color ?? null,
     enabled: value.enabled,
+    offIn: value.offIn,
     defaultModel: value.defaultModel ?? null,
     builtIn: value.builtIn,
     changed: value.changed,
@@ -131,6 +132,7 @@ export function nativeAccounts(): AccountsData {
           return Accounts.removeModel(server, id, change.slug);
       }
     },
+    useInProject: (server, id, project, used) => Accounts.useInProject(server, id, project, used),
     setDefault: (server, id) => Accounts.setDefault(server, id),
     reset: (server, id) => Accounts.remove(server, id),
     remove: (server, id) => Accounts.remove(server, id),

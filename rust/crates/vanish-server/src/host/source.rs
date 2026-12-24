@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
+use vanish_contracts::{ProjectId, ThreadId};
 use vanish_core::model::{Error, SettingsSource as _};
 use vanish_git::branches::CreateRefInput;
 use vanish_git::broadcaster::Broadcaster;
@@ -32,6 +33,7 @@ use vanish_workspace::paths;
 use vanish_workspace::taskfolders::TaskFolders;
 
 use super::records::{Records, project_settings};
+use super::texts::Texts;
 use crate::background::Background;
 use crate::disk::Disk;
 use crate::rpc::blocking;
@@ -408,6 +410,7 @@ impl StatusHost for GitHost {
 pub(crate) struct Stacked<'a> {
     pub(crate) host: &'a GitHost,
     pub(crate) broadcaster: &'a Broadcaster<GitHost>,
+    pub(crate) texts: &'a Texts,
     pub(crate) cwd: String,
 }
 
@@ -476,13 +479,32 @@ impl StackedHost for Stacked<'_> {
     async fn generate_commit_message(
         &self,
         request: CommitMessageRequest<'_>,
-        _cancel: &CancellationToken,
+        cancel: &CancellationToken,
     ) -> Result<GeneratedCommitMessage, StackedError> {
-        Err(refused(
-            "GitManager.runStackedAction",
-            request.cwd,
-            "Writing commit messages is not available yet. Type a message and commit again.",
-        ))
+        let records = &self.host.records;
+        let thread = match request.thread_id.and_then(|id| ThreadId::new(id).ok()) {
+            Some(id) => records.thread(&id).await.ok().flatten(),
+            None => None,
+        };
+        let project = match (&thread, request.project_id) {
+            (Some(thread), _) => Some(thread.project_id.clone()),
+            (None, Some(id)) => ProjectId::new(id).ok(),
+            (None, None) => {
+                let root = request.cwd.to_string_lossy();
+                let projects = records.projects().await.unwrap_or_default();
+                let here = projects.into_iter().find(|project| project.workspace_root == root);
+                here.map(|project| project.project_id)
+            }
+        };
+        let chat = thread.as_ref().map(|thread| &thread.model_selection);
+        tokio::select! {
+            message = self.texts.commit_message(&request, project.as_ref(), chat) => message,
+            () = cancel.cancelled() => Err(refused(
+                "GitManager.runStackedAction",
+                request.cwd,
+                "The commit was cancelled.",
+            )),
+        }
     }
 
     async fn local_branch_names(

@@ -15,7 +15,9 @@ use vanish_contracts::{
     ServerProviderModel, ServerProviderUpdateRequiredModel, ServerProviderVersionAdvisory, lit,
 };
 
-use super::options::{self, choice, descriptors, flag, select, selected_flag, selected_text, toggle};
+use super::options::{
+    self, choice, descriptors, flag, select, selected_flag, selected_text, toggle,
+};
 use super::{Versions, custom_models, plain_model};
 use crate::{regex, version};
 
@@ -222,8 +224,14 @@ impl ClaudeCatalog {
             .collect();
         let custom = custom_models(custom);
         // The user's own model wins over a shipped nickname.
-        let taken: HashSet<String> = custom.iter().map(|entry| entry.slug.to_lowercase()).collect();
-        for aliases in models.iter_mut().filter_map(|entry| entry.model.aliases.as_mut()) {
+        let taken: HashSet<String> = custom
+            .iter()
+            .map(|entry| entry.slug.to_lowercase())
+            .collect();
+        for aliases in models
+            .iter_mut()
+            .filter_map(|entry| entry.model.aliases.as_mut())
+        {
             aliases.retain(|alias| !taken.contains(&alias.to_lowercase()));
         }
         for entry in custom {
@@ -280,7 +288,10 @@ impl ClaudeCatalog {
 
     /// All models, whatever version is installed.
     pub(crate) fn all(&self) -> Vec<ServerProviderModel> {
-        self.models.iter().map(|entry| entry.model.clone()).collect()
+        self.models
+            .iter()
+            .map(|entry| entry.model.clone())
+            .collect()
     }
 
     /// The models the installed version knows.
@@ -290,7 +301,11 @@ impl ClaudeCatalog {
             .iter()
             .filter(|entry| {
                 let versions = &entry.versions;
-                match (installed, &versions.min_version, &versions.max_version_exclusive) {
+                match (
+                    installed,
+                    &versions.min_version,
+                    &versions.max_version_exclusive,
+                ) {
                     (_, None, None) => true,
                     (None, _, _) => false,
                     (Some(installed), min, max) => {
@@ -320,7 +335,10 @@ impl ClaudeCatalog {
 
     /// Current models the installed version is too old for.
     #[must_use]
-    pub fn update_required(&self, installed: Option<&str>) -> Vec<ServerProviderUpdateRequiredModel> {
+    pub fn update_required(
+        &self,
+        installed: Option<&str>,
+    ) -> Vec<ServerProviderUpdateRequiredModel> {
         if installed.is_none() {
             return Vec::new();
         }
@@ -407,7 +425,8 @@ impl ClaudeCatalog {
                 continue;
             }
             let value_id = normal(slug);
-            let resolved = without_context_window(row.resolved_model.as_deref().unwrap_or_default());
+            let resolved =
+                without_context_window(row.resolved_model.as_deref().unwrap_or_default());
             let resolved_id = resolved.to_lowercase();
             let resolves_elsewhere = !resolved_id.is_empty()
                 && !shipped.contains(&resolved_id)
@@ -471,10 +490,11 @@ impl ClaudeCatalog {
             if own == wire {
                 continue;
             }
-            let Some(index) = self
-                .find(&own)
-                .and_then(|found| self.models.iter().position(|entry| std::ptr::eq(entry, found)))
-            else {
+            let Some(index) = self.find(&own).and_then(|found| {
+                self.models
+                    .iter()
+                    .position(|entry| std::ptr::eq(entry, found))
+            }) else {
                 continue;
             };
             if routed.models[index].api_model.is_none() {
@@ -497,7 +517,10 @@ impl ClaudeCatalog {
                 .map(str::to_owned),
             Some(entry) => {
                 let effort = choice(list, selections, "effort");
-                match effort.as_deref().and_then(|effort| entry.runtime.effort_map.get(effort)) {
+                match effort
+                    .as_deref()
+                    .and_then(|effort| entry.runtime.effort_map.get(effort))
+                {
                     Some(mapped) => mapped.clone(),
                     None => effort,
                 }
@@ -555,7 +578,9 @@ impl ClaudeCatalog {
     pub fn has_effort(&self, model: &str) -> bool {
         self.find(model)
             .and_then(|entry| entry.model.capabilities.as_ref())
-            .is_some_and(|capabilities| select(options::descriptors(Some(capabilities)), "effort").is_some())
+            .is_some_and(|capabilities| {
+                select(options::descriptors(Some(capabilities)), "effort").is_some()
+            })
     }
 }
 
@@ -564,7 +589,10 @@ pub(crate) fn with_own_models(
     models: Vec<ServerProviderModel>,
     own: &[CustomModelSetting],
 ) -> Vec<ServerProviderModel> {
-    let none = ModelCapabilities { option_descriptors: Some(Vec::new()), ..ModelCapabilities::default() };
+    let none = ModelCapabilities {
+        option_descriptors: Some(Vec::new()),
+        ..ModelCapabilities::default()
+    };
     let mut models = super::with_custom_models(models, own, Some(&none));
     for model in models.iter_mut().filter(|model| model.is_custom) {
         model.capabilities = model.capabilities.take().map(with_ultracode_switch);
@@ -595,7 +623,9 @@ impl EffortCap {
             models: models
                 .into_iter()
                 .flatten()
-                .filter_map(|(model, settings)| Some((model.clone(), level(settings.as_object()?)?)))
+                .filter_map(|(model, settings)| {
+                    Some((model.clone(), level(settings.as_object()?)?))
+                })
                 .collect(),
         };
         (cap != Self::default()).then_some(cap)
@@ -608,7 +638,11 @@ impl ClaudeCatalog {
     fn capped_model(&self, key: &str) -> Option<&str> {
         let key = key.trim().to_lowercase();
         let family = key.strip_suffix("[1m]").unwrap_or(&key);
-        let mut shipped = self.models.iter().map(|entry| &entry.model).filter(|model| !model.is_custom);
+        let mut shipped = self
+            .models
+            .iter()
+            .map(|entry| &entry.model)
+            .filter(|model| !model.is_custom);
         if is_family(family) {
             return shipped
                 .find(|model| model.aliases.iter().flatten().any(|alias| alias == family))
@@ -630,18 +664,25 @@ impl ClaudeCatalog {
             let cap = caps
                 .iter()
                 .filter_map(|cap| {
-                    let own = cap.models.iter().filter(|(key, _)| {
-                        self.capped_model(key) == Some(model.slug.as_str())
-                    });
+                    let own = cap
+                        .models
+                        .iter()
+                        .filter(|(key, _)| self.capped_model(key) == Some(model.slug.as_str()));
                     own.map(|(_, rank)| *rank).min().or(cap.all)
                 })
                 // The highest level is no limit.
                 .filter(|rank| *rank + 1 < EFFORTS.len())
                 .min();
-            let (Some(cap), Some(capabilities)) = (cap, &mut model.capabilities) else { continue };
-            let map = self.find(&model.slug).map(|entry| &entry.runtime.effort_map);
+            let (Some(cap), Some(capabilities)) = (cap, &mut model.capabilities) else {
+                continue;
+            };
+            let map = self
+                .find(&model.slug)
+                .map(|entry| &entry.runtime.effort_map);
             for descriptor in capabilities.option_descriptors.iter_mut().flatten() {
-                let ProviderOptionDescriptor::Select(select) = descriptor else { continue };
+                let ProviderOptionDescriptor::Select(select) = descriptor else {
+                    continue;
+                };
                 if select.id != "effort" {
                     continue;
                 }
@@ -651,7 +692,11 @@ impl ClaudeCatalog {
                     .filter_map(|option| Some((effort_rank(&option.id)?, &option.label)))
                     .filter(|(rank, _)| *rank <= cap)
                     .fold(None, |best: Option<(usize, &String)>, option| {
-                        if best.is_none_or(|best| option.0 > best.0) { Some(option) } else { best }
+                        if best.is_none_or(|best| option.0 > best.0) {
+                            Some(option)
+                        } else {
+                            best
+                        }
                     });
                 let Some((best, label)) = best.map(|(rank, label)| (rank, label.clone())) else {
                     continue;
@@ -663,7 +708,8 @@ impl ClaudeCatalog {
                         None => shown,
                     };
                     let (shown, runs) = (shown.or(sent), sent.or(shown));
-                    if shown.is_some_and(|rank| rank > best) && runs.is_some_and(|rank| rank > best) {
+                    if shown.is_some_and(|rank| rank > best) && runs.is_some_and(|rank| rank > best)
+                    {
                         option.label = format!("{} (capped to {label})", option.label);
                     }
                 }
@@ -689,16 +735,18 @@ fn effort_option(levels: &[String]) -> Option<ProviderOptionDescriptor> {
         description: None,
         is_default: None,
     }));
-    Some(ProviderOptionDescriptor::Select(SelectProviderOptionDescriptor {
-        id: "effort".to_owned(),
-        label: "Reasoning".to_owned(),
-        description: None,
-        r#type: lit::Select,
-        options: choices,
-        current_value: None,
-        prompt_injected_values: None,
-        role: None,
-    }))
+    Some(ProviderOptionDescriptor::Select(
+        SelectProviderOptionDescriptor {
+            id: "effort".to_owned(),
+            label: "Reasoning".to_owned(),
+            description: None,
+            r#type: lit::Select,
+            options: choices,
+            current_value: None,
+            prompt_injected_values: None,
+            role: None,
+        },
+    ))
 }
 
 /// Whether a project's own Claude settings can change which model a name stands for there. The
@@ -716,8 +764,11 @@ pub fn folder_changes_models(folder: &Path) -> bool {
             .iter()
             .any(|key| settings.get(key).is_some())
             || settings["env"].as_object().is_some_and(|env| {
-                env.keys()
-                    .any(|name| MODEL_VARIABLES.iter().any(|prefix| name.starts_with(prefix)))
+                env.keys().any(|name| {
+                    MODEL_VARIABLES
+                        .iter()
+                        .any(|prefix| name.starts_with(prefix))
+                })
             })
     })
 }

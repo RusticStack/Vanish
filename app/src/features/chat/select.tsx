@@ -1,10 +1,10 @@
 // What can be done with text selected in an answer: a bar beside the selection.
 import { signal, Text, View, type ViewRef } from "nsh";
-import { runCommand, type Command } from "../../shell/api";
+import { attempt, runCommand, type Command } from "../../shell/api";
 import { Button } from "../../ui";
 import { quote } from "./answer";
 import { openChat } from "./links";
-import { act, once, type ChatView } from "./view";
+import { once, type ChatView } from "./view";
 
 /** Longer texts are not quoted. */
 const LONGEST = 8000;
@@ -47,7 +47,7 @@ export function selection(view: ChatView, area: () => ViewRef | null) {
     if (said === null || said.length > LONGEST || !view.chat) return;
     area()?.clearSelection();
     let thread = "";
-    if (!(await act(view, "Could not start a side chat.", view.feed.fork(null, true).then((made) => (thread = made))))) return;
+    if (!(await attempt("Could not start a side chat", view.feed.fork(null, true, null).then((made) => (thread = made))))) return;
     quote({ server: view.chat.server, thread }, said);
     openChat(view, { thread, title: "Side chat" }, true);
   };

@@ -41,7 +41,7 @@ use crate::ids;
 use crate::model::{Command, EffectRequest, Error, EventBody, EventMeta, ServerCommand};
 use crate::store::reads;
 
-const DELIVERY_FAILED: &str = "T3 Code could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
+const DELIVERY_FAILED: &str = "Vanish could not confirm that your answer reached the agent. If the run stays stuck, stop it and try again.";
 const UNANSWERED: &str = "Answer each question before sending.";
 
 /// Plans the commands [`super::decide`] sends here.
@@ -376,7 +376,7 @@ pub(super) fn respond(plan: &mut PlanBuilder<'_>, command: &Respond) -> Result<(
                 request: EffectRequest::RuntimeRequestRespond {
                     provider_session_id: live.provider_session_id,
                     request_id: command.request_id.clone(),
-                    decision: command.decision.clone(),
+                    decision: command.decision,
                     feedback: command.feedback.clone(),
                     answers,
                 },
@@ -592,10 +592,9 @@ fn record_reply(
         (
             message_id(thread_id, "async-answer", &command.request_id)?,
             replies.join("\n\n"),
-            created_by.clone(),
+            *created_by,
             command
                 .creation_source
-                .clone()
                 .unwrap_or(OrchestrationV2CreationSource::Server),
         )
     } else {
@@ -610,8 +609,8 @@ fn record_reply(
         meta,
         EventBody::MessageUpdated(Box::new(OrchestrationV2ConversationMessage {
             notification: None,
-            created_by: created_by.clone(),
-            creation_source: creation_source.clone(),
+            created_by: created_by,
+            creation_source: creation_source,
             scheduled_task_id: None,
             follows_thread_selection: None,
             sender_thread_id: None,
@@ -700,7 +699,7 @@ fn close(
     let mut request = asked.request.clone();
     request.status = RequestStatus::Resolved;
     request.resolved_at = Some(now);
-    request.decision = command.decision.clone().or(request.decision);
+    request.decision = command.decision.or(request.decision);
     request.feedback = command.feedback.clone().or(request.feedback);
     request.answers = answers.cloned().or(request.answers);
     let mut meta = asked
@@ -774,7 +773,7 @@ fn send_answer(
     if command.created_by == Some(OrchestrationV2Actor::User)
         && let Some(source) = &command.creation_source
     {
-        message.creation_source = source.clone();
+        message.creation_source = *source;
     }
     message.attachments = command
         .attachments_by_question_id
@@ -1088,7 +1087,7 @@ fn record_secret(
         placeholder: placeholder.clone(),
         delivery: *delivery,
         fields: fields.clone(),
-        secret_status: secret_status.clone(),
+        secret_status: *secret_status,
     };
     if *secret_status == SecretStatus::Saved {
         unsnooze(plan, thread_id)?;
@@ -1199,7 +1198,7 @@ fn record_handoff(
         label: label.clone(),
         project_id: project_id.clone(),
         continuation_prompt: continuation_prompt.clone(),
-        handoff_status: handoff_status.clone(),
+        handoff_status: *handoff_status,
         accepted_environment_id: accepted_environment_id.clone(),
         accepted_label: accepted_label.clone(),
         accepted_handoff_id: None,
@@ -1303,11 +1302,11 @@ fn record_link(
         environment_id: environment_id.clone(),
         label: label.clone(),
         hint: hint.clone(),
-        requested_access: requested_access.clone(),
-        link_status: link_status.clone(),
+        requested_access: *requested_access,
+        link_status: *link_status,
         linked_environment_id: linked_environment_id.clone(),
         linked_label: linked_label.clone(),
-        linked_access: linked_access.clone(),
+        linked_access: *linked_access,
         failure: failure.clone(),
     };
     let linked = *link_status == LinkStatus::Linked;

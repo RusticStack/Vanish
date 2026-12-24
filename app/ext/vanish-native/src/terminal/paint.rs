@@ -255,16 +255,26 @@ fn pieces(
     mut width: impl FnMut(usize, &str) -> f32,
 ) -> Vec<Piece> {
     let mut out: Vec<Piece> = Vec::new();
+    // Runs leave out blanks, which need no cut: a space is a cell wide like the rest.
+    let blanks = |from: usize, to: usize, cells: u16| {
+        let between = row.text.get(from..to);
+        between
+            .is_some_and(|text| text.len() == usize::from(cells) && text.bytes().all(|b| b == b' '))
+    };
     let mut add = |piece: Piece| match out.last_mut() {
         Some(last)
             if last.width.is_none()
                 && piece.width.is_none()
+                && metrics.even[piece.font]
                 && (last.color, last.font) == (piece.color, piece.font)
-                && last.end == piece.start
-                && last.column + last.cells == piece.column =>
+                && blanks(
+                    last.end,
+                    piece.start,
+                    piece.column - last.column - last.cells,
+                ) =>
         {
             last.end = piece.end;
-            last.cells += piece.cells;
+            last.cells = piece.column + piece.cells - last.column;
         }
         _ => out.push(piece),
     };

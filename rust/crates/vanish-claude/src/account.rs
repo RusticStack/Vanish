@@ -79,6 +79,18 @@ pub fn expand_home(path: &str) -> PathBuf {
 }
 
 impl Account {
+    /// The user's home as the `claude` program of this account sees it. Without the variable the
+    /// program asks the system, which names the home of this process.
+    pub(crate) fn home(&self) -> PathBuf {
+        let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        self.inherited()
+            .remove(name)
+            .filter(|home| !home.trim().is_empty())
+            .map(PathBuf::from)
+            .or_else(home_dir)
+            .unwrap_or_default()
+    }
+
     /// The account kept in the folder the user typed; blank means the default account.
     #[must_use]
     pub fn in_folder(folder: &str) -> Self {
@@ -144,7 +156,7 @@ impl Account {
             .filter(|v| !v.trim().is_empty());
         let path = match inherited {
             Some(dir) => PathBuf::from(dir.trim()),
-            None => home_dir().unwrap_or_default().join(".claude"),
+            None => self.home().join(".claude"),
         };
         std::path::absolute(&path).unwrap_or(path)
     }

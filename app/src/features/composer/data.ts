@@ -46,7 +46,8 @@ export interface Model {
 /** A provider signed in with one account. */
 export interface ProviderInstance {
   instanceId: string;
-  driver: Provider;
+  /** Null for the replay agent, which has no mark. */
+  driver: Provider | null;
   label: string;
   /** Why its models cannot be used now: "Not signed in". */
   problem: string | null;

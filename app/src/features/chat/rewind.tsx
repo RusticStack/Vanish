@@ -1,37 +1,58 @@
 // "Edit from here": back to before a message, with or without its files.
 import { signal, untracked } from "nsh";
-import { draft, draftKey, setDraft } from "../../shell/api";
-import { Button, Dialog } from "../../ui";
-import { act, type ChatView } from "./view";
+import { attempt, draft, draftKey, focusRegion, putContext, setDraft, type DraftContext } from "../../shell/api";
+import { Button, Dialog, toast } from "../../ui";
+import type { ChatView } from "./view";
 
 export function RewindDialog(props: { view: ChatView }) {
-  const busy = signal(false);
+  // The button that was pressed.
+  const busy = signal<"chat" | "files" | null>(null);
+  const target = () => props.view.rewinding();
   const close = () => props.view.rewinding.set(null);
-  const go = async (files: boolean) => {
-    const target = props.view.rewinding();
-    if (!target) return;
-    busy.set(true);
-    const done = await act(props.view, "Could not go back to this message.", props.view.feed.rewind(target.turn, files));
-    busy.set(false);
+  const go = async (what: "chat" | "files") => {
+    const { chat, feed } = props.view;
+    const { message, turn } = untracked(target)!;
+    busy.set(what);
+    const done = await attempt(
+      "Could not go back to this message",
+      feed.rewind(message, turn, what === "files").then((back) => {
+        if (!chat) return;
+        // The message comes back to be changed, under what was typed since.
+        const key = draftKey({ chat, server: chat.server, projectId: null });
+        for (const part of back.parts) putContext(key, JSON.parse(part) as DraftContext);
+        setDraft(key, [untracked(() => draft(key)).trimEnd(), back.text].filter(Boolean).join("\n\n"));
+        if (back.kept.length > 0) {
+          toast({
+            type: "warning",
+            title: "Some repositories were not rewound",
+            description: `${back.kept.join(", ")} had no snapshot from before these turns, so ${back.kept.length === 1 ? "it keeps" : "they keep"} the changes. Check the uncommitted changes there.`,
+          });
+        }
+      }),
+    );
+    busy.set(null);
     close();
-    if (!done || !props.view.chat) return;
-    // The message comes back to be changed; what was typed since stays under it.
-    const key = draftKey({ chat: props.view.chat, server: props.view.chat.server, projectId: null });
-    setDraft(key, [target.text, untracked(() => draft(key))].filter(Boolean).join("\n\n"));
+    if (done && !props.view.embedded) focusRegion("composer");
   };
   return (
     <Dialog
-      open={props.view.rewinding() !== null}
+      open={target() !== null}
       onOpenChange={(open) => {
         if (!open && !busy()) close();
       }}
       title="Edit from here?"
-      description="Rewind chat to before this message. Your prompt returns to the composer. “Revert files too” also undoes your own edits."
+      description="Rewind chat to before this message. Your prompt and attachments return to the composer. “Revert files too” also undoes your own edits."
       footer={
         <>
-          <Button variant="outline" label="Cancel" disabled={busy()} onPress={close} />
-          <Button variant="destructive-outline" label="Revert files too" disabled={busy()} onPress={() => void go(true)} />
-          <Button label="Revert and keep changes" loading={busy()} onPress={() => void go(false)} />
+          <Button variant="outline" label="Cancel" disabled={busy() !== null} onPress={close} />
+          <Button
+            variant="destructive-outline"
+            label="Revert files too"
+            loading={busy() === "files"}
+            disabled={busy() !== null || !target() || !props.view.feed.rewindsFiles(target()!.turn)}
+            onPress={() => void go("files")}
+          />
+          <Button label="Revert and keep changes" loading={busy() === "chat"} disabled={busy() !== null} onPress={() => void go("chat")} />
         </>
       }
     />

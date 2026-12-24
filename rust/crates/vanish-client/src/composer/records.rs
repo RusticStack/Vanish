@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::links;
+use crate::contracts::ComposerContextRecord;
 use crate::{Id, ServerSnapshot};
 
 /// UTF-16 units of the title a new chat starts with.
@@ -212,6 +213,37 @@ pub fn message_text(
     (sent, context)
 }
 
+/// A sent message as the draft it was: its text without the links to what stands beside it, and
+/// those parts as a draft keeps them.
+#[must_use]
+pub fn draft_of(text: &str, records: &[ComposerContextRecord]) -> (String, Vec<Value>) {
+    let mut text = text.to_owned();
+    let mut parts = Vec::new();
+    for record in records {
+        let Ok(mut value) = serde_json::to_value(record) else {
+            continue;
+        };
+        let field = |name: &str| value[name].as_str().unwrap_or_default().to_owned();
+        let (kind, id, label) = (field("kind"), field("contextId"), field("label"));
+        let is_part = matches!(&*kind, "review-comment" | "terminal" | "mention");
+        // Files come back by themselves, and a chat stays a link in the text.
+        if !is_part && !matches!(&*kind, "image" | "file") {
+            continue;
+        }
+        text = text.replace(&links::context_link(&kind, &id, &label), "");
+        if is_part {
+            value["id"] = json!(id);
+            if kind == "review-comment" && value["fenceLanguage"].is_null() {
+                value["fenceLanguage"] = json!("diff");
+            }
+            parts.push(value);
+        }
+    }
+    let text = text.trim();
+    let text = if text == ONLY_FILES { "" } else { text };
+    (text.to_owned(), parts)
+}
+
 /// The title a new chat has until the server makes a better one.
 #[must_use]
 pub fn title_seed(text: &str, contexts: &[DraftContext], first_file: Option<&str>) -> String {
@@ -271,6 +303,14 @@ mod tests {
         let context: OrchestrationMessageContext =
             serde_json::from_value(context.unwrap()).unwrap();
         assert_eq!(context.records.len(), 2);
+
+        let (back, parts) = draft_of(&sent, &context.records);
+        assert_eq!(back, text);
+        let parts: Vec<DraftContext> = parts
+            .into_iter()
+            .map(|part| serde_json::from_value(part).unwrap())
+            .collect();
+        assert_eq!(parts, [excerpt()]);
     }
 
     #[test]

@@ -28,14 +28,19 @@ where
 pub fn refresh(folder: &Folder) {
     let folder = folder.clone();
     drop(folders::to_the_end(async move {
-        let input = VcsRefreshStatusInput {
-            cwd: folder.path.clone(),
-            local_only: None,
-            omit_result: Some(true),
-        };
-        // The subscription says what is wrong with the folder.
-        let _ = ask::<methods::VcsRefreshStatus>(&folder.server, input).await;
+        read_again(&folder, false).await;
     }));
+}
+
+/// The same, over once the server has read it. With `local_only` the remote is not asked.
+pub async fn read_again(folder: &Folder, local_only: bool) {
+    let input = VcsRefreshStatusInput {
+        cwd: folder.path.clone(),
+        local_only: local_only.then_some(true),
+        omit_result: Some(true),
+    };
+    // The subscription says what is wrong with the folder.
+    let _ = ask::<methods::VcsRefreshStatus>(&folder.server, input).await;
 }
 
 /// The files that differ from the last commit.

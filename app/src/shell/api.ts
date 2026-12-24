@@ -19,7 +19,7 @@ export { Placeholder } from "./Placeholder";
 export { attempt, liveList, liveText, liveValue, type LiveList } from "./live";
 export { focusRegion, registerRegion, type Region } from "./regions";
 export { clockTime, timeAgo } from "./time";
-export { codeFont, promptFont, terminalFont, type TextFont } from "./appearance";
+export { chatWidths, codeFont, promptFont, terminalFont, type TextFont } from "./appearance";
 export { settingsDetails, settingsLabel, settingsNav } from "./settings-nav";
 export { deviceDefaults, setSetting, setting, ZOOM, type DeviceSettings } from "./settings";
 
@@ -39,4 +39,6 @@ export interface ChatProps {
   projectId: string | null;
   /** It stands in the right panel, beside the main chat. */
   embedded?: boolean;
+  /** The keyboard is in it or in its composer, so shortcuts mean this chat. Only for one in the panel. */
+  focused?: boolean;
 }
