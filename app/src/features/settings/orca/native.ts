@@ -46,14 +46,22 @@ export function nativeOrca(): OrcaData {
   /** Ends when everything has an outcome, or with `stop`. */
   const run = (move: OrcaMove, before: number) =>
     new Promise<void>((done, fail) => {
-      const follow = (state: ReturnType<OrcaMove["now"]>) => {
+      let over = false;
+      const follow = () => {
+        // Called once more on its way, the move may be gone already.
+        if (over) return;
+        const state = move.now();
         progress.set({ done: before + state.done, total: before + state.total });
+        over = state.finished || !!state.failure;
         if (state.failure) fail(new Error(state.failure));
         else if (state.finished) done();
       };
-      stop = done;
+      stop = () => {
+        over = true;
+        done();
+      };
       move.onChange(follow);
-      follow(move.now());
+      follow();
     });
 
   return {

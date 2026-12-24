@@ -12,7 +12,8 @@ function serverSetting(server: () => string, path: string) {
   const state = signal<Setting | null>(serverSettings().now({ server: untracked(server) }, path));
   // The listener goes with this run of the effect, when another computer is chosen.
   effect(() => {
-    ServerSettings.onChange({ server: server() }, path, state.set);
+    const scope = { server: server() };
+    ServerSettings.onChange(scope, path, () => state.set(ServerSettings.now(scope, path)));
   });
   return {
     value: () => state()?.value ?? null,
