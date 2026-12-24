@@ -68,6 +68,7 @@ export function QuitDialog() {
   return (
     <Dialog
       open={asking() !== null}
+      size="lg"
       title={asking() === 1 ? "An agent is still working" : `${asking() ?? 0} agents are still working`}
       description="They can go on without the window. Open Vanish again to see what they did."
       onOpenChange={(open) => {

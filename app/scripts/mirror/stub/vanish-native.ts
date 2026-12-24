@@ -1,14 +1,11 @@
 // Stand-in for the Rust module, only for quick looks at the screens.
 export * from "./types";
-import type { ConnectionsModule, FontsModule, DiagnosticsModule, LiveModule, ProjectsModule, SampleServer, ServerSettingsModule, Setting, SettingsScope, ThreadsModule } from "./types";
+export * from "./native";
+import type { FontsModule, DiagnosticsModule, SampleServer, ServerSettingsModule, Setting, SettingsScope } from "./types";
 import { defaults } from "./defaults";
 
 const none = () => () => {};
-export const Live: LiveModule = { fixtures: () => true, start() {}, run: async () => {}, stop() {} };
-export const Connections: ConnectionsModule = { now: () => [], onChange: none, retry() {} };
-export const Projects: ProjectsModule = { now: () => [], onChange: none };
 export const Diagnostics = { start: () => ({ uncleanEnd: false }), openLog() {}, ended() {}, recent: async () => () => ({ lines: [] }), note() {} } as DiagnosticsModule;
-export const Threads = { keys: () => [], row: () => null, onChange: none, waiting: () => 0, onWaiting: none } as unknown as ThreadsModule;
 
 const projectKeys = new Set(["worktreeCleanup", "storageCleanup.worktreeOnDelete", "storageCleanup.worktreeOnMerge", "storageCleanup.worktreeAfterDays", "storageCleanup.worktreeSettledAfterDays", "storageCleanup.worktreeUnchanged", "storageCleanup.worktreeKeepWhen", "defaultModelSelection", "defaultRuntimeMode", "defaultThreadEnvMode", "newWorktreesStartFromOrigin", "worktreeSubmodules", "defaultAutoPull", "branchNamingMode", "branchNamePrefix", "branchNameInstructions", "enableAgentBrowserAccess", "defaultProjectScripts", "sidebarAutoSettleAfterDays", "sidebarAutoSettleOnMerge", "sidebarAutoSettleKeepPullRequests", "snoozeLimitedThreads", "autoResumeLimitedThreads", "sourceControlWritingStyle.mode", "sourceControlWritingStyle.instructions", "sourceControlWriterModelSelection", "textGenerationModelSelection", "threadTitleInstructions", "responseStreamingMode", "promptSuggestionsEnabled", "mcpServers", "disabledSkills"]);
 let servers: SampleServer[] = [{ server: "local", settings: {}, away: false }];
