@@ -8,6 +8,7 @@ pub mod claude;
 pub mod codex;
 pub mod compat;
 pub mod env;
+mod facts;
 pub mod install;
 pub mod instances;
 pub mod maintenance;

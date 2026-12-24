@@ -17,6 +17,7 @@ use vanish_client::{Client, CommandError, ProjectShell, ServerChanges, ServerKey
 
 use super::area::{self, Area, At};
 use crate::live;
+use crate::pictures::{self, Place};
 
 /// How many pictures a search shows.
 const PICTURES: u64 = 200;
@@ -225,17 +226,58 @@ fn threads<'a>(
     })
 }
 
+/// The address of the picture a project brings along. When nobody asked for it yet, the server is
+/// asked, and `then` runs once it has answered.
+pub fn picture(
+    server: &ServerKey,
+    folder: &str,
+    chosen: Option<String>,
+    then: impl FnOnce() + 'static,
+) -> Option<String> {
+    let place = Place {
+        server: server.clone(),
+        folder: folder.to_owned(),
+        chosen,
+    };
+    let known = pictures::known(std::slice::from_ref(&place));
+    if known.open {
+        // A page that closes must not end it: others wait for the same answer.
+        Owner::detached().run(|| {
+            spawn(async move {
+                pictures::look_for(vec![place.clone()]).await;
+                if !pictures::known(&[place]).open {
+                    then();
+                }
+            });
+        });
+    }
+    known.url
+}
+
 fn read(client: &Client, at: &At, _: &()) -> Option<ProjectInfo> {
     let project = shell(client, at)?;
     let server = client.server(&at.server)?;
     let count = threads(server.chats.threads.values(), project.id.as_str()).count();
     let icon = project.project_icon.as_ref().and_then(Option::as_ref);
+    let mark = icon.and_then(|icon| icon.0.as_ref()).map(ChosenMark::from);
+    let file = project.favicon_path.clone().flatten();
+    let picture = if mark.is_some() {
+        None
+    } else {
+        let at = at.clone();
+        picture(
+            &at.server.clone(),
+            &project.workspace_root,
+            file.clone(),
+            move || area::change(&DETAILS, &at, |()| {}),
+        )
+    };
     Some(ProjectInfo {
         title: project.title.clone(),
         path: project.workspace_root.clone(),
-        mark: icon.and_then(|icon| icon.0.as_ref()).map(ChosenMark::from),
-        file: project.favicon_path.clone().flatten(),
-        picture: None,
+        mark,
+        file,
+        picture,
         pinned: project.pinned_at.as_ref().is_some_and(Option::is_some),
         archived: project.archived_at.as_ref().is_some_and(Option::is_some),
         threads: u32::try_from(count).unwrap_or(u32::MAX),

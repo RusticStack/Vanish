@@ -18,7 +18,10 @@ pub struct Archived {
 struct Project {
     id: String,
     title: String,
+    folder: String,
     icon: Option<ProjectIconOverride>,
+    /// The picture somebody chose in the folder.
+    favicon: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,7 +64,9 @@ impl Archived {
         let projects = snapshot.projects.into_iter().map(|project| Project {
             id: project.id.as_str().to_owned(),
             title: project.title,
+            folder: project.workspace_root,
             icon: project.project_icon.flatten().and_then(|icon| icon.0),
+            favicon: project.favicon_path.flatten(),
         });
         Self {
             projects: projects.collect(),
@@ -142,7 +147,10 @@ pub enum Row {
         id: String,
         title: String,
         place: Option<String>,
+        folder: String,
         icon: Option<ProjectIconOverride>,
+        /// The picture somebody chose in the folder.
+        favicon: Option<String>,
     },
     Thread {
         server: String,
@@ -190,7 +198,9 @@ pub fn rows(places: &[Place<'_>], project: Option<&str>, query: &str) -> (Vec<Ro
                 id: of.id.clone(),
                 title: of.title.clone(),
                 place: place.label.map(str::to_owned),
+                folder: of.folder.clone(),
                 icon: of.icon.clone(),
+                favicon: of.favicon.clone(),
             });
             let last = found.len() - 1;
             rows.extend(found.into_iter().enumerate().map(|(index, thread)| Row::Thread {
@@ -240,7 +250,9 @@ mod tests {
         let project = |id: &str, title: &str| Project {
             id: id.to_owned(),
             title: title.to_owned(),
+            folder: String::new(),
             icon: None,
+            favicon: None,
         };
         Archived {
             projects: vec![project("api", "Harbor API"), project("web", "Harbor web")],

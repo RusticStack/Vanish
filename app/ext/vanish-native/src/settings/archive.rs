@@ -9,7 +9,7 @@ use vanish_client::settings::archive::{self, Archived, Place, Row};
 use vanish_client::{ChatKey, Changes, Client, Phase, ServerKey, ServerSnapshot, ThreadCommand};
 
 use super::SettingsScope;
-use super::projects::ChosenMark;
+use super::projects::{self, ChosenMark};
 use crate::live::{self, Listening};
 
 /// A line of the page: a project, or a thread below it.
@@ -171,7 +171,7 @@ fn view(state: &State, client: &Client, scope: &SettingsScope, query: &str) -> A
         .map(|(server, _)| {
             let tags = archive::hidden_tags(server.config.as_deref());
             let is_hidden = move |thread: &str| has_tag(server, thread, &tags);
-            (|thread: &str| is_live(server, thread), is_hidden)
+            (move |thread: &str| is_live(server, thread), is_hidden)
         })
         .collect();
     let places: Vec<_> = seen
@@ -216,9 +216,20 @@ impl From<Row> for ArchivedRow {
                 id,
                 title,
                 place,
+                folder,
                 icon,
+                favicon,
             } => Self {
                 key: format!("{server}/project/{id}"),
+                picture: if icon.is_none() {
+                    projects::picture(&ServerKey::new(&server), &folder, favicon, || {
+                        if let Some(client) = live::client() {
+                            post(&client);
+                        }
+                    })
+                } else {
+                    None
+                },
                 server,
                 title,
                 place,

@@ -27,6 +27,7 @@ export * from "./menu";
 export * from "./palette";
 export * from "./popover";
 export * from "./progress";
+export * from "./editor-icon";
 export * from "./provider-icon";
 export * from "./radio";
 export * from "./row";

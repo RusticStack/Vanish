@@ -32,7 +32,7 @@ pub struct Receipt {
 }
 
 /// A command on one thread.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ThreadCommand {
     Archive,
     Unarchive,
@@ -69,6 +69,8 @@ pub enum ThreadCommand {
     Rename {
         title: String,
     },
+    /// Asks the server to write a new title.
+    RegenerateTitle,
     SetModelSelection(ModelSelection),
     SetRuntimeMode(RuntimeMode),
     SetInteractionMode(ProviderInteractionMode),
@@ -197,6 +199,10 @@ impl ThreadCommand {
             }
             Self::MarkUnread => ("thread.mark-unread", json!({})),
             Self::Rename { title } => ("thread.metadata.update", json!({ "title": title })),
+            Self::RegenerateTitle => (
+                "thread.metadata.update",
+                json!({ "regenerateTitle": true }),
+            ),
             Self::SetModelSelection(selection) => (
                 "thread.model-selection.set",
                 json!({ "modelSelection": selection }),
@@ -821,6 +827,7 @@ mod tests {
             ThreadCommand::Rename {
                 title: "t".to_owned(),
             },
+            ThreadCommand::RegenerateTitle,
             ThreadCommand::SetModelSelection(selection.clone()),
             ThreadCommand::SetRuntimeMode(RuntimeMode::FullAccess),
             ThreadCommand::SetInteractionMode(ProviderInteractionMode::Plan),
