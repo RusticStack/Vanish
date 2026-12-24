@@ -2,8 +2,8 @@
 
 use url::Url;
 use vanish_contracts::{
-    HttpQuotaResponse, NoHubAccounts, SecretReference, ServerSettings, SettingsSecretValue,
-    UsageLimitSourceConfig, UsageLimitSourceSnapshot, lit,
+    HttpQuotaResponse, NoHubAccounts, ServerSettings, UsageLimitSourceConfig,
+    UsageLimitSourceSnapshot, lit,
 };
 
 use crate::{http, time};
@@ -25,11 +25,8 @@ fn label(id: &str, config: &UsageLimitSourceConfig, url: Option<&Url>) -> String
     host.unwrap_or_else(|| fallback.unwrap_or("Usage limit source").to_owned())
 }
 
-/// Reads every enabled source once. `secret` resolves a reference of the settings.
-pub(crate) fn read(
-    settings: &ServerSettings,
-    secret: impl Fn(&SecretReference) -> Option<String> + Sync,
-) -> Vec<UsageLimitSourceSnapshot> {
+/// Reads every enabled source once.
+pub(crate) fn read(settings: &ServerSettings) -> Vec<UsageLimitSourceSnapshot> {
     let one = |id: &vanish_contracts::UsageLimitSourceId, config: &UsageLimitSourceConfig| {
         let url = Url::parse(&config.url).ok();
         let web = url
@@ -37,8 +34,8 @@ pub(crate) fn read(
             .filter(|url| matches!(url.scheme(), "http" | "https"));
         // A token or query can scope the data and neither may reach clients, so only an
         // anonymous bare address names a source that environments share.
-        let anonymous =
-            matches!(&config.management_key, SettingsSecretValue::Text(key) if key.is_empty());
+        let key = &config.management_key;
+        let anonymous = key.is_empty();
         let endpoint = web
             .filter(|url| anonymous && url.query().is_none_or(str::is_empty))
             .map(|url| format!("{}{}", url.origin().ascii_serialization(), url.path()));
@@ -52,19 +49,12 @@ pub(crate) fn read(
             quota_accounts: None,
             error: None,
         };
-        let key = match &config.management_key {
-            SettingsSecretValue::Text(key) => Some(key.clone()),
-            SettingsSecretValue::SecretReference(reference) => {
-                secret(reference).filter(|key| !key.is_empty())
-            }
-        };
-        let answer = match (web, key) {
-            (Some(url), _) if !url.username().is_empty() || url.password().is_some() => {
+        let answer = match web {
+            Some(url) if !url.username().is_empty() || url.password().is_some() => {
                 Err("Invalid HTTP quota source URL.")
             }
-            (None, _) => Err("Invalid HTTP quota source URL."),
-            (Some(_), None) => Err("Could not resolve the quota source token."),
-            (Some(url), Some(key)) => {
+            None => Err("Invalid HTTP quota source URL."),
+            Some(url) => {
                 let bearer = format!("Bearer {key}");
                 let mut headers = vec![("accept", "application/json")];
                 if !key.is_empty() {

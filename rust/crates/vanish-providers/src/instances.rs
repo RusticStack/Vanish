@@ -6,7 +6,7 @@ use indexmap::IndexMap;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use vanish_contracts::{
-    AntigravitySettings, ClaudeSettings, CodexSettings, CustomModelSetting, EnvironmentValue,
+    AntigravitySettings, ClaudeSettings, CodexSettings, CustomModelSetting,
     ProviderDriverKind, ProviderInstanceConfig, ProviderInstanceId, ServerSettings,
 };
 
@@ -200,10 +200,6 @@ pub enum Unusable {
     UnknownDriver(String),
     #[error("Invalid config for instance '{id}': {detail}")]
     Invalid { id: String, detail: String },
-    #[error(
-        "Could not read {0} from its secret provider. Enter the value itself in this provider's settings."
-    )]
-    SecretReference(String),
 }
 
 impl Instance {
@@ -227,19 +223,6 @@ impl Instance {
         let enabled = config.enabled != Some(false)
             && inner != Some(false)
             && config.enabled.unwrap_or_else(|| settings.enabled());
-        // A blank credential would fail later with a worse error, or let an inherited one in.
-        if enabled {
-            let missing: Vec<&str> = config
-                .environment
-                .iter()
-                .flatten()
-                .filter(|variable| matches!(variable.value, EnvironmentValue::Secret(_)))
-                .map(|variable| variable.name.as_str())
-                .collect();
-            if !missing.is_empty() {
-                return Err(Unusable::SecretReference(missing.join(", ")));
-            }
-        }
         Ok(Self {
             id: id.clone(),
             driver,

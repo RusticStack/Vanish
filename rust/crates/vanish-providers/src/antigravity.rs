@@ -20,7 +20,7 @@ use vanish_contracts::{
     SelectProviderOptionDescriptorRole, ServerProvider, ServerProviderAuth,
     ServerProviderAuthStatus as Auth, ServerProviderModel, ServerProviderSetup,
     ServerProviderSkill, ServerProviderSlashCommand, ServerProviderSlashCommandInput,
-    ServerProviderState as State, SettingsSecretValue, lit,
+    ServerProviderState as State, lit,
 };
 
 use crate::env::{self, Env};
@@ -100,16 +100,9 @@ pub struct RefreshError {
     source: Option<Error>,
 }
 
-fn secret(value: &SettingsSecretValue) -> &str {
-    match value {
-        SettingsSecretValue::Text(text) => text.trim(),
-        SettingsSecretValue::SecretReference(_) => "",
-    }
-}
-
 /// How the settings say to sign in, or what is missing in them.
 fn sign_in(settings: &AntigravitySettings) -> Result<SignIn, String> {
-    let key = ApiKey::new(secret(&settings.api_key)).ok();
+    let key = ApiKey::new(settings.api_key.trim()).ok();
     let (project, location) = (settings.gcp_project.trim(), settings.gcp_location.trim());
     let has_project = !project.is_empty() && !location.is_empty();
     match settings.auth_method {

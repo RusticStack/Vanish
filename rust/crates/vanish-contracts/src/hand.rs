@@ -213,19 +213,14 @@ impl Serialize for ModelSelection {
     }
 }
 
-/// The value of a provider environment variable: the text, or where to read it.
-#[derive(Debug, Clone, PartialEq)]
-pub enum EnvironmentValue {
-    Text(String),
-    Secret(SecretReference),
-}
-
 /// One variable of a provider instance.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProviderInstanceEnvironmentVariable {
     pub name: String,
-    pub value: EnvironmentValue,
+    pub value: String,
     pub sensitive: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub value_redacted: Option<bool>,
 }
 
@@ -239,8 +234,6 @@ impl<'de> Deserialize<'de> for ProviderInstanceEnvironmentVariable {
             sensitive: Option<bool>,
             #[serde(default, deserialize_with = "de::some")]
             value_redacted: Option<bool>,
-            #[serde(default, deserialize_with = "de::some")]
-            secret: Option<SecretReference>,
         }
 
         let wire = Wire::deserialize(deserializer)?;
@@ -255,39 +248,12 @@ impl<'de> Deserialize<'de> for ProviderInstanceEnvironmentVariable {
             ],
         )
         .map_err(D::Error::custom)?;
-        let sensitive = wire.secret.is_some() || wire.sensitive.unwrap_or(false);
         Ok(Self {
             name,
-            value: match wire.secret {
-                Some(secret) => EnvironmentValue::Secret(secret),
-                None => EnvironmentValue::Text(wire.value.unwrap_or_default()),
-            },
-            sensitive,
+            value: wire.value.unwrap_or_default(),
+            sensitive: wire.sensitive.unwrap_or(false),
             value_redacted: wire.value_redacted,
         })
-    }
-}
-
-impl Serialize for ProviderInstanceEnvironmentVariable {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut state = serializer.serialize_struct("ProviderInstanceEnvironmentVariable", 5)?;
-        state.serialize_field("name", &self.name)?;
-        // A reference sits beside an empty value.
-        let (value, secret) = match &self.value {
-            EnvironmentValue::Text(text) => (text.as_str(), None),
-            EnvironmentValue::Secret(secret) => ("", Some(secret)),
-        };
-        state.serialize_field("value", value)?;
-        state.serialize_field("sensitive", &self.sensitive)?;
-        match &self.value_redacted {
-            Some(redacted) => state.serialize_field("valueRedacted", redacted)?,
-            None => state.skip_field("valueRedacted")?,
-        }
-        match secret {
-            Some(secret) => state.serialize_field("secret", secret)?,
-            None => state.skip_field("secret")?,
-        }
-        state.end()
     }
 }
 

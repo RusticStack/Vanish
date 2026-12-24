@@ -99,7 +99,6 @@ capability is announced only when its methods work (`environment`).
 | --- | --- |
 | `provider.chatgpt.*` | later: a second ChatGPT profile |
 | `server.listTextGeneratorModels` | left out: there are no text generators that need a key |
-| `server.checkSecretSource` | left out: there are no secrets from password managers |
 | `tools.agentMcpServers` | left out: the files it reads can hold keys |
 | `mcpApps.*`, `subscribeHtmlPreviewTheme` | left out: widgets |
 | `peerLinks.*`, `threadHandoff.adopt`, `agentSessions.*` | left out: linking computers, imports other than Orca's |

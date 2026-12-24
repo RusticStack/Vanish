@@ -526,7 +526,6 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
         "worktreeCleanup",
         "usageLimitSources",
         "textGenerators",
-        "secretProviders",
         "sourceControlHosts",
         "usagePriceOverrides",
         "usageModelAliases",
@@ -603,7 +602,6 @@ pub fn apply(current: &Value, patch: &Value) -> Value {
     }
     for key in [
         "usageLimitSources",
-        "secretProviders",
         "usagePriceOverrides",
         "usageModelAliases",
         "mcpServers",

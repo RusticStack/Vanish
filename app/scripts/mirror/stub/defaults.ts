@@ -9,5 +9,5 @@ export const defaults: Record<string, any> = {
   sidebarAutoSettleKeepPullRequests: false, sidebarAutoSettleOnMerge: true, backgroundActivity: { schemaVersion: 1, profile: "balanced", overrides: {} }, backgroundActivityProfile: "balanced", automaticGitFetchInterval: 30000, providerHealthRefreshInterval: 300000,
   defaultThreadEnvMode: "local", newWorktreesStartFromOrigin: true, worktreeSubmodules: "recursive", addProjectBaseDirectory: "", ghqCloneLayout: false,
   textGenerationModelSelection: { instanceId: "codex", model: "gpt-6-luna", options: [{ id: "reasoningEffort", value: "low" }] }, threadTitleInstructions: "", branchNamingMode: "static", branchNamePrefix: "vanish", branchNameInstructions: "",
-  sourceControlWritingStyle: { mode: "repo_conventions", customInstructions: "" }, sourceControlWriterModelSelection: null, observability: {}, secretProviders: {}, mcpServers: {}, disabledSkills: [],
+  sourceControlWritingStyle: { mode: "repo_conventions", customInstructions: "" }, sourceControlWriterModelSelection: null, observability: {}, mcpServers: {}, disabledSkills: [],
 };

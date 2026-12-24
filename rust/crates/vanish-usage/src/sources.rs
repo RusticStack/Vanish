@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::Value;
 use vanish_codex::HomeLayout;
 use vanish_contracts::{
-    ClaudeSettings, CodexSettings, CodexSettingsSetupMode, EnvironmentValue,
+    ClaudeSettings, CodexSettings, CodexSettingsSetupMode,
     ProviderInstanceConfig, ProviderUsageAccess, ServerSettings,
 };
 
@@ -87,20 +87,14 @@ pub(crate) fn environment(
         } else {
             variable.name.clone()
         };
-        match &variable.value {
-            EnvironmentValue::Text(value) => {
-                let value = if name == "CODEX_HOME" || name == "CLAUDE_CONFIG_DIR" {
-                    expand_home(value, home).to_string_lossy().into_owned()
-                } else {
-                    value.clone()
-                };
-                env.insert(name, value);
-            }
-            // Without the value, an inherited variable must not stand in for it.
-            EnvironmentValue::Secret(_) => {
-                env.remove(&name);
-            }
-        }
+        let value = if name == "CODEX_HOME" || name == "CLAUDE_CONFIG_DIR" {
+            expand_home(&variable.value, home)
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            variable.value.clone()
+        };
+        env.insert(name, value);
     }
     env
 }

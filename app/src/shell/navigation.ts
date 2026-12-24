@@ -8,7 +8,7 @@ export const settingsPages = [
   "notifications",
   "providers", "tools", "threads", "browser", "devices", "scheduled",
   "projects", "source-control", "worktrees",
-  "connections", "orca", "secrets",
+  "connections", "orca",
   "maintenance", "labs", "about", "archive",
   // Reached from Maintenance and About, not from the list.
   "diagnostics", "licenses",

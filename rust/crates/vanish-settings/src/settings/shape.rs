@@ -73,8 +73,23 @@ fn read_mcp_snippet(entry: &mut Value) {
     *entry = server;
 }
 
+/// Older files name values of a password manager, which Vanish no longer reads: they count as not
+/// set.
+fn without_references(value: &mut Value) {
+    if value["provider"].is_string() && value["reference"].is_string() {
+        *value = "".into();
+        return;
+    }
+    match value {
+        Value::Object(members) => members.values_mut().for_each(without_references),
+        Value::Array(members) => members.iter_mut().for_each(without_references),
+        _ => {}
+    }
+}
+
 /// Rewrites what a person may type into the shapes the contracts read.
 pub(crate) fn read_hand_written(file: &mut Value) {
+    without_references(file);
     if let Some(servers) = file.get_mut("mcpServers") {
         for (_, server) in entries(servers) {
             read_mcp_snippet(server);

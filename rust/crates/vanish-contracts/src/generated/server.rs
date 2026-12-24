@@ -251,37 +251,7 @@ pub struct CompactServerConfig {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub feature_flags: Option<ServerFeatureFlags>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_provider_settings: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_references: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_request_references: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub pasted_secret_files: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pasted_secret_references: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -897,17 +867,6 @@ pub struct ServerObservabilityBrowserTraceUpload {
     pub sample_routine_spans: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
-pub struct ServerFeatureFlags {
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_providers: Option<bool>,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerEventLoopStall {
@@ -1233,37 +1192,7 @@ pub struct ServerConfig {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub feature_flags: Option<ServerFeatureFlags>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_provider_settings: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_references: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub secret_request_references: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
     pub pasted_secret_files: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de::some"
-    )]
-    pub pasted_secret_references: Option<bool>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

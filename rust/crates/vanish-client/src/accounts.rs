@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use vanish_contracts::{
     ClientServerSettingsPatch, ClientServerSettingsPatchSetModelFavoritesItem,
     ClientServerSettingsPatchSetModelsHiddenItem, ClientServerSettingsPatchSetProviderModelOrder,
-    CustomModelEntry, CustomModelSetting, EnvironmentValue, ModelCapabilities, ModelSelection,
+    CustomModelEntry, CustomModelSetting, ModelCapabilities, ModelSelection,
     ProviderDriverKind, ProviderInstanceConfig, ProviderInstanceEnvironmentVariable,
     ProviderInstanceId, ProviderInstanceMutation, ProviderInstanceMutationMember0,
     ProviderInstanceMutationMember1, ProviderInstanceMutationMember2, ProviderOptionDescriptor,
@@ -301,17 +301,18 @@ pub fn environment(config: &ServerConfig, id: &str) -> Vec<Variable> {
         .iter()
         .map(|variable| Variable {
             name: variable.name.clone(),
-            value: match &variable.value {
-                EnvironmentValue::Text(text) if !variable.sensitive => text.clone(),
-                _ => String::new(),
+            value: if variable.sensitive {
+                String::new()
+            } else {
+                variable.value.clone()
             },
             sensitive: variable.sensitive,
         })
         .collect()
 }
 
-fn is_secret(key: &str, value: &Value) -> bool {
-    key == "apiKey" || value.is_object()
+fn is_secret(key: &str) -> bool {
+    key == "apiKey"
 }
 
 fn shown(entries: &Map<String, Value>) -> BTreeMap<String, String> {
@@ -319,7 +320,7 @@ fn shown(entries: &Map<String, Value>) -> BTreeMap<String, String> {
         .iter()
         .filter_map(|(key, value)| {
             let text = match value {
-                value if is_secret(key, value) => {
+                value if is_secret(key) => {
                     (value.as_str() != Some("")).then(|| SAVED.to_owned())
                 }
                 // How the account was made is not the user's to change.
@@ -639,7 +640,7 @@ fn kept_environment(
                 .cloned()
                 .unwrap_or(ProviderInstanceEnvironmentVariable {
                     name: variable.name,
-                    value: EnvironmentValue::Text(variable.value),
+                    value: variable.value,
                     sensitive: variable.sensitive,
                     value_redacted: None,
                 })
@@ -700,8 +701,7 @@ pub fn change(
             }
         }
         for (key, value) in next {
-            let untouched =
-                value == SAVED && entries.get(&key).is_some_and(|held| is_secret(&key, held));
+            let untouched = value == SAVED && is_secret(&key) && entries.contains_key(&key);
             if !untouched {
                 entries.insert(key, value.into());
             }

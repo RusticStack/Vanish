@@ -197,17 +197,7 @@ impl Settings {
     pub fn for_client(&self, settings: &ServerSettings) -> Result<ServerSettings> {
         let value = serde_json::to_value(settings)
             .map_err(|error| self.error(ServerSettingsOperation::Normalize, error))?;
-        let mut redacted = secrets::redact(&value);
-        // A provider kind this server does not know may hold credentials in its config.
-        if let Some(providers) = redacted["secretProviders"].as_object_mut() {
-            for (_, provider) in providers {
-                if provider["kind"] != "one_password"
-                    && let Some(provider) = provider.as_object_mut()
-                {
-                    provider.remove("config");
-                }
-            }
-        }
+        let redacted = secrets::redact(&value);
         serde_json::from_value(redacted)
             .map_err(|error| self.error(ServerSettingsOperation::Normalize, error))
     }
@@ -344,10 +334,8 @@ impl Settings {
             *cache = Some(Arc::clone(&settings));
             return Ok(settings);
         };
-        let updated = secrets::with_echoed_references(&current, &updated);
         let updated = secrets::without_redirected(&current, &updated);
         let updated = self.check(&updated)?;
-        let updated = secrets::without_removed_provider_references(&current, &updated);
         let (next, changes) = secrets::plan(&current, &updated);
         let next = self.check(&next)?;
         let undo = self.apply_secrets(&changes)?;
@@ -369,23 +357,8 @@ impl Settings {
     }
 
     fn patch_value(&self, patch: &ServerSettingsPatch) -> Result<Value> {
-        let patch = serde_json::to_value(patch)
-            .map_err(|error| self.error(ServerSettingsOperation::Normalize, error))?;
-        for (id, entry) in patch["secretProviders"].as_object().into_iter().flatten() {
-            if entry.is_null() {
-                continue;
-            }
-            let kind = entry["kind"].as_str().unwrap_or_default();
-            let problem = if kind != "one_password" {
-                format!("Unsupported secret provider kind: {kind}.")
-            } else if entry["config"]["account"].as_str().is_none() {
-                format!("Invalid {kind} config for secret provider {id}.")
-            } else {
-                continue;
-            };
-            return Err(self.error(ServerSettingsOperation::WriteSecretProvider, problem));
-        }
-        Ok(patch)
+        serde_json::to_value(patch)
+            .map_err(|error| self.error(ServerSettingsOperation::Normalize, error))
     }
 
     /// Applies a client's patch.

@@ -10,7 +10,7 @@ use base64::Engine;
 use sha2::{Digest, Sha256};
 use vanish_contracts::{
     ModelSelection, ProviderDriverKind, ProviderInstanceId, ProviderOptionSelectionValue,
-    ProviderUsageAccess, SecretReference, ServerSettings,
+    ProviderUsageAccess, ServerSettings,
     ServerSettingsFullWireUsageHistoryRetentionDays as Retention, UsageAccessRequest,
     UsageLimitSourceSnapshot, UsagePricing, UsageProviderKind, UsageReadError,
     UsageReadErrorReason, UsageResolution, UsageSource, UsageSourceFingerprint, UsageSourceStatus,
@@ -50,11 +50,6 @@ pub trait Host: Send + Sync + 'static {
     /// With the reason, when the stored threads cannot be read.
     fn codex_turns(&self, _native_turn_ids: &[String]) -> Result<Vec<CodexTurn>, String> {
         Ok(Vec::new())
-    }
-
-    /// The value a secret reference of the settings points to.
-    fn secret(&self, _reference: &SecretReference) -> Option<String> {
-        None
     }
 }
 
@@ -356,9 +351,7 @@ impl Usage {
         let host = Arc::clone(&self.inner.host);
         blocking(move || {
             let settings = read_settings(host.as_ref())?;
-            Ok(limit_sources::read(&settings, |reference| {
-                host.secret(reference)
-            }))
+            Ok(limit_sources::read(&settings))
         })
         .await?
     }

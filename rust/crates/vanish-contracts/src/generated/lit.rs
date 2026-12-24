@@ -534,7 +534,6 @@ literal!(ReadHistory, "readHistory");
 literal!(Ready, "ready");
 literal!(Reasoning, "reasoning");
 literal!(Recording, "recording");
-literal!(Reference, "reference");
 literal!(Rejected, "Rejected");
 literal!(Release, "release");
 literal!(RemoteUpdated, "remoteUpdated");
@@ -542,7 +541,6 @@ literal!(Remove, "remove");
 literal!(Request, "request");
 literal!(RequestDesktopUpdate, "requestDesktopUpdate");
 literal!(Resized, "resized");
-literal!(Resolved, "Resolved");
 literal!(Response, "response");
 literal!(RestartActive, "restart_active");
 literal!(Restarted, "restarted");
@@ -585,10 +583,6 @@ literal!(SetHostPowerIntervals, "setHostPowerIntervals");
 literal!(SetSampleInterval, "setSampleInterval");
 literal!(SetStreaming, "setStreaming");
 literal!(SettingsPatched, "settingsPatched");
-literal!(
-    SettingsSecretUnresolvedError,
-    "SettingsSecretUnresolvedError"
-);
 literal!(SettingsUpdated, "settingsUpdated");
 literal!(ShellEnvironment, "shellEnvironment");
 literal!(Shown, "shown");

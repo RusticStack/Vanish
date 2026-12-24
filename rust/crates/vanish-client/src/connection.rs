@@ -501,7 +501,7 @@ fn socket_url(target: &ServerTarget, quiet: Option<&Quiet>) -> Option<String> {
     let authority = crate::http::authority(&target.url)?;
     let mut url = format!(
         "ws://{authority}/ws?orchestrationProtocol={PROTOCOL_VERSION}\
-         &clientCapabilities=settingsSecretReferences%2ChttpUsageLimitSources"
+         &clientCapabilities=httpUsageLimitSources"
     );
     if let Some(quiet) = quiet {
         url.push_str(&format!(
