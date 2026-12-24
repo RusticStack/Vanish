@@ -23,7 +23,7 @@ const ROOT_CHECKPOINT_SCOPE_NAME: &str = "root";
 const MAX_SCHEMA_CHARS: usize = 32_000;
 
 /// Why a message cannot be asked for a result under this schema (`outputRequestProblem`).
-pub(crate) fn output_request_problem(
+pub fn output_request_problem(
     schema: &IndexMap<String, Value>,
     text: &str,
     attachments: &[ChatAttachment],
