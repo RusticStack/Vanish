@@ -1,7 +1,10 @@
 //! The two directions between this library and Java: calls into the service's class, and
 //! what the service reports.
 
-#![allow(unsafe_code, reason = "JNI exports and NSH's context are unsafe by nature")]
+#![allow(
+    unsafe_code,
+    reason = "JNI exports and NSH's context are unsafe by nature"
+)]
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -84,7 +87,8 @@ fn app() -> Option<&'static App> {
 
 fn call(f: impl FnOnce(&mut JNIEnv<'_>, &App, &JClass<'_>) -> Result<()>) -> io::Result<()> {
     let app = app().ok_or_else(|| io::Error::other("no context"))?;
-    nsh::with_env(|env| f(env, app, <&JClass>::from(app.service.as_obj()))).map_err(io::Error::other)
+    nsh::with_env(|env| f(env, app, <&JClass>::from(app.service.as_obj())))
+        .map_err(io::Error::other)
 }
 
 fn log_failure(what: &str, done: io::Result<()>) {
@@ -113,7 +117,10 @@ pub fn service(on: bool) -> bool {
             &[(&package).into(), (&class).into()],
         )?;
         let (method, signature) = if on {
-            ("startForegroundService", "(Landroid/content/Intent;)Landroid/content/ComponentName;")
+            (
+                "startForegroundService",
+                "(Landroid/content/Intent;)Landroid/content/ComponentName;",
+            )
         } else {
             ("stopService", "(Landroid/content/Intent;)Z")
         };

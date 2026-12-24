@@ -291,11 +291,12 @@ export function ModelPicker(props: { data: Composing; disabled: boolean; onClose
                   onMouseMove={() => at.set(index())}
                   onPress={() => {
                     pick(row());
-                    if (!onPhone()) search?.focus();
+                    if (onPhone()) close();
+                    else search?.focus();
                   }}
                 >
                   <ProviderMark instance={row().instance} size="md" />
-                  <Text class="min-w-0 shrink truncate text-sm text-popover-foreground">{row().model.name}</Text>
+                  <Text class={cx("min-w-0 shrink truncate text-popover-foreground", onPhone() ? "text-base" : "text-sm")}>{row().model.name}</Text>
                   <If when={row().id === current()}><Icon name="check" size="sm" tone="foreground" /></If>
                   <If when={row().model.subProvider}><Text class="shrink truncate text-xs text-muted-foreground">{row().model.subProvider}</Text></If>
                   <If when={row().model.isNew}><Badge label="New" variant="info" size="sm" class="self-center" /></If>

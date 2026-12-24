@@ -5,7 +5,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use nsh_core::element::{Composition, Os, Spawned, clipboard_text, os, set_clipboard_text};
+use nsh_core::element::{
+    Composition, Os, Spawned, clipboard_text, dismiss_keyboard, keyboard_height, os,
+    set_clipboard_text, timer,
+};
 use nsh_core::keymap::{Keystroke, Modifiers, When};
 use nsh_core::prelude::*;
 use tokio::sync::Notify;
@@ -18,6 +21,7 @@ use vanish_client::terminal::{
 use super::number;
 use super::paint::{Colors, Metrics, Place, Scene, Widths, above_at, over_bar, paint, thumb};
 use super::shell::{self, Key, Shell};
+use super::touch::{TerminalHeld, Word};
 
 /// Presses this close in time and place count as one double or triple click.
 const CLICK_TIME: f64 = 500.0;
@@ -26,6 +30,16 @@ const CLICK_SPACE: f32 = 4.0;
 const DRAG_SCROLL: Duration = Duration::from_millis(50);
 /// Rows of one notch of the wheel.
 const NOTCH: f32 = 3.0;
+
+/// How long a finger rests before it selects.
+const LONG_PRESS: Duration = Duration::from_millis(400);
+/// How far a finger may slip and still be a tap.
+const SLIP: f32 = 8.0;
+/// One step of the way the screen goes on after a swipe, what it keeps of its speed at each, and
+/// the speed in points a millisecond below which it stands.
+const GLIDE: Duration = Duration::from_millis(16);
+const GLIDE_KEEPS: f32 = 0.95;
+const GLIDE_ENDS: f32 = 0.05;
 
 /// What a terminal's shell does.
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
@@ -188,6 +202,9 @@ pub enum TerminalViewEvent {
     Find(TerminalFind),
     /// The keys of the search were pressed.
     FindRequest,
+    /// What is held for the next key: it was used up.
+    #[args(event)]
+    Held(TerminalHeld),
     /// A command did not reach the shell: what failed, and why.
     #[args(title, message)]
     Failure(SharedString, String),
@@ -203,6 +220,17 @@ enum Drag {
     Bar(f32),
     /// A link, opened unless the pointer leaves it.
     Link(LinkHit),
+    /// A finger that may still tap, swipe or rest.
+    Finger {
+        x: f32,
+        y: f32,
+    },
+    /// A finger that scrolls: where and when it was last, and its speed in points a millisecond.
+    Swipe {
+        y: f32,
+        time: f64,
+        speed: f32,
+    },
 }
 
 #[derive(Clone, Copy, Default)]
@@ -244,8 +272,11 @@ struct View {
     keys: ElementRef,
     drag: RefCell<Option<Drag>>,
     clicks: Cell<Clicks>,
-    /// Scrolls while a drag is held beyond the edge.
+    /// Scrolls while a drag is held beyond the edge or after a swipe, or waits for a long press.
     edge: RefCell<Option<Spawned<()>>>,
+    /// What a phone's keyboard is putting together.
+    word: RefCell<Word>,
+    held: Cell<TerminalHeld>,
     pointer: Cell<(f32, f32)>,
     /// Parts of a row that the wheel turned.
     turned: Cell<f32>,
@@ -255,6 +286,11 @@ struct View {
     state: RefCell<Option<State>>,
     selected: Cell<bool>,
     found: Cell<FindState>,
+}
+
+/// Fingers and a keyboard on the screen, not a mouse and keys.
+fn touch() -> bool {
+    os() == Os::Android
 }
 
 fn control(modifiers: Modifiers) -> bool {
@@ -295,6 +331,8 @@ impl View {
             drag: RefCell::new(None),
             clicks: Cell::default(),
             edge: RefCell::new(None),
+            word: RefCell::default(),
+            held: Cell::default(),
             pointer: Cell::default(),
             turned: Cell::new(0.0),
             reported: Cell::new(None),
@@ -424,6 +462,73 @@ impl View {
         shell.write(text);
         if moved {
             self.changed();
+        }
+    }
+
+    /// Typed text, with the keys held for it.
+    fn type_text(&self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        let held = self.let_go();
+        self.send(held.text(text));
+    }
+
+    /// A key by its name, with the keys held for it.
+    fn type_key(&self, key: &str) {
+        let held = self.let_go();
+        let find = |name: &str| {
+            let (_, bytes) = bindings().into_iter().find(|(keys, _)| keys == name)?;
+            Some(bytes.encode(self.modes()))
+        };
+        if let Some(bytes) = find(&held.name(key)).or_else(|| find(key)) {
+            self.send(bytes);
+        }
+    }
+
+    fn let_go(&self) -> TerminalHeld {
+        let held = self.held.take();
+        if held.any() {
+            self.cx
+                .emit(TerminalViewEvent::Held(TerminalHeld::default()));
+        }
+        held
+    }
+
+    /// The word a phone's keyboard puts together reads `text` now.
+    fn compose(&self, text: &str) {
+        let (gone, new) = self.word.borrow_mut().change(text);
+        if gone > 0 {
+            self.send("\x7f".repeat(gone));
+        }
+        self.type_text(&new);
+    }
+
+    fn typed(&self, text: &str) {
+        if !touch() {
+            return self.send(text.to_owned());
+        }
+        self.compose(text);
+        self.word.borrow_mut().end();
+    }
+
+    fn composing(self: &Rc<Self>, now: &Composition) {
+        if !touch() {
+            self.composing.set(now.composing.then(|| now.text.clone()));
+        } else if now.composing {
+            self.compose(&now.text);
+        } else if !self.word.borrow().is_empty() {
+            // Erased, or let go because the keyboard went: then the word stays as it is.
+            let view = self.clone();
+            self.owner.run(|| {
+                spawn(async move {
+                    timer(GLIDE).await;
+                    if view.focused.get_untracked() {
+                        view.compose("");
+                    }
+                    view.word.borrow_mut().end();
+                })
+            });
         }
     }
 
@@ -667,6 +772,148 @@ impl View {
         }
     }
 
+    // A finger.
+
+    fn touched(self: &Rc<Self>, x: f32, y: f32, time: f64) {
+        self.pointer.set((x, y));
+        // One that stops a swipe's way does nothing else.
+        if self
+            .edge
+            .borrow_mut()
+            .take()
+            .map(|glide| glide.cancel())
+            .is_some()
+        {
+            *self.drag.borrow_mut() = Some(Drag::Swipe {
+                y,
+                time,
+                speed: 0.0,
+            });
+            return;
+        }
+        *self.drag.borrow_mut() = Some(Drag::Finger { x, y });
+        let view = self.clone();
+        let rest = self
+            .owner
+            .run(|| set_timeout(LONG_PRESS, move || view.rested()));
+        *self.edge.borrow_mut() = Some(rest);
+    }
+
+    /// The finger stayed where it was: it selects the word under it, and more as it moves on.
+    fn rested(&self) {
+        let (x, y) = self.pointer.get();
+        if !matches!(*self.drag.borrow(), Some(Drag::Finger { .. })) {
+            return;
+        }
+        if let Some(place) = self.place(x, y) {
+            self.edge.borrow_mut().take();
+            *self.drag.borrow_mut() = Some(Drag::Select);
+            self.change(|screen| {
+                screen.select(place.row, place.cell, place.boundary, Grain::Word);
+            });
+        }
+    }
+
+    fn swiped(&self, x: f32, y: f32, time: f64) {
+        let drag = self.drag.borrow().clone();
+        let next = match drag {
+            Some(Drag::Finger {
+                x: from_x,
+                y: from_y,
+            }) => {
+                if (x - from_x).hypot(y - from_y) <= SLIP {
+                    return;
+                }
+                if let Some(rest) = self.edge.borrow_mut().take() {
+                    rest.cancel();
+                }
+                self.turned.set(0.0);
+                Drag::Swipe {
+                    y,
+                    time,
+                    speed: 0.0,
+                }
+            }
+            Some(Drag::Swipe {
+                y: last,
+                time: before,
+                speed,
+            }) => {
+                #[allow(clippy::cast_possible_truncation)]
+                let passed = (time - before).max(1.0) as f32;
+                self.turn((last - y) / self.line(), x, y, Modifiers::default());
+                let speed = speed * 0.3 + (last - y) / passed * 0.7;
+                Drag::Swipe { y, time, speed }
+            }
+            _ => return,
+        };
+        self.pointer.set((x, y));
+        *self.drag.borrow_mut() = Some(next);
+    }
+
+    fn lifted(self: &Rc<Self>, x: f32, y: f32) {
+        let drag = self.drag.borrow().clone();
+        self.stop_drag();
+        match drag {
+            Some(Drag::Finger { .. }) => self.tapped(x, y),
+            Some(Drag::Swipe { speed, .. }) if speed.abs() > GLIDE_ENDS => self.glide(speed),
+            _ => {}
+        }
+    }
+
+    fn tapped(&self, x: f32, y: f32) {
+        let Some(place) = self.place(x, y) else {
+            return;
+        };
+        if self
+            .shell()
+            .is_some_and(|shell| shell.read(|screen| screen.has_selection()))
+        {
+            self.change(Screen::clear_selection);
+            return;
+        }
+        if let Some(link) = self.link_at(place).filter(|link| link.url) {
+            self.cx.emit(TerminalViewEvent::Link((&link).into()));
+            return;
+        }
+        if self.reports(Modifiers::default()) {
+            for action in [MouseAction::Press, MouseAction::Release] {
+                self.report(action, Some(Button::Left), place, Modifiers::default());
+            }
+        }
+        self.ask_keyboard();
+    }
+
+    /// Takes the keyboard; one that was put away while the view had the focus comes again.
+    fn ask_keyboard(&self) {
+        if touch() && self.focused.get_untracked() && untracked(keyboard_height).0 <= 0.0 {
+            dismiss_keyboard();
+        }
+        self.keys.focus();
+    }
+
+    fn glide(self: &Rc<Self>, mut speed: f32) {
+        let view = self.clone();
+        let glide = self.owner.run(|| {
+            spawn(async move {
+                #[allow(clippy::cast_precision_loss)]
+                let step = GLIDE.as_millis() as f32;
+                while speed.abs() > GLIDE_ENDS {
+                    timer(GLIDE).await;
+                    let (x, y) = view.pointer.get();
+                    view.turn(speed * step / view.line(), x, y, Modifiers::default());
+                    speed *= GLIDE_KEEPS;
+                }
+                view.edge.borrow_mut().take();
+            })
+        });
+        *self.edge.borrow_mut() = Some(glide);
+    }
+
+    fn line(&self) -> f32 {
+        self.metrics.with_untracked(|metrics| metrics.line)
+    }
+
     fn stop_drag(&self) {
         *self.drag.borrow_mut() = None;
         if let Some(edge) = self.edge.borrow_mut().take() {
@@ -754,11 +1001,20 @@ impl View {
     }
 
     fn wheel(&self, event: &WheelEvent) {
-        let line = self.metrics.with_untracked(|metrics| metrics.line);
         let rows = match event.delta {
             WheelDelta::Lines(lines) => lines.y * NOTCH,
-            WheelDelta::Points(points) => points.y.0 / line,
+            WheelDelta::Points(points) => points.y.0 / self.line(),
         };
+        self.turn(
+            rows,
+            event.position.x.0,
+            event.position.y.0,
+            event.modifiers,
+        );
+    }
+
+    /// Scrolls, or tells the program that has the screen to itself.
+    fn turn(&self, rows: f32, x: f32, y: f32, modifiers: Modifiers) {
         let turned = self.turned.get();
         // Another direction starts anew.
         let turned = if turned * rows < 0.0 {
@@ -773,8 +1029,7 @@ impl View {
         if whole == 0 {
             return;
         }
-        let (x, y) = (event.position.x.0, event.position.y.0);
-        if self.reports(event.modifiers) {
+        if self.reports(modifiers) {
             if let Some(place) = self.place(x, y) {
                 let button = if whole < 0 {
                     Button::WheelUp
@@ -783,7 +1038,7 @@ impl View {
                 };
                 // Programs count notches, not rows.
                 for _ in 0..(whole.unsigned_abs().div_ceil(3)).min(20) {
-                    self.report(MouseAction::Press, Some(button), place, event.modifiers);
+                    self.report(MouseAction::Press, Some(button), place, modifiers);
                 }
             }
         } else if let Some(arrows) = wheel_arrows(whole, self.modes()) {
@@ -792,7 +1047,7 @@ impl View {
             }
         } else {
             self.change(|screen| screen.scroll_by(i64::from(whole)));
-            self.hover(x, y, event.modifiers);
+            self.hover(x, y, modifiers);
         }
     }
 
@@ -854,7 +1109,22 @@ pub struct TerminalViewApi {
 impl TerminalViewApi {
     /// Takes the keyboard.
     pub fn focus(&self) {
-        self.view.keys.focus();
+        self.view.ask_keyboard();
+    }
+
+    /// Types text as if it came from the keyboard.
+    pub fn type_text(&self, text: String) {
+        self.view.type_text(&text);
+    }
+
+    /// Presses a key by its name: `up`, `escape`, `tab`.
+    pub fn press_key(&self, key: String) {
+        self.view.type_key(&key);
+    }
+
+    /// Holds Control and Alt for the next key; `onHeld` says when it used them.
+    pub fn hold(&self, ctrl: bool, alt: bool) {
+        self.view.held.set(TerminalHeld { ctrl, alt });
     }
 
     /// Copies what is selected and lets go of it.
@@ -870,6 +1140,11 @@ impl TerminalViewApi {
     /// Selects everything, the history too.
     pub fn select_all(&self) {
         self.view.change(Screen::select_all);
+    }
+
+    /// Lets go of what is selected.
+    pub fn deselect(&self) {
+        self.view.change(Screen::clear_selection);
     }
 
     /// What is selected, or null.
@@ -1035,13 +1310,24 @@ pub fn TerminalView(props: TerminalViewProps, cx: Scope<TerminalViewEvent>) -> i
         .claim_touches(TouchClaim::on_start())
         .on_responder_grant(move |event: &ResponderEvent| {
             let at = event.location;
-            press.press(at.x.0, at.y.0, event.timestamp, event.modifiers);
+            if touch() {
+                press.touched(at.x.0, at.y.0, event.timestamp);
+            } else {
+                press.press(at.x.0, at.y.0, event.timestamp, event.modifiers);
+            }
         })
         .on_responder_move(move |event: &ResponderEvent| {
-            drag.drag(event.location.x.0, event.location.y.0, event.modifiers);
+            let at = event.location;
+            drag.swiped(at.x.0, at.y.0, event.timestamp);
+            drag.drag(at.x.0, at.y.0, event.modifiers);
         })
         .on_responder_release(move |event: &ResponderEvent| {
-            release.release(event.location.x.0, event.location.y.0, event.modifiers);
+            let at = event.location;
+            if touch() {
+                release.lifted(at.x.0, at.y.0);
+            } else {
+                release.release(at.x.0, at.y.0, event.modifiers);
+            }
         })
         .on_responder_terminate(move |_: &ResponderEvent| stop.stop_drag())
         .on_mouse_move(move |event: &MouseEvent| {
@@ -1056,8 +1342,8 @@ pub fn TerminalView(props: TerminalViewProps, cx: Scope<TerminalViewEvent>) -> i
         .on_wheel(move |event: &WheelEvent| wheel.wheel(event));
 
     // The keyboard goes to a small view on the cursor, where input methods show their window.
-    let (typed, focus, blur) = (on(), on(), on());
-    let (caret, composing, metrics) = (view.caret, view.composing, view.metrics);
+    let (typed, composing, focus, blur) = (on(), on(), on(), on());
+    let (caret, metrics) = (view.caret, view.metrics);
     let keys = nsh_core::prelude::view()
         .element_ref(&view.keys)
         .absolute()
@@ -1073,10 +1359,8 @@ pub fn TerminalView(props: TerminalViewProps, cx: Scope<TerminalViewEvent>) -> i
                 .get()
                 .unwrap_or_else(|| "Terminal".into())
         })
-        .on_text_input(move |text: &str| typed.send(text.to_owned()))
-        .on_composition_change(move |now: &Composition| {
-            composing.set(now.composing.then(|| now.text.clone()));
-        })
+        .on_text_input(move |text: &str| typed.typed(text))
+        .on_composition_change(move |now: &Composition| composing.composing(now))
         .on_focus(move || focus.focus(true))
         .on_blur(move || blur.focus(false));
 

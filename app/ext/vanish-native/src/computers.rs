@@ -427,7 +427,10 @@ impl Computers {
         let address = authority(&host, &port).ok_or("This is not an address.")?;
         let label = label.trim().to_owned();
         let (before, after) = change(|saved| {
-            let computer = saved.computers.iter_mut().find(|computer| computer.id == id)?;
+            let computer = saved
+                .computers
+                .iter_mut()
+                .find(|computer| computer.id == id)?;
             let before = computer.clone();
             computer.address = address;
             if !label.is_empty() {

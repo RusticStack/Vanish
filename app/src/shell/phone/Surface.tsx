@@ -3,7 +3,7 @@ import { computed } from "nsh";
 import { fileIcon, Icon } from "../../ui";
 import { findProject, findThread } from "../client";
 import { currentChat } from "../navigation";
-import { surfaceKinds, type Surface } from "../panels";
+import { pageActionsOf, surfaceKinds, type Surface } from "../panels";
 import { SurfaceBody } from "../RightPanel";
 import { Page } from "./page";
 import { leaveSurface, surfaceOf, type SurfacePage } from "./surfaces";
@@ -18,7 +18,14 @@ export function SurfaceView(props: { page: SurfacePage }) {
     return thread ? (findProject(thread.server, thread.projectId)?.title ?? thread.title) : undefined;
   };
   return (
-    <Page title={surface()?.title ?? ""} subtitle={about()} onBack={leaveSurface} actions={<Icon name={surface()?.kind === "file" ? fileIcon(surface()!.title) : surfaceKinds[surface()?.kind ?? "files"].icon} size="lg" class="mr-3" />}>
+    <Page title={surface()?.title ?? ""} subtitle={about()} onBack={leaveSurface} actions={
+        <If
+          when={pageActionsOf(props.page.id)}
+          else={<Icon name={surface()?.kind === "file" ? fileIcon(surface()!.title) : surfaceKinds[surface()?.kind ?? "files"].icon} size="lg" class="mr-3" />}
+        >
+          {(actions) => <>{actions()()}</>}
+        </If>
+      }>
       <If when={surface()}>{(shown) => <SurfaceBody surface={shown()} />}</If>
     </Page>
   );

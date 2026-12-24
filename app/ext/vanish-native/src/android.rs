@@ -12,7 +12,9 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use vanish_client::{Attention, Changes, Client, Mode, Options, Phase, Quiet, ServerSnapshot, Wake};
+use vanish_client::{
+    Attention, Changes, Client, Mode, Options, Phase, Quiet, ServerSnapshot, Wake,
+};
 
 use crate::computers::{self, Way};
 
@@ -273,9 +275,7 @@ impl Host {
             // With the app in front, the app says it itself.
             let saved = computers::saved();
             let finished = notice.attention == Attention::Finished;
-            if self.visible
-                || !saved.stay_connected
-                || (finished && saved.notices.only_when_needed)
+            if self.visible || !saved.stay_connected || (finished && saved.notices.only_when_needed)
             {
                 continue;
             }
