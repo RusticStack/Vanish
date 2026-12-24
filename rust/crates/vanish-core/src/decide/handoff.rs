@@ -226,6 +226,16 @@ fn fork_history(
     Ok(items)
 }
 
+/// The rows of the runs another provider has not seen (`readProviderSwitchItems`).
+pub(super) fn switch_history(
+    view: &View<'_>,
+    thread_id: &ThreadId,
+    covered: &[&OrchestrationV2Run],
+) -> Result<Vec<HistoryItem>, Error> {
+    let ids: Vec<Option<RunId>> = covered.iter().map(|run| Some(run.id.clone())).collect();
+    reads::history_items(view.conn(), thread_id, Some(&ids), ReadMode::Switch)
+}
+
 /// The history a portable fork from `source_run` carries (`readForkHistoryItems`), for the turn
 /// start that hands it over. Empty when the source thread is gone.
 pub(crate) fn fork_history_items(
@@ -410,7 +420,7 @@ pub(super) fn restart_handoff(
     )
 }
 
-fn transfer_id(plan: &PlanBuilder<'_>, thread_id: &ThreadId) -> Result<ContextTransferId, Error> {
+pub(super) fn transfer_id(plan: &PlanBuilder<'_>, thread_id: &ThreadId) -> Result<ContextTransferId, Error> {
     let id = plan.allocate(IdRequest::ContextTransfer {
         source_thread_id: thread_id,
         target_thread_id: thread_id,
@@ -1538,7 +1548,7 @@ fn resumable_thread(
     .map(|thread| (*thread).clone()))
 }
 
-fn state_name(handoff: Option<&OrchestrationV2ThreadHandoff>) -> Option<&'static str> {
+pub(crate) fn state_name(handoff: Option<&OrchestrationV2ThreadHandoff>) -> Option<&'static str> {
     handoff.map(|handoff| match handoff {
         OrchestrationV2ThreadHandoff::Pending(_) => "pending",
         OrchestrationV2ThreadHandoff::Departing(_) => "departing",
