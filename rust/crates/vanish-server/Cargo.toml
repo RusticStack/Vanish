@@ -60,6 +60,7 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphi
 
 [dev-dependencies]
 tempfile = "3"
+tokio = { version = "1.55.0", features = ["test-util"] }
 vanish-client = { path = "../vanish-client" }
 
 [lints]

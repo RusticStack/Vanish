@@ -1,6 +1,7 @@
 import { Text, type JSX, type ViewRef } from "nsh";
 import { Button as Base } from "nsh/base";
 import { cx, focusRing, focusRingApart, press } from "./cx";
+import { onPhone } from "./form";
 import { Icon, type IconName, type IconTone } from "./icon";
 import { Spinner } from "./spinner";
 import { tooltip } from "./tooltip";
@@ -44,7 +45,15 @@ const variants: Record<ButtonVariant, { box: string; text: string; icon: IconTon
   link: { box: "border-transparent", text: "text-foreground underline", icon: "muted" },
 };
 
-const sizes: Record<ButtonSize, { box: string; text: string; icon: "xs" | "sm" | "md" }> = {
+interface Size {
+  box: string;
+  text: string;
+  icon: "xs" | "sm" | "md" | "lg";
+  /** How far a press counts past the edges, so that small buttons are still 48 points for a finger. */
+  slop?: number;
+}
+
+const compactSizes: Record<ButtonSize, Size> = {
   default: { box: "min-h-8 gap-2 rounded-lg px-2.5", text: "text-sm", icon: "md" },
   sm: { box: "min-h-7 gap-1.5 rounded-lg px-2", text: "text-sm", icon: "md" },
   xs: { box: "min-h-6 gap-1 rounded-md px-1.5", text: "text-xs", icon: "sm" },
@@ -58,6 +67,23 @@ const sizes: Record<ButtonSize, { box: string; text: string; icon: "xs" | "sm" |
   "icon-lg": { box: "size-9 rounded-lg", text: "text-sm", icon: "md" },
   "icon-micro": { box: "size-5 rounded-sm", text: "text-2xs", icon: "xs" },
 };
+
+const phoneSizes: Record<ButtonSize, Size> = {
+  default: { box: "min-h-12 gap-2 rounded-xl px-4", text: "text-base", icon: "md" },
+  sm: { box: "min-h-10 gap-2 rounded-lg px-3", text: "text-sm", icon: "md", slop: 4 },
+  xs: { box: "min-h-9 gap-1.5 rounded-lg px-2.5", text: "text-sm", icon: "sm", slop: 6 },
+  compact: { box: "min-h-9 gap-1.5 rounded-lg px-3", text: "text-sm", icon: "sm", slop: 6 },
+  micro: { box: "min-h-8 gap-1 rounded-md px-2", text: "text-xs", icon: "sm", slop: 8 },
+  lg: { box: "min-h-12 gap-2 rounded-xl px-5", text: "text-base", icon: "md" },
+  xl: { box: "min-h-14 gap-2 rounded-xl px-6", text: "text-base", icon: "md" },
+  icon: { box: "size-12 rounded-xl", text: "text-sm", icon: "lg" },
+  "icon-sm": { box: "size-11 rounded-xl", text: "text-sm", icon: "lg", slop: 2 },
+  "icon-xs": { box: "size-10 rounded-lg", text: "text-sm", icon: "md", slop: 4 },
+  "icon-lg": { box: "size-12 rounded-xl", text: "text-sm", icon: "lg" },
+  "icon-micro": { box: "size-8 rounded-md", text: "text-xs", icon: "sm", slop: 8 },
+};
+
+const sizes = onPhone() ? phoneSizes : compactSizes;
 
 export interface ButtonProps {
   /** The text. Leave out for an icon button and give `accessibilityLabel`. */
@@ -108,6 +134,7 @@ export function Button(props: ButtonProps) {
       accessibilityLabel={props.accessibilityLabel ?? props.label ?? props.hint ?? null}
       tooltip={props.hint ? tooltip(props.hint, props.keys) : undefined}
       testID={props.testID}
+      hitSlop={size().slop}
       onPress={() => props.onPress?.()}
     >
       <If when={props.loading}>

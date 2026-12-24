@@ -23,7 +23,7 @@ use vanish_core::recovery;
 use vanish_core::settling::Settling;
 use vanish_core::store::Store;
 use vanish_core::threads::Threads;
-use vanish_db::{Database, LockError, OwnerLock};
+use vanish_db::{Database, LockError, OwnerLock, Schema};
 use vanish_git::checkpoint::Checkpoints;
 use vanish_github::clone::CloneTracker;
 use vanish_github::{GhProgram, GitHub};
@@ -80,6 +80,7 @@ use crate::replay::{self, Accounts};
 use crate::repositories::Repositories;
 use crate::rpc::{Connection, blocking};
 use crate::stopping::Stopping;
+use crate::wrong_tokens::WrongTokens;
 use crate::{VERSION, awake, logs};
 
 /// How long background work may take to end.
@@ -185,6 +186,7 @@ pub(crate) struct Server {
     pub(crate) mcp: OnceLock<Arc<Mcp>>,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) asked_to_end: Notify,
+    pub(crate) wrong_tokens: WrongTokens,
     pub(crate) scheduled: ScheduledTasks,
     pub(crate) workflows: Workflows,
     /// Held by the import from Orca that runs.
@@ -208,6 +210,15 @@ impl Server {
         });
     }
 }
+
+/// Everything that has tables in the database. One that is missing here makes its own at the first
+/// start, and the second start then refuses the file as one of a newer program.
+const TABLES: &[Schema] = &[
+    vanish_core::store::SCHEMA,
+    vanish_workflows::tasks::SCHEMA,
+    vanish_workflows::workflow::SCHEMA,
+    task_folders::SCHEMA,
+];
 
 /// What start reads from the secret store.
 struct Stored {
@@ -323,8 +334,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         move || Database::open(path)
     })
     .await?;
+    db.update(TABLES).await?;
     let store = Store::open(db.clone()).await?;
-    db.migrate(task_folders::SCHEMA).await?;
 
     let replay = whose == Accounts::Replay;
     let (settings, keybindings, environment, stored, providers) = blocking({
@@ -651,6 +662,7 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         machine: Arc::new(machine),
         secrets,
         asked_to_end: Notify::new(),
+        wrong_tokens: WrongTokens::default(),
         scheduled,
         workflows,
         orca: tokio::sync::Mutex::default(),

@@ -1,10 +1,12 @@
 // The list over the composer: files after @, skills after $, commands after /.
 import { computed, List, Overlay, signal, Text, untracked, View, type ListRef, type ViewRef } from "nsh";
-import { cx, Icon, popupSurface, Spinner, type IconName } from "../../ui";
+import { cx, Icon, onPhone, phone, popupSurface, Spinner, type IconName } from "../../ui";
 import type { Composing, Suggestion, SuggestionKind } from "./data";
 import type { OpenTrigger } from "./field";
 
-const ROW = 32;
+const ROW = onPhone() ? 48 : 32;
+/** Above the keyboard of a phone there is less room. */
+const SHOWN = onPhone() ? 5 : 9;
 /** A search that takes longer says so. */
 const SLOW = 150;
 
@@ -99,11 +101,11 @@ export function SuggestionList(props: { suggestions: Suggestions; anchor: ViewRe
             estimatedItemSize={ROW}
             accessibilityLabel="Suggestions"
             testID="suggestions"
-            style={{ height: Math.min(list.found().length, 9) * ROW }}
+            style={{ height: Math.min(list.found().length, SHOWN) * ROW }}
           >
             {(item, index) => (
               <View
-                class={cx("h-8 flex-row items-center gap-2 rounded-md px-2", index() === list.at() && "bg-accent", item().disabled && "opacity-64")}
+                class={cx("h-8 flex-row items-center gap-2 rounded-md px-2", phone("h-12 gap-3 px-3 active:bg-accent"), index() === list.at() && !onPhone() && "bg-accent", item().disabled && "opacity-64")}
                 role="option"
                 accessibilityLabel={item().label}
                 accessibilityState={{ selected: index() === list.at(), disabled: item().disabled !== null }}
