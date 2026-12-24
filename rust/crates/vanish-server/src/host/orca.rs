@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use vanish_contracts::{
-    CommandId, DateTimeUtc, ProjectId, ProviderDriverKind, ProviderInstanceConfig, ProviderInstanceId,
-    ProviderOptionDescriptor, ServerProvider, ServerProviderModel, ServerSettings,
-    ServerSettingsPatch,
+    CommandId, DateTimeUtc, ProjectId, ProviderDriverKind, ProviderInstanceConfig,
+    ProviderInstanceId, ProviderOptionDescriptor, ServerProvider, ServerProviderModel,
+    ServerSettings, ServerSettingsPatch,
 };
 use vanish_core::ids as core_ids;
 use vanish_core::model::{ImportOrigin, ImportedThread, Records};
@@ -96,7 +96,9 @@ fn place(home: &str, driver: &str, config: Option<&Value>) -> Option<Place> {
         // The shadow folder holds the sign-in, the other one only the sessions.
         "codex" => {
             let folder = text("shadowHomePath").or_else(|| text("homePath"));
-            Some(Place::Folder(key(&folder.unwrap_or_else(|| "~/.codex".to_owned()))))
+            Some(Place::Folder(key(
+                &folder.unwrap_or_else(|| "~/.codex".to_owned())
+            )))
         }
         "antigravity" => Some(Place::Antigravity(
             key(&text("geminiDir")?),
@@ -169,8 +171,13 @@ fn free_id(
         let slug = slug.get(..room).unwrap_or(&slug);
         let id = format!("{driver}_{slug}{suffix}");
         let folder = parent.map(|parent| format!("{parent}/{slug}{suffix}"));
-        let taken = settings.provider_instances.keys().any(|held| held.as_str() == id)
-            || folder.as_ref().is_some_and(|folder| is_folder_used(settings, folder));
+        let taken = settings
+            .provider_instances
+            .keys()
+            .any(|held| held.as_str() == id)
+            || folder
+                .as_ref()
+                .is_some_and(|folder| is_folder_used(settings, folder));
         if !taken {
             return (id, folder);
         }
@@ -202,7 +209,11 @@ fn records(
         serde_json::from_value(value).map_err(failed)
     }
 
-    let NewChat { chat: source, history, .. } = chat;
+    let NewChat {
+        chat: source,
+        history,
+        ..
+    } = chat;
     let thread_id = format!("import:{}", ids::uuid().map_err(failed)?);
     let updated_at = DateTimeUtc::parse(&source.updated_at).unwrap_or_else(now);
     let created_at = source
@@ -369,7 +380,9 @@ impl OrcaHost {
         let ledger = blocking(move || {
             let text = std::fs::read(path).ok()?;
             serde_json::from_slice(&text)
-                .inspect_err(|error| tracing::warn!(%error, "the notes of the last import are lost"))
+                .inspect_err(
+                    |error| tracing::warn!(%error, "the notes of the last import are lost"),
+                )
                 .ok()
         });
         Self {
@@ -413,7 +426,12 @@ impl OrcaHost {
         mut config: Value,
     ) -> Result<String, HostError> {
         let settings = self.settings()?;
-        let is_saved = |id: &str| settings.provider_instances.keys().any(|held| held.as_str() == id);
+        let is_saved = |id: &str| {
+            settings
+                .provider_instances
+                .keys()
+                .any(|held| held.as_str() == id)
+        };
         // What each program has anyway gets the plain id, as long as nobody set it up.
         let id = if name.is_none() && !is_saved(driver) {
             driver.to_owned()
@@ -458,7 +476,9 @@ impl OrcaHost {
             serde_json::to_vec_pretty(&*ledger).map_err(failed)?
         };
         let path = self.ledger_path.clone();
-        blocking(move || write_atomic(&path, &text)).await.map_err(failed)
+        blocking(move || write_atomic(&path, &text))
+            .await
+            .map_err(failed)
     }
 
     /// The account a chat runs on.
@@ -468,7 +488,11 @@ impl OrcaHost {
         }
         let driver = driver(chat.chat.provider);
         let (settings, home) = (self.settings()?, self.home());
-        let Continuation::Antigravity { gemini_dir, app_data_dir } = &chat.chat.continuation else {
+        let Continuation::Antigravity {
+            gemini_dir,
+            app_data_dir,
+        } = &chat.chat.continuation
+        else {
             let default = place(&home, driver, None);
             let held = default.and_then(|at| account_at(&settings, &home, driver, &at));
             return Ok(held.unwrap_or_else(|| driver.to_owned()));
@@ -478,9 +502,11 @@ impl OrcaHost {
         if let Some(id) = account_at(&settings, &home, driver, &at) {
             return Ok(id);
         }
-        let name = (app_data_dir != ANTIGRAVITY_DATA).then(|| format!("Antigravity {app_data_dir}"));
+        let name =
+            (app_data_dir != ANTIGRAVITY_DATA).then(|| format!("Antigravity {app_data_dir}"));
         let config = json!({ "geminiDir": paths::text(gemini_dir), "appDataDir": app_data_dir });
-        self.save_account(driver, name.as_deref(), None, config).await
+        self.save_account(driver, name.as_deref(), None, config)
+            .await
     }
 
     /// The model the chat ran on, else the account's usual one.
@@ -488,7 +514,11 @@ impl OrcaHost {
         let driver = driver(provider);
         let account = (self.offered.iter())
             .find(|account| account.instance_id.as_str() == instance)
-            .or_else(|| self.offered.iter().find(|account| account.driver.as_str() == driver));
+            .or_else(|| {
+                self.offered
+                    .iter()
+                    .find(|account| account.driver.as_str() == driver)
+            });
         let models = account.map_or(&[][..], |account| account.models.as_slice());
         let slug = history.model.clone().or_else(|| {
             let usual = models.iter().find(|model| model.is_default == Some(true));
@@ -559,7 +589,10 @@ impl Host for OrcaHost {
         }
         let ledger = self.ledger.lock().unwrap_or_else(PoisonError::into_inner);
         Ok(ledger.accounts.get(&account.key).map(|id| {
-            let is_saved = settings.provider_instances.keys().any(|held| held.as_str() == id);
+            let is_saved = settings
+                .provider_instances
+                .keys()
+                .any(|held| held.as_str() == id);
             if is_saved && account.access == Access::NeedsSignIn {
                 Known::Here(id.clone())
             } else {
@@ -644,7 +677,12 @@ impl Host for OrcaHost {
     async fn add_chat(&self, chat: NewChat<'_>) -> Result<(), HostError> {
         let instance = self.account_for(&chat).await?;
         let project_id = ProjectId::new(chat.project_id).map_err(failed)?;
-        let project = self.server.records.project(&project_id).await.map_err(failed)?;
+        let project = self
+            .server
+            .records
+            .project(&project_id)
+            .await
+            .map_err(failed)?;
         let project = project.ok_or_else(|| failed("Its project is gone."))?;
         let settings = self.settings()?;
         let mode = project_settings(&settings, &project_id)
