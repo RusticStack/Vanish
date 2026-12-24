@@ -93,7 +93,7 @@ async fn ask<T: DeserializeOwned + Send + 'static>(
         .iter()
         .map(|argument| json!({ "value": argument }))
         .collect();
-    select::call(page, script, &function, Value::Array(arguments)).await
+    select::call(page, script, &function, Value::Array(arguments), true).await
 }
 
 impl Viewer {
@@ -185,19 +185,19 @@ impl Viewer {
             }
         };
         let marked = ask::<Marked>(&tab.page, script, method, &arguments).await;
-        self.tell_marks(noting.tool, marked);
+        self.tell_marks(&tab.page, noting.tool, marked).await;
         Ok(None)
     }
 
-    /// Without an answer the page is gone, and the note with it.
-    fn tell_marks(&self, tool: NoteTool, marked: Option<Marked>) {
+    /// Without an answer the page is gone, or its script failed: the note ends.
+    async fn tell_marks(&self, page: &Page, tool: NoteTool, marked: Option<Marked>) {
         match marked {
             Some(Marked { marks: None }) => {}
             Some(Marked { marks: Some(marks) }) => self.push(FromServer::Note {
                 tool: Some(tool),
                 marks,
             }),
-            None => self.forget_note(),
+            None => self.end_note(page).await,
         }
     }
 
@@ -233,7 +233,7 @@ impl Viewer {
             noting.tool = tool;
         }
         let marked = ask::<Marked>(&tab.page, script, "use", &[json!(tool)]).await;
-        self.tell_marks(tool, marked);
+        self.tell_marks(&tab.page, tool, marked).await;
     }
 
     /// Takes the marks and the tried styles off the page.

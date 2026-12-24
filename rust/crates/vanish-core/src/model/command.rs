@@ -189,6 +189,10 @@ server_commands! {
         parent_thread_id: ThreadId,
         run_id: RunId,
     }
+    /// A reaction: a finished delegated task lets its provider sessions go.
+    DelegatedTaskSessionsRelease("delegated_task.sessions.release", thread_id) {
+        thread_id: ThreadId,
+    }
     /// A reaction: a completed run releases held messages nobody reviews.
     ThreadHoldsRelease("thread.holds.release", thread_id) {
         thread_id: ThreadId,

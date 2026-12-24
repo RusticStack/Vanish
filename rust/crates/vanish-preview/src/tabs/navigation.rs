@@ -124,7 +124,7 @@ impl Tab {
                 method,
                 status,
             } => self.log_request(PreviewAutomationNetworkEntry {
-                url: text::without_data(url).into_owned(),
+                url: text::address(url),
                 method: method.to_owned(),
                 status: Some(f64::from(status)),
                 failed: false,
@@ -138,7 +138,7 @@ impl Tab {
                 navigation,
             } => {
                 self.log_request(PreviewAutomationNetworkEntry {
-                    url: text::without_data(url).into_owned(),
+                    url: text::address(url),
                     method: method.to_owned(),
                     status: None,
                     failed: true,
@@ -150,11 +150,11 @@ impl Tab {
                 }
             }
             PageEvent::FileChooser(chooser) => self.chooser_opened(chooser),
-            PageEvent::Popup(popup) => {
+            PageEvent::Popup(window) => {
                 if let Some(service) = self.service.upgrade() {
                     let tab = Arc::clone(self);
                     self.runtime
-                        .spawn(async move { service.adopt(&tab, popup).await });
+                        .spawn(async move { service.adopt(&tab, window.take()).await });
                 }
             }
             PageEvent::Download(download) => {

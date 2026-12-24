@@ -1,12 +1,12 @@
 // Runs BrowserLive.test.tsx against the real server and its real browser, on invented pages:
-// node scripts/browser-live.mjs <vanish program> <chrome-headless-shell program> <empty folder>
-// NSH names the nsh program. ONLY=<words> runs the tests with these words.
+// node scripts/browser-live.mjs <vanish program> <chrome-headless-shell program> <empty folder> [options of nsh test]
+// NSH names the nsh program. Pictures need the options --target windows --headless.
 import { cpSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { serve, test, world } from "./live-world.mjs";
 
-const [program, shell, folder] = process.argv.slice(2);
+const [program, shell, folder, ...options] = process.argv.slice(2);
 if (!program || !shell || !folder) throw new Error("browser-live.mjs <vanish program> <chrome-headless-shell program> <empty folder>");
 const here = world(folder);
 // The server finds the browser where it would have installed it: tools/chrome-headless-shell/{platform}/{version}.
@@ -35,7 +35,7 @@ try {
   await server.project("harbor", here.repository("harbor", { "README.md": "# Harbor\n" }));
   await server.chat("thread-harbor", "harbor", "Look at the harbor", { branch: "main" });
   console.log(`server ${server.url}, process ${server.pid}`);
-  result = await test("BrowserLive.test.tsx", server, process.env.ONLY ? ["--filter", process.env.ONLY] : []);
+  result = await test("BrowserLive.test.tsx", server, options);
 } finally {
   await server.stop();
   site.close();
