@@ -1,6 +1,7 @@
-// The dialogs of Git. Mounted once, so that closing the card that asked does not close them.
+// The dialogs of Git. Mounted beside the card that asked, so that closing it does not close them.
 import { cleanup, effect, lifecycle } from "nsh";
 import { Checkout, Git, type GitPlace } from "vanish-native";
+import { useOwnWindow, windowOf } from "../../ui";
 import { gitDialog, closeGitDialog, type GitDialog } from "./actions";
 import { CommitDialog } from "./commit-dialog";
 import { begin } from "./data";
@@ -28,11 +29,21 @@ function lookAgainOnReturn() {
   });
 }
 
+/** Once, in the main window. */
 export function GitHost() {
   begin();
   lookAgainOnReturn();
+  return <GitDialogs />;
+}
+
+const askedIn = windowOf(gitDialog);
+
+/** The question asked in its window. Mounted once in each. */
+export function GitDialogs() {
+  const own = useOwnWindow();
+  const asked = () => (own(askedIn()) ? gitDialog() : null);
   return (
-    <Each of={gitDialog() ? [gitDialog()!] : []} key={(dialog) => dialog}>
+    <Each of={asked() ? [asked()!] : []} key={(dialog) => dialog}>
       {(dialog) => {
         const shown: GitDialog = dialog();
         if (shown.kind === "commit") return <CommitDialog place={shown.place} folder={folderOf(shown.place)} onClose={closeGitDialog} />;

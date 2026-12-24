@@ -1,11 +1,11 @@
 // Workflows: the runs and what they ask, and the files that define them.
 import { cleanup, Text, untracked, View } from "nsh";
 import { client, navigate, openSurface, type PanelProps } from "../../shell/api";
+import { openWebLink } from "../../shell/browser";
 import { Button, EmptyState, ScrollArea } from "../../ui";
 import { workflows, type RunList } from "./data";
 import { File, Files } from "./files";
 import { Inbox } from "./inbox";
-import { openWeb } from "./open";
 import { Notice } from "./parts";
 import { Run } from "./run";
 import { list, place, server, serverLabel } from "./state";
@@ -61,7 +61,7 @@ function Runs(props: { server: string; list: RunList }) {
                   actions={
                     <>
                       <Button size="sm" variant="outline" icon="file-code" label="Definitions" onPress={definitions} />
-                      <Button size="sm" variant="ghost" icon="external-link" label="Read the guide" onPress={() => void openWeb(GUIDE)} />
+                      <Button size="sm" variant="ghost" icon="external-link" label="Read the guide" onPress={() => void openWebLink(GUIDE)} />
                     </>
                   }
                 />

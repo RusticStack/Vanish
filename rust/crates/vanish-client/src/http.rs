@@ -5,6 +5,7 @@ use http_body_util::{BodyExt, Empty, Limited};
 use hyper::Request;
 use hyper::body::{Body, Incoming};
 use hyper::http::request::Builder;
+use hyper::upgrade::Upgraded;
 use hyper_util::rt::TokioIo;
 
 use crate::ServerTarget;
@@ -24,6 +25,9 @@ pub(crate) enum HttpError {
     Address,
     #[error("the server answered {0}")]
     Status(u16),
+    /// Vanish answers and does not let this device in.
+    #[error("{message}")]
+    NotLetIn { code: String, message: String },
     #[error("the answer could not be read")]
     Body,
 }
@@ -77,6 +81,17 @@ impl Answer {
     }
 }
 
+/// The request with what every one carries, and where it goes.
+fn addressed(server: &ServerTarget, request: Builder) -> Result<(&str, Builder), HttpError> {
+    let authority = authority(&server.url).ok_or(HttpError::Address)?;
+    let (name, value) = crate::connection::APP_HEADER;
+    let mut request = request.header("host", authority).header(name, value);
+    for (name, value) in server.credential_headers() {
+        request = request.header(name, value);
+    }
+    Ok((authority, request))
+}
+
 /// Every request has a connection of its own: they are few, and long ones must not wait.
 async fn ask<B>(server: &ServerTarget, request: Builder, body: B) -> Result<Answer, HttpError>
 where
@@ -84,23 +99,33 @@ where
     B::Data: Send,
     B::Error: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
-    let authority = authority(&server.url).ok_or(HttpError::Address)?;
-    let (name, value) = crate::connection::APP_HEADER;
-    let mut request = request.header("host", authority).header(name, value);
-    for (name, value) in server.credential_headers() {
-        request = request.header(name, value);
-    }
+    let (authority, request) = addressed(server, request)?;
     let stream = crate::reach::connect(authority, server.reach).await?;
     let (mut sender, connection) =
         hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
     let driver = Driver(tokio::task::spawn_local(connection));
-    let response = sender
-        .send_request(request.body(body)?)
-        .await?;
+    let response = sender.send_request(request.body(body)?).await?;
     Ok(Answer {
         response,
         _driver: driver,
     })
+}
+
+/// The words of a server that refuses, or only the status of something else that does.
+async fn why_not(answer: &mut Answer) -> HttpError {
+    #[derive(serde::Deserialize)]
+    struct Why {
+        code: String,
+        message: String,
+    }
+    let body = Limited::new(answer.body_mut(), 4096).collect().await;
+    match body
+        .ok()
+        .and_then(|body| serde_json::from_slice(&body.to_bytes()).ok())
+    {
+        Some(Why { code, message }) => HttpError::NotLetIn { code, message },
+        None => HttpError::Status(answer.status().as_u16()),
+    }
 }
 
 /// The whole answer, asked for with `headers` beside what every request carries.
@@ -114,6 +139,9 @@ pub(crate) async fn get(
         request = request.header(name, value);
     }
     let mut answer = ask(server, request, Empty::<Bytes>::new()).await?;
+    if answer.status() == hyper::StatusCode::FORBIDDEN {
+        return Err(why_not(&mut answer).await);
+    }
     if !answer.status().is_success() {
         return Err(HttpError::Status(answer.status().as_u16()));
     }
@@ -122,6 +150,29 @@ pub(crate) async fn get(
         .await
         .map(|body| body.to_bytes())
         .map_err(|_| HttpError::Body)
+}
+
+/// A connection that carries the bytes of `protocol` from here on.
+pub(crate) async fn upgrade(
+    server: &ServerTarget,
+    path: &str,
+    protocol: &str,
+) -> Result<Upgraded, HttpError> {
+    let request = Request::get(path)
+        .header("connection", "upgrade")
+        .header("upgrade", protocol);
+    let (authority, request) = addressed(server, request)?;
+    let stream = crate::reach::connect(authority, server.reach).await?;
+    let (mut sender, connection) =
+        hyper::client::conn::http1::handshake(TokioIo::new(stream)).await?;
+    let _driver = Driver(tokio::task::spawn_local(connection.with_upgrades()));
+    let mut response = sender
+        .send_request(request.body(Empty::<Bytes>::new())?)
+        .await?;
+    if response.status() != hyper::StatusCode::SWITCHING_PROTOCOLS {
+        return Err(HttpError::Status(response.status().as_u16()));
+    }
+    Ok(hyper::upgrade::on(&mut response).await?)
 }
 
 /// Asks the server itself, with what every request to it carries.

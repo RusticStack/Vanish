@@ -20,6 +20,11 @@ const SKIPPED: [&str; 6] = [
     "Fallback",
 ];
 
+/// A longer address is left out: it can be named by every link of the document.
+const MAX_ADDRESS: usize = 2_000;
+/// Of tables in tables.
+const MAX_DEPTH: usize = 32;
+
 #[derive(Default)]
 struct Paragraph {
     text: String,
@@ -155,7 +160,8 @@ impl Story<'_> {
                     }
                     "hyperlink" => {
                         let link = attribute(element, "r:id").and_then(|id| self.links.get(&id));
-                        let address = link.filter(|link| link.is_external);
+                        let address = link
+                            .filter(|link| link.is_external && link.target.len() <= MAX_ADDRESS);
                         paragraph.links.push((
                             paragraph.text.len(),
                             address.map(|link| link.target.clone()),
@@ -220,6 +226,7 @@ impl Story<'_> {
             Token::Text(text) if self.in_text => self.say(text),
             Token::Text(_) => {}
         }
+        self.out.is_cut |= self.tables.len() > MAX_DEPTH;
         if self.out.is_cut || self.list.len() > crate::MAX_TEXT {
             ControlFlow::Break(())
         } else {

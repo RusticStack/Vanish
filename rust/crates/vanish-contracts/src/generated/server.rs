@@ -366,6 +366,16 @@ pub struct ServerConfigIssueKeybindingsInvalidEntry {
     pub index: f64,
 }
 
+/// The server runs on defaults and saves no setting until somebody repairs the file.
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsFileFailure {
+    #[serde(deserialize_with = "de_string")]
+    pub path: String,
+    #[serde(deserialize_with = "de_string")]
+    pub message: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProvider {
@@ -1151,6 +1161,12 @@ pub struct ServerConfig {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
+    pub settings_file_failure: Option<SettingsFileFailure>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
     pub managed_policy: Option<ManagedPolicySummary>,
     #[serde(
         default,
@@ -1587,6 +1603,12 @@ pub struct ServerConfigProviderStatusesPayload {
 #[serde(rename_all = "camelCase")]
 pub struct ServerConfigSettingsUpdatedPayload {
     pub settings: ServerSettingsFullWire,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de::some"
+    )]
+    pub settings_file_failure: Option<SettingsFileFailure>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]

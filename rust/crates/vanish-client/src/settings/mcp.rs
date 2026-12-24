@@ -11,8 +11,8 @@ use serde_json::json;
 use vanish_contracts::{
     AgentMcpServer, AgentMcpServerSource, ClientServerSettingsPatch,
     ClientServerSettingsPatchRemoveProjectMcpServer, ClientServerSettingsPatchSetAgentMcpServerOff,
-    ClientServerSettingsPatchSetMcpServerEager, CodexMcpToolApproval, CodexMcpToolApprovalServer,
-    McpGatewayServer, McpGatewayServerSignIn as SignIn, McpGatewaySignOutInput,
+    CodexMcpToolApproval, CodexMcpToolApprovalServer, McpGatewayServer,
+    McpGatewayServerSignIn as SignIn, McpGatewaySignOutInput,
     McpGatewayUnavailableReason as Unavailable, McpHttpTransport, McpServerConfig, McpServerOAuth,
     McpServerOAuthClientSecret, McpServerProjectOverride, McpServerTransport as Transport,
     McpServerVariable, McpServerVariableStoredAs, McpStartupFailure,
@@ -60,8 +60,6 @@ pub struct Row {
     pub can_sign_in: bool,
     pub unreachable: bool,
     pub off: bool,
-    /// Whether it starts with every Claude session; `None` where there is no such choice.
-    pub eager: Option<bool>,
 }
 
 /// A server as the settings hold it.
@@ -144,11 +142,6 @@ fn variables(transport: &Transport) -> &[McpServerVariable] {
         Transport::Stdio(command) => &command.env,
         Transport::Http(http) => &http.headers,
     }
-}
-
-fn eager(settings: &ServerSettingsFullWire, name: &str, transport: &Transport) -> Option<bool> {
-    (settings.mcp_gateway_enabled && is_command(transport))
-        .then(|| settings.eager_mcp_servers.iter().any(|eager| eager == name))
 }
 
 fn by_name(a: &str, b: &str) -> Ordering {
@@ -274,10 +267,6 @@ pub fn rows(
             can_sign_in: server.sign_in == SignIn::SignedOut && server.unavailable.is_none(),
             unreachable: server.sign_in == SignIn::Unreachable && reason(server).is_none(),
             off: !saved.enabled,
-            eager: match project {
-                None => eager(settings, &server.name, saved.transport),
-                Some(_) => None,
-            },
         })
         .collect()
 }
@@ -328,7 +317,6 @@ pub struct Found {
     /// The drivers of the agents. The first names in `from` are theirs, in the same order.
     pub agents: Vec<String>,
     pub state: FoundState,
-    pub eager: Option<bool>,
 }
 
 fn same_address(a: &Transport, b: &Transport) -> bool {
@@ -527,10 +515,6 @@ pub fn found(settings: &ServerSettingsFullWire, servers: &[AgentMcpServer]) -> V
                 FoundState::New
             };
             // Vanish starts only what Claude loads in every project.
-            let everywhere = server
-                .sources
-                .iter()
-                .any(|source| source.driver.as_str() == "claudeAgent" && source.project.is_none());
             let transport = server.transport.as_ref();
             let (agents, from) = agents(&server.sources);
             Found {
@@ -541,9 +525,6 @@ pub fn found(settings: &ServerSettingsFullWire, servers: &[AgentMcpServer]) -> V
                 files: files(&server.sources),
                 agents,
                 state,
-                eager: transport
-                    .filter(|_| everywhere && state == FoundState::New)
-                    .and_then(|transport| eager(settings, &server.name, transport)),
             }
         })
         .collect();
@@ -558,7 +539,6 @@ pub fn found(settings: &ServerSettingsFullWire, servers: &[AgentMcpServer]) -> V
         files: String::new(),
         agents: Vec::new(),
         state: FoundState::Off,
-        eager: None,
     }));
     rows
 }
@@ -1289,18 +1269,6 @@ pub fn do_not_ask(settings: &ServerSettingsFullWire, name: &str) -> ClientServer
     names.push(name.to_owned());
     ClientServerSettingsPatch {
         dismissed_mcp_sign_ins: Some(names),
-        ..ClientServerSettingsPatch::default()
-    }
-}
-
-/// The patch for starting a server with every Claude session.
-#[must_use]
-pub fn set_eager(name: &str, eager: bool) -> ClientServerSettingsPatch {
-    ClientServerSettingsPatch {
-        set_mcp_server_eager: Some(ClientServerSettingsPatchSetMcpServerEager {
-            name: name.to_owned(),
-            eager,
-        }),
         ..ClientServerSettingsPatch::default()
     }
 }

@@ -1,19 +1,25 @@
 // The list of projects and threads.
-import { computed, List, Text, untracked, View, type Bounds, type JSX, type ListRef } from "nsh";
+import { cleanup, computed, List, Text, untracked, View, type Bounds, type JSX, type ListRef } from "nsh";
 import { focusWithin, registerRegion } from "../../shell/api";
-import { Button, onPhone, Skeleton } from "../../ui";
-import { lastUndo, undo } from "./actions";
+import { Button, onePage, onPhone, Skeleton } from "../../ui";
 import { addProject } from "./add-project";
 import { sidebarData } from "./data";
 import { EmptyPlaces } from "./drag";
+import { FileDropHint, listTakesFiles } from "./file-drop";
 import { focusSearch, Header } from "./header";
 import { useRowMotion } from "./motion";
+import { UndoNotice } from "./undo-notice";
+import { focusRows, listKeys, useReveal } from "./places";
 import { RowView, shelfPush } from "./rows";
 import { query, RecentSearches, SearchResults } from "./search";
 import { SnoozeSheet } from "./swipe";
 import { scoped, scopeTo, setView, useOptions } from "./state";
 
+export { AgentNewsNotice } from "./agent-news";
+export { ChatTitle, Crumb, titleTyped } from "./chat-title";
 export { MachineWarningButton } from "./machine-warning";
+export { chatEntries } from "./menus";
+export { UndoNotice } from "./undo-notice";
 
 /** Why the list is empty, and the way out. */
 function Nothing() {
@@ -46,20 +52,6 @@ function Nothing() {
   );
 }
 
-/** The way back from the last settle, snooze, unpin or archive. */
-function UndoNotice() {
-  return (
-    <If when={lastUndo()}>
-      {(last) => (
-        <View class="min-h-7 flex-row items-center gap-1 px-4" accessible accessibilityLiveRegion="polite">
-          <Text class="text-xs text-sidebar-muted-foreground">{`${last()},`}</Text>
-          <Button variant="link" size="xs" label="undo" onPress={() => void undo()} />
-        </View>
-      )}
-    </If>
-  );
-}
-
 /** Keeps the free height of a short list above its first shelf. */
 function useShelfPush() {
   let viewport = 0;
@@ -80,42 +72,59 @@ function useShelfPush() {
   };
 }
 
+function Threads(props: { onList: (list: ListRef | null) => void }) {
+  let list: ListRef | null = null;
+  const push = useShelfPush();
+  useReveal(() => list);
+  cleanup(() => props.onList(null));
+  return (
+    <View class="min-h-0 flex-1" {...listKeys(() => list)}>
+      <List
+        ref={(made) => {
+          list = made;
+          props.onList(made);
+        }}
+        each={sidebarData().keys()}
+        keyExtractor={(key) => key}
+        estimatedItemSize={78}
+        class="min-h-0 flex-1"
+        // The last row can go above a phone's round button.
+        contentClass={onePage() ? "px-1 pb-24 pt-2" : "px-2 pb-2"}
+        onLayout={push.onLayout}
+        onContentSizeChange={push.onContentSizeChange}
+        accessibilityLabel="Threads"
+        empty={() => <Nothing />}
+      >
+        {(key) => <RowView id={key()} />}
+      </List>
+      <EmptyPlaces />
+    </View>
+  );
+}
+
 export const Sidebar = () => <ThreadList header={<Header />} />;
 
 /** The threads, or what a search for them finds. A phone has a header of its own above it. */
 export function ThreadList(props: { header?: JSX.Element }) {
   let list: ListRef | null = null;
-  const push = useShelfPush();
   useOptions();
   useRowMotion();
   const inside = focusWithin();
-  registerRegion("sidebar", () => (list ? list.focus() : focusSearch()), inside.focused);
+  registerRegion("sidebar", () => (list ? focusRows(list) : focusSearch()), inside.focused);
   return (
-    <View class="min-h-0 flex-1" {...inside.handlers}>
+    <View class="min-h-0 flex-1" {...inside.handlers} {...listTakesFiles()}>
       {props.header}
       <RecentSearches />
       <If when={query().trim() === ""} else={<SearchResults />}>
-        <View class="min-h-0 flex-1">
-        <List
-          ref={(ref) => (list = ref)}
-          each={sidebarData().keys()}
-          keyExtractor={(key) => key}
-          estimatedItemSize={78}
-          class="min-h-0 flex-1"
-          // The last row can go above a phone's round button.
-          contentClass={onPhone() ? "px-1 pb-24 pt-2" : "px-2 pb-2"}
-          onLayout={push.onLayout}
-          onContentSizeChange={push.onContentSizeChange}
-          accessibilityLabel="Threads"
-          empty={() => <Nothing />}
-        >
-          {(key) => <RowView id={key()} />}
-        </List>
-        <EmptyPlaces />
-        </View>
+        <Threads onList={(made) => (list = made)} />
       </If>
-      <UndoNotice />
-      {onPhone() ? <SnoozeSheet /> : null}
+      <FileDropHint />
+      {onPhone() ? (
+        <>
+          <View class="flex-row px-3"><UndoNotice /></View>
+          <SnoozeSheet />
+        </>
+      ) : null}
     </View>
   );
 }

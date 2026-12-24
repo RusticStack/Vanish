@@ -78,8 +78,6 @@ pub struct McpServerRow {
     pub unreachable: bool,
     /// Turned off in the settings.
     pub off: bool,
-    /// Whether it starts with every Claude session; null where there is no such choice.
-    pub eager: Option<bool>,
 }
 
 impl From<mcp::Row> for McpServerRow {
@@ -106,7 +104,6 @@ impl From<mcp::Row> for McpServerRow {
             can_sign_in: row.can_sign_in,
             unreachable: row.unreachable,
             off: row.off,
-            eager: row.eager,
         }
     }
 }
@@ -142,8 +139,6 @@ pub struct FoundServer {
     pub agents: Vec<String>,
     /// What can be done with it.
     pub state: FoundState,
-    /// Whether it starts with every Claude session; null where there is no such choice.
-    pub eager: Option<bool>,
 }
 
 impl From<mcp::Found> for FoundServer {
@@ -161,7 +156,6 @@ impl From<mcp::Found> for FoundServer {
                 mcp::FoundState::Off => FoundState::Off,
                 mcp::FoundState::Unsupported => FoundState::Unsupported,
             },
-            eager: found.eager,
         }
     }
 }
@@ -785,11 +779,6 @@ impl Mcp {
             mcp::turn_on(&config(&server)?.settings, &name)?
         };
         area::save(server, patch).await
-    }
-
-    /// Starts a server with every Claude session, or only when a tool of it is used.
-    pub async fn set_eager(server: String, name: String, eager: bool) -> Result<(), String> {
-        area::save(ServerKey::new(server), mcp::set_eager(&name, eager)).await
     }
 
     /// Takes a server out of the settings and ends its sign-in, unless something else uses that. An

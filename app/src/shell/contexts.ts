@@ -3,6 +3,7 @@
 // fields are those of `composer_context.rs` in vanish-contracts.
 import { signal, Storage, untracked, type Signal } from "nsh";
 import { chatKey, type ChatRef } from "./client";
+import { draftCarries } from "./drafts";
 
 interface Base {
   id: string;
@@ -55,7 +56,15 @@ export interface PageNote extends Base {
   details: unknown;
 }
 
-export type DraftContext = ReviewComment | TerminalExcerpt | FileMention | PageNote;
+/** The answer a message replies to, as Rust made the record. A draft has one at most. */
+export interface ReplyTo extends Base {
+  kind: "response";
+  itemId: string;
+  citation: { text: string };
+  subagents?: unknown;
+}
+
+export type DraftContext = ReviewComment | TerminalExcerpt | FileMention | PageNote | ReplyTo;
 
 export const contextLimits = { label: 200, path: 2048, comment: 16_000, excerpt: 32_000, pageNote: 8_000 };
 
@@ -95,6 +104,7 @@ function change(key: string, next: (list: readonly DraftContext[]) => readonly D
   const after = next(before);
   if (after === before) return;
   list.set(after);
+  draftCarries(key, "contexts", after.length);
   void reads
     .get(key)!
     .then(() => {
@@ -107,13 +117,22 @@ function change(key: string, next: (list: readonly DraftContext[]) => readonly D
 /** What the draft carries, in the order it was added. Reactive. */
 export const draftContexts = (key: string) => entry(key)();
 
+/** The same, also for a draft that nothing has shown since the start. */
+export async function readContexts(key: string) {
+  const list = entry(key);
+  await reads.get(key);
+  return untracked(list);
+}
+
 let serial = 0;
 /** An id of the form the server takes. */
 export const contextId = () => `c${Date.now().toString(36)}${(serial++).toString(36)}`;
 
-/** Adds one, or replaces the one with the same id. */
-export const putContext = (key: string, context: DraftContext) =>
-  change(key, (list) => (list.some((item) => item.id === context.id) ? list.map((item) => (item.id === context.id ? context : item)) : [...list, context]));
+/** Adds one, or replaces the one with the same id, or the answer that was replied to before. */
+export const putContext = (key: string, context: DraftContext) => {
+  const same = (item: DraftContext) => item.id === context.id || (item.kind === "response" && context.kind === "response");
+  change(key, (list) => (list.some(same) ? list.map((item) => (same(item) ? context : item)) : [...list, context]));
+};
 
 export const removeContext = (key: string, id: string) =>
   change(key, (list) => (list.some((item) => item.id === id) ? list.filter((item) => item.id !== id) : list));
@@ -121,33 +140,41 @@ export const removeContext = (key: string, id: string) =>
 /** They go to another draft with its text. */
 export function moveContexts(from: string, to: string) {
   if (from === to) return;
-  for (const context of untracked(entry(from))) putContext(to, context);
-  clearContexts(from);
+  const move = () => {
+    for (const context of untracked(entry(from))) putContext(to, context);
+    clearContexts(from);
+  };
+  move();
+  // What was kept before the app was started may not be read yet.
+  void reads.get(from)!.then(move);
 }
 
-/** A file made in the app, such as the picture of a page note. */
-export interface DraftFile {
-  name: string;
-  bytes: Uint8Array;
+/** A file made in the app, such as the picture of a page note, or one another app of the phone shared. */
+export type DraftFile = { name: string; bytes: Uint8Array } | { path: string };
+
+interface Offer {
+  files: readonly DraftFile[];
+  /** The message goes out with them. */
+  send: boolean;
 }
 
-const offered = signal<ReadonlyMap<string, readonly DraftFile[]>>(new Map());
+const offered = signal<ReadonlyMap<string, Offer>>(new Map());
 
-/** Attaches files to a draft as soon as its composer is there. */
-export function offerFiles(key: string, files: readonly DraftFile[]) {
+/** Attaches files to a draft as soon as its composer is there, which then sends it if asked to. */
+export function offerFiles(key: string, files: readonly DraftFile[], send = false) {
   const now = untracked(offered);
-  offered.set(new Map(now).set(key, [...(now.get(key) ?? []), ...files]));
+  const before = now.get(key);
+  offered.set(new Map(now).set(key, { files: [...(before?.files ?? []), ...files], send: send || before?.send === true }));
 }
 
-/** For the composer: the files offered to its draft, once. Reactive. */
-export function takeOfferedFiles(key: string): readonly DraftFile[] {
-  const files = offered().get(key) ?? [];
-  if (files.length > 0) {
-    const rest = new Map(untracked(offered));
-    rest.delete(key);
-    offered.set(rest);
-  }
-  return files;
+/** For the composer: what was offered to its draft, once. Reactive. */
+export function takeOfferedFiles(key: string): Offer | null {
+  const offer = offered().get(key);
+  if (!offer) return null;
+  const rest = new Map(untracked(offered));
+  rest.delete(key);
+  offered.set(rest);
+  return offer;
 }
 
 /** After the message was sent. */

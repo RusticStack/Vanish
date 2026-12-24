@@ -1,5 +1,4 @@
-//! One git call of the status code, with the environment and the errors the original gives its
-//! driver calls.
+//! One git call of the status code, with its environment and its errors.
 
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
@@ -167,7 +166,7 @@ impl<'a> Call<'a> {
                 VcsError::Cancelled => self.error("Interrupted"),
                 _ => self.error("Failed to read Git process output."),
             })?;
-        // `git -C` on a missing directory exits 128; the original fails to spawn there.
+        // `git -C` on a missing directory exits 128; clients know that as a failure to spawn.
         if output.exit_code == 128 && !self.cwd.is_dir() {
             return Err(self.error("Failed to spawn Git process."));
         }

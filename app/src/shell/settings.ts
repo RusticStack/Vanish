@@ -1,7 +1,7 @@
 // Settings of this device, kept in the app's own storage. Server settings are not here.
 import { signal, Storage, untracked } from "nsh";
 import { onPhone } from "../ui/form";
-import type { BrowserAppearance, BrowserProfileRow, BrowserSearch, BrowserSize } from "vanish-native";
+import type { BrowserAppearance, BrowserProfileRow, BrowserSearch, BrowserSize, SidebarGroupingRule } from "vanish-native";
 
 export interface DeviceSettings {
   sidebarOpen: boolean;
@@ -12,12 +12,13 @@ export interface DeviceSettings {
   /** Text size in percent. */
   zoom: number;
   threadPopoutWindowsEnabled: boolean;
-  composerRequiresModifier: boolean;
   introSeen: boolean;
   /** The steps after the first intro are not finished. */
   firstRunPending: boolean;
   /** Quitting while agents work on this computer: ask, keep them working, or stop them. */
   agentsOnQuit: "ask" | "keep" | "stop";
+  /** How often Ctrl+Q has to be pressed. */
+  quitShortcut: "once" | "twice";
 
   // The pages of `features/settings` show these; the screen that a setting changes reads it.
   notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
@@ -26,7 +27,10 @@ export interface DeviceSettings {
   noticeSound: boolean;
   inAppNotificationsEnabled: boolean;
   sidebarProjectGroupingMode: "repository" | "repository_path" | "separate";
+  /** For single checkouts, in place of the mode. */
+  sidebarProjectGroupingRules: readonly SidebarGroupingRule[];
   sidebarProjectSortOrder: "updated_at" | "created_at" | "manual";
+  usageInSidebar: boolean;
   sidebarWorkingShelfEnabled: boolean;
   confirmThreadUnpin: boolean;
   confirmThreadArchive: boolean;
@@ -97,17 +101,19 @@ export const deviceDefaults: DeviceSettings = {
   threadPanelOpen: true,
   zoom: 100,
   threadPopoutWindowsEnabled: true,
-  composerRequiresModifier: false,
   introSeen: false,
   firstRunPending: false,
   agentsOnQuit: "ask",
+  quitShortcut: "once",
 
   notificationMode: "off",
   notificationsOnlyWhenNeeded: false,
   noticeSound: true,
   inAppNotificationsEnabled: false,
   sidebarProjectGroupingMode: "repository",
+  sidebarProjectGroupingRules: [],
   sidebarProjectSortOrder: "updated_at",
+  usageInSidebar: true,
   sidebarWorkingShelfEnabled: true,
   confirmThreadUnpin: false,
   confirmThreadArchive: false,
@@ -153,7 +159,8 @@ export const deviceDefaults: DeviceSettings = {
   browserDefaultViewport: null,
   browserDefaultZoomFactor: 1,
   browserDefaultAppearance: "system",
-  browserAutoShowFloatingPreview: true,
+  // On a phone it would cover the chat and stream pictures nobody asked for.
+  browserAutoShowFloatingPreview: !onPhone(),
   browserProfiles: [],
   browserDefaultProfileId: "default",
   browserSearchEngine: "duckduckgo",

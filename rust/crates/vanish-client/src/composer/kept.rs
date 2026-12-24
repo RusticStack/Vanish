@@ -1,4 +1,4 @@
-//! The files of messages that were not sent yet: they are back after a restart.
+//! What belongs to messages that were not sent yet: it is back after a restart.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -6,21 +6,36 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use serde::{Deserialize, Serialize};
+use vanish_contracts::{ProviderInteractionMode, RuntimeMode};
+
 use super::files::{Prepared, blocking, write_file};
+use super::models::Selection;
 use super::wire::{Reply, run};
 use crate::{Client, CommandError};
 
 /// Copies that belong to no message are removed after this long.
 const KEEP_COPIES: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// The files by the name of their composer.
-pub type Kept = BTreeMap<String, Vec<Prepared>>;
+/// What a composer holds beside its text.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Unsent {
+    pub files: Vec<Prepared>,
+    /// What the user chose for a chat that is not there yet. A chat keeps its own.
+    pub selection: Option<Selection>,
+    pub runtime_mode: Option<RuntimeMode>,
+    pub interaction_mode: Option<ProviderInteractionMode>,
+}
+
+/// By the name of the composer.
+pub type Kept = BTreeMap<String, Unsent>;
 
 /// The number of the newest list on disk. Writes run beside each other and may arrive late.
 static WRITTEN: Mutex<u64> = Mutex::new(0);
 
 fn index(folder: &Path) -> PathBuf {
-    folder.join("attached.json")
+    folder.join("unsent.json")
 }
 
 fn told(message: &str) -> CommandError {
@@ -37,16 +52,17 @@ fn load(folder: &Path) -> Result<Kept, CommandError> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Kept::new(),
         Err(_) => return Err(failed()),
     };
-    for files in kept.values_mut() {
-        files.retain(|file| file.path.is_file());
+    for unsent in kept.values_mut() {
+        unsent.files.retain(|file| file.path.is_file());
     }
-    kept.retain(|_, files| !files.is_empty());
+    kept.retain(|_, unsent| *unsent != Unsent::default());
     Ok(kept)
 }
 
 /// Removes copies that an earlier run left behind.
 fn clean(copies: &Path, kept: &Kept) {
-    let used: HashSet<&Path> = kept.values().flatten().map(|file| &*file.path).collect();
+    let files = kept.values().flat_map(|unsent| &unsent.files);
+    let used: HashSet<&Path> = files.map(|file| &*file.path).collect();
     for entry in fs::read_dir(copies).into_iter().flatten().flatten() {
         let path = entry.path();
         let old = entry
@@ -98,7 +114,7 @@ mod tests {
     use crate::composer::files::FileKind;
 
     #[test]
-    fn files_are_back_after_a_restart_and_a_late_write_changes_nothing() {
+    fn what_was_not_sent_is_back_after_a_restart_and_a_late_write_changes_nothing() {
         let folder = tempfile::tempdir().unwrap();
         let file = |name: &str| {
             let path = folder.path().join(name);
@@ -116,10 +132,31 @@ mod tests {
         };
         assert_eq!(load(folder.path()).unwrap(), Kept::new());
         let (stays, goes) = (file("a.txt"), file("b.txt"));
-        let kept = Kept::from([("chat".to_owned(), vec![stays.clone(), goes.clone()])]);
+        let chosen = Unsent {
+            selection: Some(Selection {
+                instance: "codex".to_owned(),
+                model: "gpt-5.5".to_owned(),
+                options: Vec::new(),
+            }),
+            runtime_mode: Some(RuntimeMode::FullAccess),
+            ..Unsent::default()
+        };
+        let files = |files: Vec<Prepared>| Unsent {
+            files,
+            ..Unsent::default()
+        };
+        let kept = Kept::from([
+            ("chat".to_owned(), files(vec![stays.clone(), goes.clone()])),
+            ("new".to_owned(), chosen.clone()),
+            ("lost".to_owned(), files(vec![goes.clone()])),
+        ]);
         save(folder.path(), 2, &kept).unwrap();
         save(folder.path(), 1, &Kept::new()).unwrap();
         fs::remove_file(goes.path).unwrap();
-        assert_eq!(load(folder.path()).unwrap()["chat"], [stays]);
+        let back = Kept::from([
+            ("chat".to_owned(), files(vec![stays])),
+            ("new".to_owned(), chosen),
+        ]);
+        assert_eq!(load(folder.path()).unwrap(), back);
     }
 }

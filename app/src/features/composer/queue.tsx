@@ -1,12 +1,13 @@
 // The messages that wait for the turn to end, and the goal the agent works toward.
 import { signal, Text, View } from "nsh";
-import { Button, cx, Icon, ScrollArea, tooltip } from "../../ui";
+import { Button, cx, Icon, onPhone, ScrollArea, tooltip } from "../../ui";
 import { attempt, shortcutFor } from "../../shell/api";
+import { editSchedule } from "../../shell/schedules";
 import type { Composing, Goal, Notice, QueuedMessage } from "./data";
 
 const FOLDED = 2;
 
-function QueueRow(props: { message: QueuedMessage; first: boolean; last: boolean; editing: boolean; disabled: boolean; onMove: (step: 1 | -1) => void; onSend: () => void; onEdit: () => void; onRemove: () => void }) {
+function QueueRow(props: { message: QueuedMessage; server: string; first: boolean; last: boolean; editing: boolean; disabled: boolean; onMove: (step: 1 | -1) => void; onSend: () => void; onEdit: () => void; onRemove: () => void }) {
   const over = signal(false);
   const actions = () => over() || props.editing || props.first;
   return (
@@ -31,6 +32,9 @@ function QueueRow(props: { message: QueuedMessage; first: boolean; last: boolean
       <If when={props.editing}><Text class="shrink-0 text-xs text-muted-foreground">Editing below</Text></If>
       {/* Kept in place, so that a row does not jump under the pointer. */}
       <View class={cx("shrink-0 flex-row items-center", !actions() && "opacity-0")}>
+        <If when={props.message.automation}>
+          {(task) => <Button variant="ghost-muted" size="icon-xs" icon="calendar-clock" accessibilityLabel="Open the scheduled task" hint="Open the scheduled task" onPress={() => editSchedule(props.server, task())} />}
+        </If>
         {props.first && props.last ? null : (
           <>
             <Button variant="ghost-muted" size="icon-xs" icon="chevron-up" accessibilityLabel="Move up" hint="Move up" disabled={props.disabled || props.first} onPress={() => props.onMove(-1)} />
@@ -54,7 +58,7 @@ function QueueRow(props: { message: QueuedMessage; first: boolean; last: boolean
   );
 }
 
-export function Queue(props: { data: Composing; editing: string | null; onEdit: (message: QueuedMessage) => void }) {
+export function Queue(props: { data: Composing; server: string; editing: string | null; onEdit: (message: QueuedMessage) => void }) {
   const all = signal(false);
   const busy = signal(false);
   const messages = () => props.data.queue();
@@ -80,6 +84,7 @@ export function Queue(props: { data: Composing; editing: string | null; onEdit: 
               {(message, index) => (
                 <QueueRow
                   message={message()}
+                  server={props.server}
                   first={index() === 0}
                   last={index() === messages().length - 1}
                   editing={props.editing === message().runId}
@@ -133,14 +138,23 @@ export function Notices(props: { notices: readonly Notice[]; onAct: (notice: Not
     <Each of={props.notices} key={(notice) => notice.id}>
       {(notice) => (
         <View
-          class="mx-5.5 min-h-9 flex-row flex-wrap content-center items-center gap-x-2 rounded-t-2xl border border-b-0 border-border bg-card px-3 py-1"
+          class={cx("mx-5.5 min-h-9 flex-row content-center items-center gap-x-2 rounded-t-2xl border border-b-0 border-border bg-card px-3 py-1", !onPhone() && "flex-wrap")}
           role={notice().tone === "info" ? "status" : "alert"}
         >
           <Icon name={noticeIcons[notice().tone]} size="sm" tone={noticeTones[notice().tone]} />
-          <Text class="shrink-0 text-sm font-medium text-foreground">{notice().title}</Text>
-          <Text class="min-w-0 flex-1 text-sm text-muted-foreground">{notice().detail ?? ""}</Text>
+          {onPhone() ? (
+            <View class="min-w-0 flex-1 py-1">
+              <Text class="text-sm font-medium text-foreground">{notice().title}</Text>
+              <If when={notice().detail}>{(detail) => <Text class="text-sm text-muted-foreground">{detail()}</Text>}</If>
+            </View>
+          ) : (
+            <>
+              <Text class="shrink-0 text-sm font-medium text-foreground">{notice().title}</Text>
+              <Text class="min-w-0 flex-1 text-sm text-muted-foreground">{notice().detail ?? ""}</Text>
+            </>
+          )}
           <Each of={notice().actions} key={(action) => action.id}>
-            {(action) => <Button variant="ghost" size="xs" label={action().label} onPress={() => props.onAct(notice(), action().id)} />}
+            {(action) => <Button variant="ghost" size={onPhone() ? "sm" : "xs"} label={action().label} onPress={() => props.onAct(notice(), action().id)} />}
           </Each>
           <If when={notice().dismissible}><Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Dismiss" hint="Dismiss" onPress={() => props.onAct(notice(), null)} /></If>
         </View>

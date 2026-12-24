@@ -24,24 +24,18 @@ project setup scripts use `open_closing_on_cancel`.
 
 - The script that opens `$BROWSER` links in the app (`Options::browser_command` takes it).
 - Resolving a provider instance's environment (`Host::provider_environment`).
-- Port discovery, editor launching and the resource monitor's process code.
 
-## Differences from the TypeScript server
+Port discovery, opening editors and the resource monitor are in `vanish-machine`.
 
-- Windows: on close, a program with its own console close handler gets up to about 5 s; the
-  original ends it at once. As there, GUI and detached programs stay, also after a server crash.
+## Good to know
+
+- Windows: on close, a program with its own console close handler gets up to about 5 s. GUI and
+  detached programs stay, also after a server crash.
 - A write waits while the program is not reading its input, instead of buffering without bound.
 - Spawn failures name the adapter `conpty` or `pty`.
-- Old history file names are not migrated.
 
 ## Proof
 
 `tests/fixtures` holds recordings of the sanitizer, history limits, restored history and unfinished
 sequences; `src/parity.rs` compares. `tests/` runs the service on a fake PTY and on the
 real one. `examples/measure.rs` measures memory and CPU.
-
-## Replaces
-
-`apps/server/src/terminal/{Manager,NodePtyAdapter,OutputProtocol}.ts` (without the RPC window,
-which is in `vanish-rpc`), `processRunner.ts`, and
-`process/{agentScope,providerProcesses,windowsJob,windowsProcessTable}.ts`.

@@ -2,7 +2,7 @@
 import { batch, Clipboard, Text, untracked, View } from "nsh";
 import { client } from "../../shell/api";
 import { editorEntries } from "../../shell/files";
-import { Button, ContextMenu, Select, Tabs, toast, type MenuEntry } from "../../ui";
+import { Button, ContextMenu, onPhone, Select, Tabs, toast, type MenuEntry } from "../../ui";
 import { openedFile, type OpenFile } from "./files";
 import { TextCrumb } from "./parts";
 import { pickServer, place, scope, server, type Scope } from "./state";
@@ -105,7 +105,14 @@ export function WorkflowsBar() {
           value={scope()}
           onChange={(next) => scope.set(next as Scope)}
         />
-        <Button size="sm" variant="outline" icon="file-code" label="Definitions" onPress={() => place.set({ name: "files", everywhere: false })} />
+        <Button
+          size={onPhone() ? "icon-sm" : "sm"}
+          variant={onPhone() ? "ghost" : "outline"}
+          icon="file-code"
+          label={onPhone() ? undefined : "Definitions"}
+          accessibilityLabel="Definitions"
+          onPress={() => place.set({ name: "files", everywhere: false })}
+        />
       </If>
       <If when={file() && openedFile()}>{(open) => <FileActions file={open()} />}</If>
     </View>

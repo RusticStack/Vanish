@@ -1,13 +1,11 @@
 // Where the things a run names are looked at.
-import { openUrl } from "nsh";
 import type { WorkflowAgent, WorkflowReference } from "vanish-native";
 import { navigate } from "../../shell/api";
-import { toast } from "../../ui";
+import { openWebLink } from "../../shell/browser";
 
-export async function openWeb(url: string) {
-  if (!/^https?:/i.test(url)) return;
-  const { opened } = await openUrl(url).catch(() => ({ opened: false }));
-  if (!opened) toast({ type: "error", title: "Unable to open link in browser", description: url });
+/** Opens a page that something on `server` named. */
+export async function openWeb(url: string, server: string) {
+  if (/^https?:/i.test(url)) await openWebLink(url, undefined, server);
 }
 
 /** The chat of an agent, on the server it works on. */
@@ -18,5 +16,5 @@ export const canOpen = (reference: WorkflowReference) => Boolean(reference.threa
 
 export function openReference(server: string, reference: WorkflowReference) {
   if (reference.thread) navigate({ name: "chat", chat: { server, thread: reference.thread } });
-  else if (reference.url) void openWeb(reference.url);
+  else if (reference.url) void openWeb(reference.url, server);
 }

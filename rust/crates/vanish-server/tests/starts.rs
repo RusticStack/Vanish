@@ -21,7 +21,7 @@ fn model(id: &str) -> Value {
     json!({ "instanceId": "devReplay", "model": id })
 }
 
-fn wait<T>(what: &str, look: impl Fn() -> Option<T>) -> T {
+fn wait<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
     let began = Instant::now();
     loop {
         if let Some(found) = look() {
@@ -158,6 +158,34 @@ fn a_scheduled_task_starts_a_chat() {
     program.end();
 }
 
+/// As the app asks after an update: the new program starts once nobody works.
+#[test]
+fn a_server_told_to_end_when_idle_lets_the_turn_finish() {
+    let folders = Folders::new();
+    let mut program = folders.start();
+    let peer = Peer::connect(&program);
+    peer.create_project(&folders.path("project"));
+    peer.create_chat("showcase");
+    peer.say("Show me");
+    wait("the turn does not start", || {
+        (runs(&peer, "thread-one")[0]["status"] == "running").then_some(())
+    });
+    let app = "x-vanish-app: 1\r\n";
+    assert_eq!(program.http("POST", "/api/shutdown?when=idle", "").0, 403);
+    assert_eq!(program.http("POST", "/api/shutdown?when=idle", app).0, 202);
+    let ended = wait("the server still runs", || {
+        program.child.try_wait().unwrap()
+    });
+    assert!(ended.success(), "{ended}");
+
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let first = runs(&peer, "thread-one")[0].clone();
+    assert_eq!(first["status"], "completed", "{first}");
+    // Nobody works now: it ends at once.
+    program.end_with("/api/shutdown?when=idle");
+}
+
 #[test]
 fn a_webhook_starts_a_chat_for_a_caller_who_only_knows_its_address() {
     let folders = Folders::new();
@@ -201,6 +229,62 @@ fn a_webhook_starts_a_chat_for_a_caller_who_only_knows_its_address() {
     wait("its turn does not end", || {
         (runs(&peer, &chat)[0]["status"] == "completed").then_some(())
     });
+    program.end();
+}
+
+#[test]
+fn a_program_of_the_user_starts_a_workflow_whose_agent_answers() {
+    let folders = Folders::new();
+    let program = folders.start();
+    let peer = Peer::connect(&program);
+    let project = folders.path("project");
+    peer.create_project(&project);
+    peer.call::<m::ServerUpdateSettings>(json!({ "patch": { "workflowsEnabled": true } }))
+        .unwrap();
+    let definition = format!(
+        "steps:\n  - id: ask\n    agent: Say hello to ${{{{ input.name }}}}.\n    project: {}\n    \
+         model: {{ instanceId: devReplay, model: reply }}\nresult: ${{{{ steps.ask.output }}}}\n",
+        project.to_string_lossy().replace('\\', "/")
+    );
+    let saved = peer
+        .call::<m::WorkflowsSaveDefinition>(json!({ "name": "hello.yaml", "source": definition }))
+        .unwrap();
+    assert_eq!(saved["problems"], json!([]), "{definition}");
+
+    let start = json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {
+            "name": "vanish_workflow",
+            "arguments": {
+                "action": "start", "workflow": "hello", "input": { "name": "Kim" },
+                "idempotencyKey": "one",
+            },
+        },
+    })
+    .to_string();
+    let (status, answer) = program.http(
+        "POST",
+        "/mcp",
+        &format!(
+            "x-vanish-app: script\r\nContent-Type: application/json\r\n\
+             Accept: application/json, text/event-stream\r\nContent-Length: {}\r\n\r\n{start}",
+            start.len()
+        ),
+    );
+    assert_eq!(status, 200, "{answer}");
+    let answer = answer.replace('\\', "");
+    let id = answer.split("\"runId\":\"").nth(1);
+    let id = id.and_then(|rest| rest.split('"').next());
+    let id = id.unwrap_or_else(|| panic!("no run: {answer}"));
+    let run = wait("the workflow does not end", || {
+        let run = peer
+            .call::<m::WorkflowsGet>(json!({ "runId": id }))
+            .unwrap();
+        (run["run"]["status"] != "running" && run["run"]["status"] != "waiting").then_some(run)
+    });
+    assert_eq!(run["run"]["status"], "completed", "{run:#}");
+    let server = peer.client.server(&peer.key).unwrap();
+    assert_eq!(server.chats.threads.len(), 1, "the agent has a chat");
     program.end();
 }
 

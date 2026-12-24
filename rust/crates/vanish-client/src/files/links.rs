@@ -455,7 +455,7 @@ mod tests {
             whole
         );
         assert_eq!(
-            pick_any_case(link, &[chat.clone()]).as_deref(),
+            pick_any_case(link, std::slice::from_ref(&chat)).as_deref(),
             Some("C:\\chat\\src\\components\\button.tsx")
         );
         assert_eq!(

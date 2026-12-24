@@ -1,5 +1,5 @@
 //! The skills Claude Code finds for an account and a folder: managed, of the user, of the project,
-//! of plugins, and those synced from claude.ai. Replaces `ClaudeSkills.ts`.
+//! of plugins, and those synced from claude.ai.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -776,6 +776,23 @@ fn skill(root: &Root, single: bool, entry: &str, rules: &Rules) -> Option<Server
             .then_some(true),
         user_invocable: (truth("user-invocable") == Some(false)).then_some(false),
     })
+}
+
+/// Which releases Claude Code's own updater follows, by the name npm has for them.
+pub(crate) fn release_channel(env: &Env) -> &'static str {
+    let sources = Sources {
+        folder: None,
+        launch_args: String::new(),
+        env: env.clone(),
+    };
+    let (own, managed) = sources.settings();
+    let channel = |settings: &Settings| match settings.get("autoUpdatesChannel")?.as_str()? {
+        "stable" => Some("stable"),
+        "latest" => Some("latest"),
+        _ => None,
+    };
+    let chosen = own.iter().chain(&managed).filter_map(channel).next_back();
+    chosen.unwrap_or("latest")
 }
 
 impl Sources {

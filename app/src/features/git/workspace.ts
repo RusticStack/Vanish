@@ -36,7 +36,9 @@ export interface WorkspaceDefaults {
 const ALL_UP_TO = 8;
 const KEPT = "vanish.worktree-repositories";
 const BRANCHES = "vanish.worktree-repositories-branch";
+const UNSENT = "vanish.workspace-choices";
 
+/** Of the new chats that are not sent. They are there again after a restart. */
 const choices = signal<ReadonlyMap<string, Partial<WorkspaceChoice>>>(new Map());
 /** What the pickers on screen know, each about the project it shows. */
 const providers = signal<readonly Accessor<WorkspaceDefaults | null>[]>([]);
@@ -52,6 +54,15 @@ function load<T>(name: string, into: Signal<Readonly<Record<string, T>>>) {
   void Storage.getItem(name)
     .then((stored) => stored && into.update((now) => ({ ...(JSON.parse(stored) as Record<string, T>), ...now })))
     .catch((error) => console.warn(`${name} could not be read`, error));
+}
+void Storage.getItem(UNSENT)
+  // What was chosen before the read finished wins.
+  .then((stored) => stored && choices.update((now) => new Map([...(JSON.parse(stored) as [string, Partial<WorkspaceChoice>][]), ...now])))
+  .catch((error) => console.warn("the choices of unsent chats could not be read", error));
+
+function put(next: ReadonlyMap<string, Partial<WorkspaceChoice>>) {
+  choices.set(next);
+  void Storage.setItem(UNSENT, JSON.stringify([...next])).catch((error) => console.warn("the choices of unsent chats could not be saved", error));
 }
 load(KEPT, kept);
 load(BRANCHES, branches);
@@ -117,7 +128,7 @@ export function setWorkspaceChoice(server: string, projectId: string | null, cha
   const key = keyOf(server, projectId);
   const next = new Map(untracked(choices));
   next.set(key, { ...next.get(key), ...change });
-  choices.set(next);
+  put(next);
 }
 
 export function chooseRepositories(server: string, projectId: string | null, repositories: readonly string[]) {
@@ -132,5 +143,5 @@ export const setRepositoriesBranch = (server: string, projectId: string | null, 
 /** Back to the start, once the chat is made. */
 export function clearWorkspaceChoice(server: string, projectId: string | null) {
   const next = new Map(untracked(choices));
-  if (next.delete(keyOf(server, projectId))) choices.set(next);
+  if (next.delete(keyOf(server, projectId))) put(next);
 }

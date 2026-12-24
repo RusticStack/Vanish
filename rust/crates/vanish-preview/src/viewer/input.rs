@@ -11,9 +11,10 @@ use vanish_contracts::PreviewViewportSetting;
 use vanish_preview_wire::address;
 use vanish_preview_wire::stream::{FromServer, FromViewer, KeyAction, MouseAction, MouseButton};
 
+use super::keep::Wish;
 use super::note::Noting;
 use super::select::{self, Menu, Press};
-use super::{End, Viewer, lock};
+use super::{End, Viewer, lock, place};
 use crate::cdp::Ignored;
 use crate::error::OperationError;
 use crate::page::{MAIN, PageError, Size, WaitUntil, World};
@@ -38,8 +39,14 @@ pub(super) struct Hands {
     keys: HashMap<String, (String, String)>,
     buttons: HashMap<MouseButton, (f64, f64)>,
     press: Option<Press>,
+    /// Where the right button went down.
+    place: Option<Press>,
     pub(super) menu: Option<Menu>,
     pub(super) note: Option<Noting>,
+    /// Matches of a search are marked.
+    pub(super) finding: bool,
+    /// A picture or a video is being made.
+    pub(super) keeping: bool,
     /// The last millisecond in which a copy key was pressed.
     copied: i64,
 }
@@ -126,6 +133,11 @@ fn merge(waiting: Option<&mut FromViewer>, next: &FromViewer) -> bool {
             *delta_y += more_y;
             true
         }
+        // The text went on before the page was searched for it.
+        (Some(last @ FromViewer::Find { .. }), FromViewer::Find { step: 0, .. }) => {
+            *last = next.clone();
+            true
+        }
         _ => false,
     }
 }
@@ -171,6 +183,13 @@ impl Viewer {
                         tab.tell_control();
                     }
                 });
+            }
+            // Both need no control: the page hears of neither.
+            FromViewer::Shoot => {
+                runtime.spawn(async move { viewer.keep(&tab, Wish::Picture).await });
+            }
+            FromViewer::Record { on } => {
+                runtime.spawn(async move { viewer.keep(&tab, Wish::Record(on)).await });
             }
             message => {
                 let leaves = matches!(
@@ -238,14 +257,19 @@ impl Viewer {
                 modifiers,
             } => {
                 let left = button == MouseButton::Left;
+                let right = button == MouseButton::Right;
+                let answers = tab.state().dialog.is_none();
                 if left && action == MouseAction::Down {
-                    let answers = tab.state().dialog.is_none();
                     let press = if answers {
                         select::guard(&tab.page, x, y).await
                     } else {
                         None
                     };
                     lock(&self.hands).press.clone_from(&press);
+                }
+                if right && action == MouseAction::Down && answers {
+                    let place = place::look(&tab.page, x, y).await;
+                    lock(&self.hands).place = place;
                 }
                 let sent = self
                     .session
@@ -295,6 +319,12 @@ impl Viewer {
                     && let Some(press) = press
                 {
                     self.offer_menu(&tab.page, press).await;
+                }
+                if right && action == MouseAction::Up {
+                    let place = lock(&self.hands).place.take();
+                    if let Some(place) = place {
+                        self.tell_place(&tab.page, place, x, y).await;
+                    }
                 }
             }
             FromViewer::Wheel {
@@ -371,6 +401,7 @@ impl Viewer {
                 let editable = world.call(EDITABLE, vec![x.into(), y.into()]).await?;
                 self.push(FromServer::Probe { x, y, editable });
             }
+            FromViewer::Find { query, step } => self.find(tab, &query, step).await,
             FromViewer::Navigate { .. }
             | FromViewer::History { .. }
             | FromViewer::Reload { .. }
@@ -384,7 +415,9 @@ impl Viewer {
             | FromViewer::AnswerDialog(_)
             | FromViewer::Note { .. }
             | FromViewer::NoteStyle { .. }
-            | FromViewer::NoteDone => {}
+            | FromViewer::NoteDone
+            | FromViewer::Shoot
+            | FromViewer::Record { .. } => {}
         }
         Ok(())
     }
@@ -567,7 +600,7 @@ impl Viewer {
         Ok(())
     }
 
-    /// Lets go of all the viewer holds down, and of the note it did not finish.
+    /// Lets go of all the viewer holds down, of the note it did not finish and of its search.
     pub(super) async fn let_go(&self) {
         let (keys, buttons) = {
             let mut hands = lock(&self.hands);
@@ -600,6 +633,7 @@ impl Viewer {
         self.withdraw_menu();
         if let Some(tab) = self.tab.upgrade() {
             self.end_note(&tab.page).await;
+            self.end_find(&tab).await;
         }
     }
 }

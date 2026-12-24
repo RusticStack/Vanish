@@ -19,7 +19,8 @@ import {
   threadSearchMatchKey,
   threadSearchSubject,
 } from "runtime/state/threadSearch.ts";
-import { canSnooze, effectiveSnoozed } from "runtime/state/threadSettled.ts";
+import { canSnooze, effectiveSnoozed, threadWokeAt } from "runtime/state/threadSettled.ts";
+import { planThreadUndo } from "runtime/state/threadUndo.ts";
 import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
 import { keyOf } from "./view.mjs";
 
@@ -79,6 +80,15 @@ export function dragOver(items, from, to) {
     overId: over.kind === "marker" ? `marker:${over.marker}` : over.key,
   };
 }
+
+/** What each step of an undo sends (`runUndoPlan` in useThreadActions.ts). */
+const UNDO = {
+  unsettle: (step) => ["unsettle", timeOf(step.restoreUnsettledAt)],
+  pin: (step) => ["pin", step.orderKey],
+  reorderActive: (step) => ["reorder-active", step.orderKey],
+  snooze: (step) => ["snooze", timeOf(step.snoozedUntil)],
+};
+const timeOf = (date) => (date == null ? null : Date.parse(date));
 
 export function makeDrops(view, sections, outlines, items) {
   const threadByKey = new Map(view.threads.map((thread) => [keyOf(thread), thread]));
@@ -171,7 +181,17 @@ export function makeDrops(view, sections, outlines, items) {
     const { target, key, plan, group } = planned;
     const commands = [];
     const send = (chat, name, value = null) => commands.push([chat, name, value]);
-    if (plan.kind === "settle") send(key, "settle");
+    const thread = threadByKey.get(key);
+    const at = { now: view.now };
+    let undo = [];
+    if (plan.kind === "settle") {
+      // `settleThread`; a visit that is not newer than the last one changes nothing.
+      send(key, "settle");
+      const wokeAt = timeOf(threadWokeAt(thread, at));
+      if (wokeAt !== null && !(timeOf(thread.lastVisitedAt) >= wokeAt)) send(key, "visit", wokeAt);
+      undo = planThreadUndo("settle", thread, at);
+    }
+    if (plan.unpin) undo = planThreadUndo("unpin", thread, at);
     if (plan.kind === "move-active") {
       if (plan.unpin) send(key, "unpin");
       if (plan.unsettle) send(key, "unsettle");
@@ -184,7 +204,12 @@ export function makeDrops(view, sections, outlines, items) {
       else send(id, threadByKey.get(id).pinnedAt == null ? "pin" : "reorder-pinned", orderKey);
     }
     if (group && plan.kind !== "settle") send(key, "group", group.to);
-    return { section: target.section, group: target.group, commands };
+    return {
+      section: target.section,
+      group: target.group,
+      commands,
+      undo: undo.map((step) => [key, ...UNDO[step.action](step)]),
+    };
   };
 }
 
