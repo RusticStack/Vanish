@@ -25,6 +25,7 @@ export function placeFor(props: { chat: ChatRef | null; server: string; projectI
 interface Source<T> {
   now(): T;
   onChange(listener: (value: T) => void): () => void;
+  dispose(): void;
 }
 
 /** A state kept in Rust for the place shown now; another place starts another source. */
@@ -38,11 +39,13 @@ export function follow<K, T>(place: () => K, make: (place: K) => Source<T>): Acc
     const next = place();
     if (key(next) !== key(held)) {
       held = next;
+      source.dispose();
       source = make(next);
       value.set(source.now());
     }
     cleanup(source.onChange(value.set));
   });
+  cleanup(() => source.dispose());
   return value;
 }
 

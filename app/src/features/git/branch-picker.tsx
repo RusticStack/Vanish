@@ -1,6 +1,6 @@
 // The branch of a chat's folder, and the popup that checks out another. For a new worktree it
 // names the branch the worktree starts from, and nothing is checked out.
-import { batch, computed, List, signal, Text, untracked, View, type InputRef, type ListRef } from "nsh";
+import { batch, cleanup, computed, List, signal, Text, untracked, View, type InputRef, type ListRef } from "nsh";
 import { Button as Press } from "nsh/base";
 import { Branches, Checkout, Git, Workspace, type Branch, type GitPlace, type PickedBranch } from "vanish-native";
 import { liveList, liveValue, registerCommands, shortcutFor, type ChatProps } from "../../shell/api";
@@ -41,6 +41,7 @@ export interface BranchPopupProps {
 /** Search, the branches and what can be made from the typed name. Lives as long as the popup is open. */
 export function BranchPopup(props: BranchPopupProps) {
   const branches = new Branches(untracked(() => props.place), untracked(() => props.base));
+  cleanup(() => branches.dispose());
   const state = liveValue({ now: () => branches.now(), onChange: (listener) => branches.onState(listener) });
   const rows = liveList<Branch>(branches);
   const query = signal("");

@@ -175,12 +175,14 @@ const taken = () => { const text = fail; fail = null; return text; };
 const change = (key: string, patch: Partial<SampleRepository>) => { repositories.set(key, { ...repositories.get(key)!, ...patch }); post(); };
 
 export class Checkout {
+  dispose() {}
   constructor(private place: GitPlace) {}
   now(): CheckoutState { return stateOf(this.place); }
   onChange(listener: (state: CheckoutState) => void): () => void { return watch(() => stateOf(this.place), listener); }
 }
 const chosenOf = (place: GitPlace) => { const out = excluded.get(keyOf(place)) ?? new Set<string>(); return (statusOf(place)?.files ?? []).filter((file) => !out.has(file.path)); };
 export class CommitFiles {
+  dispose() {}
   constructor(private place: GitPlace) {}
   now(): CommitState {
     const status = statusOf(this.place), chosen = chosenOf(this.place);
@@ -201,6 +203,7 @@ const plain = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g
 const cleanName = (text: string) => text.trim().replace(/\s+/g, "-");
 const samePath = (a: string | null | undefined, b: string | null | undefined) => (a ?? "").replaceAll("\\", "/").toLowerCase() === (b ?? "").replaceAll("\\", "/").toLowerCase();
 export class Branches {
+  dispose() {}
   private query = ""; private pages = 1;
   constructor(private place: GitPlace, private forWorktree: boolean) {}
   private all() {
@@ -234,6 +237,7 @@ export class Branches {
   retry() { statusError = null; post(); }
 }
 export class Workspace {
+  dispose() {}
   constructor(private place: GitPlace) {}
   now(): WorkspaceState {
     const chat = chatOf(this.place), project = projectOf(this.place), at = project ? repositories.get(this.place.server + "/" + project.folder) : undefined;
@@ -249,6 +253,7 @@ export class Workspace {
   onChange(listener: (state: WorkspaceState) => void): () => void { return watch(() => this.now(), listener); }
 }
 export class ChatRepositories {
+  dispose() {}
   constructor(private server: string, private thread: string) {}
   now(): RepositoriesState {
     const chat = chats.get(this.server + "/" + this.thread), project = chat ? projects.get(this.server + "/" + chat.project) : undefined, pinned = pins.get(this.server + "/" + this.thread) ?? new Set<string>();
