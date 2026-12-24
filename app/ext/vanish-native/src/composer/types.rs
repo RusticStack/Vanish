@@ -98,6 +98,12 @@ pub struct ComposerChat {
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ComposerStatus {
     pub connected: bool,
+    /// The name of the server.
+    pub server: String,
+    /// Not connected, and it stays so until the user tries again.
+    pub given_up: bool,
+    /// Why it cannot be reached.
+    pub reason: Option<String>,
     /// Why nothing can be sent now.
     pub blocked: Option<String>,
     pub started: bool,

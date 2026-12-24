@@ -76,7 +76,7 @@ pub use suggest::{
     AppAction, MAX_FILES, Marker, Place, Suggestion, SuggestionKind, suggest, suggest_files,
     suggest_threads,
 };
-pub use turn::{StopPress, Turn, TurnPhase, turn};
+pub use turn::{StopPress, Turn, TurnPhase, is_last_answer, turn};
 pub(crate) use turn::{active_run, session};
 pub use upload::{Upload, remove_upload, upload};
 pub use visible_text::{TextMark, VisibleText, visible_text};

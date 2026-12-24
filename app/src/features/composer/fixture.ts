@@ -18,6 +18,7 @@ import type {
   Outgoing,
   ProviderInstance,
   QueuedMessage,
+  Reach,
   RuntimeMode,
   Stashed,
   Suggestion,
@@ -335,6 +336,8 @@ export interface FixtureComposing extends Composing {
   target: Target;
   set: {
     connected: Signal<boolean>;
+    server: Signal<Reach>;
+    nextPrompt: Signal<string | null>;
     blocked: Signal<string | null>;
     turn: Signal<Turn>;
     requests: Signal<readonly AgentRequest[]>;
@@ -409,6 +412,8 @@ function create(target: Target): FixtureComposing {
   const from = start(target);
   const set: FixtureComposing["set"] = {
     connected: signal(true),
+    server: signal<Reach>({ label: "Workstation", givenUp: false, reason: "The connection was refused", remote: true }),
+    nextPrompt: signal<string | null>(null),
     blocked: signal<string | null>(null),
     turn: signal((from.turn as Turn | undefined) ?? idle),
     requests: signal((from.requests as AgentRequest[] | undefined) ?? []),
@@ -457,12 +462,17 @@ function create(target: Target): FixtureComposing {
       failure = text;
     },
     connected: set.connected,
+    server: set.server,
+    reconnect: () => void command("reconnect", null),
+    disconnect: () => command("disconnect", null),
     blocked: set.blocked,
     turn: set.turn,
     followUp: () => "steer",
     requests: set.requests,
     queue: set.queue,
     goal: set.goal,
+    nextPrompt: set.nextPrompt,
+    dismissNextPrompt: () => set.nextPrompt.set(null),
     notices: set.notices,
     context: set.context,
     compaction: set.compaction,

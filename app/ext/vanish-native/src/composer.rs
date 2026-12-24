@@ -2,6 +2,7 @@
 //! The rules are in `vanish_client::composer`; here they meet the connection and TSX.
 
 mod attachments;
+mod next_prompt;
 mod part;
 mod state;
 mod types;
@@ -203,25 +204,21 @@ impl Composer {
             .map_err(|_| "What is attached to the message cannot be read.".to_owned())?;
         let selection = message.selection.map(logic::Selection::from);
         let selection = self.wire_selection(selection)?;
-        let new_chat = match (&self.shared.target.thread, &self.shared.target.project) {
-            (Some(_), _) => None,
-            (None, Some(project)) => Some(project.clone()),
-            (None, None) => return Err("Choose a project first.".to_owned()),
-        };
         let files = self.shared.take_for_sending(&message.attachments)?;
         let linked = logic::linked_threads(&client.servers(), &message.text);
         let (text, context) =
             logic::message_text(&message.text, &contexts, &linked, !files.is_empty());
         let chat = self.shared.chat_to_be();
-        let target = match new_chat {
-            None => logic::OutgoingTarget::Chat(chat.thread),
-            Some(project) => logic::OutgoingTarget::New {
+        let target = if self.shared.target.thread.is_some() {
+            logic::OutgoingTarget::Chat(chat.thread)
+        } else {
+            logic::OutgoingTarget::New {
                 thread: chat.thread,
-                project,
+                project: self.shared.target.project.clone(),
                 workspace: workspace(message.workspace),
                 group: message.group.map(ComposerGroup::chosen).transpose()?,
                 title: logic::title_seed(&message.text, &contexts, files.first_name().as_deref()),
-            },
+            }
         };
         let delivery = match message.delivery {
             ComposerDelivery::Auto => vanish_client::Delivery::Auto,
@@ -580,7 +577,12 @@ impl Composer {
     }
 
     /// Attaches files. Resolves to links for the message to those that stay where they are.
-    pub async fn attach(this: Instance<Self>, files: Vec<ComposerFile>) -> Result<String, String> {
+    /// `resize` makes large pictures smaller, as the models do anyway.
+    pub async fn attach(
+        this: Instance<Self>,
+        files: Vec<ComposerFile>,
+        resize: bool,
+    ) -> Result<String, String> {
         let shared = this.with(|composer| Rc::clone(&composer.shared));
         let files = files
             .into_iter()
@@ -593,7 +595,7 @@ impl Composer {
                 (None, None) => None,
             })
             .collect();
-        keep_running(shared.attach(files)).await
+        keep_running(shared.attach(files, resize)).await
     }
 
     /// Removes a file from the message.
@@ -634,12 +636,14 @@ impl Composer {
         told(reply.await)
     }
 
-    /// What can follow a marker. An older question than the newest has no answers.
+    /// What can follow a marker. An older question than the newest has no answers. `skills` lists
+    /// them among the commands too.
     pub async fn suggest(
         this: Instance<Self>,
         marker: ComposerSuggestionMarker,
         query: String,
         at_start: bool,
+        skills: bool,
     ) -> Result<Vec<ComposerSuggestion>, String> {
         let (shared, asked) = this.with(|composer| {
             let mut local = composer.shared.local.borrow_mut();
@@ -647,7 +651,8 @@ impl Composer {
             (Rc::clone(&composer.shared), local.asked)
         });
         if marker != ComposerSuggestionMarker::Mention {
-            return this.with(|composer| composer.suggest_commands(marker, &query, at_start));
+            return this
+                .with(|composer| composer.suggest_commands(marker, &query, at_start, skills));
         }
         let old = || shared.local.borrow().asked != asked;
         if !query.trim().is_empty() {
@@ -659,7 +664,7 @@ impl Composer {
         let (mut found, files) = this.with(|composer| {
             let (client, server) = composer.server()?;
             let own = composer.shared.target.thread.as_ref();
-            let threads = logic::suggest_threads(&client.servers(), &server.key, own, &query);
+            let threads = logic::suggest_threads(&server, own, &query);
             let folder = composer.folder(&server);
             let files = folder
                 .map(|folder| logic::find_files(&client, server.key.clone(), &folder, &query));
@@ -953,12 +958,32 @@ impl Composer {
                 actions.find(|(action, _)| action.name() == name)
             };
             let (action, _) = action.ok_or("That is no longer possible.")?;
-            Ok::<_, String>(Some(logic::act(&*client()?, composer.chat()?, action)))
+            Ok::<_, String>(Some(logic::act(
+                &*client()?,
+                &composer.shared.target.server,
+                composer.shared.chat(),
+                action,
+            )))
         })?;
         match reply {
             Some(reply) => told(reply.await),
             None => Ok(()),
         }
+    }
+
+    /// What the user may want to write next, as the provider expects it.
+    pub fn next_prompt(&self) -> Option<String> {
+        self.shared.parts.next_prompt.now()
+    }
+
+    /// Hears when that changes.
+    pub fn on_next_prompt(&self, #[args(text)] listener: Callback<Option<String>>) -> Stop {
+        self.shared.parts.next_prompt.on_change(listener)
+    }
+
+    /// Puts that text away until the next answer.
+    pub fn dismiss_next_prompt(&self) {
+        self.shared.dismiss_next_prompt();
     }
 
     /// Goes on with the goal, or drops it.
@@ -1063,6 +1088,7 @@ impl Composer {
         marker: ComposerSuggestionMarker,
         query: &str,
         at_start: bool,
+        skills: bool,
     ) -> Result<Vec<ComposerSuggestion>, String> {
         let (client, server) = self.server()?;
         let chat = self.shared.chat().and_then(|chat| client.chat(&chat));
@@ -1073,6 +1099,7 @@ impl Composer {
             config: server.config.as_deref(),
             selection: selection.as_ref(),
             folder: folder.as_deref(),
+            skills_are_commands: skills,
         };
         let found = logic::suggest(place, marker.into(), query, at_start);
         Ok(found.into_iter().map(ComposerSuggestion::from).collect())

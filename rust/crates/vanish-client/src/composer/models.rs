@@ -648,19 +648,17 @@ pub fn wire(
     })
 }
 
-/// Whether every limit of an account that counts for all models leaves room.
-fn has_room(provider: &ServerProvider, now: i64) -> bool {
-    let limits = provider.usage_limits.as_ref();
-    !limits.is_some_and(|limits| {
-        limits.windows.iter().any(|window| {
-            let resets = window.resets_at.as_deref();
-            window.kind != LimitKind::Other
-                && window.used_percent >= 100.0
-                && resets
-                    .and_then(DateTimeUtc::parse)
-                    .is_some_and(|at| at.epoch_millis() > now)
-        })
-    })
+/// When a limit that stops every model of the account is over; `None` while there is room.
+pub(crate) fn limited_until(provider: &ServerProvider, now: i64) -> Option<i64> {
+    let windows = &provider.usage_limits.as_ref()?.windows;
+    let used_up = windows
+        .iter()
+        .filter(|window| window.kind != LimitKind::Other && window.used_percent >= 100.0);
+    let resets = used_up.filter_map(|window| {
+        let at = DateTimeUtc::parse(window.resets_at.as_deref()?)?;
+        Some(at.epoch_millis())
+    });
+    resets.max().filter(|at| *at > now)
 }
 
 fn default_model(config: &ServerConfig, provider: &ServerProvider) -> Option<String> {
@@ -687,13 +685,13 @@ fn default_model(config: &ServerConfig, provider: &ServerProvider) -> Option<Str
 }
 
 /// What a new chat of a project starts with: the project's own choice, the one of the settings,
-/// what the user took last, or the first account that works.
+/// what the user took last, or the first account that works. A reached limit changes nothing:
+/// only the user takes another account.
 #[must_use]
 pub fn default_selection(
     config: &ServerConfig,
     project: Option<&ProjectShell>,
     threads: &Threads,
-    now: i64,
 ) -> Option<Selection> {
     let project_id = project.map(|project| project.id.as_str());
     let usable = |selection: &ModelSelection| {
@@ -722,16 +720,7 @@ pub fn default_selection(
         .filter(|selection| usable(selection).is_some());
     if let Some(wanted) = wanted {
         let provider = usable(&wanted)?;
-        let fallback = config.settings.fallback_model_selection.as_ref();
-        let fallback = fallback.filter(|other| {
-            !has_room(provider, now)
-                && other.instance_id != wanted.instance_id
-                && usable(other).is_some_and(|provider| {
-                    provider_problem(provider).is_none() && has_room(provider, now)
-                })
-        });
-        let mut selection = Selection::read(fallback.unwrap_or(&wanted));
-        let provider = usable(fallback.unwrap_or(&wanted))?;
+        let mut selection = Selection::read(&wanted);
         let listed = models(config, provider, None);
         match resolve_model(provider, &listed, &selection.model) {
             Some(slug) => selection.model = slug,

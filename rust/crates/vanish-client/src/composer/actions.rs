@@ -9,9 +9,27 @@ use super::wire::{Reply, call, dispatch, run, send_command};
 use crate::{ChatKey, Client, Id, ServerKey};
 
 /// Does what a notice offers.
-pub fn act(client: &Client, chat: ChatKey, action: Action) -> Reply<()> {
+pub fn act(
+    client: &Client,
+    server: &ServerKey,
+    chat: Option<ChatKey>,
+    action: Action,
+) -> Reply<()> {
+    if let Action::CheckAgain { instance } = &action {
+        let input = json!({ "instanceId": instance, "fresh": true, "refreshModels": true });
+        let server = server.clone();
+        return run(client, move |core| async move {
+            call::<methods::ServerRefreshProviders>(&core, &server, &input, true)
+                .await
+                .map(drop)
+        });
+    }
+    let Some(chat) = chat else {
+        return Reply::ready(Ok(()));
+    };
     let thread = chat.thread.clone();
     let (run_id, reset_at, field, on) = match action {
+        Action::SetUp | Action::CheckAgain { .. } => return Reply::ready(Ok(())),
         Action::Resume => return resume(client, chat, None),
         Action::CancelHandoff { handoff } => {
             let input = json!({ "threadId": &*thread, "handoffId": handoff });

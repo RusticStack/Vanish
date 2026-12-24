@@ -1,7 +1,7 @@
 // The line under a new chat's composer: which machine, folder and branch it starts on.
 import { signal, Text, untracked, View } from "nsh";
-import { Button, Dialog, Menu, type MenuEntry } from "../../ui";
-import { attempt, draftKey, findProject, moveContexts, moveDraft, registerCommands, replace } from "../../shell/api";
+import { Button, Dialog, Icon, Menu, type MenuEntry } from "../../ui";
+import { attempt, draftKey, findProject, findThread, moveContexts, moveDraft, registerCommands, replace } from "../../shell/api";
 import { BranchPicker, WorkspacePicker } from "../../shell/git";
 import { AddProjectDialog } from "../../shell/projects";
 import type { Composing, Machine, Target } from "./data";
@@ -36,7 +36,12 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
     props.onClosed();
   };
 
-  registerCommands([{ id: "composer.host", title: "Choose the machine to run on", icon: "monitor", enabled: () => machines().length > 1, run: () => open.set(true) }], hasKeys(props.data));
+  /** The one after this of those that can take the chat at once. */
+  const next = () => {
+    const able = machines().filter((machine) => machine.connected && (props.target.projectId === null || machine.projectId !== null));
+    return able.length > 1 ? able[(able.findIndex((machine) => machine.server === props.target.server) + 1) % able.length] : undefined;
+  };
+  registerCommands([{ id: "composer.cycleHost", title: "Start on the next machine", icon: "monitor", enabled: () => next() !== undefined, run: () => choose(next()!) }], hasKeys(props.data));
   const items = (): MenuEntry[] =>
     machines().map((machine) => ({
       label: !machine.connected
@@ -90,15 +95,29 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
   );
 }
 
+/** Under a chat that has begun it only names the place; the branch can still change. */
 export function Strip(props: { target: Target; data: Composing; onClosed: () => void }) {
-  const { chat, server, projectId } = props.target;
+  const { chat, server } = props.target;
+  const projectId = () => (chat ? (findThread(chat)?.projectId ?? null) : props.target.projectId);
+  const machine = () => (props.data.machines().length > 1 ? props.data.machines().find((one) => one.server === server) : undefined);
   return (
-    <View class="min-h-8 flex-row items-center gap-1 px-2 pt-1.5" role="group" accessible={false} accessibilityLabel="Where the chat starts" testID="strip">
-      <MachineMenu target={props.target} data={props.data} onClosed={props.onClosed} />
-      {projectId ? <WorkspacePicker chat={chat} server={server} projectId={projectId} layout="composer" onClose={props.onClosed} /> : null}
+    <View class="min-h-8 flex-row items-center gap-1 px-2 pt-1.5" role="group" accessible={false} accessibilityLabel={chat ? "Where the chat works" : "Where the chat starts"} testID="strip">
+      {chat ? (
+        <If when={machine()}>
+          {(at) => (
+            <View class="flex-row items-center gap-1.5 px-1.5">
+              <Icon name="monitor" size="sm" />
+              <Text class="text-xs text-muted-foreground">{at().label}</Text>
+            </View>
+          )}
+        </If>
+      ) : (
+        <MachineMenu target={props.target} data={props.data} onClosed={props.onClosed} />
+      )}
+      <If when={projectId()}>{(project) => <WorkspacePicker chat={chat} server={server} projectId={project()} layout="composer" onClose={props.onClosed} />}</If>
       <View class="flex-1" />
-      {projectId ? <BranchPicker chat={chat} server={server} projectId={projectId} layout="composer" onClose={props.onClosed} /> : null}
-      <PermissionMenu data={props.data} size="xs" disabled={false} onClosed={props.onClosed} />
+      <If when={projectId()}>{(project) => <BranchPicker chat={chat} server={server} projectId={project()} layout="composer" onClose={props.onClosed} />}</If>
+      {chat ? null : <PermissionMenu data={props.data} size="xs" disabled={false} onClosed={props.onClosed} />}
     </View>
   );
 }

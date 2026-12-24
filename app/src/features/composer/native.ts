@@ -1,6 +1,6 @@
 // The composer's data from Rust: `Composer` of vanish-native as the signals and commands of data.ts.
 import { cleanup, computed } from "nsh";
-import { Composer, type ComposerFile } from "vanish-native";
+import { Composer, Connections, Machines, type ComposerFile } from "vanish-native";
 import { liveValue, setting } from "../../shell/api";
 import type { Composing, NewFile, Target } from "./data";
 
@@ -27,6 +27,9 @@ export function nativeComposing(target: Target): Composing {
 
   return {
     connected: computed(() => status().connected),
+    server: computed(() => ({ label: status().server, givenUp: status().givenUp, reason: status().reason, remote: target.server !== "local" })),
+    reconnect: () => Connections.retry(target.server),
+    disconnect: () => Machines.setEnabled(target.server, false),
     blocked: computed(() => status().blocked),
     started: computed(() => status().started),
     turn: live(() => rust.turn(), (listener) => rust.onTurn(listener)),
@@ -34,6 +37,8 @@ export function nativeComposing(target: Target): Composing {
     requests: live(() => rust.requests(), (listener) => rust.onRequests(listener)),
     queue: live(() => rust.queue(), (listener) => rust.onQueue(listener)),
     goal: live(() => rust.goal(), (listener) => rust.onGoal(listener)),
+    nextPrompt: live(() => rust.nextPrompt(), (listener) => rust.onNextPrompt(listener)),
+    dismissNextPrompt: () => rust.dismissNextPrompt(),
     notices: live(() => rust.notices(), (listener) => rust.onNotices(listener)),
     context: live(() => rust.context(), (listener) => rust.onContext(listener)),
     compaction: live(() => rust.compaction(), (listener) => rust.onCompaction(listener)),
@@ -50,13 +55,13 @@ export function nativeComposing(target: Target): Composing {
     setFavorite: (model, on) => rust.setFavorite(model, on),
     moveTo: async (to) => rust.moveTo(to.server, to.projectId),
     history: async (before) => rust.history(before),
-    attach: async (files) => rust.attach(await Promise.all(files.map(read))),
+    attach: async (files) => rust.attach(await Promise.all(files.map(read)), setting("resizeImageAttachments")),
     detach: (id) => rust.detach(id),
     retryAttachment: (id) => rust.retryAttachment(id),
     hasKey: (text) => rust.hasKey(text),
     secure: (text) => rust.secure(text),
     storeSecret: (name, value) => rust.storeSecret(name, value),
-    suggest: async (marker, query, atStart) => (await rust.suggest(marker, query, atStart)) as Sent<Awaited<ReturnType<Composer["suggest"]>>>,
+    suggest: async (marker, query, atStart) => (await rust.suggest(marker, query, atStart, setting("showSkillsInSlashMenu"))) as Sent<Awaited<ReturnType<Composer["suggest"]>>>,
     setSelection: (selection) => rust.setSelection({ ...selection, options: [...selection.options] }),
     setRuntimeMode: (mode) => rust.setRuntimeMode(mode),
     setInteractionMode: (mode) => rust.setInteractionMode(mode),

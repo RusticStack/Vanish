@@ -105,6 +105,70 @@ export function chipsOf(text: string): Chip[] {
   return chips;
 }
 
+/** A part of the text drawn as the Markdown it is. The text keeps its marks, only paler. */
+export interface Styled {
+  line: number;
+  start: number;
+  end: number;
+  kind: "mark" | "strong" | "emphasis" | "strike" | "code" | "heading" | "quote" | "block";
+}
+
+const MAX_STYLED = 1_000;
+const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
+/** What a pair of marks makes of the text between them. Code comes first: nothing counts inside it. */
+const PAIRS: readonly [RegExp, number, Styled["kind"]][] = [
+  [/`([^`]+)`/g, 1, "code"],
+  [/\*\*(?=\S)(.+?)(?<=\S)\*\*|(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)/g, 2, "strong"],
+  [/~~(?=\S)(.+?)(?<=\S)~~/g, 2, "strike"],
+  [/(?<![*\w])\*(?=[^\s*])([^*]*[^\s*])\*(?![*\w])|(?<![_\w])_(?=[^\s_])([^_]*[^\s_])_(?![_\w])/g, 1, "emphasis"],
+];
+
+/** The Markdown of a text, up to so many parts. It reads all of it: not for every key of a long one. */
+export function styledOf(text: string): Styled[] {
+  const found: Styled[] = [];
+  let fence: string | null = null;
+  const lines = text.split("\n");
+  for (let line = 0; line < lines.length && found.length < MAX_STYLED; line++) {
+    const whole = lines[line]!;
+    const add = (start: number, end: number, kind: Styled["kind"]) => {
+      if (end > start) found.push({ line, start, end, kind });
+    };
+    const mark = FENCE.exec(whole)?.[1];
+    if (fence !== null) {
+      const closes = mark !== undefined && mark.startsWith(fence) && whole.trim() === mark;
+      add(0, whole.length, closes ? "mark" : "block");
+      if (closes) fence = null;
+      continue;
+    }
+    if (mark) {
+      fence = mark;
+      add(0, whole.length, "mark");
+      continue;
+    }
+    const heading = /^#{1,6} (?=\S)/.exec(whole)?.[0].length;
+    if (heading) {
+      add(0, heading, "mark");
+      add(heading, whole.length, "heading");
+    } else {
+      const quote = /^(?:> ?)+/.exec(whole)?.[0].length;
+      if (quote) add(quote, whole.length, "quote");
+      add(0, quote ?? ITEM.exec(whole)?.[0].length ?? 0, "mark");
+    }
+    let rest = whole;
+    for (const [pair, size, kind] of PAIRS) {
+      if (!/[`*_~]/.test(rest)) break;
+      for (const { 0: all, index } of rest.matchAll(pair)) {
+        const end = index + all.length;
+        add(index, index + size, "mark");
+        add(index + size, end - size, kind);
+        add(end - size, end, "mark");
+        if (kind === "code") rest = rest.slice(0, index) + " ".repeat(all.length) + rest.slice(end);
+      }
+    }
+  }
+  return found;
+}
+
 /** How a message goes out while a turn runs. */
 export function deliveryFor(turn: Turn, followUp: "steer" | "queue", alternate: boolean): Delivery {
   if (turn.phase === "idle") return "auto";

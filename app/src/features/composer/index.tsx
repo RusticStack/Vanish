@@ -10,6 +10,7 @@ import {
   draft,
   draftContexts,
   draftKey,
+  navigate,
   provideKeyContext,
   registerCommands,
   registerRegion,
@@ -24,6 +25,7 @@ import {
 import { scrollChat } from "../../shell/chat-scroll";
 import { chatLink, draggedChat } from "../../shell/composer";
 import { setNextModel } from "../../shell/next-model";
+import { openAccounts } from "../../shell/project-settings";
 import { BranchNotice } from "../../shell/git";
 import { AddSecretDialog } from "./add-secret";
 import { AttachmentStrip } from "./attachments";
@@ -251,7 +253,17 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     const own: Notice[] = [];
     const add = (id: string, tone: Notice["tone"], title: string, detail: string | null, action?: string) =>
       own.push({ id, tone, title, detail, actions: action ? [{ id, label: action }] : [], dismissible: false });
-    if (offline()) add("offline", "warning", "Reconnecting", "What you type is kept.");
+    if (offline()) {
+      const at = data.server();
+      own.push({
+        id: "offline",
+        tone: at.givenUp ? "error" : "warning",
+        title: at.givenUp ? `${at.label} is offline` : `${at.label} is reconnecting`,
+        detail: [at.reason?.replace(/\.?$/, "."), "What you type is kept."].filter(Boolean).join(" "),
+        actions: [...(at.remote ? [{ id: "disconnect", label: "Disconnect" }] : []), { id: "reconnect", label: at.givenUp ? "Reconnect" : "Retry now" }],
+        dismissible: false,
+      });
+    }
     if (question()) return own;
     if (state.editing()) add("editing", "info", "Editing a waiting message", null, "Cancel");
     if (state.fresh()) add("fresh", "info", "Your next message starts a fresh session", "The agent will not see earlier messages.", "Keep the session");
@@ -262,6 +274,9 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     if (notice.id === "editing") cancelEdit();
     else if (notice.id === "fresh") state.fresh.set(false);
     else if (notice.id === "held") out.held.set(null);
+    else if (action === "reconnect") data.reconnect();
+    else if (action === "disconnect") void attempt("Could not disconnect", data.disconnect()).then((done) => done && navigate({ name: "home" }));
+    else if (action === "set-up") openAccounts(target.server);
     else void attempt("That did not work", data.act(notice.id, action));
   };
 
@@ -271,6 +286,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   const hasContent = computed(() => (literal() ? /\S/.test(text()) : out.hasContent()));
   const refuses = computed(() => approvals().length > 0 && /\S/.test(draft(key)));
   const offersCompaction = () => data.compaction() !== null && !literal() && !state.fresh() && !running();
+  const asking = () => front() !== undefined;
   const hint = () => {
     const asked = front();
     if (asked?.plan) return "Say what to change in the plan";
@@ -297,12 +313,15 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     return { icon: "corner-up-right", label: "Steer", hint: why ?? "Send into the running turn. Ctrl-click sends it after the turn.", disabled };
   });
 
+  /** Enter makes a new line, and Ctrl+Enter sends. */
+  const mustModify = computed(() => setting("sendShortcut") === "mod-enter" || (setting("sendShortcut") === "mod-enter-multiline" && text().includes("\n")));
   const useKeys = takeKeys(data, !beside || justStarted);
   const mine = hasKeys(data);
   provideKeyContext("composerFocus", fieldFocused, mine);
   provideKeyContext("composerEmpty", () => fieldFocused() && !question() && !state.editing() && !out.hasContent(), mine);
   provideKeyContext("turnRunning", running, mine);
   provideKeyContext("draftThreadRoute", () => fieldFocused() && target.chat === null, mine);
+  provideKeyContext("composerRequiresModifier", mustModify, mine);
   effect(() => {
     if (!mine()) return;
     registerRegion("composer", (typed) => {
@@ -316,7 +335,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
   };
   registerCommands([
     { id: "thread.stop", title: "Stop the agent", icon: "circle-stop", enabled: () => running() && !stopping(), run: stop },
-    { id: "composer.sendAlternate", enabled: hasContent, run: () => send(setting("composerRequiresModifier") ? "send" : "alternate") },
+    { id: "composer.sendAlternate", enabled: hasContent, run: () => send("alternate") },
     { id: "composer.sendBackground", enabled: () => target.chat === null && hasContent(), run: () => send("background") },
     { id: "composer.sendAndNewThread", enabled: hasContent, run: () => send("new") },
     { id: "composer.sendAndNextThread", enabled: hasContent, run: () => send("next") },
@@ -401,7 +420,10 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
                 placeholder={question()?.placeholder() ?? hint()}
                 accessibilityLabel={question() ? "Your answer" : "Message"}
                 readOnly={question() !== null && !question()!.question().allowCustomAnswer}
-                requiresModifier={setting("composerRequiresModifier")}
+                requiresModifier={mustModify()}
+                rich={setting("composerRichTextEnabled")}
+                offered={literal() || asking() ? null : data.nextPrompt()}
+                onDismissOffered={data.dismissNextPrompt}
                 literal={question() !== null}
                 menuOpen={menu.choosing()}
                 onMenuKey={(pressed) => {
@@ -505,7 +527,9 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
             </If>
           </View>
         </View>
-        {target.chat === null ? <Strip target={target} data={data} onClosed={focusField} /> : null}
+        <If when={target.chat === null || (setting("persistComposerContextStrip") && !props.embedded)}>
+          <Strip target={target} data={data} onClosed={focusField} />
+        </If>
       </View>
       <AddSecretDialog
         open={addingSecret()}

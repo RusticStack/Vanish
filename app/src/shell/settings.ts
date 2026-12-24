@@ -11,7 +11,6 @@ export interface DeviceSettings {
   /** Text size in percent. */
   zoom: number;
   threadPopoutWindowsEnabled: boolean;
-  composerRequiresModifier: boolean;
   introSeen: boolean;
   /** The steps after the first intro are not finished. */
   firstRunPending: boolean;
@@ -94,7 +93,6 @@ export const deviceDefaults: DeviceSettings = {
   threadPanelOpen: true,
   zoom: 100,
   threadPopoutWindowsEnabled: true,
-  composerRequiresModifier: false,
   introSeen: false,
   firstRunPending: false,
   agentsOnQuit: "ask",

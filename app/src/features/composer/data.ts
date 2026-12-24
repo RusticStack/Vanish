@@ -318,11 +318,27 @@ export interface Machine {
   projectId: string | null;
 }
 
+/** How the server of a target can be reached. */
+export interface Reach {
+  label: string;
+  /** Not connected, and it stays so until the user tries again. */
+  givenUp: boolean;
+  /** Why it cannot be reached. */
+  reason: string | null;
+  /** It is another computer, which the user can switch off here. */
+  remote: boolean;
+}
+
 /** Everything the composer needs of one target. Reads are signals; a command rejects with the
  *  text to show. */
 export interface Composing {
   /** False while the server cannot be reached. */
   connected(): boolean;
+  server(): Reach;
+  /** Tries again at once. */
+  reconnect(): void;
+  /** Stops using the server: its projects and chats go out of sight. */
+  disconnect(): Promise<void>;
   /** Why nothing can be sent now: "Messages loading". */
   blocked(): string | null;
   turn(): Turn;
@@ -331,6 +347,9 @@ export interface Composing {
   requests(): readonly AgentRequest[];
   queue(): readonly QueuedMessage[];
   goal(): Goal | null;
+  /** What the user may want to write next, as the provider expects it. */
+  nextPrompt(): string | null;
+  dismissNextPrompt(): void;
   notices(): readonly Notice[];
   context(): ContextUse | null;
   /** How many tokens the next message would send again although the provider forgot them: worth

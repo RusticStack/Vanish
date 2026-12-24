@@ -73,6 +73,8 @@ pub struct Place<'a> {
     pub selection: Option<&'a Selection>,
     /// The folder the agent works in.
     pub folder: Option<&'a str>,
+    /// Skills are listed after `/` too.
+    pub skills_are_commands: bool,
 }
 
 /// The scores of a match: smaller is better.
@@ -347,6 +349,7 @@ pub fn suggest(place: Place<'_>, marker: Marker, query: &str, at_start: bool) ->
     if at_start {
         let names: HashSet<String> = skills
             .iter()
+            .filter(|_| place.skills_are_commands)
             .map(|skill| lower(Some(&skill.name)))
             .collect();
         let started = place.chat.is_some_and(|chat| !chat.runs.is_empty());
@@ -363,7 +366,9 @@ pub fn suggest(place: Place<'_>, marker: Marker, query: &str, at_start: bool) ->
         found
             .retain(|command| matches!(command.action, Some(AppAction::Model | AppAction::Secret)));
     }
-    found.extend(skills.iter().map(|skill| skill_suggestion(skill)));
+    if place.skills_are_commands {
+        found.extend(skills.iter().map(|skill| skill_suggestion(skill)));
+    }
     if query.is_empty() {
         return found;
     }
@@ -389,11 +394,11 @@ fn is_listed(thread: &ThreadShell) -> bool {
         && !matches!(thread.handoff, Some(Handoff::Departed(_)))
 }
 
-/// The chats whose title has every word of the query, on all machines. The newest come first.
+/// The chats whose title has every word of the query, the newest first. An agent reads only those
+/// of its own server.
 #[must_use]
 pub fn suggest_threads(
-    servers: &[std::sync::Arc<ServerSnapshot>],
-    here: &crate::ServerKey,
+    server: &ServerSnapshot,
     current: Option<&Id>,
     query: &str,
 ) -> Vec<Suggestion> {
@@ -403,38 +408,31 @@ pub fn suggest_threads(
         return Vec::new();
     }
     let mut found = Vec::new();
-    for server in servers {
-        let local = server.key == *here;
-        for (id, thread) in server.chats.threads.iter() {
-            if (local && Some(id) == current) || !is_listed(thread) {
-                continue;
-            }
-            let title = thread.title.to_lowercase();
-            if !words.iter().all(|word| title.contains(word)) {
-                continue;
-            }
-            let kind = if thread.lineage.side_chat == Some(true) {
-                "Side chat"
-            } else {
-                "Chat"
-            };
-            let suggestion = Suggestion {
-                id: format!("thread/{}/{id}", server.key),
-                kind: SuggestionKind::Thread,
-                label: thread.title.clone(),
-                detail: Some(if local {
-                    kind.to_owned()
-                } else {
-                    format!("{kind} on {}", server.label)
-                }),
-                badge: None,
-                insert: thread_link(id, &thread.title),
-                action: None,
-                disabled: None,
-            };
-            let starts = title.starts_with(words[0]);
-            found.push(((!starts, -thread.updated_at.epoch_millis()), suggestion));
+    for (id, thread) in server.chats.threads.iter() {
+        if Some(id) == current || !is_listed(thread) {
+            continue;
         }
+        let title = thread.title.to_lowercase();
+        if !words.iter().all(|word| title.contains(word)) {
+            continue;
+        }
+        let kind = if thread.lineage.side_chat == Some(true) {
+            "Side chat"
+        } else {
+            "Chat"
+        };
+        let suggestion = Suggestion {
+            id: format!("thread/{id}"),
+            kind: SuggestionKind::Thread,
+            label: thread.title.clone(),
+            detail: Some(kind.to_owned()),
+            badge: None,
+            insert: thread_link(id, &thread.title),
+            action: None,
+            disabled: None,
+        };
+        let starts = title.starts_with(words[0]);
+        found.push(((!starts, -thread.updated_at.epoch_millis()), suggestion));
     }
     found.sort_by_key(|(order, _)| *order);
     found.truncate(MAX_THREADS);
