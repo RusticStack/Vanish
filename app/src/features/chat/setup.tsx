@@ -1,10 +1,10 @@
 // Making a worktree for a new chat, step by step.
 import { Text, View } from "nsh";
 import type { ChatSetup, ChatSetupStage } from "vanish-native";
-import { navigate, openSurface, setTerminalOpen } from "../../shell/api";
+import { attempt, navigate, openSurface, setTerminalOpen } from "../../shell/api";
 import { Button, cx, Icon, Spinner, type IconName } from "../../ui";
 import { Counting, LineIcon, prose, took } from "./parts";
-import { act, type ChatView } from "./view";
+import type { ChatView } from "./view";
 
 const looks: Record<ChatSetupStage["status"], { icon: IconName; tint: string; text: string }> = {
   done: { icon: "check", tint: "tint-muted-foreground", text: "text-muted-foreground" },
@@ -162,11 +162,11 @@ export function Setup(props: { view: ChatView; setup: ChatSetup }) {
             icon="laptop"
             label="Work locally"
             hint="Start in the project folder instead of a new worktree"
-            onPress={() => void act(props.view, "Could not start the chat in the project folder.", goLocal())}
+            onPress={() => void attempt("Could not start the chat in the project folder", goLocal())}
           />
         </If>
         <If when={running() && !props.setup.checking}>
-          <Button variant="ghost-muted" size="xs" icon="x" label="Cancel" onPress={() => void act(props.view, "Could not cancel the setup.", props.view.feed.cancelSetup())} />
+          <Button variant="ghost-muted" size="xs" icon="x" label="Cancel" onPress={() => void attempt("Could not cancel the setup", props.view.feed.cancelSetup())} />
         </If>
       </View>
       <If when={details()()}>
