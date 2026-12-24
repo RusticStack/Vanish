@@ -153,6 +153,8 @@ pub struct ChatFound {
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ChatSearch {
     pub pattern: Option<SharedString>,
+    /// The pattern, also when the line of the search says it already.
+    pub looked: Option<SharedString>,
     pub files: Vec<ChatFound>,
     /// Found lines that are not listed here.
     pub more: f64,
@@ -304,10 +306,11 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
                 }
             }
             ChatDetail::Search(ChatSearch {
+                looked: search.pattern.as_ref().map(shared),
                 pattern: search
                     .pattern
                     .as_ref()
-                    .filter(|text| !text.is_empty())
+                    .filter(|text| !text.is_empty() && !entry.label.contains(&***text))
                     .map(shared),
                 files,
                 more: number(results.len().saturating_sub(MOST_FOUND) as i64),
@@ -360,6 +363,14 @@ pub fn of(timeline: &Timeline, entry: &WorkEntry, item: &Item) -> ChatDetail {
                 && let Some(read) = numbered(path, &output.text)
             {
                 return ChatDetail::Read(read);
+            }
+            if let Some(path) = path
+                && entry.failed
+                && is_not_found(&output.text)
+            {
+                let message = shared(format!("File not found: {path}"));
+                let failed = true;
+                return ChatDetail::Missing(ChatMissing { message, failed });
             }
             let (text, left) = cut(&output.text);
             ChatDetail::Tool(ChatTool {
@@ -757,6 +768,15 @@ fn said(output: &Value) -> Said {
         json: true,
         images: said.images,
     }
+}
+
+/// Whether a tool failed because its file is not there.
+fn is_not_found(said: &str) -> bool {
+    let said = said.to_lowercase();
+    ["does not exist", "no such file", "file not found", "enoent"]
+        .iter()
+        .any(|words| said.contains(words))
+        && said.lines().count() < 4
 }
 
 /// The text of a read tool, which numbers its lines: `   12→text`.

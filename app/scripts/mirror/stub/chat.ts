@@ -313,6 +313,7 @@ export interface ChatFound {
 }
 export interface ChatSearch {
   pattern?: string | null;
+  looked?: string | null;
   files: (ChatFound)[];
   more: number;
   failure?: string | null;
@@ -533,7 +534,7 @@ function lineOf(item: Json): ChatLine | null {
       return base(item, `Edited ${item.fileName} +${item.additions} -${item.deletions}`, "square-pen", { kind: "edit", data: { item: item.id, files: [{ path: item.fileName, from: null, operation: "update" }], additions: item.additions, deletions: item.deletions, patch, rows: item.diffStr ? item.diffStr.trimEnd().split("\n").length : 0, cut: false, failure: null } });
     }
     case "file_search":
-      return base(item, `Searched for ${item.pattern}`, "search", { kind: "search", data: { pattern: item.pattern, more: 0, files: item.results.map((hit: Json) => ({ path: hit.fileName, lines: [{ line: hit.line, text: hit.preview }] })) } });
+      return base(item, `Searched for ${item.pattern}`, "search", { kind: "search", data: { looked: item.pattern, more: 0, files: item.results.map((hit: Json) => ({ path: hit.fileName, lines: [{ line: hit.line, text: hit.preview }] })) } });
     case "web_search":
       return base(item, `Searched the web for ${item.patterns[0]}`, "globe", { kind: "web", data: { queries: item.patterns, results: item.results.map((hit: Json) => ({ ...hit, snippet: "A stage 1 proposal for the language." })) } });
     case "todo_list": {

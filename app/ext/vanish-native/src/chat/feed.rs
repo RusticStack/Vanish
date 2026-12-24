@@ -852,6 +852,9 @@ impl ChatFeed {
                 ChatFoldKind::Line => {
                     if !open.opened.remove(&id) {
                         open.opened.insert(id.clone());
+                    } else if matches!(open.fetched.get(&id), Some(Fetched::Failed(_))) {
+                        // Opened again it is asked for again.
+                        open.fetched.remove(&id);
                     }
                     change.changed.extend(open.row_of_line(&id));
                     return;
