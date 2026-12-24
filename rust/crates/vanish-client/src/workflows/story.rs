@@ -351,11 +351,14 @@ fn parts<'a>(steps: &'a [WorkflowStep], children: &'a [Child]) -> Vec<Part<'a>> 
         }
         let start = millis(&step.started_at);
         let end = step.ended_at.as_deref().map(|at| millis(at).max(start));
-        // A place given at once is bookkeeping too; a wait for one is not.
         let quick = matches!(step.kind, StepKind::Step | StepKind::Queue)
             && step.status == StepStatus::Completed
             && step.attempts <= 1.0
             && end.is_some_and(|end| end - start < QUICK_MS);
+        // Nobody wrote the step that takes a place in a pool: only a wait for one is told.
+        if quick && step.kind == StepKind::Queue {
+            continue;
+        }
         if quick {
             match parts.last_mut() {
                 Some(Part::Quick(steps)) => steps.push(step),
@@ -487,8 +490,10 @@ fn beat_line(beat: &Beat<'_>, asked: &[Question]) -> Line {
         },
         name: beat
             .child
-            .map_or(&step.name, |child| &child.run.title)
-            .clone(),
+            .map_or(step.name.trim_start_matches("@pool:"), |child| {
+                &child.run.title
+            })
+            .to_owned(),
         note: note.filter(|note| !note.is_empty()),
         verb: verb.flatten(),
         wakes_at: (under && step.kind == StepKind::Sleep).then(|| millis(detail)),

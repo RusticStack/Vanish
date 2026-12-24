@@ -13,8 +13,8 @@ use super::diff::{Answer, Listed};
 use super::document::Read;
 use super::patch::{self, Status};
 use super::tree::Entry;
-use crate::Id;
 use crate::chat::ChatData;
+use crate::{CommandError, Id};
 
 #[must_use]
 pub fn entries(sent: Vec<ProjectEntry>) -> Vec<Entry> {
@@ -38,31 +38,40 @@ pub fn read(sent: ProjectReadFileResult) -> Option<Read> {
     })
 }
 
-/// What is behind a refusal to read or write, as far as the screen has to know it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What is behind a refusal to read or write.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
     ChangedOnDisk,
     Binary,
     NotAFile,
     /// The answer got lost: it may have happened.
     Unknown,
-    Other,
+    /// The file system refused, in the server's words.
+    Failed(String),
+    /// Anything else, as the text for the user.
+    Other(String),
 }
 
-/// The server's texts are the same for every client, so they tell the reason.
 #[must_use]
-pub fn failure(message: &str) -> Failure {
-    if message == crate::CommandError::ConnectionLost.to_string() {
-        Failure::Unknown
-    } else if message.contains("changed on disk and was not written") {
-        Failure::ChangedOnDisk
-    } else if message.contains("is binary and cannot be previewed as text") {
-        Failure::Binary
-    } else if message.contains(" is not a file: ") {
-        Failure::NotAFile
-    } else {
-        Failure::Other
-    }
+pub fn failure(error: &CommandError) -> Failure {
+    let reason = match error {
+        CommandError::ConnectionLost => return Failure::Unknown,
+        CommandError::Refused { tag, .. } => tag.as_deref(),
+        _ => None,
+    };
+    Failure::Other(match reason {
+        Some("changed_on_disk") => return Failure::ChangedOnDisk,
+        Some("binary_file") => return Failure::Binary,
+        Some("path_not_file") => return Failure::NotAFile,
+        Some("operation_failed") => return Failure::Failed(error.to_string()),
+        Some("workspace_path_outside_root") => {
+            "The requested path is outside the workspace.".to_owned()
+        }
+        Some("resolved_path_outside_root") => {
+            "The path resolves to a location outside the workspace.".to_owned()
+        }
+        _ => error.to_string(),
+    })
 }
 
 #[expect(
@@ -194,7 +203,31 @@ pub fn may_have_written(chat: &ChatData, items: &BTreeSet<Id>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use vanish_contracts::methods;
+    use vanish_rpc::{CallError, Cause};
+
     use super::*;
+
+    #[test]
+    fn a_refusal_is_known_by_the_reason_the_server_names() {
+        let known = |reason: &str| {
+            let sent = serde_json::json!({
+                "_tag": "ProjectReadFileError",
+                "failure": reason,
+                "message": "Failed to read workspace file 'a'.",
+            });
+            let error = serde_json::value::to_raw_value(&sent).unwrap();
+            let error = CallError::Failed(vec![Cause::Fail { error }]);
+            failure(&CommandError::from_call::<methods::ProjectsReadFile>(&error))
+        };
+        assert_eq!(known("binary_file"), Failure::Binary);
+        assert_eq!(known("path_not_file"), Failure::NotAFile);
+        assert_eq!(known("changed_on_disk"), Failure::ChangedOnDisk);
+        assert_eq!(
+            known("operation_failed"),
+            Failure::Failed("Failed to read workspace file 'a'.".to_owned())
+        );
+    }
 
     #[test]
     fn the_last_file_of_a_cut_patch_is_cut() {

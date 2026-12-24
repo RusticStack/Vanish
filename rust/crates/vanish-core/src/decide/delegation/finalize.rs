@@ -6,7 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use vanish_contracts::{
-    ContextTransferId, NodeId, OrchestrationV2AppThread, OrchestrationV2AppThreadForkedFrom,
+    CommandId, ContextTransferId, NodeId, OrchestrationV2AppThread,
+    OrchestrationV2AppThreadForkedFrom,
     OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,
     OrchestrationV2ContextTransfer, OrchestrationV2ContextTransferStatus,
     OrchestrationV2ContextTransferType, OrchestrationV2ConversationMessage,
@@ -14,9 +15,10 @@ use vanish_contracts::{
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
     OrchestrationV2DelegatedCompletionDelivery,
     OrchestrationV2DelegatedCompletionTaskDeliveryState as DeliveryState,
-    OrchestrationV2NotificationSource, OrchestrationV2ProviderThread, OrchestrationV2Run,
-    OrchestrationV2RunStatus as RunStatus, OrchestrationV2Subagent, OrchestrationV2TurnItem,
-    OrchestrationV2TurnItemStatus as ItemStatus, RunId, ThreadId,
+    OrchestrationV2NotificationSource, OrchestrationV2ProviderSessionStatus as SessionStatus,
+    OrchestrationV2ProviderThread, OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus,
+    OrchestrationV2Subagent, OrchestrationV2TurnItem, OrchestrationV2TurnItemStatus as ItemStatus,
+    RunId, ThreadId,
 };
 
 use super::{
@@ -26,6 +28,7 @@ use super::{
 };
 use crate::decide::items::TurnItemExt as _;
 use crate::decide::plan::PlanBuilder;
+use crate::decide::runs::detach_session;
 use crate::decide::task_result::{
     ChildOutput, ProgressState, cancel_covers_run, delegated_task_progress,
     delegated_task_report_runs, subagent_result_for_run, terminal_task_status,
@@ -755,6 +758,60 @@ pub(super) fn reopen_unread(
         if !next.is_empty() {
             settle_tasks(plan, &parent, parent_run, cohort, subagents, next)?;
         }
+    }
+    Ok(())
+}
+
+/// A finished delegate otherwise keeps its provider process until the idle timeout
+/// (`releaseFinishedDelegateSessions`). A follow-up that came meanwhile keeps the process too.
+pub(super) fn release_sessions(
+    plan: &mut PlanBuilder<'_>,
+    command_id: &CommandId,
+    thread_id: &ThreadId,
+) -> Result<(), Error> {
+    let child = Child::read(plan, thread_id)?;
+    let progress = delegated_task_progress(
+        &child.run_refs(),
+        &child.messages,
+        &child.subagents,
+        &child.provider_threads,
+        false,
+    );
+    // Background tasks nobody awaits still die with the process.
+    if progress.state != ProgressState::ResultAvailable
+        || child
+            .provider_threads
+            .iter()
+            .any(|thread| !thread.pending_background_tasks.is_empty())
+    {
+        return Ok(());
+    }
+    let (view, facts) = (plan.decision().view, plan.decision().facts);
+    for session in view.provider_sessions(thread_id)?.iter() {
+        // Shared processes unload their threads themselves; only a per-thread process lingers.
+        if matches!(
+            session.status,
+            SessionStatus::Stopped | SessionStatus::Error
+        ) || session
+            .capabilities
+            .sessions
+            .supports_multiple_provider_threads_per_session
+        {
+            continue;
+        }
+        // A resumed subagent or a command past its wait limit can still report.
+        if facts.sessions.get(&session.id).is_some_and(|facts| {
+            facts.has_background_work || facts.running_detached_command == Some(true)
+        }) {
+            continue;
+        }
+        detach_session(
+            plan,
+            command_id,
+            session,
+            thread_id,
+            Some("Delegated task finished."),
+        )?;
     }
     Ok(())
 }

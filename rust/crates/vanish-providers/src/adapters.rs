@@ -18,11 +18,11 @@ use vanish_codex::{Codex, Events, Launch, UsageWindow};
 use vanish_contracts::{
     ClaudeSettingsIdleCompaction, CodexMcpToolApproval, ModelSelection,
     OrchestrationV2ProviderCapabilities, ProviderDriverKind, ProviderInstanceId,
-    ServerProviderModel, ThreadId,
+    ServerProviderAuth, ServerProviderModel, ThreadId,
 };
 use vanish_core::model::{
     BoxFuture, OpenSession, Opened, ProviderAdapter, ProviderError, ProviderErrorKind,
-    ProviderResult,
+    ProviderResult, SessionLogin,
 };
 use vanish_core::sessions::Sessions;
 use vanish_core::sessions::acp::{AcpAdapter, AcpConfig, AcpHost};
@@ -32,7 +32,7 @@ use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure};
 
 use crate::claude::launch::Chat;
 use crate::registry::{Account, OpenSessions, Providers, lock};
-use crate::usage;
+use crate::usage::{self, Login};
 
 const WORK_CHECK: Duration = Duration::from_secs(30);
 
@@ -71,6 +71,9 @@ pub trait ChatHost: McpSessions + 'static {
     }
 }
 
+/// The sign-in the process of a bridge was started with.
+type Started = Arc<Mutex<Option<Arc<Login>>>>;
+
 /// One account as its bridge sees the app.
 #[derive(Clone)]
 struct Link {
@@ -81,6 +84,8 @@ struct Link {
     thread_id: Option<ThreadId>,
     /// Ends the process before its token does.
     renewal: Arc<Mutex<Option<AbortHandle>>>,
+    /// Set for Codex, whose process outlives a new sign-in of its account.
+    login: Started,
 }
 
 impl Link {
@@ -96,6 +101,7 @@ impl Link {
             host: host.clone(),
             thread_id: thread_id.cloned(),
             renewal: Arc::default(),
+            login: Arc::default(),
         }
     }
 
@@ -127,6 +133,15 @@ impl Link {
         Codex::spawn(&launch).await
     }
 
+    fn opened_login(&self) -> Option<OpenedLogin> {
+        let login = lock(&self.login).clone()?;
+        Some(OpenedLogin {
+            login,
+            providers: self.providers.clone(),
+            id: self.account.id().clone(),
+        })
+    }
+
     /// Closes the account's chats when their token is about to expire: the next message opens them
     /// with a new one.
     fn renew_after(&self, lasts: Duration) {
@@ -142,6 +157,26 @@ impl Link {
         if let Some(before) = lock(&self.renewal).replace(task.abort_handle()) {
             before.abort();
         }
+    }
+}
+
+/// The sign-in an open chat runs on.
+struct OpenedLogin {
+    login: Arc<Login>,
+    providers: Providers,
+    id: ProviderInstanceId,
+}
+
+impl SessionLogin for OpenedLogin {
+    fn is_current(&self, retry_login: Option<&ServerProviderAuth>) -> bool {
+        self.providers.account(&self.id).is_some_and(|account| {
+            let now = account.live().login.clone();
+            self.login.is_current(&now, retry_login)
+        })
+    }
+
+    fn changed(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.login.replaced())
     }
 }
 
@@ -221,6 +256,15 @@ impl CodexHost for Link {
         launch: &'a Launch,
     ) -> BoxFuture<'a, Result<(Codex, Events), vanish_codex::Error>> {
         Box::pin(async move {
+            // Before it starts: it reads the sign-in once.
+            let account = self.providers.account(self.account.id());
+            let login = account
+                .as_ref()
+                .unwrap_or(&self.account)
+                .live()
+                .login
+                .clone();
+            *lock(&self.login) = Some(login);
             let Some(plan) = self.account.codex().and_then(|codex| codex.plan()) else {
                 return self.start_codex(launch.clone()).await;
             };
@@ -247,6 +291,13 @@ impl CodexHost for Link {
     }
 
     fn usage_limits(&self, windows: &[UsageWindow]) {
+        // A process goes on with the sign-in it started with, and reports the limits of that one.
+        if self
+            .opened_login()
+            .is_some_and(|login| !login.is_current(None))
+        {
+            return;
+        }
         self.providers.report_usage(
             self.account.id(),
             windows.iter().map(usage::codex_window).collect(),
@@ -394,7 +445,13 @@ struct Chats {
     host: Arc<dyn ChatHost>,
     capabilities: OrchestrationV2ProviderCapabilities,
     /// The bridge of the account it was made for. Codex keeps one process for all its chats.
-    bridge: Mutex<Option<(Arc<Account>, Bridge)>>,
+    bridge: Mutex<Option<Kept>>,
+}
+
+struct Kept {
+    account: Arc<Account>,
+    bridge: Bridge,
+    link: Link,
 }
 
 fn refused(message: impl Into<String>) -> ProviderError {
@@ -500,19 +557,19 @@ impl Chats {
             );
         }
         let mut kept = lock(&self.bridge);
-        if let Some((_, bridge)) = kept
+        if let Some(kept) = kept
             .as_ref()
-            .filter(|(known, _)| Arc::ptr_eq(known, account))
+            .filter(|kept| Arc::ptr_eq(&kept.account, account))
         {
-            return Ok(bridge.clone());
+            return Ok(kept.bridge.clone());
         }
-        let bridge = bridge(
-            self.link(account, None),
-            self.env.clone(),
-            None,
-            Chat::default(),
-        )?;
-        *kept = Some((account.clone(), bridge.clone()));
+        let link = self.link(account, None);
+        let bridge = bridge(link.clone(), self.env.clone(), None, Chat::default())?;
+        *kept = Some(Kept {
+            account: account.clone(),
+            bridge: bridge.clone(),
+            link,
+        });
         Ok(bridge)
     }
 
@@ -577,6 +634,16 @@ impl ProviderAdapter for Chats {
 
     fn open(&self, request: OpenSession) -> BoxFuture<'_, ProviderResult<Opened>> {
         Box::pin(self.open_chat(request))
+    }
+
+    fn login(&self) -> Option<Arc<dyn SessionLogin>> {
+        let login = lock(&self.bridge).as_ref()?.link.opened_login()?;
+        Some(Arc::new(login))
+    }
+
+    fn limit_reached(&self) {
+        let (providers, id) = (self.providers.clone(), self.id.clone());
+        tokio::spawn(async move { providers.refresh_usage(Some(&id)).await });
     }
 }
 

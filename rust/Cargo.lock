@@ -3177,6 +3177,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "vanish-recordings",
 ]
 
 [[package]]
@@ -3300,6 +3301,7 @@ dependencies = [
  "url",
  "vanish-contracts",
  "vanish-contracts-derive",
+ "vanish-recordings",
 ]
 
 [[package]]
@@ -3342,6 +3344,7 @@ dependencies = [
  "vanish-db",
  "vanish-git",
  "vanish-github",
+ "vanish-recordings",
  "vanish-rpc",
  "vanish-setup",
  "vanish-timeline",
@@ -3380,6 +3383,7 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "uuid",
+ "vanish-recordings",
 ]
 
 [[package]]
@@ -3398,6 +3402,7 @@ dependencies = [
  "tracing",
  "url",
  "vanish-git",
+ "vanish-recordings",
 ]
 
 [[package]]
@@ -3442,6 +3447,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "indexmap",
+ "netwatcher",
  "rustix",
  "serde_json",
  "tempfile",
@@ -3505,6 +3511,7 @@ dependencies = [
  "vanish-github",
  "vanish-http",
  "vanish-projects",
+ "vanish-recordings",
  "vanish-rpc",
  "vanish-settings",
  "vanish-setup",
@@ -3613,8 +3620,13 @@ dependencies = [
  "vanish-contracts",
  "vanish-core",
  "vanish-db",
+ "vanish-recordings",
  "vanish-settings",
 ]
+
+[[package]]
+name = "vanish-recordings"
+version = "0.1.0"
 
 [[package]]
 name = "vanish-rpc"
@@ -3700,6 +3712,7 @@ dependencies = [
  "vanish-db",
  "vanish-git",
  "vanish-http",
+ "vanish-recordings",
  "vanish-workspace",
  "winapi-util",
 ]
@@ -3801,6 +3814,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "vanish-contracts",
+ "vanish-recordings",
 ]
 
 [[package]]
@@ -3853,6 +3867,7 @@ dependencies = [
  "vanish-contracts",
  "vanish-db",
  "vanish-github",
+ "vanish-recordings",
  "vanish-terminal",
 ]
 

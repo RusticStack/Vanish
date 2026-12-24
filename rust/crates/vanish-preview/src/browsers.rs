@@ -8,10 +8,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use serde_json::Value;
+use tokio::runtime::Handle;
 use vanish_preview_wire::address::encode_component;
 
 use crate::browser::{Browser, BrowserOptions};
@@ -31,6 +32,8 @@ pub(crate) const DEFAULT_SIZE: Size = Size {
 };
 pub const INCOGNITO: &str = "incognito";
 const IDLE: Duration = Duration::from_secs(5 * 60);
+/// A browser that is put to rest and does not answer is ended without its session cookies.
+const COOKIES_WITHIN: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BrowserError {
@@ -94,6 +97,8 @@ struct Inner {
     shared: Arc<Slot>,
     profiles: Mutex<HashMap<String, Arc<Slot>>>,
     closed: AtomicBool,
+    /// Where browsers run. What ends the use of one may be dropped on another thread.
+    runtime: OnceLock<Handle>,
 }
 
 #[derive(Clone)]
@@ -176,6 +181,7 @@ impl Browsers {
             shared: Arc::default(),
             profiles: Mutex::default(),
             closed: AtomicBool::new(false),
+            runtime: OnceLock::new(),
         }))
     }
 
@@ -233,6 +239,7 @@ impl Browsers {
     }
 
     async fn running(&self, slot: &Slot, profile: Option<&str>) -> Result<Browser, BrowserError> {
+        self.0.runtime.get_or_init(Handle::current);
         let mut kept = slot.browser.lock().await;
         if self.0.closed.load(Ordering::Acquire) {
             return Err(BrowserError::Closed);
@@ -246,7 +253,8 @@ impl Browsers {
             *kept = None;
         }
         let browser = self.start(profile).await?;
-        let cookies = lock(&slot.cookies).clone();
+        // Given back once: after a crash they would be older than what the page did since.
+        let cookies = std::mem::take(&mut *lock(&slot.cookies));
         if !cookies.is_empty()
             && let Err(error) = browser.set_cookies(&cookies).await
         {
@@ -314,7 +322,7 @@ impl Browsers {
 
     /// Ends a browser that nobody uses, some time from now.
     fn rest_later(&self, slot: Arc<Slot>, keep_cookies: bool) {
-        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+        let Some(runtime) = self.0.runtime.get() else {
             return;
         };
         if self.0.closed.load(Ordering::Acquire) {
@@ -332,8 +340,12 @@ impl Browsers {
             let Some(browser) = kept.take() else {
                 return;
             };
-            if keep_cookies && let Ok(cookies) = browser.session_cookies().await {
-                *lock(&slot.cookies) = cookies;
+            if keep_cookies {
+                let cookies = tokio::time::timeout(COOKIES_WITHIN, browser.session_cookies());
+                match cookies.await {
+                    Ok(Ok(cookies)) => *lock(&slot.cookies) = cookies,
+                    _ => tracing::warn!("a preview profile lost its session cookies"),
+                }
             }
             browser.close().await;
         });
