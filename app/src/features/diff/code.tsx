@@ -346,13 +346,11 @@ export function Code(props: {
         renderAddAnnotation={(range: DiffLineRange) => (
           <Button size="icon-micro" icon="plus" accessibilityLabel="Comment on these lines" onPress={() => write(range)} />
         )}
-        renderAnnotation={(annotation) =>
-          annotation.id === "draft" ? (
+        renderAnnotation={(annotation) => (
+          <If when={annotation.id === "draft"} else={<Comment id={annotation.id} comments={comments()} onDelete={() => removeContext(key, annotation.id)} />}>
             <CommentForm text={written} range={untracked(draft)?.label ?? ""} onCancel={() => writing.set(null)} onQuote={() => add("")} onSubmit={add} />
-          ) : (
-            <Comment id={annotation.id} comments={comments()} onDelete={() => removeContext(key, annotation.id)} />
-          )
-        }
+          </If>
+        )}
         onLineSelectionChange={(event) => lines.set(event.range)}
         onScroll={(event) => {
           props.shown.offset = event.offset.y;

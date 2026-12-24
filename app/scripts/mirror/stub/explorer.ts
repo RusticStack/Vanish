@@ -133,6 +133,6 @@ export const Files = {
 };
 export const Editors = {
   async list(_server: string): Promise<EditorChoice[]> { await wait(5); return [{ id: "vscode", name: "VS Code" }, { id: "zed", name: "Zed" }, { id: "file-manager", name: "File Explorer" }]; },
-  async open(_server: string, _path: string, editor: string, _line: number | null, _column: number | null) { await wait(5); if (editor === "zed") throw new Error("Zed could not be started."); },
+  async open(_server: string, _path: string, editor: string, _line: number | null, _column: number | null): Promise<string | null> { await wait(5); if (editor === "zed") throw new Error("Zed could not be started."); return null; },
   async reveal(_server: string, _path: string) { await wait(5); },
 };

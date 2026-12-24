@@ -3,7 +3,7 @@ import { computed, signal, Text, View } from "nsh";
 import type { ExportAddress, ExportCheck, ExportSignal } from "vanish-native";
 import { Button, cx, Input, SettingsGroup } from "../../../ui";
 import { ask, errorText } from "../asked";
-import { FailedRow, LoadingRows } from "../servers";
+import { Unanswered } from "../servers";
 import { settingsData } from "../source";
 
 const signals: readonly { signal: ExportSignal; label: string }[] = [
@@ -40,7 +40,7 @@ function Address(props: { server: string; label: string; address: ExportAddress;
         <Input class="min-w-0 flex-1" accessibilityLabel={`Address for ${props.label.toLowerCase()}`} placeholder={`http://localhost:4318/v1/${props.address.signal}`} value={props.value} invalid={bad()} onChange={props.onChange} />
         <Button variant="outline" label="Test" accessibilityLabel={`Test the address for ${props.label.toLowerCase()}`} disabled={!isAddress(target())} loading={shown() !== null && shown()!.result === null} onPress={() => void test()} />
       </View>
-      {bad() ? <Text class="text-xs text-destructive-foreground">Enter an http:// or https:// address, or leave it empty to send nothing.</Text> : null}
+      <If when={bad()}><Text class="text-xs text-destructive-foreground">Enter an http:// or https:// address, or leave it empty to send nothing.</Text></If>
       {props.address.fixedBy ? (
         <Text class="text-xs text-muted-foreground">{`Now: ${props.address.running || "off"}, set by ${props.address.fixedBy}. That goes before this field.`}</Text>
       ) : props.address.saved !== props.address.running ? (
@@ -75,7 +75,7 @@ export function TelemetryExport(props: { server: string }) {
   };
   return (
     <SettingsGroup title="OpenTelemetry export" description="Send the traces, metrics and logs of this server to a collector of your own. Nothing is sent while the fields are empty.">
-      <If when={saved.value()} else={saved.error() ? <FailedRow title="Could not read the addresses" error={saved.error()!} onRetry={() => void saved.again()} /> : <LoadingRows rows={3} />}>
+      <If when={saved.value()} else={<Unanswered title="Could not read the addresses" error={saved.error()} rows={3} onRetry={() => void saved.again()} />}>
         {(addresses) => (
           <View class="gap-4 p-4">
             {signals.map(({ signal: name, label }) => (
