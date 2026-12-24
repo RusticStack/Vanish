@@ -27,6 +27,8 @@ use vanish_git::checkpoint::Checkpoints;
 use vanish_github::clone::CloneTracker;
 use vanish_github::{GhProgram, GitHub};
 use vanish_http::secrets::{SecretError, SecretStore};
+use vanish_mcp::host::Bridge;
+use vanish_mcp::sessions::ChatSessions;
 use vanish_mcp::{Mcp, Services};
 use vanish_http::{Body, Limits, ListenError, ServerOptions};
 use vanish_machine::{Editors, HostResources, LocalServers, Processes};
@@ -73,7 +75,6 @@ use crate::replay::{self, Accounts};
 use crate::repositories::Repositories;
 use crate::rpc::{Connection, blocking};
 use crate::stopping::Stopping;
-use crate::tools::{Offer, Tools};
 use crate::{VERSION, awake, logs};
 
 /// How long background work may take to end.
@@ -167,7 +168,10 @@ pub(crate) struct Server {
     pub(crate) workspaces: Workspaces,
     pub(crate) providers: Providers,
     pub(crate) threads: Threads,
-    pub(crate) tools: Arc<Tools>,
+    /// What the sessions of chats connect to.
+    pub(crate) tools: Arc<ChatSessions>,
+    /// Set once the address is known.
+    pub(crate) mcp: OnceLock<Arc<Mcp>>,
     pub(crate) secrets: Arc<SecretRequests>,
     pub(crate) asked_to_end: Notify,
     pub(crate) scheduled: ScheduledTasks,
@@ -568,7 +572,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         },
         providers,
         threads,
-        tools: Arc::new(Tools::new(records.clone())),
+        tools: Arc::default(),
+        mcp: OnceLock::new(),
         projects,
         workspaces,
         intake: Intake {
@@ -676,14 +681,24 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
     };
 
     let descriptor = server.environment.descriptor();
-    // Behind a socket file agents have no address to reach their tools at.
-    let origin = options.socket.is_none().then(|| address.clone());
-    let offer = origin.and_then(|origin| {
-        agents_tools(&server, github, &descriptor, origin)
-            .inspect_err(|error| tracing::error!(error, "agents get no tools of Vanish"))
-            .ok()
+    // Agents have no address to reach a socket file at: they start a program that passes on.
+    let bridge = options.socket.as_ref().map(|socket| {
+        std::env::current_exe().map(|program| Bridge {
+            program: program.to_string_lossy().into_owned(),
+            socket: socket.to_string_lossy().into_owned(),
+        })
     });
-    server.tools.offer(offer);
+    let mcp = match bridge.transpose() {
+        Ok(bridge) => agents_tools(&server, github, &descriptor, &address, bridge),
+        Err(error) => Err(error.to_string()),
+    };
+    let mcp = mcp
+        .inspect_err(|error| tracing::error!(error, "agents get no tools of Vanish"))
+        .ok();
+    if let Some(mcp) = &mcp {
+        let _ = server.mcp.set(Arc::clone(mcp));
+    }
+    server.tools.connect(mcp);
     server
         .lifecycle
         .welcome(&descriptor, &server.environment.home.to_string_lossy());
@@ -704,10 +719,10 @@ fn agents_tools(
     server: &Arc<Server>,
     github: GitHub,
     descriptor: &Value,
-    origin: String,
-) -> Result<Offer, String> {
+    address: &str,
+    bridge: Option<Bridge>,
+) -> Result<Arc<Mcp>, String> {
     let descriptor = serde_json::from_value(descriptor.clone()).map_err(|error| error.to_string())?;
-    let endpoint = format!("{origin}{}", crate::routes::MCP);
     let mcp = Mcp::new(Services {
         threads: server.threads.clone(),
         launches: server.intake.launches.clone(),
@@ -729,14 +744,12 @@ fn agents_tools(
             machine: Arc::clone(&server.machine),
             secrets: Arc::clone(&server.secrets),
             descriptor,
-            origin,
+            origin: bridge.is_none().then(|| address.to_owned()),
+            bridge,
             runtime: tokio::runtime::Handle::current(),
         }),
     });
-    Ok(Offer {
-        mcp: Arc::new(mcp.map_err(|error| error.to_string())?),
-        endpoint,
-    })
+    mcp.map(Arc::new).map_err(|error| error.to_string())
 }
 
 /// What follows from commands, once recovery has run.

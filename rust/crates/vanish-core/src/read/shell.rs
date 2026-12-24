@@ -377,7 +377,8 @@ fn waiting_card(
     open: &[TurnItem],
     authored: Option<DateTimeUtc>,
 ) -> Result<Option<Value>, Error> {
-    let mut best: Option<(DateTimeUtc, Value)> = None;
+    // The last changed; a secret before a link, then the higher id.
+    let mut best: Option<((DateTimeUtc, bool, &str), Value)> = None;
     for item in open {
         let (id, node, run, status, started, updated) = match item {
             TurnItem::SecretRequest(i) => (
@@ -428,7 +429,12 @@ fn waiting_card(
                 moved_on.is_none() && authored.is_none_or(|authored| authored <= asked)
             }
         };
-        if asks && best.as_ref().is_none_or(|(newest, _)| updated > *newest) {
+        let order = (
+            updated,
+            matches!(item, TurnItem::SecretRequest(_)),
+            id.as_str(),
+        );
+        if asks && best.as_ref().is_none_or(|(newest, _)| order > *newest) {
             let summary = json!({
                 "id": id,
                 "kind": "user_input",
@@ -436,7 +442,7 @@ fn waiting_card(
                 "blocking": true,
                 "userOnly": true,
             });
-            best = Some((updated, summary));
+            best = Some((order, summary));
         }
     }
     Ok(best.map(|(_, summary)| summary))
@@ -987,8 +993,8 @@ fn blocked_on_thread_wait(active: Option<&OrchestrationV2Run>, open: &[TurnItem]
             // App owned rows track the child, including the one a blocking delegate waits for.
             TurnItem::Subagent(task) if task.origin.as_str() == "app_owned" => {}
             TurnItem::DynamicTool(call) => {
-                let waiting = match tool::t3_tool(call.tool_name.as_deref()) {
-                    Some("t3_thread_wait") => true,
+                let waiting = match tool::vanish_tool(call.tool_name.as_deref()) {
+                    Some("vanish_thread_wait") => true,
                     Some("delegate_task") => {
                         call.input.get("mode").and_then(Value::as_str) == Some("wait")
                     }
@@ -1326,10 +1332,7 @@ pub(crate) fn derive(
         });
 
     let items = match known {
-        Some(items) => {
-            assert_eq!((items.own, items.visible), { let own = own_item_count(conn, &thread.id)?; (own, own + inherited_count(conn, thread, &mut Vec::new())?) }, "TEMPORARY");
-            items
-        }
+        Some(items) => items,
         None => {
             let own = own_item_count(conn, &thread.id)?;
             Items {

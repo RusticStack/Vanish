@@ -6,11 +6,10 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use flate2::read::GzDecoder;
-use regex::Regex;
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, DuplexStream, ReadHalf, WriteHalf};
 use tokio::sync::mpsc;
@@ -24,9 +23,9 @@ use vanish_core::model::{
     ProviderSession, RequestAnswer, RollbackTarget, SteerInput, TurnInput, TurnMessage, Update,
 };
 use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost};
-use vanish_core::sessions::mcp::{McpSession, McpSessions};
+use vanish_core::sessions::mcp::{McpSession, McpSessions, Reach};
 use vanish_core::store::Store;
-use vanish_core::testing::{FixedClock, FixedSettings};
+use vanish_core::testing::{FixedClock, FixedSettings, renamed};
 use vanish_db::Database;
 
 /// Virtual time a step may take; the clock is paused, so this costs nothing.
@@ -53,21 +52,6 @@ fn recording() -> Vec<(String, Vec<Value>)> {
         tests[at].1.push(row);
     }
     tests
-}
-
-/// The product's tools and MCP server go by other names than when this was recorded.
-fn renamed(line: &str) -> String {
-    static TOOL: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?-u:\b)t3_(?P<tool>thread|queue|pending|workflow|submit|worktree|preview|environment|theme|widget|mcp_server|project|background|attachment)")
-            .expect("constant pattern")
-    });
-    let line = line
-        .replace("t3-code-direct", "vanish-direct")
-        .replace("t3-code", "vanish")
-        .replace("t3_code_", "vanish_")
-        .replace("t3-direct-tools", "x-vanish-direct-tools")
-        .replace("t3-tool-exposure", "x-vanish-tool-exposure");
-    TOOL.replace_all(&line, "vanish_${tool}").into_owned()
 }
 
 // Comparison
@@ -357,17 +341,16 @@ fn mcp_session(params: &Value) -> Option<McpSession> {
         .as_str()
         .unwrap_or_default();
     let mut session = McpSession {
-        endpoint: "http://127.0.0.1:43123/mcp".to_owned(),
+        reach: Reach::Http("http://127.0.0.1:43123/mcp".to_owned()),
         browser_tools: tools.contains("T3 Code browser"),
         device_tools: tools.contains("T3 Code devices"),
-        home_widgets: context.to_string().contains("vanish_widget_set"),
         ..McpSession::default()
     };
     if t3.is_null() && context["vanish_orchestration_01"].is_null() {
         return None;
     }
     if let Some(url) = t3["url"].as_str() {
-        url.clone_into(&mut session.endpoint);
+        session.reach = Reach::Http(url.to_owned());
         let header = t3["http_headers"]["Authorization"]
             .as_str()
             .unwrap_or_default();

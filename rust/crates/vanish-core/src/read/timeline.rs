@@ -96,7 +96,7 @@ fn local(
         into.push(Entry {
             thread: thread_id.clone(),
             id: row.get(0)?,
-            shown: shown.clone(),
+            shown: *shown,
             run,
             ordinal: u64::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
             turn_start: matches!(intent.as_deref(), Some("turn_start" | "queued_turn")),
@@ -204,7 +204,7 @@ fn load(
         })?;
     Ok(OrchestrationV2ProjectedTurnItem {
         position: position as u64,
-        visibility: entry.shown.clone(),
+        visibility: entry.shown,
         source_thread_id: entry.thread.clone(),
         source_item_id,
         item,

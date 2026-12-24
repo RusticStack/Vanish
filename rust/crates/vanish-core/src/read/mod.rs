@@ -31,7 +31,7 @@ use vanish_db::rusqlite::Connection;
 
 use crate::model::{DomainEvent, Error, EventExt as _, StoredEvent};
 pub use rows::ItemCounts;
-pub use snapshot::RepositoryIdentities;
+pub use snapshot::{OlderSettled, RepositoryIdentities};
 pub use text::without_webhook_token;
 pub use timeline::{TimelinePage, TimelineQuery};
 
@@ -63,7 +63,7 @@ pub fn older_settled(
     before_id: Option<&ThreadId>,
     projects: Option<&[ProjectId]>,
     limit: usize,
-) -> Result<(Vec<ThreadId>, Vec<(ProjectId, u64)>), Error> {
+) -> Result<OlderSettled, Error> {
     snapshot::older_settled(conn, (before, before_id), projects, limit)
 }
 
