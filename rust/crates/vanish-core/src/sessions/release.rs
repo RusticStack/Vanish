@@ -76,10 +76,7 @@ pub(super) async fn write_records(store: &Store, ingest: &Ingest, released: Rele
         let mut delay = RETRY_FIRST;
         loop {
             let (ingest, released) = (ingest.clone(), released.clone());
-            let Err(error) = store
-                .transact(move |tx| part(tx, &ingest, &released))
-                .await
-            else {
+            let Err(error) = store.transact(move |tx| part(tx, &ingest, &released)).await else {
                 break;
             };
             tracing::warn!(
@@ -197,13 +194,12 @@ fn request_events(tx: &mut Tx<'_>, ingest: &Ingest, released: &Released) -> Resu
         }
         let node_id = request.node_id.clone();
         request.status = status.clone();
-        request.response_capability =
-            OrchestrationV2RuntimeRequestResponseCapability::NotResumable(
-                OrchestrationV2RuntimeRequestResponseCapabilityNotResumable {
-                    r#type: lit::NotResumable,
-                    reason: why.to_owned(),
-                },
-            );
+        request.response_capability = OrchestrationV2RuntimeRequestResponseCapability::NotResumable(
+            OrchestrationV2RuntimeRequestResponseCapabilityNotResumable {
+                r#type: lit::NotResumable,
+                reason: why.to_owned(),
+            },
+        );
         request.resolved_at = Some(now);
         let request_id = request.id.clone();
         let mut request_meta = meta(ingest, &released.thread_id, released, now)?;
@@ -362,16 +358,21 @@ pub(super) fn work_note(
         let mut meta = EventMeta::new(event_id(ingest.ids.as_ref())?, thread_id.clone(), now);
         meta.run_id = Some(run_id.clone());
         meta.provider_instance_id = Some(run.provider_instance_id.clone());
-        let before = run.restart_cancelled_background_work.as_deref().unwrap_or_default();
-        write.events.push(meta.event(EventBody::RunBackgroundWorkCancelled(Box::new(
-            OrchestrationV2RunBackgroundWorkCancelled {
-                run_id: run_id.clone(),
-                restart_cancelled_background_work: merge_restart_cancelled_background_work([
-                    before,
-                    work.as_slice(),
-                ]),
-            },
-        ))));
+        let before = run
+            .restart_cancelled_background_work
+            .as_deref()
+            .unwrap_or_default();
+        write
+            .events
+            .push(meta.event(EventBody::RunBackgroundWorkCancelled(Box::new(
+                OrchestrationV2RunBackgroundWorkCancelled {
+                    run_id: run_id.clone(),
+                    restart_cancelled_background_work: merge_restart_cancelled_background_work([
+                        before,
+                        work.as_slice(),
+                    ]),
+                },
+            ))));
         let command_id = format!("command:provider-exit-continuation:{run_id}");
         write.effects.push(PendingEffect {
             id: format!("effect:restart-continuation:{run_id}"),
@@ -445,7 +446,12 @@ fn background_events(tx: &mut Tx<'_>, ingest: &Ingest, released: &Released) -> R
                 events.push(node_meta.event(EventBody::NodeUpdated(Box::new(node))));
             }
             let mut item = item.clone();
-            end_item(&mut item, OrchestrationV2TurnItemStatus::Interrupted, now, now);
+            end_item(
+                &mut item,
+                OrchestrationV2TurnItemStatus::Interrupted,
+                now,
+                now,
+            );
             events.push(item_event(ingest, released, item, now)?);
         }
         // Background native subagents often outlive their run, so nothing else ends them.

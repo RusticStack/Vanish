@@ -10,9 +10,7 @@ use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
-use vanish_contracts::{
-    ProviderInstanceId, ProviderSessionId, ProviderTurnId, RunId, ThreadId,
-};
+use vanish_contracts::{ProviderInstanceId, ProviderSessionId, ProviderTurnId, RunId, ThreadId};
 
 use super::release::{self, LostWork, Reason, Released};
 use super::run::{Flow, Lost, Run};
@@ -246,9 +244,10 @@ impl Pump {
             self.arm_idle();
             return None;
         }
-        let working = tokio::time::timeout(PROBE_TIMEOUT, self.session.has_pending_background_work())
-            .await
-            .unwrap_or(false);
+        let working =
+            tokio::time::timeout(PROBE_TIMEOUT, self.session.has_pending_background_work())
+                .await
+                .unwrap_or(false);
         if working {
             let since = *self.pinned_since.get_or_insert(now);
             // Closing would kill work that ends with the process.
@@ -486,9 +485,10 @@ impl Pump {
                 }
                 continue;
             }
-            let message = close.detail.clone().unwrap_or_else(|| {
-                format!("Provider session released: {}.", close.reason.text())
-            });
+            let message = close
+                .detail
+                .clone()
+                .unwrap_or_else(|| format!("Provider session released: {}.", close.reason.text()));
             let mut lost = Lost::new(message);
             lost.runtime_lost = runtime_lost;
             lost.detached_thread = close.detach.then(|| self.key.1.clone());
@@ -503,9 +503,11 @@ impl Pump {
             tracing::warn!("a provider session did not close cleanly");
         }
         // Runs still retrying go on by themselves.
-        if tokio::time::timeout(SETTLE_TIMEOUT, async { while settling.join_next().await.is_some() {} })
-            .await
-            .is_err()
+        if tokio::time::timeout(SETTLE_TIMEOUT, async {
+            while settling.join_next().await.is_some() {}
+        })
+        .await
+        .is_err()
         {
             settling.detach_all();
         }

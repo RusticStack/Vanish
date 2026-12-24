@@ -8,18 +8,17 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use vanish_contracts::{
-    OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailure,
-    OrchestrationV2ProviderSession, ThreadId,
-    OrchestrationV2ProviderThread, OrchestrationV2RunStatus, OrchestrationV2TurnItem,
-    DateTimeUtc, ProviderDriverKind, ProviderInstanceId, ProviderSessionId, ProviderTurnId, RunId,
-    ServerSettings,
+    DateTimeUtc, OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailure,
+    OrchestrationV2ProviderSession, OrchestrationV2ProviderThread, OrchestrationV2RunStatus,
+    OrchestrationV2TurnItem, ProviderDriverKind, ProviderInstanceId, ProviderSessionId,
+    ProviderTurnId, RunId, ServerSettings, ThreadId,
 };
 use vanish_core::Env;
 use vanish_core::model::{
-    BoxFuture, DomainEvent, ForkInput, IngestInput, OpenSession, Opened, ProviderAdapter, ProviderError,
-    ProviderErrorKind, ProviderResult, ProviderSession, Records, RequestAnswer, RollbackTarget,
-    RuntimePolicy, SteerInput, TerminalStatus, ThreadDisposition, TurnInput, TurnMessage,
-    TurnTerminal, Update,
+    BoxFuture, DomainEvent, ForkInput, IngestInput, OpenSession, Opened, ProviderAdapter,
+    ProviderError, ProviderErrorKind, ProviderResult, ProviderSession, Records, RequestAnswer,
+    RollbackTarget, RuntimePolicy, SteerInput, TerminalStatus, ThreadDisposition, TurnInput,
+    TurnMessage, TurnTerminal, Update,
 };
 use vanish_core::sessions::Sessions;
 use vanish_core::store::{Store, reads};
@@ -122,7 +121,10 @@ impl ProviderSession for FakeSession {
         let updates = self.updates.lock().ok().and_then(|held| held.clone());
         Box::pin(async move {
             let Some(updates) = updates else {
-                return Err(ProviderError::new(ProviderErrorKind::SessionStopped, "gone"));
+                return Err(ProviderError::new(
+                    ProviderErrorKind::SessionStopped,
+                    "gone",
+                ));
             };
             match self.script {
                 Script::LostThread => Err(ProviderError::new(
@@ -138,8 +140,8 @@ impl ProviderSession for FakeSession {
                 | Script::CrashWithCommand
                 | Script::Hang
                 | Script::End(_) => {
-                    let running: Update = serde_json::from_value(self.running.clone())
-                        .map_err(|error| {
+                    let running: Update =
+                        serde_json::from_value(self.running.clone()).map_err(|error| {
                             ProviderError::new(ProviderErrorKind::Protocol, error.to_string())
                         })?;
                     let (script, failure) = (self.script, self.failure.clone());
@@ -164,10 +166,7 @@ impl ProviderSession for FakeSession {
         unsupported()
     }
 
-    fn fork(
-        &self,
-        _: ForkInput,
-    ) -> BoxFuture<'_, ProviderResult<OrchestrationV2ProviderThread>> {
+    fn fork(&self, _: ForkInput) -> BoxFuture<'_, ProviderResult<OrchestrationV2ProviderThread>> {
         unsupported()
     }
 
@@ -242,7 +241,9 @@ async fn answer(
     if let Script::End(status) = script {
         let mut ended = terminal(&turn, turn_id, status);
         ended.failure = failure;
-        let _ = updates.send(Ok(Update::TurnTerminal(Box::new(ended)))).await;
+        let _ = updates
+            .send(Ok(Update::TurnTerminal(Box::new(ended))))
+            .await;
         return;
     }
     if matches!(script, Script::CrashWithCommand) {
@@ -328,7 +329,9 @@ struct Setup {
 }
 
 /// The state of a recorded run whose provider turn is just starting.
-fn recorded_start(fixture: &Fixture) -> Result<(Value, IngestInput, Records), Box<dyn std::error::Error>> {
+fn recorded_start(
+    fixture: &Fixture,
+) -> Result<(Value, IngestInput, Records), Box<dyn std::error::Error>> {
     for case in &fixture.cases {
         if case["input"]["event"]["type"] != "provider_turn.updated"
             || case["input"]["event"]["providerTurn"]["status"] != "running"
@@ -532,7 +535,9 @@ impl Setup {
             .store
             .read(move |conn| reads::provider_sessions(conn, &thread_id))
             .await?;
-        let found = sessions.iter().find(|session| session.id == self.session_id);
+        let found = sessions
+            .iter()
+            .find(|session| session.id == self.session_id);
         Ok(serde_json::to_value(found)?)
     }
 }
@@ -555,7 +560,10 @@ async fn a_turn_completes_its_run_and_the_idle_session_closes() -> Outcome {
     assert_eq!(setup.session_status().await?["status"], "ready");
     setup.start().await?;
     until(async || {
-        matches!(setup.run_status().await, Ok(OrchestrationV2RunStatus::Completed))
+        matches!(
+            setup.run_status().await,
+            Ok(OrchestrationV2RunStatus::Completed)
+        )
     })
     .await?;
     let items = setup.items().await?;
@@ -583,7 +591,10 @@ async fn an_open_idle_session_wakes_nothing() -> Outcome {
     setup.open().await?;
     setup.start().await?;
     until(async || {
-        matches!(setup.run_status().await, Ok(OrchestrationV2RunStatus::Completed))
+        matches!(
+            setup.run_status().await,
+            Ok(OrchestrationV2RunStatus::Completed)
+        )
     })
     .await?;
     // What the turn left behind: the last snapshot batch and the release of its run.
@@ -644,7 +655,10 @@ async fn a_dead_provider_fails_its_run_and_records_the_session_error() -> Outcom
     setup.open().await?;
     setup.start().await?;
     until(async || {
-        matches!(setup.run_status().await, Ok(OrchestrationV2RunStatus::Failed))
+        matches!(
+            setup.run_status().await,
+            Ok(OrchestrationV2RunStatus::Failed)
+        )
     })
     .await?;
     let items = setup.items().await?;
@@ -1045,7 +1059,10 @@ async fn replay_session_write(
             sessions.shutdown().await;
         }
     }
-    let wanted = expected.iter().filter(|event| event["type"] == kind).count();
+    let wanted = expected
+        .iter()
+        .filter(|event| event["type"] == kind)
+        .count();
     let written = tokio::time::timeout(Duration::from_secs(60), async {
         // One write per thread when the provider reports itself, else one write.
         let mut written: Vec<Value> = Vec::new();

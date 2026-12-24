@@ -131,7 +131,11 @@ impl Shared {
 
     pub fn attached(&self, session_id: &ProviderSessionId) -> Vec<ThreadId> {
         let registry = self.registry();
-        registry.attached.get(session_id).cloned().unwrap_or_default()
+        registry
+            .attached
+            .get(session_id)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Which threads hear that the session ended, now that the key's process is gone: none while
