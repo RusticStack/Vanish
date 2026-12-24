@@ -230,6 +230,8 @@ pub struct Reply {
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
     pub delay: Duration,
+    /// The body never ends.
+    pub endless: bool,
 }
 
 impl Reply {
@@ -243,7 +245,13 @@ impl Reply {
             headers: vec![("content-type".to_owned(), kind.to_owned())],
             body: body.to_vec(),
             delay: Duration::ZERO,
+            endless: false,
         }
+    }
+
+    pub fn endless(mut self) -> Self {
+        self.endless = true;
+        self
     }
 
     pub fn status(mut self, status: u16) -> Self {
@@ -273,6 +281,7 @@ type Answer = Arc<dyn Fn(&Asked) -> Reply + Send + Sync>;
 
 pub struct Site {
     pub port: u16,
+    /// The paths, and `gave up {path}` when the browser left before the end.
     pub asked: Arc<Mutex<Vec<String>>>,
 }
 
@@ -353,6 +362,15 @@ async fn serve(stream: TcpStream, answer: Answer, log: Arc<Mutex<Vec<String>>>) 
         let mut head = format!("HTTP/1.1 {} {reason}\r\n", reply.status);
         for (name, value) in &reply.headers {
             head.push_str(&format!("{name}: {value}\r\n"));
+        }
+        if reply.endless {
+            head.push_str("connection: close\r\n\r\n");
+            stream.write_all(head.as_bytes()).await.ok()?;
+            while stream.write_all(&reply.body).await.is_ok() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            log.lock().unwrap().push(format!("gave up {}", asked.path));
+            return None;
         }
         head.push_str(&format!("content-length: {}\r\n\r\n", reply.body.len()));
         stream.write_all(head.as_bytes()).await.ok()?;

@@ -18,6 +18,8 @@ use crate::time::iso_now;
 
 /// How many finished downloads a tab keeps.
 const KEPT: usize = 20;
+/// Downloads of a tab at once.
+const RUNNING: usize = 10;
 const MAX_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// A finished download.
@@ -105,12 +107,23 @@ impl Tab {
     pub(super) async fn save_download(self: Arc<Self>, download: Download) {
         let url = download.url.clone();
         let aborted = self.take_aborted(&url);
-        let saved = match self.save(download).await {
-            Ok(saved) => saved,
-            Err(error) => {
+        let begins = {
+            let mut state = self.state();
+            let begins = state.downloading < RUNNING;
+            state.downloading += usize::from(begins);
+            begins
+        };
+        let saved = if begins {
+            let saved = self.save(download).await;
+            self.state().downloading -= 1;
+            saved.unwrap_or_else(|error| {
                 tracing::warn!(%error, "a download of the preview browser failed");
                 None
-            }
+            })
+        } else {
+            tracing::info!("a page began more downloads than a tab may have");
+            download.cancel();
+            None
         };
         // The end of the navigation can be told after the start of the download.
         let aborted = aborted.or_else(|| self.take_aborted(&url));
@@ -144,17 +157,28 @@ impl Tab {
         let Some(service) = self.service.upgrade() else {
             return Ok(None);
         };
+        let closed = self.page.closed();
+        tokio::pin!(closed);
         let mut transfer = download.transfer();
         while transfer.ended.is_none() {
-            if transfer.received.max(transfer.total) > MAX_BYTES {
+            let next = if transfer.received.max(transfer.total) > MAX_BYTES {
+                None
+            } else {
+                tokio::select! {
+                    // Nobody could open the file any more.
+                    () = &mut closed => None,
+                    next = download.changed() => match next {
+                        Some(next) => Some(next),
+                        None => return Ok(None),
+                    },
+                }
+            };
+            let Some(next) = next else {
                 download.cancel();
                 remove(&download.path).await;
                 return Ok(None);
-            }
-            match download.changed().await {
-                Some(next) => transfer = next,
-                None => return Ok(None),
-            }
+            };
+            transfer = next;
         }
         if transfer.ended != Some(true) {
             return Ok(None);
