@@ -1,7 +1,8 @@
 // The commands of the shell itself. Features register theirs where they are mounted.
-import { appInfo, Clipboard } from "nsh";
+import { appInfo } from "nsh";
 import { chatKey, client, findProject, findThread } from "./client";
 import { registerCommands, type Command } from "./commands";
+import { copyReference } from "./copy";
 import { openPullRequest } from "./PullRequestBadge";
 import { prompt } from "./dialogs";
 import { chatInFront, popoutInFront } from "./front";
@@ -39,6 +40,11 @@ function toggleSurface(kind: SurfaceKind) {
   else openSurface(kind);
 }
 
+const pullRequestInFront = () => {
+  const chat = chatInFront();
+  return (chat && findThread(chat)?.pullRequest) || null;
+};
+
 const thread = () => {
   const chat = currentChat();
   return chat ? findThread(chat) : undefined;
@@ -75,9 +81,8 @@ export function useShellCommands() {
     { id: "diff.toggle", title: "Toggle diff", icon: "file-diff", enabled: panels, run: () => toggleSurface("diff") },
     { id: "preview.toggle", title: "Toggle browser", icon: "globe", enabled: panels, run: () => toggleSurface("preview") },
     { id: "terminal.toggle", title: "Toggle terminal", icon: "panel-bottom", enabled: panels, run: toggleTerminal },
-    { id: "threadPanel.toggle", title: "Toggle thread panel", icon: "panels-top-left", enabled: panels, run: () => setSetting("threadPanelOpen", !setting("threadPanelOpen")) },
-    { id: "workspace.focusNext", run: () => focusNextRegion(1) },
-    { id: "workspace.focusPrevious", run: () => focusNextRegion(-1) },
+    { id: "workspace.focusNext", title: "Focus next workspace area", keywords: ["pane", "region"], run: () => focusNextRegion(1) },
+    { id: "workspace.focusPrevious", title: "Focus previous workspace area", keywords: ["pane", "region"], run: () => focusNextRegion(-1) },
     { id: "settings.open", title: "Open settings", icon: "settings", run: () => navigate({ name: "settings", page: "general" }) },
     { id: "usage.open", title: "Open usage", icon: "chart-no-axes-column", run: () => navigate({ name: "usage" }) },
     {
@@ -92,7 +97,7 @@ export function useShellCommands() {
       title: "Copy pull request number",
       icon: "copy",
       enabled: () => Boolean(thread()?.pullRequest),
-      run: () => void Clipboard.writeText(`#${thread()!.pullRequest!.number}`),
+      run: () => void copyReference(`#${thread()!.pullRequest!.number}`, "Pull request number"),
     },
     { id: "workflows.open", title: "Open workflows", icon: "workflow", run: () => navigate({ name: "workflows" }) },
     { id: "zoom.in", title: "Zoom in", keywords: ["text size"], run: () => zoomBy(1) },
@@ -125,10 +130,16 @@ export function useShellCommands() {
     },
     {
       id: "thread.copyReference",
-      title: "Copy thread link",
+      // What a thread is about is its pull request, once it has one.
+      get title() {
+        return pullRequestInFront() ? "Copy pull request link" : "Copy thread link";
+      },
       icon: "copy",
       enabled: () => chatInFront() !== null,
-      run: () => void Clipboard.writeText(`vanish://thread/${chatKey(chatInFront()!)}`),
+      run: () => {
+        const pullRequest = pullRequestInFront();
+        void (pullRequest ? copyReference(pullRequest.url, "Pull request link") : copyReference(`vanish://thread/${chatKey(chatInFront()!)}`, "Thread link"));
+      },
     },
     { id: "gallery.open", title: "Open control gallery", icon: "panels-top-left", enabled: () => appInfo().development, run: () => navigate({ name: "gallery" }) },
   ];

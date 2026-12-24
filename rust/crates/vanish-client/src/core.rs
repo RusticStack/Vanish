@@ -12,6 +12,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use vanish_rpc::PingGroup;
 
+use crate::activity::Looking;
 use crate::changes::{Changes, ChatChanges, ServerChanges};
 use crate::chat_sync::ChatEntry;
 use crate::mode::Mode;
@@ -137,6 +138,7 @@ pub(crate) struct Settings {
     pub cache_dir: Option<PathBuf>,
     pub frame: Duration,
     pub creation_source: &'static str,
+    pub saves_power: fn() -> Option<bool>,
 }
 
 pub(crate) struct Core {
@@ -149,6 +151,8 @@ pub(crate) struct Core {
     pub alerts: Cell<bool>,
     /// Whether the attention streams are followed: asked for, or nobody is looking.
     pub attention: watch::Sender<bool>,
+    /// Who looks at the app, for the servers.
+    pub looking: watch::Sender<Looking>,
     /// The quiet connections ping together, so the radio wakes once for all of them.
     pub pings: PingGroup,
 }
@@ -163,6 +167,7 @@ impl Core {
             mode: watch::Sender::new(Mode::default()),
             alerts: Cell::new(false),
             attention: watch::Sender::new(false),
+            looking: watch::Sender::default(),
             pings: PingGroup::default(),
         }
     }

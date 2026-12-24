@@ -11,7 +11,7 @@ mod keybindings;
 mod licenses;
 mod mcp;
 mod models;
-mod project_file;
+pub(crate) mod project_file;
 mod projects;
 mod secrets;
 mod storage;

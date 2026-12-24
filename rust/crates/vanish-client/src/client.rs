@@ -17,6 +17,7 @@ use serde_json::Value;
 use tokio::sync::{mpsc, oneshot, watch};
 use vanish_contracts::{AssetResource, Rpc};
 
+use crate::activity;
 use crate::cache;
 use crate::chat_sync::{self, ChatEntry, History};
 use crate::commands::{self, Receipt, SendMessage, ThreadCommand};
@@ -48,6 +49,9 @@ pub struct Options {
     pub frame: Duration,
     /// How messages say where they were written: `web` (desktop) or `mobile`.
     pub creation_source: &'static str,
+    /// Whether the device saves its battery now, when it can say. Asked with each report to a
+    /// server, which then does less in the background.
+    pub saves_power: fn() -> Option<bool>,
     /// Called from the client thread when changes wait to be taken; it must only signal the UI.
     pub on_changes: Box<dyn Fn() + Send + Sync>,
 }
@@ -58,6 +62,7 @@ impl Default for Options {
             cache_dir: None,
             frame: Duration::from_millis(16),
             creation_source: "web",
+            saves_power: || None,
             on_changes: Box::new(|| {}),
         }
     }
@@ -173,6 +178,7 @@ impl Client {
             cache_dir: options.cache_dir,
             frame: options.frame,
             creation_source: options.creation_source,
+            saves_power: options.saves_power,
         };
         let (jobs, mut queue) = mpsc::channel::<Job>(QUEUE);
         let (stop, mut stopped) = watch::channel(false);
@@ -350,6 +356,12 @@ impl Client {
     /// [`Mode::Foreground`] catches up from where each list and chat stopped.
     pub fn set_mode(&self, mode: Mode) {
         self.run(move |core| set_mode(core, mode));
+    }
+
+    /// Whether the app has the keyboard. A window that is seen but was left some minutes ago
+    /// counts as looked at by nobody. True until it is said.
+    pub fn set_focused(&self, focused: bool) {
+        self.run(move |core| activity::set_focused(core, focused));
     }
 
     /// Opens a chat: its snapshot appears, cached first, then live. Each open needs a close.
@@ -612,6 +624,7 @@ fn add_server(core: &Rc<Core>, target: ServerTarget) {
                 Task::spawn(shell_sync::run(core.clone(), key.clone())),
                 Task::spawn(attention::run(core.clone(), key.clone())),
                 Task::spawn(lend::run(core.clone(), key.clone())),
+                Task::spawn(activity::run(core.clone(), key.clone())),
                 Task::spawn(cache::keep_server(core.clone(), key.clone())),
             ];
             core.with(|state| {

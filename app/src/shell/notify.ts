@@ -1,12 +1,13 @@
 // What chats tell the user: a toast in the app, a notification of the system or a sound, as the
 // settings say; and the count on the app's icon.
-import { computed, effect, lifecycle, Notifications, cleanup, Sound } from "nsh";
+import { computed, effect, lifecycle, Notifications, cleanup, Sound, untracked } from "nsh";
 import { focusedWindow, Window, windows } from "nsh/desktop";
 import type { Alert } from "vanish-native";
 import asksSound from "../../assets/sounds/asks.mp3";
 import finishedSound from "../../assets/sounds/finished.mp3";
+import { scoped } from "../features/sidebar/state";
 import { dismissToast, onPhone, toast, type ToastType } from "../ui";
-import { chatKey, client, sameChat, type ChatRef } from "./client";
+import { chatKey, client, findThread, sameChat, type ChatRef } from "./client";
 import { parseLink } from "./links";
 import { currentChat, navigate, openFresh } from "./navigation";
 import { setting } from "./settings";
@@ -80,6 +81,13 @@ const isWatched = (chat: ChatRef) => {
   return window.main ? sameChat(currentChat(), chat) && !Window.get(chatWindowId(chat)) : window.id === chatWindowId(chat);
 };
 
+/** Its project shows in the sidebar: a choice of some projects quiets the others. */
+function isShown(chat: ChatRef) {
+  const projects = untracked(scoped);
+  const project = untracked(() => findThread(chat))?.projectId;
+  return projects.length === 0 || projects.some((one) => one.members.some((member) => member.server === chat.server && member.id === project));
+}
+
 function tell(alert: Alert) {
   const chat = { server: alert.server, thread: alert.thread };
   const id = noticeId(chat, alert.origin != null);
@@ -88,6 +96,7 @@ function tell(alert: Alert) {
     dismissToast(toastId(chat));
     return closeNotice(id);
   }
+  if (!isShown(chat)) return;
   const { title, tone } = words[alert.kind];
   // On a phone the service in Rust notifies, with the sound of its channel.
   const quiet = onPhone() || (alert.kind === "finished" && setting("notificationsOnlyWhenNeeded"));
@@ -105,7 +114,7 @@ function tell(alert: Alert) {
 
 export function useNotifications() {
   // Only a change of the number reaches the system.
-  const badge = computed(attentionCount);
+  const badge = computed(() => (["notifications", "notifications-and-sound"].includes(setting("notificationMode")) ? attentionCount() : 0));
   cleanup(
     Notifications.on("press", (event) => {
       const to = parseLink(event.id);
