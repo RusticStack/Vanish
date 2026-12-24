@@ -115,8 +115,7 @@ test("background activity: a profile, rules of one's own, and back", async () =>
 });
 
 test("cleaning up shows what the last run did, and needs a rule", async () => {
-  const none = { storageCleanup: { worktreeOnDelete: false, browserArtifactsAfterDays: null, logsAfterDays: null } };
-  const app = await page("maintenance", { settings: { servers: [server(none)] } });
+  const app = await page("maintenance");
   await app.waitFor("Turn on a cleanup rule to use this.");
   await app.press("role:switch[Delete old rotated logs]");
   await app.press("role:button[Last run]");

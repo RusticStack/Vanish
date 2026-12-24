@@ -195,7 +195,7 @@ struct Watcher {
     scope: Scope,
     path: String,
     held: Option<Setting>,
-    listener: Callback<Option<Setting>>,
+    listener: Callback<()>,
 }
 
 #[derive(Default)]
@@ -342,15 +342,15 @@ fn answer_samples(state: &mut State) {
     }
 }
 
-/// Tells each row what differs from what it heard last.
+/// Tells each row whose setting changed.
 fn post() {
     with(|state| {
         for watcher in &mut state.watchers {
             let now = state.settings.state(&watcher.scope, &watcher.path);
             let now = now.map(Setting::from);
             if now != watcher.held {
-                watcher.listener.post(now.clone());
                 watcher.held = now;
+                watcher.listener.post(());
             }
         }
     });
@@ -374,17 +374,13 @@ impl ServerSettings {
         with(|state| state.settings.state(&scope.into(), &path)).map(Setting::from)
     }
 
-    /// Hears the setting now and whenever it changes.
-    pub fn on_change(
-        scope: SettingsScope,
-        path: String,
-        #[args(setting)] listener: Callback<Option<Setting>>,
-    ) -> Stop {
+    /// Hears that the setting changed. It does not carry the value: what `follow` or `set` posts
+    /// comes before what a later call posts, so an older value could arrive last. Ask `now`.
+    pub fn on_change(scope: SettingsScope, path: String, listener: Callback<()>) -> Stop {
         let id = with(|state| {
             state.last_id += 1;
             let scope = scope.into();
             let held = state.settings.state(&scope, &path).map(Setting::from);
-            listener.post(held.clone());
             state.watchers.push(Watcher {
                 id: state.last_id,
                 scope,
