@@ -7,6 +7,7 @@ import { GitHubSection } from "./github";
 import { ModelRow } from "./models";
 import { CataloguePage, type CustomRows } from "./page";
 import { SettingRow } from "./row";
+import { Target } from "./target";
 
 const styles = [
   { value: "repo_conventions", label: "Repository conventions", description: "As in the project's history" },
@@ -44,4 +45,4 @@ const rows: CustomRows = {
   "source-control-writer-model": (entry) => <ModelRow entry={entry} none="Text generation model" />,
 };
 
-export const SourceControlPage = () => <CataloguePage page="source-control" scoped="projects" custom={rows} before={<GitHubSection />} />;
+export const SourceControlPage = () => <CataloguePage page="source-control" scoped="projects" custom={rows} before={<Target id="github"><GitHubSection /></Target>} />;

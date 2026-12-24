@@ -8,6 +8,7 @@ import { Processes } from "./diagnostics/processes";
 import { PageColumn } from "./page";
 import { oneServer, ScopeBar } from "./ScopeBar";
 import { AwayRow } from "./servers";
+import { Target } from "./target";
 
 export function DiagnosticsPage() {
   const shown = () => client().connections().filter((server) => server.server === oneServer());
@@ -25,10 +26,10 @@ export function DiagnosticsPage() {
               </SettingsGroup>
             }
           >
-            <Processes server={server().server} />
+            <Target id="processes"><Processes server={server().server} /></Target>
             <History server={server().server} />
-            <Logs server={server().server} />
-            <TelemetryExport server={server().server} />
+            <Target id="logs"><Logs server={server().server} /></Target>
+            <Target id="telemetry-export"><TelemetryExport server={server().server} /></Target>
           </If>
         )}
       </Each>

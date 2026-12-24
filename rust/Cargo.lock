@@ -2365,6 +2365,7 @@ dependencies = [
  "tokio",
  "unicode-width",
  "vanish-contracts",
+ "vanish-http",
  "vanish-rpc",
  "vanish-settings",
 ]
@@ -2616,6 +2617,7 @@ dependencies = [
  "tokio",
  "unicode-segmentation",
  "url",
+ "vanish-contracts",
 ]
 
 [[package]]
