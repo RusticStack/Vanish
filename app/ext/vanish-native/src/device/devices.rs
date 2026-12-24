@@ -362,6 +362,7 @@ pub struct Devices(Rc<Shared>);
 
 #[class]
 impl Devices {
+    /// Without a chat: for the settings.
     pub fn new(server: String, thread: Option<String>) -> Self {
         let thread = thread.unwrap_or_default();
         Self(Rc::new(Shared {
