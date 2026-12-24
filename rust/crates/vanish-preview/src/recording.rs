@@ -20,7 +20,7 @@ use crate::error::OperationError;
 use crate::page::{MAIN, Observer, OwnSession, Page, PageError, PageEvent, World};
 use crate::tabs::{Needed, Service, Tab};
 use crate::time::iso_now;
-use crate::viewer::{Format, capture_encoded};
+use crate::viewer::{AGAIN, Format, capture_encoded};
 
 /// How long a recorded pointer moves to its target; actions wait for it.
 pub(crate) const GLIDE: Duration = Duration::from_millis(300);
@@ -232,10 +232,28 @@ impl Recording {
         self.session.post("Page.stopScreencast", Nothing {});
     }
 
+    /// The browser refuses pictures while one page takes the place of another, so it is asked until
+    /// it does not.
     pub(crate) fn go_on(&self) {
-        if !self.crashed.load(Ordering::Acquire) && !lock(&self.frames).stopped {
-            drop(self.cast());
-        }
+        let (Some(tab), Some(recording)) = (self.tab.upgrade(), self.this.upgrade()) else {
+            return;
+        };
+        let runtime = tab.runtime.clone();
+        runtime.spawn(async move {
+            while let Some(started) = recording.cast_unless_held(&tab) {
+                match started.await {
+                    Err(error) if !error.is_closed() => tokio::time::sleep(AGAIN).await,
+                    _ => return,
+                }
+            }
+        });
+    }
+
+    fn cast_unless_held(&self, tab: &Tab) -> Option<crate::cdp::Answer<Ignored>> {
+        // Locked until the command is sent: a snapshot that begins now stops the pictures after it.
+        let state = tab.state();
+        let over = self.crashed.load(Ordering::Acquire) || lock(&self.frames).stopped;
+        (state.captures == 0 && !over).then(|| self.cast())
     }
 
     fn painted(&self, data: String) {

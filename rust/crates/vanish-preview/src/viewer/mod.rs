@@ -29,7 +29,7 @@ pub(crate) use socket::serve;
 
 use crate::cdp::{CdpError, Events, Nothing};
 use crate::control::ViewerId;
-use crate::page::{OwnSession, Size};
+use crate::page::{OwnSession, PageError, Size};
 use crate::tabs::{Needed, Tab};
 use input::Hands;
 use outbox::{Outbox, Picture};
@@ -44,6 +44,8 @@ const MOTION_TIME: Duration = Duration::from_millis(300);
 const MOTION_SCALE: f64 = 0.5;
 const MOTION_QUALITY: u32 = 50;
 const STILL_TIMEOUT: Duration = Duration::from_secs(2);
+/// When the browser is asked again for pictures it refused or did not take.
+pub(crate) const AGAIN: Duration = Duration::from_millis(200);
 
 /// Why a viewer's stream ends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +91,10 @@ struct Video {
     motion: bool,
     may_have_dropped: bool,
     recent: VecDeque<Instant>,
+    /// The viewer has no picture of what it should see now.
+    owes: bool,
+    /// Counts how often the pictures were started.
+    casts: u64,
     /// Pictures the browser waits to hear about.
     waiting: u32,
     next_ack: Option<Instant>,
@@ -159,6 +165,8 @@ impl Viewer {
                 motion: false,
                 may_have_dropped: false,
                 recent: VecDeque::new(),
+                owes: false,
+                casts: 0,
                 waiting: 0,
                 next_ack: None,
                 live: 0,
@@ -284,8 +292,21 @@ impl Viewer {
         }
     }
 
-    /// Starts the pictures again with what is wanted now. The browser takes its commands in order.
-    fn cast(&self, video: &Video, tab: &Tab) -> Option<crate::cdp::Answer<crate::cdp::Ignored>> {
+    /// Starts the pictures again with what is wanted now, and sees to it that they come.
+    fn cast(&self, video: &mut Video, tab: &Tab) {
+        if let Some(started) = self.start_cast(video, tab) {
+            video.casts += 1;
+            let casting = Self::casting(self.this.clone(), started, video.casts);
+            tab.runtime.spawn(casting);
+        }
+    }
+
+    /// The browser takes its commands in order.
+    fn start_cast(
+        &self,
+        video: &Video,
+        tab: &Tab,
+    ) -> Option<crate::cdp::Answer<crate::cdp::Ignored>> {
         if video.closed || video.paused || tab.state().captures > 0 {
             return None;
         }
@@ -308,29 +329,57 @@ impl Viewer {
         ))
     }
 
-    /// An idle page draws nothing for a new viewer, so it starts from a still, unless a live
-    /// picture was faster.
-    fn start(&self, tab: &Arc<Tab>) {
-        let (started, live, stream) = {
-            let video = lock(&self.video);
-            (self.cast(&video, tab), video.live, video.stream)
-        };
-        let Some(started) = started else { return };
-        let viewer = self.this.clone();
-        tab.runtime.spawn(async move {
-            // A page that does not start its pictures has a still at least.
-            let _ = started.await;
-            let Some(viewer) = viewer.upgrade() else {
+    /// The browser refuses pictures while one page takes the place of another, which lasts as long
+    /// as the new page's process is busy, and then never sends any: so it is asked again. An idle
+    /// page draws nothing for a new viewer, so it gets a still, unless a live picture was faster.
+    async fn casting(
+        viewer: Weak<Self>,
+        mut started: crate::cdp::Answer<crate::cdp::Ignored>,
+        cast: u64,
+    ) {
+        let mut wait = AGAIN;
+        loop {
+            let started_now = started.await;
+            let Some(this) = viewer.upgrade() else { return };
+            let owes = {
+                let mut video = lock(&this.video);
+                if video.casts != cast {
+                    return;
+                }
+                video.owes |= started_now.is_err();
+                video.owes
+            };
+            match started_now {
+                Err(error) if error.is_closed() => return,
+                Err(_) => {}
+                Ok(_) if !owes => return,
+                Ok(_) => match this.still(false).await {
+                    // A page that hangs is not asked for ever more pictures at once.
+                    Err(error) if error.may_retry() => wait = (wait * 2).min(STILL_TIMEOUT),
+                    _ => return,
+                },
+            }
+            drop(this);
+            tokio::time::sleep(wait).await;
+            let Some(this) = viewer.upgrade() else { return };
+            let Some(tab) = this.tab.upgrade() else {
                 return;
             };
-            let alone = {
-                let video = lock(&viewer.video);
-                video.stream == stream && video.live == live
-            };
-            if alone {
-                viewer.still(false).await;
+            let video = lock(&this.video);
+            if video.casts != cast {
+                return;
             }
-        });
+            match this.start_cast(&video, &tab) {
+                Some(again) => started = again,
+                None => return,
+            }
+        }
+    }
+
+    fn start(&self, tab: &Tab) {
+        let mut video = lock(&self.video);
+        video.owes = true;
+        self.cast(&mut video, tab);
     }
 
     /// Stops the pictures while a snapshot is taken.
@@ -340,8 +389,7 @@ impl Viewer {
 
     pub(crate) fn go_on(&self) {
         if let Some(tab) = self.tab.upgrade() {
-            // Its answer changes nothing.
-            drop(self.cast(&lock(&self.video), &tab));
+            self.cast(&mut lock(&self.video), &tab);
         }
     }
 
@@ -370,6 +418,7 @@ impl Viewer {
         }
         video.waiting += 1;
         video.live += 1;
+        video.owes = false;
         let duplicate = video.last.as_deref() == Some(data.as_slice());
         if duplicate {
             if !video.motion || video.settle_at.is_none() {
@@ -393,13 +442,13 @@ impl Viewer {
             .is_some_and(|at| now.duration_since(at) <= SETTLE);
         if !video.motion && frames >= MOTION_FRAMES {
             video.motion = true;
-            drop(self.cast(&video, &tab));
+            self.cast(&mut video, &tab);
         } else if video.motion && frames <= 2 && !scrolling {
             video.motion = false;
             // This picture is still a small one.
             video.may_have_dropped = true;
             video.recent.clear();
-            drop(self.cast(&video, &tab));
+            self.cast(&mut video, &tab);
         }
         let data: Arc<[u8]> = data.into();
         video.last = Some(Arc::clone(&data));
@@ -446,7 +495,7 @@ impl Viewer {
                                 video.motion = false;
                                 video.recent.clear();
                                 if let Some(tab) = viewer.tab.upgrade() {
-                                    drop(viewer.cast(&video, &tab));
+                                    viewer.cast(&mut video, &tab);
                                 }
                             }
                             None
@@ -458,17 +507,25 @@ impl Viewer {
                     None => break,
                 }
             }
-            if let Some(viewer) = viewer.upgrade() {
-                viewer.still(true).await;
+            let Some(viewer) = viewer.upgrade() else {
+                return;
+            };
+            if viewer
+                .still(true)
+                .await
+                .is_err_and(|error| error.may_retry())
+                && let Some(tab) = viewer.tab.upgrade()
+            {
+                viewer.start(&tab);
             }
         });
     }
 
     /// Sends a sharp picture of the page as it is now. A `crisp` one is taken again when the page
     /// changed meanwhile.
-    async fn still(&self, crisp: bool) {
+    async fn still(&self, crisp: bool) -> Result<(), PageError> {
         let Some(tab) = self.tab.upgrade() else {
-            return;
+            return Ok(());
         };
         let (requested, stream) = {
             let video = lock(&self.video);
@@ -483,7 +540,7 @@ impl Viewer {
                     || video.stream != stream
                     || (!crisp && video.live != requested)
                 {
-                    return;
+                    return Ok(());
                 }
                 let still = Still {
                     format: Format::Jpeg(video.quality),
@@ -494,23 +551,24 @@ impl Viewer {
             };
             let data = capture(&tab.page, &self.session, still).await;
             drop(turn);
-            let Ok(data) = data else { return };
+            let data = data?;
             let mut video = lock(&self.video);
             if video.closed || video.paused || video.stream != stream {
-                return;
+                return Ok(());
             }
             if video.live != captured {
                 if !crisp {
-                    return;
+                    return Ok(());
                 }
                 if video.settle_at.is_some() {
                     video.may_have_dropped = true;
-                    return;
+                    return Ok(());
                 }
                 continue;
             }
+            video.owes = false;
             if video.last.as_deref() == Some(data.as_slice()) {
-                return;
+                return Ok(());
             }
             let data: Arc<[u8]> = data.into();
             video.last = Some(Arc::clone(&data));
@@ -518,7 +576,7 @@ impl Viewer {
             let replaced = lock(&self.outbox).put(Picture { data, ack: None });
             self.ready.notify_one();
             self.acknowledge(replaced);
-            return;
+            return Ok(());
         }
     }
 
