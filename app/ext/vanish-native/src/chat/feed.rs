@@ -23,7 +23,7 @@ use vanish_timeline::{
     View,
 };
 
-use super::detail::{self, ChatDetail, ChatMissing};
+use super::detail::{self, ChatMissing};
 use super::overview::{self, ChatHit, ChatMark};
 use super::restart;
 use super::rows::{self, ChatRow, ChatTurn, shared, wire};

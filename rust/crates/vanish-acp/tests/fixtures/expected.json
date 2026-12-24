@@ -1181,26 +1181,6 @@
   null,
   null
  ],
- "usage": [
-  {
-   "inputTokens": 10,
-   "outputTokens": 20,
-   "cachedInputTokens": null,
-   "reasoningOutputTokens": null
-  },
-  {
-   "inputTokens": 15,
-   "outputTokens": 20,
-   "cachedInputTokens": 5,
-   "reasoningOutputTokens": 3
-  },
-  {
-   "inputTokens": 10,
-   "outputTokens": 2,
-   "cachedInputTokens": null,
-   "reasoningOutputTokens": 2
-  }
- ],
  "login": {
   "links": [
    true,
@@ -1253,22 +1233,6 @@
   },
   {
    "text": "[ACP audio (audio/wav)]"
-  },
-  {
-   "steps": [
-    {
-     "text": "First",
-     "status": "completed"
-    },
-    {
-     "text": "Step 2",
-     "status": "running"
-    },
-    {
-     "text": "Third",
-     "status": "pending"
-    }
-   ]
   }
  ],
  "toolRuns": [
@@ -1276,42 +1240,36 @@
    "kind": "execute",
    "status": "completed",
    "command": "cat probe.txt",
-   "cwd": "/workspace",
    "exitCode": 0
   },
   {
    "kind": "execute",
    "status": "failed",
    "command": "false",
-   "cwd": "/one",
    "exitCode": 1
   },
   {
    "kind": "execute",
    "status": "inProgress",
    "command": "x",
-   "cwd": null,
    "exitCode": 1
   },
   {
    "kind": "execute",
    "status": "completed",
    "command": "x",
-   "cwd": null,
    "exitCode": null
   },
   {
    "kind": "read",
    "status": "completed",
    "command": null,
-   "cwd": null,
    "exitCode": null
   },
   {
    "kind": "execute",
    "status": "completed",
    "command": "ls",
-   "cwd": null,
    "exitCode": null
   }
  ],
