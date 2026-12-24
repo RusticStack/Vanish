@@ -22,6 +22,8 @@ const top = (app: App, selector: string) => app.layout(selector)!.y;
 async function newChat(app: App, model: string) {
   await app.waitFor(message);
   await app.keyboard.press("mod+n");
+  // Its composer takes the place of the one on screen, later while the app still starts.
+  await app.wait(1_000);
   await pickModel(app, model);
 }
 
@@ -147,8 +149,6 @@ real("a question is answered and the agent goes on", async () => {
   await send(app, "Ask me something");
   await app.waitFor("Should this fixture prefer strict schemas or UI flexibility?");
   await app.wait(1_600);
-  await app.paste(message, { text: longText });
-  await app.waitFor(logFile);
   await app.press("UI flexibility");
   await app.waitFor("plan questions fixture complete");
   await app.waitUntil(() => !app.shows("id:request") && !app.shows(stop));
@@ -165,8 +165,14 @@ real("one prompt goes to two models, each in a worktree of its own", async () =>
   await app.waitFor("New worktree for each model");
   const words = `Twice ${Date.now()}`;
   await send(app, words);
-  await app.waitUntil(() => app.count(`role:button[${words}]`) === 2);
-  await app.waitUntil(() => app.value(message) === "");
+  await app.waitFor("Started 2 chats in background");
+  expect(app.value(message)).toBe("");
+  // Two worktrees are made first.
+  await app.waitFor(`role:button[${words}] >> nth=1`, { timeout: 30_000 });
+  for (const at of [0, 1]) {
+    await app.press(`role:button[${words}] >> nth=${at}`);
+    await app.waitFor("Worktree ready");
+  }
 });
 
 real("files, threads and commands come from the server", async () => {

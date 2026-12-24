@@ -476,8 +476,8 @@ fn a_new_chat_goes_on_with_the_model_of_the_open_one_unless_a_default_is_set() {
     };
     assert_eq!(taken(&settings), open);
     settings["settings"]["defaultModelSelection"] =
-        json!({ "instanceId": "codex", "model": "gpt-5.6-sol" });
-    assert_eq!(taken(&settings).instance, "codex");
+        json!({ "instanceId": "devReplay", "model": "showcase" });
+    assert_eq!(taken(&settings), chosen("devReplay", "showcase"));
 }
 
 #[test]
