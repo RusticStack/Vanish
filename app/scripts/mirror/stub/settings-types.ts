@@ -186,7 +186,10 @@ export interface ServerFacts { version: string; /** Such as "Windows x64". */ sy
 export interface ServerInfoModule {
   now(server: string): ServerFacts | null;
   onChange(server: string, listener: (facts: ServerFacts | null) => void): () => void;
+  service(server: string): Promise<ServerService>;
+  setService(server: string, enabled: boolean): Promise<ServerService>;
 }
+export interface ServerService { state: "unavailable" | "off" | "on" | "broken"; /** Why this computer cannot do it, or what helps. */ problem?: string | null }
 
 // A project's name and mark, the folders that belong to it, and its actions.
 export type MarkKind = "lucide" | "emoji" | "monogram";

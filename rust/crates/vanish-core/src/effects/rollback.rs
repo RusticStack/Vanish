@@ -1,6 +1,5 @@
-//! The effect `provider-thread.rollback` (`CheckpointRollbackService.ts`): rewind the native
-//! conversation to a checkpoint, restore the files when asked, and mark what came after as
-//! rolled back.
+//! The effect `provider-thread.rollback`: rewind the native conversation to a checkpoint, restore
+//! the files when asked, and mark what came after as rolled back.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

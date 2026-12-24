@@ -1,5 +1,5 @@
-//! The Claude bridge: `vanish-claude` behind [`crate::model::ProviderAdapter`]
-//! (`Adapters/ClaudeAdapter.ts`). Records are built with [`super::bridge`].
+//! The Claude bridge: `vanish-claude` behind [`crate::model::ProviderAdapter`]. Records are built
+//! with [`super::bridge`].
 //!
 //! The program is the installed `claude`, driven through the official SDK with the account's own
 //! files. The bridge reads nothing of an account and changes nothing the program says about

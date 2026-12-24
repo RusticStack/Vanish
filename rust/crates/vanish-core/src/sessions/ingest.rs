@@ -1,8 +1,8 @@
-//! Turns one provider update into stored events (`ProviderEventIngestor.ts`). The reads and the
-//! write share one transaction, so today's per-thread command locks have no job here.
+//! Turns one provider update into stored events. The reads and the write share one transaction, so
+//! no lock of the thread is needed.
 //!
-//! Not ported: the out-of-memory reason of a systemd scope, the usage hub's reset time, and the
-//! usage refresh after a limit (the server does that from the stored error item).
+//! Missing: the out-of-memory reason of a systemd scope. The usage refresh after a limit is the
+//! server's, from the stored error item.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

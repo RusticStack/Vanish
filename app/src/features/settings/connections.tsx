@@ -147,7 +147,7 @@ export function ConnectionsPage() {
         <View class="gap-6">
           <If when={of("local")[0]}>{(machine) => <ThisComputer machine={machine()} />}</If>
           <If when={of("wsl").length > 0}>
-            <SettingsGroup title="Linux on this computer" description="WSL distributions. Switch one on to run projects and agents in it.">
+            <SettingsGroup title="Linux on this computer" description="WSL distributions. Switch one on to run projects and agents in it. They stop when you quit Vanish, unless something still runs there.">
               <Each of={of("wsl")} key={(machine) => machine.id}>
                 {(machine) => <MachineRow machine={machine()} />}
               </Each>

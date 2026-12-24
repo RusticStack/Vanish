@@ -1,5 +1,5 @@
-//! What a finished shell command did to pull requests, read from its text: opened, merged or
-//! closed one, or pushed (`PullRequestSyncReactor.ts`, `sourceControlDefinitions.ts`).
+//! What a finished shell command did to pull requests, read from its text: opened, merged or closed
+//! one, or pushed.
 
 use std::collections::BTreeSet;
 use std::sync::LazyLock;

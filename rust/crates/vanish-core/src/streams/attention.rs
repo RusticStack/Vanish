@@ -1,5 +1,4 @@
-//! `orchestration.subscribeAttention` (DESIGN.md): what a client in the background is told, and
-//! nothing else.
+//! `orchestration.subscribeAttention`: what a client in the background is told, and nothing else.
 
 use std::collections::{HashMap, HashSet};
 
@@ -146,7 +145,7 @@ fn failure(conn: &Connection, run: &Run) -> Result<(AttentionKind, String), Erro
     })
 }
 
-/// Whether nobody waits for the end of this run (`ThreadNotificationCoordinator.logic.ts`).
+/// Whether nobody waits for the end of this run.
 fn is_unasked(conn: &Connection, run: &Run) -> Result<bool, Error> {
     let Some(shell) = thread_shell(conn, &run.thread_id)? else {
         return Ok(true);

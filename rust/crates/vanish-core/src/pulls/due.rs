@@ -1,5 +1,5 @@
-//! How often a pull request is read: today's intervals, laid on one grid, so that everything due
-//! at about the same time shares its requests.
+//! How often a pull request is read: the intervals lie on one grid, so that everything due at about
+//! the same time shares its requests.
 
 use vanish_contracts::{
     DateTimeUtc, PullRequestState, ThreadPullRequestSnapshot, ThreadPullRequestWatch,

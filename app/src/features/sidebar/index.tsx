@@ -80,6 +80,7 @@ function Threads(props: { onList: (list: ListRef | null) => void }) {
   return (
     <View class="min-h-0 flex-1" {...listKeys(() => list)}>
       <List
+        keyboardShouldPersistTaps="handled"
         ref={(made) => {
           list = made;
           props.onList(made);

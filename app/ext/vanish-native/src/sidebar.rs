@@ -10,10 +10,12 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nsh_core::prelude::*;
+use vanish_client::composer::handoff_places;
 use vanish_client::contracts::{self, OrchestrationThreadSearchMatch as Found, methods};
 use vanish_client::sidebar::{self as side, drop, groups, search, snooze};
 use vanish_client::{Changes, ChatKey, Client, Phase, ServerKey, ServerSnapshot, ThreadCommand};
 
+use crate::composer::ComposerHandoffPlace;
 use crate::live::{self, ListChange, LiveList, LiveValue, Rows};
 use crate::pictures::{self, Place};
 use crate::threads::Provider;
@@ -394,6 +396,43 @@ impl Sidebar {
             .ok_or("The thread or the project is not there any more.")?;
         live::command(|client| {
             client.call::<methods::ThreadsMoveWorkspace>(ServerKey::new(server), &input)
+        })
+        .await
+        .map(|_| ())
+    }
+
+    /// The computers a thread could go on on, and why not on some of them.
+    pub async fn places(
+        server: String,
+        thread: String,
+    ) -> Result<Vec<ComposerHandoffPlace>, String> {
+        let input = serde_json::json!({ "threadId": thread }).to_string();
+        let input: contracts::ThreadHandoffOptionsInput = contracts::json::from_str(&input)
+            .map_err(|error: serde_json::Error| error.to_string())?;
+        let options = live::command(|client| {
+            client.call::<methods::ThreadHandoffOptions>(ServerKey::new(server), &input)
+        });
+        let places = handoff_places(&options.await?);
+        Ok(places.into_iter().map(Into::into).collect())
+    }
+
+    /// Starts to move a thread to another computer, with its conversation and its files. The
+    /// thread itself tells how that goes.
+    pub async fn move_away(
+        server: String,
+        thread: String,
+        environment: String,
+        project: Option<String>,
+    ) -> Result<(), String> {
+        let mut input = serde_json::json!({ "threadId": thread, "environmentId": environment });
+        if let Some(project) = project {
+            input["projectId"] = project.into();
+        }
+        let input: contracts::ThreadHandoffStartInput =
+            contracts::json::from_str(&input.to_string())
+                .map_err(|error: serde_json::Error| error.to_string())?;
+        live::command(|client| {
+            client.call::<methods::ThreadHandoffStart>(ServerKey::new(server), &input)
         })
         .await
         .map(|_| ())

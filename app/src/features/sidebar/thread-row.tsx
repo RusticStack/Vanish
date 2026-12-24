@@ -1,7 +1,7 @@
 // One thread in the list, as a card of three lines or as a single line. Rows are reused for
 // other threads while scrolling, so nothing of a thread is remembered here: it is read from the row.
 import { signal, Text, untracked, View, type InputRef, type JSX } from "nsh";
-import { chatKey, focusRegion, hasUnsent, PullRequestBadge, setting, type ChatRef } from "../../shell/api";
+import { chatKey, client, focusRegion, hasUnsent, PullRequestBadge, setting, type ChatRef } from "../../shell/api";
 import { showTerminal } from "../../shell/terminals";
 import { Button, ContextMenu, cx, focusRing, HoverCard, Icon, Input, Kbd, markBackground, Menu, onPhone, phone, ProviderIcon, Spinner } from "../../ui";
 import { act, discardDraft, openThread } from "./actions";
@@ -187,12 +187,14 @@ function Providers(props: { row: ThreadRow }) {
   );
 }
 
-/** The server it runs on, and whether it has a checkout of its own. The branch is in the hover card. */
+/** The server it runs on (on a phone only when there are several), and whether it has a checkout of its own. The branch is in the hover card. */
 function Place(props: { row: ThreadRow }) {
   return (
     <View class="min-w-0 flex-1 flex-row items-center gap-1.5">
-      <Icon name={props.row.thisMachine ? "laptop" : "server"} size="xs" tone="sidebar-muted" />
-      <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.serverLabel}</Text>
+      <If when={!onPhone() || client().connections().length > 1}>
+        <Icon name={props.row.thisMachine ? "laptop" : "server"} size="xs" tone="sidebar-muted" />
+        <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.serverLabel}</Text>
+      </If>
       <If when={props.row.inWorktree}>
         <View accessible accessibilityLabel="In its own worktree">
           <Icon name="folder-git-2" size="xs" tone="sidebar-muted" />

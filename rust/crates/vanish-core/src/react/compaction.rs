@@ -1,7 +1,7 @@
-//! Idle compaction (`IdleCompactionService.ts`): sends `/compact` to an idle Claude thread shortly
-//! before its prompt cache expires, or at once when its scheduled task fires again after that. It
-//! costs a turn, so only the user's setting starts it, and not on an account that is at its limit.
-//! The wait is in memory: a restart skips it.
+//! Idle compaction: sends `/compact` to an idle Claude thread shortly before its prompt cache
+//! expires, or at once when its scheduled task fires again after that. It costs a turn, so only the
+//! user's setting starts it, and not on an account that is at its limit. The wait is in memory: a
+//! restart skips it.
 
 use std::sync::Arc;
 
@@ -76,7 +76,7 @@ impl Reactors {
         if idle.capturing {
             return Ok(());
         }
-        // The TypeScript server sent it all the same, straight into the limit.
+        // The original sent it all the same, straight into the limit.
         let limits = (self.env.store)
             .read(move |conn| active_usage_limits(conn, now))
             .await?;

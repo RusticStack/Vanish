@@ -1,5 +1,5 @@
-//! What the read side knows about tool calls and command output (`toolOutput.ts`): the compact
-//! form of a Vanish tool result, and whether a command failed.
+//! What the read side knows about tool calls and command output: the compact form of a Vanish tool
+//! result, and whether a command failed.
 
 use std::sync::LazyLock;
 

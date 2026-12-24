@@ -1,5 +1,4 @@
-//! What background work keeps a thread waiting (`orchestrationV2PendingBackgroundWork.ts`):
-//! whether an ended turn still has work to wait for. Package D.
+//! What background work keeps a thread waiting: whether an ended turn still has work to wait for.
 
 use std::collections::BTreeSet;
 

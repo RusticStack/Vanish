@@ -1,7 +1,6 @@
-//! What follows from committed events: the reactors at the end of `Orchestrator.ts`, run
-//! finalization, provider continuation, limit recovery and the delegated task reactors. Every
-//! reaction is found again from rows after a restart (`startup`); the only memory is what is
-//! being waited for. Package D.
+//! What follows from committed events: the end of a run, the queue, provider continuation, limit
+//! recovery and the reactions to delegated tasks. Every reaction is found again from rows after a
+//! restart (`startup`); the only memory is what is being waited for.
 
 mod compaction;
 mod continuation;
@@ -419,9 +418,8 @@ fn warned<T>(reaction: &str, result: Result<T, Error>) -> Option<T> {
     }
 }
 
-/// The threads of `thread_ids` with a run that waits for a usage limit to reset and will go on
-/// by itself (`heldForLimitRecovery` in `storageCleanup.ts`). Fills
-/// [`crate::model::Facts::held_for_limit_reset`] and the cleanup host's snapshot.
+/// The threads of `thread_ids` with a run that waits for a usage limit to reset and will go on by
+/// itself. Fills [`crate::model::Facts::held_for_limit_reset`] and the cleanup host's snapshot.
 pub fn held_for_limit_reset(
     conn: &Connection,
     thread_ids: &[ThreadId],

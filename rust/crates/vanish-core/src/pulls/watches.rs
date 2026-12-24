@@ -1,5 +1,4 @@
-//! What a reading means for the watches of a pull request, and the messages that wake their
-//! agents (`PullRequestWatchReactor.ts`).
+//! What a reading means for the watches of a pull request, and the messages that wake their agents.
 
 use std::collections::HashSet;
 

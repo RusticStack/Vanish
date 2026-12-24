@@ -31,13 +31,12 @@ const livePanel: FollowPanel = (beside) => {
       return { rust, ...instanceState(rust, () => rust.now()) };
     });
   });
+  effect(() => cleanup(feed().end));
   effect(() => {
-    const { rust, end } = feed();
+    const { rust } = feed();
+    if (lifecycle() === "background") return;
     const timer = setInterval(() => rust.refresh(), MINUTE);
-    cleanup(() => {
-      clearInterval(timer);
-      end();
-    });
+    cleanup(() => clearInterval(timer));
   });
   return () => feed().state();
 };

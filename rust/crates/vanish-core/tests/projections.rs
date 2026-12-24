@@ -1,5 +1,5 @@
 //! The applying half of the recorded projections: after the same event batches, every read of a
-//! thread gives what today's projection gives.
+//! thread gives what was recorded.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;

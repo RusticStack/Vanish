@@ -174,7 +174,7 @@ impl Reader {
         Ok(read)
     }
 
-    async fn to_file(&mut self, path: &Path, size: u64) -> io::Result<()> {
+    async fn save_to(&mut self, path: &Path, size: u64) -> io::Result<()> {
         let mut file = tokio::fs::File::create_new(path).await?;
         let mut left = size;
         while left > 0 {
@@ -391,7 +391,7 @@ impl Arrivals {
         for (index, entry) in manifest.files.iter().enumerate() {
             if !matches!(entry.what, What::Folder { .. }) {
                 reader
-                    .to_file(&part.join(index.to_string()), entry.size)
+                    .save_to(&part.join(index.to_string()), entry.size)
                     .await?;
             }
         }

@@ -397,11 +397,8 @@ pub fn handoff_places(options: &ThreadHandoffOptionsOutput) -> Vec<HandoffPlace>
     options
         .options
         .iter()
-        .map(|option| HandoffPlace {
-            environment: option.environment_id.as_str().to_owned(),
-            label: option.label.clone(),
-            problem: option.reason.clone(),
-            projects: option
+        .map(|option| {
+            let projects: Vec<_> = option
                 .project_choices
                 .iter()
                 .flatten()
@@ -411,7 +408,15 @@ pub fn handoff_places(options: &ThreadHandoffOptionsOutput) -> Vec<HandoffPlace>
                     title: project.title.clone(),
                     path: project.workspace_root.clone(),
                 })
-                .collect(),
+                .collect();
+            // A project still to be chosen is a reason too, but one the user can settle.
+            let problem = option.reason.clone().filter(|_| projects.is_empty());
+            HandoffPlace {
+                environment: option.environment_id.as_str().to_owned(),
+                label: option.label.clone(),
+                problem,
+                projects,
+            }
         })
         .collect()
 }

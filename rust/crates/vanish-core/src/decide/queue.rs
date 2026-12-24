@@ -1,4 +1,4 @@
-//! Queued runs (`QueuedRunOrder.ts`), and the helpers other planners use on them. Package C.
+//! Queued runs, and the helpers other planners use on them.
 
 mod commands;
 

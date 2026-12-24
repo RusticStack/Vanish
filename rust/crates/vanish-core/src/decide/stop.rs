@@ -1,5 +1,5 @@
 //! Stop: `thread.stop`, `run.interrupt`, `subagent.stop` and what the provider reports about
-//! stopped work. Package C.
+//! stopped work.
 
 mod background;
 mod hold;

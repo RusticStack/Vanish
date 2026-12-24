@@ -3,6 +3,7 @@
 
 mod bonds;
 mod card;
+mod elsewhere;
 mod lineage;
 mod overview;
 mod progress;
@@ -104,8 +105,16 @@ pub enum Stop {
 pub struct Card {
     pub model: Option<String>,
     pub effort: Option<String>,
-    /// Where it works when that differs from this chat: "Project", "Branch", "Worktree".
+    /// Where it works when that differs from this chat: "Computer", "Project", "Branch",
+    /// "Worktree".
     pub places: Vec<(&'static str, String)>,
+}
+
+/// The other computer on which an agent works.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Away {
+    pub environment: String,
+    pub label: String,
 }
 
 /// One row of the family.
@@ -118,6 +127,8 @@ pub struct Row {
     pub kind: Kind,
     /// The chat a press opens.
     pub thread: Option<Id>,
+    /// Where that chat is when it is not on this server.
+    pub away: Option<Away>,
     pub title: String,
     /// The account it runs on, for its picture.
     pub account: Option<String>,
@@ -222,6 +233,7 @@ impl Row {
             depth: depth.min(MAX_DEPTH),
             kind,
             thread: None,
+            away: None,
             title,
             account: None,
             driver: None,
