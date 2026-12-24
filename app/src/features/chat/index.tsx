@@ -3,6 +3,7 @@ import { cleanup, computed, effect, keymap, signal, Text, untracked, View, type 
 import { currentWindow, focusedWindow } from "nsh/desktop";
 import { ChatFeed, Live, type ChatClock } from "vanish-native";
 import { chatKey, client, currentChat, findThread, focusRegion, focusWithin, navigate, registerCommands, registerRegion, replace, sameChat, setting, type ChatProps, type ChatRef, type Command } from "../../shell/api";
+import { longAway } from "../../shell/away";
 import { askedToFind } from "../../shell/find";
 import { Button, cx, EmptyState, Icon, onPhone } from "../../ui";
 import { announceTo } from "./announcer";
@@ -185,7 +186,7 @@ function Open(props: { chat: ChatRef; embedded: boolean; focused: boolean }) {
 
 export function Chat(props: ChatProps) {
   return (
-    <Each of={props.chat ? [props.chat] : []} key={chatKey}>
+    <Each of={props.chat && !longAway() ? [props.chat] : []} key={chatKey}>
       {(chat) => <Open chat={chat()} embedded={props.embedded ?? false} focused={props.focused ?? false} />}
     </Each>
   );

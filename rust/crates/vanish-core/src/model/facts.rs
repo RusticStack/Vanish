@@ -19,7 +19,7 @@ pub trait Clock: Send + Sync {
     fn now(&self) -> DateTimeUtc;
 }
 
-/// The id to make and the parts it is made of, as `IdAllocator.ts` names them.
+/// The id to make and the parts it is made of, named as in the recordings.
 #[derive(Debug, Clone, Copy)]
 pub enum IdRequest<'a> {
     Command {
@@ -79,7 +79,7 @@ pub enum IdRequest<'a> {
 }
 
 impl IdRequest<'_> {
-    /// The kind's name in `IdAllocator.ts` and in the recordings.
+    /// The kind's name in the recordings.
     #[must_use]
     pub const fn kind(&self) -> &'static str {
         match self {
@@ -168,7 +168,7 @@ pub struct PolicyInput<'a> {
     pub include_workspace: bool,
 }
 
-/// `RuntimePolicy.ts`. The live one is in [`crate::decide`]; a replay answers from its recording.
+/// The live one is in [`crate::decide`]; a replay answers from its recording.
 pub trait ResolveRuntimePolicy: Send + Sync {
     fn resolve(&self, input: PolicyInput<'_>) -> Result<RuntimePolicy, Error>;
 }

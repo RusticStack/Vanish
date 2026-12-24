@@ -44,10 +44,12 @@ mod pull_request;
 mod server;
 mod settings;
 mod sidebar;
+mod snapshots;
 mod terminal;
 mod thread_origin;
 mod thread_panel;
 mod threads;
+mod updates;
 mod usage;
 mod work;
 mod workflows;
@@ -86,6 +88,7 @@ fn native(registry: &mut Registry) {
         .module::<pull_request::PullRequestChats>()
         .class::<new_project::ProjectClones>()
         .module::<sidebar::Sidebar>()
+        .module::<snapshots::SnapShots>()
         .class::<thread_origin::ThreadOrigins>()
         .class::<thread_panel::ThreadPanelFeed>()
         .module::<agent_news::AgentProgramNews>()
@@ -97,6 +100,7 @@ fn native(registry: &mut Registry) {
         .class::<family::AgentsFeed>()
         .class::<family::SideThreadFeed>()
         .module::<server::LocalServer>()
+        .module::<updates::Updates>()
         .module::<threads::Threads>();
     accounts::register(registry);
     orca::register(registry);
@@ -190,6 +194,8 @@ impl Live {
 
     /// Whether the app has the keyboard. Servers do less for a window that was left a while ago.
     pub fn set_focused(focused: bool) {
+        #[cfg(target_os = "android")]
+        android::set_in_front(focused);
         if let Some(client) = live::client() {
             client.set_focused(focused);
         }

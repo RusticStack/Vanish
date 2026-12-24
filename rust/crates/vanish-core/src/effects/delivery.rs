@@ -1,5 +1,4 @@
-//! Handing the history of other sessions to the native session that takes a turn
-//! (`ContextHandoffDelivery.ts`, `handoffBudget.ts`).
+//! Handing the history of other sessions to the native session that takes a turn.
 
 use std::borrow::Cow;
 use std::collections::HashSet;

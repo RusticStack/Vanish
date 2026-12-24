@@ -1,6 +1,5 @@
 //! How tool calls are named on screen: Vanish's own tools, other MCP servers, and the tools whose
-//! input says more than their name (`t3McpToolPresentation.ts`, `mcpToolPresentation.ts`,
-//! `toolActivity.ts`, `toolOutput.ts`). Shared by the provider bridges.
+//! input says more than their name. Shared by the provider bridges.
 
 use std::sync::LazyLock;
 

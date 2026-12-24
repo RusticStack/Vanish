@@ -116,7 +116,7 @@ fn checked_out_since(
                 return None;
             }
             let real = real(&checkout);
-            (real != cwd && paths::is_within_real(cwd, &real)).then(|| ThreadFolder {
+            (real != cwd && paths::is_within_real(cwd, &real)).then_some(ThreadFolder {
                 name: folder.name,
                 path: checkout,
                 is_git_repository: true,

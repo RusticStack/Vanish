@@ -29,6 +29,9 @@ fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
     let config = peer.call::<m::ServerGetConfig>(json!({})).unwrap();
     let id = config["environment"]["environmentId"].clone();
     assert!(id.is_string());
+    // Where chats without a project and new projects live.
+    assert!(config["scratchWorkspaceRoot"].is_string(), "{config:#}");
+    assert!(config["newProjectsRoot"].is_string());
 
     let listed = peer
         .call::<m::ProjectsListEntries>(json!({ "cwd": cwd }))
@@ -54,6 +57,24 @@ fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
 
     peer.call::<m::ServerUpdateSettings>(json!({ "patch": { "environmentName": "Desk" } }))
         .unwrap();
+    let began = Instant::now();
+    while peer
+        .client
+        .server(&peer.key)
+        .unwrap()
+        .config
+        .as_ref()
+        .unwrap()
+        .environment
+        .label
+        != "Desk"
+    {
+        assert!(
+            began.elapsed() < Duration::from_secs(30),
+            "the client does not know the new name"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert!(peer.call::<m::WorkflowsGetDefinition>(json!({})).is_ok());
 
     let transport = json!({ "type": "stdio", "command": "notes", "args": ["--all"] });
@@ -603,7 +624,10 @@ fn a_damaged_settings_file_is_told_until_it_is_repaired() {
             {
                 break config;
             }
-            assert!(began.elapsed() < Duration::from_secs(30), "damaged: {damaged}");
+            assert!(
+                began.elapsed() < Duration::from_secs(30),
+                "damaged: {damaged}"
+            );
             std::thread::sleep(Duration::from_millis(10));
         }
     };

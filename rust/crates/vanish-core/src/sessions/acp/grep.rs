@@ -1,4 +1,4 @@
-//! Grep tool text as one result per matched line (`packages/shared/src/grepOutput.ts`).
+//! Grep tool text as one result per matched line.
 
 use std::sync::LazyLock;
 

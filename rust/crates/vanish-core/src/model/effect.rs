@@ -1,4 +1,4 @@
-//! Outbox effects: today's `OrchestrationEffectRequestV2`, its lanes and its rows.
+//! Outbox effects: the requests, their lanes and their rows.
 
 use serde::{Deserialize, Serialize};
 use vanish_contracts::{

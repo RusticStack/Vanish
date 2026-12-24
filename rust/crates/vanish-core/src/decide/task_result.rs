@@ -1,5 +1,4 @@
-//! What a delegated task's child has to report, and whether it is ready to
-//! (`subagentProjection.ts`). Package D.
+//! What a delegated task's child has to report, and whether it is ready to.
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;

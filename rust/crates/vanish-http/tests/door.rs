@@ -25,6 +25,9 @@ async fn this_pc_and_the_users_own_devices_are_let_in() {
     assert_eq!(reply.status, 200);
     assert_eq!(reply.json()["orchestrationProtocolVersion"], 2);
     assert_eq!(reply.json()["capabilities"]["wsAckWindow"], 4);
+    let found = live.server.on_tailnet();
+    assert_eq!(found.address(), Some(live.tailnet));
+    assert_eq!(found.name().unwrap(), "study-pc.tail1234.ts.net");
     // This PC by its own Tailscale address, and by 127.0.0.1 on that listener: nothing is asked.
     assert_eq!(get(PC, live.tailnet, &[]).await.status, 200);
     assert_eq!(get("127.0.0.1", live.tailnet, &[]).await.status, 200);

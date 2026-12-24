@@ -8,6 +8,7 @@ mod awake;
 mod background;
 pub mod cli;
 mod clock;
+mod commands;
 mod core;
 mod database;
 mod device;
@@ -32,12 +33,11 @@ mod repositories;
 mod routes;
 mod rpc;
 mod server;
-#[cfg(target_os = "linux")]
-mod service;
 #[cfg(windows)]
 mod session_end;
 mod signals;
 mod stopping;
+mod updates;
 mod wrong_tokens;
 
 pub use server::{Options, Running, StartError, start};

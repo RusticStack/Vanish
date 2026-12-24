@@ -524,7 +524,7 @@ fn reply_text(question: &OrchestrationV2UserInputQuestion, answer: &Value) -> St
 }
 
 /// Takes the answers out of `{"answers": […]}`. The error names the first value that is neither
-/// text, a list of texts nor that object, as the schema of today's server words it.
+/// text, a list of texts nor that object, worded as a schema would.
 fn plain_answers(answers: &ProviderUserInputAnswers) -> Result<ProviderUserInputAnswers, String> {
     let at = |expected: &str, path: String| format!("{expected}\n  at {path}");
     let texts = |entries: &[Value], path: &str| match entries.iter().position(|e| !e.is_string()) {

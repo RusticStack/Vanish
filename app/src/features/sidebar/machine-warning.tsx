@@ -3,7 +3,9 @@
 import { signal, Text, View } from "nsh";
 import { attempt, type ChatRef } from "../../shell/api";
 import { Button, Popover, toast } from "../../ui";
+import { askPlace } from "../../shell/moved";
 import { openThread } from "./actions";
+import { sidebarData } from "./data";
 import { machines, type MachineWarning } from "./machines";
 
 type Machine = MachineWarning["machines"][number];
@@ -22,6 +24,12 @@ function tomorrow() {
 function AgentLine(props: { machine: Machine; agent: Agent; close: () => void }) {
   const stopping = signal(false);
   const chat = (): ChatRef | null => (props.agent.thread == null ? null : { server: props.machine.server, thread: props.agent.thread });
+  /** Only a thread that rests can move. */
+  const movable = () => {
+    const at = chat();
+    const menu = at && sidebarData().menu([at]);
+    return menu?.canMoveAway && menu.running === 0 ? at : null;
+  };
   const stop = async (chat: ChatRef) => {
     stopping.set(true);
     await attempt("Could not force stop the agent", machines().stop(chat).then((said) => said && toast({ type: "info", title: said.title, description: said.text ?? undefined })));
@@ -32,11 +40,16 @@ function AgentLine(props: { machine: Machine; agent: Agent; close: () => void })
       <If when={chat()} else={<Text class="min-w-0 flex-1 truncate text-xs text-foreground">{props.agent.name}</Text>}>
         {(at) => (
           <View class="min-w-0 flex-1 flex-row">
-            <Button variant="link" size="xs" label={props.agent.name} onPress={() => { props.close(); openThread(at()); }} />
+            <Button variant="link" size="xs" class="min-w-0 shrink" accessibilityLabel={props.agent.name} onPress={() => { props.close(); openThread(at()); }}>
+              <Text class="min-w-0 shrink truncate text-xs font-medium">{props.agent.name}</Text>
+            </Button>
           </View>
         )}
       </If>
       <Text class="shrink-0 text-xs tabular-nums text-muted-foreground">{props.agent.usage}</Text>
+      <If when={movable()}>
+        {(at) => <Button variant="ghost-muted" size="micro" label="Move" hint="Continue on another machine" onPress={() => { props.close(); askPlace(at()); }} />}
+      </If>
       <If when={props.machine.canStop ? chat() : null}>
         {(at) => <Button variant="ghost-muted" size="micro" label={stopping() ? "Force stopping…" : "Force stop"} disabled={stopping()} onPress={() => void stop(at())} />}
       </If>

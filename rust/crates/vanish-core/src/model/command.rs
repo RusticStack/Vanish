@@ -1,6 +1,5 @@
-//! Every command the core takes: those a client may send
-//! ([`OrchestrationV2Command`]) and those only the server sends ([`ServerCommand`], today's
-//! `OrchestrationV2InternalCommand`).
+//! Every command the core takes: those a client may send ([`OrchestrationV2Command`]) and those
+//! only the server sends ([`ServerCommand`]).
 
 use serde::de::Error as _;
 use serde::ser::Error as _;
@@ -17,7 +16,7 @@ use vanish_contracts::{
     RuntimeRequestId, ThreadEnvMode, ThreadId, ThreadPullRequestWatch, TurnItemId, lit,
 };
 
-/// One command. Its JSON is today's: an object tagged with `type`.
+/// One command. Its JSON is an object tagged with `type`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Client(Box<OrchestrationV2Command>),
@@ -453,8 +452,8 @@ fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
     T::deserialize(deserializer).map(Some)
 }
 
-/// `ProjectCommands.ts`. A project command is not an orchestration command: it has its own
-/// receipt fields and writes one application project event.
+/// A project command is not an orchestration command: it has its own receipt fields and writes one
+/// application project event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum ProjectCommand {

@@ -1,5 +1,5 @@
-//! An agent that went on by itself after background work (`ProviderContinuationService.ts`):
-//! its request becomes a stored queued run at once, so nothing waits only in memory.
+//! An agent that went on by itself after background work: its request becomes a stored queued run
+//! at once, so nothing waits only in memory.
 
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;

@@ -129,7 +129,7 @@ export interface Styled {
   kind: "mark" | "strong" | "emphasis" | "strike" | "code" | "heading" | "quote" | "block";
 }
 
-const MAX_STYLED = 1_000;
+const MAX_STYLED = 500;
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 /** What a pair of marks makes of the text between them. Code comes first: nothing counts inside it. */
 const PAIRS: readonly [RegExp, number, Styled["kind"]][] = [
@@ -139,15 +139,26 @@ const PAIRS: readonly [RegExp, number, Styled["kind"]][] = [
   [/(?<![*\w])\*(?=[^\s*])([^*]*[^\s*])\*(?![*\w])|(?<![_\w])_(?=[^\s_])([^_]*[^\s_])_(?![_\w])/g, 1, "emphasis"],
 ];
 
-/** The Markdown of a text, up to so many parts. It reads all of it: not for every key of a long one. */
-export function styledOf(text: string): Styled[] {
+/** The line in the middle of what shows of a text, about: how the editor wraps it is not known. */
+export function lineShown(text: string, view: { offset: { y: number }; contentSize: { height: number }; size: { width: number; height: number } }, charWidth: number): number {
+  const columns = Math.max(1, view.size.width / charWidth);
+  const rows = text.split("\n").map((line) => Math.max(1, Math.ceil(line.length / columns)));
+  let left = ((view.offset.y + view.size.height / 2) / Math.max(1, view.contentSize.height)) * rows.reduce((sum, count) => sum + count, 0);
+  const at = rows.findIndex((count) => (left -= count) <= 0);
+  return at < 0 ? rows.length - 1 : at;
+}
+
+/** The Markdown of a text's lines from `from` to before `to`, up to so many parts: each one costs time with every key.
+ *  It reads all of the text: not for every key of a long one. */
+export function styledOf(text: string, from = 0, to = Number.POSITIVE_INFINITY): Styled[] {
   const found: Styled[] = [];
   let fence: string | null = null;
   const lines = text.split("\n");
-  for (let line = 0; line < lines.length && found.length < MAX_STYLED; line++) {
+  for (let line = 0; line < Math.min(to, lines.length) && found.length < MAX_STYLED; line++) {
     const whole = lines[line]!;
+    // Above them only what opens a block counts.
     const add = (start: number, end: number, kind: Styled["kind"]) => {
-      if (end > start) found.push({ line, start, end, kind });
+      if (end > start && line >= from) found.push({ line, start, end, kind });
     };
     const mark = FENCE.exec(whole)?.[1];
     if (fence !== null) {
@@ -161,6 +172,7 @@ export function styledOf(text: string): Styled[] {
       add(0, whole.length, "mark");
       continue;
     }
+    if (line < from) continue;
     const heading = /^#{1,6} (?=\S)/.exec(whole)?.[0].length;
     if (heading) {
       add(0, heading, "mark");
@@ -198,7 +210,7 @@ export function deliveryFor(turn: Turn, followUp: "steer" | "queue", alternate: 
 export type FooterStep = 0 | 1 | 2 | 3 | 4;
 const STEPS = [450, 350, 295, 245];
 // Its buttons are bigger and never have words.
-const PHONE_STEPS = [Number.POSITIVE_INFINITY, 380, 330, 275];
+const PHONE_STEPS = [Number.POSITIVE_INFINITY, 380, 355, 310];
 
 /** `width`: of the composer, without what stands there only for now. */
 export const footerStep = (width: number, onPhone: boolean) => (width === 0 ? 0 : (onPhone ? PHONE_STEPS : STEPS).filter((least) => width < least).length) as FooterStep;

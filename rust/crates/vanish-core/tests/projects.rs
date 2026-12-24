@@ -1,4 +1,4 @@
-//! Project commands against what `ProjectCommands.ts` answered (`record/projects.mjs`).
+//! Project commands against their recorded answers.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use serde_json::Value;

@@ -1,5 +1,5 @@
-//! The errors that cross module boundaries, with today's tag and message. A module adds its own
-//! error type only for errors nobody else handles.
+//! The errors that cross module boundaries, with the tag and message clients know. A module adds
+//! its own error type only for errors nobody else handles.
 
 use vanish_contracts::{
     CommandId, ProjectId, ProviderInstanceId, ProviderInteractionMode, RuntimeMode,

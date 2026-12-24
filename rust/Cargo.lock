@@ -3942,7 +3942,6 @@ dependencies = [
  "base64 0.23.1",
  "dunce",
  "regex",
- "rustix",
  "serde",
  "serde_json",
  "similar",
@@ -3951,6 +3950,7 @@ dependencies = [
  "tokio",
  "tracing",
  "url",
+ "vanish-terminal",
 ]
 
 [[package]]
@@ -4004,6 +4004,7 @@ dependencies = [
  "thiserror 2.0.24",
  "tokio",
  "tracing",
+ "vanish-terminal",
 ]
 
 [[package]]
@@ -4064,6 +4065,7 @@ dependencies = [
  "thiserror 2.0.24",
  "tokio",
  "ureq",
+ "vanish-terminal",
  "windows-sys 0.101.0",
 ]
 
@@ -4121,7 +4123,6 @@ dependencies = [
  "vanish-db",
  "vanish-git",
  "vanish-github",
- "vanish-recordings",
  "vanish-rpc",
  "vanish-setup",
  "vanish-timeline",
@@ -4244,6 +4245,7 @@ dependencies = [
 name = "vanish-launch"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
@@ -4388,7 +4390,6 @@ dependencies = [
  "vanish-db",
  "vanish-git",
  "vanish-http",
- "vanish-projects",
  "vanish-tailnet",
  "vanish-workspace",
 ]
@@ -4459,7 +4460,6 @@ dependencies = [
  "getrandom 0.4.4",
  "indexmap",
  "regex-lite",
- "rustix",
  "saphyr-parser",
  "serde",
  "serde_json",
@@ -4477,6 +4477,7 @@ dependencies = [
  "vanish-core",
  "vanish-db",
  "vanish-settings",
+ "vanish-terminal",
 ]
 
 [[package]]
@@ -4505,6 +4506,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "bytes",
+ "dunce",
  "getrandom 0.4.4",
  "hmac",
  "http",
@@ -4523,6 +4525,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "url",
  "vanish-assets",
  "vanish-claude",
  "vanish-client",
@@ -4534,6 +4537,7 @@ dependencies = [
  "vanish-git",
  "vanish-github",
  "vanish-http",
+ "vanish-launch",
  "vanish-machine",
  "vanish-mcp",
  "vanish-orca",

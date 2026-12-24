@@ -19,6 +19,7 @@ export { AgentNewsNotice } from "./agent-news";
 export { ChatTitle, Crumb, titleTyped } from "./chat-title";
 export { MachineWarningButton } from "./machine-warning";
 export { chatEntries } from "./menus";
+export { lastUndo } from "./undo";
 export { UndoNotice } from "./undo-notice";
 
 /** Why the list is empty, and the way out. */
@@ -80,6 +81,7 @@ function Threads(props: { onList: (list: ListRef | null) => void }) {
   return (
     <View class="min-h-0 flex-1" {...listKeys(() => list)}>
       <List
+        keyboardShouldPersistTaps="handled"
         ref={(made) => {
           list = made;
           props.onList(made);

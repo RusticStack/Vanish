@@ -5,7 +5,7 @@ import { openSurface, panel, setPanelOpen } from "../../shell/panels";
 import { sideThreadPlace } from "../../shell/side-threads";
 import { Button, cx, focusRing, Icon, Menu, onPhone, phone, Spinner } from "../../ui";
 import { openFamily, type ChatFamily, type Family, type FamilyRow } from "./data";
-import { Elapsed, isAgent, Mark, openRow, RowExtras, stopLabel, stopRow, timed } from "./parts";
+import { Computer, Elapsed, isAgent, Mark, openRow, RowExtras, stopLabel, stopRow, timed } from "./parts";
 
 const FIRST = 6;
 const PAGE = 12;
@@ -62,6 +62,7 @@ function Relative(props: { server: string; row: FamilyRow; family: Family; merge
           >
             <Mark row={props.row} class="border-card" />
             <Text class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{props.row.title}</Text>
+            <Computer row={props.row} />
             <View class={cx("shrink-0 flex-row items-center", props.row.stops != null && "group-hover:hidden")}>
               <If when={!failed() && props.row.attention == null && timed(props.row)} else={
                 <Text class={cx("text-2xs", props.row.attention != null ? "font-medium text-info-foreground" : failed() ? "text-destructive-foreground" : "text-muted-foreground")}>{props.row.attention ?? props.row.status}</Text>

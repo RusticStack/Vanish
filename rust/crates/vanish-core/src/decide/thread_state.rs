@@ -1,6 +1,4 @@
-//! Questions about a thread's records that several planners and reactions ask (today's
-//! `orchestrationV2ThreadError.ts`, `orchestrationV2Timeline.ts`, `contextBoundary.ts` and the
-//! helpers of the contracts). Package D; package C uses them too.
+//! Questions about a thread's records that several planners and reactions ask.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};

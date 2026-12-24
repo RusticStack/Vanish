@@ -1,6 +1,6 @@
-//! The effects `provider-turn.start` and `provider-turn.restart`
-//! (`ProviderTurnStartService.ts`): open the native session, hand it the history it lacks, store
-//! the run as running and send the prompt. What the provider then says is stored by the sessions.
+//! The effects `provider-turn.start` and `provider-turn.restart`: open the native session, hand it
+//! the history it lacks, store the run as running and send the prompt. What the provider then says
+//! is stored by the sessions.
 
 use std::sync::Arc;
 
@@ -30,7 +30,7 @@ use super::launches::Admission;
 use super::start_context::{self, Load, Loaded, Native, after_run_rows, signal_item_id};
 use super::{Effects, Failure, LaunchSlot, prompt};
 
-/// Longest prompt a provider accepts, counted as today in UTF-16 units.
+/// Longest prompt a provider accepts, in UTF-16 units.
 const MAX_INPUT_CHARS: usize = 120_000;
 const INTERRUPT_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
 const RESUME_PROMPT: &str = "Continue where you left off.";
@@ -89,7 +89,7 @@ fn invalid<T>(message: impl Into<String>) -> Result<T, Failure> {
     Err(Failure::Execution(message.into()))
 }
 
-/// The cause today's start failures show: the provider's own text when there is one.
+/// The cause a failed start shows: the provider's own text when there is one.
 fn failure_text(error: &Error) -> String {
     match error {
         Error::Provider(error) => error.cause.clone().unwrap_or_else(|| error.message.clone()),

@@ -9,10 +9,11 @@ use serde_json::{Map, Value, json};
 use tokio::io::{
     AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader,
 };
-use tokio::process::{Child, ChildStderr};
+use tokio::process::ChildStderr;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
+use vanish_terminal::process::OwnedChild;
 
 use crate::error::Error;
 use crate::stderr::StderrTail;
@@ -43,22 +44,22 @@ pub(crate) enum Incoming {
     Closed(Error),
 }
 
-/// The process behind a connection.
+/// The process behind a connection. What it started, such as MCP servers, ends with it.
 pub(crate) struct Process {
-    child: Child,
+    program: OwnedChild,
     stderr: JoinHandle<Option<String>>,
 }
 
 impl Process {
-    pub(crate) fn new(child: Child, stderr: ChildStderr) -> Self {
+    pub(crate) fn new(program: OwnedChild, stderr: ChildStderr) -> Self {
         Self {
-            child,
+            program,
             stderr: tokio::spawn(collect_stderr(stderr)),
         }
     }
 
     async fn exit_error(mut self) -> Error {
-        let Ok(Ok(status)) = timeout(EXIT_STATUS_WAIT, self.child.wait()).await else {
+        let Ok(Ok(status)) = timeout(EXIT_STATUS_WAIT, self.program.child.wait()).await else {
             return Error::InputEnded;
         };
         let stderr = timeout(EXIT_STATUS_WAIT, self.stderr)
@@ -260,9 +261,11 @@ async fn read_lines<R: tokio::io::AsyncRead + Unpin>(mut reader: Reader<R>) {
             _ = reader.shutdown.changed() => {
                 // Every handle is gone: closing stdin asks the server to exit.
                 if let Some(mut process) = reader.process.take()
-                    && timeout(SHUTDOWN_WAIT, process.child.wait()).await.is_err()
+                    && timeout(SHUTDOWN_WAIT, process.program.child.wait())
+                        .await
+                        .is_err()
                 {
-                    let _ = process.child.kill().await;
+                    process.program.kill().await;
                 }
                 return;
             }

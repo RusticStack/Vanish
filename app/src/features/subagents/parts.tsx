@@ -70,6 +70,17 @@ export const inks: Record<FamilyTone, string> = { busy: "text-info-foreground", 
 const marks: Record<FamilyTone, IconName> = { busy: "circle-dashed", failed: "circle-x", done: "check", quiet: "circle-dashed" };
 const tints = { busy: "info", failed: "destructive", done: "success", quiet: "muted" } as const;
 
+const placeIcons: Record<string, IconName> = { Branch: "git-branch", Computer: "server" };
+
+/** The other computer an agent works on. */
+export function Computer(props: { row: FamilyRow }) {
+  return (
+    <If when={props.row.computer}>
+      {(name) => <Text class="max-w-24 shrink truncate text-2xs text-muted-foreground">{`on ${name()}`}</Text>}
+    </If>
+  );
+}
+
 function Fact(props: { icon: IconName; label?: string; text: string }) {
   return (
     <View class="flex-row items-center gap-2" accessible accessibilityLabel={[props.label, props.text].filter(Boolean).join(": ")}>
@@ -97,7 +108,7 @@ export function AgentCard(props: { row: FamilyRow }) {
         <Elapsed row={props.row} full class="text-xs" />
       </View>
       <Each of={props.row.places} key={(place) => place.label}>
-        {(place) => <Fact icon={place().label === "Branch" ? "git-branch" : "folder"} label={place().label} text={place().value} />}
+        {(place) => <Fact icon={placeIcons[place().label] ?? "folder"} label={place().label} text={place().value} />}
       </Each>
       <If when={props.row.detail}>{(detail) => <Fact icon="square-terminal" text={detail()} />}</If>
     </View>
@@ -115,7 +126,7 @@ const hints: Partial<Record<FamilyKind, string>> = {
 
 export function openRow(server: string, row: FamilyRow, place?: Place) {
   if (row.thread == null) return;
-  const chat: ChatRef = { server, thread: row.thread };
+  const chat: ChatRef = { server: row.server ?? server, thread: row.thread };
   openSideThread(chat, row.title, opensHere(row) ? "main" : (place ?? sideThreadPlace()));
 }
 

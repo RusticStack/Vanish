@@ -211,6 +211,7 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position |
 
   return (
     <List
+      keyboardShouldPersistTaps="handled"
       ref={(node: ListRef) => {
         list = node;
         goBack(node);

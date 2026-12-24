@@ -14,7 +14,8 @@ const live = <T>(now: () => T, onChange: (listener: (value: T) => void) => () =>
 async function read(file: NewFile): Promise<ComposerFile> {
   if ("path" in file) return { path: file.path, name: "", bytes: null };
   if ("file" in file) return { path: null, name: file.file.name, bytes: await file.file.bytes() };
-  return { path: null, name: file.name, bytes: "bytes" in file ? file.bytes : new TextEncoder().encode(file.text) };
+  if ("text" in file) return { path: null, name: file.name, bytes: new TextEncoder().encode(file.text) };
+  return { path: null, name: file.name, bytes: file.bytes, window: file.window };
 }
 
 const readAll = async (files: readonly NewFile[]) => [await Promise.all(files.map(read)), setting("resizeImageAttachments")] as const;
@@ -44,6 +45,7 @@ export function nativeComposing(target: Target): Composing {
       attach: async (added) => own.attach(...(await readAll(added))),
       detach: (id) => own.detach(id),
       retryAttachment: (id) => own.retryAttachment(id),
+      fileText: (id) => own.fileText(id),
       clear: () => own.clear(),
       moveToMessage: () => own.moveToMessage(),
     };
@@ -90,6 +92,7 @@ export function nativeComposing(target: Target): Composing {
     attach: async (files) => rust.attach(...(await readAll(files))),
     detach: (id) => rust.detach(id),
     retryAttachment: (id) => rust.retryAttachment(id),
+    fileText: (id) => rust.fileText(id),
     hasKey: (text) => rust.hasKey(text),
     onlyKey: (text) => rust.onlyKey(text),
     pastedChat: (text) => rust.pastedChat(text),

@@ -1,6 +1,5 @@
 //! What the commands that change one thread share: the thread they start from, the event with the
-//! changed thread, and the end of the provider sessions a change replaces (the frame of today's
-//! `dispatchThreadMutation`).
+//! changed thread, and the end of the provider sessions a change replaces.
 
 use std::rc::Rc;
 

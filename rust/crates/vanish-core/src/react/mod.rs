@@ -1,7 +1,6 @@
-//! What follows from committed events: the reactors at the end of `Orchestrator.ts`, run
-//! finalization, provider continuation, limit recovery and the delegated task reactors. Every
-//! reaction is found again from rows after a restart (`startup`); the only memory is what is
-//! being waited for. Package D.
+//! What follows from committed events: the end of a run, the queue, provider continuation, limit
+//! recovery and the reactions to delegated tasks. Every reaction is found again from rows after a
+//! restart (`startup`); the only memory is what is being waited for.
 
 mod compaction;
 mod continuation;
@@ -36,6 +35,7 @@ use crate::dispatch::{CommandSink, Dispatcher};
 use crate::model::{
     Command, DispatchResult, DomainEvent, Error, IdRequest, Publication, ServerCommand,
 };
+use crate::nap;
 use crate::sessions::Sessions;
 
 pub struct Reactors {
@@ -47,10 +47,6 @@ pub struct Reactors {
     /// Held by [`Self::run`]: there is only one receiver, and a run that panicked leaves it here.
     continuations: tokio::sync::Mutex<continuation::Requests>,
 }
-
-/// Timers stand still while the computer sleeps, but what is waited for is a time of day: a long
-/// wait looks at the clock again this often.
-const LONGEST_NAP: Duration = Duration::from_secs(5 * 60);
 
 /// Something to do once a known time comes.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -114,7 +110,6 @@ impl Reactors {
         self.startup(&mut waiting).await;
         loop {
             self.recover_limits(&mut waiting.limits).await;
-            let now = self.env.clock.now();
             let wake = waiting
                 .timers
                 .first()
@@ -122,10 +117,7 @@ impl Reactors {
                 .into_iter()
                 .chain(waiting.limits.due())
                 .min();
-            let sleep = wake.map(|at| {
-                let millis = at.epoch_millis().saturating_sub(now.epoch_millis()).max(0);
-                Duration::from_millis(millis.unsigned_abs()).min(LONGEST_NAP)
-            });
+            let wake = wake.map(DateTimeUtc::epoch_millis);
             tokio::select! {
                 publication = published.recv() => match publication {
                     Ok(publication) => self.publication(&publication, &mut waiting).await,
@@ -150,7 +142,7 @@ impl Reactors {
                     Err(error) => tracing::warn!(%error, "a reaction's wait failed"),
                 },
                 () = self.settings_changed.notified() => waiting.limits.look_again(),
-                () = sleep_for(sleep) => self.due(&mut waiting).await,
+                () = nap::until(&*self.env.clock, wake) => self.due(&mut waiting).await,
             }
         }
     }
@@ -401,13 +393,6 @@ fn after(now: DateTimeUtc, wait: Duration) -> DateTimeUtc {
     DateTimeUtc::from_epoch_millis(now.epoch_millis().saturating_add(millis)).unwrap_or(now)
 }
 
-async fn sleep_for(duration: Option<Duration>) {
-    match duration {
-        Some(duration) => tokio::time::sleep(duration).await,
-        None => std::future::pending().await,
-    }
-}
-
 /// A reaction that fails is logged; the rows find it again at the next start.
 fn warned<T>(reaction: &str, result: Result<T, Error>) -> Option<T> {
     match result {
@@ -419,9 +404,8 @@ fn warned<T>(reaction: &str, result: Result<T, Error>) -> Option<T> {
     }
 }
 
-/// The threads of `thread_ids` with a run that waits for a usage limit to reset and will go on
-/// by itself (`heldForLimitRecovery` in `storageCleanup.ts`). Fills
-/// [`crate::model::Facts::held_for_limit_reset`] and the cleanup host's snapshot.
+/// The threads of `thread_ids` with a run that waits for a usage limit to reset and will go on by
+/// itself. Fills [`crate::model::Facts::held_for_limit_reset`] and the cleanup host's snapshot.
 pub fn held_for_limit_reset(
     conn: &Connection,
     thread_ids: &[ThreadId],

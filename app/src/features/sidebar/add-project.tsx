@@ -71,6 +71,7 @@ function Folders(props: { listing: NewProjectListing | null; failed: boolean; on
           <>
             <If when={shown().up}>{(up) => <FolderLine name=".." up onPress={() => props.onGo(up())} />}</If>
             <List
+              keyboardShouldPersistTaps="handled"
               each={shown().folders}
               keyExtractor={(folder) => folder.path}
               estimatedItemSize={32}

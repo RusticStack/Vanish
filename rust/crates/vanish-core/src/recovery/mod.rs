@@ -1,6 +1,5 @@
-//! What stored state needs at start and at stop (`ProviderRuntimeRecoveryService.ts`,
-//! `RestartContinuation.ts`). No provider process outlives the server, so whatever a process was
-//! doing is ended here, once, and what may go on by itself is queued.
+//! What stored state needs at start and at stop. No provider process outlives the server, so
+//! whatever a process was doing is ended here, once, and what may go on by itself is queued.
 //!
 //! At start: [`at_start`], then the reactions' own recovery, then the effects. At stop: stop the
 //! effects, [`prepare_for_shutdown`], stop the sessions, [`after_shutdown`]; a failure of one step

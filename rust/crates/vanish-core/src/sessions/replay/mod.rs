@@ -1,6 +1,6 @@
 //! "Replay (dev)": an agent in this process that plays recorded chats through the bridge of
 //! [`super::acp`], so that work on the interface and tests need no program, no account and no paid
-//! model (`DevReplayDriver.ts`, `dev-replay-agent.ts`).
+//! model.
 //!
 //! Every [scene](SCENES) is a "model", and every message plays its next turn. The server offers
 //! this provider only when it was started for development.

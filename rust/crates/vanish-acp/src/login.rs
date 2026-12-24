@@ -200,7 +200,9 @@ async fn finish_process(
         // Output is drained so that `agy` can exit.
         let mut sink = tokio::io::sink();
         let _ = tokio::io::copy(&mut stdout, &mut sink).await;
-        match process.wait().await {
+        let code = process.wait().await;
+        process.let_go();
+        match code {
             Some(0) => Ok(()),
             _ => Err(failed()),
         }

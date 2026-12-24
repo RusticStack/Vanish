@@ -210,6 +210,7 @@ mod tests {
             owned: false,
             size: 7,
             digest: None,
+            window: None,
         };
         let long = "word ".repeat(40);
         put(folder.path(), "first".to_owned(), Vec::new()).unwrap();

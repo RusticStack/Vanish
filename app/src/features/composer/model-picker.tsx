@@ -1,5 +1,5 @@
 // Which account, model and effort the next message goes to.
-import { batch, cleanup, computed, effect, keymap, Scroll, signal, Text, untracked, View, type InputRef, type JSX, type ListRef, List } from "nsh";
+import { batch, cleanup, computed, effect, keymap, Scroll, signal, Text, untracked, View, windowSize, type InputRef, type JSX, type ListRef, List } from "nsh";
 import { Button as Press } from "nsh/base";
 import { Badge, Button, cx, focusRing, Icon, monogram, onPhone, phone, Popover, ProviderIcon, ScrollArea, SearchInput, Select, Switch, tooltip } from "../../ui";
 import { attempt, provideKeyContext, registerCommands, setting, shortcutFor } from "../../shell/api";
@@ -79,7 +79,7 @@ function OptionRow(props: { option: ModelOption; value: string | null; onChange:
 function Rail(props: { children: JSX.Element }) {
   return (
     <If when={onPhone()} else={<View class="w-11 items-center gap-1 border-r border-border py-2">{props.children}</View>}>
-      <Scroll horizontal scrollbar={false} class="shrink-0 border-b border-border" contentClass="flex-row items-center gap-1 px-3 pb-2">
+      <Scroll horizontal keyboardShouldPersistTaps="handled" scrollbar={false} class="shrink-0 border-b border-border" contentClass="flex-row items-center gap-1 px-3 pb-2">
         {props.children}
       </Scroll>
     </If>
@@ -228,6 +228,8 @@ export function ModelPicker(props: {
 
   const name = () => (several().length > 0 ? `${several().length} models` : (model()?.name ?? selection()?.model ?? "Choose model"));
   const options = (all = true) => (several().length > 0 ? "" : optionsText(providers(), selection(), all));
+  // The field of a new chat is in the middle of the window: there is room for half of it on either side.
+  const height = () => Math.min(344, Math.max(200, windowSize().height / 2 - 24));
   // A popover's trigger does not shrink by itself: beside the mark and the edges, about 7 px for a letter of the options.
   const nameRoom = () => props.room - 42 - (props.words ? 6 + (bars() ? 24 : 0) + options(!bars()).length * 7 : 0);
   const reasoning = () => reasoningOption(model());
@@ -261,7 +263,7 @@ export function ModelPicker(props: {
         </Button>
       }
     >
-      <View class={onPhone() ? "h-140 min-h-0 shrink" : "h-86 flex-row"} accessibilityLabel="Choose model" role="group">
+      <View class={onPhone() ? "h-140 min-h-0 shrink" : "flex-row"} style={onPhone() ? undefined : { height: height() }} accessibilityLabel="Choose model" role="group">
         <Rail>
           <Button
             variant="ghost-muted"
@@ -316,6 +318,7 @@ export function ModelPicker(props: {
             }
           >
             <List
+              keyboardShouldPersistTaps="handled"
               ref={(made: ListRef) => (list = made)}
               each={rows()}
               keyExtractor={(row) => row.id}

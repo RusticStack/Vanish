@@ -22,6 +22,7 @@ These are the shortcuts Vanish starts with. The command palette, `Ctrl+K`, finds
 | `Ctrl+[` and `Ctrl+]` | Back and forward |
 | `F6` and `Shift+F6` | Next and previous part of the window |
 | `Ctrl++`, `Ctrl+-`, `Ctrl+0` | Larger text, smaller text, normal size |
+| `Ctrl+Shift+9` in any app | Put a picture of its window into your message, once **Settings → SnapShots** is on |
 
 ## Chats
 

@@ -1,6 +1,5 @@
-//! Test support (feature `testing`): reads the recordings of the TypeScript core in
-//! `tests/fixtures` (`tests/record/README.md`) into the crate's types, and shows where a
-//! result differs from its recording.
+//! Test support (feature `testing`): reads the recordings of `tests/fixtures` (see the README there)
+//! into the crate's types, and shows where a result differs from its recording.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
@@ -41,37 +40,6 @@ pub fn time(value: &Value) -> Result<DateTimeUtc, LoadError> {
     }
 }
 
-/// What the texts for models said about features that are gone.
-const GONE: [&str; 8] = [
-    r#" When pull_request_* tools are listed, use them, ci_logs and ci_rerun for PRs and checks, not forge CLIs, unless the user asks. pull_request_create links for you.
-If available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read."#,
-    r#"- Another machine: `vanish_environment_links` lists linked ones. Pass its `environmentId` and that machine's `threadId` to Vanish tools. Continuing this thread there: `vanish_thread_handoff`, not a delegate.
-- Unlinked ("delegate this to my vps"): `vanish_environment_link` with a `hint` from the user's words, never a pairing code in chat.
-"#,
-    r#"- A widget for the user's own phone Home Screen: `vanish_widget_set`, never widget code. Code only for a widget their project's app ships.
-"#,
-    r#"- A user who asks by name to restyle Vanish itself means the app they run: `vanish_theme_read`, then `vanish_theme_set`. One who says they are working on Vanish's source, or on a project's own styles, wants a file edit.
-"#,
-    r#"- Asked by name to change what Vanish's own sidebar thread rows show: `vanish_theme_set` does that too"#,
-    r#"- `vanish_theme_set` also arranges Vanish's own sidebar thread rows. Asked by name to change what they show: use it"#,
-    r#", never settings.json, and Vanish's source only when asked to edit it. Any other sidebar is the project's: edit its files.
-"#,
-    "`device_*`, ",
-];
-
-/// Recorded JSON text with the names the product, its MCP server and its tools have now, and
-/// without what [`GONE`] lists.
-#[must_use]
-pub fn renamed(recorded: &str) -> String {
-    let mut out = vanish_recordings::renamed(recorded);
-    for gone in GONE {
-        let written = Value::from(gone).to_string();
-        let written = &written[1..written.len() - 1];
-        out = out.replace(written, "");
-    }
-    out
-}
-
 /// One fixture file: its cases, and the rows they refer to by number.
 pub struct Fixture {
     pub cases: Vec<Value>,
@@ -107,8 +75,7 @@ impl Fixture {
         };
         for line in BufReader::new(GzDecoder::new(file)).lines() {
             let line = line.map_err(|error| fail(&error))?;
-            let mut value: Value =
-                serde_json::from_str(&renamed(&line)).map_err(|error| fail(&error))?;
+            let mut value: Value = serde_json::from_str(&line).map_err(|error| fail(&error))?;
             match value["k"].as_str() {
                 Some("row") => {
                     drop_issue_links(&mut value);
@@ -397,15 +364,15 @@ fn no_provider() -> ProviderFacts {
     }
 }
 
-/// Some TypeScript tests planted `{}` or `{"obsolete":true}` to see rows deleted. They are not
-/// records, and the loader leaves them out.
+/// Some of the original's tests planted `{}` or `{"obsolete":true}` to see rows deleted. They are
+/// not records, and the loader leaves them out.
 #[must_use]
 pub fn is_placeholder(row: &Value) -> bool {
     row.as_object()
         .is_some_and(|row| row.is_empty() || (row.len() == 1 && row.contains_key("obsolete")))
 }
 
-/// An `orchestration_v2_effect_outbox` row as today's columns hold it.
+/// An `orchestration_v2_effect_outbox` row as the recorded columns hold it.
 pub fn effect_row(row: &Value) -> Result<Effect, LoadError> {
     let request: Value = serde_json::from_str(row["payload_json"].as_str().unwrap_or_default())
         .map_err(|error| LoadError(format!("effect payload: {error}")))?;
@@ -445,7 +412,7 @@ pub fn outbox_snapshot(row: &Value) -> Result<Value, LoadError> {
     }))
 }
 
-/// A `projection_projects` row as today's columns hold it.
+/// A `projection_projects` row as the recorded columns hold it.
 pub fn project_row(row: &Value) -> Result<ProjectRecord, LoadError> {
     let parsed = |column: &str| -> Result<Value, LoadError> {
         match row[column].as_str() {
@@ -661,7 +628,7 @@ fn walk(path: &str, expected: &Value, actual: &Value, ignored: &[&str], lines: &
                 );
             }
         }
-        // JavaScript has one number type.
+        // The recordings have one number type.
         (Value::Number(a), Value::Number(b)) if a.as_f64() == b.as_f64() => {}
         _ if expected == actual => {}
         _ => lines.push(format!(

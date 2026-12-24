@@ -247,7 +247,11 @@ test("a long paste becomes a file, a short one text", async () => {
   expect(text(app)).toBe("short");
   await app.paste(message, { text: "long ".repeat(8000) });
   await app.waitFor("pasted-text.txt");
-  expect(text(app)).toBe("short");
+  await app.press("label:Read pasted-text.txt");
+  await app.waitFor("label:Text of pasted-text.txt");
+  expect(app.value("label:Text of pasted-text.txt")!.length).toBeGreaterThan(32_000);
+  await app.keyboard.press("escape");
+  await app.waitFor("label:Text of pasted-text.txt", { state: "gone" });  expect(text(app)).toBe("short");
 });
 
 test("the arrow brings back what was sent before", async () => {
