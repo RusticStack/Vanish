@@ -29,7 +29,9 @@ export function questionFlow(data: Composing, state: ComposerState, request: () 
   const index = () => Math.min(questionIndex(state, request()), questions().length - 1);
   const question = () => questions()[index()]!;
   const last = () => index() === questions().length - 1;
-  const drafts = (id: string) => answerDraft(state, request(), questions().find((item) => item.id === id)!);
+  const drafts = (id: string) => answerDraft(data, state, request(), questions().find((item) => item.id === id)!);
+  /** Where the files of each question are. */
+  const places = () => questions().filter((item) => item.allowCustomAnswer).map((item) => ({ question: item.id, slot: answerKey(request(), item) }));
   const complete = () => (last() ? resolveAnswers(questions(), drafts) !== null : resolveAnswer(question(), drafts(question().id)) !== null);
   const go = (by: number) => showQuestion(state, untracked(request), untracked(index) + by);
   return {
@@ -39,6 +41,10 @@ export function questionFlow(data: Composing, state: ComposerState, request: () 
     last,
     complete,
     draftKey: () => answerKey(request(), question()),
+    /** The files of its answer; null when it takes only an option. */
+    files: () => (question().allowCustomAnswer ? data.filesOf(answerKey(request(), question())) : null),
+    /** The files that go out next: all of them, with the last answer. */
+    leaving: () => (last() ? places().flatMap((place) => data.filesOf(place.slot).attachments()) : []),
     back: () => go(-1),
     /** Goes to the next question, or sends the answers after the last. */
     forward() {
@@ -49,7 +55,8 @@ export function questionFlow(data: Composing, state: ComposerState, request: () 
       }
       const asked = untracked(request);
       const answers = untracked(() => resolveAnswers(questions(), drafts))!;
-      void answerOnce(state, asked, () => data.answer(asked, answers)).then((sent) => {
+      const files = untracked(places).filter((place) => untracked(data.filesOf(place.slot).attachments).length > 0);
+      void answerOnce(state, asked, () => data.answer(asked, answers, files)).then((sent) => {
         if (sent) dropTypedAnswers(asked);
       });
     },
@@ -70,7 +77,7 @@ export type QuestionFlow = ReturnType<typeof questionFlow>;
 
 export function QuestionCard(props: RequestCardProps) {
   const flow = questionFlow(props.data, props.state, () => props.request);
-  const chosen = () => answerDraft(props.state, props.request, flow.question());
+  const chosen = () => answerDraft(props.data, props.state, props.request, flow.question());
   const typed = () => chosen().text.trim() !== "";
   let advancing: number | null = null;
   const stop = () => {
@@ -99,7 +106,7 @@ export function QuestionCard(props: RequestCardProps) {
   const dismissible = computed(() => props.request.question?.dismissible ?? false);
   const dismiss = () =>
     void answerOnce(props.state, props.request, () => props.data.dismissQuestion(props.request)).then((sent) => {
-      if (sent) keepTypedAnswers(props.state, props.request);
+      if (sent) keepTypedAnswers(props.data, props.state, props.request);
     });
 
   return (
