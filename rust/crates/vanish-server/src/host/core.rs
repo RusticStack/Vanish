@@ -446,7 +446,7 @@ impl Host for CoreHost {
         &'a self,
         thread_id: &'a ThreadId,
     ) -> BoxFuture<'a, Result<(), Error>> {
-        self.preview.close_thread(thread_id);
+        self.preview.close_thread(thread_id.as_str());
         Box::pin(std::future::ready(Ok(())))
     }
 

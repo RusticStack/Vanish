@@ -24,6 +24,7 @@ use vanish_client::preview::{
 };
 use vanish_client::ServerKey;
 
+use super::memory::FewPictures;
 use super::{sample, tabs};
 use crate::live;
 
@@ -317,6 +318,7 @@ struct View {
     finger: Cell<Option<Finger>>,
     /// The text that follows the key that was just sent with it.
     follows: RefCell<Option<String>>,
+    _few: FewPictures,
 }
 
 fn held(modifiers: Held) -> Modifiers {
@@ -377,6 +379,7 @@ impl View {
             touch: Cell::new(false),
             finger: Cell::new(None),
             follows: RefCell::default(),
+            _few: FewPictures::new(),
         }
     }
 

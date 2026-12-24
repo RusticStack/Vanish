@@ -3,6 +3,7 @@
 //! the connection to a page.
 
 mod commands;
+mod memory;
 mod sample;
 mod tabs;
 mod view;

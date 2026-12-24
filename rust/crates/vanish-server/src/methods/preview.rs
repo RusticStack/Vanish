@@ -31,7 +31,7 @@ pub(super) async fn adjust(
     server: Arc<Server>,
     input: PreviewAdjustInput,
 ) -> Result<PreviewSessionSnapshot, PreviewError> {
-    server.preview.adjust(input)
+    server.preview.adjust(&input)
 }
 
 pub(super) async fn close(server: Arc<Server>, input: PreviewCloseInput) -> Result<(), Never> {
@@ -43,7 +43,7 @@ pub(super) async fn list(
     server: Arc<Server>,
     input: PreviewListInput,
 ) -> Result<PreviewListResult, Never> {
-    Ok(server.preview.list(&input.thread_id))
+    Ok(server.preview.list(input.thread_id.as_str()))
 }
 
 pub(super) async fn clear_profile(
