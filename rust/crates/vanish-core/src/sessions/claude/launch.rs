@@ -18,13 +18,13 @@ use crate::model::RuntimePolicy;
 use crate::sessions::instructions::{
     self, BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH, Runtime,
 };
-use crate::sessions::mcp::McpSession;
+use crate::sessions::mcp::{BRIDGE_ARGUMENTS, McpSession, Reach};
 
 const READ_ONLY_TOOLS: [&str; 3] = ["Read", "Glob", "Grep"];
 const MCP_SERVER: &str = "vanish";
 const MCP_TOOL_TIMEOUT_MS: u64 = 65 * 60 * 1_000;
 /// The app's tools a read-only sandbox may use.
-const READ_ONLY_MCP_TOOLS: [&str; 20] = [
+const READ_ONLY_MCP_TOOLS: [&str; 14] = [
     "orchestrator_capabilities",
     "list_scheduled_tasks",
     "vanish_background_wait",
@@ -35,14 +35,8 @@ const READ_ONLY_MCP_TOOLS: [&str; 20] = [
     "vanish_project_list",
     "vanish_project_read",
     "vanish_thread_search",
-    "vanish_preview_list",
     "vanish_environment_read",
-    "vanish_environment_links",
     "vanish_mcp_servers_read",
-    "vanish_theme_read",
-    "vanish_widget_list",
-    "html_preview",
-    "html_render",
     "send_to_user",
     "vanish_submit_output",
 ];
@@ -188,6 +182,29 @@ fn headers(mcp: &McpSession) -> Value {
     headers.into()
 }
 
+fn own_server(mcp: &McpSession) -> Value {
+    match &mcp.reach {
+        Reach::Http(url) => json!({
+            "type": "http",
+            "url": url,
+            "headers": headers(mcp),
+            "timeout": MCP_TOOL_TIMEOUT_MS,
+        }),
+        Reach::Bridge { program, socket } => {
+            let environment = mcp.bridge_environment(socket, None).into_iter();
+            json!({
+                "type": "stdio",
+                "command": program,
+                "args": BRIDGE_ARGUMENTS,
+                "env": environment
+                    .map(|(name, value)| (name.to_owned(), value.into()))
+                    .collect::<Map<String, Value>>(),
+                "timeout": MCP_TOOL_TIMEOUT_MS,
+            })
+        }
+    }
+}
+
 fn mcp_server(transport: &McpServerTransport) -> Value {
     match transport {
         McpServerTransport::Stdio(stdio) => json!({
@@ -246,15 +263,7 @@ pub(super) fn launch(
         for server in &mcp.servers {
             mcp_servers.insert(server.name.clone(), mcp_server(&server.transport));
         }
-        mcp_servers.insert(
-            MCP_SERVER.to_owned(),
-            json!({
-                "type": "http",
-                "url": mcp.endpoint,
-                "headers": headers(mcp),
-                "timeout": MCP_TOOL_TIMEOUT_MS,
-            }),
-        );
+        mcp_servers.insert(MCP_SERVER.to_owned(), own_server(mcp));
         if !mcp.disabled_skills.is_empty() {
             let overrides = settings
                 .entry("skillOverrides".to_owned())

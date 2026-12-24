@@ -21,6 +21,13 @@ pub enum Fresh<'a> {
     All,
 }
 
+/// How a program reaches a server without an address: it starts `<program> mcp-bridge`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bridge {
+    pub program: String,
+    pub socket: String,
+}
+
 /// Where a secret the user gave was put.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Saved {
@@ -57,6 +64,11 @@ pub trait Host: Send + Sync + 'static {
 
     /// How this server is reached from the computer it runs on, such as `http://127.0.0.1:3773`.
     fn origin(&self) -> Option<String>;
+
+    /// Set when the server listens on a Unix socket only, as on a computer reached over SSH.
+    fn bridge(&self) -> Option<Bridge> {
+        None
+    }
 
     /// An environment variable of the user: of this process, else of their login shell.
     fn variable(&self, name: &str) -> Option<String>;

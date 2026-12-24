@@ -157,17 +157,15 @@ async fn a_queued_message_can_be_read_changed_and_steered() {
     .await;
 
     // As a scheduled task does.
-    let steered = world.threads.steer_queued(
-        &ThreadId::new("thread:busy").unwrap(),
-        CommandId::new("command:test:steer").unwrap(),
-        &RunId::new(queued[0].as_str()).unwrap(),
-    );
-    assert!(steered.await.unwrap());
+    let busy = ThreadId::new("thread:busy").unwrap();
+    let steer = CommandId::new("command:test:steer").unwrap();
+    let run = RunId::new(queued[0].as_str()).unwrap();
+    let steered = world.threads.steer_queued(&busy, steer, &run).await;
+    assert!(steered.unwrap());
     let list = call(&world, "vanish_queue", queue("list", json!({}))).await;
     assert_eq!(list["items"], json!([]));
     let idle = ThreadId::new("thread:none").unwrap();
     let nothing = CommandId::new("command:test:nothing").unwrap();
-    let run = RunId::new(queued[0].as_str()).unwrap();
     assert!(
         !world
             .threads

@@ -14,7 +14,7 @@ use vanish_contracts::{
 use super::Shared;
 use crate::model::{OptionChange, RuntimePolicy};
 use crate::sessions::instructions::PULL_REQUEST_LINKING_INSTRUCTIONS;
-use crate::sessions::mcp::McpSession;
+use crate::sessions::mcp::{BRIDGE_ARGUMENTS, McpSession, PROXY, Reach};
 use crate::sessions::presentation::vanish_tools;
 
 /// Our own MCP server, as the agent sees it.
@@ -130,15 +130,27 @@ fn pairs(variables: &[McpServerVariable]) -> Vec<Value> {
 }
 
 fn mcp_servers(mcp: &McpSession) -> Vec<Value> {
-    let own = json!({
-        "type": "http",
-        "name": OWN_SERVER,
-        "url": mcp.endpoint,
-        "headers": [
-            {"name": "Authorization", "value": mcp.authorization.expose()},
-            {"name": EXPOSURE.0, "value": EXPOSURE.1},
-        ],
-    });
+    let named = |name: &str, value: &str| json!({ "name": name, "value": value });
+    let own = match &mcp.reach {
+        Reach::Http(url) => {
+            let mut headers = vec![
+                named("Authorization", mcp.authorization.expose()),
+                named(EXPOSURE.0, EXPOSURE.1),
+            ];
+            headers.extend(mcp.headers.iter().map(|(name, value)| named(name, value)));
+            json!({ "type": "http", "name": OWN_SERVER, "url": url, "headers": headers })
+        }
+        Reach::Bridge { program, socket } => json!({
+            "name": OWN_SERVER,
+            "command": program,
+            "args": BRIDGE_ARGUMENTS,
+            "env": mcp
+                .bridge_environment(socket, Some(PROXY))
+                .iter()
+                .map(|(name, value)| named(name, value))
+                .collect::<Vec<Value>>(),
+        }),
+    };
     let users = mcp.servers.iter().map(|server| match &server.transport {
         McpServerTransport::Stdio(stdio) => json!({
             "name": server.name,

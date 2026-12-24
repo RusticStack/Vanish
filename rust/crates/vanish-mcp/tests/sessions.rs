@@ -9,11 +9,15 @@
 mod support;
 
 use std::path::Path;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use support::World;
+use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::net::TcpStream;
 use vanish_contracts::{McpServerTransport, ThreadId};
-use vanish_core::sessions::mcp::McpSessions;
+use vanish_core::sessions::mcp::{McpSessions, Reach};
+use vanish_mcp::bridge::{Letterhead, pass_on};
 use vanish_mcp::sessions::ChatSessions;
 
 fn http(url: &str, header: &str) -> Value {
@@ -44,11 +48,12 @@ async fn a_session_gets_the_tools_and_the_users_servers() {
     let world = World::of("read", &settings).await;
     let sessions = ChatSessions::default();
     let thread = ThreadId::new("thread:caller").unwrap();
-    assert!(sessions.mcp_session(&thread).await.is_none());
-
-    sessions.connect(world.mcp.clone());
-    let session = sessions.mcp_session(&thread).await.unwrap();
-    assert_eq!(session.endpoint, world.url);
+    // A session that opens before the server is ready waits for it.
+    let early = sessions.mcp_session(&thread);
+    let mcp = world.mcp.clone();
+    let (session, ()) = tokio::join!(early, async { sessions.connect(Some(mcp)) });
+    let session = session.unwrap();
+    assert_eq!(session.reach, Reach::Http(world.url.clone()));
     let servers: Vec<(&str, String)> = session
         .servers
         .iter()
@@ -94,7 +99,96 @@ async fn a_session_gets_the_tools_and_the_users_servers() {
     let gone = ThreadId::new("thread:gone").unwrap();
     assert!(sessions.mcp_session(&gone).await.is_none());
     assert!(!sessions.has_pending_wake(&thread).await);
+
+    let without = ChatSessions::default();
+    without.connect(None);
+    assert!(without.mcp_session(&thread).await.is_none());
     world.stop().await;
+}
+
+/// The same over stdin and stdout, here to a TCP port instead of a Unix socket.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_bridge_passes_messages_on() {
+    let world = World::of("read", &json!({})).await;
+    let address = world
+        .url
+        .trim_start_matches("http://")
+        .trim_end_matches("/mcp")
+        .to_owned();
+    let (mut program, input) = tokio::io::duplex(1 << 20);
+    let (output, answers) = tokio::io::duplex(1 << 20);
+    let letterhead = Letterhead::new(
+        world.token("thread:caller", "codex"),
+        Some("direct".to_owned()),
+    );
+    let bridge = tokio::spawn(async move {
+        let connect = || TcpStream::connect(&address);
+        pass_on(connect, letterhead, input, output).await
+    });
+    let mut answers = BufReader::new(answers).lines();
+    let mut next = async || -> Value {
+        let line = tokio::time::timeout(Duration::from_secs(60), answers.next_line()).await;
+        serde_json::from_str(&line.unwrap().unwrap().unwrap()).unwrap()
+    };
+    let mut say = async |message: Value| {
+        program
+            .write_all(format!("{message}\n").as_bytes())
+            .await
+            .unwrap();
+    };
+    let wait = json!({
+        "name": "vanish_thread_wait",
+        "arguments": { "threadId": "thread:limited", "timeoutMs": 40_000 },
+    });
+    say(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": wait })).await;
+    say(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await;
+    say(json!({ "jsonrpc": "2.0", "id": "list", "method": "tools/list" })).await;
+    // The list does not wait for the call before it.
+    let list = next().await;
+    assert_eq!(list["id"], "list");
+    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 2);
+    // A call that is not wanted any more ends in the server too.
+    let cancel = json!({ "requestId": 1 });
+    say(json!({ "jsonrpc": "2.0", "method": "notifications/cancelled", "params": cancel })).await;
+    say(json!({ "jsonrpc": "2.0", "id": 2, "method": "ping" })).await;
+    let pong = loop {
+        let message = next().await;
+        if message["id"] == 2 {
+            break message;
+        }
+    };
+    assert_eq!(pong["result"], json!({}));
+    drop(program);
+    bridge.await.unwrap().unwrap();
+    world.stop().await;
+}
+
+#[tokio::test]
+async fn the_bridge_says_when_the_server_is_gone() {
+    let (mut program, input) = tokio::io::duplex(1 << 16);
+    let (output, answers) = tokio::io::duplex(1 << 16);
+    let gone = || std::future::ready(Err::<TcpStream, _>(std::io::Error::other("gone")));
+    let bridge = tokio::spawn(pass_on(
+        gone,
+        Letterhead::new("x".to_owned(), None),
+        input,
+        output,
+    ));
+    program
+        .write_all(b"{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"ping\"}\n")
+        .await
+        .unwrap();
+    let line = BufReader::new(answers)
+        .lines()
+        .next_line()
+        .await
+        .unwrap()
+        .unwrap();
+    let answer: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(answer["id"], 7);
+    assert_eq!(answer["error"]["message"], "Vanish cannot be reached: gone");
+    drop(program);
+    bridge.await.unwrap().unwrap();
 }
 
 /// `VANISH_MCP_SDK` names a folder of `@modelcontextprotocol/sdk`, the client the vendors' own

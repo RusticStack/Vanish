@@ -5,6 +5,7 @@
 //! tools need besides the core comes through [`host::Host`].
 
 mod arguments;
+pub mod bridge;
 mod caller;
 pub mod catalog;
 mod chains;

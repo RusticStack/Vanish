@@ -126,7 +126,8 @@ fn every_tool_a_text_names_exists() {
             );
         }
     }
-    // The texts a bridge keeps for itself.
+    let listed = Regex::new("\"(vanish_[a-z_]+)\"").unwrap();
+    // The texts and lists a bridge keeps for itself.
     let sessions = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vanish-core/src/sessions");
     for file in [
         "claude/launch.rs",
@@ -136,6 +137,9 @@ fn every_tool_a_text_names_exists() {
     ] {
         if let Ok(text) = std::fs::read_to_string(sessions.join(file)) {
             check(&text, true);
+            for found in listed.captures_iter(&text) {
+                assert!(known.contains(&found[1]), "no tool {} in {file}", &found[1]);
+            }
         }
     }
 }

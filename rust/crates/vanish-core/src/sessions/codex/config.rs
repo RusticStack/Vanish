@@ -11,7 +11,7 @@ use vanish_contracts::{McpServerTransport, McpServerVariable};
 
 use super::{MCP_SERVER_ENV, THREAD_ENV};
 use crate::model::RuntimePolicy;
-use crate::sessions::mcp::{McpServer, McpSession};
+use crate::sessions::mcp::{BRIDGE_ARGUMENTS, DIRECT, McpServer, McpSession, Reach};
 
 /// `request_secret` can wait an hour; Codex's MCP timeout stays above that.
 const VANISH_TOOL_TIMEOUT_SECS: u64 = 65 * 60;
@@ -122,6 +122,41 @@ impl ServerNames {
     }
 }
 
+fn own_server(mcp: &McpSession, direct: bool) -> Value {
+    match &mcp.reach {
+        Reach::Http(url) => {
+            let mut headers = Map::new();
+            headers.insert(
+                "Authorization".to_owned(),
+                mcp.authorization.expose().as_str().into(),
+            );
+            for (name, value) in &mcp.headers {
+                headers.insert(name.clone(), value.as_str().into());
+            }
+            if direct {
+                headers.insert(DIRECT_TOOLS_HEADER.to_owned(), "1".into());
+            }
+            json!({
+                "url": url,
+                "tool_timeout_sec": VANISH_TOOL_TIMEOUT_SECS,
+                "http_headers": headers,
+            })
+        }
+        Reach::Bridge { program, socket } => {
+            let environment = mcp.bridge_environment(socket, direct.then_some(DIRECT));
+            json!({
+                "command": program,
+                "args": BRIDGE_ARGUMENTS,
+                "tool_timeout_sec": VANISH_TOOL_TIMEOUT_SECS,
+                "env": environment
+                    .into_iter()
+                    .map(|(name, value)| (name.to_owned(), value.into()))
+                    .collect::<Map<String, Value>>(),
+            })
+        }
+    }
+}
+
 /// The `config` overrides of one thread.
 pub(super) fn thread_config(
     thread_id: Option<&str>,
@@ -138,26 +173,12 @@ pub(super) fn thread_config(
                 user_server(server, thread_id),
             );
         }
-        let mut headers = Map::new();
-        headers.insert(
-            "Authorization".to_owned(),
-            mcp.authorization.expose().as_str().into(),
-        );
-        for (name, value) in &mcp.headers {
-            headers.insert(name.clone(), value.as_str().into());
-        }
-        let own = json!({
-            "url": mcp.endpoint,
-            "tool_timeout_sec": VANISH_TOOL_TIMEOUT_SECS,
-            "http_headers": headers,
-        });
-        let mut plain = own.clone();
+        let mut plain = own_server(mcp, false);
         plain["disabled_tools"] = json!(DIRECT_ONLY_TOOLS);
         servers.insert(format!("mcp_servers.{VANISH_SERVER}"), plain);
         // Code Mode runs a blocking wait as a nested call that the model keeps polling; a
         // second, direct-only registration makes it a plain tool call.
-        let mut direct = own;
-        direct["http_headers"][DIRECT_TOOLS_HEADER] = "1".into();
+        let mut direct = own_server(mcp, true);
         direct["enabled_tools"] = json!(DIRECT_ONLY_TOOLS);
         direct["omit_tools_from"] = json!(["code_mode", "deferred"]);
         servers.insert(format!("mcp_servers.{VANISH_DIRECT_SERVER}"), direct);

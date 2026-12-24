@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, OnceLock};
 
+use tokio::sync::watch;
 use vanish_contracts::{
     McpServerTransport, OrchestrationV2AppThread,
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
@@ -11,7 +12,7 @@ use vanish_contracts::{
 };
 use vanish_core::decide::View;
 use vanish_core::model::{self, BoxFuture};
-use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure};
+use vanish_core::sessions::mcp::{McpSession, McpSessions, McpStartupFailure, Reach};
 use vanish_core::store::reads;
 use vanish_db::rusqlite::Connection;
 
@@ -24,11 +25,20 @@ pub type StartupReport =
     dyn Fn(&ThreadId, &ProviderInstanceId, &str, Option<McpStartupFailure>) + Send + Sync;
 
 /// The sessions' side of [`Mcp`]. The accounts need it before the tools exist, which need the
-/// accounts; so it starts empty and [`connect`](Self::connect) fills it.
-#[derive(Default)]
+/// accounts; so it starts empty and [`connect`](Self::connect) fills it. Sessions that open
+/// before, as those of turns that go on after a restart, wait for it.
 pub struct ChatSessions {
-    mcp: OnceLock<Arc<Mcp>>,
+    mcp: watch::Sender<Option<Option<Arc<Mcp>>>>,
     report: OnceLock<Box<StartupReport>>,
+}
+
+impl Default for ChatSessions {
+    fn default() -> Self {
+        Self {
+            mcp: watch::Sender::new(None),
+            report: OnceLock::new(),
+        }
+    }
 }
 
 /// Whether a task the chat gave away still wakes it with its result.
@@ -102,10 +112,17 @@ fn user_tools(
     }
     tools
 }
+
 impl ChatSessions {
-    /// Connects the sessions to the tools. Only the first call counts.
-    pub fn connect(&self, mcp: Arc<Mcp>) {
-        let _ = self.mcp.set(mcp);
+    /// Connects the sessions to the tools; with `None` they go without. Must be called once.
+    pub fn connect(&self, mcp: Option<Arc<Mcp>>) {
+        self.mcp.send_replace(Some(mcp));
+    }
+
+    async fn mcp(&self) -> Option<Arc<Mcp>> {
+        let mut connected = self.mcp.subscribe();
+        let mcp = connected.wait_for(Option::is_some).await.ok()?;
+        mcp.clone().flatten()
     }
 
     /// Where starts of the user's servers are told. Only the first call counts.
@@ -114,7 +131,7 @@ impl ChatSessions {
     }
 
     async fn session(&self, thread_id: &ThreadId) -> Option<McpSession> {
-        let mcp = self.mcp.get()?;
+        let mcp = self.mcp().await?;
         let id = thread_id.clone();
         let thread = mcp
             .threads
@@ -136,7 +153,7 @@ impl ChatSessions {
             )
             .ok();
         let tools = match &settings {
-            Some(settings) => user_tools(mcp, settings, &thread),
+            Some(settings) => user_tools(&mcp, settings, &thread),
             None => UserTools {
                 // What the chat itself switched off stays off.
                 disabled_skills: UserTools::of(
@@ -153,7 +170,13 @@ impl ChatSessions {
             instance_id: thread.provider_instance_id.clone(),
         };
         Some(McpSession {
-            endpoint: format!("{}/mcp", mcp.host.origin()?),
+            reach: match mcp.host.bridge() {
+                Some(bridge) => Reach::Bridge {
+                    program: bridge.program,
+                    socket: bridge.socket,
+                },
+                None => Reach::Http(format!("{}/mcp", mcp.host.origin()?)),
+            },
             authorization: Redacted::new(format!("Bearer {}", mcp.tokens.issue(&origin))),
             headers: vec![(vanish_http::APP_HEADER.to_owned(), "agent".to_owned())],
             servers: tools.servers,
@@ -184,7 +207,7 @@ impl McpSessions for ChatSessions {
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
         let id = thread_id.clone();
         Box::pin(async move {
-            let Some(mcp) = self.mcp.get() else {
+            let Some(mcp) = self.mcp().await else {
                 return false;
             };
             let waits = mcp
