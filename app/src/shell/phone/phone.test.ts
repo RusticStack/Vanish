@@ -66,6 +66,7 @@ test("several chats are selected and settled at once", async () => {
   await app.rightClick("role:button[Refactor the event queue]");
   await app.press("Select");
   await app.waitFor("role:header[1 selected]");
+  await app.waitUntil(() => !app.shows("Rename…"));
   await app.press("role:button[Fix the flaky upload test]");
   await app.waitFor("role:header[2 selected]");
   await app.press("label:Settle them");
@@ -81,4 +82,19 @@ test("a photo of the camera is attached", async () => {
   await app.press("label:Attach");
   await app.press("Camera");
   await app.waitFor("photo.jpg");
+});
+
+test("a notification opens its chat on the list, and back leads through what was opened on it", async () => {
+  const app = await start();
+  await openChat(app, "Write the setup guide");
+  await app.press("label:Files");
+  await app.waitFor("role:header[Files]");
+  await app.openWithUrl("vanish://thread/local/queue");
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.press("label:Terminal");
+  await app.waitFor("role:header[Terminal]");
+  await app.back();
+  await app.waitFor("role:header[Refactor the event queue]");
+  await app.back();
+  await app.waitFor("role:header[Vanish]");
 });
