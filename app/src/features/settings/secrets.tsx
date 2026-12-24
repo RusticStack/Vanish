@@ -8,7 +8,7 @@ import { errorText } from "./asked";
 import { DamagedFiles } from "./damaged-file";
 import { PageColumn } from "./page";
 import { ScopeBar } from "./ScopeBar";
-import { serverName } from "./scope";
+import { serverInText } from "./scope";
 import { EachServer, LoadingRows, serverValue } from "./servers";
 import { settingsData } from "./source";
 
@@ -46,7 +46,7 @@ function StoreDialog(props: { editing: Editing; onClose: () => void }) {
         if (!open) props.onClose();
       }}
       title={store ? `Edit ${store.label}` : "Add a 1Password account"}
-      description={`Variables of accounts on ${serverName(server)} can read values from it by name. The program op reads them on that server when an agent starts.`}
+      description={`Variables of accounts on ${serverInText(server)} can read values from it by name. The program op reads them on that server when an agent starts.`}
       footer={
         <>
           <Button variant="outline" label="Cancel" onPress={props.onClose} />

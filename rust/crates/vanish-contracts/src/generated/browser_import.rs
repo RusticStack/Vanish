@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/browserImport.ts`.
-
 use crate::check::{self, Rule};
 #[allow(unused_imports)]
 use crate::*;

@@ -29,6 +29,8 @@ export async function openWebLink(url: string, outside = controlHeld(), server =
 
 /**
  * Shows a file of the chat's server in the browser there. `address` is where the app reads it, which
- * may be the end of a tunnel: the server's browser finds it by the path alone.
+ * may be the end of a tunnel: the server's browser finds it by the path alone. False when the browser
+ * at hand is on another server.
  */
-export const openServerFile = (address: string) => openInBrowser(address.replace(/^https?:\/\/[^/]+(?=\/api\/assets\/)/i, ""));
+export const openServerFile = (address: string, server = untracked(browserServer)) =>
+  server === untracked(browserServer) && openInBrowser(address.replace(/^https?:\/\/[^/]+(?=\/api\/assets\/)/i, ""));

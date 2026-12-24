@@ -2,13 +2,21 @@
 //! threads (`ProjectionMaintenance`).
 
 use vanish_contracts::{DateTimeUtc, ThreadId};
-use vanish_db::rusqlite::params;
+use vanish_db::rusqlite::{Connection, params};
 
 use super::{Store, Tx, rows};
 use crate::model::Error;
 
 /// The most one transaction deletes, so that it does not hold the writer long.
 const BATCH: i64 = 10_000;
+/// The same for steps, whose rows can be large.
+pub const STEPS_AT_ONCE: usize = 200;
+
+const DAY_MILLIS: i64 = 24 * 60 * 60 * 1000;
+/// The steps of a chat go when nobody used it for so long.
+const STEPS_KEEP_DAYS: i64 = 30;
+/// An agent's own chat gave its answer to the chat that asked, so its steps go first.
+const AGENT_STEPS_KEEP_DAYS: i64 = 2;
 
 const DELETED_TITLE: &str = "Deleted thread";
 
@@ -30,11 +38,11 @@ const CONTENT: [&str; 7] = [
        AND seq < (SELECT MAX(seq) FROM events WHERE thread_id = ?1) LIMIT ?2)",
 ];
 
-/// Whether thread `?1` is deleted and nobody reads it anymore. A run fork shows its source's
-/// history without copying it, through any chain of forks, and a pending merge-back still reads
-/// its source; earlier effects read the thread too, and a live parent settles its delegated task
-/// from this child's runs.
-const PURGEABLE: &str = "WITH RECURSIVE shown (thread_id) AS (
+/// The threads other threads read. A run fork shows its source's history without copying it,
+/// through any chain of forks, and a pending merge-back still reads its source.
+macro_rules! shown {
+    () => {
+        "WITH RECURSIVE shown (thread_id) AS (
     SELECT json_extract(body, '$.forkedFrom.threadId') FROM threads
     WHERE deleted_at IS NULL AND json_extract(body, '$.forkedFrom.type') = 'run'
     UNION
@@ -45,7 +53,70 @@ const PURGEABLE: &str = "WITH RECURSIVE shown (thread_id) AS (
     SELECT json_extract(fork.body, '$.forkedFrom.threadId')
     FROM shown JOIN threads AS fork ON fork.id = shown.thread_id
     WHERE json_extract(fork.body, '$.forkedFrom.type') = 'run')
-  SELECT EXISTS (SELECT 1 FROM threads WHERE id = ?1 AND deleted_at IS NOT NULL)
+  "
+    };
+}
+
+/// Threads at rest whose steps nobody reads anymore: agents' own chats last used before `?1`,
+/// others before `?2`. Restoring files looks through the steps of a side chat, so those stay.
+macro_rules! idle_threads {
+    ($which:literal) => {
+        concat!(
+            shown!(),
+            "SELECT thread.id FROM threads AS thread WHERE ",
+            $which,
+            " AND thread.deleted_at IS NULL
+    AND thread.updated_at <= CASE
+      WHEN json_extract(thread.body, '$.lineage.relationshipToParent') = 'subagent'
+        OR json_type(thread.body, '$.delegatedFrom') = 'object' THEN ?1 ELSE ?2 END
+    AND json_extract(thread.body, '$.lineage.sideChat') IS NOT 1
+    AND NOT EXISTS (SELECT 1 FROM shown WHERE thread_id = thread.id)
+    AND NOT EXISTS (SELECT 1 FROM runs WHERE thread_id = thread.id
+      AND status IN ('queued', 'preparing', 'starting', 'running', 'waiting'))
+    -- A provider's own subagent works in turns without a run.
+    AND NOT EXISTS (SELECT 1 FROM records WHERE thread_id = thread.id AND kind = 'node'
+      AND status IN ('pending', 'starting', 'running', 'waiting', 'active') AND run_id IS NULL
+      AND json_extract(body, '$.kind') = 'root_turn')"
+        )
+    };
+}
+const IDLE: &str = idle_threads!("true");
+const STILL_IDLE: &str = idle_threads!("thread.id = ?3");
+
+/// What the timeline folds away: tool calls and reasoning that ended without an error and show
+/// nothing in place. Deleting a chat frees the recording that a stopped one names, so that stays.
+const DELETE_STEPS: &str = "DELETE FROM items WHERE row IN (
+    SELECT row FROM items WHERE thread_id = ?1
+      AND type IN ('command_execution', 'reasoning', 'file_change', 'file_search', 'web_search',
+        'dynamic_tool')
+      AND status IN ('completed', 'interrupted', 'cancelled') AND inline_output = 0
+      AND NOT (type = 'dynamic_tool'
+        AND coalesce(json_extract(body, '$.toolName'), '') LIKE '%preview_recording_stop')
+    LIMIT ?2)
+  RETURNING node_id";
+
+/// Last used before these times: agents' own chats, and others.
+fn steps_kept_since(now: DateTimeUtc) -> (i64, i64) {
+    let days = |days| now.epoch_millis() - days * DAY_MILLIS;
+    (days(AGENT_STEPS_KEEP_DAYS), days(STEPS_KEEP_DAYS))
+}
+
+/// The threads whose old steps may go ([`Tx::prune_steps`]).
+///
+/// # Errors
+///
+/// The database refused.
+pub fn threads_with_old_steps(conn: &Connection, now: DateTimeUtc) -> Result<Vec<ThreadId>, Error> {
+    let ids = conn
+        .prepare_cached(IDLE)?
+        .query_map(steps_kept_since(now), |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(ids.into_iter().filter_map(|id| ThreadId::new(id).ok()).collect())
+}
+
+/// Whether thread `?1` is deleted and nobody reads it anymore: no other thread, no earlier
+/// effect, and no live parent that settles its delegated task from this child's runs.
+const PURGEABLE: &str = concat!(shown!(), "SELECT EXISTS (SELECT 1 FROM threads WHERE id = ?1 AND deleted_at IS NOT NULL)
     AND NOT EXISTS (SELECT 1 FROM shown WHERE thread_id = ?1)
     AND NOT EXISTS (SELECT 1 FROM outbox WHERE thread_id = ?1
       AND status IN ('pending', 'running')
@@ -54,7 +125,7 @@ const PURGEABLE: &str = "WITH RECURSIVE shown (thread_id) AS (
       JOIN threads AS parent ON parent.id = task.thread_id
       WHERE task.child_thread_id = ?1
         AND task.status IN ('idle', 'pending', 'running', 'waiting')
-        AND parent.deleted_at IS NULL)";
+        AND parent.deleted_at IS NULL)");
 
 /// The thread, and the sources whose history it shows: deleting a fork can release them.
 const WITH_SOURCES: &str = "WITH RECURSIVE chain (thread_id) AS (
@@ -169,6 +240,36 @@ impl Tx<'_> {
             params![id, DELETED_TITLE],
         )?;
         Ok((total, true))
+    }
+
+    /// Deletes tool calls and reasoning of a thread nobody used for long, at most
+    /// [`STEPS_AT_ONCE`] a call. Messages, answers and failed steps stay. Returns how many went;
+    /// none when the thread was used, forked or merged since it was found.
+    pub fn prune_steps(&mut self, thread_id: &ThreadId, now: DateTimeUtc) -> Result<usize, Error> {
+        let id = thread_id.as_str();
+        let (agents, others) = steps_kept_since(now);
+        let mut still_idle = self.conn.prepare_cached(STILL_IDLE)?;
+        if !still_idle.exists(params![agents, others, id])? {
+            return Ok(0);
+        }
+        let limit = i64::try_from(STEPS_AT_ONCE).unwrap_or(i64::MAX);
+        let nodes = self
+            .conn
+            .prepare_cached(DELETE_STEPS)?
+            .query_map(params![id, limit], |row| row.get::<_, Option<String>>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        for node in nodes.iter().flatten() {
+            rows::execute(
+                self.conn,
+                "DELETE FROM records WHERE id = ?1 AND kind = 'node'
+                   AND json_extract(body, '$.kind') IN ('tool_call', 'reasoning')",
+                [node],
+            )?;
+        }
+        if !nodes.is_empty() {
+            crate::read::count_items_again(self.conn, thread_id)?;
+        }
+        Ok(nodes.len())
     }
 
     /// Deletes events older than `before`, at most 10,000 a call; each thread and project keeps

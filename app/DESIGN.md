@@ -1,10 +1,10 @@
 # Vanish design
 
-The reference is the web app (`apps/web`): same places, names, shortcuts, order and empty states. Dark only, English only. Controls live in `src/ui` and nowhere else; screens lay them out and do not restyle them.
+Dark only, English only. Controls live in `src/ui` and nowhere else; screens lay them out and do not restyle them.
 
 ## Color
 
-Tokens are in `theme.json`, taken from the dark theme of `apps/web/src/index.css`. Use the token, never a hex value.
+Tokens are in `theme.json`. Use the token, never a hex value.
 
 | Use | Tokens |
 | --- | --- |
@@ -114,7 +114,7 @@ Every action works by keyboard. Icon-only buttons carry `accessibilityLabel` and
 
 The mark, the word and the start animation live in `src/shell/brand` (shape and colors in `mark.ts`). Rust `#e0613a`, hot `#ffe2ad`, paper `#f3f1ee` on `#161616`, only inside the logo and the app icon: they are not theme colors. The first start plays RusticStack and then Vanish (5.6 s, any key or click skips); later starts a 0.35 s version that takes no input; with reduced motion the first start shows the finished picture and later starts nothing.
 
-## Differences from the web app
+## Limits
 
 - Zoom changes text size only (NSH has no window zoom), so spacing keeps its points.
 - Scroll bars are drawn by NSH at 6 points and show while scrolling.

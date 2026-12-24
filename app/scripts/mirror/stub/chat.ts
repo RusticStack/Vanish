@@ -105,7 +105,7 @@ export interface ChatLine {
   agent?: ChatAgent | null;
   signIn?: ChatSignIn | null;
 }
-export interface ChatSignIn { server: string; place: string; requested: boolean }
+export interface ChatSignIn { server: string; icon?: string | null; place: string; requested: boolean }
 export type ChatWithoutSignIn = "turnOff" | "isOff" | "doNotAsk" | "nothing";
 export interface ChatFailure {
   label: string;
@@ -216,9 +216,15 @@ export interface ChatPlan {
   streaming: boolean;
   foldable: boolean;
 }
+export interface ChatPagePicture {
+  attachment: string;
+  width: number;
+  height: number;
+}
 export interface ChatPage {
   attachment: string;
   title: string;
+  pictures: ChatPagePicture[];
 }
 export interface ChatApp {
   server: string;
@@ -445,6 +451,10 @@ export interface ChatPromptContext {
   quote?: ChatQuote | null;
 }
 export interface ChatQuote { server: string | null; thread: string; message: string; text: string; before: string; after: string; comment: string | null }
+export interface ChatCopied { text: string; html: string }
+export interface ChatCitation { environmentId: string; threadId: string; messageId: string; text: string; start: number; end: number; prefix: string; suffix: string }
+export interface ChatReported { threadId: string; environmentId?: string | null; title: string }
+export interface ChatReply { id: string; label: string; itemId: string; citation: ChatCitation; subagents: (ChatReported)[] }
 export interface ChatMark {
   key: string;
   text: string;
@@ -744,6 +754,17 @@ export class ChatFeed {
     return marked === text ? null : marked;
   }
   quote(_address: string): ChatQuote | null { return null; }
+  /** Null: copied as it is shown. */
+  copied(_text: string, _selected: string, _near: number | null, _math: boolean): ChatCopied | null { return null; }
+  cite(message: string, _text: string, selected: string, _near: number | null): string | null {
+    return `[Assistant quote](vanish-citation://v1/stub/queue/${encodeURIComponent(message)}?${["text=" + encodeURIComponent(selected), "start=0", "end=" + selected.length, "prefix=", "suffix="].join("&")})`;
+  }
+  reply(message: string): ChatReply | null {
+    const text = this.text(message)?.slice(0, 300);
+    if (!text) return null;
+    const citation = { environmentId: "stub", threadId: "queue", messageId: message, text, start: 0, end: text.length, prefix: "", suffix: "" };
+    return { id: `response_${message.replace(/[^a-z0-9_-]+/gi, "-")}`, label: text.replace(/\s+/g, " ").slice(0, 64), itemId: message, citation, subagents: [] };
+  }
   linkedChat(_address: string): ChatLinked | null { return null; }
   async signIn(_name: string, _place: string): Promise<string | null> { return "https://example.com/approve"; }
   async finishSignIn(_name: string, _place: string, _address: string) {}
@@ -848,6 +869,7 @@ function events(): ChatRow[] {
         { id: "c4", kind: "thread", label: "Seed the database", title: "Seed the database with sample orchards", target: "t-6", loose: false },
       ],
     }),
+    { kind: "agents", data: { group: "failed", hidden: 0, open: true, agents: [agent("a5", "Update the docs", { state: "failed", detail: "The page does not exist." })] } },
     prompt("p-steer", "Stop at the first failure.", { delivery: { steer: true, note: "waiting to be read", failed: false, hint: "The agent reads it at its next step." } }),
     prompt("p-failed", "And now the other one.", { delivery: { steer: false, note: "Not sent", failed: true, hint: "The server did not answer." } }),
     prompt("p-agent", "The migration is ready.\n\nI changed **three** files and ran the tests.", { author: "agent", sender: { thread: "flaky", title: "Migrate the store" }, summary: "The migration is ready." }),
@@ -864,7 +886,6 @@ function events(): ChatRow[] {
       agent("a1", "Read the old parser", { detail: "Reading src/parser.rs" }),
       agent("a2", "Port the tests", { needs: "Needs approval" }),
       agent("a3", "Measure the start", { provider: "codex", state: "completed", detail: "412 ms before, 38 ms after", endedAt: Date.now() }),
-      agent("a4", "Update the docs", { state: "failed", detail: "The page does not exist." }),
     ] } },
     { kind: "images", data: { images: [{ path: "C:/work/harbor-api/shots/before.png", pending: false, width: 800, height: 600 }, { path: "C:/work/harbor-api/shots/after.png", pending: false, width: 800, height: 600 }] } },
     marker("minimize-2", "Context compacted", { detail: "182k → 24k tokens" }),

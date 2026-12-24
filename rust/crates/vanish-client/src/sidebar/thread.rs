@@ -1,5 +1,4 @@
-//! What the list needs to know of one thread, read from its record once per build
-//! (`models.ts`, `threadStatus.ts`).
+//! What the list needs to know of one thread, read from its record once per build.
 
 use crate::contracts::{
     DateTimeUtc, OrchestrationV2AppThreadLineageRelationshipToParent as Relationship,

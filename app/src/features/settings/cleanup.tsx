@@ -9,7 +9,7 @@ import { serverBound } from "./bound";
 import { bytesText } from "./bytes";
 import type { Entry } from "./catalogue/types";
 import { SettingRow } from "./row";
-import { serverName } from "./scope";
+import { serverInText, serverName } from "./scope";
 import { serverValue, serversInView } from "./servers";
 import { settingsData } from "./source";
 
@@ -59,7 +59,7 @@ function LastRun(props: { server: string; run: CleanupRun }) {
           variant="ghost-muted"
           size="sm"
           icon={open() ? "chevron-down" : "chevron-right"}
-          label={serversInView().length > 1 ? `Last run on ${serverName(props.server)}` : "Last run"}
+          label={serversInView().length > 1 ? `Last run on ${serverInText(props.server)}` : "Last run"}
           class="aria-expanded:bg-transparent hover:bg-accent"
           expanded={open()}
           onPress={() => open.update((value) => !value)}
@@ -111,7 +111,7 @@ export function DeleteNowRow(props: { entry: Entry }) {
   const running = signal(false);
   const run = async () => {
     running.set(true);
-    await Promise.all(connected().map((server) => attempt(`Could not clean up on ${serverName(server)}`, settingsData().Cleanup.run(server))));
+    await Promise.all(connected().map((server) => attempt(`Could not clean up on ${serverInText(server)}`, settingsData().Cleanup.run(server))));
     running.set(false);
   };
   return (

@@ -60,7 +60,7 @@ pub(crate) use models::{
 };
 pub use next::NextChats;
 pub use notices::{Action, Detail, Notice, Tone, blocked, notices};
-pub use queue::{QueuedMessage, SendNow, queue, send_now};
+pub use queue::{QueuedMessage, SendNow, Written, queue, send_now, waiting};
 pub use records::{
     DraftContext, LinkedThread, draft_of, linked_threads, message_text, thread_link, title_seed,
 };
@@ -71,9 +71,9 @@ pub use requests::{
 };
 pub use secrets::{MAX_SECRET, PastedKey, check_secret, pasted_keys};
 pub use send::{
-    Outgoing, OutgoingTarget, RequestAnswer, Sending, answer_request, answer_secret, edit_queued,
-    fork, implement_plan, implement_plan_in_new_chat, keep_secret, resume, secure_text, send,
-    send_queued, set_selection, start_side_chat, waits_for,
+    Outgoing, OutgoingTarget, QueuedEdit, RequestAnswer, Sending, answer_request, answer_secret,
+    edit_queued, fork, implement_plan, implement_plan_in_new_chat, keep_secret, resume,
+    secure_text, send, send_queued, set_selection, start_side_chat, waits_for,
 };
 pub use stash::{MAX_STASHED, Stashed, put_aside, read_stash, take_back};
 pub use suggest::{

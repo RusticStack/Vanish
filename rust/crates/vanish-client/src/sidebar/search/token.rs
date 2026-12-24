@@ -1,4 +1,4 @@
-//! How well one word of a query fits a text (`matchToken` in `paletteSearch.ts`).
+//! How well one word of a query fits a text.
 
 use super::text::{Field, has_letter, is_alnum, is_punctuation, units};
 

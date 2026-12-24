@@ -1,5 +1,4 @@
-//! What rows, group headings and folders say about their threads (`threadStatus.ts`,
-//! `SidebarThreadRow.tsx`, `SidebarThreadGroup.tsx`).
+//! What rows, group headings and folders say about their threads.
 
 use super::model::{Dot, Millis, RowStatus};
 use super::thread::{Standing, Thread};

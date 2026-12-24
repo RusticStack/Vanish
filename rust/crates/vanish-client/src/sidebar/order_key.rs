@@ -1,4 +1,4 @@
-//! The keys that hold hand-made places in Pinned and Active (`pinOrderKey.ts`).
+//! The keys that hold hand-made places in Pinned and Active.
 //!
 //! A key is letters a to z, compared as text. A leading `0` puts it in a tier before every key a
 //! person arranged: the Active section gives threads nobody moved such a key from their time.
@@ -93,7 +93,7 @@ pub(crate) fn spread(count: usize) -> Vec<String> {
     }
     (1..=count)
         .map(|index| {
-            // In floats as the original computes it; the space stays far below 2^53.
+            // In floats, as the recorded keys were computed; the space stays far below 2^53.
             let mut value = (space as f64 / (count + 1) as f64 * index as f64 + 0.5).floor() as i64;
             if value % BASE == 0 {
                 value += 1;

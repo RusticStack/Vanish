@@ -1,5 +1,3 @@
-//! Types of `packages/contracts/src/orchestrationProject.ts`.
-
 use crate::check::{self, Rule};
 use crate::de;
 #[allow(unused_imports)]

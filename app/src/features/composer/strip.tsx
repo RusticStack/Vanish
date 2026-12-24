@@ -1,9 +1,10 @@
 // The line under a new chat's composer: which machine, folder and branch it starts on.
 import { cleanup, effect, signal, Text, untracked, View } from "nsh";
 import { Button, Dialog, Icon, Menu, type MenuEntry } from "../../ui";
-import { attempt, draft, draftContexts, draftKey, findProject, findThread, moveContexts, moveDraft, registerCommands, replace } from "../../shell/api";
+import { draft, draftContexts, draftKey, findProject, findThread, registerCommands } from "../../shell/api";
 import { BranchPicker, WorkspacePicker } from "../../shell/git";
 import { AddProjectDialog } from "../../shell/projects";
+import { moveNewChat } from "../../shell/unsent";
 import type { Composing, Machine, Target } from "./data";
 import { PermissionMenu } from "./footer";
 import { hasKeys } from "./state";
@@ -21,18 +22,14 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
   const project = () => findProject(props.target.server, props.target.projectId)?.title ?? "This project";
 
   // What is written goes along.
-  const move = async (server: string, projectId: string | null) => {
-    const to: Target = { chat: null, server, projectId };
-    if (!(await attempt("Could not take the attachments along", props.data.moveTo(to)))) return;
-    moveContexts(draftKey(props.target), draftKey(to));
-    moveDraft(draftKey(props.target), draftKey(to));
-    moved = draftKey(to);
-    replace({ name: "draft", server, projectId });
+  const move = (server: string, projectId: string | null) => {
+    moved = draftKey({ chat: null, server, projectId });
+    void moveNewChat(props.target, { server, projectId });
   };
   const choose = (machine: Machine) => {
     if (machine.server === props.target.server) return;
     if (props.target.projectId !== null && machine.projectId === null) missing.set(machine);
-    else void move(machine.server, machine.projectId);
+    else move(machine.server, machine.projectId);
   };
   const close = () => {
     missing.set(null);
@@ -110,7 +107,7 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
         server={missing()?.server}
         onAdded={(added) => {
           close();
-          void move(added.server, added.projectId);
+          move(added.server, added.projectId);
         }}
         onClose={close}
       />
@@ -119,7 +116,7 @@ function MachineMenu(props: { target: Target; data: Composing; onClosed: () => v
 }
 
 /** Under a chat that has begun it only names the place; the branch can still change. */
-export function Strip(props: { target: Target; data: Composing; onClosed: () => void }) {
+export function Strip(props: { target: Target; data: Composing; several: boolean; onClosed: () => void }) {
   const { chat, server } = props.target;
   const projectId = () => (chat ? (findThread(chat)?.projectId ?? null) : props.target.projectId);
   const machine = () => (props.data.machines().length > 1 ? props.data.machines().find((one) => one.server === server) : undefined);
@@ -137,7 +134,15 @@ export function Strip(props: { target: Target; data: Composing; onClosed: () => 
       ) : (
         <MachineMenu target={props.target} data={props.data} onClosed={props.onClosed} />
       )}
-      <If when={projectId()}>{(project) => <WorkspacePicker chat={chat} server={server} projectId={project()} layout="composer" onClose={props.onClosed} />}</If>
+      <If
+        when={props.several}
+        else={<If when={projectId()}>{(project) => <WorkspacePicker chat={chat} server={server} projectId={project()} layout="composer" onClose={props.onClosed} />}</If>}
+      >
+        <View class="flex-row items-center gap-1.5 px-1.5">
+          <Icon name="folder-git-2" size="sm" />
+          <Text class="text-xs text-muted-foreground">New worktree for each model</Text>
+        </View>
+      </If>
       <View class="flex-1" />
       <If when={projectId()}>{(project) => <BranchPicker chat={chat} server={server} projectId={project()} layout="composer" onClose={props.onClosed} />}</If>
       {chat ? null : <PermissionMenu data={props.data} size="xs" disabled={false} onClosed={props.onClosed} />}

@@ -7,7 +7,7 @@ import type { Composing, Goal, Notice, QueuedMessage } from "./data";
 
 const FOLDED = 2;
 
-function QueueRow(props: { message: QueuedMessage; server: string; first: boolean; last: boolean; editing: boolean; disabled: boolean; onMove: (step: 1 | -1) => void; onSend: () => void; onEdit: () => void; onRemove: () => void }) {
+function QueueRow(props: { message: QueuedMessage; server: string; first: boolean; last: boolean; editing: boolean; editable: boolean; disabled: boolean; onMove: (step: 1 | -1) => void; onSend: () => void; onEdit: () => void; onRemove: () => void }) {
   const over = signal(false);
   const actions = () => over() || props.editing || props.first;
   return (
@@ -51,7 +51,7 @@ function QueueRow(props: { message: QueuedMessage; server: string; first: boolea
           disabled={props.disabled || props.message.held !== null}
           onPress={props.onSend}
         />
-        <Button variant="ghost-muted" size="icon-xs" icon="pencil" accessibilityLabel="Edit" hint="Edit in the message field" keys={props.last ? shortcutFor("thread.editQueuedMessage") : undefined} disabled={props.disabled || props.editing} onPress={props.onEdit} />
+        <Button variant="ghost-muted" size="icon-xs" icon="pencil" accessibilityLabel="Edit" hint={props.editable || props.editing ? "Edit in the message field" : "Save or cancel the message you are editing first"} keys={props.last ? shortcutFor("thread.editQueuedMessage") : undefined} disabled={props.disabled || !props.editable} onPress={props.onEdit} />
         <Button variant="ghost-muted" size="icon-xs" icon="x" accessibilityLabel="Remove from queue" hint="Remove from queue" disabled={props.disabled} onPress={props.onRemove} />
       </View>
     </View>
@@ -88,6 +88,7 @@ export function Queue(props: { data: Composing; server: string; editing: string 
                   first={index() === 0}
                   last={index() === messages().length - 1}
                   editing={props.editing === message().runId}
+                  editable={props.editing === null}
                   disabled={busy() || message().saving || !props.data.connected()}
                   onMove={(step) => move(index(), step)}
                   onSend={() => void run("Could not send the message", () => props.data.sendQueued(message().runId))}

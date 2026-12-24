@@ -1,4 +1,4 @@
-//! The sizes a page can have (`packages/shared/src/previewViewport.ts`).
+//! The sizes a page can have.
 
 use vanish_contracts::{
     PreviewAutomationResizeInput, PreviewAutomationResizeInputMode,

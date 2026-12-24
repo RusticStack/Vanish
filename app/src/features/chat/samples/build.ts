@@ -26,6 +26,7 @@ export interface Turn {
 }
 
 const THREAD = "sample-thread";
+const SESSION = "sample-provider-thread";
 const START = Date.parse("2026-12-23T09:00:00Z");
 const iso = (at: number) => new Date(at).toISOString();
 
@@ -83,7 +84,26 @@ export function chatOf(turns: readonly Turn[]): string {
   const attempts: Json[] = [];
   const nodes: Json[] = [];
   const items: Json[] = [];
+  const providerTurns: Json[] = [];
+  const checkpoints: Json[] = [];
   let at = START;
+  // Where a rewind can go back to.
+  const checkpoint = (ordinal: number, runId: string | null) =>
+    checkpoints.push({
+      id: `checkpoint-${ordinal}`,
+      threadId: THREAD,
+      scopeId: "sample-scope",
+      runId,
+      nodeId: `node-${ordinal}`,
+      parentCheckpointId: null,
+      ordinalWithinScope: ordinal,
+      appRunOrdinal: ordinal || null,
+      ref: `refs/vanish/sample/${ordinal}`,
+      status: "ready",
+      files: [],
+      capturedAt: iso(at),
+    });
+  checkpoint(0, null);
   turns.forEach((turn, index) => {
     const ordinal = index + 1;
     const runId = `run-${ordinal}`;
@@ -152,14 +172,26 @@ export function chatOf(turns: readonly Turn[]): string {
       attemptOrdinal: 1,
       rootNodeId: nodeId,
       providerInstanceId: "codex",
-      providerThreadId: "sample-provider-thread",
-      providerTurnId: null,
+      providerThreadId: SESSION,
+      providerTurnId: `turn-${ordinal}`,
       reason: "initial",
       status,
       startedAt: iso(at),
       completedAt: ended,
     });
+    providerTurns.push({
+      id: `turn-${ordinal}`,
+      providerThreadId: SESSION,
+      nodeId,
+      runAttemptId: `attempt-${ordinal}`,
+      nativeTurnRef: null,
+      ordinal,
+      status,
+      startedAt: iso(at),
+      completedAt: ended,
+    });
     at += (seconds + 240) * 1000;
+    if (ended) checkpoint(ordinal, runId);
   });
   return JSON.stringify({
     thread: {
@@ -175,7 +207,7 @@ export function chatOf(turns: readonly Turn[]): string {
       branch: null,
       worktreePath: null,
       pullRequests: [],
-      activeProviderThreadId: null,
+      activeProviderThreadId: SESSION,
       lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: THREAD },
       forkedFrom: null,
       createdAt: iso(START),
@@ -193,14 +225,32 @@ export function chatOf(turns: readonly Turn[]): string {
     nodes,
     subagents: [],
     providerSessions: [],
-    providerThreads: [],
-    providerTurns: [],
+    providerThreads: [
+      {
+        id: SESSION,
+        driver: "codex",
+        providerInstanceId: "codex",
+        providerSessionId: "sample-session",
+        appThreadId: THREAD,
+        ownerNodeId: null,
+        nativeThreadRef: null,
+        nativeConversationHeadRef: null,
+        status: "idle",
+        firstRunOrdinal: turns.length ? 1 : null,
+        lastRunOrdinal: turns.length || null,
+        handoffIds: [],
+        forkedFrom: null,
+        createdAt: iso(START),
+        updatedAt: iso(at),
+      },
+    ],
+    providerTurns,
     runtimeRequests: [],
     messages: [],
     plans: [],
     turnItems: items.map((row) => row.item),
     checkpointScopes: [],
-    checkpoints: [],
+    checkpoints,
     contextHandoffs: [],
     contextTransfers: [],
     visibleTurnItems: items,

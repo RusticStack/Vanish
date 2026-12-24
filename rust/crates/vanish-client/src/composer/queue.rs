@@ -5,6 +5,10 @@ use vanish_contracts::{
     OrchestrationV2RunStatus as RunStatus,
 };
 
+use serde_json::Value;
+
+use super::models::Selection;
+use super::records::draft_of;
 use super::turn::{active_run, compacts, session, steers, stop_request};
 use crate::chat::{ChatData, Message, Run};
 use crate::{ChatSnapshot, Id, Threads};
@@ -114,6 +118,34 @@ fn way(data: &ChatData, run: &Run) -> Result<SendNow, &'static str> {
     }
     Ok(SendNow::Steer {
         target: active.id.as_str().into(),
+    })
+}
+
+/// A waiting message as it was written.
+pub struct Written {
+    pub text: String,
+    /// What stands beside the text, as a draft keeps it.
+    pub contexts: Vec<Value>,
+    pub attachments: Vec<ChatAttachment>,
+    /// The model it waits with.
+    pub selection: Selection,
+}
+
+/// A waiting message to edit; none when it no longer waits.
+#[must_use]
+pub fn waiting(data: &ChatData, run: &str) -> Option<Written> {
+    let run = queued(data)
+        .into_iter()
+        .find(|queued| queued.id.as_str() == run)?;
+    let message = message(data, run)?;
+    let records = message.context.as_ref();
+    let records = records.map_or(&[][..], |context| &context.records);
+    let (text, contexts) = draft_of(&message.text, records);
+    Some(Written {
+        text,
+        contexts,
+        attachments: message.attachments.clone(),
+        selection: Selection::read(&run.model_selection),
     })
 }
 

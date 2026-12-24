@@ -1,4 +1,4 @@
-//! Which address a text means (`packages/shared/src/preview.ts`).
+//! Which address a text means.
 
 use std::sync::LazyLock;
 

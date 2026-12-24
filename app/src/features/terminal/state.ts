@@ -1,7 +1,7 @@
 // The terminals each chat has open, in the drawer and in the right panel. Kept while the app
 // runs; the drawers also in the app's storage, so that tabs and splits are there again.
-import { signal, Storage, untracked } from "nsh";
-import type { TerminalCommand } from "vanish-native";
+import { cleanup, signal, Storage, untracked } from "nsh";
+import { TerminalList, type TerminalCommand } from "vanish-native";
 import { chatKey, client, findThread, focusRegion, navigate, onPanelsOf, remembered, route, setTerminalOpen, type ChatRef } from "../../shell/api";
 import { newChat } from "../../shell/new-chat";
 import { add, EMPTY, terminalsOf, type Layout } from "./layout";
@@ -69,6 +69,20 @@ export function change(key: string, next: (layout: Layout) => Layout) {
   if (map.size > LIMIT) map.delete(map.keys().next().value!);
   layouts.set(map);
   if (!key.includes("#")) Storage.setItem(STORED, JSON.stringify(drawers())).catch((error) => console.warn("the open terminals could not be saved", error));
+}
+
+let last: { place: string; list: TerminalList } | null = null;
+
+/** The server's list for an area on screen. The one of the last area goes on without it, so that
+ *  its terminals are there at once when it only was hidden. */
+export function listFor(home: Home, place: string): TerminalList {
+  const list = last?.place === place ? last.list : new TerminalList(home.server, home.thread);
+  if (last?.list === list) last = null;
+  cleanup(() => {
+    last?.list.dispose();
+    last = { place, list };
+  });
+  return list;
 }
 
 /** The terminals of a chat that the right panel shows. */
