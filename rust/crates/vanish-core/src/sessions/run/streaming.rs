@@ -229,7 +229,10 @@ impl Scan {
             from += 1;
             self.line_start = from;
         }
-        while let Some(found) = bytes[from..].iter().position(|b| matches!(b, b'\n' | b'\r')) {
+        while let Some(found) = bytes[from..]
+            .iter()
+            .position(|b| matches!(b, b'\n' | b'\r'))
+        {
             let mut newline = from + found;
             let line = text[self.line_start..newline].trim_end_matches([' ', '\t', '\r']);
             if bytes[newline] == b'\r' && bytes.get(newline + 1) == Some(&b'\n') {
@@ -282,7 +285,12 @@ impl Scan {
                 }
                 Some(_) => {}
             }
-        } else if let Some(found) = self.fence.is_none().then(|| list_item_fence(line)).flatten() {
+        } else if let Some(found) = self
+            .fence
+            .is_none()
+            .then(|| list_item_fence(line))
+            .flatten()
+        {
             self.fence = Some(found);
             self.title_awaiting_content = false;
         } else if self.fence.is_some() {
@@ -303,9 +311,9 @@ impl Scan {
         if self.fence.is_none() && self.line_start > 0 && !self.title_awaiting_content {
             let line = &self.text[self.line_start..];
             let line = line.split(['\n', '\r']).next().unwrap_or_default();
-            if list_item_start(line).is_some_and(|rest| {
-                !rest.trim_start_matches([' ', '\t', '\r']).is_empty()
-            }) {
+            if list_item_start(line)
+                .is_some_and(|rest| !rest.trim_start_matches([' ', '\t', '\r']).is_empty())
+            {
                 return Some(self.line_start);
             }
         }
@@ -488,9 +496,8 @@ impl UsageCheckpoints {
         // inherits them from the stored row.
         let held_turn = self.pending_turn().map(|held| held.id.clone());
         let pending = self.pending.take();
-        let flush = pending.filter(|_| {
-            held_turn.is_some_and(|id| id != turn.id) || turn.token_usage.is_none()
-        });
+        let flush = pending
+            .filter(|_| held_turn.is_some_and(|id| id != turn.id) || turn.token_usage.is_none());
         self.previous = Some(turn.clone());
         self.deadline = Some(now + CHECKPOINT);
         Offer::Write(flush)
@@ -516,6 +523,9 @@ mod tests {
         assert_eq!(ready("**Title**\n\nbody"), "");
         assert_eq!(ready("a\n\n```\ncode\n\n- not a list\n"), "a\n\n");
         assert_eq!(ready("```\ncode\n```\nafter"), "```\ncode\n```\n");
-        assert_eq!(ready("```npm test``` runs\r\n\r\nx"), "```npm test``` runs\r\n\r\n");
+        assert_eq!(
+            ready("```npm test``` runs\r\n\r\nx"),
+            "```npm test``` runs\r\n\r\n"
+        );
     }
 }

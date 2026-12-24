@@ -17,6 +17,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 use vanish_contracts::lit;
 use vanish_contracts::{
+    OrchestrationSearchThreadsError as SearchThreadsError,
+    OrchestrationV2SearchThreadsResult as SearchThreadsResult,
     OrchestrationV2CommandOutputError as CommandOutputError,
     OrchestrationV2GetShellSnapshotError as ShellError,
     OrchestrationV2GetThreadProjectionError as ProjectionError,
@@ -38,6 +40,7 @@ const SUBSCRIBE_PROMPT_SUGGESTION: &str = "orchestration.subscribePromptSuggesti
 const SUBSCRIBE_ATTENTION: &str = crate::model::SUBSCRIBE_ATTENTION_METHOD;
 const GET_THREAD_PROJECTION: &str = "orchestration.getThreadProjection";
 const GET_TURN_ITEM: &str = "orchestration.getTurnItem";
+const SEARCH_THREADS: &str = "orchestration.searchThreads";
 const SEARCH_THREAD: &str = "orchestration.searchThread";
 const SEARCH_THREAD_STREAM: &str = "orchestration.searchThreadStream";
 const GET_OLDER_SETTLED: &str = "orchestration.getOlderSettledThreads";
@@ -77,6 +80,7 @@ impl CoreStreams {
         SUBSCRIBE_ATTENTION,
         GET_THREAD_PROJECTION,
         GET_TURN_ITEM,
+        SEARCH_THREADS,
         SEARCH_THREAD,
         SEARCH_THREAD_STREAM,
         GET_OLDER_SETTLED,
@@ -158,6 +162,24 @@ impl CoreStreams {
         }
     }
 
+    async fn attention<O: Outlet>(&self, payload: &str, out: &mut O) -> Result<Exit, Failure> {
+        let input: crate::model::AttentionInput = decoded(payload)?;
+        match attention::subscribe(&self.env.store, input, out).await {
+            Ok(()) | Err(Stop::Gone) => Ok(Exit::void()),
+            Err(stop) => {
+                let error = match stop {
+                    Stop::Failed(error) => error,
+                    _ => Error::DomainEventStream,
+                };
+                Ok(Exit::fail(&ShellError {
+                    tag: lit::OrchestrationV2GetShellSnapshotError,
+                    message: "Failed while streaming attention".to_owned(),
+                    cause: Some(cause(&error)),
+                }))
+            }
+        }
+    }
+
     async fn command_output<O: Outlet>(
         &self,
         payload: &str,
@@ -233,6 +255,33 @@ impl CoreStreams {
                         let message = "Failed to load turn item".to_owned();
                         self.projection_exit(&thread_id, message, &error)
                     }
+                })
+            }
+            SEARCH_THREADS => {
+                let input: vanish_contracts::OrchestrationV2SearchThreadsInput = decoded(payload)?;
+                // Older settled threads are never left out of the shell, so their rows are
+                // not asked for again.
+                let found = if input.titles_only == Some(true) {
+                    Ok(SearchThreadsResult {
+                        matches: Vec::new(),
+                        snapshot_sequence: None,
+                        threads: None,
+                    })
+                } else {
+                    let limit = input.limit.unwrap_or(50).min(200);
+                    let limit = usize::try_from(limit).unwrap_or(50);
+                    self.read(move |conn| {
+                        let projects = input.project_ids.as_deref();
+                        crate::read::search_threads(conn, &input.query, limit, projects)
+                    })
+                    .await
+                };
+                found.map(|found| Exit::success(&found)).map_err(|error| {
+                    Failure::Declared(Exit::fail(&SearchThreadsError {
+                        tag: lit::OrchestrationSearchThreadsError,
+                        message: "Failed to search threads".to_owned(),
+                        cause: Some(cause(&error)),
+                    }))
                 })
             }
             SEARCH_THREAD | SEARCH_THREAD_STREAM => {
@@ -330,6 +379,7 @@ impl CoreStreams {
         let answered = match tag {
             SUBSCRIBE_THREAD => self.thread(payload, out).await,
             SUBSCRIBE_SHELL => self.shell(payload, out).await,
+            SUBSCRIBE_ATTENTION => self.attention(payload, out).await,
             SUBSCRIBE_COMMAND_OUTPUT => self.command_output(payload, out).await,
             SUBSCRIBE_PROMPT_SUGGESTION => {
                 match decoded::<vanish_contracts::OrchestrationV2SubscribePromptSuggestionInput>(

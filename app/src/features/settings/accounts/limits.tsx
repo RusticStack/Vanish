@@ -14,13 +14,11 @@ export function LimitRow(props: { window: UsageWindow; now: number }) {
     <View class="gap-1.5 px-4 py-2" accessibilityLabel={`${props.window.label}: ${used()}% used. ${resetText(props.window.resetsAt, props.now) ?? ""}`}>
       <View class="flex-row items-center gap-3">
         <Text class="min-w-0 flex-1 text-sm text-foreground truncate">{props.window.label}</Text>
-        {used() >= 90 ? <Icon name="triangle-alert" size="sm" tone="warning" /> : null}
+        <If when={used() >= 90}><Icon name="triangle-alert" size="sm" tone="warning" /></If>
         <Text class="text-sm font-medium text-foreground">{`${used()}% used`}</Text>
       </View>
       <Progress accessibilityLabel={`${props.window.label} used`} value={used()} tone={tone(used())} />
-      {resetText(props.window.resetsAt, props.now) ? (
-        <Text class="text-xs text-muted-foreground">{resetText(props.window.resetsAt, props.now)}</Text>
-      ) : null}
+      <If when={resetText(props.window.resetsAt, props.now)}>{(text) => <Text class="text-xs text-muted-foreground">{text()}</Text>}</If>
     </View>
   );
 }

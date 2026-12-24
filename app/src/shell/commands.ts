@@ -21,8 +21,8 @@ const registry = scopedRegistry<Command>();
  * Adds commands until the returned function is called or the component that added
  * them goes away. Of two with one id, the newer of the window in front runs.
  */
-export function registerCommands(commands: readonly Command[]) {
-  return registry.add(commands.map((command) => [command.id, command] as const));
+export function registerCommands(commands: readonly Command[], live?: () => boolean) {
+  return registry.add(commands.map((command) => [command.id, command] as const), live);
 }
 
 /** The command an id runs now, if there is one and it is enabled. Reactive. */

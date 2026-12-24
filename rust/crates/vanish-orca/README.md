@@ -4,13 +4,16 @@ Moving over from Orca ADE ("Moving over from Orca" in DECISIONS.md). A new featu
 Read only: nothing of Orca's or a vendor's is written, and no login file is opened.
 
 - `scan(ScanOptions)`: accounts, SSH servers, projects with worktrees, chats, what was left out and why.
-- `apply(&Scan, &Choices, &impl Host)`: each item is looked up before it is added, so a repeated or
-  interrupted import only adds what is missing. An imported chat is brought up to date when its
-  transcript is newer and it has not run in Vanish. Returns a per-item report.
+- `known(&Scan, &impl Host)`: which of these Vanish has, and which the user removed there.
+- `apply(&Scan, &OrcaChoices, &impl Host, done)`: each item is looked up before it is added, so a
+  repeated or interrupted import only adds what is missing. An imported chat is brought up to date
+  when its transcript is newer and it has not run in Vanish. What the user removed in Vanish stays
+  out until it is chosen by name. `done` gets a report per item; dropping the future stops the
+  import after a whole step. SSH servers are not touched: the desktop app keeps them itself.
 - `read_history(provider, path, &Models)`: the last 200 messages (first request kept), bounded, with
   the last model and reasoning level (absent when the model is not in `Models`: the manifest plus
   what a program lists itself). Orca's own notes are removed from prompts where clearly marked.
-- `wire`: the shapes of the import screen, to move into `vanish-contracts`.
+- `OrcaScan::from(&Scan)`: what the import screen gets (`vanish-contracts`).
 - `clean_environment`: what a vendor program should be started with.
 
 ## Continuing a chat
@@ -19,21 +22,22 @@ Read only: nothing of Orca's or a vendor's is written, and no login file is open
 | --- | --- | --- |
 | Claude Code | Agent SDK `resume` (copy: `forkSession`) | `cwd`; the config folder holding the session. Account folders link `projects` to `~/.claude`, so any account can resume. For the default account leave `CLAUDE_CONFIG_DIR` unset. |
 | Codex | app-server `thread/resume` (copy: `thread/fork`) | the `CODEX_HOME` holding the rollout. |
-| Antigravity | ACP `session/resume` (else `session/load`) on `agy acp --gemini-dir … --app-data-dir …` | that pair of folders; no fork exists. Not verified against `agy`. |
+| Antigravity | ACP `session/resume` (else `session/load`) on `agy acp --gemini-dir … --app-data-dir …` | that pair of folders. A copy is `session/fork`: `agy` has it since 1.5.23 and announces it in its `initialize` answer (Vanish needs 1.5.30). |
 
 Shown but not continued: the folder is gone or unknown, a thread only in Orca's own Codex home,
 Antigravity app conversations. A chat another program has open is skipped unless a copy is chosen.
 
 Vanish must not depend on what Orca adds: `ORCA_*` and the account variables inside Orca terminals,
 hooks and wrappers under `~/.orca`, the `orca` shim on `PATH`, and Orca's copying of `settings.json`
-between account folders (settings can drift apart after the move).
+between account folders (settings can drift apart after the move). Accounts in Orca's data folder
+(`Account::in_orca_folder`) are used where they are. Orca's uninstaller leaves that folder; removing
+an account in Orca, or the folder by hand, takes the sign-in with it.
 
-## The core provides (`Host`)
+## The server provides (`Host`)
 
-`find`, `add_account`, `add_server`, `add_project`, `find_chat`, `add_chat` (chat and history in one
-step, `Tx::import_thread` with `NewChat::fork`), `models`, and settings to hold the accounts' folders
-and the choices. Vendor programs are started with the chat's `cwd` and its folder from
-`Continuation`.
+`find`, `add_account`, `add_project`, `find_chat`, `models` and `add_chat` (chat and history in one
+step). `vanish-server` implements it in `host/orca.rs`. Vendor programs are started with the chat's
+`cwd` and its folder from `Continuation`.
 
 ## Check after Orca updates (tested: 1.4.320)
 
