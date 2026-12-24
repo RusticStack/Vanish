@@ -85,6 +85,7 @@ export function FileExplorer(props: {
     const folder = rust.row(path).folder;
     const whole = wholePath(props.place.path ?? "", path);
     const local = props.place.local;
+    const editors = editorEntries(props.at.server, whole, folder ? undefined : {});
     const mention = `@${folder ? `${path}/` : path}`;
     const key = draftKey({ chat: props.at.chat, server: props.at.server, projectId: props.at.projectId });
     const editors = editorEntries(props.at.server, whole, folder ? undefined : {});

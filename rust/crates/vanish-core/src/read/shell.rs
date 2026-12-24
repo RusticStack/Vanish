@@ -697,7 +697,10 @@ fn watch_tasks(pull_requests: &[Value]) -> Vec<Map<String, Value>> {
 
 /// What a thread's background work looks like once its run has ended
 /// (`orchestrationV2PendingBackgroundWork.ts`).
-#[expect(clippy::too_many_lines, reason = "one derivation, in the order of the original")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one derivation, in the order of the original"
+)]
 fn background_work(
     conn: &Connection,
     thread: &OrchestrationV2AppThread,
@@ -1023,7 +1026,8 @@ fn own_item_count(conn: &Connection, thread_id: &ThreadId) -> Result<u64, Error>
     )?;
     let rolled_back = count(
         conn,
-        "SELECT COUNT(*) FROM runs r JOIN items i ON i.run_id = r.id
+        // Runs outermost: few were rewound, and a long thread has thousands of items.
+        "SELECT COUNT(*) FROM runs r CROSS JOIN items i ON i.run_id = r.id
          WHERE r.thread_id = ?1 AND r.status = 'rolled_back' AND i.thread_id = ?1",
         [thread_id.as_str()],
     )?;
@@ -1216,7 +1220,10 @@ pub(crate) struct Items {
 }
 
 /// The shell row of `thread`. The items are counted when they are not `known`.
-#[expect(clippy::too_many_lines, reason = "one field after another, in contract order")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one field after another, in contract order"
+)]
 pub(crate) fn derive(
     conn: &Connection,
     thread: &OrchestrationV2AppThread,

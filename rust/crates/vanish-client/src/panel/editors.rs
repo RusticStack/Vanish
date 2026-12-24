@@ -61,15 +61,8 @@ pub fn is_remote(editor: EditorId) -> bool {
     !matches!(known(editor).1, Remote::No)
 }
 
-/// A line and a column of a file, from 1.
+/// A line and a column of a file, from 1. A folder has none.
 pub type Place = Option<(u64, u64)>;
-
-/// What a path names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Opened {
-    Folder,
-    File(Place),
-}
 
 /// What opens a path.
 #[derive(Debug, Clone, PartialEq)]
@@ -119,13 +112,10 @@ pub fn open(
     server: &ServerSnapshot,
     editor: EditorId,
     path: &str,
-    what: Opened,
+    is_file: bool,
+    place: Place,
 ) -> Result<Open, String> {
     if server.this_machine {
-        let place = match what {
-            Opened::Folder => None,
-            Opened::File(place) => place,
-        };
         return Ok(Open::Ask(LaunchEditorInput {
             cwd: path.to_owned(),
             editor,
@@ -139,17 +129,13 @@ pub fn open(
     }
     let route = route(server).ok_or_else(|| format!("No SSH route to {}.", server.label))?;
     // Only a position tells a file from a folder there.
-    let place = match what {
-        Opened::Folder => None,
-        Opened::File(place) => place.or(Some((1, 1))),
-    };
+    let place = place.or(is_file.then_some((1, 1)));
     remote_url(editor, &route.host, route.username.as_deref(), path, place)
         .map(Open::Visit)
         .ok_or_else(|| format!("{} cannot open files of another computer.", label(editor)))
 }
 
-/// The address with which an editor here opens a path of another computer over SSH; a file has a
-/// place.
+/// The address with which an editor here opens a path of another computer over SSH.
 #[must_use]
 pub fn remote_url(
     editor: EditorId,

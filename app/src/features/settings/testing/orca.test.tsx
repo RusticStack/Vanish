@@ -37,6 +37,18 @@ test("a chat that is open in Orca is only taken as a copy", async () => {
   await app.waitFor("Added as a copy. The chat in Orca stays as it is.");
 });
 
+test("without Orca the chats of the programs are taken over, an old one only when it is ticked", async () => {
+  const app = await page("orca", { orca: "programs" });
+  await app.waitFor("role:header[Take over chats]");
+  expect(app.shows("Accounts")).toBe(false);
+  await app.press("role:button[Chats of lantern]");
+  expect(app.accessibility("role:checkbox[Take the chat Try another build tool]")?.checked).toBe("false");
+  await app.press("role:checkbox[Take the chat Try another build tool]");
+  await app.press("role:button[Move over]");
+  await app.waitFor("Look again");
+  expect(app.shows("Orca is as it was")).toBe(false);
+});
+
 test("a project that is left out leaves its chats out too", async () => {
   const app = await page("orca");
   await app.waitFor("role:checkbox[Take the project orchard]");
@@ -73,12 +85,12 @@ test("addresses of accounts stay hidden, and one that Orca keeps needs a sign-in
 
 test("without Orca the page says so", async () => {
   const app = await page("orca", { orca: "absent" });
-  await app.waitFor("Orca is not on this computer");
+  await app.waitFor("Nothing to move over");
 });
 
 test("an Orca that could not be read is tried again", async () => {
   const app = await page("orca", { orca: "failed" });
-  await app.waitFor("Orca could not be read");
+  await app.waitFor("The chats could not be read");
   await app.press("role:button[Try again]");
   await app.waitFor("6 projects, 10 chats, 5 accounts and 2 servers");
 });

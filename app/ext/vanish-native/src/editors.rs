@@ -3,7 +3,7 @@
 use nsh_core::prelude::*;
 use vanish_client::ServerKey;
 use vanish_client::contracts::{EditorId, LaunchEditorInput, methods};
-use vanish_client::panel::editors::{self, Open, Opened};
+use vanish_client::panel::editors::{self, Open};
 
 use crate::live;
 
@@ -42,13 +42,13 @@ impl Editors {
             .collect())
     }
 
-    /// Opens a folder, or with `file` a file, by its whole path. Gives the address that this
-    /// computer has to open, or null when the server did it.
+    /// Opens a file or folder by its whole path. Gives the address that this computer has to
+    /// open, or null when the server did it.
     pub async fn open(
         server: String,
         path: String,
         editor: String,
-        file: bool,
+        is_file: bool,
         line: Option<u32>,
         column: Option<u32>,
     ) -> Result<Option<String>, String> {
@@ -56,16 +56,11 @@ impl Editors {
             .parse()
             .map_err(|_| "Vanish does not know this editor.".to_owned())?;
         let place = line.map(|line| (line.into(), column.unwrap_or(1).into()));
-        let what = if file {
-            Opened::File(place)
-        } else {
-            Opened::Folder
-        };
         let server = ServerKey::new(server);
         let open = live::client()
             .and_then(|client| client.server(&server))
             .ok_or_else(|| "Not connected to a server.".to_owned())
-            .and_then(|server| editors::open(&server, editor, &path, what))?;
+            .and_then(|server| editors::open(&server, editor, &path, is_file, place))?;
         match open {
             Open::Visit(address) => Ok(Some(address)),
             Open::Ask(input) => {
