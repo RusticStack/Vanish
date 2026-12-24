@@ -4,6 +4,9 @@ export const cx = (...parts: (string | false | null | undefined)[]) => parts.fil
 /** The ring every control shows when the keyboard moved the focus to it. */
 export const focusRing = "focus-visible:ring-2 focus-visible:ring-ring";
 
+/** The same for controls filled with the color of the ring: a gap keeps the two apart. */
+export const focusRingApart = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
+
 /** The press feedback of controls that look like buttons. */
 export const press = "transition duration-100 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100";
 

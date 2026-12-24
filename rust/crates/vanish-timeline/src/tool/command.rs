@@ -2143,6 +2143,7 @@ fn visible_controls(text: String) -> String {
 }
 
 /// The command as a row shows it.
-pub(crate) fn display_text(command: &str) -> String {
+#[must_use]
+pub fn display_text(command: &str) -> String {
     visible_controls(without_shell_wrapper(command))
 }

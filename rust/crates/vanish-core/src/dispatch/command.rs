@@ -5,20 +5,20 @@ use tokio::sync::OwnedMutexGuard;
 use vanish_contracts::{
     CommandId, OrchestrationV2Command as Client,
     OrchestrationV2CommandMessageDispatchDispatchMode as DispatchMode,
-    OrchestrationV2RunStatus as RunStatus,
-    OrchestrationV2ThreadForkSourcePoint as SourcePoint, RunId, ThreadId,
+    OrchestrationV2RunStatus as RunStatus, OrchestrationV2ThreadForkSourcePoint as SourcePoint,
+    RunId, ThreadId,
 };
 
 use super::context::{self, Transient};
-use vanish_setup::WorkspaceRetry;
 use super::locks::KeyedGuard;
 use super::{Dispatcher, StartQueued};
 use crate::decide::{self, Decision, View, items::TurnItemExt, metadata, policy};
 use crate::model::{
-    Command, Commit, CommandReceipt, DispatchOptions, DispatchResult, DomainEvent, Error,
-    EventExt, ReceiptStatus, Rejection, ServerCommand,
+    Command, CommandReceipt, Commit, DispatchOptions, DispatchResult, DomainEvent, Error, EventExt,
+    ReceiptStatus, Rejection, ServerCommand,
 };
 use crate::store::reads;
+use vanish_setup::WorkspaceRetry;
 
 /// What a command carries that is only known to whoever sends it.
 #[derive(Default)]
@@ -78,7 +78,9 @@ impl Dispatcher {
         self.await_source_capture(&command).await?;
         self.ensure_launch_worktree(&command).await?;
         let locked = self.lock(&command).await?;
-        let result = self.dispatch_locked(command, options, Waiting::default()).await;
+        let result = self
+            .dispatch_locked(command, options, Waiting::default())
+            .await;
         drop(locked);
         result
     }
@@ -155,7 +157,11 @@ impl Dispatcher {
                 let bound = view
                     .thread(&thread_id)?
                     .is_some_and(|thread| thread.worktree_path.is_some());
-                Ok(bound || view.live_runs(&thread_id)?.iter().any(|run| is_active(&run.status)))
+                Ok(bound
+                    || view
+                        .live_runs(&thread_id)?
+                        .iter()
+                        .any(|run| is_active(&run.status)))
             })
             .await
     }
@@ -247,7 +253,9 @@ impl Dispatcher {
             || matches!(client(command), Some(Client::ThreadMetadataUpdate(update))
                 if update.continuation.is_some());
         if message {
-            locked.keys.push(self.state.intake.lock(thread_id.as_str()).await);
+            locked
+                .keys
+                .push(self.state.intake.lock(thread_id.as_str()).await);
         }
         // Follow-up intake and Stop serialize on the parent before they take the child's lock.
         if (message || matches!(client(command), Some(Client::RuntimeRequestRespond(_))))
@@ -258,9 +266,7 @@ impl Dispatcher {
         locked.keys.push(self.lock_thread(&thread_id).await);
         let cascades = matches!(
             client(command),
-            Some(
-                Client::ThreadDelete(_) | Client::ThreadArchive(_) | Client::ThreadUnarchive(_)
-            )
+            Some(Client::ThreadDelete(_) | Client::ThreadArchive(_) | Client::ThreadUnarchive(_))
         );
         if cascades {
             let command = command.clone();
@@ -292,7 +298,10 @@ impl Dispatcher {
             .await
     }
 
-    pub(super) async fn receipt(&self, command_id: &CommandId) -> Result<Option<CommandReceipt>, Error> {
+    pub(super) async fn receipt(
+        &self,
+        command_id: &CommandId,
+    ) -> Result<Option<CommandReceipt>, Error> {
         let command_id = command_id.clone();
         self.env
             .store
@@ -336,9 +345,9 @@ impl Dispatcher {
             .env
             .store
             .read(move |conn| {
-                Ok(View::new(conn).thread(&thread_id)?.map(|thread| {
-                    (thread.runtime_mode, thread.interaction_mode)
-                }))
+                Ok(View::new(conn)
+                    .thread(&thread_id)?
+                    .map(|thread| (thread.runtime_mode, thread.interaction_mode)))
             })
             .await?;
         match thread {
@@ -549,9 +558,7 @@ impl Dispatcher {
                 return Err(Error::Dispatch {
                     command_id: command.command_id().clone(),
                     command_type: command.type_name(),
-                    cause: Some(
-                        "Conflicting receipt is not a thread command receipt.".to_owned(),
-                    ),
+                    cause: Some("Conflicting receipt is not a thread command receipt.".to_owned()),
                 });
             }
         }
@@ -582,8 +589,10 @@ impl Dispatcher {
                 setups.stop_workspace_retries(thread_id);
             }
         }
-        if matches!(server(command), Some(ServerCommand::ThreadWorkspaceMove { .. }))
-            && let Some(setups) = self.state.setups.get()
+        if matches!(
+            server(command),
+            Some(ServerCommand::ThreadWorkspaceMove { .. })
+        ) && let Some(setups) = self.state.setups.get()
         {
             setups.clear_workspace_failure(thread_id);
         }
@@ -635,10 +644,10 @@ impl Dispatcher {
         let follows_up = matches!(client(command), Some(Client::MessageDispatch(message))
             if message.steer_follow_up_of_run_id.is_some())
             || matches!(server(command), Some(ServerCommand::ThreadHandoffUpdate { expected, handoff, .. })
-                if expected.as_deref() == Some("pending")
-                    && handoff.as_deref().is_none_or(|handoff| {
-                        decide::handoff::state_name(Some(handoff)) == Some("failed")
-                    }));
+            if expected.as_deref() == Some("pending")
+                && handoff.as_deref().is_none_or(|handoff| {
+                    decide::handoff::state_name(Some(handoff)) == Some("failed")
+                }));
         if follows_up {
             let why = StartQueued {
                 latest_run_ended: true,
@@ -696,7 +705,12 @@ impl Dispatcher {
     }
 
     async fn offer_completions(&self, parent_thread_id: &ThreadId) -> Result<(), Error> {
-        match self.state.completions.get().and_then(std::sync::Weak::upgrade) {
+        match self
+            .state
+            .completions
+            .get()
+            .and_then(std::sync::Weak::upgrade)
+        {
             Some(completions) => completions.offer(parent_thread_id).await,
             None => Ok(()),
         }
