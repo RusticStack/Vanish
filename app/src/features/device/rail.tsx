@@ -56,7 +56,7 @@ export function Rail(props: {
     { label: "All devices", icon: "smartphone", onSelect: showAll },
     "separator",
     { label: "Volume up", icon: "volume-2", disabled: !live(), onSelect: () => press("volumeUp") },
-    { label: "Volume down", icon: "volume-2", disabled: !live(), onSelect: () => press("volumeDown") },
+    { label: "Volume down", icon: "volume-1", disabled: !live(), onSelect: () => press("volumeDown") },
     { label: "Power button", icon: "power", disabled: !live(), onSelect: () => press("power") },
     "separator",
     { label: "Close", icon: "x", onSelect: () => closeSurface(`${KIND}:${props.device.id}`) },
@@ -70,7 +70,7 @@ export function Rail(props: {
       <Line />
       <Menu
         placement="left"
-        trigger={<Button variant="ghost" size="icon-sm" icon="rotate-cw" accessibilityLabel="Turn the device" hint="Turn the device" />}
+        trigger={<Button variant="ghost" size="icon-sm" icon="rotate-cw-square" accessibilityLabel="Turn the device" hint="Turn the device" />}
         items={turns.map(({ value, label }) => ({ label, onSelect: () => props.onChange({ turn: value }) }))}
       />
       <Button

@@ -42,6 +42,12 @@ The messages of the emulator's gRPC are the few that are used, by hand from the 
 
 `cargo test -p vanish-device` needs no SDK: `tests/fake` is an adb server, an emulator with gRPC and a phone with scrcpy, as programs of their own. No test speaks to the adb server of the computer.
 
+`tests/live` does the same on a real emulator or phone and prints what it measured. It uses Android's settings app and sets back what it changes:
+
+```
+VANISH_TEST_DEVICE=<its id> cargo test -p vanish-device --test devices
+```
+
 ## Missing
 
 - iOS, devices of another computer over SSH, recording a video, sound: left out on purpose.

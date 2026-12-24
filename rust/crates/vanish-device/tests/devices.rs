@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 mod fake;
+mod live;
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -19,7 +20,7 @@ use vanish_contracts::{
     DeviceOrientation, DevicePermission, DevicePermissionDecision, DeviceServiceState, DeviceState,
     DeviceTextSize, ThreadId,
 };
-use vanish_device::{Devices, ToolContent};
+use vanish_device::{Devices, DevicesOptions, ToolContent};
 use vanish_device_wire::{Button, FromServer, FromViewer, Key, Open, Size, TouchPhase};
 use vanish_rpc::ws::{self, Compression, Message, Reader, Writer};
 
@@ -33,6 +34,10 @@ fn main() -> ExitCode {
         .enable_all()
         .build()
         .unwrap();
+    if let Ok(device) = std::env::var("VANISH_TEST_DEVICE") {
+        runtime.block_on(live::run(&device));
+        return ExitCode::SUCCESS;
+    }
     macro_rules! tests {
         ($($name:ident),* $(,)?) => {{
             let wanted = args.iter().find(|arg| !arg.starts_with('-'));
@@ -133,21 +138,23 @@ impl Viewer {
     }
 
     /// The next picture, which is not acknowledged; the empty message before it is.
-    async fn picture(&mut self) -> Picture {
+    async fn bytes(&mut self) -> Vec<u8> {
         loop {
             match self.reader.next().await.unwrap() {
                 Message::Binary(bytes) if bytes.is_empty() => self.send(&FromViewer::Ack).await,
-                Message::Binary(bytes) => {
-                    let bytes = std::io::Cursor::new(&bytes[..]);
-                    let mut decoder = zune_jpeg::JpegDecoder::new(bytes);
-                    let pixels = decoder.decode().unwrap();
-                    let (width, height) = decoder.dimensions().unwrap();
-                    return (width, height, [pixels[0], pixels[1], pixels[2]]);
-                }
+                Message::Binary(bytes) => return bytes.to_vec(),
                 Message::Close(reason) => panic!("closed: {reason:?}"),
                 _ => {}
             }
         }
+    }
+
+    async fn picture(&mut self) -> Picture {
+        let bytes = std::io::Cursor::new(self.bytes().await);
+        let mut decoder = zune_jpeg::JpegDecoder::new(bytes);
+        let pixels = decoder.decode().unwrap();
+        let (width, height) = decoder.dimensions().unwrap();
+        (width, height, [pixels[0], pixels[1], pixels[2]])
     }
 
     /// Takes pictures until one is as wanted.

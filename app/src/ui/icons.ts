@@ -193,6 +193,7 @@ import icon_reply from "./icons/reply.svg";
 import icon_rocket from "./icons/rocket.svg";
 import icon_rotate_ccw from "./icons/rotate-ccw.svg";
 import icon_rotate_cw from "./icons/rotate-cw.svg";
+import icon_rotate_cw_square from "./icons/rotate-cw-square.svg";
 import icon_rows_3 from "./icons/rows-3.svg";
 import icon_save from "./icons/save.svg";
 import icon_scan from "./icons/scan.svg";
@@ -239,6 +240,7 @@ import icon_unplug from "./icons/unplug.svg";
 import icon_user_alert_filled from "./icons/user-alert-filled.svg";
 import icon_user_round from "./icons/user-round.svg";
 import icon_users from "./icons/users.svg";
+import icon_volume_1 from "./icons/volume-1.svg";
 import icon_volume_2 from "./icons/volume-2.svg";
 import icon_volume_x from "./icons/volume-x.svg";
 import icon_whole_word from "./icons/whole-word.svg";
@@ -444,6 +446,7 @@ export const icons = {
   "rocket": icon_rocket,
   "rotate-ccw": icon_rotate_ccw,
   "rotate-cw": icon_rotate_cw,
+  "rotate-cw-square": icon_rotate_cw_square,
   "rows-3": icon_rows_3,
   "save": icon_save,
   "scan": icon_scan,
@@ -490,6 +493,7 @@ export const icons = {
   "user-alert-filled": icon_user_alert_filled,
   "user-round": icon_user_round,
   "users": icon_users,
+  "volume-1": icon_volume_1,
   "volume-2": icon_volume_2,
   "volume-x": icon_volume_x,
   "whole-word": icon_whole_word,
