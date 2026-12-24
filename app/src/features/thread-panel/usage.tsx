@@ -7,9 +7,9 @@ import { isToggled, toggleLimits } from "./state";
 
 type Tone = LimitTone | null | undefined;
 const inks = { error: "text-destructive-foreground", warning: "text-warning-foreground" };
-const ink = (tone: Tone) => (tone == null ? "text-foreground" : inks[tone]);
+export const ink = (tone: Tone) => (tone == null ? "text-foreground" : inks[tone]);
 const washes = { error: "bg-destructive/15", warning: "bg-warning/15" };
-const bars = { error: "bg-destructive", warning: "bg-warning" };
+export const bars = { error: "bg-destructive", warning: "bg-warning" };
 const paces = { ahead: "Ahead of pace", on: "On pace", under: "Under pace" };
 
 // Limits read as what is used or as what is left, as the user chose.

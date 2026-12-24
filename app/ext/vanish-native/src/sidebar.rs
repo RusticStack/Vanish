@@ -18,7 +18,7 @@ use vanish_client::{Changes, ChatKey, Client, Phase, ServerKey, ServerSnapshot};
 use crate::live::{self, ListChange, LiveList, LiveValue, Rows};
 use crate::pictures::{self, Place};
 use crate::threads::Provider;
-pub use shape::{SidebarMark, driver, millis};
+pub use shape::{SidebarMark, driver, millis, whole};
 use shape::{
     SidebarAction, SidebarChat, SidebarDetails, SidebarDrop, SidebarGroupVerb, SidebarHit,
     SidebarMenu, SidebarName, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze, SidebarSummary,

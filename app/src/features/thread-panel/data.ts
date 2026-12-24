@@ -1,10 +1,10 @@
 // What the thread panel shows. Rust works it out; tests and pictures bring invented data.
-import { cleanup, computed, effect, linkedSignal, signal, untracked, type Accessor } from "nsh";
-import { DevServers, Live, ThreadPanelFeed, type DevServer, type ThreadPanelState } from "vanish-native";
+import { cleanup, computed, effect, lifecycle, linkedSignal, signal, untracked, type Accessor } from "nsh";
+import { DevServers, Live, MachineLoad, ThreadPanelFeed, type DevServer, type LoadRow, type ThreadPanelState } from "vanish-native";
 import { chatKey, type ChatRef } from "../../shell/api";
-import { fixturePanel, fixtureServers } from "./fixture";
+import { fixtureLoad, fixturePanel, fixtureServers } from "./fixture";
 
-export type { DevServer, LimitTone, PanelContext, PanelLimit, PanelLimits, PanelScript, PanelScriptIcon, ThreadPanelState } from "vanish-native";
+export type { DevServer, LimitTone, LoadRow, PanelContext, PanelLimit, PanelLimits, PanelScript, PanelScriptIcon, ThreadPanelState } from "vanish-native";
 
 /** A chat, or without one a new chat of the project. */
 export interface Beside {
@@ -54,3 +54,24 @@ export function followServers(chat: ChatRef): Accessor<DevServer[]> {
 }
 
 export const stopServer = (server: string, target: DevServer) => (Live.fixtures() || target.pid == null ? Promise.resolve() : DevServers.stop(server, target.pid, target.port));
+
+const MEASURE_EVERY = 15_000;
+
+/** The load of a server's computer, measured while the caller lives and the app is in view. */
+export function followLoad(server: string): Accessor<LoadRow[]> {
+  if (Live.fixtures()) return fixtureLoad();
+  const load = new MachineLoad(server);
+  const rows = signal(load.now());
+  const stop = load.onChange(rows.set);
+  effect(() => {
+    if (lifecycle() === "background") return;
+    load.measure();
+    const timer = setInterval(() => load.measure(), MEASURE_EVERY);
+    cleanup(() => clearInterval(timer));
+  });
+  cleanup(() => {
+    stop();
+    load.dispose();
+  });
+  return rows;
+}

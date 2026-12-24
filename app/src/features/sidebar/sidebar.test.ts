@@ -152,3 +152,15 @@ test("the project filter goes by keyboard: arrows, Enter, and the pin shortcut f
   await app.keyboard.press("enter");
   await app.waitFor("role:button[Refactor the event queue]");
 });
+
+test("the notice about a short computer leads to its largest agent, and goes when it is dismissed", async () => {
+  const app = await open("./sample-app.tsx", { platform: "windows", width: 1100, height: 780, storage: settled });
+  const notice = "role:button[2 machines need attention]";
+  await app.press(notice);
+  await app.waitFor("role:button[Force stop]");
+  await app.press("role:button[Replay last week's traffic]");
+  await app.waitFor("role:button[Force stop]", { state: "gone" });
+  await app.press(notice);
+  await app.press("role:button[Until it clears]");
+  await app.waitFor(notice, { state: "gone" });
+});

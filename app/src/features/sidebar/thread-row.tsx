@@ -9,6 +9,7 @@ import { sidebarData, type ThreadRow } from "./data";
 import { ThreadDetails } from "./details";
 import { DropLine, dragging, rowDrag, sweepDrag, sweptBy } from "./drag";
 import { jumpHints } from "./keys";
+import { machines } from "./machines";
 import { snoozeEntries, threadEntries } from "./menus";
 import { ProjectBadge } from "./project-badge";
 import { clearSelection, isSelected, renaming, selectionSize, selectTo, toggleSelected } from "./state";
@@ -103,6 +104,15 @@ function Actions(props: { id: string; row: ThreadRow }) {
 
 const sweepIcons = { settle: "circle-check", unsettle: "undo-2", wake: "alarm-clock-off" } as const;
 
+/** The computer runs short and this thread's agent is among the largest there. */
+function Heavy(props: { row: ThreadRow }) {
+  return (
+    <If when={machines().note(chatOf(props.row))}>
+      {(note) => <View accessible accessibilityLabel={note()}><Icon name="triangle-alert" size="xs" tone="warning" /></View>}
+    </If>
+  );
+}
+
 interface LineProps {
   id: string;
   row: ThreadRow;
@@ -176,6 +186,7 @@ function Card(props: LineProps) {
         <Text class="min-w-0 shrink truncate text-xs text-sidebar-muted-foreground">{props.row.projectTitle ?? "No project"}</Text>
         <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
         <View class="flex-1" />
+        <Heavy row={props.row} />
         <End id={props.id} row={props.row} jump={props.jump} pointed={props.pointed} />
       </View>
       <View class="min-h-5 flex-row items-center gap-1.5">
@@ -218,6 +229,7 @@ function Line(props: LineProps) {
         <If when={alone()}><Mark row={props.row} class="opacity-60" /></If>
         <Title id={props.id} row={props.row} class={props.row.section === "settled" || props.row.section === "snoozed" ? "font-normal text-sidebar-muted-foreground" : ""} />
         <If when={props.row.pinned}><Icon name="pin" size="xs" tone="sidebar-muted" /></If>
+        <Heavy row={props.row} />
         <End id={props.id} row={props.row} jump={props.jump} pointed={props.pointed} />
       </View>
       <If when={props.row.look === "folderTwoLines" || props.row.look === "member"}>
