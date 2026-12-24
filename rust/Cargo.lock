@@ -2295,6 +2295,7 @@ dependencies = [
  "vanish-git",
  "vanish-github",
  "vanish-rpc",
+ "vanish-workspace",
 ]
 
 [[package]]
