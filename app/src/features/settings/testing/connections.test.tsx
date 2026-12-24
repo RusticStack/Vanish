@@ -20,7 +20,7 @@ test("a server from the ssh config is looked at, then added; the password goes t
   await app.waitFor("Ubuntu 24.04, x64");
   await app.press("role:button[Connect]");
   await app.waitFor("role:switch[Connect to orchard-prod]");
-  await app.waitFor("deploy@10.0.4.17 · Connected");
+  await app.waitFor("Connected · deploy@10.0.4.17");
 });
 
 test("an unknown host key is never accepted by the app", async () => {

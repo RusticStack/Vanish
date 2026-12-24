@@ -6,6 +6,7 @@ test("what Orca has is moved, each item says what became of it, and a second tim
   await app.waitFor("6 projects, 10 chats, 5 accounts and 2 servers");
   await app.press("role:button[Move over]");
   await app.waitFor("6 projects, 9 chats, 5 accounts and 2 servers added");
+  await app.waitFor("Added. Sign in to it once, under Providers.");
   await app.press("Failed 1");
   await app.waitFor("Its transcript: the file ends in the middle of a line.");
   await app.press("role:button[Look again]");
@@ -23,6 +24,7 @@ test("a chat that is open in Orca is only taken as a copy", async () => {
   await app.waitFor("6 projects, 11 chats, 5 accounts and 2 servers");
   await app.press("role:button[Move over]");
   await app.waitFor("Added as a copy. The chat in Orca stays as it is.");
+  await app.waitFor("Open in Orca now, and Antigravity cannot copy a chat. Close it there and look again.");
 });
 
 test("a project that is left out leaves its chats out too", async () => {
