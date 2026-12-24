@@ -123,3 +123,20 @@ test("deleting a thread asks once more about a worktree nobody else uses", async
   await app.press("role:alertdialog[Delete the worktree too?] >> role:button[Keep worktree]");
   await app.waitFor("role:button[Refactor the event queue]", { state: "gone" });
 });
+
+test("the project filter goes by keyboard: arrows, Enter, and the pin shortcut for the marked project", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Refactor the event queue]");
+  await app.press("role:button[Filter threads]");
+  await app.type("label:Search projects", "lantern");
+  await app.keyboard.press("mod+shift+p");
+  await app.waitFor("role:button[Unpin paper-lantern]");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:button[Refactor the event queue]", { state: "gone" });
+  await app.waitFor("role:button[Write the setup guide]");
+  await app.press("role:button[Shown: paper-lantern]");
+  expect(app.value("label:Search projects")).toBe("");
+  await app.keyboard.press("up");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:button[Refactor the event queue]");
+});

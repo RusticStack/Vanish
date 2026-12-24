@@ -1,14 +1,12 @@
 // A chat not yet started: the question over the composer with the project it goes to, and
 // the screen before there is any project. The server is chosen in the composer.
-import { computed, Scroll, signal, Text, untracked, View } from "nsh";
+import { signal, Text, untracked, View } from "nsh";
 import { draftKey, findProject, moveContexts, moveDraft, replace, runCommand, shortcutFor } from "../../shell/api";
 import { draftGroup, setDraftGroup } from "../../shell/draft-group";
-import { Button, cx, EmptyState, focusRing, Icon, Input, Popover, ProjectIcon } from "../../ui";
+import { Button, cx, EmptyState, focusRing, Icon, Popover, ProjectIcon } from "../../ui";
 import { addProject, addProjectAfter } from "./add-project";
-import { Choice } from "./choice";
 import { entryOf, sidebarData, type ProjectEntry } from "./data";
-import { findProjects } from "./move-dialog";
-import { ProjectBadge } from "./project-badge";
+import { ProjectList, type ProjectChoice } from "./project-list";
 
 interface Target {
   server: string;
@@ -28,29 +26,8 @@ function moveTo(from: Target, to: Target) {
   replace({ name: "draft", server: to.server, projectId: to.projectId });
 }
 
-function Line(props: { project: ProjectEntry; chosen: boolean; onPress: () => void }) {
-  return (
-    <View
-      class={cx("min-h-8 flex-row items-center gap-2 rounded-md px-2 hover:bg-accent", focusRing)}
-      role="menuitem"
-      focusable
-      accessible
-      accessibilityLabel={props.project.title}
-      accessibilityState={{ checked: props.chosen }}
-      onPress={() => props.onPress()}
-    >
-      <ProjectBadge project={props.project.key} title={props.project.title} />
-      <Text class="min-w-0 flex-1 truncate text-sm text-popover-foreground">{props.project.title}</Text>
-      <If when={props.project.pinned}><Icon name="pin" size="xs" /></If>
-      <If when={props.chosen}><Icon name="check" size="sm" tone="foreground" /></If>
-    </View>
-  );
-}
-
 function ProjectPicker(props: Target & { small?: boolean }) {
   const open = signal(false);
-  const filter = signal("");
-  const found = computed(() => findProjects(filter()));
   const title = () => (props.projectId === null ? "No project" : titleOf(props));
   const current = () => entryOf(props.server, props.projectId)?.key;
   const adding = addProjectAfter();
@@ -60,13 +37,17 @@ function ProjectPicker(props: Target & { small?: boolean }) {
     // The folder's own project stays when an older one of it is chosen again.
     if (member && project.key !== current()) moveTo({ server: props.server, projectId: props.projectId }, { server: member.server, projectId: member.id });
   };
+  const choices = (found: ProjectEntry[], searching: boolean): ProjectChoice[] => [
+    // The project the chat goes to now comes first.
+    ...found
+      .sort((a, b) => Number(b.key === current()) - Number(a.key === current()))
+      .map((project) => ({ key: project.key, label: project.title, project, chosen: project.key === current(), pick: () => pick(project) })),
+    ...(searching ? [] : [{ key: "add", icon: "folder-plus" as const, label: "Add project", pick: () => { adding.ask(); open.set(false); } }]),
+  ];
   return (
     <Popover
       open={open()}
-      onOpenChange={(next) => {
-        filter.set("");
-        open.set(next);
-      }}
+      onOpenChange={open.set}
       padding="none"
       align="center"
       class="w-72 p-1"
@@ -84,16 +65,7 @@ function ProjectPicker(props: Target & { small?: boolean }) {
         </View>
       }
     >
-      <Input bare size="sm" icon="search" autoFocus placeholder="Search projects…" accessibilityLabel="Search projects" value={filter()} onChange={filter.set} onSubmit={() => found()[0] && pick(found()[0]!)} />
-      <View class="my-1 h-px bg-border" />
-      <Scroll class="max-h-72">
-        <Each of={found()} key={(project) => project.key}>
-          {(project) => <Line project={project()} chosen={project().key === current()} onPress={() => pick(project())} />}
-        </Each>
-      </Scroll>
-      <If when={found().length === 0}><Text class="px-2 py-2 text-xs text-muted-foreground">No projects found</Text></If>
-      <View class="my-1 h-px bg-border" />
-      <Choice icon="plus" label="Add project" onPress={() => { adding.ask(); open.set(false); }} />
+      <ProjectList choices={choices} />
     </Popover>
   );
 }
