@@ -34,6 +34,7 @@ use vanish_contracts::{
 
 use super::items::TurnItemExt as _;
 use super::plan::invalid_id;
+use super::queue::disabled_for_project;
 use super::thread_change::{Change, missing_thread, queued_message};
 use super::{PlanBuilder, delegation, messages, policy, thread_state};
 use crate::ids;
@@ -427,11 +428,12 @@ fn message_answer_model(
     let instance = model
         .as_ref()
         .map_or(&change.thread.provider_instance_id, |model| &model.instance_id);
-    if decision
-        .facts
-        .providers
-        .get(instance)
-        .is_some_and(|provider| !provider.enabled)
+    let facts = decision.facts;
+    // Without settings of its own an instance is on or off as its driver is by default.
+    let off_by_default = !facts.settings.provider_instances.contains_key(instance)
+        && facts.providers.get(instance).is_some_and(|provider| !provider.enabled);
+    if off_by_default
+        || disabled_for_project(&facts.settings, &change.thread.project_id, instance)
     {
         return Err(change.refuse("The provider for this project is disabled."));
     }

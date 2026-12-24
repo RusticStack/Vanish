@@ -182,7 +182,7 @@ async fn codex_accounts_look_like_in_the_typescript() {
         case.env.insert("FAKE_CODEX".to_owned(), file);
         async move {
             let DriverSettings::Codex(settings) = &case.instance.settings else { panic!() };
-            let account = CodexAccount::new(&case.instance, settings, &case.env, &case.home).unwrap();
+            let account = CodexAccount::new(&case.instance, settings, &case.env, &case.home, &case.home).unwrap();
             if !case.instance.enabled {
                 return account.disabled(blank(&case.instance));
             }

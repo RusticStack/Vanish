@@ -61,7 +61,9 @@ re!(
     r"(?i)^(?:now )?let me\s+(?:just |briefly )?(?:take a (?:moment|second) to )?(?:know|be (?:clear|honest|direct|upfront|explicit)|summari[sz]e|explain|clarify|recap|answer|restate|reiterate)(?-u:\b)"
 );
 
-fn is_interim(text: &str) -> bool {
+/// First-person progress notes such as "Let me check" or "I'm running". English only.
+#[must_use]
+pub fn is_interim(text: &str) -> bool {
     let text = text.trim();
     INTERIM.hits(text) && !ANSWER_OPENER.hits(text)
 }
@@ -83,7 +85,9 @@ fn is_thin(text: &str) -> bool {
             .is_none_or(|r| r.find_iter(text).nth(1).is_none())
 }
 
-fn is_substantive(text: &str) -> bool {
+/// A reply long enough to be an answer rather than narration between tool calls.
+#[must_use]
+pub fn is_substantive(text: &str) -> bool {
     let text = text.trim();
     utf16_len(text) >= 120 && !is_short_interim(text)
 }

@@ -284,7 +284,7 @@ static WEBHOOK_TOKEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
 });
 
 /// A webhook URL with its secret last segment withheld: Settings is where the whole URL lives.
-pub(crate) fn without_webhook_token(text: &str) -> Cow<'_, str> {
+pub fn without_webhook_token(text: &str) -> Cow<'_, str> {
     if !text.contains("hooks") {
         return Cow::Borrowed(text);
     }

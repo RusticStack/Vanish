@@ -12,6 +12,7 @@ pub mod chat;
 mod chat_sync;
 mod client;
 mod commands;
+pub mod composer;
 mod config;
 mod connection;
 mod core;

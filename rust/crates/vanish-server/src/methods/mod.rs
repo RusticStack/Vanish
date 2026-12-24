@@ -1,10 +1,21 @@
 //! The method table: which method exists and what answers it.
 
+mod assets;
+mod automation;
+mod commands;
 mod config;
+mod discovery;
 mod files;
 mod folders;
 mod git;
+pub(crate) mod machine;
+mod orca;
+mod orchestration;
+mod projects;
+mod secrets;
+mod setup;
 mod source_control;
+mod storage;
 mod terminals;
 mod usage;
 
@@ -121,6 +132,96 @@ pub(crate) fn call(
         Method::ProjectCloneRetry => one!(ProjectCloneRetry, source_control::retry_clone),
         Method::ServerGetUsageSummary => one!(ServerGetUsageSummary, usage::summary),
         Method::ServerRefreshUsageRates => one!(ServerRefreshUsageRates, usage::refresh_rates),
+        Method::WorkflowsSubscribe => many!(WorkflowsSubscribe, automation::runs),
+        Method::WorkflowsCounts => many!(WorkflowsCounts, automation::counts),
+        Method::WorkflowsGet => one!(WorkflowsGet, automation::run),
+        Method::WorkflowsAnswer => one!(WorkflowsAnswer, automation::answer),
+        Method::WorkflowsResume => one!(WorkflowsResume, automation::resume),
+        Method::WorkflowsCancel => one!(WorkflowsCancel, automation::cancel),
+        Method::WorkflowsGetDefinition => one!(WorkflowsGetDefinition, automation::definitions),
+        Method::WorkflowsSaveDefinition => {
+            one!(WorkflowsSaveDefinition, automation::save_definition)
+        }
+        Method::WorkflowsDeleteDefinition => {
+            one!(WorkflowsDeleteDefinition, automation::delete_definition)
+        }
+        Method::ScheduledTasksSubscribe => many!(ScheduledTasksSubscribe, automation::tasks),
+        Method::ScheduledTasksUpsert => one!(ScheduledTasksUpsert, automation::upsert_task),
+        Method::ScheduledTasksSetEnabled => {
+            one!(ScheduledTasksSetEnabled, automation::enable_task)
+        }
+        Method::ScheduledTasksDelete => one!(ScheduledTasksDelete, automation::delete_task),
+        Method::ScheduledTasksRunNow => one!(ScheduledTasksRunNow, automation::run_task),
+        Method::ScheduledTasksRotateWebhookToken => {
+            one!(ScheduledTasksRotateWebhookToken, automation::rotate_token)
+        }
+        Method::ScheduledTasksListWebhookDeliveries => {
+            one!(ScheduledTasksListWebhookDeliveries, automation::deliveries)
+        }
+        Method::ScheduledTasksGetWebhookDelivery => {
+            one!(ScheduledTasksGetWebhookDelivery, automation::delivery)
+        }
+        Method::ServerRunStorageCleanup => one!(ServerRunStorageCleanup, storage::clean),
+        Method::ServerGetStorageCleanupReport => {
+            many!(ServerGetStorageCleanupReport, storage::reports)
+        }
+        Method::ServerGetDatabaseStorage => many!(ServerGetDatabaseStorage, storage::database),
+        Method::ServerReclaimDatabaseSpace => one!(ServerReclaimDatabaseSpace, storage::reclaim),
+        Method::SubscribeWorktreeSetup => many!(SubscribeWorktreeSetup, setup::watch),
+        Method::WorktreeSetupCancel => one!(WorktreeSetupCancel, setup::cancel),
+        Method::AssetsCreateUrl => one!(AssetsCreateUrl, assets::create_url),
+        Method::AssetsPersistChatAttachments => {
+            one!(AssetsPersistChatAttachments, assets::persist)
+        }
+        Method::AttachmentsCreateUploadUrl => {
+            one!(AttachmentsCreateUploadUrl, assets::create_upload_url)
+        }
+        Method::AttachmentsDelete => one!(AttachmentsDelete, assets::delete),
+        Method::ServerDiscoverSourceControl => {
+            one!(ServerDiscoverSourceControl, discovery::discover)
+        }
+        Method::ShellOpenInEditor => one!(ShellOpenInEditor, machine::open_in_editor),
+        Method::ServerGetHostResources => one!(ServerGetHostResources, machine::resources),
+        Method::ServerGetProcessDiagnostics => {
+            one!(ServerGetProcessDiagnostics, machine::diagnostics)
+        }
+        Method::ServerGetProcessResourceHistory => {
+            one!(ServerGetProcessResourceHistory, machine::process_history)
+        }
+        Method::ServerGetResourceTelemetryHistory => {
+            one!(ServerGetResourceTelemetryHistory, machine::history)
+        }
+        Method::ServerRetryResourceTelemetry => one!(ServerRetryResourceTelemetry, machine::retry),
+        Method::ServerSignalProcess => one!(ServerSignalProcess, machine::signal),
+        Method::SubscribeResourceTelemetry => {
+            many!(SubscribeResourceTelemetry, machine::watch_processes)
+        }
+        Method::SubscribeDiscoveredLocalServers => {
+            many!(SubscribeDiscoveredLocalServers, machine::local_servers)
+        }
+        Method::PreviewStopLocalServer => one!(PreviewStopLocalServer, machine::stop_local_server),
+        Method::ProjectsMutate => one!(ProjectsMutate, projects::mutate),
+        Method::ProjectsEnsureScratch => one!(ProjectsEnsureScratch, projects::ensure_scratch),
+        Method::ProjectsCreateNew => one!(ProjectsCreateNew, projects::create_new),
+        Method::ProjectsCreateFromThread => {
+            one!(ProjectsCreateFromThread, projects::from_thread)
+        }
+        Method::ProjectCloneStart => one!(ProjectCloneStart, projects::start_clone),
+        Method::ThreadsMoveWorkspace => one!(ThreadsMoveWorkspace, projects::move_workspace),
+        Method::DispatchCommand => one!(DispatchCommand, commands::dispatch),
+        Method::ForceStopThread => one!(ForceStopThread, orchestration::force_stop),
+        Method::StopWorkflow => one!(StopWorkflow, orchestration::stop_workflow),
+        Method::GetNativeChildWork => one!(GetNativeChildWork, orchestration::native_child_work),
+        Method::GetTurnDiff => one!(GetTurnDiff, orchestration::turn_diff),
+        Method::GetFullThreadDiff => one!(GetFullThreadDiff, orchestration::thread_diff),
+        Method::GetWorkflowScript => one!(GetWorkflowScript, orchestration::workflow_script),
+        Method::GetWorktreeThreadIds => {
+            one!(GetWorktreeThreadIds, orchestration::worktree_threads)
+        }
+        Method::SecretsAnswerRequest => one!(SecretsAnswerRequest, secrets::answer),
+        Method::SecretsStorePasted => one!(SecretsStorePasted, secrets::store_pasted),
+        Method::OrcaScan => one!(OrcaScan, orca::scan),
+        Method::OrcaImport => many!(OrcaImport, orca::import),
         _ => Box::pin(std::future::ready(not_available(method))),
     }
 }
