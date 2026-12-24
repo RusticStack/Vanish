@@ -368,7 +368,7 @@ fn hear(changes: &Changes) {
 }
 
 /// Reads the folders again in which an agent just finished something that may have changed files.
-/// The server does it by itself only at the end of a turn.
+/// The server notices commits and checkouts by itself, but no edits.
 fn follow_work(client: &Client, changes: &Changes) {
     for (key, chat) in &changes.chats {
         if chat.reset || chat.items.is_empty() {
@@ -412,10 +412,8 @@ fn read_soon(folder: Folder) {
 /// Reads everything on screen again: the user was elsewhere, where files may have changed.
 pub fn look_again() {
     invented::note("lookAgain", &serde_json::Value::Null);
-    if live::client().is_some() {
-        for following in all_following() {
-            ask::refresh(&following.folder);
-        }
+    for following in all_following() {
+        refresh(&following.folder);
     }
     queries::read_again();
     views::changed();
