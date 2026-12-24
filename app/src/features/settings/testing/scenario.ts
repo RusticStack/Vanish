@@ -2,11 +2,13 @@ import { open, type OpenOptions } from "nsh/test";
 import type { AccountsScenario } from "../accounts/fixture";
 import type { ConnectionsScenario } from "../connections/fixture";
 import type { OrcaScenario } from "../orca/fixture";
+import type { SettingsScenario } from "../fixture";
 
 export interface Scenario {
   accounts?: AccountsScenario;
   connections?: ConnectionsScenario;
   orca?: OrcaScenario;
+  settings?: SettingsScenario;
   /** False: no project yet. */
   projects?: false;
   /** The steps after the first intro are still open. */
