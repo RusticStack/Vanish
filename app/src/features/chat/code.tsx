@@ -142,7 +142,7 @@ export function Code(props: CodeProps) {
             }}
             codeBlockLanguageLabel={false}
             codeBlockActions={[]}
-            classes={{ codeBlock: "rounded-none border-0 bg-transparent", codeBlockCode: "px-3.5 pb-3 pt-1.5 font-mono", highlight: "bg-warning/30" }}
+            classes={{ codeBlock: "rounded-none border-0 bg-transparent", codeBlockCode: "px-[15px] pb-3.5 pt-2.5 font-mono", highlight: "bg-warning/30" }}
             styles={{ codeBlockCode: { fontSize: size(), lineHeight: Math.round(size() * 1.4) } }}
           />
         </If>
