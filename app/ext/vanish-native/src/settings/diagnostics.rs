@@ -509,7 +509,8 @@ impl ServerDiagnostics {
     /// Shows the folder of the logs in the file manager.
     pub async fn open_logs(server: String) -> Result<(), String> {
         let server = ServerKey::new(server);
-        let input = diagnostics::open_logs_input(&area::known(&server)?)?;
+        let known = area::known(&server)?;
+        let input = diagnostics::open_logs_input(&known)?;
         live::command(|client| client.call::<methods::ShellOpenInEditor>(server, &input)).await
     }
 
@@ -538,7 +539,7 @@ impl ServerDiagnostics {
     ) -> Result<ExportCheck, String> {
         let server = ServerKey::new(server);
         let address = address.trim();
-        diagnostics::can_check(&config(&server)?, address)?;
+        diagnostics::can_check(&area::config(&server)?, address)?;
         let input = OtlpEndpointCheckInput {
             signal: signal.into(),
             url: address.to_owned(),

@@ -20,6 +20,7 @@ mod tasks;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
+use nsh_core::JsonValue;
 use nsh_core::prelude::*;
 use vanish_client::contracts::{ServerSettings as Values, ServerUpdateSettingsInput, methods};
 use vanish_client::settings::{SaveState, Scope, SettingState, Settings, Source};
