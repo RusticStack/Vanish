@@ -39,15 +39,15 @@ test("a server that does not answer says what was tried and what to do", async (
   await app.waitFor("gpu.lantern.example answers on port 22");
   await app.waitFor("What to try");
   await app.press("role:button[Try now]");
-  await app.waitFor("ada@gpu.lantern.example · Connected");
+  await app.waitFor("Connected · ada@gpu.lantern.example");
   expect(app.shows("gpu-box does not answer.")).toBe(false);
 });
 
 test("an older server is updated", async () => {
   const app = await page("connections");
-  await app.waitFor("ada@build.harbor.example:2222 · Connected · v0.0.9");
+  await app.waitFor("Connected · ada@build.harbor.example:2222 · v0.0.9");
   await app.press("role:button[Update Vanish on build]");
-  await app.waitFor("ada@build.harbor.example:2222 · Connected");
+  await app.waitFor("Connected · ada@build.harbor.example:2222");
   await app.waitUntil(() => !app.shows("role:button[Update Vanish on build]"));
 });
 
