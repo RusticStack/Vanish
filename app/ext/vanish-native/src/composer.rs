@@ -60,7 +60,7 @@ impl Drop for Composer {
     }
 }
 
-fn client() -> Result<Rc<Client>, String> {
+fn client() -> Result<std::sync::Arc<Client>, String> {
     live::client().ok_or_else(|| OFFLINE.to_owned())
 }
 
@@ -101,7 +101,7 @@ impl Composer {
         self.shared.chat().ok_or_else(|| NO_CHAT.to_owned())
     }
 
-    fn server(&self) -> Result<(Rc<Client>, std::sync::Arc<ServerSnapshot>), String> {
+    fn server(&self) -> Result<(std::sync::Arc<Client>, std::sync::Arc<ServerSnapshot>), String> {
         let client = client()?;
         let server = client.server(&self.shared.target.server);
         server

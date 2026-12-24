@@ -149,7 +149,7 @@ fn outputs(cell: &Map<String, Value>) -> Vec<Output> {
     let mut shown: Vec<Output> = Vec::new();
     // Consecutive pieces of one stream are one text.
     let mut stream: Option<(String, String)> = None;
-    let mut end = |stream: &mut Option<(String, String)>, shown: &mut Vec<Output>| {
+    let end = |stream: &mut Option<(String, String)>, shown: &mut Vec<Output>| {
         if let Some((_, written)) = stream.take() {
             shown.push(Output::Text(plain(&written)));
         }

@@ -1,6 +1,7 @@
 // The rows of a chat in a list that opens at its end, follows it, and stays where the reader is.
 import { cleanup, computed, effect, List, reduceMotion, signal, View, type ListRef } from "nsh";
 import { chatKey, setting } from "../../shell/api";
+import { provideChatScroll } from "../../shell/chat-scroll";
 import { keyContext } from "../../shell/keys/context";
 import { Foot, Head } from "./edges";
 import { Row } from "./Row";
@@ -11,6 +12,8 @@ import { widths } from "./widths";
 const NEAR = 40;
 /** Room above a row that was jumped to. */
 const ABOVE = 24;
+/** What stays in view of the page before. */
+const KEPT = 36;
 
 /** Where the reader was in each chat, while the app runs; none means at the end. */
 const places = new Map<string, { row: string; offset: number }>();
@@ -77,6 +80,15 @@ export function Timeline(props: { view: ChatView; onReady: (position: Position) 
   const start = id === null ? undefined : places.get(id);
   const startAt = start ? once(view.rows.keys).indexOf(start.row) : -1;
   props.onReady({ away, first, toEnd });
+  if (view.chat) {
+    provideChatScroll(view.chat, (to) => {
+      const page = Math.max(0, shown - KEPT) * (to === "pageUp" ? -1 : 1);
+      const next = to === "start" ? 0 : Math.max(0, offset + page);
+      if (to === "end" || next >= content - shown) return toEnd();
+      held.set({ height: 0 });
+      list?.scrollToOffset({ offset: next, animated: !reduceMotion() });
+    });
+  }
   // A message sent from here is followed wherever the reader was.
   const newest = computed(() => view.state().lastPrompt ?? null);
   let known = once(newest);
