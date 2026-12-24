@@ -99,7 +99,7 @@ export function PermissionMenu(props: { data: Composing; size: "sm" | "xs"; disa
               class={cx("flex-row items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent", focusRing)}
               role="radio"
               ref={(view: ViewRef) => {
-                if (value() === props.data.runtimeMode()) queueMicrotask(view.focus);
+                if (value() === props.data.runtimeMode()) queueMicrotask(() => view.focus());
               }}
               accessibilityLabel={runtimeModes[value()].label}
               accessibilityState={{ checked: value() === props.data.runtimeMode() }}
@@ -129,7 +129,7 @@ function LimitLine(props: { limit: UsageWindow }) {
       <View class="flex-row items-center justify-between gap-3">
         <Text class="text-xs text-popover-foreground">{props.limit.label}</Text>
         <Text class="text-xs text-muted-foreground">
-          {props.limit.resetsAt ? `${percent()}% used, resets ${untilText(props.limit.resetsAt, Date.now())}` : `${percent()}% used`}
+          {props.limit.resetsAt ? `${percent()}%, resets ${untilText(props.limit.resetsAt, Date.now())}` : `${percent()}% used`}
         </Text>
       </View>
       <Progress accessibilityLabel={props.limit.label} value={percent()} tone={tone(percent())} />
