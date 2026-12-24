@@ -101,7 +101,7 @@ impl Call<'_> {
     }
 
     fn owner(&self) -> String {
-        self.mcp.tokens.namespace(&self.caller.origin)
+        self.mcp.tokens.namespace(&self.caller.asker)
     }
 
     pub(super) async fn discard_upload(&self, input: AttachmentDeleteInput) -> Answer {
@@ -155,7 +155,7 @@ impl Call<'_> {
     }
 
     pub(super) async fn send_attachments(&self, input: SendInput) -> Answer {
-        let id = input.thread_id.unwrap_or_else(|| self.thread_id().clone());
+        let id = self.or_own(input.thread_id.as_ref())?.clone();
         let (_, threads) = self.acts_on(&[&id]).await?;
         let target = self.target(Some(&id)).await?;
         self.sendable(&target)?;
@@ -228,7 +228,7 @@ impl Call<'_> {
                 fresh_context: false,
                 output_schema: None,
                 scheduled_task_id: None,
-                sender_thread_id: Some(self.thread_id().clone()),
+                sender_thread_id: self.own_id().cloned(),
                 created_by: Actor::Agent,
                 creation_source: Source::Mcp,
             })

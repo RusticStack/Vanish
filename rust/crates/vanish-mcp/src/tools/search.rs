@@ -4,8 +4,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use vanish_contracts::{
     OrchestrationV2AppThreadSettledOverride as Settled, OrchestrationV2ThreadShell as Shell,
-    OrchestratorMcpThreadListInput, OrchestratorMcpThreadListResult, ProjectId, ThreadId,
-    ThreadPullRequestLink,
+    OrchestratorMcpFailureCode as Code, OrchestratorMcpThreadListInput,
+    OrchestratorMcpThreadListResult, ProjectId, ThreadId, ThreadPullRequestLink,
 };
 use vanish_core::read;
 use vanish_core::store::reads;
@@ -116,8 +116,16 @@ impl Call<'_> {
         input: OrchestratorMcpThreadListInput,
     ) -> Result<OrchestratorMcpThreadListResult, Failure> {
         let caller = self.reads().await?;
-        let project = (input.all_projects != Some(true))
-            .then(|| self.project(&caller, input.project_id.as_ref()));
+        let project = match (input.all_projects, &input.project_id) {
+            (Some(true), _) => None,
+            (_, None) if caller.chat().is_none() => {
+                return Err(Failure::new(
+                    Code::TargetRequired,
+                    "Pass projectId, or allProjects: true for every project. This MCP client is not running inside a Vanish thread.",
+                ));
+            }
+            (_, asked) => Some(self.project(&caller, asked.as_ref())?),
+        };
         if let (Some(project), Some(_)) = (&project, &input.project_id) {
             self.require_project(project).await?;
         }
@@ -172,7 +180,7 @@ impl Call<'_> {
             .collect();
         let mut result = OrchestratorMcpThreadListResult {
             project_id: project,
-            current_thread_id: Some(caller.id),
+            current_thread_id: self.own_id().cloned(),
             threads: rows?,
             next_cursor: None,
             total: total as u64,
@@ -193,20 +201,34 @@ impl Call<'_> {
             )));
         }
         let caller = self.reads().await?;
-        let project = self.project(&caller, input.project_id.as_ref());
+        // A program from outside has no project of its own and searches all.
+        let project = input.project_id.as_ref().or(caller.project_id()).cloned();
         let limit = input.limit.unwrap_or(MATCHES);
         let found = self.read(move |conn| {
-            let shells = read::list_threads(conn, Some(&project), None, false, false)?;
-            let record = reads::project(conn, &project)?;
-            let name = record.map(|record| record.title).unwrap_or_default();
+            let shells = read::list_threads(conn, project.as_ref(), None, false, false)?;
+            let records = match &project {
+                Some(project) => reads::project(conn, project)?.into_iter().collect(),
+                None => reads::projects(conn)?,
+            };
+            let name = |shell: &Shell| {
+                let record = records
+                    .iter()
+                    .find(|record| record.project_id == shell.project_id);
+                record.map_or("", |record| record.title.as_str())
+            };
             let query = fold(input.query.trim());
             let mut titles: Vec<(Match, &Shell)> = shells
                 .iter()
-                .filter_map(|shell| Some((matches(shell, &name, &query)?, shell)))
+                .filter_map(|shell| Some((matches(shell, name(shell), &query)?, shell)))
                 .collect();
             // Inside one kind the last changed stays first.
             titles.sort_by_key(|(kind, _)| *kind);
-            let said = read::search_threads(conn, &input.query, MATCHES, Some(&[project]))?;
+            let said = read::search_threads(
+                conn,
+                &input.query,
+                MATCHES,
+                project.as_ref().map(std::slice::from_ref),
+            )?;
             let messages: Vec<Value> = said
                 .matches
                 .iter()
@@ -242,7 +264,7 @@ impl Call<'_> {
             let link = self.link(&id, read("title"));
             hit["link"] = json!(link);
         }
-        answer(json!({ "currentThreadId": self.thread_id(), "matches": found }))
+        answer(json!({ "currentThreadId": self.own_id(), "matches": found }))
     }
 }
 

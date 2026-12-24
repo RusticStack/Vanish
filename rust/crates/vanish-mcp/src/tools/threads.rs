@@ -13,10 +13,10 @@ use vanish_contracts::{
     OrchestrationV2PendingRuntimeRequestSummaryKind as RequestKind, OrchestrationV2Run as Run,
     OrchestrationV2RunStatus as RunStatus,
     OrchestrationV2RuntimeRequestResponseCapability as Capability,
-    OrchestrationV2SubagentOrigin as Origin, OrchestrationV2ThreadReference as Reference,
-    OrchestrationV2ThreadShell as Shell, OrchestrationV2TurnItem as Item,
-    OrchestrationV2UserInputQuestion as Question, OrchestratorMcpFailureCode as Code,
-    OrchestratorMcpThreadInterruptInput, OrchestratorMcpThreadInterruptResult,
+    OrchestrationV2SubagentOrigin as Origin, OrchestrationV2ThreadShell as Shell,
+    OrchestrationV2TurnItem as Item, OrchestrationV2UserInputQuestion as Question,
+    OrchestratorMcpFailureCode as Code, OrchestratorMcpThreadInterruptInput,
+    OrchestratorMcpThreadInterruptResult,
     OrchestratorMcpThreadInterruptResultStatus as InterruptStatus, OrchestratorMcpThreadSendInput,
     OrchestratorMcpThreadSendInputMode as Mode, OrchestratorMcpThreadSendResult,
     OrchestratorMcpThreadSendResultDelivery as DeliveryName, OrchestratorMcpThreadStatus,
@@ -233,14 +233,6 @@ fn interrupted_run(stopped: &DispatchResult) -> Option<RunId> {
 }
 
 impl Call<'_> {
-    fn reference(&self) -> Reference {
-        Reference {
-            thread_id: self.thread_id().clone(),
-            environment_id: None,
-            title: None,
-        }
-    }
-
     /// The chat a tool must name.
     async fn named(&self, id: &ThreadId) -> Result<Shell, Failure> {
         match self.shell(id).await? {
@@ -253,7 +245,7 @@ impl Call<'_> {
 
     /// The chat a tool changes, the calling one by default, and the way to change it.
     async fn changes(&self, id: Option<&ThreadId>) -> Result<(Shell, Threads), Failure> {
-        let id = id.unwrap_or(self.thread_id());
+        let id = self.or_own(id)?;
         let (_, threads) = self.acts_on(&[id]).await?;
         Ok((self.target(Some(id)).await?, threads))
     }
@@ -273,7 +265,7 @@ impl Call<'_> {
                 self.tool.name
             )));
         }
-        let id = input.thread_id.as_ref().unwrap_or(self.thread_id());
+        let id = self.or_own(input.thread_id.as_ref())?;
         let (_, threads) = self.acts_on(&[id]).await?;
         self.named(id).await?;
         let keys = self.keys(input.client_request_id.as_deref());
@@ -341,7 +333,7 @@ impl Call<'_> {
             return Ok(());
         }
         let next = match &target.lineage.parent_thread_id {
-            Some(parent) if parent == self.thread_id() => {
+            Some(parent) if Some(parent) == self.own_id() => {
                 " It is your own subagent: use your provider's subagent tool if it can still reach it.".to_owned()
             }
             Some(parent) => format!(" To change its work, message its parent thread {parent}."),
@@ -383,7 +375,7 @@ impl Call<'_> {
                 fresh_context: input.fresh_context == Some(true),
                 output_schema: input.output_schema,
                 scheduled_task_id: None,
-                sender_thread_id: Some(self.thread_id().clone()),
+                sender_thread_id: self.own_id().cloned(),
                 created_by: Actor::Agent,
                 creation_source: Source::Mcp,
             })
@@ -443,10 +435,10 @@ impl Call<'_> {
             Some(Some(ForkedFrom::Node(node))) => Some(node.node_id.clone()),
             _ => None,
         });
-        let Some(task) = task else {
+        let (Some(task), Some(own)) = (task, self.own_id().cloned()) else {
             return Ok(false);
         };
-        let (own, child) = (self.thread_id().clone(), target.id.clone());
+        let child = target.id.clone();
         self.read(move |conn| {
             let task = View::new(conn).subagent(&task)?.filter(|task| {
                 task.origin == Origin::AppOwned
@@ -534,7 +526,7 @@ impl Call<'_> {
                 thread_id: id.clone(),
                 command_id,
                 reason: Some(reason),
-                stopped_by: Some(by),
+                stopped_by: by,
             };
             // A repeated call sends only the stops that failed.
             threads.stop_tasks(&tasks).await?;
@@ -576,7 +568,7 @@ impl Call<'_> {
                         .command("thread-interrupt")?,
                     run_id: input.run_id.clone(),
                     reason: Some(stop_reason(input.reason.as_deref())),
-                    stopped_by: Some(self.reference()),
+                    stopped_by: self.reference(),
                     follow_restart: false,
                 })
                 .await
@@ -612,7 +604,7 @@ impl Call<'_> {
         let command_id = new_command()?;
         let action = input.action.as_str();
         if action == "settle" {
-            let own = thread.id == *self.thread_id();
+            let own = Some(&thread.id) == self.own_id();
             let settled = threads.settle(&thread.id, command_id, own).await;
             return Ok(match settled.map_err(refused)? {
                 Settled::Now { sequence } => json!({ "sequence": sequence }),
@@ -761,7 +753,7 @@ impl Call<'_> {
                 .collect();
             return Ok(json!({ "transfers": transfers }));
         }
-        let source = input.thread_id.as_ref().unwrap_or(self.thread_id());
+        let source = self.or_own(input.thread_id.as_ref())?;
         let mut touched = vec![source];
         touched.extend(input.target_thread_id.as_ref());
         let (_, threads) = self.acts_on(&touched).await?;
@@ -853,7 +845,7 @@ impl Call<'_> {
                 Ok(json!({ "requestId": request, "questions": questions }))
             }
             RequestAction::Respond => {
-                let id = id.unwrap_or(self.thread_id());
+                let id = self.or_own(id)?;
                 let (_, threads) = self.acts_on(&[id]).await?;
                 let request = required(input.request_id, "requestId")?;
                 let answers = required(input.answers, "answers")?;
@@ -925,7 +917,7 @@ impl Call<'_> {
                 .and_then(|(run, text)| Some(queue_entry(run, text.as_deref()?, READ_CHARS)))
                 .ok_or_else(|| Failure::invalid("The queued message was not found.").into());
         }
-        let id = id.unwrap_or(self.thread_id());
+        let id = self.or_own(id)?;
         let (_, threads) = self.acts_on(&[id]).await?;
         let run = required(input.queued_run_id, "queuedRunId")?;
         let mut body = json!({ "commandId": new_command()?, "threadId": id });

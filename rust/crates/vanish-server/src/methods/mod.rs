@@ -10,6 +10,7 @@ mod folders;
 mod git;
 mod launch;
 pub(crate) mod machine;
+mod mcp;
 mod orca;
 mod orchestration;
 mod preview;
@@ -262,6 +263,14 @@ pub(crate) fn call(
         Method::ServerGetQuitEffects => own!(ServerGetQuitEffects, quit::effects),
         Method::OrcaScan => one!(OrcaScan, orca::scan),
         Method::OrcaImport => many!(OrcaImport, orca::import),
+        Method::ToolsAgentMcpServers
+        | Method::McpServerIcons
+        | Method::McpGatewayServers
+        | Method::McpGatewaySignInStart
+        | Method::McpGatewaySignInComplete
+        | Method::McpGatewaySignOut
+        | Method::ProviderMcpSignInStart
+        | Method::ProviderMcpSignInComplete => mcp::call(&server, method, request),
         _ => Box::pin(std::future::ready(not_available(method))),
     }
 }

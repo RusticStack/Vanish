@@ -217,7 +217,7 @@ impl UserTools {
     }
 }
 
-fn summary(transport: &McpServerTransport) -> String {
+pub(crate) fn summary(transport: &McpServerTransport) -> String {
     match transport {
         McpServerTransport::Stdio(stdio) => std::iter::once(&stdio.command)
             .chain(&stdio.args)

@@ -82,7 +82,6 @@ capability is announced only when its methods work (`environment`).
 
 | Methods | |
 | --- | --- |
-| `mcpGateway.*`, `provider.mcpSignIn.*` | later: signing in to the user's MCP servers |
 | `provider.chatgpt.*` | later: a second ChatGPT profile |
 | `server.listTextGeneratorModels` | left out: there are no text generators that need a key |
 | `server.checkSecretSource` | left out: there are no secrets from password managers |

@@ -13,13 +13,13 @@ use vanish_contracts::{
     ThreadPullRequestLinkSource as Source,
 };
 use vanish_core::decide::pull_requests::legacy_link;
+use vanish_core::pulls::chains::{Chain, Key, chains, key, key_of};
 use vanish_core::threads::Threads;
 use vanish_github::model::{ChecksState, State};
 use vanish_github::pull::{PullRef, TargetInput, resolve_target};
 
 use super::Answer;
 use crate::caller::{Call, command};
-use crate::chains::{Chain, Key, chains, key, key_of};
 use crate::error::ToolError;
 use crate::ids::uuid;
 
@@ -258,10 +258,6 @@ impl Call<'_> {
         shell.ok_or_else(|| ToolError::Text(format!("Thread {id} was not found.")))
     }
 
-    fn named_thread(&self, id: Option<ThreadId>) -> ThreadId {
-        id.unwrap_or_else(|| self.thread_id().clone())
-    }
-
     async fn pull_target(&self, shell: &Shell, input: &PullInput) -> Result<Target, ToolError> {
         let named = |project| {
             resolve_target(
@@ -338,7 +334,7 @@ impl Call<'_> {
     }
 
     pub(super) async fn link_pull(&self, input: PullInput) -> Answer {
-        let id = self.named_thread(input.thread_id.clone());
+        let id = self.or_own(input.thread_id.as_ref())?.clone();
         let (_, threads) = self.acts_on(&[&id]).await?;
         let shell = self.pulls_of(&id, LINK).await?;
         let target = self.pull_target(&shell, &input).await?;
@@ -360,7 +356,7 @@ impl Call<'_> {
     }
 
     pub(super) async fn link_pulls(&self, input: LinkAllInput) -> Answer {
-        let id = self.named_thread(input.thread_id);
+        let id = self.or_own(input.thread_id.as_ref())?.clone();
         let (_, threads) = self.acts_on(&[&id]).await?;
         let shell = self.pulls_of(&id, LINK).await?;
         let mut targets: Vec<Target> = Vec::new();
@@ -403,7 +399,7 @@ impl Call<'_> {
     }
 
     pub(super) async fn unlink_pull(&self, input: PullInput) -> Answer {
-        let id = self.named_thread(input.thread_id.clone());
+        let id = self.or_own(input.thread_id.as_ref())?.clone();
         let (_, threads) = self.acts_on(&[&id]).await?;
         let shell = self.pulls_of(&id, UNLINK).await?;
         let target = self.pull_target(&shell, &input).await?;
@@ -423,7 +419,7 @@ impl Call<'_> {
     }
 
     pub(super) async fn unlink_pulls(&self, input: UnlinkAllInput) -> Answer {
-        let id = self.named_thread(input.thread_id);
+        let id = self.or_own(input.thread_id.as_ref())?.clone();
         let (_, threads) = self.acts_on(&[&id]).await?;
         let shell = self.pulls_of(&id, UNLINK).await?;
         let links = links_of(&shell);
@@ -464,7 +460,7 @@ impl Call<'_> {
 
     pub(super) async fn list_pulls(&self, input: ListInput) -> Answer {
         self.reads().await?;
-        let id = self.named_thread(input.thread_id);
+        let id = self.or_own(input.thread_id.as_ref())?.clone();
         let shell = self.pulls_of(&id, LIST).await?;
         let links = links_of(&shell);
         let visible: Vec<&Link> = links.iter().collect();
@@ -504,7 +500,7 @@ impl Call<'_> {
     pub(super) async fn watch_pull(&self, input: PullInput, watching: bool) -> Answer {
         let watches = &self.mcp.watches;
         let turn = watches.turn();
-        let id = self.named_thread(input.thread_id.clone());
+        let id = self.or_own(input.thread_id.as_ref())?.clone();
         let (_, threads) = self.acts_on(&[&id]).await?;
         let shell = self.pulls_of(&id, WATCH).await?;
         let target = self.pull_target(&shell, &input).await?;

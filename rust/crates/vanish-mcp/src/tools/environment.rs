@@ -231,17 +231,27 @@ impl Call<'_> {
         Ok(servers_shown(&*self.settings()?, input.project_id.as_ref()))
     }
 
-    async fn variable(&self, name: &str, value: Given, own: &ProjectId) -> Result<Value, Failure> {
+    async fn variable(
+        &self,
+        name: &str,
+        value: Given,
+        own: Option<&ProjectId>,
+    ) -> Result<Value, Failure> {
         let mut variable = self.value(value, own).await?;
         variable["name"] = json!(name);
         Ok(variable)
     }
 
-    async fn value(&self, value: Given, own: &ProjectId) -> Result<Value, Failure> {
+    async fn value(&self, value: Given, own: Option<&ProjectId>) -> Result<Value, Failure> {
         Ok(match value {
             Given::Plain(value) => json!({ "value": value, "sensitive": false }),
             Given::Stored {} => json!({ "value": "", "sensitive": true, "valueRedacted": true }),
             Given::Secret { name, prefix } => {
+                let own = own.ok_or_else(|| {
+                    Failure::invalid(
+                        "A saved secret is for the project of the thread that asked for it. This MCP client is not running inside a Vanish thread.",
+                    )
+                })?;
                 let secret = self.mcp.host.take_secret(own, &name).await;
                 let secret = secret.map_err(|error| Failure::invalid(error.0))?;
                 let value = format!("{}{secret}", prefix.unwrap_or_default());
@@ -254,7 +264,7 @@ impl Call<'_> {
         &self,
         server: ServerInput,
         existing: Option<&McpServerTransport>,
-        own: &ProjectId,
+        own: Option<&ProjectId>,
     ) -> Result<Value, Failure> {
         let invalid = |why: &str| Err(Failure::invalid(why));
         if server.command.is_none() == server.url.is_none() {
@@ -338,7 +348,8 @@ impl Call<'_> {
                 self.tool.name
             )));
         }
-        let own = self.acts_on_environment().await?.project_id;
+        let caller = self.acts_on_environment().await?;
+        let own = caller.project_id();
         let current = self.settings()?;
         let settings = Arc::clone(&self.mcp.settings);
         let inherited = current.mcp_servers.get(&name);
@@ -347,7 +358,7 @@ impl Call<'_> {
             let config = match server {
                 Some(server) => {
                     let existing = inherited.map(|server| &server.transport);
-                    self.server_config(server, existing, &own).await?
+                    self.server_config(server, existing, own).await?
                 }
                 None => Value::Null,
             };
@@ -367,7 +378,7 @@ impl Call<'_> {
                     .project_settings_overrides
                     .get(&project)
                     .and_then(|own| own.mcp_servers.as_ref()?.get(&name)?.transport.as_ref());
-                Some(self.server_config(server, existing, &own).await?)
+                Some(self.server_config(server, existing, own).await?)
             }
             Some(server) => {
                 if server.args.is_some() || server.env.is_some() || server.headers.is_some() {
