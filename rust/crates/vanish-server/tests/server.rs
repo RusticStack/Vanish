@@ -219,7 +219,8 @@ fn the_methods_of_accounts_answer() {
         peer.call::<m::McpGatewaySignInStart>(nobody).unwrap_err(),
         peer.call::<m::McpGatewaySignInComplete>(ended).unwrap_err(),
         peer.call::<m::ProviderMcpSignInStart>(chat).unwrap_err(),
-        peer.call::<m::ProviderMcpSignInComplete>(chat_ended).unwrap_err(),
+        peer.call::<m::ProviderMcpSignInComplete>(chat_ended)
+            .unwrap_err(),
     ] {
         let refused = format!("{refused:?}");
         assert!(refused.contains("ProviderMcpSignInError"), "{refused}");
