@@ -57,6 +57,12 @@ pub(super) fn methods(kind: &Kind) -> Option<Vec<ProviderAuthMethod>> {
 }
 
 pub(super) async fn sign_in(account: &Account, method: &str, context: &mut Context<'_>) -> Result<(), String> {
+    if let Some(folder) = account.missing_folder().await {
+        tokio::fs::create_dir_all(&folder).await.map_err(|error| {
+            tracing::warn!(%error, folder = %folder.display(), "could not make an account's folder");
+            format!("Could not create the folder {} of this account.", folder.display())
+        })?;
+    }
     match &account.kind {
         Kind::Claude(claude) => sign_in_claude(claude, method, context).await,
         Kind::Codex(codex) => sign_in_codex(codex, method, context).await,

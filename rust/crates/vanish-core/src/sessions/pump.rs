@@ -63,6 +63,7 @@ pub(super) struct Pump {
     session: Arc<dyn ProviderSession>,
     updates: mpsc::Receiver<ProviderResult<Update>>,
     commands: mpsc::UnboundedReceiver<Command>,
+    #[allow(clippy::vec_box)] // A run is large and arrives boxed.
     runs: Vec<Box<Run>>,
     /// Ordinals of the turns the provider has not ended.
     busy: HashSet<u64>,

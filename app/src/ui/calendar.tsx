@@ -8,6 +8,8 @@ export function Calendar(props: {
   value?: CalendarValue;
   range?: boolean;
   firstDayOfWeek?: number;
+  /** The first day that can be picked. */
+  from?: string;
   class?: string;
   onChange?: (value: CalendarValue) => void;
 }) {
@@ -16,6 +18,7 @@ export function Calendar(props: {
       value={props.value}
       range={props.range}
       firstDayOfWeek={props.firstDayOfWeek}
+      disabledMatcher={props.from ? { before: props.from } : null}
       previousAccessibilityLabel="Previous"
       nextAccessibilityLabel="Next"
       class={cx("w-64 gap-2", props.class)}

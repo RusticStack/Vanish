@@ -1,0 +1,182 @@
+//! The list and its commands, without Tailscale, ssh or another computer: the programs named here
+//! do not exist.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::future::Future;
+use std::path::Path;
+use std::pin::pin;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, channel};
+use std::task::{Context, Poll, Wake, Waker};
+use std::time::Duration;
+
+use vanish_machines::{
+    HopResult, LOCAL, MachineError, MachineKind, Machines, Options, ServerBinaries, SshOptions,
+    SshTarget, TailscalePhase, Way,
+};
+
+struct Unpark(std::thread::Thread);
+
+impl Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+fn wait<T>(answer: impl Future<Output = T>) -> T {
+    let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
+    let mut answer = pin!(answer);
+    loop {
+        if let Poll::Ready(value) = answer.as_mut().poll(&mut Context::from_waker(&waker)) {
+            return value;
+        }
+        std::thread::park_timeout(Duration::from_secs(20));
+    }
+}
+
+fn start(folder: &Path) -> (Machines, Receiver<()>) {
+    let (changed, changes) = channel();
+    let machines = Machines::start(Options {
+        file: folder.join("machines.json"),
+        binaries: ServerBinaries {
+            version: "0.1.0".to_owned(),
+            linux_x64: None,
+            linux_arm64: None,
+        },
+        ssh: SshOptions {
+            program: folder.join("no-ssh"),
+            ..SshOptions::default()
+        },
+        askpass: None,
+        home: Some(folder.to_owned()),
+        tailscale: folder.join("no-tailscale"),
+        on_change: Box::new(move || {
+            let _ = changed.send(());
+        }),
+    })
+    .unwrap();
+    (machines, changes)
+}
+
+#[test]
+fn this_computer_is_always_there_and_keeps_its_name() {
+    let folder = tempfile::tempdir().unwrap();
+    {
+        let (machines, _changes) = start(folder.path());
+        let first = machines.snapshot();
+        assert_eq!(first.machines.len(), 1);
+        assert_eq!(first.machines[0].label, "This computer");
+        wait(machines.rename(LOCAL.to_owned(), " Desk ".to_owned())).unwrap();
+        wait(machines.set_enabled(LOCAL.to_owned(), false)).unwrap();
+        wait(machines.set_weight(LOCAL.to_owned(), 100)).unwrap();
+        wait(machines.set_load_balancing(true)).unwrap();
+        assert!(matches!(
+            wait(machines.remove(LOCAL.to_owned(), false)),
+            Err(MachineError::NotSsh)
+        ));
+    }
+    let (machines, _changes) = start(folder.path());
+    let again = machines.snapshot();
+    let desk = &again.machines[0];
+    assert_eq!(
+        (desk.label.as_str(), desk.weight, desk.enabled),
+        ("Desk", 100, true)
+    );
+    assert!(again.load_balancing);
+}
+
+#[test]
+fn a_saved_server_says_what_is_wrong_and_can_be_switched_off() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("machines.json"),
+        r#"{"version":1,"launcherId":"0123456789abcdef0123456789abcdef","machines":[
+            {"id":"ssh-1","kind":"ssh","target":{"alias":"build","hostname":"build.example",
+             "username":"ada","port":2222}}]}"#,
+    )
+    .unwrap();
+    let (machines, changes) = start(folder.path());
+    let failed = loop {
+        let snapshot = machines.snapshot();
+        let build = snapshot.machines.iter().find(|row| row.id == "ssh-1");
+        if let Some(Way::Failed(diagnosis)) = build.map(|row| row.way.clone()) {
+            assert_eq!(build.unwrap().kind, MachineKind::Ssh);
+            break diagnosis;
+        }
+        changes.recv_timeout(Duration::from_secs(20)).unwrap();
+    };
+    assert_eq!(failed.headline, "This computer has no ssh program.");
+    assert_eq!(failed.hops[0].result, HopResult::Failed);
+
+    let twice = SshTarget::parse("build", "ada", "2222").unwrap();
+    assert!(matches!(
+        wait(machines.add_ssh(twice, String::new())),
+        Err(MachineError::Known(label)) if label == "build"
+    ));
+    wait(machines.set_enabled("ssh-1".to_owned(), false)).unwrap();
+    assert_eq!(machines.snapshot().machines[1].way, Way::Off);
+    wait(machines.remove("ssh-1".to_owned(), false)).unwrap();
+    assert_eq!(machines.snapshot().machines.len(), 1);
+}
+
+#[test]
+fn a_server_from_elsewhere_is_kept_once_and_stays_off() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir(folder.path().join(".ssh")).unwrap();
+    std::fs::write(
+        folder.path().join(".ssh/config"),
+        "Host build\n  HostName build.example\n  User ada\n",
+    )
+    .unwrap();
+    let (machines, _changes) = start(folder.path());
+    let save = |alias: &str, host: &str, user: &str, port: &str| {
+        let mut target = SshTarget::parse(host, user, port).unwrap();
+        target.alias = alias.to_owned();
+        wait(machines.save_ssh(target, "Attic".to_owned())).unwrap()
+    };
+    let (build, added) = save("build", "build.example", "ada", "");
+    assert!(added);
+    let row = machines.snapshot().machines[1].clone();
+    assert_eq!((row.label.as_str(), &row.way), ("Attic", &Way::Off));
+    assert_eq!(row.address, "ada@build.example");
+    // ssh is given the name from its config, so that what stands there applies.
+    let kept = std::fs::read_to_string(folder.path().join("machines.json")).unwrap();
+    let kept: serde_json::Value = serde_json::from_str(&kept).unwrap();
+    assert_eq!(kept["machines"][1]["target"]["alias"], "build");
+
+    assert_eq!(
+        save("build", "build.example", "", ""),
+        (build.clone(), false)
+    );
+    assert_eq!(save("other", "BUILD.example", "ada", "22"), (build, false));
+    // An alias ssh does not know is only a name; another user is another server.
+    let (_, added) = save("My server", "build.example", "root", "");
+    assert!(added);
+    assert_eq!(
+        machines.snapshot().machines[2].address,
+        "root@build.example"
+    );
+}
+
+#[test]
+fn a_list_that_cannot_be_read_is_not_overwritten() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("machines.json");
+    std::fs::write(&file, "{ broken").unwrap();
+    let (machines, _changes) = start(folder.path());
+    assert!(machines.snapshot().error.is_some());
+    assert!(wait(machines.rename(LOCAL.to_owned(), "Desk".to_owned())).is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ broken");
+}
+
+#[test]
+fn a_computer_without_tailscale_says_so() {
+    let folder = tempfile::tempdir().unwrap();
+    let (machines, _changes) = start(folder.path());
+    assert_eq!(machines.snapshot().tailscale, None);
+    wait(machines.refresh()).unwrap();
+    assert_eq!(
+        machines.snapshot().tailscale,
+        Some((TailscalePhase::Missing, None))
+    );
+}

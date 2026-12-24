@@ -41,7 +41,7 @@ export function ReadFailure(props: { message: string; path: string; hint?: strin
   );
 }
 
-/** A file this app has no view for, or one too large to open without being asked. */
+/** A file this app has no view for. */
 export function NoPreview(props: { title: string; text: string; children?: JSX.Element }) {
   return (
     <View class="flex-1 items-center justify-center gap-3 px-6">

@@ -23,9 +23,11 @@ export function SectionHeader(props: {
       <Text class={cx("truncate", "text-xs font-medium", tones[props.tone ?? "muted"])}>
         {props.label}
       </Text>
-      {props.accessory ? <View class="flex-1" /> : <View class="h-px flex-1 bg-border" />}
+      <View class={cx("flex-1", !props.accessory && "h-px bg-border")} />
       {props.accessory}
-      {folds() ? <Icon name={props.open ? "chevron-down" : "chevron-right"} size="xs" /> : null}
+      <If when={folds()}>
+        <Icon name={props.open ? "chevron-down" : "chevron-right"} size="xs" />
+      </If>
     </View>
   );
   return (

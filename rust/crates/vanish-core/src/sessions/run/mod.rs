@@ -165,8 +165,8 @@ impl Run {
         let mode = settings
             .project_settings_overrides
             .get(&project_id)
-            .and_then(|overrides| overrides.response_streaming_mode.clone())
-            .unwrap_or_else(|| settings.response_streaming_mode.clone());
+            .and_then(|overrides| overrides.response_streaming_mode)
+            .unwrap_or(settings.response_streaming_mode);
         let (run_id, attempt_id, ordinal, provider_thread_id) = (
             turn.run_id.clone(),
             turn.attempt_id.clone(),
@@ -357,7 +357,7 @@ impl Run {
         }
         let delivered = self.filter.filter(update, now);
         let started = root_turn
-            .filter(|turn| !is_ended(turn.status.clone()) && !self.ownership_checked)
+            .filter(|turn| !is_ended(turn.status) && !self.ownership_checked)
             .map(|turn| turn.id.clone());
         let mut flow = Flow::Continue;
         let mut stored = 0;
@@ -397,7 +397,7 @@ impl Run {
                     if stored > 0 {
                         self.tracked.root_work = *pending_background_work == Some(true)
                             || !provider_thread.pending_background_tasks.is_empty();
-                        self.provider_thread = Box::new(provider_thread.as_ref().clone());
+                        *self.provider_thread = provider_thread.as_ref().clone();
                     }
                 } else if *pending_background_work == Some(true) {
                     self.tracked.child_work.insert(provider_thread.id.clone());
@@ -734,7 +734,7 @@ impl Run {
         let _ = self.lane.drain().await;
         let now = self.deps.ingest.clock.now();
         let abandoned = |mut turn: Box<OrchestrationV2ProviderTurn>| {
-            if !is_ended(turn.status.clone()) {
+            if !is_ended(turn.status) {
                 turn.status = OrchestrationV2ProviderTurnStatus::Interrupted;
                 turn.completed_at = Some(now);
             }
@@ -756,7 +756,7 @@ impl Run {
             ending.abandoned_turn = self
                 .latest_root_turn
                 .clone()
-                .filter(|turn| !is_ended(turn.status.clone()))
+                .filter(|turn| !is_ended(turn.status))
                 .map(abandoned);
             match write_ending(&self.deps, Arc::new(ending)).await {
                 Ok(()) => {

@@ -2,12 +2,13 @@
 
 use crate::{ChatKey, ServerSnapshot, ThreadCommand};
 
+use super::act::Commands;
 use super::order_key::between;
 use super::world::World;
 
-/// Pins chats at the top of Pinned, in their order.
+/// Pins those of the chats that are not pinned yet at the top of Pinned, in their order.
 #[must_use]
-pub fn pin(servers: &[ServerSnapshot], chats: &[ChatKey]) -> Vec<(ChatKey, ThreadCommand)> {
+pub fn pin(servers: &[ServerSnapshot], chats: &[ChatKey]) -> Commands {
     let world = World::new(servers);
     let mut top = world
         .threads
@@ -20,7 +21,10 @@ pub fn pin(servers: &[ServerSnapshot], chats: &[ChatKey]) -> Vec<(ChatKey, Threa
     chats
         .iter()
         .rev()
-        .filter(|chat| world.find(chat).is_some())
+        .filter(|chat| {
+            let index = world.find(chat);
+            index.is_some_and(|index| !world.threads[index].is_pinned())
+        })
         .map(|chat| {
             let order_key = between(None, top.as_deref());
             if order_key.is_some() {

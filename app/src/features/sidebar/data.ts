@@ -1,296 +1,100 @@
 // What the sidebar reads and asks for. Rust groups, sorts and searches (vanish-client's
-// `sidebar`); this file only names it. The invented data stands in until the binding is there.
-import type { ChatRef } from "../../shell/api";
-import type { ProviderName } from "../../ui";
+// `sidebar`), and its types come from there; this file only names them. Tests and pictures
+// bring their own.
+import { Live, type SidebarAction, type SidebarChat, type SidebarDetails, type SidebarDrop, type SidebarGroupVerb, type SidebarHit, type SidebarMark, type SidebarMenu, type SidebarName, type SidebarOptions, type SidebarProject, type SidebarRow, type SidebarSnooze, type SidebarSummary } from "vanish-native";
 import { fixtureSidebar } from "./fixture";
+import { liveSidebar } from "./live-data";
 
-export type Section = "pinned" | "active" | "working" | "snoozed" | "settled";
-
-/** Three lines, one line in a shelf, one or two under a project, or under a thread group. */
-export type Look = "card" | "slim" | "folder" | "folderTwoLines" | "member";
-
-/** What takes the place of the time; `none` shows the time. */
-export type RowStatus =
-  | "none"
-  | "connecting"
-  | "reconnecting"
-  | "offline"
-  | "pending"
-  | "preparing"
-  | "working"
-  | "goal"
-  | "waiting"
-  | "approval"
-  | "input"
-  | "action"
-  | "limited"
-  | "failed"
-  | "woke"
-  | "done";
-
-export interface PullRequestLink {
-  number: number;
-  url: string;
-  /** Null until GitHub answered. */
-  state: "draft" | "open" | "merged" | "closed" | null;
-  checks: "passing" | "failing" | "pending" | null;
-}
-
-export interface ThreadRow {
-  server: string;
-  thread: string;
-  look: Look;
-  section: Section;
-  title: string;
-  /** The server is writing a new title. */
-  retitling: boolean;
-  /** Key of its project among `projects()`; null for a chat without one. */
-  project: string | null;
-  projectTitle: string | null;
-  serverLabel: string;
-  thisMachine: boolean;
-  branch: string | null;
-  inWorktree: boolean;
-  /** The agent it runs, then those it was handed off from, newest first. */
-  providers: ProviderName[];
-  status: RowStatus;
-  /** Epoch milliseconds since when it works or waits. */
-  statusSince: number | null;
-  /** Nothing here needs a look: it is drawn quieter. */
-  recedes: boolean;
-  unread: boolean;
-  time: number | null;
-  wakesAt: number | null;
-  pinned: boolean;
-  pullRequest: PullRequestLink | null;
-  pullRequests: number;
-  subagents: number;
-  open: boolean;
-  canSnooze: boolean;
-  group: string | null;
-  lastInGroup: boolean;
-}
-
-export interface Mark {
-  /** A lucide name, an emoji or letters, as the user chose. */
-  kind: "lucide" | "emoji" | "monogram";
-  value: string;
-  color: string | null;
-}
-
-export interface GroupRow {
-  group: string;
-  collapseKey: string;
-  section: Section;
-  name: string;
-  icon: Mark | null;
-  members: ChatRef[];
-  partial: boolean;
-  collapsed: boolean;
-  active: boolean;
-  status: RowStatus;
-  pullRequests: number;
-  wakesAt: number | null;
-}
-
-export interface FolderRow {
-  project: string;
-  title: string;
-  pinned: boolean;
-  collapsed: boolean;
-  hidden: number;
-  dot: "attention" | "failed" | "working" | "unread" | null;
-}
-
-export interface ShelfRow {
-  section: "working" | "snoozed" | "settled";
-  count: number;
-  open: boolean;
-  first: boolean;
-}
-
-export interface MoreRow {
-  /** Null for the settled shelf. */
-  project: string | null;
-  count: number;
-  less: boolean;
-}
-
-export interface DraftRow {
-  draft: string;
-  server: string;
-  projectId: string | null;
-  project: string | null;
-  projectTitle: string | null;
-  preview: string;
-  open: boolean;
-}
-
-/** One line of the list. Exactly the part that `kind` names is there. */
-export interface Row {
-  kind: "thread" | "group" | "folder" | "shelf" | "more" | "draft" | "divider";
-  /** The number of its jump shortcut. */
-  jump?: number | null;
-  thread?: ThreadRow | null;
-  group?: GroupRow | null;
-  folder?: FolderRow | null;
-  shelf?: ShelfRow | null;
-  more?: MoreRow | null;
-  draft?: DraftRow | null;
-}
-
-export type Empty = "loading" | "noProjects" | "noThreads" | "noneInScope" | "noneActiveInScope" | "noneOnServers";
-
-export interface Summary {
-  empty: Empty | null;
-  /** Older settled threads: nothing more, more to ask for, being read, or refused. */
-  older: "none" | "more" | "loading" | "failed";
-}
-
-export interface ProjectMember {
-  server: string;
-  id: string;
-  path: string;
-}
-
-/** A project as the sidebar groups it: one repository can be on several servers. */
-export interface ProjectEntry {
-  key: string;
-  title: string;
-  members: ProjectMember[];
-  pinned: boolean;
-  icon: Mark | null;
-  /** The address of its own picture. */
-  picture: string | null;
-}
-
-/** The choices the list follows. They are this device's, not the server's. */
-export interface Options {
-  open: ChatRef | null;
-  openDraft: string | null;
-  scope: string[];
-  hiddenServers: string[];
-  workingOpen: boolean;
-  snoozedOpen: boolean;
-  settledOpen: boolean;
-  settledShown: number;
-  toggledGroups: string[];
-  byProject: boolean;
-  twoLines: boolean;
-  projectOrder: "updated" | "created" | "manual";
-  manualOrder: string[];
-  collapsedProjects: string[];
-  expandedProjects: string[];
-  workingShelf: boolean;
-  drafts: { key: string; server: string; projectId: string | null; preview: string; createdAt: number }[];
-}
-
-export interface SnoozePreset {
-  id: string;
-  label: string;
-  /** When that is, such as "Tue 9:00 AM". */
-  when: string;
-  until: number;
-}
-
-/** What a menu over one or several threads has to know. */
-export interface MenuState {
-  count: number;
-  pinned: number;
-  settled: number;
-  snoozed: number;
-  running: number;
-  canSnooze: boolean;
-  canMarkUnread: number;
-  retitling: number;
-  grouped: number;
-  groups: { id: string; name: string }[];
-  title: string;
-  branch: string | null;
-  path: string | null;
-  canMove: boolean;
-  canBecomeProject: boolean;
-}
-
-/** The hover card of a thread. */
-export interface Details {
-  title: string;
-  project: string | null;
-  projectTitle: string | null;
-  server: string;
-  thisMachine: boolean;
-  branch: string | null;
-  worktree: string | null;
-  provider: ProviderName | null;
-  model: string | null;
-  /** The account's name while there are several. */
-  account: string | null;
-  earlier: string[];
-  problem: "limit" | "error" | null;
-  pullRequests: PullRequestLink[];
-}
-
-export type Action =
-  | { do: "pin" | "unpin" | "settle" | "unsettle" | "wake" | "markUnread" | "retitle" | "archive" | "unarchive" | "delete" | "ungroup" | "dismissWoke" }
-  | { do: "snooze"; until: number }
-  | { do: "rename"; title: string }
-  | { do: "group"; id: string | null; name: string };
-
-export interface DropTarget {
-  section: Section;
-  /** The row the line is drawn before; null at the end of the section. */
-  before: string | null;
-  group: string | null;
-  verb: "none" | "pin" | "unpin" | "settle" | "unsettle" | "wake";
-}
-
-export interface SearchHit {
-  server: string;
-  thread: string;
-  title: string;
-  project: string | null;
-  projectTitle: string | null;
-  settled: boolean;
-  time: number | null;
-  /** The pull request number the query matched. */
-  pullRequest: number | null;
-  /** Where the message text matched: before, the match, after. */
-  excerpt: { before: string; match: string; after: string } | null;
-}
-
-export interface SearchResult {
-  query: string;
-  hits: SearchHit[];
-  /** Message texts are still being searched. */
-  searching: boolean;
-  failed: boolean;
-}
+export type {
+  SidebarAction as Action,
+  SidebarDetails as Details,
+  SidebarDraft as DraftRow,
+  SidebarDrop as DropTarget,
+  SidebarEmpty as Empty,
+  SidebarFolder as FolderRow,
+  SidebarGroup as GroupRow,
+  SidebarGroupVerb as GroupVerb,
+  SidebarHit as SearchHit,
+  SidebarLook as Look,
+  SidebarMark as Mark,
+  SidebarMenu as MenuState,
+  SidebarMore as MoreRow,
+  SidebarOptions as Options,
+  SidebarProject as ProjectEntry,
+  SidebarPullRequest as PullRequestLink,
+  SidebarRow as Row,
+  SidebarSection as Section,
+  SidebarShelf as ShelfRow,
+  SidebarSnooze as SnoozePreset,
+  SidebarStatus as RowStatus,
+  SidebarSummary as Summary,
+  SidebarThread as ThreadRow,
+  SidebarVerb as Verb,
+} from "vanish-native";
 
 export interface SidebarData {
   keys(): readonly string[];
   /** The row of a key from `keys()`. Only what reads a row that changed runs again. */
-  row(key: string): Row;
-  summary(): Summary;
-  projects(): readonly ProjectEntry[];
-  setOptions(options: Options): void;
-  menu(chats: readonly ChatRef[]): MenuState;
-  details(chat: ChatRef): Details | null;
-  snoozePresets(server: string): SnoozePreset[];
+  row(key: string): SidebarRow;
+  summary(): SidebarSummary;
+  projects(): readonly SidebarProject[];
+  /** The project of a key from `projects()`. */
+  project(key: string): SidebarProject | undefined;
+  /** Asks for the picture of a project whose `pictureOpen` is set; `projects` follows. */
+  lookForPicture(project: string): void;
+  /** The picture of a project did not load. */
+  pictureFailed(project: string): void;
+  setOptions(options: SidebarOptions): void;
+  /** Null when all of them are gone. */
+  menu(chats: SidebarChat[]): SidebarMenu | null;
+  details(chat: SidebarChat): SidebarDetails | null;
+  snoozePresets(server: string): SidebarSnooze[];
   /** Rejects with what the server said. The list shows the change before that. */
-  run(chats: readonly ChatRef[], action: Action): Promise<void>;
+  run(chats: SidebarChat[], action: SidebarAction): Promise<void>;
+  /** Takes back the last action that can be, exactly as it was before. */
+  undo(): Promise<void>;
   /** The chat to show once these left the list; null starts a new one. */
-  next(parked: readonly ChatRef[]): ChatRef | null;
-  dropTarget(dragged: string, over: string, lower: boolean): DropTarget | null;
-  drop(dragged: string, target: DropTarget): Promise<void>;
-  loadOlder(): void;
-  search(query: string): SearchResult;
+  next(parked: SidebarChat[]): SidebarChat | null;
+  /** `lower`: the pointer is in the lower half of the row it is over. */
+  dropTarget(dragged: string, over: string, lower: boolean): SidebarDrop | null;
+  drop(dragged: string, over: string, lower: boolean): Promise<void>;
+  /** The order of the projects after such a drop, for `manualOrder`. */
+  dropProject(dragged: string, over: string, lower: boolean): string[] | null;
+  /** `key` is the key of the group's row. */
+  canSnoozeGroup(key: string): boolean;
+  runGroup(key: string, verb: SidebarGroupVerb, until?: number): Promise<void>;
+  /** Without an icon the group has none. */
+  editGroup(key: string, name: string, icon: SidebarMark | null): Promise<void>;
+  /** Why what was typed is no icon, or null. */
+  iconProblem(icon: SidebarMark): string | null;
+  /** The threads a query finds, with the messages found for it so far. */
+  search(query: string): SidebarHit[];
+  /** The threads with the latest activity, newest first. */
+  recent(count: number): SidebarHit[];
+  /** The thread of a project with the latest activity. */
+  latest(project: string): SidebarChat | null;
+  /** Keys of the projects a query finds, best first; all for an empty one. */
+  searchProjects(query: string): string[];
+  /** The places of the names a query finds, best first; all for an empty one. */
+  rank(query: string, names: SidebarName[]): number[];
+  /** Asks the servers for the query in their messages; `search` follows. */
+  lookUp(query: string): void;
+  /** How the last `lookUp` stands. */
+  messages(): "idle" | "searching" | "failed";
   setProjectPinned(project: string, pinned: boolean): Promise<void>;
+  /** `project` is a member's id on the thread's server. */
+  moveToProject(chat: SidebarChat, project: string): Promise<void>;
+  /** Makes a project of the folder in which a thread without one works. */
+  becomeProject(chat: SidebarChat): Promise<void>;
 }
 
 let data: SidebarData | null = null;
 
 /** Made at the first use: while modules load there is no client yet. */
-export const sidebarData = () => (data ??= fixtureSidebar());
+export const sidebarData = () => (data ??= Live.fixtures() ? fixtureSidebar() : liveSidebar());
 
 /** Other data in its place, before anything is drawn: the pictures' samples. */
 export const provideSidebarData = (other: SidebarData) => void (data = other);
+
+/** The key of a thread's row, as Rust makes it. */
+export const rowKey = (chat: SidebarChat) => `${chat.server}:${chat.thread}`;

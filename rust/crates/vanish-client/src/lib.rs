@@ -4,6 +4,7 @@
 //! says something changed. See API.md.
 
 pub mod accounts;
+pub mod adding;
 mod attention;
 mod backoff;
 mod cache;
@@ -19,18 +20,22 @@ mod core;
 mod errors;
 mod feed;
 pub mod files;
+pub mod git;
 mod http;
 mod mode;
 mod model;
 mod optimistic;
+pub mod panel;
 pub mod settings;
 mod shell;
 mod shell_sync;
+pub mod sidebar;
 mod snapshot;
 pub mod terminal;
 #[cfg(test)]
 mod tests;
 mod time;
+mod transfers;
 
 pub use attention::{Attention, Notification};
 pub use changes::{Appended, Changes, ChatChanges, ServerChanges, TextTarget};
@@ -45,6 +50,7 @@ pub use model::{
 };
 pub use shell::{ChatList, ProjectShell, Projects, ThreadShell, Threads};
 pub use snapshot::{ChatSnapshot, PendingMessage, ServerSnapshot};
+pub use transfers::{AssetAddress, SaveStep};
 /// The protocol's types, as this crate's snapshots use them.
 pub use vanish_contracts as contracts;
 pub use vanish_contracts::ServerConfig;

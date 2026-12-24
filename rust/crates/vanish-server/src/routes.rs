@@ -7,15 +7,21 @@ use http::header::{CONTENT_LENGTH, HeaderName, HeaderValue};
 use http::{HeaderMap, Method, Request, Response, StatusCode};
 use hyper::body::Incoming;
 use indexmap::IndexMap;
+use serde_json::json;
+use vanish_contracts::ThreadId;
+use vanish_core::model::Error;
 use vanish_http::{Body, FromThisPc, empty, json_response, read_body};
 use vanish_workflows::{HookHttpRequest, handle_hook};
 
 use crate::server::Server;
 
 /// Ends the server as Ctrl+C does. For the app on this PC, which decides when it quits.
+/// The tools of agents.
+pub(crate) const MCP: &str = "/mcp";
 const SHUTDOWN: &str = "/api/shutdown";
 const UPLOADS: &str = "/api/attachments/upload/";
 const HOOKS: &str = "/api/hooks/";
+const THREADS: &str = "/api/orchestration/threads/";
 /// A little more than a webhook may carry, so that the refusal is the webhook's own.
 const HOOK_BODY: usize = vanish_workflows::hook::MAX_BODY_BYTES + 1;
 const HOOK_WITHIN: Duration = Duration::from_secs(30);
@@ -30,12 +36,30 @@ pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> R
     {
         return hook(&server, request, id, token).await;
     }
+    if let Some(id) = path
+        .strip_prefix(THREADS)
+        .and_then(|rest| rest.strip_suffix("/history"))
+        .filter(|id| !id.contains('/') && request.method() == Method::GET)
+    {
+        let id = decoded(id).and_then(|id| ThreadId::new(id).ok());
+        let cursor = query(request.uri().query().unwrap_or_default(), "cursor");
+        return history(&server, id, cursor.unwrap_or_default()).await;
+    }
     if path == SHUTDOWN && request.method() == Method::POST {
         if request.extensions().get::<FromThisPc>().is_none() {
             return empty(StatusCode::FORBIDDEN);
         }
         server.asked_to_end.notify_one();
         return empty(StatusCode::ACCEPTED);
+    }
+    if path == MCP {
+        // Agents run on this PC and carry a token of their chat.
+        return match server.tools.mcp() {
+            Some(mcp) if request.extensions().get::<FromThisPc>().is_some() => {
+                Arc::clone(mcp).handle(request).await
+            }
+            _ => empty(StatusCode::NOT_FOUND),
+        };
     }
     if path.starts_with(vanish_http::ASSETS) || path.starts_with(UPLOADS) {
         return server.assets.answer(request).await;
@@ -46,6 +70,40 @@ pub(crate) async fn answer(server: Arc<Server>, request: Request<Incoming>) -> R
 fn decoded(part: &str) -> Option<String> {
     let decoded = percent_encoding::percent_decode_str(part).decode_utf8();
     decoded.ok().map(|text| text.into_owned())
+}
+
+fn query(query: &str, name: &str) -> Option<String> {
+    let value = query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .find_map(|(key, value)| (key == name).then_some(value))?;
+    decoded(value)
+}
+
+/// The rows of a chat before the ones a client has.
+async fn history(server: &Server, id: Option<ThreadId>, cursor: String) -> Response<Body> {
+    let refused = |status, tag: &str, code: &str, reason: &str| {
+        json_response(status, &json!({ "_tag": tag, "code": code, "reason": reason }))
+    };
+    let missing = || {
+        let tag = "EnvironmentResourceNotFoundError";
+        refused(StatusCode::NOT_FOUND, tag, "not_found", "thread_not_found")
+    };
+    let Some(id) = id else { return missing() };
+    let store = &server.records.store;
+    let page = store.read(move |conn| vanish_core::read::history_page(conn, &id, &cursor)).await;
+    let error = match page.map(serde_json::to_value) {
+        Ok(Ok(page)) => return json_response(StatusCode::OK, &page),
+        Ok(Err(error)) => error.to_string(),
+        Err(Error::ThreadNotFound { .. }) => return missing(),
+        Err(Error::InvalidHistoryCursor) => {
+            let tag = "EnvironmentRequestInvalidError";
+            return refused(StatusCode::BAD_REQUEST, tag, "invalid_request", "invalid_history_cursor");
+        }
+        Err(error) => error.to_string(),
+    };
+    tracing::error!(error, "could not read the history of a chat");
+    empty(StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 fn text_headers(headers: &HeaderMap) -> IndexMap<String, String> {
