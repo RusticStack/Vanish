@@ -19,6 +19,15 @@ pub trait Machine: Send + Sync {
 
     /// Whether each address belongs to a network card there is now. True when that cannot be told.
     fn are_on_network_cards(&self, addresses: &[IpAddr]) -> bool;
+
+    /// Whether the thread's last agent died because memory ran out. May wait a moment for the
+    /// system to say so.
+    fn out_of_memory<'a>(&'a self, _thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
+        Box::pin(async { false })
+    }
+
+    /// Another session opens for the thread: its last agent no longer answers for it.
+    fn forget_agent(&self, _thread_id: &ThreadId) {}
 }
 
 /// Whether the connections opened from `last` are dead now that `now` is used: their network is
