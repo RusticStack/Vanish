@@ -299,6 +299,24 @@ fn the_app_learns_what_stops_when_it_quits() {
     });
     assert_eq!(effects(&peer), nothing);
 
+    #[cfg(windows)]
+    {
+        let service = |enabled: Option<bool>| match enabled {
+            None => peer.call::<m::ServerGetBackgroundService>(json!({})),
+            Some(on) => peer.call::<m::ServerSetBackgroundService>(json!({ "enabled": on })),
+        };
+        assert_eq!(service(None).unwrap(), json!({ "state": "off" }));
+        // Chosen, but its task is gone. No test may make a real one.
+        let chosen = folders.path("data").join("userdata").join("service.xml");
+        std::fs::write(&chosen, "").unwrap();
+        assert_eq!(effects(&peer)["service"], true);
+        let broken = service(None).unwrap();
+        assert_eq!(broken["state"], "broken", "{broken}");
+        assert_eq!(service(Some(false)).unwrap(), json!({ "state": "off" }));
+        assert!(!chosen.exists());
+        assert_eq!(effects(&peer), nothing);
+    }
+
     peer.create_project(&folders.path("project"));
     peer.create_chat("bench-stream");
     peer.say("Take your time");

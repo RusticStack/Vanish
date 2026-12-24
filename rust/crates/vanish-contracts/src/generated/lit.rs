@@ -401,6 +401,7 @@ literal!(
 );
 literal!(OrcaError, "OrcaError");
 literal!(QuitEffectsError, "QuitEffectsError");
+literal!(BackgroundServiceError, "BackgroundServiceError");
 literal!(PeersPassOnError, "PeersPassOnError");
 literal!(OrchestratorMcpFailure, "OrchestratorMcpFailure");
 literal!(Output, "output");

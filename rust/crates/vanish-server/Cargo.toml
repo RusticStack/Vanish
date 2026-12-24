@@ -3,6 +3,7 @@ name = "vanish-server"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+default-run = "vanish"
 
 [[bin]]
 name = "vanish"
@@ -15,12 +16,13 @@ ts-client = ["vanish-contracts/legacy-client", "vanish-http/ts-client"]
 [dependencies]
 base64 = "0.23.1"
 bytes = "1"
+dunce = "1.0.5"
 getrandom = "0.4"
 http = "1.6.0"
 http-body-util = "0.1.5"
 hmac = "0.13.0"
 percent-encoding = "2"
-hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper = { version = "1.13.1", features = ["client", "http1", "server"] }
 hyper-util = { version = "0.1.22", features = ["tokio"] }
 indexmap = { version = "2", features = ["serde"] }
 serde = { version = "1.0.230", features = ["derive"] }
@@ -40,6 +42,7 @@ vanish-git = { path = "../vanish-git" }
 vanish-github = { path = "../vanish-github" }
 vanish-http = { path = "../vanish-http" }
 vanish-mcp = { path = "../vanish-mcp" }
+vanish-launch = { path = "../vanish-launch" }
 vanish-machine = { path = "../vanish-machine" }
 vanish-orca = { path = "../vanish-orca" }
 vanish-peers = { path = "../vanish-peers" }
@@ -55,6 +58,7 @@ vanish-textgen = { path = "../vanish-textgen" }
 vanish-usage = { path = "../vanish-usage" }
 vanish-workflows = { path = "../vanish-workflows" }
 vanish-workspace = { path = "../vanish-workspace" }
+url = "2"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.7", features = ["process"] }
