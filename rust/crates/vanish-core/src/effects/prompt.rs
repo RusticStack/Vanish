@@ -15,7 +15,7 @@ use vanish_contracts::OrchestrationV2ConversationMessage;
 use crate::decide::citations::expand_for_provider;
 
 static CONTEXT_LINK: LazyLock<Option<Regex>> = LazyLock::new(|| {
-    Regex::new(r"(!?)\[([^\[\]\n]{0,512})\]\((t3-context://v1/[^\s)]{1,200})\)").ok()
+    Regex::new(r"(!?)\[([^\[\]\n]{0,512})\]\((vanish-context://v1/[^\s)]{1,200})\)").ok()
 });
 
 struct Occurrence {
@@ -105,7 +105,7 @@ fn code_spans(text: &str) -> Vec<Range<usize>> {
 fn references(text: &str) -> Vec<Occurrence> {
     let Some(pattern) = CONTEXT_LINK
         .as_ref()
-        .filter(|_| text.contains("](t3-context:"))
+        .filter(|_| text.contains("](vanish-context:"))
     else {
         return Vec::new();
     };
@@ -124,7 +124,7 @@ fn references(text: &str) -> Vec<Occurrence> {
             let (kind, context_id) = found
                 .get(3)?
                 .as_str()
-                .strip_prefix("t3-context://v1/")?
+                .strip_prefix("vanish-context://v1/")?
                 .split_once('/')?;
             let valid_kind = kind.len() <= 40
                 && kind.starts_with(|c: char| c.is_ascii_lowercase())

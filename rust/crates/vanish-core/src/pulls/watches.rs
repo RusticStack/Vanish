@@ -264,7 +264,7 @@ impl PullRequests {
         let wake = if unusable {
             Wake {
                 text: format!(
-                    "T3 Code stopped watching pull request #{number} ({url}) because the T3 Code server cannot use the host: {error} Fix that on the server, then call watch_pull_request only if it is still open."
+                    "Vanish stopped watching pull request #{number} ({url}) because the Vanish server cannot use the host: {error} Fix that on the server, then call watch_pull_request only if it is still open."
                 ),
                 outcome: "failed",
                 summary: format!("#{number}: stopped watching, host not set up on the server"),
@@ -272,7 +272,7 @@ impl PullRequests {
         } else {
             Wake {
                 text: format!(
-                    "T3 Code stopped watching pull request #{number} ({url}) because it failed to read it from the host {FAILURE_LIMIT} times in a row. Check it yourself, and call watch_pull_request only if it is still open."
+                    "Vanish stopped watching pull request #{number} ({url}) because it failed to read it from the host {FAILURE_LIMIT} times in a row. Check it yourself, and call watch_pull_request only if it is still open."
                 ),
                 outcome: "failed",
                 summary: format!("#{number}: stopped watching, could not read it"),

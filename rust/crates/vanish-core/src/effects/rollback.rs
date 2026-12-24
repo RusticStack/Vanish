@@ -340,7 +340,7 @@ struct SetAside {
 impl SetAside {
     fn take(worktree: &Path, name: &str) -> std::io::Result<Self> {
         let parent = worktree.parent().unwrap_or(worktree);
-        let aside = parent.join(format!(".t3-replaced-{name}"));
+        let aside = parent.join(format!(".vanish-replaced-{name}"));
         std::fs::create_dir(&aside)?;
         if let Err(error) = std::fs::rename(worktree, aside.join("folder")) {
             let _ = std::fs::remove_dir(&aside);

@@ -18,6 +18,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde_json::{Value, json};
 use vanish_git::{Git, GitOptions};
+use vanish_recordings::renamed;
 
 /// An empty file standing in for the user's global and system config.
 pub fn empty_config() -> &'static Path {
@@ -216,10 +217,10 @@ fn immutable(root: &Path, args: &[&str]) -> String {
 
 /// A commit without what differs between two runs: its ids and dates.
 fn describe_commit(root: &Path, commit: &str, depth: usize) -> String {
-    let info = immutable(
+    let info = renamed(&immutable(
         root,
         &["log", "-1", "--format=%T%x00%P%x00%an%x00%cn%x00%B", commit],
-    );
+    ));
     let fields: Vec<&str> = info.splitn(5, '\0').collect();
     if fields.len() < 5 {
         return "missing object".to_owned();
@@ -235,8 +236,8 @@ fn describe_commit(root: &Path, commit: &str, depth: usize) -> String {
         &["ls-tree", "-r", "--full-tree", fields[0]],
     ));
     for (index, parent) in fields[1].split_whitespace().enumerate() {
-        let author = immutable(root, &["log", "-1", "--format=%an", parent]);
-        if author.trim() == "T3 Code" && depth < 2 {
+        let author = renamed(&immutable(root, &["log", "-1", "--format=%an", parent]));
+        if author.trim() == "Vanish" && depth < 2 {
             let described = describe_commit(root, parent, depth + 1);
             writeln!(out, "parent {index}: {{\n{described}}}").unwrap();
         } else {
@@ -250,9 +251,9 @@ fn describe_commit(root: &Path, commit: &str, depth: usize) -> String {
 fn normalize_marks(message: &str) -> String {
     message
         .lines()
-        .map(|line| match line.strip_prefix("T3-Head-Moved-At: ") {
+        .map(|line| match line.strip_prefix("Vanish-Head-Moved-At: ") {
             Some(rest) => format!(
-                "T3-Head-Moved-At: * {}",
+                "Vanish-Head-Moved-At: * {}",
                 rest.split(' ').nth(1).unwrap_or("")
             ),
             None => line.to_owned(),
@@ -297,9 +298,12 @@ fn repository_state(root: &Path, out: &mut String) {
             "--format=%(refname) %(objectname) %(symref)",
         ],
     );
-    for line in refs.lines() {
+    let refs = renamed(&refs);
+    let mut refs: Vec<&str> = refs.lines().collect();
+    refs.sort_unstable();
+    for line in refs {
         let name = line.split(' ').next().unwrap();
-        if name.starts_with("refs/t3/") {
+        if name.starts_with("refs/vanish/") {
             let commit = line.split(' ').nth(1).unwrap();
             writeln!(out, "ref {name}: {}", describe_commit(root, commit, 0)).unwrap();
         } else {
@@ -307,10 +311,15 @@ fn repository_state(root: &Path, out: &mut String) {
         }
     }
     let config = std::fs::read_to_string(git_dir.join("config")).unwrap_or_default();
-    writeln!(out, "config:\n{}", sorted_within_sections(&config)).unwrap();
+    writeln!(
+        out,
+        "config:\n{}",
+        sorted_within_sections(&renamed(&config))
+    )
+    .unwrap();
     let mut names: Vec<String> = std::fs::read_dir(&git_dir)
         .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .map(|e| renamed(&e.unwrap().file_name().to_string_lossy()))
         .filter(|name| name != "index")
         // A split index's name hashes the file times inside it.
         .map(|name| match name.strip_prefix("sharedindex.") {
@@ -351,13 +360,16 @@ pub fn snapshot(root: &Path) -> String {
     normalize_root(root, &out)
 }
 
+/// `text` with `root` spelled `$ROOT` and the names of the TypeScript side as ours.
 pub fn normalize_root(root: &Path, text: &str) -> String {
     let native = root.to_string_lossy().into_owned();
     let forward = native.replace('\\', "/");
     let escaped = native.replace('\\', "\\\\");
-    text.replace(&escaped, "$ROOT")
+    let text = text
+        .replace(&escaped, "$ROOT")
         .replace(&native, "$ROOT")
-        .replace(&forward, "$ROOT")
+        .replace(&forward, "$ROOT");
+    renamed(&text)
 }
 
 /// The TypeScript implementation, as a child process answering one request per line.

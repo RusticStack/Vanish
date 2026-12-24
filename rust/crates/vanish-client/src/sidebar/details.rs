@@ -257,7 +257,7 @@ mod tests {
     fn the_card_names_the_place_and_the_agent() {
         let run = json!({
             "projectId": "app",
-            "branch": "t3/fix",
+            "branch": "vanish/fix",
             "worktreePath": r"C:\trees\app-fix\",
             "providerInstanceId": "claudeAgent",
             "modelSelection": { "instanceId": "claudeAgent", "model": "claude-opus-5-6" },
@@ -273,7 +273,7 @@ mod tests {
         };
         let card = details(|_| (), "thread").unwrap();
         assert_eq!(card.project_title.as_deref(), Some("app"));
-        assert_eq!(card.branch.as_deref(), Some("t3/fix"));
+        assert_eq!(card.branch.as_deref(), Some("vanish/fix"));
         assert_eq!(card.worktree.as_deref(), Some("app-fix"));
         assert_eq!(card.earlier, ["Codex"]);
         assert_eq!(card.problem, Some(Problem::UsageLimit));

@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct T3ProjectFile {
+pub struct VanishProjectFile {
     #[serde(
         rename = "$schema",
         default,
@@ -46,7 +46,7 @@ pub struct T3ProjectFile {
         skip_serializing_if = "Option::is_none",
         deserialize_with = "de::some"
     )]
-    pub worktree_layout: Option<T3ProjectFileWorktreeLayout>,
+    pub worktree_layout: Option<VanishProjectFileWorktreeLayout>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -56,14 +56,14 @@ pub struct T3ProjectFile {
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_vec_t3_project_file_script"
+        deserialize_with = "de_option_vec_vanish_project_file_script"
     )]
-    pub scripts: Option<Vec<T3ProjectFileScript>>,
+    pub scripts: Option<Vec<VanishProjectFileScript>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct T3ProjectFileWorktreeLayout {
+pub struct VanishProjectFileWorktreeLayout {
     #[serde(deserialize_with = "de_string")]
     pub create: String,
     #[serde(
@@ -76,7 +76,7 @@ pub struct T3ProjectFileWorktreeLayout {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct T3ProjectFileScript {
+pub struct VanishProjectFileScript {
     #[serde(deserialize_with = "de_string_2")]
     pub name: String,
     #[serde(deserialize_with = "de_string_2")]
@@ -138,8 +138,8 @@ fn de_option_string<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D
     Ok(value)
 }
 
-fn check_option_vec_t3_project_file_script(
-    v: &mut Option<Vec<T3ProjectFileScript>>,
+fn check_option_vec_vanish_project_file_script(
+    v: &mut Option<Vec<VanishProjectFileScript>>,
 ) -> check::Checked {
     if let Some(x0) = v.as_mut() {
         check::max_items(x0.len(), 50)?;
@@ -147,11 +147,11 @@ fn check_option_vec_t3_project_file_script(
     Ok(())
 }
 
-fn de_option_vec_t3_project_file_script<'de, D: Deserializer<'de>>(
+fn de_option_vec_vanish_project_file_script<'de, D: Deserializer<'de>>(
     d: D,
-) -> Result<Option<Vec<T3ProjectFileScript>>, D::Error> {
+) -> Result<Option<Vec<VanishProjectFileScript>>, D::Error> {
     let mut value = de::some(d)?;
-    check_option_vec_t3_project_file_script(&mut value).map_err(D::Error::custom)?;
+    check_option_vec_vanish_project_file_script(&mut value).map_err(D::Error::custom)?;
     Ok(value)
 }
 

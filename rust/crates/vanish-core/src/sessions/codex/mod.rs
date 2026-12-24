@@ -47,7 +47,7 @@ use process::Process;
 const DRIVER: &str = "codex";
 
 /// Marks what belongs to an MCP server's process group.
-const MCP_SERVER_ENV: &str = "T3CODE_MCP_SERVER";
+const MCP_SERVER_ENV: &str = "VANISH_MCP_SERVER";
 
 /// One Codex provider instance.
 #[derive(Debug, Clone)]
