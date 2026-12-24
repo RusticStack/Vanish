@@ -2524,6 +2524,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vanish-launch"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "vanish-client",
+]
+
+[[package]]
 name = "vanish-machine"
 version = "0.1.0"
 dependencies = [
@@ -2539,6 +2550,23 @@ dependencies = [
  "vanish-contracts",
  "vanish-terminal",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "vanish-machines"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "uuid",
+ "vanish-ssh",
 ]
 
 [[package]]
@@ -2799,6 +2827,7 @@ dependencies = [
  "vanish-contracts",
  "vanish-git",
  "vanish-github",
+ "vanish-http",
  "vanish-providers",
  "vanish-settings",
 ]
