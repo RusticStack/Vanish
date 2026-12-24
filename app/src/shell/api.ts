@@ -6,7 +6,7 @@ export { diffColors, DiffStat, shortCount } from "./DiffStat";
 export * from "./contexts";
 export { draft, moveDraft, setDraft, unsentChats, type UnsentChat } from "./drafts";
 export { PullRequestBadge } from "./PullRequestBadge";
-export { focusWithin, provideKeyContext, type KeyContext } from "./keys/context";
+export { focusWithin, keyContext, provideKeyContext, type KeyContext } from "./keys/context";
 export { shortcutFor } from "./keys/engine";
 export { modHeld } from "./keys/held";
 export { canGoBack, canGoForward, currentChat, goBack, goForward, navigate, replace, route, settingsPages, type Route, type SettingsPage } from "./navigation";

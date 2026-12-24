@@ -6,11 +6,10 @@ use std::collections::BTreeSet;
 use vanish_contracts::{
     OrchestrationV2DelegatedCompletionTaskDeliveryState as DeliveryState,
     OrchestrationV2PendingBackgroundTask as Task, OrchestrationV2ProviderThread,
-    OrchestrationV2Subagent,
-    OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2SubagentOrigin,
-    OrchestrationV2TurnItem as Item, OrchestrationV2TurnItemStatus as ItemStatus,
-    ProviderInstanceId, ProviderThreadId, PullRequestState, RunId, ThreadPullRequestLink,
-    ThreadPullRequestLinkSource,
+    OrchestrationV2Run, OrchestrationV2RunStatus as RunStatus, OrchestrationV2Subagent,
+    OrchestrationV2SubagentOrigin, OrchestrationV2TurnItem as Item,
+    OrchestrationV2TurnItemStatus as ItemStatus, ProviderInstanceId, ProviderThreadId,
+    PullRequestState, RunId, ThreadPullRequestLink, ThreadPullRequestLinkSource,
 };
 
 use super::items::TurnItemExt as _;

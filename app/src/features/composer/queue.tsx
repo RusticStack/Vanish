@@ -129,7 +129,7 @@ export function Notices(props: { notices: readonly Notice[]; onAct: (notice: Not
     <Each of={props.notices} key={(notice) => notice.id}>
       {(notice) => (
         <View
-          class="mx-5.5 min-h-9 flex-row flex-wrap items-center gap-x-2 rounded-t-2xl border border-b-0 border-border bg-card px-3 py-1"
+          class="mx-5.5 min-h-9 flex-row flex-wrap content-center items-center gap-x-2 rounded-t-2xl border border-b-0 border-border bg-card px-3 py-1"
           role={notice().tone === "info" ? "status" : "alert"}
         >
           <Icon name={noticeIcons[notice().tone]} size="sm" tone={noticeTones[notice().tone]} />

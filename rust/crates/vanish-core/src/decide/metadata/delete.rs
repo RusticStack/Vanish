@@ -5,7 +5,6 @@ use vanish_contracts::{
     OrchestrationV2DelegatedCompletionCohortDisposition as Disposition,
     OrchestrationV2DomainEventThreadArchivedType as ThreadEvent, OrchestrationV2ProviderSessionStatus,
     OrchestrationV2ProviderTurn, OrchestrationV2ProviderTurnStatus as TurnStatus,
-    OrchestrationV2RunStatus as RunStatus, OrchestrationV2SubagentOrigin,
 };
 
 use super::archive::{cancel_attempts_and_nodes, cancel_runs, cascaded};
@@ -70,21 +69,7 @@ fn delete_one(plan: &mut PlanBuilder<'_>, change: &Change) -> Result<(), Error> 
     let now = plan.decision().now;
     let thread_id = &change.thread_id;
     // The purge removes the finished runs; only live work needs an end first.
-    let window = view.run_window(thread_id, &[])?;
-    let runs: Vec<_> = window
-        .iter()
-        .filter(|run| {
-            matches!(
-                run.status,
-                RunStatus::Preparing
-                    | RunStatus::Queued
-                    | RunStatus::Starting
-                    | RunStatus::Running
-                    | RunStatus::Waiting
-            )
-        })
-        .cloned()
-        .collect();
+    let runs = view.live_runs(thread_id)?;
     let mut sessions = view.provider_sessions(thread_id)?.to_vec();
     // A session that failed can still own a process that runs.
     sessions.retain(|session| session.status != OrchestrationV2ProviderSessionStatus::Stopped);
@@ -118,25 +103,25 @@ fn delete_one(plan: &mut PlanBuilder<'_>, change: &Change) -> Result<(), Error> 
     for request in reads::pending_runtime_requests(view.conn(), thread_id)? {
         requests::cancel_request(plan, thread_id, request, "The thread was deleted.")?;
     }
-    for run in &window {
-        let owes = run.delegated_completion.is_some()
-            || view
-                .run_subagents(thread_id, &run.id)?
-                .iter()
-                .any(|task| task.origin == OrchestrationV2SubagentOrigin::AppOwned);
-        if owes {
-            delegation::dispose_completion_cohort(
-                plan,
-                &Disposal {
-                    thread_id,
-                    parent_run_id: &run.id,
-                    disposition: Disposition::Disposed,
-                    cancel_queued_delivery: false,
-                    interrupted_wake_task_ids: None,
-                    interrupted_run_id: None,
-                },
-            )?;
-        }
+    // Older finished runs without open tasks go with the purge and are not read.
+    let open_tasks = view.active_subagents(thread_id)?;
+    let named: Vec<_> = open_tasks.iter().filter_map(|task| task.run_id.as_ref()).collect();
+    let mut parents = view.run_window(thread_id, &named)?;
+    parents.extend(view.owing_runs(thread_id)?);
+    parents.sort_by_key(|run| (run.delegated_completion.is_none(), run.ordinal));
+    parents.dedup_by(|a, b| a.id == b.id);
+    for run in &parents {
+        delegation::dispose_completion_cohort(
+            plan,
+            &Disposal {
+                thread_id,
+                parent_run_id: &run.id,
+                disposition: Disposition::Disposed,
+                cancel_queued_delivery: false,
+                interrupted_wake_task_ids: None,
+                interrupted_run_id: None,
+            },
+        )?;
     }
     change.detach(plan, &sessions, REASON, true)?;
     change.effect(plan, "scheduled-tasks.cleanup", EffectRequest::ScheduledTasksCleanup);

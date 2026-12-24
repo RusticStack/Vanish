@@ -61,12 +61,16 @@ pub fn handoff_budget(input: &BudgetInput<'_>) -> u64 {
                 .unwrap_or(u64::MAX),
         );
     let native = usage.map_or(input.native_context_estimate, |usage| usage.used_tokens);
-    let current = json_bytes(&Value::from(input.user_text))
-        + attachment_token_allowance(input.attachments);
+    let current =
+        json_bytes(&Value::from(input.user_text)) + attachment_token_allowance(input.attachments);
     // A measured session keeps compacting by itself, so it needs room for one turn, not a
     // quarter of its window.
     let work_reserve = 16_000u64
-        .max(if usage.is_none() { window.div_ceil(4) } else { 0 })
+        .max(if usage.is_none() {
+            window.div_ceil(4)
+        } else {
+            0
+        })
         .min(window.div_ceil(2));
     handoff_byte_cap(input.token_cap).min(
         window
@@ -97,7 +101,9 @@ pub fn limit_command_output(item: &OrchestrationV2TurnItem) -> Cow<'_, Orchestra
 
 /// The item as one message of the history, when it says something.
 #[must_use]
-pub fn historical_message(item: &OrchestrationV2TurnItem) -> Option<OrchestrationV2HistoricalMessage> {
+pub fn historical_message(
+    item: &OrchestrationV2TurnItem,
+) -> Option<OrchestrationV2HistoricalMessage> {
     use OrchestrationV2TurnItem as Item;
     let mut compaction_command = None;
     let text = match item {
@@ -239,7 +245,11 @@ fn history_item(
         Role::User => "input_text",
         _ => "output_text",
     };
-    response_item(message.role.as_str(), kind, &render_message(message, previous))
+    response_item(
+        message.role.as_str(),
+        kind,
+        &render_message(message, previous),
+    )
 }
 
 /// The history in the shape of Codex's response items, with the context first.
@@ -311,7 +321,11 @@ fn omitted_list(ids: &[&TurnItemId], total: u64, wide: bool) -> String {
     if ids.is_empty() {
         return String::new();
     }
-    let listed = ids.iter().map(|id| id.as_str()).collect::<Vec<_>>().join(", ");
+    let listed = ids
+        .iter()
+        .map(|id| id.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
     let rest = total.saturating_sub(ids.len() as u64);
     let older = if rest > 0 {
         format!(
@@ -360,7 +374,9 @@ pub fn select_history(input: SelectInput<'_>) -> Selected {
     };
     // Both counters and the id list at their widest, so the final context cannot exceed the budget.
     let widest_context = context_for(messages.len() as u64, max_omitted, &widest, true);
-    let mut remaining = input.budget.saturating_sub(history_cost(&[], &widest_context));
+    let mut remaining = input
+        .budget
+        .saturating_sub(history_cost(&[], &widest_context));
     let mut selected = vec![false; messages.len()];
     let mut try_add = |index: Option<usize>| {
         let Some((index, message)) = index.and_then(|index| Some((index, messages.get(index)?)))

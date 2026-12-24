@@ -2,27 +2,39 @@
 //! [`crate::decide`], commit, follow-ups (`dispatchWithReceipt`,
 //! `ThreadCommandExecutor.ts`, `ThreadManagementService.ts`, `ThreadLaunchService.ts`).
 //! Package C.
-// Signatures from package 0. Package C implements them and removes this line.
-#![allow(unused_variables, dead_code)]
 
-use std::sync::Arc;
+mod command;
+mod context;
+mod locks;
+mod project;
+mod queue;
+mod restore;
+
+use std::collections::HashMap;
+use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use vanish_contracts::{RunId, ThreadId};
 
+pub use context::decide_context;
+use locks::KeyedLocks;
+
 use crate::Env;
-use crate::decide::View;
+use crate::decide::policy::{LiveRuntimePolicy, PolicyHost};
 use crate::model::{
-    BoxFuture, Command, CommandReceipt, DecideContext, DispatchOptions, DispatchResult, Error,
-    ProjectCommand,
+    BoxFuture, Command, DispatchOptions, DispatchResult, Error, Facts, ResolveRuntimePolicy,
 };
 use crate::sessions::Sessions;
-
-/// Commands waiting on one thread before the next caller waits.
-pub const THREAD_QUEUE: usize = 64;
 
 /// Where effects and reactions send their commands.
 pub trait CommandSink: Send + Sync {
     fn dispatch(&self, command: Command) -> BoxFuture<'_, Result<DispatchResult, Error>>;
+}
+
+/// The reaction that wakes a parent with its finished tasks. It holds the dispatcher, so the
+/// dispatcher only borrows it back.
+pub trait Completions: Send + Sync {
+    fn offer<'a>(&'a self, parent_thread_id: &'a ThreadId) -> BoxFuture<'a, Result<(), Error>>;
 }
 
 /// Why the queue of a thread is asked to start its next run.
@@ -33,63 +45,87 @@ pub struct StartQueued {
     pub queued_run_id: Option<RunId>,
 }
 
-/// What only the dispatcher knows about a command: the threads it cascades to, a stop the last
-/// restart left behind, and the caller's mode limit.
-pub fn decide_context(
-    view: &View<'_>,
-    command: &Command,
-    options: &DispatchOptions,
-) -> Result<DecideContext, Error> {
-    Ok(DecideContext {
-        cascade: crate::decide::metadata::cascade(view, command)?,
-        pending_restart_stop: None,
-        mode_limit: options.mode_limit,
-        command_id: Some(command.command_id().clone()),
-        worktree_setup_held: false,
-        deferred_start: None,
-        needs_own_turn: false,
-        restore_shares_workspace: false,
-        restores_task_repositories: false,
-        workspace_retry_stopped: false,
-        cancelled_task: options.cancelled_task.clone(),
-    })
+/// A queued message that waits for a rewind of its thread.
+#[derive(Debug, Clone)]
+struct Rewind {
+    run_id: RunId,
+    /// A person picked this message, so it goes before the lanes.
+    selected: bool,
+    /// Tells a later wait for the same thread apart.
+    token: u64,
 }
 
+#[derive(Default)]
+struct State {
+    threads: KeyedLocks,
+    /// Messages to one thread keep their order while the first reads its lineage.
+    intake: KeyedLocks,
+    /// Threads that share one native provider thread are imported one at a time.
+    imports: KeyedLocks,
+    /// Held around anything that decides which threads' files are still needed.
+    deletion: Arc<tokio::sync::Mutex<()>>,
+    /// Project commands read every project.
+    projects: tokio::sync::Mutex<()>,
+    rewinds: Mutex<HashMap<ThreadId, Rewind>>,
+    rewind_tokens: AtomicU64,
+    completions: OnceLock<Weak<dyn Completions>>,
+    host: OnceLock<Arc<dyn PolicyHost>>,
+}
+
+/// Clones share their locks.
+#[derive(Clone)]
 pub struct Dispatcher {
     env: Env,
     sessions: Arc<Sessions>,
+    state: Arc<State>,
 }
 
 impl Dispatcher {
     #[must_use]
     pub fn new(env: Env, sessions: Arc<Sessions>) -> Self {
-        Self { env, sessions }
+        Self {
+            env,
+            sessions,
+            state: Arc::default(),
+        }
     }
 
-    pub async fn dispatch_with(
-        &self,
-        command: Command,
-        options: DispatchOptions,
-    ) -> Result<DispatchResult, Error> {
-        todo!("package C")
+    /// The reactions, once they exist. A second call changes nothing.
+    pub fn use_completions(&self, completions: Weak<dyn Completions>) {
+        let _ = self.state.completions.set(completions);
     }
 
-    pub async fn dispatch_project(&self, command: ProjectCommand) -> Result<CommandReceipt, Error> {
-        todo!("package C")
+    /// What the runtime policy asks the server about instances and workspaces.
+    pub fn use_policy_host(&self, host: Arc<dyn PolicyHost>) {
+        let _ = self.state.host.set(host);
     }
 
-    /// Starts the thread's next queued run when nothing runs.
-    pub async fn start_next_queued_run(
-        &self,
-        thread_id: &ThreadId,
-        why: StartQueued,
-    ) -> Result<(), Error> {
-        todo!("package C")
+    fn runtime_policy(&self) -> Arc<dyn ResolveRuntimePolicy> {
+        let policy = LiveRuntimePolicy::new(Arc::clone(&self.env.settings));
+        Arc::new(match self.state.host.get() {
+            Some(host) => policy.with_host(Arc::clone(host)),
+            None => policy,
+        })
     }
 
-    /// Queues again the steers no provider read.
-    pub async fn requeue_unread_steers(&self, thread_id: &ThreadId) -> Result<(), Error> {
-        todo!("package C")
+    /// What every decision starts from.
+    async fn facts(&self) -> Facts {
+        let (providers, sessions) = self.sessions.facts().await;
+        Facts {
+            settings: self.env.settings.settings(),
+            providers,
+            sessions,
+            missing_directories: Default::default(),
+            held_for_limit_reset: Default::default(),
+            runtime_policy: self.runtime_policy(),
+        }
+    }
+
+    fn rewinds(&self) -> MutexGuard<'_, HashMap<ThreadId, Rewind>> {
+        self.state
+            .rewinds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 

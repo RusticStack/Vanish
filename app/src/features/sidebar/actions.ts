@@ -52,10 +52,10 @@ function offerUndo(undo: Undo | null) {
 
 async function agreed(chats: readonly ChatRef[], verb: Verb): Promise<boolean> {
   const count = chats.length;
-  const named = () => `"${untracked(() => sidebarData().menu(chats).title)}"`;
+  const named = () => `“${untracked(() => sidebarData().menu(chats).title)}”`;
   if (verb === "delete" && (setting("confirmThreadDelete") || count > 1)) {
     return confirm({
-      title: count > 1 ? `Delete ${count} threads?` : `Delete thread ${named()}?`,
+      title: count > 1 ? `Delete ${count} threads?` : `Delete ${named()}?`,
       description: `This permanently clears conversation history for ${count > 1 ? "these threads" : "this thread"}.`,
       confirmLabel: "Delete",
       destructive: true,

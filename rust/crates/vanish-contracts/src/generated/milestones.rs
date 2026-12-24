@@ -30,7 +30,7 @@ Approval = "approval",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MilestoneActor {
     pub r#type: OrchestrationV2Actor,
@@ -63,7 +63,7 @@ WorkflowRunEnded(Box<MilestoneEventWorkflowRunEnded>) = Some("workflow.run_ended
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MilestoneEventThreadRunSettled {
     pub id: MilestoneId,
@@ -98,7 +98,7 @@ Cancelled = "cancelled",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MilestoneEventThreadNeedsInput {
     pub id: MilestoneId,
@@ -122,7 +122,7 @@ pub struct MilestoneEventThreadNeedsInput {
     pub kind: MilestoneInputKind,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MilestoneEventThreadInputResolved {
     pub id: MilestoneId,
@@ -155,7 +155,7 @@ Cancelled = "cancelled",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MilestoneEventPrWatchWake {
     pub id: MilestoneId,
@@ -181,7 +181,7 @@ pub struct MilestoneEventPrWatchWake {
     pub watch_ended: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MilestoneEventWorkflowRunStarted {
     pub id: MilestoneId,
@@ -204,7 +204,7 @@ pub struct MilestoneEventWorkflowRunStarted {
     pub r#type: lit::WorkflowRunStarted,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MilestoneEventWorkflowNeedsInput {
     pub id: MilestoneId,
@@ -230,7 +230,7 @@ pub struct MilestoneEventWorkflowNeedsInput {
     pub question: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MilestoneEventWorkflowInputResolved {
     pub id: MilestoneId,
@@ -265,7 +265,7 @@ Cancelled = "cancelled",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MilestoneEventWorkflowRunPaused {
     pub id: MilestoneId,
@@ -289,7 +289,7 @@ pub struct MilestoneEventWorkflowRunPaused {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MilestoneEventWorkflowRunResumed {
     pub id: MilestoneId,
@@ -312,7 +312,7 @@ pub struct MilestoneEventWorkflowRunResumed {
     pub r#type: lit::WorkflowRunResumed,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MilestoneEventWorkflowRunEnded {
     pub id: MilestoneId,
@@ -347,7 +347,7 @@ Cancelled = "cancelled",
 }
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
 pub struct MilestoneFilter {
     #[serde(default, skip_serializing_if = "Option::is_none")]

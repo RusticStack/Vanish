@@ -14,7 +14,7 @@ fn fixture(name: &str) -> Vec<u8> {
 
 fn screen(cols: u16, rows: u16, text: &str) -> Screen {
     let mut screen = Screen::new(Size { cols, rows });
-    screen.feed(text.as_bytes());
+    screen.feed(text);
     screen
 }
 
@@ -38,30 +38,34 @@ struct Recorded {
 }
 
 /// Where the two engines differ on purpose or by taste, with the reason.
-const DIFFERENT: &[(&str, &str)] = &[];
+const DIFFERENT: &[(&str, &str)] = &[(
+    "zerowidth",
+    "the web app's copy leaves out accents on a blank",
+)];
 
 #[test]
 fn recordings_show_what_the_web_app_shows() {
     let recorded: Vec<Recorded> = serde_json::from_slice(&fixture("screens.json")).unwrap();
     let mut wrong = Vec::new();
     for case in &recorded {
-        let bytes = fixture(&format!("{}.bin", case.name));
+        let bytes = String::from_utf8(fixture(&format!("{}.bin", case.name))).unwrap();
         // In pieces that cut sequences and characters apart.
-        for piece in [bytes.len().max(1), 61] {
+        for piece in [bytes.len(), 61] {
             let mut screen = Screen::new(Size {
                 cols: case.cols,
                 rows: case.rows,
             });
-            for bytes in bytes.chunks(piece) {
-                screen.feed(bytes);
+            for piece in super::screen::pieces(&bytes, piece) {
+                screen.feed(piece);
             }
             if let Some((cols, rows)) = case.resized {
                 screen.resize(Size { cols, rows });
             }
             screen.select_all();
             let text = screen.selected_text().unwrap_or_default();
-            let text: Vec<&str> = text.trim_end().split('\n').map(str::trim_end).collect();
-            let text = text.join("\n");
+            let text: Vec<&str> = text.split('\n').map(str::trim_end).collect();
+            // The web app's "select all" starts at the first character.
+            let text = text.join("\n").trim().to_owned();
             if text != case.text && !DIFFERENT.iter().any(|(name, _)| *name == case.name) {
                 let line = text
                     .split('\n')
@@ -172,9 +176,9 @@ fn the_reader_stays_where_they_are_while_output_arrives() {
     screen.scroll_by(-900);
     let before = shown(&mut screen);
     assert!(!screen.is_following());
-    screen.feed(b"\r\nmore");
+    screen.feed("\r\nmore");
     for n in 0..2000 {
-        screen.feed(format!("\r\n{n}").as_bytes());
+        screen.feed(&format!("\r\n{n}"));
     }
     assert_eq!(shown(&mut screen), before);
     screen.resize(Size { cols: 90, rows: 5 });
@@ -193,13 +197,13 @@ fn history_has_an_end() {
     let mut screen = Screen::new(Size { cols: 80, rows: 24 });
     let line = "x".repeat(400) + "\r\n";
     for _ in 0..30_000 {
-        screen.feed(line.as_bytes());
+        screen.feed(&line);
     }
     assert!(screen.history_bytes() <= 4 * 1024 * 1024);
     // A line that never ends is history too.
     let mut endless = Screen::new(Size { cols: 80, rows: 24 });
     for _ in 0..20_000 {
-        endless.feed("y".repeat(400).as_bytes());
+        endless.feed(&"y".repeat(400));
     }
     assert!(endless.history_bytes() <= 4 * 1024 * 1024 + 64 * 1024);
     endless.select_all();
@@ -212,8 +216,8 @@ fn a_program_can_clear_the_history() {
     for clear in ["\x1b[2J\x1b[3J\x1b[H", "\x1bc"] {
         let mut screen = screen(40, 5, &story(900).join("\r\n"));
         screen.scroll_by(-50);
-        screen.feed(clear.as_bytes());
-        screen.feed(b"$ ");
+        screen.feed(clear);
+        screen.feed("$ ");
         assert!(screen.is_following());
         assert_eq!(screen.text(), "$", "after {clear:?}");
         assert_eq!(screen.history_bytes(), 0);
@@ -221,13 +225,22 @@ fn a_program_can_clear_the_history() {
 }
 
 #[test]
+fn a_cleared_screen_is_not_history() {
+    let mut screen = screen(40, 5, "$ top\r\nframe 1");
+    for frame in 2..500 {
+        screen.feed(&format!("\x1b[2J\x1b[Hframe {frame}"));
+    }
+    assert_eq!(screen.text(), "frame 499");
+}
+
+#[test]
 fn the_alternate_screen_has_no_history_and_gives_the_old_one_back() {
     let mut screen = screen(40, 5, &story(900).join("\r\n"));
     let before = shown(&mut screen);
-    screen.feed(b"\x1b[?1049h\x1b[Hone\r\ntwo");
+    screen.feed("\x1b[?1049h\x1b[Hone\r\ntwo");
     assert!(!screen.scroll_by(-10));
     assert_eq!(shown(&mut screen)[..2], ["one", "two"]);
-    screen.feed(b"\x1b[?1049l");
+    screen.feed("\x1b[?1049l");
     assert_eq!(shown(&mut screen), before);
     screen.scroll_by(-10);
     assert!(!screen.is_following());
@@ -296,7 +309,7 @@ fn search_finds_the_newest_first_and_goes_around() {
     assert_eq!(screen.find_next(true).current, 1);
     assert_eq!(screen.find_next(false).current, 2);
 
-    screen.feed(b"\r\nneedle again");
+    screen.feed("\r\nneedle again");
     assert_eq!(screen.find_next(false).count, 3);
     assert_eq!(screen.find("nothing like it"), FindState::default());
 }
@@ -443,10 +456,10 @@ fn output_held_for_one_paint_shows_when_it_is_complete_or_late() {
     let mut screen = screen(40, 3, "\x1b[?2026hhalf");
     assert_eq!(shown(&mut screen)[0], "");
     assert!(screen.held_until().is_some());
-    screen.feed(b" and all\x1b[?2026l");
+    screen.feed(" and all\x1b[?2026l");
     assert_eq!(shown(&mut screen)[0], "half and all");
     assert!(screen.held_until().is_none());
-    screen.feed(b"\x1b[?2026h!");
+    screen.feed("\x1b[?2026h!");
     screen.release();
     assert_eq!(shown(&mut screen)[0], "half and all!");
 }
