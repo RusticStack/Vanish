@@ -1,5 +1,5 @@
 // The main area: its top bar, the page or chat, and the terminal drawer under it.
-import { computed, Text, View, windowSize, type JSX } from "nsh";
+import { Text, View, windowSize, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
 import { Composer } from "../features/composer";
@@ -152,7 +152,7 @@ function Page(): JSX.Element {
 const THREAD_PANEL = 280;
 
 function Body() {
-  const card = computed(() => Boolean(chatTarget()?.chat) && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100);
+  const card = () => Boolean(chatTarget()?.chat) && setting("threadPanelOpen") && !panel().open && windowSize().width >= 1100;
   // Nothing to write to yet; a chat without a project has a route of its own.
   const bare = () => route().name === "home" && hasNoProjects();
   return (
@@ -176,13 +176,13 @@ function Body() {
           </Slot>
           {/* A new chat keeps its question and composer in the middle. */}
           {target().chat ? null : <View class="flex-1" />}
-          {card() ? (
+          <If when={card()}>
             <View class="absolute right-3 top-2">
               <Slot name="Thread panel">
                 <ThreadPanel chat={target().chat!} />
               </Slot>
             </View>
-          ) : null}
+          </If>
         </View>
       )}
     </If>
@@ -190,8 +190,7 @@ function Body() {
 }
 
 export function MainColumn(props: { rightmost: boolean }) {
-  // Computed: other changes of the panels must not make the drawer anew.
-  const terminal = computed(() => panel().terminal && chatTarget() !== null);
+  const terminal = () => panel().terminal && chatTarget() !== null;
   return (
     <View class="h-full min-w-0 flex-1 bg-background">
       <TopBar rightmost={props.rightmost} />
@@ -200,13 +199,13 @@ export function MainColumn(props: { rightmost: boolean }) {
           <Body />
         </SplitPanel>
         <SplitPanel size={setting("terminalHeight")} minSize={180} fixed visible={terminal()} onResize={(event) => setSetting("terminalHeight", event.size)}>
-          {terminal() ? (
+          <If when={terminal()}>
             <View class="min-h-0 flex-1 border-t border-border" role="region" accessibilityLabel="Terminal drawer">
               <Slot name="Terminal">
                 <TerminalDrawer chat={currentChat()} />
               </Slot>
             </View>
-          ) : null}
+          </If>
         </SplitPanel>
       </Split>
     </View>

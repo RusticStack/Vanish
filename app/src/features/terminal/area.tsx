@@ -190,7 +190,9 @@ export function TerminalArea(props: {
   return (
     <View class="min-h-0 flex-1 flex-row bg-background" onFocusIn={() => { area.handlers.onFocusIn(); editable.onFocus(); }} onFocusOut={() => { area.handlers.onFocusOut(); editable.onBlur(); }}>
       <View class="min-h-0 min-w-0 flex-1">
-        {group() ? null : <Nothing waits={connection()?.connected === false ? connection()!.text : null} onNew={actions.add} />}
+        <If when={!group()}>
+          <Nothing waits={connection()?.connected === false ? connection()!.text : null} onNew={actions.add} />
+        </If>
         <Each of={group() ? [panesKey()] : []} key={(key) => key}>
           {() => {
             const shown = untracked(group)!;
@@ -216,13 +218,15 @@ export function TerminalArea(props: {
             );
           }}
         </Each>
-        {group() && !several() && !finding() ? (
+        <If when={group() !== undefined && !several() && !finding()}>
           <View class="absolute right-2 top-2 flex-row items-center rounded-md border border-border bg-background">
             <Buttons layout={layout()} actions={actions} />
           </View>
-        ) : null}
+        </If>
       </View>
-      {several() ? <TerminalList layout={layout()} label={label} actions={actions} /> : null}
+      <If when={several()}>
+        <TerminalList layout={layout()} label={label} actions={actions} />
+      </If>
     </View>
   );
 }
@@ -233,7 +237,11 @@ function Nothing(props: { waits: string | null; onNew: () => void }) {
       icon="square-terminal"
       title={props.waits ?? "No terminal is open"}
       description={props.waits ? "The terminals show once the server answers." : undefined}
-      actions={props.waits ? undefined : <Button variant="outline" size="sm" icon="plus" label="New terminal" onPress={() => props.onNew()} />}
+      actions={
+        <If when={!props.waits}>
+          <Button variant="outline" size="sm" icon="plus" label="New terminal" onPress={() => props.onNew()} />
+        </If>
+      }
     />
   );
 }

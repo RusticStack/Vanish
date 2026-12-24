@@ -1,5 +1,5 @@
 // The window: sidebar, main area, right panel, and what floats over them.
-import { computed, effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } from "nsh";
+import { effect, reduceMotion, signal, untracked, View, windowSize, UrlScheme } from "nsh";
 import { Application, focusedWindow, titleBar } from "nsh/desktop";
 import { SshPrompts } from "../features/settings/connections/ssh-prompts";
 import { FirstRun } from "../features/settings/first-run/first-run";
@@ -93,8 +93,7 @@ export function Shell() {
   useSession();
 
   const narrow = () => windowSize().width < NARROW;
-  // Computed: the panel stays as it is while its surfaces change.
-  const beside = computed(() => panel().open && !narrow());
+  const beside = () => panel().open && !narrow();
   const maximized = () => beside() && panel().maximized;
   const sidebar = () => (setting("sidebarOpen") ? setting("sidebarWidth") : 0);
   // The panel gives way first, so that it never reaches past the window.
@@ -123,7 +122,9 @@ export function Shell() {
           visible={beside()}
           onResize={(event) => setSetting("rightPanelWidth", event.size)}
         >
-          {beside() ? <RightPanel /> : null}
+          <If when={beside()}>
+            <RightPanel />
+          </If>
         </SplitPanel>
       </Split>
       <Sheet open={panel().open && narrow()} onOpenChange={setPanelOpen} title="Right panel" bare>
