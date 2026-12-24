@@ -10,6 +10,7 @@ use vanish_contracts::Rpc;
 use vanish_rpc::{Acks, CallError};
 
 use crate::ServerKey;
+use crate::activity::Watched;
 use crate::core::{Core, Session};
 use crate::errors::CommandError;
 use crate::mode::{Mode, while_wanted};
@@ -36,6 +37,7 @@ pub(crate) async fn run<M: Rpc>(
 ) where
     M::Output: DeserializeOwned,
 {
+    let _watched = Watched::by::<M>(&core, &key, &input);
     let subscribed = Cell::new(false);
     let work = || follow::<M>(&core, &key, id, &input, &out, &subscribed);
     while_wanted(&core.mode, Mode::is_foreground, work, || {}).await;

@@ -16,11 +16,13 @@ pub struct Connection {
     pub connected: bool,
     /// The line that says how it stands.
     pub text: String,
+    /// The version of Vanish there, when it is not the app's.
+    pub other_version: Option<String>,
 }
 
 thread_local! {
     static ALL: LiveValue<Vec<Connection>> = LiveValue::new(
-        |changes| changes.server_list || changes.servers.values().any(|server| server.connection),
+        |changes| changes.server_list || changes.servers.values().any(|server| server.connection || server.config),
         read,
     );
 }
@@ -34,6 +36,11 @@ fn read(client: &Client) -> Vec<Connection> {
             label: server.label.clone(),
             connected: server.connection.phase == Phase::Connected,
             text: server.connection.text(),
+            other_version: server
+                .config
+                .as_ref()
+                .map(|config| config.environment.server_version.clone())
+                .filter(|version| version != vanish_client::VERSION),
         })
         .collect()
 }
