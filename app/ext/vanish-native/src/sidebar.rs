@@ -22,7 +22,9 @@ use shape::{
     SidebarMenu, SidebarName, SidebarOptions, SidebarProject, SidebarRow, SidebarSnooze,
     SidebarSummary, SidebarVerb, providers,
 };
-pub use shape::{SidebarMark, driver, millis, whole};
+pub use shape::{
+    SidebarGrouping, SidebarGroupingRule, SidebarMark, driver, millis, project_grouping, whole,
+};
 
 /// How many threads a search lists.
 const HITS: usize = 50;

@@ -106,20 +106,28 @@ live(
       await click(app);
       await run(app, "node print.mjs");
     };
+    // The test host itself needs some time for each step, so what counts is the difference to an app at rest.
+    const pace = async (goesOn: (steps: number) => boolean) => {
+      const gaps: number[] = [];
+      while (goesOn(gaps.length)) {
+        const asked = performance.now();
+        await app.wait(10);
+        gaps.push(performance.now() - asked);
+      }
+      return gaps.sort((a, b) => a - b);
+    };
     const middle = (times: number[]) => `${times[times.length >> 1]!.toFixed(1)} ms (median), ${times.at(-1)!.toFixed(1)} ms (slowest)`;
 
     // The app's own timer tells how long anything kept its thread.
+    const rest = await pace((steps) => steps < 100);
     await find(app, "THE-END");
     const began = performance.now();
     await printing();
-    const gaps: number[] = [];
-    while (found(app) === 0) {
-      const asked = performance.now();
-      await app.wait(10);
-      gaps.push(performance.now() - asked);
+    const gaps = await pace(() => {
       if (performance.now() - began > 300_000) throw new Error("the end never came");
-    }
-    console.log(`MEASURED big.txt printed in ${((performance.now() - began) / 1000).toFixed(1)} s; a timer of 10 ms meanwhile: ${middle(gaps.sort((a, b) => a - b))}`);
+      return found(app) === 0;
+    });
+    console.log(`MEASURED big.txt printed in ${((performance.now() - began) / 1000).toFixed(1)} s; a timer of 10 ms meanwhile: ${middle(gaps)}, at rest: ${middle(rest)}`);
 
     // Ctrl+C is heard in the middle of the flood. A press returns when the app has come to rest.
     await printing();
@@ -131,18 +139,12 @@ live(
     await app.waitUntil(() => found(app) >= 2, { timeout: 60_000 });
     console.log(`MEASURED Ctrl+C to the answer of the next command: ${(performance.now() - stopped).toFixed(0)} ms`);
 
-    // From a key to its letter on the screen, as the search sees it.
+    // Every letter typed afterwards arrives, the last one too.
     await find(app, "q");
     await click(app);
     const before = found(app);
-    const echoes: number[] = [];
-    for (let round = 1; round <= 30; round += 1) {
-      const pressed = performance.now();
-      await app.keyboard.press("q");
-      while (found(app) < before + round) await app.wait(1);
-      echoes.push(performance.now() - pressed);
-    }
-    console.log(`MEASURED a typed letter is on the screen after ${middle(echoes.sort((a, b) => a - b))}`);
+    await type(app, "q".repeat(30));
+    await app.waitUntil(() => found(app) === before + 30, { timeout: 30_000 });
     expect(gaps.at(-1)!).toBeLessThan(1000);
   },
   600_000,

@@ -10,6 +10,8 @@ export interface ProjectsScenario {
   /** What the server says to every change. */
   fails?: string;
   fileProblem?: string;
+  /** The same repository is a project on a second server too. */
+  twin?: true;
   /** More pictures than fit. */
   pictures?: number;
 }
@@ -47,6 +49,7 @@ export function fixtureProjects(scenario: ProjectsScenario = {}): { ProjectDetai
     await wait(20);
     if (scenario.fails) throw new Error(scenario.fails);
   };
+  const removed = new Set<string>();
   const marks: Record<string, ProjectInfo["mark"]> = { "harbor-api": { kind: "lucide", value: "server", color: "blue" }, orchard: { kind: "emoji", value: "🌱" } };
   const details = kept<ProjectInfo | null>((server, id) => {
     const project = client().projects().find((entry) => entry.server === server && entry.id === id);
@@ -88,6 +91,16 @@ export function fixtureProjects(scenario: ProjectsScenario = {}): { ProjectDetai
     ProjectDetails: {
       now: details.now,
       onChange: details.onChange,
+      group(server, project, all, rules) {
+        const known = details.now(server, project);
+        if (!known) return null;
+        const one = (at: string, id: string) => ({ server: at, project: id, path: details.now(at, id)?.path ?? known.path, checkout: `${at}:${known.path}`, threads: details.now(at, id)?.threads ?? 0 });
+        const own = one(server, project);
+        const alone = all === "separate" || rules.some((rule) => rule.grouping === "separate" && rule.checkout.endsWith(`:${known.path}`));
+        const other = client().connections().find((entry) => entry.server !== server)?.server;
+        const twin = scenario.twin && other && !alone && !removed.has(other) ? [{ ...one(other, project), threads: 3 }] : [];
+        return { title: known.title, pinned: known.pinned, archived: known.archived, checkouts: [own, ...twin] };
+      },
       rename: (server, project, title) => change(server, project, { title }),
       setMark: (server, project, mark) => change(server, project, { mark, file: null, picture: null }),
       setPicture: (server, project, file) => change(server, project, { mark: null, file }),
@@ -106,6 +119,7 @@ export function fixtureProjects(scenario: ProjectsScenario = {}): { ProjectDetai
       setArchived: (server, project, archived) => change(server, project, { archived }),
       async remove(server, project) {
         await work();
+        removed.add(server);
         details.put(server, project, null);
       },
       async folders() {

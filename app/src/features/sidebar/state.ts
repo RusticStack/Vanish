@@ -1,6 +1,6 @@
 // What the sidebar remembers on this device: what is folded, filtered and selected.
 import { batch, cleanup, computed, effect, keymap, signal, Storage, untracked } from "nsh";
-import { client, currentChat, draftKey, route, setting, unsentChats, type ChatRef } from "../../shell/api";
+import { client, currentChat, draftKey, projectGrouping, route, setting, unsentChats, type ChatRef } from "../../shell/api";
 import { projectOfDraft } from "../../shell/unsent";
 import { rowKey, sidebarData, type Options, type ProjectEntry } from "./data";
 import { rowsWillMove } from "./motion";
@@ -120,10 +120,6 @@ export function useOptions() {
     const value = setting("sidebarProjectSortOrder");
     return value === "manual" ? "manual" : value === "created_at" ? "created" : "updated";
   };
-  const grouping = () => {
-    const value = setting("sidebarProjectGroupingMode");
-    return value === "repository_path" ? "repositoryPath" : value;
-  };
   effect(() => {
     const options: Options = {
       open: currentChat(),
@@ -142,7 +138,7 @@ export function useOptions() {
       collapsedProjects: viewed("collapsedProjects"),
       expandedProjects: [...expandedProjects()],
       workingShelf: setting("sidebarWorkingShelfEnabled"),
-      grouping: grouping(),
+      ...projectGrouping(),
       drafts: unsentChats().map(draftOf),
     };
     untracked(() => sidebarData().setOptions(options));

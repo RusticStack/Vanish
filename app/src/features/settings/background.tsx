@@ -8,7 +8,7 @@ import { SettingRow } from "./row";
 
 type Profile = "balanced" | "performance" | "battery-saver";
 type Pause = "pauseWhenHostLocked" | "pauseWhenHostLowPower" | "pauseWhenClientLowPower" | "pauseWhenOnBattery";
-type Interval = "automaticGitFetchInterval" | "providerHealthRefreshInterval" | "hostPowerMonitorActiveInterval" | "hostPowerMonitorIdleInterval";
+type Interval = "automaticGitFetchInterval" | "providerHealthRefreshInterval";
 /** Intervals in milliseconds. */
 type Rules = Record<Pause, boolean> & Record<Interval, number>;
 
@@ -22,15 +22,15 @@ export interface BackgroundActivity {
 const S = 1000;
 const presets: Record<Profile, Rules> = {
   performance: {
-    automaticGitFetchInterval: 15 * S, providerHealthRefreshInterval: 60 * S, hostPowerMonitorActiveInterval: 30 * S, hostPowerMonitorIdleInterval: 120 * S,
+    automaticGitFetchInterval: 15 * S, providerHealthRefreshInterval: 60 * S,
     pauseWhenHostLocked: true, pauseWhenHostLowPower: false, pauseWhenClientLowPower: false, pauseWhenOnBattery: false,
   },
   balanced: {
-    automaticGitFetchInterval: 30 * S, providerHealthRefreshInterval: 300 * S, hostPowerMonitorActiveInterval: 30 * S, hostPowerMonitorIdleInterval: 300 * S,
+    automaticGitFetchInterval: 30 * S, providerHealthRefreshInterval: 300 * S,
     pauseWhenHostLocked: true, pauseWhenHostLowPower: true, pauseWhenClientLowPower: true, pauseWhenOnBattery: false,
   },
   "battery-saver": {
-    automaticGitFetchInterval: 0, providerHealthRefreshInterval: 900 * S, hostPowerMonitorActiveInterval: 60 * S, hostPowerMonitorIdleInterval: 600 * S,
+    automaticGitFetchInterval: 0, providerHealthRefreshInterval: 900 * S,
     pauseWhenHostLocked: true, pauseWhenHostLowPower: true, pauseWhenClientLowPower: true, pauseWhenOnBattery: true,
   },
 };
@@ -41,11 +41,9 @@ const profiles: readonly { value: Profile; label: string; text: string }[] = [
   { value: "battery-saver", label: "Battery saver", text: "Like Balanced, and also stops while the computer runs on battery." },
 ];
 
-const intervals: readonly { key: Interval; label: string; text: string; min: number }[] = [
-  { key: "automaticGitFetchInterval", label: "Git fetch interval", text: "How often remote branches are refreshed. 0 turns it off.", min: 0 },
-  { key: "providerHealthRefreshInterval", label: "Provider check interval", text: "How often the agent programs, their versions and sign-ins are checked. 0 turns it off.", min: 0 },
-  { key: "hostPowerMonitorActiveInterval", label: "Power check interval", text: "How often battery and lock screen are checked while an app is used.", min: 5 },
-  { key: "hostPowerMonitorIdleInterval", label: "Power check interval when idle", text: "The same while no app is used.", min: 5 },
+const intervals: readonly { key: Interval; label: string; text: string }[] = [
+  { key: "automaticGitFetchInterval", label: "Git fetch interval", text: "How often remote branches are refreshed. 0 turns it off." },
+  { key: "providerHealthRefreshInterval", label: "Provider check interval", text: "How often the agent programs, their versions and sign-ins are checked. 0 turns it off." },
 ];
 
 const pauses: readonly { key: Pause; label: string }[] = [
@@ -61,11 +59,11 @@ export const rulesOf = (value: BackgroundActivity): Rules => ({ ...presets[baseO
 
 const preset = (profile: Profile): BackgroundActivity => ({ schemaVersion: 1, profile, overrides: {} });
 
-/** One rule changed. Rules that equal the profile's are left out; with none left it is the profile again. */
+/** One rule changed. Rules that equal the profile's, or that no longer exist, are left out; with none left it is the profile again. */
 export function withRule(value: BackgroundActivity, change: Partial<Rules>): BackgroundActivity {
   const base = baseOf(value);
   const rules = { ...rulesOf(value), ...change };
-  const overrides = Object.fromEntries(Object.entries(rules).filter(([key, rule]) => rule !== presets[base][key as keyof Rules])) as Partial<Rules>;
+  const overrides = Object.fromEntries(Object.entries(rules).filter(([key, rule]) => key in presets[base] && rule !== presets[base][key as keyof Rules])) as Partial<Rules>;
   return Object.keys(overrides).length === 0 ? preset(base) : { schemaVersion: 1, profile: "custom", baseProfile: base, overrides };
 }
 
@@ -108,7 +106,7 @@ function AdvancedDialog(props: { open: boolean; bound: Bound; value: BackgroundA
             <NumberControl
               label={interval.label}
               unit="s"
-              min={interval.min}
+              min={0}
               max={86_400}
               value={Math.round(rulesOf(props.value)[interval.key] / S)}
               onChange={(seconds) => change({ [interval.key]: seconds * S })}

@@ -2,7 +2,7 @@
 import { computed, cleanup, effect, Keyboard, signal, Text, untracked, View, type PasteEvent, type ViewRef } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { Live } from "vanish-native";
-import { Button, cx, editableFocus, Icon, onPhone, toast } from "../../ui";
+import { Button, cx, editableFocus, Icon, onPhone, phone, toast } from "../../ui";
 import {
   attempt,
   chatWidths,
@@ -499,6 +499,7 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
                 <Button
                   variant="default"
                   size="sm"
+                  class={phone("ml-2")}
                   label={state.answered().has(front()?.id ?? "") ? "Submitting…" : shown().label}
                   hint={shown().disabled ? undefined : shown().hint}
                   disabled={shown().disabled}
@@ -511,18 +512,20 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
             </If>
             <If when={question() ? null : button()}>
               {(shown) => (
-                <RoundButton
-                  icon={shown().icon}
-                  label={shown().label}
-                  hint={shown().hint}
-                  keys={running() ? shortcutFor("composer.sendAlternate") : undefined}
-                  disabled={shown().disabled || holds()}
-                  busy={holds() || (state.sending() && !hasContent())}
-                  onPress={(modified) => {
-                    send(modified ? (target.chat === null ? "background" : "alternate") : "send");
-                    backToField();
-                  }}
-                />
+                <View class={running() ? phone("ml-2") : undefined}>
+                  <RoundButton
+                    icon={shown().icon}
+                    label={shown().label}
+                    hint={shown().hint}
+                    keys={running() ? shortcutFor("composer.sendAlternate") : undefined}
+                    disabled={shown().disabled || holds()}
+                    busy={holds() || (state.sending() && !hasContent())}
+                    onPress={(modified) => {
+                      send(modified ? (target.chat === null ? "background" : "alternate") : "send");
+                      backToField();
+                    }}
+                  />
+                </View>
               )}
             </If>
           </View>

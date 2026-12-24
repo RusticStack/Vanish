@@ -5,6 +5,7 @@ import { attempt, confirm } from "../../shell/api";
 import { Button, Dialog, Field, Input, SettingsRow, toast } from "../../ui";
 import { maskEmail } from "./accounts/words";
 import { errorText } from "./asked";
+import { DamagedFiles } from "./damaged-file";
 import { PageColumn } from "./page";
 import { ScopeBar } from "./ScopeBar";
 import { serverName } from "./scope";
@@ -116,6 +117,7 @@ export function SecretsPage() {
   return (
     <PageColumn>
       <ScopeBar projects={false} />
+      <DamagedFiles />
       <EachServer
         title="Secret providers"
         description="Where variables of accounts can be read from, so that their values are not saved in Vanish."

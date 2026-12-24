@@ -1,13 +1,12 @@
-//! What a server's cleanup did, and the space its database can give back.
+//! What a server's cleanup did.
 
 use nsh_core::prelude::*;
+use vanish_client::FeedEvent;
 use vanish_client::contracts::{
-    DatabaseStorageStatus, DateTimeUtc, Empty, StorageCleanupReport,
-    StorageCleanupReportEntryKind as ReportKind, StorageCleanupReportEntryOutcome as ReportOutcome,
-    methods,
+    DateTimeUtc, Empty, StorageCleanupReport, StorageCleanupReportEntryKind as ReportKind,
+    StorageCleanupReportEntryOutcome as ReportOutcome, methods,
 };
 use vanish_client::settings::storage;
-use vanish_client::{FeedEvent, ServerKey};
 
 use super::area::{self, Area, At};
 use crate::live;
@@ -144,24 +143,6 @@ thread_local! {
         },
         |_, _, state| state.clone(),
     );
-    static SPACE: Area<Option<DatabaseSpace>, Option<DatabaseSpace>> = Area::new(
-        |_| false,
-        |client, at| {
-            vec![area::source::<methods::ServerGetDatabaseStorage, _>(
-                client,
-                &at.server,
-                &Empty {},
-                |state: &mut Option<DatabaseSpace>, event| {
-                    if let FeedEvent::Value(status) = event {
-                        *state = status
-                            .filter(storage::worth_reclaiming)
-                            .map(DatabaseSpace::from);
-                    }
-                },
-            )]
-        },
-        |_, _, state| state.clone(),
-    );
 }
 
 /// The cleanup of a server's old files.
@@ -193,60 +174,5 @@ impl Cleanup {
         let last = Some(CleanupRun::from(&report));
         area::change(&CLEANUP, &at, |state| *state = Some(CleanupState { last }));
         Ok(())
-    }
-}
-
-/// Space of deleted history that a server's database still holds.
-#[derive(Debug, Clone, Default, PartialEq, JsObject)]
-pub struct DatabaseSpace {
-    /// How much, in bytes.
-    pub reclaimable: f64,
-    /// The server can free it itself; otherwise somebody runs `command`.
-    pub can_reclaim: bool,
-    /// The command that frees it.
-    pub command: String,
-    /// How long the server is away for it.
-    pub minutes: f64,
-    /// Why the last attempt failed.
-    pub failure: Option<String>,
-}
-
-impl From<DatabaseStorageStatus> for DatabaseSpace {
-    fn from(status: DatabaseStorageStatus) -> Self {
-        Self {
-            reclaimable: status.reclaimable_bytes,
-            can_reclaim: status.can_reclaim == Some(true),
-            minutes: storage::reclaim_minutes(&status),
-            command: status.compact_command,
-            failure: status.reclaim_failure,
-        }
-    }
-}
-
-/// The database of a server.
-#[module]
-pub struct Database;
-
-#[module]
-impl Database {
-    /// The space it can give back, or null when it is not worth a restart.
-    pub fn now(server: String) -> Option<DatabaseSpace> {
-        area::now(&SPACE, &At::server(server))
-    }
-
-    /// Hears every later state.
-    pub fn on_change(
-        server: String,
-        #[args(space)] listener: Callback<Option<DatabaseSpace>>,
-    ) -> Stop {
-        area::on_change(&SPACE, At::server(server), listener)
-    }
-
-    /// Restarts the server and frees the space.
-    pub async fn reclaim(server: String) -> Result<(), String> {
-        live::command(|client| {
-            client.call::<methods::ServerReclaimDatabaseSpace>(ServerKey::new(server), &Empty {})
-        })
-        .await
     }
 }
