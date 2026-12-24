@@ -197,6 +197,35 @@ async fn a_workflow_is_started_once_and_answered() {
     run(json!({ "action": "signal", "runId": id, "wait": "go", "value": "yes" })).await;
     reach("completed").await;
     assert_eq!(run(read).await["run"]["result"], "yes");
+
+    // Before writing a file and after, an agent asks how it looks and what is wrong with it.
+    let format = run(json!({ "action": "format" })).await;
+    assert!(
+        format["format"].as_str().unwrap().contains("## Steps"),
+        "{format}"
+    );
+    assert_eq!(format["workflows"], json!(["ask"]));
+    assert_eq!(format["problems"], json!([]));
+    let folder = std::path::Path::new(format["folder"].as_str().unwrap());
+    std::fs::write(folder.join("broken.yaml"), "steps:\n  - { id: a }\n").unwrap();
+    let format = run(json!({ "action": "format" })).await;
+    assert_eq!(format["problems"][0]["file"], "broken.yaml", "{format}");
+    assert_eq!(format["problems"][0]["line"], 2.0, "{format}");
+    let token = world.token(CALLER, "codex");
+    let start = json!({
+        "action": "start", "workflow": "broken", "input": {}, "idempotencyKey": "two",
+    });
+    let refused = world
+        .client
+        .call(&token, &[], "vanish_workflow", &start)
+        .await
+        .message()
+        .to_string();
+    assert!(refused.contains("broken.yaml"), "{refused}");
+    assert!(
+        refused.contains("tells how a workflow file looks"),
+        "{refused}"
+    );
     world.stop().await;
 }
 

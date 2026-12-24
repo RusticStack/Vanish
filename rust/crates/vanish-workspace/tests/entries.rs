@@ -152,7 +152,8 @@ fn lists_folder_links_as_folders() {
     link_dir(&at(cwd, "realdir"), &at(cwd, "linkdir"));
     link_dir(&outside.path, &at(cwd, "outside-link"));
     let w = workspaces();
-    let root = w.list(cwd, Some("")).unwrap().entries;
+    let mut root = w.list(cwd, Some("")).unwrap().entries;
+    root.sort_by(|a, b| a.path.cmp(&b.path));
     assert_eq!(paths(&root), ["linkdir", "outside-link", "realdir"]);
     assert_eq!(
         w.list(cwd, Some("linkdir")).unwrap().entries,

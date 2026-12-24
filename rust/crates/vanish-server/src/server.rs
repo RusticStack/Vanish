@@ -167,6 +167,8 @@ pub(crate) struct Server {
     pub(crate) source: Arc<Source>,
     pub(crate) texts: Arc<Texts>,
     pub(crate) terminals: TerminalManager,
+    #[cfg(target_os = "linux")]
+    pub(crate) scopes: Arc<vanish_terminal::process::AgentScopes>,
     pub(crate) clones: CloneTracker,
     pub(crate) usage: Usage,
     pub(crate) core: Core,
@@ -287,6 +289,26 @@ fn random_secret(store: &SecretStore, name: &str) -> Result<Vec<u8>, StartError>
         .map_err(|error| StartError::Identity(std::io::Error::other(error)))?;
     store.set(name, &value)?;
     Ok(value)
+}
+
+/// Where the machine page reads what the agents use.
+#[cfg(target_os = "linux")]
+fn agent_groups(
+    scopes: &vanish_terminal::process::AgentScopes,
+) -> Option<vanish_machine::AgentGroups> {
+    let groups = scopes.control_groups()?;
+    let agents = groups
+        .agents
+        .into_iter()
+        .map(|group| vanish_machine::AgentGroup {
+            control_group: group.path,
+            thread_id: group.thread_id,
+            agent: group.agent,
+        });
+    Some(vanish_machine::AgentGroups {
+        slice: groups.slice,
+        agents: agents.collect(),
+    })
 }
 
 struct Door(Arc<Server>);
@@ -440,7 +462,12 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         },
         &records,
     );
-    let background = Arc::new(Background::default());
+    // Tests must not depend on whether somebody locked the computer they run on.
+    let background = Arc::new(if whose == Accounts::Real {
+        Background::new(vanish_machine::power_state)
+    } else {
+        Background::default()
+    });
     let mut gh = GhProgram::default();
     if let Some(folder) = whose.fakes() {
         gh.program = folder.join("gh");
@@ -528,10 +555,19 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         }),
     )
     .map_err(StartError::Attachments)?;
+    // Before recovery: agents a killed server left behind end here.
+    #[cfg(target_os = "linux")]
+    let scopes = vanish_terminal::process::AgentScopes::start(&paths.state_dir).await;
     let machine = Machine {
         editors: Editors::new(),
         resources: HostResources::new(
             [paths.base_dir.clone(), paths.worktrees_dir.clone()],
+            #[cfg(target_os = "linux")]
+            {
+                let scopes = Arc::clone(&scopes);
+                move || agent_groups(&scopes)
+            },
+            #[cfg(not(target_os = "linux"))]
             || None,
         ),
         processes: Processes::new(),
@@ -540,8 +576,11 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             move || background.somebody_looks(&settings.settings())
         }),
     };
-    core.sessions
-        .use_machine(Arc::new(Computer(machine.local_servers.clone())));
+    core.sessions.use_machine(Arc::new(Computer {
+        servers: machine.local_servers.clone(),
+        #[cfg(target_os = "linux")]
+        scopes: Arc::clone(&scopes),
+    }));
     let preparing = Preparing::default();
     let mut terminals = vanish_terminal::Options::new(&paths.terminal_logs_dir);
     terminals.version = VERSION.to_owned();
@@ -553,11 +592,9 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         preparing: preparing.clone(),
         local_servers: machine.local_servers.clone(),
     });
-    // Before recovery: agents a killed server left behind end here.
     #[cfg(target_os = "linux")]
     {
-        let scopes = vanish_terminal::process::AgentScopes::start(&paths.state_dir, false).await;
-        terminals.agent_scopes = Some(scopes);
+        terminals.agent_scopes = Some(Arc::clone(&scopes));
     }
     let terminals = TerminalManager::start(terminals).map_err(StartError::Terminals)?;
     let mut usage = vanish_usage::Config::new(
@@ -577,7 +614,11 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
             runtime: tokio::runtime::Handle::current(),
         }),
     );
-    let preview = crate::preview::start(&paths);
+    let preview = crate::preview::start(
+        &paths,
+        #[cfg(target_os = "linux")]
+        &scopes,
+    );
     let stop = CancellationToken::new();
     let setup_scripts = SetupScripts::new(terminals.clone(), stop.clone());
     let core_host = CoreHost {
@@ -736,6 +777,8 @@ pub async fn start(options: Options) -> Result<Running, StartError> {
         source: Arc::new(source),
         texts,
         terminals,
+        #[cfg(target_os = "linux")]
+        scopes,
         clones,
         usage,
         core,
@@ -984,6 +1027,8 @@ fn start_core(server: &Arc<Server>, is_replay: bool) -> [JoinHandle<()>; 2] {
             attachments_dir,
             settings: Arc::clone(&server.settings),
             replay: replay.map(|agent| Arc::new(agent) as _),
+            #[cfg(target_os = "linux")]
+            scopes: Arc::clone(&server.scopes),
         },
     );
     let effects = server.effects.clone();
@@ -1118,6 +1163,8 @@ impl Running {
         }
         server.source.shutdown();
         tokio::join!(server.terminals.shutdown(), server.preview.close());
+        #[cfg(target_os = "linux")]
+        server.scopes.shutdown().await;
         if let Err(error) = server.db.close().await {
             tracing::error!(%error, "could not close the database");
         }

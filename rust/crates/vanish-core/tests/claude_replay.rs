@@ -196,8 +196,11 @@ async fn env(dir: &std::path::Path) -> Env {
         store: empty_store(dir, "replay").await.unwrap(),
         ids: Arc::new(RandomIds::new(clock.clone())),
         clock,
+        // The recordings were made without prompt suggestions, which restart the process before a
+        // message that gets none.
         settings: Arc::new(FixedSettings(Arc::new(
-            serde_json::from_value::<ServerSettings>(json!({})).unwrap(),
+            serde_json::from_value::<ServerSettings>(json!({ "promptSuggestionsEnabled": false }))
+                .unwrap(),
         ))),
     }
 }
@@ -886,12 +889,17 @@ impl Scripted {
     const MODEL: &str = "claude-sonnet-4-6";
 
     async fn open() -> (Self, Value) {
-        Self::open_with(None).await
+        Self::open_with(None, json!({})).await
     }
 
-    async fn open_with(record: Option<OrchestrationV2ProviderThread>) -> (Self, Value) {
+    async fn open_with(
+        record: Option<OrchestrationV2ProviderThread>,
+        settings: Value,
+    ) -> (Self, Value) {
         let dir = tempfile::tempdir().unwrap();
-        let env = env(dir.path()).await;
+        let mut env = env(dir.path()).await;
+        let settings = serde_json::from_value::<ServerSettings>(settings).unwrap();
+        env.settings = Arc::new(FixedSettings(Arc::new(settings)));
         let policy = policy("simple", &dir.path().display().to_string());
         let (run, record) = Self::session(&env, &policy, record).await;
         let seen = Seen {
@@ -984,6 +992,29 @@ impl Scripted {
             .collect()
     }
 
+    /// Takes updates until one is what `found` looks for.
+    async fn until<T>(&mut self, mut found: impl FnMut(&Update) -> Option<T>) -> T {
+        loop {
+            let next = tokio::time::timeout(Duration::from_secs(20), self.run.updates.recv());
+            let update = next.await.expect("in time").expect("open").unwrap();
+            if let Some(found) = found(&update) {
+                return found;
+            }
+            self.seen.apply(update);
+        }
+    }
+
+    /// The text of the last reply.
+    fn last_reply(&self) -> String {
+        let text = |(_, item): &(String, Value)| item["text"].as_str().map(str::to_owned);
+        self.seen
+            .items
+            .iter()
+            .rev()
+            .find_map(text)
+            .unwrap_or_default()
+    }
+
     fn said(&self, text: &str) -> bool {
         self.seen.items.iter().any(|(_, item)| item["text"] == text)
     }
@@ -1064,7 +1095,7 @@ async fn the_session_the_program_names_is_stored_and_resumed() {
         "forkedFrom": null, "pendingBackgroundTasks": [], "createdAt": AT, "updatedAt": AT,
     }))
     .unwrap();
-    let (mut chat, policy) = Scripted::open_with(Some(record)).await;
+    let (mut chat, policy) = Scripted::open_with(Some(record), json!({})).await;
     let asked = chat
         .native_id()
         .expect("the id the program is asked to use");
@@ -1084,6 +1115,90 @@ async fn the_session_the_program_names_is_stored_and_resumed() {
         })
         .expect("how the program was started");
     assert_eq!(started["resume"], "s1");
+}
+
+#[tokio::test]
+async fn a_guess_at_the_next_message_follows_a_finished_turn() {
+    let settings = json!({ "promptSuggestionsEnabled": true });
+    let (mut chat, policy) = Scripted::open_with(None, settings).await;
+    chat.start(&policy, "suggest").await.unwrap();
+    let text = chat
+        .until(|update| match update {
+            Update::PromptSuggestionUpdated { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .await;
+    assert_eq!(text, "Run the tests");
+}
+
+#[tokio::test]
+async fn the_thread_follows_a_model_the_program_switched_to() {
+    let (mut chat, policy) = Scripted::open().await;
+    chat.start(&policy, "switch").await.unwrap();
+    let change = chat
+        .until(|update| match update {
+            Update::ThreadModelSelectionUpdated { model_change, .. } => model_change.clone(),
+            _ => None,
+        })
+        .await;
+    assert_eq!(
+        (change.from.as_str(), change.to.as_str()),
+        (Scripted::MODEL, "claude-haiku-4-5")
+    );
+}
+
+#[tokio::test]
+async fn a_plan_mode_the_program_stayed_in_is_left_with_the_next_message() {
+    let (mut chat, policy) = Scripted::open().await;
+    chat.turn(&policy, "mode").await;
+    let opened = chat.last_reply();
+    chat.turn(&policy, "plan").await;
+    chat.turn(&policy, "mode").await;
+    assert_ne!(opened, "plan");
+    assert_eq!(chat.last_reply(), opened);
+}
+
+#[tokio::test]
+async fn a_message_done_without_a_turn_fails_the_run() {
+    let (mut chat, policy) = Scripted::open().await;
+    chat.turn(&policy, "dropped").await;
+    let failed = chat.seen.items.iter().any(|(_, item)| {
+        item["failure"]["message"]
+            == "Claude acknowledged the message but never started a turn for it."
+    });
+    assert!(failed, "{:?}", chat.seen.items);
+}
+
+#[tokio::test]
+async fn a_held_message_of_another_session_is_told_to_an_idle_chat() {
+    let (mut chat, policy) = Scripted::open().await;
+    chat.start(&policy, "held").await.unwrap();
+    let told = chat
+        .until(|update| match update {
+            Update::TurnItemUpdated {
+                turn_item,
+                session_scoped: Some(true),
+                ..
+            } => Some(serde_json::to_string(turn_item).unwrap()),
+            _ => None,
+        })
+        .await;
+    assert!(
+        told.contains("Cross-session message from reviewer is held"),
+        "{told}"
+    );
+}
+
+#[tokio::test]
+async fn a_mod_that_waits_in_its_pane_fails_the_run() {
+    let (mut chat, policy) = Scripted::open().await;
+    chat.turn(&policy, "pane").await;
+    let failed = chat
+        .seen
+        .items
+        .iter()
+        .any(|(_, item)| item["failure"]["code"] == "claude_mod_ui_unsupported");
+    assert!(failed, "{:?}", chat.seen.items);
 }
 
 /// What differs between the records of one recording and the adapter's own.

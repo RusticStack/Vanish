@@ -89,6 +89,7 @@ fn tells_the_same_failures_apart() {
             port: case["port"]
                 .as_u64()
                 .map(|port| u16::try_from(port).unwrap()),
+            wsl: false,
         };
         let stderr = text(&case["stderr"]);
         let message = host_key_message(

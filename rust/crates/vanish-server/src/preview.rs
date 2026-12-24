@@ -23,13 +23,20 @@ use crate::server::Server;
 const PAUSE: Duration = Duration::from_secs(30);
 
 /// No browser runs, and none is downloaded, before the first tab is opened.
-pub(crate) fn start(paths: &DataPaths) -> Preview {
+pub(crate) fn start(
+    paths: &DataPaths,
+    #[cfg(target_os = "linux")] scopes: &Arc<vanish_terminal::process::AgentScopes>,
+) -> Preview {
+    #[cfg(target_os = "linux")]
+    let launcher = Some(in_a_scope(scopes));
+    #[cfg(not(target_os = "linux"))]
+    let launcher = None;
     Preview::new(PreviewOptions {
         browsers: BrowsersOptions {
             folder: paths.state_dir.join("server-browser"),
             install: Install::new(&paths.base_dir),
             setup_command: crate::cli::browser_setup(&paths.base_dir),
-            launcher: None,
+            launcher,
             scripts: Vec::new(),
             idle: None,
         },
@@ -37,6 +44,32 @@ pub(crate) fn start(paths: &DataPaths) -> Preview {
         screenshots: paths.browser_artifacts_dir.clone(),
         unwatched: None,
         runtime: tokio::runtime::Handle::current(),
+    })
+}
+
+/// A browser that takes all memory is ended before the server is.
+#[cfg(target_os = "linux")]
+fn in_a_scope(
+    scopes: &Arc<vanish_terminal::process::AgentScopes>,
+) -> vanish_preview::browsers::Launcher {
+    let scopes = Arc::clone(scopes);
+    Arc::new(move |browser, mut arguments| {
+        let scopes = Arc::clone(&scopes);
+        Box::pin(async move {
+            // A path that is no text cannot be handed on: that browser stays with the server.
+            let Some(command) = browser.to_str().map(str::to_owned) else {
+                return (browser, arguments);
+            };
+            let placed = scopes
+                .wrap(vanish_terminal::process::WrapInput {
+                    command,
+                    name: "preview-browser".to_owned(),
+                    ..Default::default()
+                })
+                .await;
+            arguments.splice(0..0, placed.args.into_iter().map(Into::into));
+            (placed.command.into(), arguments)
+        })
     })
 }
 

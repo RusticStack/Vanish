@@ -66,8 +66,8 @@ const server = await serve(here, program);
 let result = 1;
 try {
   /** A turn that writes files while it runs, as an agent does. */
-  const turn = async (chat, folder, files) => {
-    await server.say(chat, "Write the files. ".repeat(12));
+  const turn = async (chat, folder, files, about = "", more = {}) => {
+    await server.say(chat, "Write the files. ".repeat(12) + about, more);
     // The state before the turn is kept first, which takes a while on a busy computer.
     await wait(2500);
     put(folder, files);
@@ -77,7 +77,12 @@ try {
   await server.chat("thread-wide", "wide", "Work in many files", { branch: "main" });
   await server.chat("thread-plain", "plain", "Work in a plain folder");
   await server.chat("thread-agent", "agent", "Work with an agent", { branch: "main", model: "showcase" });
-  await turn("thread-agent", agent, { "src/a.ts": code("a", 33), "src/c.ts": code("c", 4) });
+  // The file it names lies in another project.
+  const moon = { version: 1, contextId: "c1", kind: "mention", label: "moon.ts", path: "src/moon.ts" };
+  await turn("thread-agent", agent, { "src/a.ts": code("a", 33), "src/c.ts": code("c", 4) }, "[moon.ts](vanish-context://v1/mention/c1)", {
+    attachments: [await server.file("queue.log", "12:04:31 queue started\n12:04:33 job 118 failed\n")],
+    context: { version: 1, records: [moon] },
+  });
   await wait(12_000);
 
   // What the app writes into a file here asks for something to happen outside of it.

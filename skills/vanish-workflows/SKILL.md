@@ -1,4 +1,58 @@
-# Workflow files
+---
+name: vanish-workflows
+description: Write, check, run and debug Vanish workflows, the YAML files that run commands, agents, questions to the user and waits as one run that survives restarts. Use when asked to build or change a multi-step automation in Vanish (on a schedule, a webhook, a pull request, with approvals), or to inspect, resume, signal or cancel its runs.
+---
+
+# Vanish workflows
+
+A workflow is one YAML file. Vanish runs its steps, keeps each result and goes on after a restart.
+For one prompt on a timer, use a scheduled task instead.
+
+1. `vanish_workflow` with `action: "format"` answers with this text, the folder for the files, the
+   workflows that loaded and what is wrong with the rest. If the tool is missing, workflows are off:
+   ask the user to turn them on in Settings → Labs; do not edit their settings. Without the tool, the
+   folder is `workflows` in the Vanish home, usually `~/.vanish/workflows`.
+2. Write the file there. Saving loads it.
+3. Ask for `format` again: `problems` names the file and the line.
+4. `start` it with `workflow`, `input` and `idempotencyKey`; `read` shows each step; `resume` runs a
+   failed step again once its cause is fixed. Starting and resuming need full access.
+
+## Example
+
+`fix-tests.yaml`: at night, run the tests; if they fail, ask the user, then let an agent fix them.
+
+```yaml
+on:
+  daily: { at: "02:00", weekdays: [mon, tue, wed, thu, fri] }
+steps:
+  - id: tests
+    run: npm test
+    project: C:/code/shop            # a project the user added to Vanish, by folder or id
+    allow_failure: true
+
+  - if: ${{ steps.tests.outcome == 'done' }}
+    skip: The tests pass
+
+  - id: ok
+    ask: The tests fail. Let an agent fix them?
+    choices: [fix, leave]
+    timeout: 12h
+
+  - if: ${{ steps.ok.output.choice != 'fix' }}
+    stop: Left as it is
+
+  - id: fix
+    agent: |
+      The tests fail. Find the cause and fix it. The end of their output:
+      ${{ steps.tests.error }}
+    project: C:/code/shop
+    workspace: { type: worktree, baseRef: main }
+    runtime_mode: full-access        # below this, the run waits for the user's approvals
+    returns: { type: object, required: [summary], properties: { summary: { type: string } } }
+result: ${{ steps.fix.output.summary }}
+```
+
+## The file
 
 One workflow per `.yaml` file in the `workflows` folder of the server's home. Saving a file loads
 it. A file with a mistake is reported with line and column, and its last good version keeps running.
@@ -52,7 +106,7 @@ of `limit` places shared by all runs; `limit: 1` is a lock).
 - id: review
   agent: Review the change for ${{ input.tag }}.
   project: C:/code/app             # or thread: ${{ steps.earlier.thread }}
-  model: { instanceId: claudeAgent, model: claude-sonnet-5-6 }
+  model: { instanceId: claudeAgent, model: claude-sonnet-5-6 }   # or codex, antigravity
   returns: { type: object, required: [ok], properties: { ok: { type: boolean } } }
   timeout: 1h                      # then the turn is stopped and the step failed
   quiet: 10m                       # the agent may answer from a later turn
@@ -114,7 +168,8 @@ why. Without it a failure pauses the run at that step, and resuming runs the ste
 ## Expressions
 
 `${{ }}` reads `input`, `run` (`id`, `workflow`, `version`, `key`), `end` (`outcome`, `reason`; in
-`on_end`) and `steps.<id>` with `output`, `outcome` (`done`, `failed`, `timeout`, `skipped`, or the
+`on_end`) and `steps.<id>` with `output` (a command's text, what an agent handed in or else its last
+reply, an answer, a signal's value), `outcome` (`done`, `failed`, `timeout`, `skipped`, or the
 invoked run's), `error` and `thread`. A step sees only steps before it, not parallel siblings.
 Operators: `== != < <= > >= && || !`, brackets and `( )`. `a || b` gives the first that is not empty.
 Functions: `contains(a, b)`, `starts_with`, `ends_with`, `length`, `lower`, `json(text)`,

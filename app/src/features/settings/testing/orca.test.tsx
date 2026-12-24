@@ -44,6 +44,9 @@ test("without Orca the chats of the programs are taken over, an old one only whe
   await app.press("role:button[Chats of lantern]");
   expect(app.accessibility("role:checkbox[Take the chat Try another build tool]")?.checked).toBe("false");
   await app.press("role:checkbox[Take the chat Try another build tool]");
+  await app.press("role:button[Chats of no project]");
+  await app.waitFor("It ran in your home folder, not in a project.");
+  expect(app.shows("role:checkbox[Take the chat What does this error mean?]")).toBe(false);
   await app.press("role:button[Move over]");
   await app.waitFor("Look again");
   expect(app.shows("Orca is as it was")).toBe(false);

@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use crate::event::{
-    AskKind, BackgroundTask, Channel, Event, Failure, FailureClass, PermissionRequest, Question,
-    QuestionOption, RateLimit, Status, Subagent, Todo, TodoStatus, ToolCall,
+    AskKind, BackgroundTask, Channel, Event, Failure, FailureClass, PEER_HOLD, PermissionRequest,
+    Question, QuestionOption, RateLimit, Status, Subagent, Todo, TodoStatus, ToolCall,
 };
 use crate::options::{PermissionMode, SessionOptions};
 use crate::tools::{self, Output};
@@ -42,12 +42,10 @@ const IGNORED_SYSTEM: &[&str] = &[
     "session_state_changed",
     "task_updated",
     "thinking_tokens",
-    "ui_panes",
 ];
 const IGNORED_TYPES: &[&str] = &[
     "auth_status",
     "keep_alive",
-    "prompt_suggestion",
     "tool_progress",
     "tool_use_summary",
 ];
@@ -124,6 +122,8 @@ pub(crate) struct Translator {
     overage_model: Option<String>,
     launches: VecDeque<Launch>,
     session_id: Option<String>,
+    /// The program is in plan mode, as it last said or was told.
+    pub(crate) planning: bool,
     /// Claude did not enter auto mode and the user has not been told why.
     auto_refused: bool,
     /// An init message has arrived.
@@ -262,6 +262,7 @@ impl Translator {
             overage_model: options.overage_model.clone(),
             launches: VecDeque::new(),
             session_id: None,
+            planning: options.permission_mode == PermissionMode::Plan,
             auto_refused: false,
             started: false,
             effort_wanted: VecDeque::new(),
@@ -305,6 +306,24 @@ impl Translator {
         let lifecycle = (str_of(message, "type") == "command_lifecycle")
             .then(|| message["command_uuid"].as_str())
             .flatten();
+        // Done without ever being started on: no turn follows, and it would be waited on for ever.
+        if str_of(message, "state") == "completed"
+            && !self.turn.steered
+            && let (Some(uuid), [only]) = (lifecycle, self.awaiting.as_slice())
+            && only == uuid
+            && self.unread.iter().any(|u| u == uuid)
+        {
+            let failure = Failure {
+                class: FailureClass::Provider,
+                message: "Claude acknowledged the message but never started a turn for it."
+                    .to_owned(),
+                code: None,
+                retryable: None,
+                resets_at: None,
+            };
+            self.end_turn(Status::Failed, Some(failure), out);
+            return;
+        }
         let read = match str_of(message, "state") {
             "cancelled" | "discarded" | "refused" if lifecycle.is_some() => false,
             "started" if lifecycle.is_some() => true,
@@ -452,6 +471,11 @@ impl Translator {
             "result" => self.result(&message, out),
             "rate_limit_event" => self.rate_limit(&message, out),
             "conversation_reset" => out.events.push_back(Event::Context { used_tokens: 0 }),
+            "prompt_suggestion" => {
+                if let Some(text) = owned(&message, "suggestion") {
+                    out.events.push_back(Event::PromptSuggestion { text });
+                }
+            }
             "command_lifecycle" => {}
             kind if IGNORED_TYPES.contains(&kind) => {}
             kind => out.events.push_back(Event::Unknown {
@@ -1038,6 +1062,7 @@ impl Translator {
         match str_of(message, "subtype") {
             // Claude says at init whether it runs in auto mode.
             "init" => {
+                self.follow_mode(message);
                 let id = owned(message, "session_id");
                 if let Some(id) = &id
                     && self.session_id.as_ref() != Some(id)
@@ -1110,7 +1135,23 @@ impl Translator {
                 ));
             }
             "session_title_changed" => self.title = owned(message, "title"),
-            "status" => self.compaction_status(message, out),
+            "peer_message_hold" => peer_message_hold(message, out),
+            // A passive pane asks for no focus and holds nothing up.
+            "ui_panes" => {
+                if let Some(focused) = message["focus_requested_id"].as_str() {
+                    let plugin = message["panes"]
+                        .as_array()
+                        .and_then(|panes| panes.iter().find(|pane| pane["id"] == focused))
+                        .and_then(|pane| pane["plugin"].as_str())
+                        .unwrap_or(focused)
+                        .to_owned();
+                    out.events.push_back(Event::PaneFocus { plugin });
+                }
+            }
+            "status" => {
+                self.follow_mode(message);
+                self.compaction_status(message, out);
+            }
             "compact_boundary" => {
                 let id = self
                     .turn
@@ -1132,6 +1173,23 @@ impl Translator {
             subtype @ ("model_refusal_fallback" | "informational") => {
                 if subtype == "informational" && message["level"] == "info" {
                     return;
+                }
+                let switched = if subtype == "model_refusal_fallback" {
+                    // A local one is a subagent's own.
+                    (message["scope"] != "local")
+                        .then(|| (&message["original_model"], &message["fallback_model"]))
+                } else {
+                    let restriction = &message["model_restriction"];
+                    Some((
+                        &restriction["requested_model"],
+                        &restriction["effective_model"],
+                    ))
+                };
+                if let Some((Value::String(from), Value::String(to))) = switched {
+                    out.events.push_back(Event::ModelSwitched {
+                        from: from.clone(),
+                        to: to.clone(),
+                    });
                 }
                 let content = str_of(message, "content").to_owned();
                 self.turn.notices.push(content.clone());
@@ -1166,6 +1224,12 @@ impl Translator {
             subtype => out.events.push_back(Event::Unknown {
                 kind: format!("system.{subtype}"),
             }),
+        }
+    }
+
+    fn follow_mode(&mut self, message: &Value) {
+        if let Some(mode) = message["permissionMode"].as_str() {
+            self.planning = mode == "plan";
         }
     }
 
@@ -1798,6 +1862,45 @@ fn paused_message(window: Option<&str>, resets_at: Option<i64>, model: Option<&s
         })
         .unwrap_or_default();
     format!("Claude usage limit reached. This turn is paused until the {label}limit resets{wait}.")
+}
+
+/// A message from another session that Claude Code parked or let expire.
+fn peer_message_hold(message: &Value, out: &mut Out) {
+    let sender = ["from_name", "from"]
+        .iter()
+        .filter_map(|key| message[*key].as_str().map(str::trim))
+        .find(|name| !name.is_empty())
+        .unwrap_or("an unnamed sender");
+    let state = str_of(message, "state");
+    let held = || format!("Cross-session message from {sender} is held and has not been delivered");
+    let notice = if state == "dropped" && message["outcome"] == "expired" {
+        format!("Cross-session message from {sender} expired before it was delivered.")
+    } else if state != "held" {
+        return;
+    } else {
+        // Without a cause it only waits for room in the queue.
+        match message["cause"].as_str() {
+            None => return,
+            Some("mode-mismatch") => {
+                format!(
+                    "{}: the sender runs in a different permission mode.",
+                    held()
+                )
+            }
+            Some("no-mode-asserted") => {
+                format!("{}: the sender did not report its permission mode.", held())
+            }
+            Some("explicit-setting" | "invalid-setting") => format!(
+                "{}: Claude Code's crossSessionInbound setting holds these messages.",
+                held()
+            ),
+            Some(_) => format!("{}.", held()),
+        }
+    };
+    out.events.push_back(Event::Notice {
+        id: format!("{PEER_HOLD}/{}/{state}", str_of(message, "hold_id")),
+        message: notice,
+    });
 }
 
 fn retry_failure(message: &Value) -> Failure {

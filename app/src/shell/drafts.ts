@@ -9,10 +9,13 @@ const DELAY = 250;
 export interface UnsentChat {
   /** Its draft key. */
   key: string;
-  /** The first line, cut. */
+  /** The first line, cut; without text what it carries. */
   preview: string;
   /** When its first text was typed. */
   startedAt: number;
+  /** How much it carries besides its text. */
+  files?: number;
+  contexts?: number;
 }
 
 const NEW = "new/";
@@ -21,15 +24,33 @@ const PREVIEW = 160;
 
 const unsent = signal<readonly UnsentChat[]>([]);
 
-/** New chats with text, newest first. It follows typing a little behind, so a list that shows
+const DISCARDED = "/#discarded-";
+const isDiscarded = ({ key }: UnsentChat) => key.includes(DISCARDED);
+
+/** New chats with text or something attached, newest first. It follows typing a little behind, so a list that shows
  *  them is not redrawn at every key. */
-export const unsentChats = () => unsent();
+export const unsentChats = () => unsent().filter((item) => !isDiscarded(item));
+/** The keys of those that wait to be forgotten. */
+export const discardedDrafts = () => unsent().filter(isDiscarded).map((item) => item.key);
 
 const isUnsent = (item: unknown): item is UnsentChat =>
   typeof item === "object" && item !== null &&
   typeof (item as UnsentChat).key === "string" &&
   typeof (item as UnsentChat).preview === "string" &&
   typeof (item as UnsentChat).startedAt === "number";
+
+const TYPED = "vanish.chats-with-text";
+const typedIn = signal<ReadonlySet<string>>(new Set());
+
+/** Something unsent stands in the message field of a chat. It follows typing a little behind. */
+export const hasUnsent = (key: string) => typedIn().has(key);
+
+void Storage.getItem(TYPED)
+  .then((stored) => {
+    const keys: unknown = stored ? JSON.parse(stored) : [];
+    if (Array.isArray(keys)) typedIn.update((now) => new Set([...keys.filter((key) => typeof key === "string"), ...now]));
+  })
+  .catch((error) => console.warn("the chats with unsent text could not be read", error));
 
 void Storage.getItem(LISTED)
   .then((stored) => {
@@ -40,24 +61,56 @@ void Storage.getItem(LISTED)
   })
   .catch((error) => console.warn("the unsent chats could not be read", error));
 
+const carried = new Map<string, { files: number; contexts: number }>();
+const carriedBy = (key: string) => {
+  const { files = 0, contexts = 0 } = carried.get(key) ?? untracked(unsent).find((item) => item.key === key) ?? {};
+  return { files, contexts };
+};
+
+/** A message of only pictures or a comment on code is unsent too: whoever keeps those says how many. */
+export function draftCarries(key: string, what: "files" | "contexts", count: number) {
+  const now = carriedBy(key);
+  if (now[what] === count) return;
+  carried.set(key, { ...now, [what]: count });
+  // Its text decides what the list shows of it.
+  void readDraft(key).then(() => list([key]));
+}
+
 function list(keys: readonly string[]) {
   const before = untracked(unsent);
+  const typedBefore = untracked(typedIn);
   let next = before;
+  let typed = typedBefore;
   for (const key of keys) {
-    if (!key.startsWith(NEW)) continue;
-    const preview = (untracked(drafts.get(key)!).trim().split("\n", 1)[0] ?? "").slice(0, PREVIEW);
+    const { files, contexts } = carriedBy(key);
+    const things = files + contexts;
+    if (!key.startsWith(NEW)) {
+      const has = things > 0 || untracked(entry(key)).trim() !== "";
+      if (has !== typed.has(key)) typed = new Set(has ? [...typed, key] : [...typed].filter((other) => other !== key));
+      continue;
+    }
+    const text = (untracked(entry(key)).trim().split("\n", 1)[0] ?? "").slice(0, PREVIEW);
+    const preview = text || (things > 0 ? `${things} attachment${things === 1 ? "" : "s"}` : "");
     const known = next.find((item) => item.key === key);
-    if (known?.preview === preview || (!known && !preview)) continue;
+    if ((!known && !preview) || (known?.preview === preview && known.files === files && known.contexts === contexts)) continue;
     if (!preview) next = next.filter((item) => item.key !== key);
-    else if (known) next = next.map((item) => (item === known ? { ...item, preview } : item));
-    else next = [{ key, preview, startedAt: Date.now() }, ...next];
+    else if (known) next = next.map((item) => (item === known ? { ...item, preview, files, contexts } : item));
+    else next = [{ key, preview, startedAt: Date.now(), files, contexts }, ...next];
   }
-  if (next === before) return;
+  if (typed !== typedBefore) {
+    typedIn.set(typed);
+    void Storage.setItem(TYPED, JSON.stringify([...typed])).catch((error) => console.warn("the chats with unsent text could not be saved", error));
+  }
+  if (next !== before) keepListed(next);
+}
+
+function keepListed(next: readonly UnsentChat[]) {
   unsent.set(next);
   void Storage.setItem(LISTED, JSON.stringify(next)).catch((error) => console.warn("the unsent chats could not be saved", error));
 }
 
 const drafts = new Map<string, Signal<string>>();
+const reads = new Map<string, Promise<void>>();
 const unsaved = new Set<string>();
 let timer: number | null = null;
 
@@ -83,11 +136,23 @@ function entry(key: string) {
   if (draft) return draft;
   const made = signal("");
   drafts.set(key, (draft = made));
-  void Storage.getItem(PREFIX + key).then((stored) => {
-    // Typing that started before the read finished wins.
-    if (stored && !untracked(made) && !unsaved.has(key)) made.set(stored);
-  });
+  reads.set(
+    key,
+    Storage.getItem(PREFIX + key)
+      .then((stored) => {
+        // Typing that started before the read finished wins.
+        if (stored && !untracked(made) && !unsaved.has(key)) made.set(stored);
+      })
+      .catch((error) => console.warn("a draft could not be read", error)),
+  );
   return draft;
+}
+
+/** The draft under a key, also one that nothing has shown since the start. */
+export async function readDraft(key: string) {
+  const draft = entry(key);
+  await reads.get(key);
+  return untracked(draft);
 }
 
 /** The draft under a key (a chat, or a project's new chat). Reactive. */
@@ -95,17 +160,32 @@ export const draft = (key: string) => entry(key)();
 
 /** What is typed goes to another key, under what is there already. */
 export function moveDraft(from: string, to: string) {
+  if (from === to) return;
+  const all = untracked(unsent);
+  const listed = all.find((item) => item.key === from);
+  // It keeps its place in the list.
+  if (listed && to.startsWith(NEW) && !all.some((item) => item.key === to)) keepListed(all.map((item) => (item === listed ? { ...item, key: to } : item)));
+  const [left, there] = [carriedBy(from), carriedBy(to)];
+  carried.set(to, { ...there, files: there.files + left.files });
+  carried.set(from, { ...left, files: 0 });
   const text = untracked(() => draft(from));
-  if (!text || from === to) return;
-  setDraft(to, [untracked(() => draft(to)).trimEnd(), text].filter(Boolean).join("\n\n"));
-  setDraft(from, "");
+  if (text) {
+    setDraft(to, [untracked(() => draft(to)).trimEnd(), text].filter(Boolean).join("\n\n"));
+    setDraft(from, "");
+  }
+  list([from, to]);
 }
+
+const edits = signal(0);
+/** Goes up with every change of a draft since the start. */
+export const draftEdits = () => edits();
 
 export function setDraft(key: string, text: string) {
   const value = entry(key);
   const before = untracked(value);
   if (before === text) return;
   value.set(text);
+  edits.update((count) => count + 1);
   // A chat enters and leaves the list at once.
   if (!before.trim() || !text.trim()) list([key]);
   unsaved.add(key);

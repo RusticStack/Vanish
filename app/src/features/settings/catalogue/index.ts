@@ -9,18 +9,21 @@ import type { Entry, PageCatalogue } from "./types";
 /** What only a window with a side panel, a keyboard and the fonts of a computer has. */
 const deskOnly = new Set([
   "thread-notifications", "notifications-only-when-needed", "in-app-notifications", "agents-on-quit",
-  "send-shortcut", "side-thread-open-target", "file-link-open-target", "screen-reader-window-title", "diff-layout", "proactive-panels",
+  "navigation-entries", "send-shortcut", "side-thread-open-target", "file-link-open-target", "screen-reader-window-title", "diff-layout", "proactive-panels",
   "shared-panel-width", "chat-width", "interface-font", "prompt-font", "code-font", "terminal-font", "separate-fonts", "thread-popout-windows",
 ]);
 
-const forPhone = (pages: readonly PageCatalogue[]): readonly PageCatalogue[] =>
+/** What only a finger does. */
+const phoneOnly = new Set(["swipe-left", "swipe-right"]);
+
+const without = (ids: ReadonlySet<string>, pages: readonly PageCatalogue[]): readonly PageCatalogue[] =>
   pages.map((page) => ({
     ...page,
-    sections: page.sections.map((section) => ({ ...section, entries: section.entries.filter((entry) => !deskOnly.has(entry.id)) })).filter((section) => section.entries.length > 0),
+    sections: page.sections.map((section) => ({ ...section, entries: section.entries.filter((entry) => !ids.has(entry.id)) })).filter((section) => section.entries.length > 0),
   }));
 
 const all: readonly PageCatalogue[] = [general, appearance, chat, diffs, threads, browser, sourceControl, worktrees, maintenance, labs];
-export const catalogue = onPhone() ? forPhone(all) : all;
+export const catalogue = without(onPhone() ? deskOnly : phoneOnly, all);
 
 /** The entry with this id. A wrong id is a mistake in the code. */
 export function entryOf(id: string): Entry {

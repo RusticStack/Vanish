@@ -16,7 +16,7 @@ use crate::contracts::{
 };
 use crate::{ChatKey, Id, ServerSnapshot};
 
-use super::act::Commands;
+use super::act::Plan;
 use super::menu::can_change_project;
 use super::model::{
     Folders, List, ListOptions, ProjectGrouping, ProjectKey, ProjectOrder, Section,
@@ -93,17 +93,16 @@ pub fn target(
     resolve(servers, options, list, drag).map(|(target, _)| target)
 }
 
-/// What a drop does, in the order to send it: each command only after the one before it was
-/// taken. Empty where [`target`] is None.
+/// What a drop does. Nothing where [`target`] is None.
 #[must_use]
 pub fn commands(
     servers: &[ServerSnapshot],
     options: &ListOptions,
     list: &List,
     drag: Drag,
-) -> Commands {
+) -> Plan {
     resolve(servers, options, list, drag)
-        .map(|(_, commands)| commands)
+        .map(|(_, plan)| plan)
         .unwrap_or_default()
 }
 
@@ -112,7 +111,7 @@ fn resolve(
     options: &ListOptions,
     list: &List,
     drag: Drag,
-) -> Option<(Target, Commands)> {
+) -> Option<(Target, Plan)> {
     if options.folders.is_some() {
         return None;
     }
@@ -129,11 +128,20 @@ fn resolve(
         group: landing.group.map(Into::into),
         verb: Verb::new(landing.from, landing.section),
     };
-    let commands = commands
-        .into_iter()
-        .map(|(thread, command)| (world.key(thread), command))
-        .collect();
-    Some((target, commands))
+    // Each key is made for the order the ones before it give.
+    let mut plan = Plan {
+        in_order: true,
+        ..Plan::default()
+    };
+    for (thread, command) in commands {
+        plan.add(
+            &world.key(thread),
+            &world.threads[thread],
+            options.now,
+            command,
+        );
+    }
+    Some((target, plan))
 }
 
 /// The project a thread would move to when it is dropped on a folder: the folder's checkout on
@@ -239,8 +247,10 @@ pub fn folder(
 mod tests {
     use serde_json::json;
 
-    use super::super::sample::{HOUR, NOW, at, chat, home, with_projects};
+    use super::super::sample::{HOUR, NOW, at, chat, home, with_config, with_projects};
+    use super::super::{RowBody, build};
     use super::*;
+    use crate::ThreadCommand;
 
     fn servers() -> [ServerSnapshot; 1] {
         let server = home(&[("thread", json!({ "projectId": "a" }))]);
@@ -293,6 +303,71 @@ mod tests {
         assert_eq!(order, expected);
         assert_eq!(drop("a", "b", false), None, "it is there already");
         assert_eq!(drop("a", "top", false), None, "pinned ones stay on top");
+    }
+
+    #[test]
+    fn a_drop_is_taken_back_like_the_action_it_stands_for() {
+        let threads = home(&[
+            (
+                "pinned",
+                json!({ "pinnedAt": at(-HOUR), "pinOrderKey": "h" }),
+            ),
+            ("open", json!({})),
+            (
+                "woke",
+                json!({ "snoozedAt": at(-HOUR), "snoozedUntil": at(-60_000) }),
+            ),
+            (
+                "settled",
+                json!({ "settledOverride": "settled", "settledAt": at(-HOUR) }),
+            ),
+        ]);
+        let servers = [with_config(threads, |_| {})];
+        let options = ListOptions {
+            now: NOW,
+            ..ListOptions::default()
+        };
+        let list = build(&servers, &options);
+        let drop = |thread: &str, over: &str| {
+            let is_dragged =
+                |body: &RowBody| matches!(body, RowBody::Thread(row) if row.chat == chat(thread));
+            let row = list.rows.iter().find(|row| is_dragged(&row.body)).unwrap();
+            let drag = Drag {
+                dragged: &row.key,
+                over,
+                lower: true,
+            };
+            commands(&servers, &options, &list, drag)
+        };
+
+        let plan = drop("woke", "shelf:settled");
+        let visit = ThreadCommand::Visit {
+            visited_at: at(-60_000),
+            opened: false,
+        };
+        let unsettle = ThreadCommand::Unsettle {
+            restore_unsettled_at: Some(None),
+        };
+        assert_eq!(
+            plan.commands,
+            [(chat("woke"), ThreadCommand::Settle), (chat("woke"), visit)]
+        );
+        assert_eq!(plan.undo, [(chat("woke"), unsettle)]);
+
+        let plan = drop("pinned", ACTIVE_LABEL);
+        let pin = ThreadCommand::Pin {
+            order_key: Some("h".to_owned()),
+        };
+        assert_eq!(plan.commands[0], (chat("pinned"), ThreadCommand::Unpin));
+        assert!(plan.in_order);
+        assert_eq!(plan.undo, [(chat("pinned"), pin)]);
+
+        let plan = drop("open", PINNED_LABEL);
+        assert!(matches!(
+            plan.commands[..],
+            [(_, ThreadCommand::Pin { order_key: Some(_) })]
+        ));
+        assert!(plan.undo.is_empty());
     }
 
     #[test]
