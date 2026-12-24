@@ -10,8 +10,8 @@ use vanish_contracts::{
 use super::config::{ServerNames, thread_config};
 use crate::model::{RuntimePolicy, TurnInput};
 use crate::sessions::instructions::{
-    BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS, Orchestration, Runtime,
-    orchestration_sections, runtime_instructions, workspace_instructions,
+    BROWSER_TOOL_INSTRUCTIONS, DEVICE_TOOL_INSTRUCTIONS, Runtime, orchestration_sections,
+    runtime_instructions, workspace_instructions,
 };
 use crate::sessions::mcp::McpSession;
 
@@ -186,7 +186,7 @@ fn trigger(input: &TurnInput) -> Option<Trigger> {
         {
             Some(Trigger::Agent)
         }
-        // T3's own notifications, such as pull request updates and delegated results.
+        // Vanish's own notifications, such as pull request updates and delegated results.
         (Some("agent"), Some("server")) => Some(Trigger::Automation),
         (Some("user"), Some("web" | "mobile")) => Some(Trigger::User),
         _ => None,
@@ -204,12 +204,8 @@ fn additional_context(
     let application = |value: String| json!({ "kind": "application", "value": value });
     let mut context = Map::new();
     if let Some(mcp) = mcp {
-        let sections = orchestration_sections(Orchestration {
-            // A shared ChatGPT plan has no native subagents.
-            native_subagents: !sharing,
-            theme_routing: true,
-            widget_routing: mcp.home_widgets,
-        });
+        // A shared ChatGPT plan has no native subagents.
+        let sections = orchestration_sections(!sharing);
         for (index, section) in sections.into_iter().enumerate() {
             // Numbered keys: Codex writes entries in key order.
             let key = format!("vanish_orchestration_{:02}", index + 1);
@@ -236,7 +232,7 @@ fn additional_context(
             context.insert("vanish_tools".to_owned(), application(tools.join("\n\n")));
         }
     }
-    // Its own entry, so the folder list reaches the model without T3's tools too.
+    // Its own entry, so the folder list reaches the model without Vanish's tools too.
     let workspace = workspace_instructions(&input.runtime_policy);
     if !workspace.is_empty() {
         context.insert("vanish_workspace".to_owned(), application(workspace));

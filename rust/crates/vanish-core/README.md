@@ -139,7 +139,9 @@ step also when the one before failed.
 Proof: `tests/recovery.rs` builds 86 states and recovers each in five ways (430 cases); the
 TypeScript recovery did the same for `tests/fixtures/recovery.jsonl.gz`
 (`tests/recovery_record/README.md`). Differences from the original: a damaged thread does not
-stop the recovery, and the last step (outbox and resends) is one transaction.
+stop the recovery, and the last step (outbox and resends) is one transaction. With 2,000 threads
+of 21 turns (341 MB), 20 of them at work, a debug build on a busy PC took 0.9 s to stop, 0.7 s to
+recover from a crash and 0.05 s to start after a planned stop (the ignored test in the same file).
 
 ## Reactions (`react`)
 

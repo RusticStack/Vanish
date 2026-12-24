@@ -14,18 +14,20 @@ use url::Url;
 use vanish_claude::status::{Probe, ProbeOptions};
 use vanish_claude::{Account, Claude, HostError, SettingsSource, executable};
 use vanish_contracts::{
-    ClaudeSettings, ProviderRuntimeModeLimit, ProviderRuntimeModeLimitReason, RuntimeMode, ServerProvider, ServerProviderAuth, ServerProviderAuthStatus as Auth,
-    ServerProviderSetup, ServerProviderSkill, ServerProviderSlashCommand,
-    ServerProviderSlashCommandInput, ServerProviderState as State, ServerProviderUsageLimits,
+    ClaudeSettings, ProviderRuntimeModeLimit, ProviderRuntimeModeLimitReason, RuntimeMode,
+    ServerProvider, ServerProviderAuth, ServerProviderAuthStatus as Auth, ServerProviderSetup,
+    ServerProviderSkill, ServerProviderSlashCommand, ServerProviderSlashCommandInput,
+    ServerProviderState as State, ServerProviderUsageLimits,
 };
 
-pub use launch::{LaunchArgumentError, LaunchSettingsError};
 use launch::Chat;
+pub use launch::{LaunchArgumentError, LaunchSettingsError};
 
 use crate::env::{self, Env};
 use crate::instances::Instance;
 use crate::models::claude::{
-    ClaudeCatalog, EffortCap, ReportedModel, folder_changes_models, reported_models, with_own_models,
+    ClaudeCatalog, EffortCap, ReportedModel, folder_changes_models, reported_models,
+    with_own_models,
 };
 use crate::process::{self, RunError};
 use crate::skills::claude::{Sources, variable};
@@ -102,11 +104,16 @@ enum Ask {
 }
 
 /// Commands by name without regard to case. A later one fills in what the first left out.
-fn distinct(commands: impl IntoIterator<Item = ServerProviderSlashCommand>) -> Vec<ServerProviderSlashCommand> {
+fn distinct(
+    commands: impl IntoIterator<Item = ServerProviderSlashCommand>,
+) -> Vec<ServerProviderSlashCommand> {
     let mut kept: Vec<ServerProviderSlashCommand> = Vec::new();
     for command in commands {
         let name = command.name.to_lowercase();
-        match kept.iter_mut().find(|known| known.name.to_lowercase() == name) {
+        match kept
+            .iter_mut()
+            .find(|known| known.name.to_lowercase() == name)
+        {
             Some(known) => {
                 known.description = known.description.take().or(command.description);
                 known.input = known.input.take().or(command.input);
@@ -136,7 +143,9 @@ fn commands(list: &Value) -> Vec<ServerProviderSlashCommand> {
 /// The address requests go to when it is not Anthropic's own.
 fn custom_endpoint(address: Option<&str>) -> Option<Url> {
     let url = Url::parse(address?.trim()).ok()?;
-    let host = url.host_str().filter(|host| !host.is_empty() && *host != "api.anthropic.com");
+    let host = url
+        .host_str()
+        .filter(|host| !host.is_empty() && *host != "api.anthropic.com");
     (matches!(url.scheme(), "http" | "https") && host.is_some()).then_some(url)
 }
 
@@ -195,7 +204,9 @@ impl ClaudeAccount {
             },
             binary: match binary {
                 "" => "claude".to_owned(),
-                binary => env::expand_home(binary, &home).to_string_lossy().into_owned(),
+                binary => env::expand_home(binary, &home)
+                    .to_string_lossy()
+                    .into_owned(),
             },
             sources: Sources {
                 folder: config_dir,
@@ -237,7 +248,10 @@ impl ClaudeAccount {
     /// turn nothing off: a session says itself when Claude refuses a mode.
     pub(crate) async fn mode_limits(&self, cwd: &Path) -> Vec<ProviderRuntimeModeLimit> {
         let settings = self.launch_settings(Some(cwd)).unwrap_or_default();
-        let found = self.claude.mode_availability(&self.account, Some(cwd), &settings).await;
+        let found = self
+            .claude
+            .mode_availability(&self.account, Some(cwd), &settings)
+            .await;
         let source = found
             .inspect_err(|error| tracing::debug!(%error, "could not read claude's settings"))
             .ok()
@@ -248,7 +262,13 @@ impl ClaudeAccount {
             SettingsSource::Project => ProviderRuntimeModeLimitReason::ProjectSettings,
             SettingsSource::Other => ProviderRuntimeModeLimitReason::Settings,
         });
-        reason.into_iter().map(|reason| ProviderRuntimeModeLimit { mode: RuntimeMode::Auto, reason }).collect()
+        reason
+            .into_iter()
+            .map(|reason| ProviderRuntimeModeLimit {
+                mode: RuntimeMode::Auto,
+                reason,
+            })
+            .collect()
     }
 
     #[must_use]
@@ -267,7 +287,10 @@ impl ClaudeAccount {
     /// # Errors
     ///
     /// When it is not a settings object or its file cannot be read.
-    pub fn launch_settings(&self, cwd: Option<&Path>) -> Result<Map<String, Value>, LaunchSettingsError> {
+    pub fn launch_settings(
+        &self,
+        cwd: Option<&Path>,
+    ) -> Result<Map<String, Value>, LaunchSettingsError> {
         let settings = launch::settings(&self.arguments, cwd, &env::home(&self.env))?;
         Ok(settings.unwrap_or_default())
     }
@@ -291,10 +314,14 @@ impl ClaudeAccount {
     /// How long Claude Code keeps a subagent's prompt cached, when the user chose it.
     pub(crate) fn subagent_cache(&self, cwd: Option<&Path>) -> Option<String> {
         let known = |value: &str| matches!(value, "5m" | "1h").then(|| value.to_owned());
-        if let Some(chosen) = env::get(&self.env, "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL").and_then(known) {
+        if let Some(chosen) =
+            env::get(&self.env, "CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL").and_then(known)
+        {
             return Some(chosen);
         }
-        self.sources.setting(cwd, "subagentPromptCacheTtl").and_then(|value| known(value.as_str()?))
+        self.sources
+            .setting(cwd, "subagentPromptCacheTtl")
+            .and_then(|value| known(value.as_str()?))
     }
 
     pub(crate) fn worker(&self) -> &Claude {
@@ -360,7 +387,9 @@ impl ClaudeAccount {
     /// What is shown before the first check.
     pub(crate) fn pending(&self, provider: ServerProvider) -> ServerProvider {
         ServerProvider {
-            message: Some("Claude provider status has not been checked in this session yet.".to_owned()),
+            message: Some(
+                "Claude provider status has not been checked in this session yet.".to_owned(),
+            ),
             ..self.blank(provider)
         }
     }
@@ -377,7 +406,11 @@ impl ClaudeAccount {
     async fn version(&self) -> Result<process::Output, RunError> {
         let env = env::for_probe(&self.env);
         let program = process::find(&self.binary, &env);
-        process::run(process::command(&program, &["--version"], &env, &self.folder), VERSION_LIMIT).await
+        process::run(
+            process::command(&program, &["--version"], &env, &self.folder),
+            VERSION_LIMIT,
+        )
+        .await
     }
 
     /// Hands key and address of the launch arguments over in a file only the user can read,
@@ -387,7 +420,10 @@ impl ClaudeAccount {
         if env.is_empty() {
             return Ok(None);
         }
-        let mut file = tempfile::Builder::new().prefix("vanish-claude-").suffix(".json").tempfile()?;
+        let mut file = tempfile::Builder::new()
+            .prefix("vanish-claude-")
+            .suffix(".json")
+            .tempfile()?;
         serde_json::to_writer(&mut file, &json!({ "disableAllHooks": true, "env": env }))?;
         Ok(Some(file))
     }
@@ -405,15 +441,19 @@ impl ClaudeAccount {
         let start = async {
             let probe = self.claude.probe(&options).await?;
             let mut init = probe.initialization().await?;
-            Ok::<_, ReportError>((probe, Report {
-                account: init["account"].take(),
-                commands: commands(&init["commands"]),
-                models: reported_models(&init["models"]),
-                usage: None,
-            }))
+            Ok::<_, ReportError>((
+                probe,
+                Report {
+                    account: init["account"].take(),
+                    commands: commands(&init["commands"]),
+                    models: reported_models(&init["models"]),
+                    usage: None,
+                },
+            ))
         };
-        let (probe, mut report): (Probe, Report) =
-            tokio::time::timeout(REPORT_LIMIT, start).await.map_err(|_| ReportError::Timeout)??;
+        let (probe, mut report): (Probe, Report) = tokio::time::timeout(REPORT_LIMIT, start)
+            .await
+            .map_err(|_| ReportError::Timeout)??;
         if ask != Ask::Commands {
             let asked = now();
             match tokio::time::timeout(USAGE_LIMIT, probe.usage()).await {
@@ -423,7 +463,11 @@ impl ClaudeAccount {
             }
         }
         // Only a check for the machine refreshes the list the program keeps of a gateway.
-        let wait = if ask == Ask::All { gateway_wait(|name| self.machine_variable(name)) } else { Duration::ZERO };
+        let wait = if ask == Ask::All {
+            gateway_wait(|name| self.machine_variable(name))
+        } else {
+            Duration::ZERO
+        };
         probe.end_after(wait);
         Ok(report)
     }
@@ -449,7 +493,10 @@ impl ClaudeAccount {
 
     fn effort_caps(&self) -> Vec<EffortCap> {
         let (user, managed) = self.sources.settings();
-        user.iter().chain(&managed).filter_map(EffortCap::read).collect()
+        user.iter()
+            .chain(&managed)
+            .filter_map(EffortCap::read)
+            .collect()
     }
 
     /// The report of the last minutes, or a new one. After a failure the last good one stands in
@@ -470,7 +517,11 @@ impl ClaudeAccount {
             Err(error) => {
                 tracing::warn!(%error, "could not ask claude about the account");
                 let last = self.lock().report.take();
-                last.map(|(report, _)| Report { usage: None, ..report }).ok_or(error)
+                last.map(|(report, _)| Report {
+                    usage: None,
+                    ..report
+                })
+                .ok_or(error)
             }
         }
     }
@@ -480,7 +531,11 @@ impl ClaudeAccount {
         if fresh && let Some((_, asked)) = &mut self.lock().report {
             *asked = None;
         }
-        let mut provider = ServerProvider { installed: true, status: State::Error, ..self.blank(provider) };
+        let mut provider = ServerProvider {
+            installed: true,
+            status: State::Error,
+            ..self.blank(provider)
+        };
         let mut report = pin!(self.report());
         let mut early = None;
         let version = {
@@ -520,11 +575,18 @@ impl ClaudeAccount {
         self.describe(provider, report)
     }
 
-    fn describe(&self, mut provider: ServerProvider, report: Result<Report, ReportError>) -> ServerProvider {
+    fn describe(
+        &self,
+        mut provider: ServerProvider,
+        report: Result<Report, ReportError>,
+    ) -> ServerProvider {
         let own = &self.settings.custom_models;
         let catalog = ClaudeCatalog::new(own, snapshot::clock());
         let installed = provider.version.as_deref();
-        let listed = report.as_ref().map(|report| report.models.as_slice()).unwrap_or_default();
+        let listed = report
+            .as_ref()
+            .map(|report| report.models.as_slice())
+            .unwrap_or_default();
         let reported = catalog.reported(own, listed);
         let shipped = ClaudeCatalog::new(&[], snapshot::clock()).for_version(installed);
         provider.models = with_own_models([shipped, reported.models].concat(), own);
@@ -533,8 +595,12 @@ impl ClaudeAccount {
         }
         let missing = catalog.update_required(installed);
         provider.update_required_models = (!missing.is_empty()).then_some(missing);
-        let commands = report.as_ref().map(|report| report.commands.clone()).unwrap_or_default();
-        provider.slash_commands = distinct([snapshot::compact_command()].into_iter().chain(commands));
+        let commands = report
+            .as_ref()
+            .map(|report| report.commands.clone())
+            .unwrap_or_default();
+        provider.slash_commands =
+            distinct([snapshot::compact_command()].into_iter().chain(commands));
 
         let report = match report {
             Ok(report) => report,
@@ -565,7 +631,8 @@ impl ClaudeAccount {
         });
         // Claude Code lists a gateway's models only once it has stored them. Anthropic's own list
         // is always complete.
-        provider.models_incomplete = (endpoint.is_some() && !reported.has_other_models).then_some(true);
+        provider.models_incomplete =
+            (endpoint.is_some() && !reported.has_other_models).then_some(true);
         provider
     }
 
@@ -577,7 +644,9 @@ impl ClaudeAccount {
     }
 
     /// Reads only the usage and who it belongs to.
-    pub(crate) async fn check_usage(&self) -> (ServerProviderUsageLimits, Option<ServerProviderAuth>) {
+    pub(crate) async fn check_usage(
+        &self,
+    ) -> (ServerProviderUsageLimits, Option<ServerProviderAuth>) {
         let asked = now();
         let failed = |asked| usage::unavailable(asked, usage::ProbeFailed, None);
         let report = match self.ask(&self.folder, Ask::Usage).await {
@@ -601,20 +670,37 @@ impl ClaudeAccount {
     /// The skills and commands of a folder.
     pub(crate) async fn scan(&self, cwd: &Path) -> FolderScan {
         let (sources, folder) = (self.sources.clone(), cwd.to_owned());
-        let read = tokio::task::spawn_blocking(move || (sources.skills(Some(&folder)), folder.exists()));
+        let read =
+            tokio::task::spawn_blocking(move || (sources.skills(Some(&folder)), folder.exists()));
         let (skills, exists) = read.await.unwrap_or_else(|error| {
             tracing::warn!(%error, "could not read the skills of a folder");
             (Vec::new(), true)
         });
         // A deleted worktree never answers; asking again would not help.
         if !exists {
-            return FolderScan { skills, commands: None, pending: false };
+            return FolderScan {
+                skills,
+                commands: None,
+                pending: false,
+            };
         }
         let report = self.ask(cwd, Ask::Commands).await;
         let commands = report
-            .inspect_err(|error| tracing::debug!(%error, "claude did not list the commands of a folder"))
+            .inspect_err(
+                |error| tracing::debug!(%error, "claude did not list the commands of a folder"),
+            )
             .ok()
-            .map(|report| distinct([snapshot::compact_command()].into_iter().chain(report.commands)));
-        FolderScan { skills, pending: commands.is_none(), commands }
+            .map(|report| {
+                distinct(
+                    [snapshot::compact_command()]
+                        .into_iter()
+                        .chain(report.commands),
+                )
+            });
+        FolderScan {
+            skills,
+            pending: commands.is_none(),
+            commands,
+        }
     }
 }

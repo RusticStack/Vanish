@@ -36,6 +36,7 @@ pub trait PolicyHost: Send + Sync {
 }
 
 pub struct LiveRuntimePolicy {
+    #[expect(dead_code, reason = "the managed mode limit is gone; callers still pass them")]
     settings: Arc<dyn SettingsSource>,
     host: Option<Arc<dyn PolicyHost>>,
 }
@@ -66,7 +67,7 @@ impl ResolveRuntimePolicy for LiveRuntimePolicy {
             .map(|host| host.supported_runtime_modes(instance))
             .unwrap_or_default();
         let runtime_mode = if supported.is_empty() || supported.contains(&thread.runtime_mode) {
-            thread.runtime_mode.clone()
+            thread.runtime_mode
         } else {
             RuntimeMode::ApprovalRequired
         };
@@ -95,7 +96,7 @@ impl ResolveRuntimePolicy for LiveRuntimePolicy {
         };
         Ok(RuntimePolicy {
             runtime_mode,
-            interaction_mode: thread.interaction_mode.clone(),
+            interaction_mode: thread.interaction_mode,
             cwd: Some(cwd),
             approval_policy: None,
             sandbox_policy: None,
@@ -360,8 +361,8 @@ pub(crate) fn refuse_above(
         command_id: command_id.clone(),
         thread_id: thread_id.clone(),
         mode,
-        runtime_mode: runtime_mode.clone(),
-        interaction_mode: interaction_mode.clone(),
+        runtime_mode: *runtime_mode,
+        interaction_mode: *interaction_mode,
     })
 }
 

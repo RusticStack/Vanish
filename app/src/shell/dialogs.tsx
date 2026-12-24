@@ -19,6 +19,8 @@ interface Prompt {
   description?: string;
   label: string;
   value?: string;
+  /** What no text means, shown in the empty field. Without it the field must be filled. */
+  emptyMeans?: string;
   confirmLabel: string;
   done: (answer: string | null) => void;
 }
@@ -43,9 +45,9 @@ function answer<Q extends Confirm | Prompt>(question: Q, value: Parameters<Q["do
 
 function PromptDialog(props: { question: Prompt }) {
   const text = signal(props.question.value ?? "");
+  const ready = () => props.question.emptyMeans !== undefined || !!text().trim();
   const submit = () => {
-    const value = text().trim();
-    if (value) answer(props.question, value);
+    if (ready()) answer(props.question, text().trim());
   };
   return (
     <Dialog
@@ -59,11 +61,11 @@ function PromptDialog(props: { question: Prompt }) {
       footer={
         <>
           <Button variant="outline" label="Cancel" onPress={() => answer(props.question, null)} />
-          <Button label={props.question.confirmLabel} disabled={!text().trim()} onPress={submit} />
+          <Button label={props.question.confirmLabel} disabled={!ready()} onPress={submit} />
         </>
       }
     >
-      <Input accessibilityLabel={props.question.label} placeholder={props.question.label} value={text()} onChange={text.set} onSubmit={submit} autoFocus />
+      <Input accessibilityLabel={props.question.label} placeholder={props.question.emptyMeans ?? props.question.label} value={text()} onChange={text.set} onSubmit={submit} autoFocus />
     </Dialog>
   );
 }

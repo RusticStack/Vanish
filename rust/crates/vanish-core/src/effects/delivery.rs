@@ -238,7 +238,7 @@ fn summary_line(handoff: &OrchestrationV2ContextHandoff) -> String {
     let coverage = handoff.history.as_ref().map_or_else(
         || {
             format!(
-                "From thread {}, runs {}-{}. Recover history with t3_thread_read, view=activity, \
+                "From thread {}, runs {}-{}. Recover history with vanish_thread_read, view=activity, \
                  afterPosition=-1; paginate with afterPosition=nextPosition, and use \
                  itemId/textOffset for long items.",
                 handoff.thread_id,
@@ -289,7 +289,7 @@ pub(super) fn prepare(
         coverage = format!(
             "Context handoff ({}). {} handoff records; detailed coverage references omitted. \
              Recover an omitted item only when the request needs it, with \
-             t3_thread_read({{threadId:\"{thread}\",view:\"activity\",itemId:\"<omitted item ID>\",\
+             vanish_thread_read({{threadId:\"{thread}\",view:\"activity\",itemId:\"<omitted item ID>\",\
              maxCharsPerItem:4000}}); continue long text with textOffset=nextTextOffset until \
              null. Follow fork/handoff source references in activity. Items included below need \
              no read.",

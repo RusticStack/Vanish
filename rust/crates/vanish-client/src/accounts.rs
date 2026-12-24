@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use vanish_contracts::{
     ClientServerSettingsPatch, ClientServerSettingsPatchSetModelFavoritesItem,
     ClientServerSettingsPatchSetModelsHiddenItem, ClientServerSettingsPatchSetProviderModelOrder,
@@ -263,6 +263,19 @@ pub fn is_built_in(found: &ServerProvider) -> bool {
 #[must_use]
 pub fn is_changed(config: &ServerConfig, id: &str) -> bool {
     saved(config, id).is_some()
+}
+
+/// The projects that do without this account.
+#[must_use]
+pub fn off_in(config: &ServerConfig, id: &str) -> Vec<String> {
+    let all = config.settings.project_settings_overrides.iter();
+    all.filter(|(_, own)| {
+        let accounts = own.provider_instances.iter().flatten();
+        let mut held = accounts.filter(|(known, _)| known.as_str() == id);
+        held.any(|(_, own)| own.enabled == Some(false))
+    })
+    .map(|(project, _)| project.as_str().to_owned())
+    .collect()
 }
 
 /// The first check of its program is still to come.
@@ -698,6 +711,46 @@ pub fn change(
         ClientServerSettingsPatch::default(),
         Some(upsert(id, instance)),
     ))
+}
+
+/// Lets a project use an account like all others, or do without it.
+///
+/// # Errors
+/// When the account is gone.
+pub fn use_in_project(
+    config: &ServerConfig,
+    id: &str,
+    project: &str,
+    used: bool,
+) -> Result<ServerUpdateSettingsInput, AccountError> {
+    let (id, _) = held(config, id)?;
+    let all = &config.settings.project_settings_overrides;
+    let own = all.iter().find(|(known, _)| known.as_str() == project);
+    // The patch replaces all the project says for itself, so the rest goes along.
+    let mut own = match own.map(|(_, own)| serde_json::to_value(own)) {
+        Some(Ok(Value::Object(own))) => own,
+        _ => Map::new(),
+    };
+    let mut accounts = match own.shift_remove("providerInstances") {
+        Some(Value::Object(accounts)) => accounts,
+        _ => Map::new(),
+    };
+    if used {
+        accounts.shift_remove(id.as_str());
+    } else {
+        accounts.insert(id.as_str().to_owned(), json!({"enabled": false}));
+    }
+    if !accounts.is_empty() {
+        own.insert("providerInstances".to_owned(), accounts.into());
+    }
+    let own = if own.is_empty() {
+        Value::Null
+    } else {
+        own.into()
+    };
+    let patch = json!({"projectSettingsOverrides": {project: own}});
+    let patch = serde_json::from_value(patch).map_err(|_| AccountError::Gone)?;
+    Ok(request(patch, None))
 }
 
 /// Takes an account out of the settings: an added one is gone, a vendor's first one is as it came.

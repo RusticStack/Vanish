@@ -18,12 +18,13 @@ use tokio::sync::{mpsc, oneshot, watch};
 use vanish_contracts::{AssetResource, Rpc};
 
 use crate::cache;
-use crate::chat_sync::{self, ChatEntry};
+use crate::chat_sync::{self, ChatEntry, History};
 use crate::commands::{self, Receipt, SendMessage, ThreadCommand};
 use crate::core::{Control, Core, Server, Settings, Shared, Task};
 use crate::errors::CommandError;
 use crate::feed::{self, FeedEvent};
 use crate::mode::Mode;
+use crate::rewind;
 use crate::shell::ShellStore;
 use crate::snapshot::{ChatSnapshot, ServerSnapshot};
 use crate::terminal::{self, Printer};
@@ -350,9 +351,9 @@ impl Client {
         self.run(move |core| close_chat(core, key));
     }
 
-    /// Loads the page of history before the oldest row held.
-    pub fn load_earlier(&self, key: ChatKey) {
-        self.run(move |core| chat_sync::load_earlier(core, &key));
+    /// Loads history before the oldest row held. Its rows appear together when all are here.
+    pub fn load_earlier(&self, key: ChatKey, until: History) {
+        self.run(move |core| chat_sync::load_earlier(core, &key, until));
     }
 
     /// Every server, in key order.
@@ -398,6 +399,24 @@ impl Client {
     /// Runs a command on a thread. The list shows its effect at once and takes it back on error.
     pub fn thread_command(&self, chat: ChatKey, command: ThreadCommand) -> Pending<Receipt> {
         self.answer(move |core| commands::thread_command(core, chat, command))
+    }
+
+    /// Goes back to the checkpoint after `turn` turns, and is done when the server has. Gives the
+    /// repositories whose files it could not bring back.
+    pub fn rewind(&self, chat: ChatKey, turn: u64, command: ThreadCommand) -> Pending<Vec<String>> {
+        self.answer(move |core| async move {
+            // How it went stands only in the chat: it stays loaded, whoever leaves it meanwhile.
+            let held = core.with(|state| {
+                let (entry, _) = state.chat(&chat)?;
+                entry.readers += 1;
+                Some(())
+            });
+            let done = rewind::rewind(core.clone(), chat.clone(), turn, command).await;
+            if held.is_some() {
+                close_chat(&core, chat);
+            }
+            done
+        })
     }
 
     /// Any request of the protocol.

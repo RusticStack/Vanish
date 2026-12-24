@@ -96,8 +96,7 @@ pub fn rate(driver: &str, version: Option<&str>) -> Option<ServerProviderCompati
     Some(ServerProviderCompatibilityAdvisory {
         status,
         latest_version_status: None,
-        message: (!problem.is_empty())
-            .then(|| format!("This provider version {problem}.{advice}")),
+        message: (!problem.is_empty()).then(|| format!("This provider version {problem}.{advice}")),
         recommended_version: None,
         recommended_range: policy.recommended_range.clone(),
     })

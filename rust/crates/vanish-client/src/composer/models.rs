@@ -16,7 +16,7 @@ use vanish_contracts::{
 
 use super::turn::{active_run, session};
 use super::words::server_words;
-use crate::chat::ChatData;
+use crate::chat::{ChatData, Run};
 use crate::{ProjectShell, ServerConfig, Threads};
 
 /// UTF-16 units of a model's name in the settings.
@@ -53,6 +53,9 @@ pub enum Driver {
     Claude,
     Codex,
     Antigravity,
+    /// The server's own agent, for trying the app without an account. Only a server that was
+    /// started for it lists it.
+    Replay,
 }
 
 impl Driver {
@@ -61,6 +64,7 @@ impl Driver {
             "claudeAgent" => Some(Self::Claude),
             "codex" => Some(Self::Codex),
             "antigravity" => Some(Self::Antigravity),
+            "devReplay" => Some(Self::Replay),
             _ => None,
         }
     }
@@ -70,6 +74,7 @@ impl Driver {
             Self::Claude => "Claude",
             Self::Codex => "Codex",
             Self::Antigravity => "Antigravity",
+            Self::Replay => "Replay",
         }
     }
 }
@@ -448,29 +453,46 @@ fn models(config: &ServerConfig, provider: &ServerProvider, kept: Option<&str>) 
 
 /// The slug under which a model is listed: by its slug, its name or another name it has.
 fn resolve_model(provider: &ServerProvider, models: &[Model], wanted: &str) -> Option<String> {
+    let listed = models
+        .iter()
+        .map(|model| (model.slug.as_str(), model.name.as_str()));
+    find_model(provider, listed, wanted).map(str::to_owned)
+}
+
+/// The slug of the model that `wanted` means, by slug, name or alias. `listed` has the slug and
+/// the name of each model to choose from.
+pub(crate) fn find_model<'a>(
+    provider: &'a ServerProvider,
+    listed: impl Iterator<Item = (&'a str, &'a str)> + Clone,
+    wanted: &str,
+) -> Option<&'a str> {
     let wanted = wanted.trim();
-    let listed = |slug: &str| models.iter().any(|model| model.slug == slug);
-    if listed(wanted) {
-        return Some(wanted.to_owned());
-    }
-    if let Some(model) = models
-        .iter()
-        .find(|model| model.name.eq_ignore_ascii_case(wanted))
-    {
-        return Some(model.slug.clone());
-    }
-    let aliased = provider.models.iter().find(|model| {
-        let mut aliases = model.aliases.iter().flatten();
-        aliases.any(|alias| alias.eq_ignore_ascii_case(wanted)) && listed(&model.slug)
-    });
-    if let Some(model) = aliased {
-        return Some(model.slug.clone());
-    }
-    CODEX_ALIASES
-        .iter()
-        .filter(|_| provider.driver.as_str() == "codex")
-        .find(|(alias, slug)| *alias == wanted && listed(slug))
-        .map(|(_, slug)| (*slug).to_owned())
+    let of_slug = |wanted: &str| {
+        let mut slugs = listed.clone().map(|(slug, _)| slug);
+        slugs.find(|slug| *slug == wanted)
+    };
+    let of_name = || {
+        let mut listed = listed.clone();
+        let named = listed.find(|(_, name)| name.eq_ignore_ascii_case(wanted));
+        named.map(|(slug, _)| slug)
+    };
+    let of_alias = || {
+        provider.models.iter().find_map(|model| {
+            let mut aliases = model.aliases.iter().flatten();
+            aliases
+                .any(|alias| alias.eq_ignore_ascii_case(wanted))
+                .then(|| of_slug(&model.slug))?
+        })
+    };
+    let of_codex = || {
+        let mut aliases = CODEX_ALIASES.iter();
+        let (_, slug) = aliases.find(|(alias, _)| *alias == wanted)?;
+        of_slug(slug).filter(|_| provider.driver.as_str() == "codex")
+    };
+    of_slug(wanted)
+        .or_else(of_name)
+        .or_else(of_alias)
+        .or_else(of_codex)
 }
 
 /// The limits of an account, as the server reports them.
@@ -784,15 +806,22 @@ fn group_key(provider: &ServerProvider) -> Option<&str> {
     Some(continuation.group_key.as_str())
 }
 
-/// Whether a message to `instance` goes on with the conversation the provider has, so that
-/// nothing has to be handed over.
-pub(crate) fn continues(data: &ChatData, config: &ServerConfig, instance: &str) -> bool {
-    let last = data.runs.values().rev().find(|run| {
+/// The newest turn whose model has the conversation. The one a chat is handed over to counts from
+/// then on, although its provider still starts.
+pub(crate) fn last_begun(data: &ChatData) -> Option<&Run> {
+    let mut runs = data.runs.values().rev();
+    let found = runs.find(|run| {
         run.status != RunStatus::RolledBack
             && (run.started_at.is_some()
                 || (run.status == RunStatus::Starting && run.context_handoff_id.is_some()))
     });
-    let Some(last) = last else {
+    found.map(|run| &**run)
+}
+
+/// Whether a message to `instance` goes on with the conversation the provider has, so that
+/// nothing has to be handed over.
+pub(crate) fn continues(data: &ChatData, config: &ServerConfig, instance: &str) -> bool {
+    let Some(last) = last_begun(data) else {
         return true;
     };
     let before = last.model_selection.instance_id.as_str();

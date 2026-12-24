@@ -6,15 +6,16 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use indexmap::IndexMap;
 use tokio::sync::{OwnedRwLockReadGuard, RwLock, watch};
 use vanish_contracts::{
-    ProviderConsumeResetCreditOutcome, ProviderConsumeResetCreditResult, ProviderInstanceId, ProviderSetupError, RuntimeMode, ServerProvider, ServerProviderAuth,
+    ProviderConsumeResetCreditOutcome, ProviderConsumeResetCreditResult, ProviderInstanceId,
+    ProviderSetupError, RuntimeMode, ServerProvider, ServerProviderAuth,
     ServerProviderAuthStatus as Auth, ServerProviderContinuation, ServerProviderSkill,
     ServerProviderState as State, ServerProviderUpdateState, ServerProviderUpdateStatus,
     ServerProviderUsageLimits, ServerProviderUsageWindow, ServerProviderVersionAdvisoryStatus,
@@ -102,30 +103,41 @@ impl Flight {
 
 impl Account {
     fn new(instance: Instance, options: &Options, env: &Env) -> Result<Self, String> {
-        let refusal = options.only_in.as_ref().and_then(|only| confine::refusal(&instance, env, only));
+        let refusal = options
+            .only_in
+            .as_ref()
+            .and_then(|only| confine::refusal(&instance, env, only));
         if let Some(reason) = refusal {
             return Err(reason);
         }
         let folder = options.folder.as_path();
-        let kind = match &instance.settings {
-            // Its tests and screens must not start the user's programs.
-            _ if options.replay.is_some() && instance.driver != Driver::Replay => {
-                return Err("This server only runs the replay agent.".to_owned());
-            }
-            DriverSettings::Codex(settings) => Kind::Codex(
-                CodexAccount::new(&instance, settings, env, folder, &options.plans).map_err(|error| error.to_string())?,
-            ),
-            DriverSettings::Claude(settings) => {
-                Kind::Claude(ClaudeAccount::new(&instance, settings, env, options.claude.clone(), folder))
-            }
-            DriverSettings::Antigravity(settings) => {
-                Kind::Antigravity(AntigravityAccount::new(&instance, settings, env, &options.profiles, folder))
-            }
-            DriverSettings::Replay(_) => match &options.replay {
-                Some(scenes) => Kind::Replay(ReplayAccount::new(scenes.clone())),
-                None => return Err("The replay agent runs on development servers only.".to_owned()),
-            },
-        };
+        let kind =
+            match &instance.settings {
+                // Its tests and screens must not start the user's programs.
+                _ if options.replay.is_some() && instance.driver != Driver::Replay => {
+                    return Err("This server only runs the replay agent.".to_owned());
+                }
+                DriverSettings::Codex(settings) => Kind::Codex(
+                    CodexAccount::new(&instance, settings, env, folder, &options.plans)
+                        .map_err(|error| error.to_string())?,
+                ),
+                DriverSettings::Claude(settings) => Kind::Claude(ClaudeAccount::new(
+                    &instance,
+                    settings,
+                    env,
+                    options.claude.clone(),
+                    folder,
+                )),
+                DriverSettings::Antigravity(settings) => Kind::Antigravity(
+                    AntigravityAccount::new(&instance, settings, env, &options.profiles, folder),
+                ),
+                DriverSettings::Replay(_) => match &options.replay {
+                    Some(scenes) => Kind::Replay(ReplayAccount::new(scenes.clone())),
+                    None => {
+                        return Err("The replay agent runs on development servers only.".to_owned());
+                    }
+                },
+            };
         let sign_in = Flow::new(&instance.id, auth::methods(&kind));
         // There is nothing to ask.
         let replay = matches!(kind, Kind::Replay(_));
@@ -161,12 +173,20 @@ impl Account {
 
     #[must_use]
     pub fn claude(&self) -> Option<&ClaudeAccount> {
-        if let Kind::Claude(account) = &self.kind { Some(account) } else { None }
+        if let Kind::Claude(account) = &self.kind {
+            Some(account)
+        } else {
+            None
+        }
     }
 
     #[must_use]
     pub fn codex(&self) -> Option<&CodexAccount> {
-        if let Kind::Codex(account) = &self.kind { Some(account) } else { None }
+        if let Kind::Codex(account) = &self.kind {
+            Some(account)
+        } else {
+            None
+        }
     }
 
     /// How to start `codex` for this account in a folder.
@@ -177,12 +197,20 @@ impl Account {
 
     #[must_use]
     pub fn antigravity(&self) -> Option<&AntigravityAccount> {
-        if let Kind::Antigravity(account) = &self.kind { Some(account) } else { None }
+        if let Kind::Antigravity(account) = &self.kind {
+            Some(account)
+        } else {
+            None
+        }
     }
 
     #[must_use]
     pub fn replay(&self) -> Option<&ReplayAccount> {
-        if let Kind::Replay(account) = &self.kind { Some(account) } else { None }
+        if let Kind::Replay(account) = &self.kind {
+            Some(account)
+        } else {
+            None
+        }
     }
 
     /// The environment the account's program is started with.
@@ -249,18 +277,28 @@ impl Account {
     }
 
     fn start(&self) -> ServerProvider {
-        blank(self.id(), &self.instance.config.driver, self.driver().display_name(), now())
+        blank(
+            self.id(),
+            &self.instance.config.driver,
+            self.driver().display_name(),
+            now(),
+        )
     }
 
     fn stamp(&self, mut provider: ServerProvider) -> ServerProvider {
         let text = |text: &Option<String>| {
-            text.as_deref().map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned)
+            text.as_deref()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned)
         };
         if let Some(name) = text(&self.instance.config.display_name) {
             provider.display_name = Some(name);
         }
         provider.accent_color = text(&self.instance.config.accent_color);
-        provider.continuation = Some(ServerProviderContinuation { group_key: self.continuation_key() });
+        provider.continuation = Some(ServerProviderContinuation {
+            group_key: self.continuation_key(),
+        });
         provider
     }
 
@@ -275,9 +313,14 @@ impl Account {
             Kind::Claude(account) => account.disabled(provider),
             Kind::Antigravity(account) if enabled => account.pending(provider),
             Kind::Antigravity(account) => account.disabled(provider),
-            Kind::Replay(account) => {
-                account.describe(provider, if enabled { State::Warning } else { State::Disabled })
-            }
+            Kind::Replay(account) => account.describe(
+                provider,
+                if enabled {
+                    State::Warning
+                } else {
+                    State::Disabled
+                },
+            ),
         })
     }
 
@@ -288,13 +331,17 @@ impl Account {
         if let Some(folder) = self.missing_folder().await {
             let name = self.driver().display_name();
             return ServerProvider {
-                installed: crate::process::locate(&self.program_name(), self.environment()).is_some(),
+                installed: crate::process::locate(&self.program_name(), self.environment())
+                    .is_some(),
                 status: State::Error,
                 auth: snapshot::auth(Auth::Unauthenticated),
                 message: Some(if is_new_account(&folder) {
                     format!("Sign in to {name} to use this account.")
                 } else {
-                    format!("Its folder {} no longer exists. Sign in again to use this account.", folder.display())
+                    format!(
+                        "Its folder {} no longer exists. Sign in again to use this account.",
+                        folder.display()
+                    )
                 }),
                 ..self.pending()
             };
@@ -365,15 +412,27 @@ struct Shown {
 
 impl Shown {
     fn provider(&self, id: &ProviderInstanceId) -> Option<&ServerProvider> {
-        self.providers.iter().find(|provider| provider.instance_id == *id)
+        self.providers
+            .iter()
+            .find(|provider| provider.instance_id == *id)
     }
 
-    fn folder(&self, id: &ProviderInstanceId, cwd: &str) -> Option<&ServerProviderWorkspaceSnapshot> {
-        self.provider(id)?.workspace_snapshots.as_ref()?.iter().find(|known| known.cwd == cwd)
+    fn folder(
+        &self,
+        id: &ProviderInstanceId,
+        cwd: &str,
+    ) -> Option<&ServerProviderWorkspaceSnapshot> {
+        self.provider(id)?
+            .workspace_snapshots
+            .as_ref()?
+            .iter()
+            .find(|known| known.cwd == cwd)
     }
 
     fn is_current(&self, account: &Arc<Account>) -> bool {
-        self.accounts.get(account.id()).is_some_and(|known| Arc::ptr_eq(known, account))
+        self.accounts
+            .get(account.id())
+            .is_some_and(|known| Arc::ptr_eq(known, account))
     }
 
     fn scan(&self, account: &Arc<Account>, cwd: &str) -> Option<watch::Receiver<()>> {
@@ -425,7 +484,10 @@ pub(crate) struct Inner {
 /// The open chats of accounts, which the program's files may not change under.
 pub trait OpenSessions: Send + Sync {
     /// Whether one of them works on something right now.
-    fn working<'a>(&'a self, instances: &'a [ProviderInstanceId]) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
+    fn working<'a>(
+        &'a self,
+        instances: &'a [ProviderInstanceId],
+    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>>;
 
     fn close<'a>(
         &'a self,
@@ -523,7 +585,10 @@ impl Providers {
     /// The modes an account offers; empty when it does not restrict them.
     #[must_use]
     pub fn runtime_modes(&self, id: &ProviderInstanceId) -> Vec<RuntimeMode> {
-        self.shown().provider(id).and_then(|provider| provider.supported_runtime_modes.clone()).unwrap_or_default()
+        self.shown()
+            .provider(id)
+            .and_then(|provider| provider.supported_runtime_modes.clone())
+            .unwrap_or_default()
     }
 
     pub(crate) fn program(&self, driver: Driver) -> Option<&Arc<RwLock<()>>> {
@@ -565,7 +630,10 @@ impl Providers {
         self.0.published.send_replace(providers.clone());
         self.0.facts.send_replace(());
         drop(shown);
-        if !providers.iter().any(|provider| kept.contains(&provider.instance_id)) {
+        if !providers
+            .iter()
+            .any(|provider| kept.contains(&provider.instance_id))
+        {
             return;
         }
         let inner = self.0.clone();
@@ -573,7 +641,10 @@ impl Providers {
             // One at a time, each with what is shown by then, so that the newest is written last.
             let _turn = lock(&inner.caching);
             let shown = inner.published.borrow().clone();
-            for provider in shown.iter().filter(|provider| kept.contains(&provider.instance_id)) {
+            for provider in shown
+                .iter()
+                .filter(|provider| kept.contains(&provider.instance_id))
+            {
                 if let Err(error) = snapshot::write_cache(&inner.options.cache, provider) {
                     tracing::warn!(instance = %provider.instance_id, %error, "could not keep a provider status");
                 }
@@ -592,7 +663,10 @@ impl Providers {
                 return Vec::new();
             }
             let id = account.id().clone();
-            let current = next.version_advisory.as_ref().map(|advisory| advisory.status)
+            let current = next
+                .version_advisory
+                .as_ref()
+                .map(|advisory| advisory.status)
                 == Some(ServerProviderVersionAdvisoryStatus::Current);
             shown.updates.retain(|known, update| {
                 // A failed update of an account that is up to date needs no attention.
@@ -615,29 +689,41 @@ impl Providers {
     }
 
     /// Completes an answer with what stays true of the one shown.
-    fn settle(&self, account: &Account, previous: Option<&ServerProvider>, mut next: ServerProvider) -> ServerProvider {
+    fn settle(
+        &self,
+        account: &Account,
+        previous: Option<&ServerProvider>,
+        mut next: ServerProvider,
+    ) -> ServerProvider {
         if let Some(previous) = previous {
             let differs = |a: Option<&String>, b: Option<&String>| {
                 a.zip(b).is_some_and(|(a, b)| !a.eq_ignore_ascii_case(b))
             };
             let switched = differs(next.auth.email.as_ref(), previous.auth.email.as_ref())
-                || differs(next.auth.workspace_id.as_ref(), previous.auth.workspace_id.as_ref())
+                || differs(
+                    next.auth.workspace_id.as_ref(),
+                    previous.auth.workspace_id.as_ref(),
+                )
                 || next.auth.status == Auth::Unauthenticated;
             if switched {
                 *account.live() = Live::default();
                 next.usage_limits = account.live().settle(None, next.usage_limits.take());
             } else {
-                next.usage_limits =
-                    account.live().settle(previous.usage_limits.clone(), next.usage_limits.take());
+                next.usage_limits = account
+                    .live()
+                    .settle(previous.usage_limits.clone(), next.usage_limits.take());
                 if next.auth.workspace_id.is_none()
                     && next.usage_limits.is_some()
                     && next.auth.status == Auth::Authenticated
                     && next.auth.r#type == previous.auth.r#type
                 {
-                    next.auth.workspace_id.clone_from(&previous.auth.workspace_id);
+                    next.auth
+                        .workspace_id
+                        .clone_from(&previous.auth.workspace_id);
                 }
             }
-            if next.version_advisory.is_none() && next.installed && next.version == previous.version {
+            if next.version_advisory.is_none() && next.installed && next.version == previous.version
+            {
                 next.version_advisory.clone_from(&previous.version_advisory);
             }
         }
@@ -650,7 +736,8 @@ impl Providers {
         let options = &self.0.options;
         let mut changes = Changes::default();
         self.change(|shown| {
-            shown.checks_for_updates = settings.enable_provider_update_checks && options.only_in.is_none();
+            shown.checks_for_updates =
+                settings.enable_provider_update_checks && options.only_in.is_none();
             let mut before = std::mem::take(&mut shown.accounts);
             let mut unavailable = Vec::new();
             let configured = instances::configured(settings, options.replay.is_some());
@@ -679,7 +766,12 @@ impl Providers {
                             // The open chats still run on it.
                             account.live().login = std::mem::take(&mut known.live().login);
                         }
-                        let next = account.first_view(shown.provider(&id), options, keeps && known.is_some(), starting);
+                        let next = account.first_view(
+                            shown.provider(&id),
+                            options,
+                            keeps && known.is_some(),
+                            starting,
+                        );
                         shown.set(next);
                         shown.accounts.insert(id, Arc::new(account));
                     }
@@ -698,7 +790,9 @@ impl Providers {
             for provider in unavailable {
                 shown.set(provider);
             }
-            shown.providers.retain(|provider| known.contains(&provider.instance_id));
+            shown
+                .providers
+                .retain(|provider| known.contains(&provider.instance_id));
             shown.updates.retain(|id, _| known.contains(id));
             Vec::new()
         });
@@ -714,7 +808,10 @@ impl Providers {
         let before = self.accounts();
         let checked = self.shown().checks_for_updates;
         let changes = self.reconcile(settings, false);
-        for account in before.iter().filter(|account| !self.shown().is_current(account)) {
+        for account in before
+            .iter()
+            .filter(|account| !self.shown().is_current(account))
+        {
             account.sign_in.close();
             let account = account.clone();
             tokio::spawn(async move { account.release().await });
@@ -750,7 +847,10 @@ impl Providers {
 
     /// Follows the settings for as long as the returned task runs.
     #[must_use]
-    pub fn follow(&self, settings: &vanish_settings::settings::Settings) -> tokio::task::JoinHandle<()> {
+    pub fn follow(
+        &self,
+        settings: &vanish_settings::settings::Settings,
+    ) -> tokio::task::JoinHandle<()> {
         let providers = self.clone();
         let mut changes = settings.subscribe();
         tokio::spawn(async move {
@@ -777,7 +877,11 @@ impl Providers {
 
     async fn close_changed(&self, closed: &[ProviderInstanceId]) {
         for id in closed {
-            self.close_sessions(std::slice::from_ref(id), &format!("Provider instance {id} was reconfigured.")).await;
+            self.close_sessions(
+                std::slice::from_ref(id),
+                &format!("Provider instance {id} was reconfigured."),
+            )
+            .await;
         }
     }
 
@@ -788,8 +892,14 @@ impl Providers {
     }
 
     /// Whether chats still work after waiting a moment for them to end.
-    pub(crate) async fn has_working_sessions(&self, ids: &[ProviderInstanceId], wait: Duration) -> bool {
-        let Some(sessions) = self.0.sessions.get() else { return false };
+    pub(crate) async fn has_working_sessions(
+        &self,
+        ids: &[ProviderInstanceId],
+        wait: Duration,
+    ) -> bool {
+        let Some(sessions) = self.0.sessions.get() else {
+            return false;
+        };
         let end = tokio::time::Instant::now() + wait;
         while sessions.working(ids).await {
             if tokio::time::Instant::now() >= end {
@@ -811,7 +921,9 @@ impl Providers {
                 .accounts
                 .values()
                 .filter(|account| {
-                    shown.provider(account.id()).is_some_and(|provider| provider.enabled && !provider.installed)
+                    shown
+                        .provider(account.id())
+                        .is_some_and(|provider| provider.enabled && !provider.installed)
                 })
                 .cloned()
                 .collect();
@@ -843,18 +955,30 @@ impl Providers {
 
     /// Looks whether there is a newer version, when the user allows it.
     pub(crate) async fn advise(&self, account: &Arc<Account>, fresh: bool) {
-        let Some(provider) = self.snapshot(account.id()).filter(|provider| provider.enabled && provider.installed) else {
+        let Some(provider) = self
+            .snapshot(account.id())
+            .filter(|provider| provider.enabled && provider.installed)
+        else {
             return;
         };
         let allowed = self.shown().checks_for_updates;
-        let work = self.0.maintenance.advise(account, &provider, allowed, fresh);
-        let Ok(advisory) = tokio::time::timeout(ADVISORY_LIMIT, work).await else { return };
+        let work = self
+            .0
+            .maintenance
+            .advise(account, &provider, allowed, fresh);
+        let Ok(advisory) = tokio::time::timeout(ADVISORY_LIMIT, work).await else {
+            return;
+        };
         self.change(|shown| {
             if !shown.is_current(account) {
                 return Vec::new();
             }
             let id = account.id();
-            match shown.providers.iter_mut().find(|known| known.instance_id == *id) {
+            match shown
+                .providers
+                .iter_mut()
+                .find(|known| known.instance_id == *id)
+            {
                 Some(known) if known.version == provider.version => {
                     known.version_advisory = advisory;
                     if let Kind::Claude(claude) = &account.kind {
@@ -873,7 +997,9 @@ impl Providers {
 
     /// Checks one account now. The check goes on when the caller goes away.
     pub async fn refresh_account(&self, id: &ProviderInstanceId) {
-        let Some(account) = self.account(id) else { return };
+        let Some(account) = self.account(id) else {
+            return;
+        };
         let providers = self.clone();
         let work = tokio::spawn(async move { providers.check(&account, true).await });
         if let Err(error) = work.await {
@@ -942,18 +1068,30 @@ impl Providers {
         self.put_usage(account, limits, who);
     }
 
-    fn put_usage(&self, account: &Arc<Account>, limits: ServerProviderUsageLimits, who: Option<ServerProviderAuth>) {
+    fn put_usage(
+        &self,
+        account: &Arc<Account>,
+        limits: ServerProviderUsageLimits,
+        who: Option<ServerProviderAuth>,
+    ) {
         self.change(|shown| {
             if !shown.is_current(account) {
                 return Vec::new();
             }
             let id = account.id();
-            let Some(provider) = shown.providers.iter_mut().find(|known| known.instance_id == *id) else {
+            let Some(provider) = shown
+                .providers
+                .iter_mut()
+                .find(|known| known.instance_id == *id)
+            else {
                 return Vec::new();
             };
             let other = who.as_ref().is_some_and(|who| {
                 let known = provider.auth.email.as_deref();
-                who.email.as_deref().zip(known).is_some_and(|(a, b)| !a.eq_ignore_ascii_case(b))
+                who.email
+                    .as_deref()
+                    .zip(known)
+                    .is_some_and(|(a, b)| !a.eq_ignore_ascii_case(b))
             });
             if other {
                 *account.live() = Live::default();
@@ -969,7 +1107,9 @@ impl Providers {
                 account.live().login_checked_at = Some(now());
                 provider.auth.email = who.email.or_else(|| provider.auth.email.take());
                 provider.auth.label = who.label.or_else(|| provider.auth.label.take());
-                provider.auth.workspace_id = who.workspace_id.or_else(|| provider.auth.workspace_id.take());
+                provider.auth.workspace_id = who
+                    .workspace_id
+                    .or_else(|| provider.auth.workspace_id.take());
                 account.live().login.seen(&provider.auth);
             }
             vec![id.clone()]
@@ -978,12 +1118,21 @@ impl Providers {
 
     /// Takes over what a running session reports about the account's limits.
     pub fn report_usage(&self, id: &ProviderInstanceId, windows: Vec<ServerProviderUsageWindow>) {
-        let Some(account) = self.account(id) else { return };
+        let Some(account) = self.account(id) else {
+            return;
+        };
         self.change(|shown| {
-            let Some(provider) = shown.providers.iter_mut().find(|known| known.instance_id == *id) else {
+            let Some(provider) = shown
+                .providers
+                .iter_mut()
+                .find(|known| known.instance_id == *id)
+            else {
                 return Vec::new();
             };
-            match account.live().report(provider.usage_limits.as_ref(), windows, &now()) {
+            match account
+                .live()
+                .report(provider.usage_limits.as_ref(), windows, &now())
+            {
                 Some(limits) => {
                     provider.usage_limits = Some(limits);
                     vec![id.clone()]
@@ -996,7 +1145,10 @@ impl Providers {
     /// Shows what an Antigravity account knows by now, without asking its program.
     pub(crate) fn show_antigravity(&self, account: &Arc<Account>) {
         if let (Kind::Antigravity(antigravity), true) = (&account.kind, account.enabled()) {
-            self.put(account, account.stamp(antigravity.describe(account.start())));
+            self.put(
+                account,
+                account.stamp(antigravity.describe(account.start())),
+            );
         }
     }
 
@@ -1011,18 +1163,32 @@ impl Providers {
         &self,
         id: &ProviderInstanceId,
     ) -> Result<ProviderConsumeResetCreditResult, ProviderSetupError> {
-        self.redeem(id).await.map_err(|detail| setup_error(id, "consume-reset-credit", detail))
+        self.redeem(id)
+            .await
+            .map_err(|detail| setup_error(id, "consume-reset-credit", detail))
     }
 
-    async fn redeem(&self, id: &ProviderInstanceId) -> Result<ProviderConsumeResetCreditResult, String> {
+    async fn redeem(
+        &self,
+        id: &ProviderInstanceId,
+    ) -> Result<ProviderConsumeResetCreditResult, String> {
         let unsupported = || "This provider has no reset credits to use from Vanish.".to_owned();
-        let account = self.account(id).filter(|account| account.enabled()).ok_or_else(unsupported)?;
-        let codex = account.codex().filter(|codex| codex.plan().is_none()).ok_or_else(unsupported)?;
+        let account = self
+            .account(id)
+            .filter(|account| account.enabled())
+            .ok_or_else(unsupported)?;
+        let codex = account
+            .codex()
+            .filter(|codex| codex.plan().is_none())
+            .ok_or_else(unsupported)?;
         let failed = "Codex could not redeem the reset credit.";
         if account.missing_folder().await.is_some() {
             return Err(failed.to_owned());
         }
-        let turn = lock(&self.0.redemptions).entry(account.sign_in_key()).or_default().clone();
+        let turn = lock(&self.0.redemptions)
+            .entry(account.sign_in_key())
+            .or_default()
+            .clone();
         let mut key = turn.lock().await;
         let _using = self.use_program(id).await;
         let request = match &*key {
@@ -1035,16 +1201,22 @@ impl Providers {
                 key.insert(new).clone()
             }
         };
-        let outcome = codex.consume_reset_credit(&request).await.map_err(|error| {
-            tracing::warn!(%error, instance = %id, "a reset credit was not used");
-            // Codex answered, so the request is over.
-            if matches!(error, vanish_codex::Error::Request { .. }) {
-                *key = None;
-            }
-            failed.to_owned()
-        })?;
+        let outcome = codex
+            .consume_reset_credit(&request)
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, instance = %id, "a reset credit was not used");
+                // Codex answered, so the request is over.
+                if matches!(error, vanish_codex::Error::Request { .. }) {
+                    *key = None;
+                }
+                failed.to_owned()
+            })?;
         *key = None;
-        let before = self.snapshot(id).and_then(|provider| provider.usage_limits).map(|limits| limits.checked_at);
+        let before = self
+            .snapshot(id)
+            .and_then(|provider| provider.usage_limits)
+            .map(|limits| limits.checked_at);
         self.read_usage(&account).await;
         let limits = self.snapshot(id).and_then(|provider| provider.usage_limits);
         let outcome = match outcome.as_str() {
@@ -1055,9 +1227,15 @@ impl Providers {
             _ => return Err(failed.to_owned()),
         };
         let confirmed = outcome != ProviderConsumeResetCreditOutcome::Reset
-            || limits.is_some_and(|limits| limits.unavailable.is_none() && Some(limits.checked_at) != before);
-        let warning = "The reset was applied, but Codex could not confirm the new limits. Refresh to check.";
-        Ok(ProviderConsumeResetCreditResult { outcome, warning: (!confirmed).then(|| warning.to_owned()) })
+            || limits.is_some_and(|limits| {
+                limits.unavailable.is_none() && Some(limits.checked_at) != before
+            });
+        let warning =
+            "The reset was applied, but Codex could not confirm the new limits. Refresh to check.";
+        Ok(ProviderConsumeResetCreditResult {
+            outcome,
+            warning: (!confirmed).then(|| warning.to_owned()),
+        })
     }
 
     /// Reads the models again where only a session lists them.
@@ -1066,8 +1244,12 @@ impl Providers {
     ///
     /// What to tell the user.
     pub async fn refresh_models(&self, id: &ProviderInstanceId) -> Result<(), String> {
-        let Some(account) = self.account(id).filter(|account| account.enabled()) else { return Ok(()) };
-        let Some(antigravity) = account.antigravity() else { return Ok(()) };
+        let Some(account) = self.account(id).filter(|account| account.enabled()) else {
+            return Ok(());
+        };
+        let Some(antigravity) = account.antigravity() else {
+            return Ok(());
+        };
         let _using = self.use_program(id).await;
         let result = antigravity.refresh_models().await;
         self.show_antigravity(&account);
@@ -1093,7 +1275,11 @@ impl Providers {
     /// Checks the accounts of a program that was replaced.
     pub(crate) async fn refresh_driver(&self, driver: Driver) {
         let mut checks = tokio::task::JoinSet::new();
-        for account in self.accounts().into_iter().filter(|account| account.driver() == driver) {
+        for account in self
+            .accounts()
+            .into_iter()
+            .filter(|account| account.driver() == driver)
+        {
             let providers = self.clone();
             checks.spawn(async move {
                 account.release().await;
@@ -1121,7 +1307,10 @@ impl Providers {
     /// Reads a folder again for all accounts that showed it, after its skills changed.
     pub async fn rescan_folder(&self, cwd: &str) {
         for account in self.accounts() {
-            let request = FolderRequest { cwd: cwd.to_owned(), ..FolderRequest::default() };
+            let request = FolderRequest {
+                cwd: cwd.to_owned(),
+                ..FolderRequest::default()
+            };
             self.read_folder(account.id(), &request, true).await;
         }
     }
@@ -1132,7 +1321,11 @@ impl Providers {
         let fallback = (scan_cwd != cwd).then(|| scan_cwd.to_owned());
         if request.fresh {
             self.change(|shown| {
-                for provider in shown.providers.iter_mut().filter(|provider| provider.instance_id != *id) {
+                for provider in shown
+                    .providers
+                    .iter_mut()
+                    .filter(|provider| provider.instance_id != *id)
+                {
                     if let Some(folders) = &mut provider.workspace_snapshots {
                         folders.retain(|folder| folder.cwd != cwd);
                     }
@@ -1144,7 +1337,9 @@ impl Providers {
             let running = {
                 let mut shown = self.shown();
                 let enabled = shown.provider(id).is_some_and(|provider| provider.enabled);
-                let Some(account) = shown.accounts.get(id).filter(|_| enabled).cloned() else { return };
+                let Some(account) = shown.accounts.get(id).filter(|_| enabled).cloned() else {
+                    return;
+                };
                 let known = shown.folder(id, cwd).cloned();
                 match shown.scan(&account, cwd) {
                     Some(running) => running,
@@ -1161,7 +1356,12 @@ impl Providers {
                         }
                         let (end, running) = watch::channel(());
                         shown.scans.push((account.clone(), cwd.to_owned(), running));
-                        let end = ScanEnd { providers: self.clone(), account: account.clone(), cwd: cwd.to_owned(), _end: end };
+                        let end = ScanEnd {
+                            providers: self.clone(),
+                            account: account.clone(),
+                            cwd: cwd.to_owned(),
+                            _end: end,
+                        };
                         break (account, known, end);
                     }
                 }
@@ -1185,7 +1385,11 @@ impl Providers {
             if !shown.is_current(&account) {
                 return Vec::new();
             }
-            let Some(provider) = shown.providers.iter_mut().find(|known| known.instance_id == *id) else {
+            let Some(provider) = shown
+                .providers
+                .iter_mut()
+                .find(|known| known.instance_id == *id)
+            else {
                 return Vec::new();
             };
             snapshot::put_workspace(
@@ -1195,14 +1399,20 @@ impl Providers {
                     fallback_cwd: fallback,
                     checked_at: scanned_at.clone(),
                     slash_commands_pending: Some(scan.pending),
-                    slash_commands: scan.commands.unwrap_or_else(|| provider.slash_commands.clone()),
+                    slash_commands: scan
+                        .commands
+                        .unwrap_or_else(|| provider.slash_commands.clone()),
                     skills: scan.skills,
                     option_descriptors: None,
                     models: None,
                     models_pending: None,
                 },
             );
-            let now_shown = provider.workspace_snapshots.iter().flatten().find(|known| known.cwd == cwd);
+            let now_shown = provider
+                .workspace_snapshots
+                .iter()
+                .flatten()
+                .find(|known| known.cwd == cwd);
             let changed = held.as_ref().zip(now_shown).is_some_and(|(held, now)| {
                 held.skills != now.skills || held.slash_commands != now.slash_commands
             });
@@ -1215,8 +1425,14 @@ impl Providers {
 
     async fn scan(&self, account: &Account, cwd: &str, folder: &str) -> Result<Scan, String> {
         let machine = self.snapshot(account.id());
-        let failing = machine.as_ref().is_some_and(|provider| provider.status == State::Error);
-        let known = |skills| Scan { skills, commands: None, pending: failing };
+        let failing = machine
+            .as_ref()
+            .is_some_and(|provider| provider.status == State::Error);
+        let known = |skills| Scan {
+            skills,
+            commands: None,
+            pending: failing,
+        };
         if account.missing_folder().await.is_some() {
             return Ok(known(Vec::new()));
         }
@@ -1224,18 +1440,29 @@ impl Providers {
             Kind::Claude(claude) => {
                 let _using = self.use_program(account.id()).await;
                 let scan = claude.scan(Path::new(folder)).await;
-                Ok(Scan { skills: scan.skills, commands: scan.commands, pending: scan.pending })
+                Ok(Scan {
+                    skills: scan.skills,
+                    commands: scan.commands,
+                    pending: scan.pending,
+                })
             }
             Kind::Codex(codex) => {
                 let _using = self.use_program(account.id()).await;
-                codex.skills(folder).await.map(known).map_err(|error| {
-                    format!("Failed to probe Codex skills for '{cwd}': {error}")
-                })
+                codex
+                    .skills(folder)
+                    .await
+                    .map(known)
+                    .map_err(|error| format!("Failed to probe Codex skills for '{cwd}': {error}"))
             }
             Kind::Antigravity(antigravity) => {
-                let (skills, commands) =
-                    antigravity.scan(Path::new(folder)).await.map_err(|error| error.to_string())?;
-                Ok(Scan { commands: Some(commands), ..known(skills) })
+                let (skills, commands) = antigravity
+                    .scan(Path::new(folder))
+                    .await
+                    .map_err(|error| error.to_string())?;
+                Ok(Scan {
+                    commands: Some(commands),
+                    ..known(skills)
+                })
             }
             Kind::Replay(_) => Ok(known(Vec::new())),
         }
@@ -1244,7 +1471,10 @@ impl Providers {
 
 /// Whether a folder is where the app puts those of accounts that were just added.
 fn is_new_account(folder: &Path) -> bool {
-    folder.parent().and_then(Path::file_name).is_some_and(|name| name == ".claude-accounts" || name == ".codex-accounts")
+    folder
+        .parent()
+        .and_then(Path::file_name)
+        .is_some_and(|name| name == ".claude-accounts" || name == ".codex-accounts")
 }
 
 struct Scan {
@@ -1271,9 +1501,8 @@ impl Drop for ScanEnd {
 }
 
 fn is_new(checked_at: &str) -> bool {
-    vanish_contracts::DateTimeUtc::parse(checked_at).is_some_and(|at| {
-        snapshot::clock().epoch_millis() - at.epoch_millis() < FOLDER_KEPT_MILLIS
-    })
+    vanish_contracts::DateTimeUtc::parse(checked_at)
+        .is_some_and(|at| snapshot::clock().epoch_millis() - at.epoch_millis() < FOLDER_KEPT_MILLIS)
 }
 
 fn known_entry(account: &Arc<Account>) -> Option<(ProviderInstanceId, Arc<Account>)> {
@@ -1282,8 +1511,15 @@ fn known_entry(account: &Arc<Account>) -> Option<(ProviderInstanceId, Arc<Accoun
 
 impl Shown {
     fn set(&mut self, mut provider: ServerProvider) {
-        provider.update_state = self.updates.get(&provider.instance_id).map(|update| update.state.clone());
-        match self.providers.iter_mut().find(|known| known.instance_id == provider.instance_id) {
+        provider.update_state = self
+            .updates
+            .get(&provider.instance_id)
+            .map(|update| update.state.clone());
+        match self
+            .providers
+            .iter_mut()
+            .find(|known| known.instance_id == provider.instance_id)
+        {
             Some(known) => *known = provider,
             None => self.providers.push(provider),
         }
@@ -1291,7 +1527,10 @@ impl Shown {
 
     fn stamp_updates(&mut self) {
         for provider in &mut self.providers {
-            provider.update_state = self.updates.get(&provider.instance_id).map(|update| update.state.clone());
+            provider.update_state = self
+                .updates
+                .get(&provider.instance_id)
+                .map(|update| update.state.clone());
         }
     }
 }
@@ -1307,20 +1546,27 @@ impl Account {
         starting: bool,
     ) -> ServerProvider {
         let pending = self.pending();
-        if same && self.enabled() && let Some(shown) = shown.filter(|shown| shown.enabled) {
+        if same
+            && self.enabled()
+            && let Some(shown) = shown.filter(|shown| shown.enabled)
+        {
             // Only its name, color or own models changed.
             let mut next = snapshot::hydrate(pending, shown.clone());
             next.models_incomplete = shown.models_incomplete;
             next.usage_limits.clone_from(&shown.usage_limits);
             next.version_advisory.clone_from(&shown.version_advisory);
-            next.supported_runtime_modes.clone_from(&shown.supported_runtime_modes);
-            next.workspace_snapshots.clone_from(&shown.workspace_snapshots);
+            next.supported_runtime_modes
+                .clone_from(&shown.supported_runtime_modes);
+            next.workspace_snapshots
+                .clone_from(&shown.workspace_snapshots);
             return next;
         }
         if !starting {
             return pending;
         }
-        let Some(last) = snapshot::read_cache(&options.cache, self.id()) else { return pending };
+        let Some(last) = snapshot::read_cache(&options.cache, self.id()) else {
+            return pending;
+        };
         if let Kind::Antigravity(antigravity) = &self.kind
             && last.driver == self.instance.config.driver
         {

@@ -284,7 +284,7 @@ impl Reactors {
                 "threadId": sender,
                 "messageId": format!("message:dropped-steer:{key}"),
                 "text": format!(
-                    "Your steer to thread {} may not have been delivered: Stop ended its turn before the agent confirmed reading it, though the agent may already have acted on it. Read that thread with t3_thread_read before you send it again with t3_thread_send: \"{}\"",
+                    "Your steer to thread {} may not have been delivered: Stop ended its turn before the agent confirmed reading it, though the agent may already have acted on it. Read that thread with vanish_thread_read before you send it again with vanish_thread_send: \"{}\"",
                     thread_id.as_str(),
                     message.text
                 ),

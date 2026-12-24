@@ -57,6 +57,7 @@ pub struct CoreStreams {
     identities: Arc<Identities>,
     named: watch::Sender<()>,
     opened: Box<dyn Fn(&ThreadId) + Send + Sync>,
+    unchanged_resend: std::time::Duration,
 }
 
 /// What a request cannot be answered with.
@@ -101,7 +102,16 @@ impl CoreStreams {
             identities: Arc::new(|_: &str| None),
             named: watch::Sender::new(()),
             opened: Box::new(|_: &ThreadId| ()),
+            unchanged_resend: shell::UNCHANGED_RESEND,
         }
+    }
+
+    /// A shell subscription never tells an unchanged row again, however long it runs.
+    #[cfg(feature = "testing")]
+    #[must_use]
+    pub fn without_unchanged_resend(mut self) -> Self {
+        self.unchanged_resend = std::time::Duration::MAX;
+        self
     }
 
     /// How project rows learn which repository a folder belongs to. Called while the database is
@@ -165,7 +175,16 @@ impl CoreStreams {
     async fn shell<O: Outlet>(&self, payload: &str, out: &mut O) -> Result<Exit, Failure> {
         let input = decoded(payload)?;
         let identities = Arc::clone(&self.identities);
-        match shell::subscribe(&self.env.store, identities, self.named.subscribe(), input, out).await {
+        match shell::subscribe(
+            &self.env.store,
+            identities,
+            self.named.subscribe(),
+            input,
+            self.unchanged_resend,
+            out,
+        )
+        .await
+        {
             Ok(()) | Err(Stop::Gone) => Ok(Exit::void()),
             Err(stop) => {
                 let error = match stop {

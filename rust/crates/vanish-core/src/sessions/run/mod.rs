@@ -1044,7 +1044,7 @@ fn lost(error: &Error) -> Lost {
     let message = if matches!(error, Error::Provider(_)) {
         detail
     } else {
-        "The T3 Code server could not complete this database request. Retry once; if it still \
+        "The Vanish server could not complete this database request. Retry once; if it still \
          fails, check the server logs for the database error."
             .to_owned()
     };

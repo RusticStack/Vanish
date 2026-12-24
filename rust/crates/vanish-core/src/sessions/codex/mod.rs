@@ -74,7 +74,7 @@ pub trait CodexHost: McpSessions + 'static {
         Box::pin(Codex::spawn(launch))
     }
 
-    /// Saves an approved T3 tool for its project. `false` when it could not be saved.
+    /// Saves an approved Vanish tool for its project. `false` when it could not be saved.
     fn remember_tool_approval(&self, approval: CodexMcpToolApproval) -> BoxFuture<'_, bool> {
         let _ = approval;
         Box::pin(std::future::ready(false))

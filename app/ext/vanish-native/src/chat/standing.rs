@@ -7,6 +7,7 @@ use vanish_client::contracts::{
     OrchestrationV2RunStatus as RunStatus, OrchestrationV2TurnItem as Item,
     OrchestrationV2TurnItemStatus,
 };
+use vanish_client::sidebar::snooze::INDEFINITE;
 use vanish_client::{ServerSnapshot, ThreadShell};
 use vanish_timeline::{BackgroundKind, BackgroundTask, Timeline, command_text};
 
@@ -27,6 +28,8 @@ pub struct ChatOther {
 pub struct ChatNeeds {
     /// "Subagent needs approval", "2 side chats need input".
     pub title: SharedString,
+    /// The first of them is a subagent, not a side chat.
+    pub agents: bool,
     pub chats: Vec<ChatOther>,
 }
 
@@ -372,6 +375,7 @@ pub fn needs(server: &ServerSnapshot, thread: &str) -> Option<ChatNeeds> {
     };
     Some(ChatNeeds {
         title: shared(title),
+        agents: agents > 0,
         chats,
     })
 }
@@ -419,6 +423,13 @@ pub fn stop(data: &ChatData, server: Option<&ServerSnapshot>) -> Option<ChatStop
     })
 }
 
+/// How many messages wait for the turn to end.
+pub fn queued(data: &ChatData) -> f64 {
+    let runs = data.runs.values();
+    let waits = runs.filter(|run| run.status == RunStatus::Queued);
+    number(i64::try_from(waits.count()).unwrap_or_default())
+}
+
 pub fn rest(server: &ServerSnapshot, thread: &str, now: i64) -> Option<ChatRest> {
     let shell = server.chats.threads.get(thread)?;
     let time = |at: &Option<Option<vanish_client::contracts::DateTimeUtc>>| {
@@ -428,9 +439,14 @@ pub fn rest(server: &ServerSnapshot, thread: &str, now: i64) -> Option<ChatRest>
     };
     let until = time(&shell.snoozed_until);
     if let Some(until) = until.filter(|until| *until > now) {
-        return Some(ChatRest {
+        // The message field says it when the snooze lasts as long as a limit of the account.
+        let limit = shell.limit_recovery.iter().flatten().any(|recovery| {
+            let reset = vanish_client::contracts::DateTimeUtc::parse(&recovery.reset_at);
+            recovery.snooze == Some(true) && reset.is_some_and(|at| at.epoch_millis() == until)
+        });
+        return (!limit).then(|| ChatRest {
             kind: ChatRestKind::Snoozed,
-            at: Some(number(until)),
+            at: (until < INDEFINITE).then(|| number(until)),
         });
     }
     let settled = shell.settled_override.as_ref().map(wire).as_deref() == Some("settled");

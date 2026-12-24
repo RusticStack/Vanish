@@ -19,6 +19,7 @@ use vanish_contracts::{ChatAttachment, methods};
 
 use super::files::{FileKind, Prepared};
 use super::wire::{Reply, call, run};
+use crate::connection::APP_HEADER;
 use crate::core::Core;
 use crate::{Client, CommandError, ServerKey};
 
@@ -32,12 +33,12 @@ thread_local! {
     static PLACES: RefCell<HashMap<ServerKey, Rc<Semaphore>>> = RefCell::default();
 }
 
-/// An upload in progress. Dropping it stops the upload and removes what the server has of it.
+/// An upload in progress.
 pub struct Upload {
     /// Percent, in steps of 5.
     pub progress: watch::Receiver<u8>,
+    /// Dropping it stops the upload and removes what the server has of it.
     pub reply: Reply<ChatAttachment>,
-    _alive: oneshot::Sender<()>,
 }
 
 fn told(message: impl Into<String>) -> CommandError {
@@ -138,6 +139,7 @@ async fn post(
     let _driver = AbortOnDrop(driver.abort_handle());
     let request = Request::post(target)
         .header("host", authority)
+        .header(APP_HEADER.0, APP_HEADER.1)
         .header("content-type", mime)
         .body(body)
         .map_err(|_| told("Upload could not start"))?;
@@ -216,8 +218,8 @@ async fn remove(core: &Core, server: &ServerKey, attachment: &str) {
 /// Sends a file to the server.
 pub fn upload(client: &Client, server: ServerKey, prepared: Prepared) -> Upload {
     let (progress, seen) = watch::channel(0);
-    let (alive, mut dropped) = oneshot::channel::<()>();
-    let reply = run(client, move |core| async move {
+    let (mut answer, reply) = oneshot::channel();
+    drop(run(client, move |core| async move {
         let places = PLACES.with(|places| {
             let mut places = places.borrow_mut();
             let of_server = places.entry(server.clone());
@@ -232,19 +234,20 @@ pub fn upload(client: &Client, server: ServerKey, prepared: Prepared) -> Upload 
         };
         let result = tokio::select! {
             result = work => result,
-            _ = &mut dropped => Err(CommandError::Stopped),
+            () = answer.closed() => Err(CommandError::Stopped),
         };
         if result.is_err()
             && let Some(attachment) = stored.take()
         {
             remove(&core, &server, &attachment).await;
         }
-        result
-    });
+        // Nobody hears it when the upload was stopped.
+        let _ = answer.send(result);
+        Ok(())
+    }));
     Upload {
         progress: seen,
-        reply,
-        _alive: alive,
+        reply: Reply(reply),
     }
 }
 

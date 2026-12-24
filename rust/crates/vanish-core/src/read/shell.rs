@@ -1,4 +1,4 @@
-//! The shell row of a thread (\`ProjectionStore.ts\`, \`threadShellFromProjection\`), derived from
+//! The shell row of a thread (`ProjectionStore.ts`, `threadShellFromProjection`), derived from
 //! narrow indexed reads so that a long chat costs what a short one does.
 
 use serde_json::{Map, Value, json};
@@ -16,7 +16,7 @@ use super::tool;
 use crate::model::Error;
 use crate::store::{decode, many, one};
 
-/// The first row \`keep\` accepts, decoding no further than that.
+/// The first row `keep` accepts, decoding no further than that.
 fn first<T: serde::de::DeserializeOwned>(
     conn: &Connection,
     table: &'static str,
@@ -46,7 +46,7 @@ fn count(conn: &Connection, sql: &str, params: impl Params) -> Result<u64, Error
     Ok(u64::try_from(found).unwrap_or(0))
 }
 
-/// \`/compact\` sent by the server itself while the thread was idle.
+/// `/compact` sent by the server itself while the thread was idle.
 fn is_idle_compaction(message: &OrchestrationV2ConversationMessage) -> bool {
     message.role.as_str() == "user"
         && message.text.trim().eq_ignore_ascii_case("/compact")
@@ -377,7 +377,8 @@ fn waiting_card(
     open: &[TurnItem],
     authored: Option<DateTimeUtc>,
 ) -> Result<Option<Value>, Error> {
-    let mut best: Option<(DateTimeUtc, Value)> = None;
+    // The last changed; a secret before a link, then the higher id.
+    let mut best: Option<((DateTimeUtc, bool, &str), Value)> = None;
     for item in open {
         let (id, node, run, status, started, updated) = match item {
             TurnItem::SecretRequest(i) => (
@@ -428,7 +429,12 @@ fn waiting_card(
                 moved_on.is_none() && authored.is_none_or(|authored| authored <= asked)
             }
         };
-        if asks && best.as_ref().is_none_or(|(newest, _)| updated > *newest) {
+        let order = (
+            updated,
+            matches!(item, TurnItem::SecretRequest(_)),
+            id.as_str(),
+        );
+        if asks && best.as_ref().is_none_or(|(newest, _)| order > *newest) {
             let summary = json!({
                 "id": id,
                 "kind": "user_input",
@@ -436,7 +442,7 @@ fn waiting_card(
                 "blocking": true,
                 "userOnly": true,
             });
-            best = Some((updated, summary));
+            best = Some((order, summary));
         }
     }
     Ok(best.map(|(_, summary)| summary))
@@ -690,11 +696,8 @@ fn watch_tasks(pull_requests: &[Value]) -> Vec<Map<String, Value>> {
 }
 
 /// What a thread's background work looks like once its run has ended
-/// (\`orchestrationV2PendingBackgroundWork.ts\`).
-#[expect(
-    clippy::too_many_lines,
-    reason = "one derivation, in the order of the original"
-)]
+/// (`orchestrationV2PendingBackgroundWork.ts`).
+#[expect(clippy::too_many_lines, reason = "one derivation, in the order of the original")]
 fn background_work(
     conn: &Connection,
     thread: &OrchestrationV2AppThread,
@@ -990,8 +993,8 @@ fn blocked_on_thread_wait(active: Option<&OrchestrationV2Run>, open: &[TurnItem]
             // App owned rows track the child, including the one a blocking delegate waits for.
             TurnItem::Subagent(task) if task.origin.as_str() == "app_owned" => {}
             TurnItem::DynamicTool(call) => {
-                let waiting = match tool::t3_tool(call.tool_name.as_deref()) {
-                    Some("t3_thread_wait") => true,
+                let waiting = match tool::vanish_tool(call.tool_name.as_deref()) {
+                    Some("vanish_thread_wait") => true,
                     Some("delegate_task") => {
                         call.input.get("mode").and_then(Value::as_str) == Some("wait")
                     }
@@ -1205,14 +1208,19 @@ fn put<T: serde::Serialize>(
     Ok(())
 }
 
-/// The shell row of \`thread\`.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one field after another, in contract order"
-)]
+/// How many items a thread has itself, and shows with those before a fork.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Items {
+    pub(crate) own: u64,
+    pub(crate) visible: u64,
+}
+
+/// The shell row of `thread`. The items are counted when they are not `known`.
+#[expect(clippy::too_many_lines, reason = "one field after another, in contract order")]
 pub(crate) fn derive(
     conn: &Connection,
     thread: &OrchestrationV2AppThread,
+    known: Option<Items>,
 ) -> Result<OrchestrationV2ThreadShell, Error> {
     let presented = presented_run(conn, &thread.id)?;
     let executed = latest_executed_run(conn, &thread.id)?;
@@ -1323,8 +1331,16 @@ pub(crate) fn derive(
                 .and_then(|provider| provider.goal.clone())
         });
 
-    let items = own_item_count(conn, &thread.id)?;
-    let visible = items + inherited_count(conn, thread, &mut Vec::new())?;
+    let items = match known {
+        Some(items) => items,
+        None => {
+            let own = own_item_count(conn, &thread.id)?;
+            Items {
+                own,
+                visible: own + inherited_count(conn, thread, &mut Vec::new())?,
+            }
+        }
+    };
 
     let mut row = Map::new();
     let stored = serde_json::to_value(thread).map_err(|error| Error::StoredRecord {
@@ -1479,8 +1495,8 @@ pub(crate) fn derive(
     put(&mut row, "pendingBackgroundTasks", &work.pending)?;
     put(&mut row, "providerInstanceHistory", &history)?;
     put(&mut row, "goal", &goal)?;
-    put(&mut row, "itemCount", &items)?;
-    put(&mut row, "visibleItemCount", &visible)?;
+    put(&mut row, "itemCount", &items.own)?;
+    put(&mut row, "visibleItemCount", &items.visible)?;
     serde_json::from_value(Value::Object(row)).map_err(|error| Error::StoredRecord {
         table: "shell",
         cause: error.to_string(),

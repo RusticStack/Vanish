@@ -252,7 +252,7 @@ fn boundary(
             starts.push((item.ordinal, false));
         }
     }
-    starts.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    starts.sort_unstable_by_key(|start| std::cmp::Reverse(start.0));
     starts.truncate(MAX_TURN_STARTS);
     let users: Vec<u64> = starts
         .iter()

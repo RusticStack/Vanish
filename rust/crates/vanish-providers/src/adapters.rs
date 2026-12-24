@@ -11,19 +11,19 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::task::{AbortHandle, JoinHandle};
+use vanish_acp::{Agent, SessionInfo, SessionOptions};
 use vanish_claude::event::RateLimit;
 use vanish_codex::{Codex, Events, Launch, UsageWindow};
 use vanish_contracts::{
     ClaudeSettingsIdleCompaction, CodexMcpToolApproval, ModelSelection,
-    OrchestrationV2ProviderCapabilities, ProviderDriverKind, ProviderInstanceId, ServerProviderAuth,
-    ServerProviderModel, ThreadId,
+    OrchestrationV2ProviderCapabilities, ProviderDriverKind, ProviderInstanceId,
+    ServerProviderAuth, ServerProviderModel, ThreadId,
 };
 use vanish_core::model::{
-    BoxFuture, OpenSession, Opened, ProviderAdapter, ProviderError, ProviderErrorKind, ProviderResult,
-    SessionLogin,
+    BoxFuture, OpenSession, Opened, ProviderAdapter, ProviderError, ProviderErrorKind,
+    ProviderResult, SessionLogin,
 };
 use vanish_core::sessions::Sessions;
-use vanish_acp::{Agent, SessionInfo, SessionOptions};
 use vanish_core::sessions::acp::{AcpAdapter, AcpConfig, AcpHost};
 use vanish_core::sessions::claude::{ClaudeAdapter, ClaudeApp, ClaudeConfig, CompiledModel, Skill};
 use vanish_core::sessions::codex::{CodexAdapter, CodexConfig, CodexHost};
@@ -80,7 +80,11 @@ impl Link {
 
     fn opened_login(&self) -> Option<OpenedLogin> {
         let login = lock(&self.login).clone()?;
-        Some(OpenedLogin { login, providers: self.providers.clone(), id: self.account.id().clone() })
+        Some(OpenedLogin {
+            login,
+            providers: self.providers.clone(),
+            id: self.account.id().clone(),
+        })
     }
 
     /// Closes the account's chats when their token is about to expire: the next message opens them
@@ -91,7 +95,9 @@ impl Link {
             tokio::time::sleep(lasts).await;
             let ids = [id];
             while providers.has_working_sessions(&ids, WORK_CHECK).await {}
-            providers.close_sessions(&ids, "The ChatGPT connection is renewed.").await;
+            providers
+                .close_sessions(&ids, "The ChatGPT connection is renewed.")
+                .await;
         });
         if let Some(before) = lock(&self.renewal).replace(task.abort_handle()) {
             before.abort();
@@ -131,7 +137,8 @@ impl McpSessions for Link {
         server: &str,
         failure: Option<McpStartupFailure>,
     ) {
-        self.host.report_mcp_startup(thread_id, instance_id, server, failure);
+        self.host
+            .report_mcp_startup(thread_id, instance_id, server, failure);
     }
 
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
@@ -166,7 +173,11 @@ impl AcpHost for Link {
     }
 
     fn session_changed(&self, cwd: &Path, info: &SessionInfo) {
-        if self.account.antigravity().is_some_and(|antigravity| antigravity.session_changed(cwd, info)) {
+        if self
+            .account
+            .antigravity()
+            .is_some_and(|antigravity| antigravity.session_changed(cwd, info))
+        {
             self.providers.show_antigravity(&self.account);
         }
     }
@@ -180,7 +191,12 @@ impl CodexHost for Link {
         Box::pin(async move {
             // Before it starts: it reads the sign-in once.
             let account = self.providers.account(self.account.id());
-            let login = account.as_ref().unwrap_or(&self.account).live().login.clone();
+            let login = account
+                .as_ref()
+                .unwrap_or(&self.account)
+                .live()
+                .login
+                .clone();
             *lock(&self.login) = Some(login);
             let Some(plan) = self.account.codex().and_then(|codex| codex.plan()) else {
                 return Codex::spawn(launch).await;
@@ -201,15 +217,24 @@ impl CodexHost for Link {
     }
 
     fn models(&self) -> Vec<ServerProviderModel> {
-        self.providers.snapshot(self.account.id()).map(|provider| provider.models).unwrap_or_default()
+        self.providers
+            .snapshot(self.account.id())
+            .map(|provider| provider.models)
+            .unwrap_or_default()
     }
 
     fn usage_limits(&self, windows: &[UsageWindow]) {
         // A process goes on with the sign-in it started with, and reports the limits of that one.
-        if self.opened_login().is_some_and(|login| !login.is_current(None)) {
+        if self
+            .opened_login()
+            .is_some_and(|login| !login.is_current(None))
+        {
             return;
         }
-        self.providers.report_usage(self.account.id(), windows.iter().map(usage::codex_window).collect());
+        self.providers.report_usage(
+            self.account.id(),
+            windows.iter().map(usage::codex_window).collect(),
+        );
     }
 }
 
@@ -231,7 +256,8 @@ impl McpSessions for ClaudeLink {
         server: &str,
         failure: Option<McpStartupFailure>,
     ) {
-        self.link.report_mcp_startup(thread_id, instance_id, server, failure);
+        self.link
+            .report_mcp_startup(thread_id, instance_id, server, failure);
     }
 
     fn has_pending_wake<'a>(&'a self, thread_id: &'a ThreadId) -> BoxFuture<'a, bool> {
@@ -241,9 +267,17 @@ impl McpSessions for ClaudeLink {
 
 impl ClaudeApp for ClaudeLink {
     fn model(&self, selection: &ModelSelection) -> CompiledModel {
-        let Some(account) = self.link.account.claude() else { return CompiledModel::plain(selection) };
-        let options = selection.options.as_ref().map(|options| options.0.as_slice()).unwrap_or_default();
-        let found = account.catalog(self.cwd.as_deref()).compile(&selection.model, options);
+        let Some(account) = self.link.account.claude() else {
+            return CompiledModel::plain(selection);
+        };
+        let options = selection
+            .options
+            .as_ref()
+            .map(|options| options.0.as_slice())
+            .unwrap_or_default();
+        let found = account
+            .catalog(self.cwd.as_deref())
+            .compile(&selection.model, options);
         CompiledModel {
             api_model: found.api_model,
             effort: found.effort,
@@ -260,25 +294,44 @@ impl ClaudeApp for ClaudeLink {
         let (account, cwd) = (self.link.account.clone(), cwd.map(PathBuf::from));
         Box::pin(async move {
             let read = move || {
-                let skills = account.claude().map(|claude| claude.skills(cwd.as_deref())).unwrap_or_default();
-                let skill = |path, only| Skill { path, user_invocation_only: only };
+                let skills = account
+                    .claude()
+                    .map(|claude| claude.skills(cwd.as_deref()))
+                    .unwrap_or_default();
+                let skill = |path, only| Skill {
+                    path,
+                    user_invocation_only: only,
+                };
                 skills
                     .into_iter()
                     .filter(|found| found.enabled)
-                    .map(|found| (found.name, skill(found.path, found.user_invocation_only == Some(true))))
+                    .map(|found| {
+                        (
+                            found.name,
+                            skill(found.path, found.user_invocation_only == Some(true)),
+                        )
+                    })
                     .collect()
             };
-            tokio::task::spawn_blocking(read).await.unwrap_or_else(|error| {
-                tracing::error!(%error, "could not read the skills of a chat");
-                HashMap::new()
-            })
+            tokio::task::spawn_blocking(read)
+                .await
+                .unwrap_or_else(|error| {
+                    tracing::error!(%error, "could not read the skills of a chat");
+                    HashMap::new()
+                })
         })
     }
 
     fn usage_limit(&self, limit: &RateLimit) {
-        let shown = self.link.providers.snapshot(self.link.account.id()).and_then(|provider| provider.usage_limits);
+        let shown = self
+            .link
+            .providers
+            .snapshot(self.link.account.id())
+            .and_then(|provider| provider.usage_limits);
         if let Some(window) = usage::claude_event(limit, shown.as_ref()) {
-            self.link.providers.report_usage(self.link.account.id(), vec![window]);
+            self.link
+                .providers
+                .report_usage(self.link.account.id(), vec![window]);
         }
     }
 
@@ -313,55 +366,65 @@ fn refused(message: impl Into<String>) -> ProviderError {
 }
 
 /// The bridge of an account, for the chats of one folder where that matters.
-fn bridge(link: Link, env: vanish_core::Env, cwd: Option<&Path>, chat: Chat) -> ProviderResult<Bridge> {
+fn bridge(
+    link: Link,
+    env: vanish_core::Env,
+    cwd: Option<&Path>,
+    chat: Chat,
+) -> ProviderResult<Bridge> {
     let account = link.account.clone();
     let id = account.id().clone();
-        if let Some(codex) = account.codex() {
-            let config = CodexConfig {
-                instance_id: id,
-                launch: codex.launch(&link.providers.0.options.folder),
-                subscription_sharing: codex.plan().is_some(),
-                continuation_key: codex.continuation_key(),
-                enabled: account.enabled(),
-            };
-            return Ok(Arc::new(CodexAdapter::new(env, Arc::new(link), config)));
-        }
-        if let Some(claude) = account.claude() {
-            let config = ClaudeConfig {
-                instance_id: id,
-                claude: claude.worker().clone(),
-                account: claude.account().clone(),
-                executable: claude.executable(),
-                settings: chat.settings,
-                attachments_dir: link.host.attachments_dir(),
-                additional_directories: chat.folders,
-                permission_mode: chat.permission_mode,
-                extra_args: chat.others,
-                plugins: chat.plugins,
-                append_system_prompt: chat.system_prompt,
-                subagent_prompt_cache_ttl: claude.subagent_cache(cwd),
-                resume_compaction: claude.claude_settings().idle_compaction != ClaudeSettingsIdleCompaction::Off,
-            };
-            let app = Arc::new(ClaudeLink { link, cwd: cwd.map(Path::to_owned) });
-            let bridge = ClaudeAdapter::new(env, config, app).map_err(|error| refused(error.to_string()))?;
-            return Ok(Arc::new(bridge));
-        }
-        if let Some(antigravity) = account.antigravity() {
-            let config = AcpConfig {
-                instance_id: id,
-                launch: antigravity.launch().map_err(refused)?,
-                default_model: antigravity.default_model(),
-                continuation_key: Some(antigravity.continuation_key()),
-                enabled: account.enabled(),
-            };
-            return Ok(Arc::new(AcpAdapter::new(env, Arc::new(link), config)));
-        }
-        if account.replay().is_some()
-            && let Some(agent) = link.host.replay()
-        {
-            return Ok(agent);
-        }
-        Err(refused("Vanish cannot run chats on this provider yet."))
+    if let Some(codex) = account.codex() {
+        let config = CodexConfig {
+            instance_id: id,
+            launch: codex.launch(&link.providers.0.options.folder),
+            subscription_sharing: codex.plan().is_some(),
+            continuation_key: codex.continuation_key(),
+            enabled: account.enabled(),
+        };
+        return Ok(Arc::new(CodexAdapter::new(env, Arc::new(link), config)));
+    }
+    if let Some(claude) = account.claude() {
+        let config = ClaudeConfig {
+            instance_id: id,
+            claude: claude.worker().clone(),
+            account: claude.account().clone(),
+            executable: claude.executable(),
+            settings: chat.settings,
+            attachments_dir: link.host.attachments_dir(),
+            additional_directories: chat.folders,
+            permission_mode: chat.permission_mode,
+            extra_args: chat.others,
+            plugins: chat.plugins,
+            append_system_prompt: chat.system_prompt,
+            subagent_prompt_cache_ttl: claude.subagent_cache(cwd),
+            resume_compaction: claude.claude_settings().idle_compaction
+                != ClaudeSettingsIdleCompaction::Off,
+        };
+        let app = Arc::new(ClaudeLink {
+            link,
+            cwd: cwd.map(Path::to_owned),
+        });
+        let bridge =
+            ClaudeAdapter::new(env, config, app).map_err(|error| refused(error.to_string()))?;
+        return Ok(Arc::new(bridge));
+    }
+    if let Some(antigravity) = account.antigravity() {
+        let config = AcpConfig {
+            instance_id: id,
+            launch: antigravity.launch().map_err(refused)?,
+            default_model: antigravity.default_model(),
+            continuation_key: Some(antigravity.continuation_key()),
+            enabled: account.enabled(),
+        };
+        return Ok(Arc::new(AcpAdapter::new(env, Arc::new(link), config)));
+    }
+    if account.replay().is_some()
+        && let Some(agent) = link.host.replay()
+    {
+        return Ok(agent);
+    }
+    Err(refused("Vanish cannot run chats on this provider yet."))
 }
 
 impl Chats {
@@ -376,7 +439,9 @@ impl Chats {
     /// The account's bridge; a new one for each folder where the folder decides how to start.
     fn bridge(&self, account: &Arc<Account>, cwd: Option<&Path>) -> ProviderResult<Bridge> {
         if let Some(claude) = account.claude() {
-            let chat = claude.chat(cwd).map_err(|error| refused(error.to_string()))?;
+            let chat = claude
+                .chat(cwd)
+                .map_err(|error| refused(error.to_string()))?;
             return bridge(self.link(account), self.env.clone(), cwd, chat);
         }
         if account.antigravity().is_some() {
@@ -384,12 +449,19 @@ impl Chats {
             return bridge(self.link(account), self.env.clone(), None, Chat::default());
         }
         let mut kept = lock(&self.bridge);
-        if let Some(kept) = kept.as_ref().filter(|kept| Arc::ptr_eq(&kept.account, account)) {
+        if let Some(kept) = kept
+            .as_ref()
+            .filter(|kept| Arc::ptr_eq(&kept.account, account))
+        {
             return Ok(kept.bridge.clone());
         }
         let link = self.link(account);
         let bridge = bridge(link.clone(), self.env.clone(), None, Chat::default())?;
-        *kept = Some(Kept { account: account.clone(), bridge: bridge.clone(), link });
+        *kept = Some(Kept {
+            account: account.clone(),
+            bridge: bridge.clone(),
+            link,
+        });
         Ok(bridge)
     }
 
@@ -397,9 +469,16 @@ impl Chats {
         let account = self
             .account()
             .filter(|account| account.enabled())
-            .ok_or_else(|| refused(format!("The provider account '{}' is turned off or gone.", self.id)))?;
+            .ok_or_else(|| {
+                refused(format!(
+                    "The provider account '{}' is turned off or gone.",
+                    self.id
+                ))
+            })?;
         if account.sign_in.is_changing() {
-            return Err(refused("This provider's sign-in is changing. Try again after it finishes."));
+            return Err(refused(
+                "This provider's sign-in is changing. Try again after it finishes.",
+            ));
         }
         if let Some(folder) = account.missing_folder().await {
             return Err(refused(format!(
@@ -409,8 +488,13 @@ impl Chats {
         }
         let _using = self.providers.use_program(&self.id).await;
         // Waiting for an update can take long.
-        if !self.account().is_some_and(|now| Arc::ptr_eq(&now, &account)) {
-            return Err(refused("Provider configuration changed before session start."));
+        if !self
+            .account()
+            .is_some_and(|now| Arc::ptr_eq(&now, &account))
+        {
+            return Err(refused(
+                "Provider configuration changed before session start.",
+            ));
         }
         let cwd = request.runtime_policy.cwd.clone().map(PathBuf::from);
         self.bridge(&account, cwd.as_deref())?.open(request).await
@@ -454,7 +538,10 @@ impl ProviderAdapter for Chats {
 }
 
 impl OpenSessions for std::sync::Weak<Sessions> {
-    fn working<'a>(&'a self, instances: &'a [ProviderInstanceId]) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
+    fn working<'a>(
+        &'a self,
+        instances: &'a [ProviderInstanceId],
+    ) -> Pin<Box<dyn Future<Output = bool> + Send + 'a>> {
         Box::pin(async move {
             match self.upgrade() {
                 Some(sessions) => sessions.are_working(instances).await,
@@ -503,16 +590,31 @@ impl Providers {
     /// Lets chats run on the accounts, now and as the settings change, for as long as the returned
     /// task runs. Call it once.
     #[must_use]
-    pub fn serve_chats(&self, sessions: &Arc<Sessions>, env: vanish_core::Env, host: Arc<dyn ChatHost>) -> JoinHandle<()> {
+    pub fn serve_chats(
+        &self,
+        sessions: &Arc<Sessions>,
+        env: vanish_core::Env,
+        host: Arc<dyn ChatHost>,
+    ) -> JoinHandle<()> {
         let providers = self.clone();
         sessions.use_runtime_modes(Arc::new(move |id| providers.runtime_modes(id)));
         self.use_sessions(Arc::new(Arc::downgrade(sessions)));
         let mut changes = self.account_changes();
         // One that could not be started had no adapter, so being turned on counts as new.
         let known = |providers: &Providers| -> BTreeSet<(ProviderInstanceId, &'static str, bool)> {
-            let can_start = |account: &Account| account.antigravity().is_none_or(|found| found.data_folder().is_some());
-            let accounts = providers.accounts();
-            accounts.iter().map(|account| (account.id().clone(), account.driver().kind(), can_start(account))).collect()
+            let can_start = |account: &Account| {
+                account
+                    .antigravity()
+                    .is_none_or(|found| found.data_folder().is_some())
+            };
+            providers
+                .accounts()
+                .iter()
+                .map(|account| {
+                    let kind = account.driver().kind();
+                    (account.id().clone(), kind, can_start(account))
+                })
+                .collect()
         };
         changes.mark_unchanged();
         let mut shown = known(self);
@@ -520,7 +622,9 @@ impl Providers {
         let (providers, sessions) = (self.clone(), Arc::downgrade(sessions));
         tokio::spawn(async move {
             while changes.changed().await.is_ok() {
-                let Some(sessions) = sessions.upgrade() else { return };
+                let Some(sessions) = sessions.upgrade() else {
+                    return;
+                };
                 let now = known(&providers);
                 if now != shown {
                     sessions.use_adapters(providers.adapters(&env, &host));

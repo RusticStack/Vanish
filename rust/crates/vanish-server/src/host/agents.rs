@@ -7,13 +7,10 @@ use std::time::Duration;
 use sha2::{Digest as _, Sha256};
 use vanish_contracts::{
     CommandId, MessageId, OrchestrationV2Actor, OrchestrationV2CreationSource,
-    OrchestrationV2LatestVisibleMessageSummaryRole as Role, OrchestrationV2Run,
+    OrchestrationV2Run,
     OrchestrationV2RunStatus as RunStatus, RunId, ThreadId,
 };
-use vanish_core::model::Error;
-use vanish_core::store::reads;
 use vanish_core::threads::{Interrupt, Send, SendMode, ThreadError, Threads, Wait};
-use vanish_db::rusqlite::Connection;
 use vanish_workflows::host::{AgentEnd, AgentStart, AgentTurn, HostError};
 
 use super::turns::{LOOK, failure_of};

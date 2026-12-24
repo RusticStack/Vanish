@@ -5,12 +5,11 @@ use tokio::sync::OwnedMutexGuard;
 use vanish_contracts::{
     CommandId, OrchestrationV2Command as Client,
     OrchestrationV2CommandMessageDispatchDispatchMode as DispatchMode,
-    OrchestrationV2RunStatus as RunStatus,
-    OrchestrationV2ThreadForkSourcePoint as SourcePoint, RunId, ThreadId,
+    OrchestrationV2RunStatus as RunStatus, OrchestrationV2ThreadForkSourcePoint as SourcePoint,
+    RunId, ThreadId,
 };
 
 use super::context::{self, Transient};
-use vanish_setup::WorkspaceRetry;
 use super::locks::KeyedGuard;
 use super::{Dispatcher, StartQueued};
 use crate::decide::{self, Decision, View, items::TurnItemExt, metadata, policy};
@@ -19,6 +18,7 @@ use crate::model::{
     ReceiptStatus, Rejection, ServerCommand,
 };
 use crate::store::reads;
+use vanish_setup::WorkspaceRetry;
 
 /// What a command carries that is only known to whoever sends it.
 #[derive(Default)]
@@ -78,7 +78,9 @@ impl Dispatcher {
         self.await_source_capture(&command).await?;
         self.ensure_launch_worktree(&command).await?;
         let locked = self.lock(&command).await?;
-        let result = self.dispatch_locked(command, options, Waiting::default()).await;
+        let result = self
+            .dispatch_locked(command, options, Waiting::default())
+            .await;
         drop(locked);
         result
     }
@@ -155,7 +157,11 @@ impl Dispatcher {
                 let bound = view
                     .thread(&thread_id)?
                     .is_some_and(|thread| thread.worktree_path.is_some());
-                Ok(bound || view.live_runs(&thread_id)?.iter().any(|run| is_active(&run.status)))
+                Ok(bound
+                    || view
+                        .live_runs(&thread_id)?
+                        .iter()
+                        .any(|run| is_active(&run.status)))
             })
             .await
     }
@@ -292,7 +298,10 @@ impl Dispatcher {
             .await
     }
 
-    pub(super) async fn receipt(&self, command_id: &CommandId) -> Result<Option<CommandReceipt>, Error> {
+    pub(super) async fn receipt(
+        &self,
+        command_id: &CommandId,
+    ) -> Result<Option<CommandReceipt>, Error> {
         let command_id = command_id.clone();
         self.env
             .store
@@ -338,7 +347,7 @@ impl Dispatcher {
             .read(move |conn| {
                 Ok(View::new(conn)
                     .thread(&thread_id)?
-                    .map(|thread| (thread.runtime_mode.clone(), thread.interaction_mode.clone())))
+                    .map(|thread| (thread.runtime_mode, thread.interaction_mode)))
             })
             .await?;
         match thread {
@@ -580,17 +589,16 @@ impl Dispatcher {
         let thread_id = command.thread_id();
         // Before the thread lock is released: a Stop revokes waiting retries, and a move drops
         // the launch failure of the workspace it left.
-        match client(command) {
-            Some(Client::ThreadStop(_)) => {
-                self.rewinds().remove(thread_id);
-                if let Some(setups) = self.state.setups.get() {
-                    setups.stop_workspace_retries(thread_id);
-                }
+        if matches!(client(command), Some(Client::ThreadStop(_))) {
+            self.rewinds().remove(thread_id);
+            if let Some(setups) = self.state.setups.get() {
+                setups.stop_workspace_retries(thread_id);
             }
-            _ => {}
         }
-        if matches!(server(command), Some(ServerCommand::ThreadWorkspaceMove { .. }))
-            && let Some(setups) = self.state.setups.get()
+        if matches!(
+            server(command),
+            Some(ServerCommand::ThreadWorkspaceMove { .. })
+        ) && let Some(setups) = self.state.setups.get()
         {
             setups.clear_workspace_failure(thread_id);
         }
