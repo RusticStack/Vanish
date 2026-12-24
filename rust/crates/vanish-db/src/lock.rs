@@ -11,8 +11,7 @@ use std::path::Path;
 #[derive(Debug, thiserror::Error)]
 pub enum LockError {
     #[error(
-        "A Vanish server already owns {dir}. Stop that server, or use a separate Vanish home and pair \
-         with it, then retry. No server was stopped."
+        "A Vanish server already uses {dir}. Stop that server, or choose another folder with --base-dir."
     )]
     Owned { dir: String },
     #[error("Failed to lock the data folder {dir}: {source}")]

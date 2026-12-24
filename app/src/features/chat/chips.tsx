@@ -152,7 +152,7 @@ function Page(props: { view: ChatView; context: ChatPromptContext; page: ChatPoi
     <View class="gap-2">
       <If when={context.kind === "annotation"}>
         <If when={context.target} else={<Text class="text-xs text-muted-foreground">Screenshot unavailable</Text>}>
-          {(shot) => <Picture view={props.view} asset={{ kind: "attachment", at: shot(), name: context.title }} class="max-h-64 rounded-md" />}
+          {(shot) => <Picture view={props.view} asset={{ kind: "attachment", at: shot(), name: context.title }} most={{ height: 256 }} class="rounded-md" />}
         </If>
       </If>
       <View class="gap-0.5">

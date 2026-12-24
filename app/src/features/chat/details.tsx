@@ -425,7 +425,7 @@ function Tool(props: { view: ChatView; line: string; tool: ChatTool }) {
   return (
     <View class="mt-1 gap-1.5">
       <Each of={pictures()} key={(asset) => `${asset.kind} ${asset.at} ${asset.index}`}>
-        {(asset) => <Picture view={props.view} asset={asset()} beside={pictures()} class="max-h-64" />}
+        {(asset) => <Picture view={props.view} asset={asset()} beside={pictures()} most={{ height: 256 }} />}
       </Each>
       <Each of={props.tool.input} key={(field) => field.name}>
         {(field) => <Field field={field()} />}
