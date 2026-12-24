@@ -8,9 +8,11 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use vanish_contracts::{
-    OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderSession,
+    OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderFailure,
+    OrchestrationV2ProviderSession,
     OrchestrationV2ProviderThread, OrchestrationV2RunStatus, OrchestrationV2TurnItem,
-    ProviderDriverKind, ProviderInstanceId, ProviderSessionId, ProviderTurnId,
+    DateTimeUtc, ProviderDriverKind, ProviderInstanceId, ProviderSessionId, ProviderTurnId, RunId,
+    ServerSettings,
 };
 use vanish_core::Env;
 use vanish_core::model::{
@@ -22,7 +24,7 @@ use vanish_core::model::{
 use vanish_core::sessions::Sessions;
 use vanish_core::store::{Store, reads};
 use vanish_core::streams::Live;
-use vanish_core::testing::{FixedClock, FixedSettings, Fixture, decode, time};
+use vanish_core::testing::{FixedClock, FixedSettings, Fixture, decode, diff, time};
 use vanish_db::Database;
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
@@ -36,10 +38,14 @@ enum Script {
     Refuse,
     Crash,
     CrashWithCommand,
+    /// Ends the turn as a recorded run ended.
+    End(TerminalStatus),
 }
 
 struct Fake {
     script: Script,
+    /// What [`Script::End`] reports with a failed turn.
+    failure: Option<Box<OrchestrationV2ProviderFailure>>,
     running: Value,
     thread: OrchestrationV2ProviderThread,
     session: OrchestrationV2ProviderSession,
@@ -51,6 +57,8 @@ struct Fake {
 
 struct FakeSession {
     script: Script,
+    /// What [`Script::End`] reports with a failed turn.
+    failure: Option<Box<OrchestrationV2ProviderFailure>>,
     running: Value,
     idle: Duration,
     updates: Mutex<Option<Sender>>,
@@ -74,6 +82,7 @@ impl ProviderAdapter for Fake {
         let (updates, receiver) = mpsc::channel(16);
         let session = FakeSession {
             script: self.script,
+            failure: self.failure.clone(),
             running: self.running.clone(),
             idle: self.idle,
             updates: Mutex::new(Some(updates)),
@@ -117,14 +126,14 @@ impl ProviderSession for FakeSession {
                     ProviderErrorKind::TurnStart,
                     "The model is not available.",
                 )),
-                Script::Answer | Script::Crash | Script::CrashWithCommand => {
+                Script::Answer | Script::Crash | Script::CrashWithCommand | Script::End(_) => {
                     let running: Update = serde_json::from_value(self.running.clone())
                         .map_err(|error| {
                             ProviderError::new(ProviderErrorKind::Protocol, error.to_string())
                         })?;
-                    let script = self.script;
+                    let (script, failure) = (self.script, self.failure.clone());
                     tokio::spawn(async move {
-                        answer(script, turn, running, updates).await;
+                        answer(script, failure, turn, running, updates).await;
                     });
                     Ok(())
                 }
@@ -176,8 +185,36 @@ impl ProviderSession for FakeSession {
     }
 }
 
+fn terminal(turn: &TurnInput, turn_id: ProviderTurnId, status: TerminalStatus) -> TurnTerminal {
+    TurnTerminal {
+        driver: turn.provider_thread.driver.clone(),
+        provider_thread_id: turn.provider_thread.id.clone(),
+        provider_turn_id: turn_id,
+        run_ordinal: turn.run_ordinal,
+        status,
+        failure: None,
+        reason: None,
+        thread_disposition: ThreadDisposition::Reusable,
+        failure_item_ordinal: None,
+        failure_item_id: None,
+        rate_limited: None,
+        model_cooldown: None,
+        retry: None,
+        retry_started_at: None,
+        prompt_dropped: None,
+        child_turns_continue: None,
+        retained_runtime_request_ids: None,
+    }
+}
+
 /// The turn starts, says one thing and completes, or the provider dies after starting.
-async fn answer(script: Script, turn: TurnInput, mut running: Update, updates: Sender) {
+async fn answer(
+    script: Script,
+    failure: Option<Box<OrchestrationV2ProviderFailure>>,
+    turn: TurnInput,
+    mut running: Update,
+    updates: Sender,
+) {
     let Update::ProviderTurnUpdated { provider_turn, .. } = &mut running else {
         return;
     };
@@ -185,6 +222,12 @@ async fn answer(script: Script, turn: TurnInput, mut running: Update, updates: S
     let node_id = provider_turn.node_id.clone();
     let driver = turn.provider_thread.driver.clone();
     if updates.send(Ok(running)).await.is_err() {
+        return;
+    }
+    if let Script::End(status) = script {
+        let mut ended = terminal(&turn, turn_id, status);
+        ended.failure = failure;
+        let _ = updates.send(Ok(Update::TurnTerminal(Box::new(ended)))).await;
         return;
     }
     if matches!(script, Script::CrashWithCommand) {
@@ -252,25 +295,8 @@ async fn answer(script: Script, turn: TurnInput, mut running: Update, updates: S
         retry_model: None,
         session_scoped: None,
     };
-    let ended = Update::TurnTerminal(Box::new(TurnTerminal {
-        driver,
-        provider_thread_id: turn.provider_thread.id.clone(),
-        provider_turn_id: turn_id,
-        run_ordinal: turn.run_ordinal,
-        status: TerminalStatus::Completed,
-        failure: None,
-        reason: None,
-        thread_disposition: ThreadDisposition::Reusable,
-        failure_item_ordinal: None,
-        failure_item_id: None,
-        rate_limited: None,
-        model_cooldown: None,
-        retry: None,
-        retry_started_at: None,
-        prompt_dropped: None,
-        child_turns_continue: None,
-        retained_runtime_request_ids: None,
-    }));
+    let ended = terminal(&turn, turn_id, TerminalStatus::Completed);
+    let ended = Update::TurnTerminal(Box::new(ended));
     if updates.send(Ok(answered)).await.is_ok() {
         let _ = updates.send(Ok(ended)).await;
     }
@@ -311,16 +337,43 @@ fn recorded_start(fixture: &Fixture) -> Result<(Value, IngestInput, Records), Bo
 async fn setup(script: Script, idle: Duration) -> Result<Setup, Box<dyn std::error::Error>> {
     let fixture = Fixture::load("ingest")?;
     let (case, input, records) = recorded_start(&fixture)?;
+    let run_id = input.run_id.ok_or("run id")?;
+    let running = case["input"]["event"].clone();
+    let settings = fixture.settings(&case)?;
+    let now = time(&case["now"])?;
+    drive(records, &run_id, script, running, settings, now, idle).await
+}
+
+/// A store holding `records` and sessions whose one provider plays `script` for the run.
+async fn drive(
+    records: Records,
+    run_id: &RunId,
+    script: Script,
+    running: Value,
+    settings: Arc<ServerSettings>,
+    now: DateTimeUtc,
+    idle: Duration,
+) -> Result<Setup, Box<dyn std::error::Error>> {
     let run = records
         .runs
         .iter()
-        .find(|run| Some(&run.id) == input.run_id.as_ref())
+        .find(|run| run.id == *run_id)
         .ok_or("run")?
         .clone();
-    let thread = records.threads.first().ok_or("thread")?.clone();
+    let thread = records
+        .threads
+        .iter()
+        .find(|thread| thread.id == run.thread_id)
+        .ok_or("thread")?
+        .clone();
     let attempt_id = run.active_attempt_id.clone().ok_or("attempt")?;
     let root_node_id = run.root_node_id.clone().ok_or("root node")?;
-    let provider_thread = records.provider_threads.first().ok_or("provider thread")?.clone();
+    let provider_thread = records
+        .provider_threads
+        .iter()
+        .find(|thread| Some(&thread.id) == run.provider_thread_id.as_ref())
+        .ok_or("provider thread")?
+        .clone();
     let session = records.provider_sessions.first().ok_or("session")?.clone();
     let message = records
         .messages
@@ -359,22 +412,29 @@ async fn setup(script: Script, idle: Duration) -> Result<Setup, Box<dyn std::err
         app_context: Vec::new(),
         app_thread: Box::new(thread),
     };
+    let failure = records.turn_items.iter().find_map(|item| match item {
+        OrchestrationV2TurnItem::Error(item) if item.run_id.as_ref() == Some(&run.id) => {
+            Some(Box::new(item.failure.clone()))
+        }
+        _ => None,
+    });
     let dir = tempfile::tempdir()?;
     let database = Database::open(dir.path().join("core.sqlite"))?;
     let store = Store::open(database).await?;
     store.transact(move |tx| tx.load(&records)).await?;
-    let clock = Arc::new(FixedClock(time(&case["now"])?));
+    let clock = Arc::new(FixedClock(now));
     let env = Env {
         store: store.clone(),
         ids: Arc::new(vanish_core::ids::RandomIds::new(Arc::clone(&clock) as _)),
         clock,
-        settings: Arc::new(FixedSettings(fixture.settings(&case)?)),
+        settings: Arc::new(FixedSettings(settings)),
     };
     let closed = Arc::new(AtomicUsize::new(0));
     let instance_id = run.provider_instance_id.clone();
     let adapter = Fake {
         script,
-        running: case["input"]["event"].clone(),
+        failure,
+        running,
         thread: provider_thread,
         driver: session.driver.clone(),
         session: session.clone(),
@@ -655,5 +715,119 @@ async fn detaching_and_shutting_down_close_the_session() -> Outcome {
     setup.sessions.use_adapters(Vec::new());
     let error = setup.open().await.err().ok_or("opened")?;
     assert!(error.to_string().contains("is not available."), "{error}");
+    Ok(())
+}
+
+/// The final write of a run, as `(events, effects)` with the ids left out.
+fn without_ids(mut events: Vec<Value>) -> Value {
+    for event in &mut events {
+        if let Some(event) = event.as_object_mut() {
+            event.remove("id");
+            event.remove("sequence");
+        }
+    }
+    Value::Array(events)
+}
+
+/// Every run ending the TypeScript code wrote in its replays: the provider reports the same end
+/// of turn on the same state, and the store gets the same events.
+#[tokio::test]
+async fn recorded_run_endings_are_written_as_today() -> Outcome {
+    let fixture = Fixture::load("writes")?;
+    let (mut checked, mut failures) = (0, Vec::new());
+    for (index, case) in fixture.cases.iter().enumerate() {
+        let from = case["from"]["file"].as_str().unwrap_or_default();
+        if !from.ends_with("RunExecutionService.ts") {
+            continue;
+        }
+        let mut expected = case["events"].as_array().ok_or("events")?.clone();
+        for rewritten in case["rewritten"].as_array().into_iter().flatten() {
+            let at = usize::try_from(rewritten["index"].as_u64().ok_or("index")?)?;
+            expected[at] = rewritten["event"].clone();
+        }
+        let Some(status) = expected
+            .iter()
+            .find(|event| event["type"] == "run.updated")
+            .map(|event| event["payload"]["status"].clone())
+        else {
+            continue;
+        };
+        let status: TerminalStatus = serde_json::from_value(status)?;
+        if std::env::var("CASE").is_ok_and(|only| only != index.to_string()) {
+            continue;
+        }
+        checked += 1;
+        let records = fixture.state(&case["state"])?;
+        let run_id: RunId = serde_json::from_value(case["guard"]["runId"].clone())?;
+        let settings = fixture.settings(case)?;
+        let now = time(&case["now"])?;
+        let idle = Duration::from_secs(600);
+        let root_node_id = records
+            .runs
+            .iter()
+            .find(|run| run.id == run_id)
+            .and_then(|run| run.root_node_id.clone())
+            .ok_or("root node")?;
+        let turn = records
+            .provider_turns
+            .iter()
+            .find(|turn| turn.node_id == root_node_id)
+            .ok_or("provider turn")?;
+        let mut turn = serde_json::to_value(turn)?;
+        turn["status"] = json!("running");
+        turn["completedAt"] = Value::Null;
+        let driver = records.provider_threads.first().ok_or("provider thread")?;
+        let running = json!({
+            "type": "provider_turn.updated",
+            "driver": driver.driver,
+            "providerTurn": turn,
+        });
+        let script = Script::End(status);
+        let setup = drive(records, &run_id, script, running, settings, now, idle).await?;
+        setup.open().await?;
+        let mut published = setup.store.subscribe();
+        setup.start().await?;
+        let mut seen = Vec::new();
+        let written = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let publication = published.recv().await?;
+                let events: Vec<Value> = publication
+                    .events
+                    .iter()
+                    .map(|stored| serde_json::to_value(stored).map(|mut value| {
+                        value.get_mut("event").map_or_else(|| value.clone(), Value::take)
+                    }))
+                    .collect::<Result<_, _>>()?;
+                seen.extend(events.iter().map(|event| event["type"].to_string()));
+                if events.iter().any(|event| {
+                    event["type"] == "run.updated" && event["payload"]["status"] != "running"
+                }) {
+                    return Ok::<_, Box<dyn std::error::Error>>(events);
+                }
+            }
+        })
+        .await;
+        let difference = match written {
+            Ok(written) => diff(&without_ids(expected), &without_ids(written?), &[]),
+            Err(_) => Some(format!(
+                "the run did not end: {:?}, live {}, stored {seen:?}",
+                setup.run_status().await?,
+                setup.sessions.is_live(&setup.session_id),
+            )),
+        };
+        if let Some(difference) = difference {
+            let test = case["test"].as_str().unwrap_or_default();
+            failures.push(format!("case {index} ({test}):\n{difference}"));
+        }
+        setup.sessions.shutdown().await;
+    }
+    println!("{checked} recorded run endings");
+    assert!(checked > 0);
+    assert!(
+        failures.is_empty(),
+        "{} of {checked} differ\n{}",
+        failures.len(),
+        failures[..failures.len().min(6)].join("\n")
+    );
     Ok(())
 }

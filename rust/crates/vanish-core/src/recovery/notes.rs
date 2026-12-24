@@ -511,7 +511,8 @@ pub(crate) fn cancelled_before_start(run: &OrchestrationV2Run) -> bool {
 }
 
 /// The status a run that lost awaited work counts as.
-pub(crate) fn run_outcome(run: &OrchestrationV2Run) -> RunStatus {
+#[must_use]
+pub fn run_outcome(run: &OrchestrationV2Run) -> RunStatus {
     let lost = run
         .restart_cancelled_background_work
         .iter()

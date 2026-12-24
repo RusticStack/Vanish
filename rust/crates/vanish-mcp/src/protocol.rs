@@ -376,10 +376,7 @@ impl Mcp {
             return empty(StatusCode::ACCEPTED);
         };
         if let Some(why) = message.mismatch(&head.headers) {
-            return json_response(
-                StatusCode::BAD_REQUEST,
-                &failure(&id, HEADER_MISMATCH, why),
-            );
+            return json_response(StatusCode::BAD_REQUEST, &failure(&id, HEADER_MISMATCH, why));
         }
         self.answer(origin, message, &id).await
     }
@@ -466,10 +463,7 @@ impl Mcp {
             }
         };
         let (sender, mut answer) = oneshot::channel();
-        let caller = Caller {
-            origin,
-            cancel,
-        };
+        let caller = Caller { origin, cancel };
         let call_id = id.clone();
         tokio::spawn(async move {
             let outcome = self.call(&caller, &name, arguments).await;

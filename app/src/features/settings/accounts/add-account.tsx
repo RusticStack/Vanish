@@ -60,12 +60,12 @@ export function AddAccount(props: { server: string; computer: string; open: bool
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      size="lg"
+      size="xl"
       title={account() ? `Sign in to “${account()!.name}”` : "Add account"}
       description={account() ? `${programNames[account()!.provider]} signs in by itself and keeps the sign-in. Vanish never sees it.` : `Another account on ${props.computer}. You choose which one a chat uses.`}
       footer={
         exists() ? (
-          <Button variant={signedIn() ? "default" : "outline"} label={signedIn() ? "Done" : isSigningIn(data.auth(props.server, account()!.id)) ? "Continue later" : "Later"} onPress={close} />
+          <Button variant={signedIn() ? "default" : "outline"} label={signedIn() ? "Done" : "Later"} onPress={close} />
         ) : (
           <>
             <Button variant="outline" label="Cancel" onPress={close} />
