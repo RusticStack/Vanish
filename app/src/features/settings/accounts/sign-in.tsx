@@ -153,9 +153,9 @@ export function SignInRow(props: { server: string; account: Account; title?: str
     const { flow } = untracked(auth);
     if (flow) void attempt("Could not cancel the sign-in", () => data.cancelSignIn(props.server, props.account.id, flow));
   };
-  let begun = !untracked(() => props.begin);
+  let begun = false;
   effect(() => {
-    if (begun || !props.account.installed) return;
+    if (begun || !props.begin || !props.account.installed) return;
     begun = true;
     untracked(start);
   });
