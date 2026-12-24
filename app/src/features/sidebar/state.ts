@@ -1,6 +1,6 @@
 // What the sidebar remembers on this device: what is folded, filtered and selected.
 import { batch, computed, effect, signal, Storage, untracked } from "nsh";
-import { chatKey, currentChat, route, setting, type ChatRef } from "../../shell/api";
+import { chatKey, client, currentChat, draftKey, route, setting, unsentChats, type ChatRef } from "../../shell/api";
 import { sidebarData, type Options, type ProjectEntry } from "./data";
 
 /** Kept between starts. */
@@ -93,6 +93,20 @@ export function toggleShelf(section: "working" | "snoozed" | "settled") {
   });
 }
 
+/** The new chat on screen; the first screen is one in the first project. */
+function openDraft(): string | null {
+  const at = route();
+  if (at.name === "draft") return draftKey({ chat: null, ...at });
+  const first = at.name === "home" ? client().projects()[0] : undefined;
+  return first ? draftKey({ chat: null, server: first.server, projectId: first.id }) : null;
+}
+
+/** "new/server/project" as its parts; a chat without a project has none. */
+function draftOf({ key, preview, startedAt }: ReturnType<typeof unsentChats>[number]): Options["drafts"][number] {
+  const [, server = "", ...project] = key.split("/");
+  return { key, server, projectId: project.join("/") || null, preview, createdAt: startedAt };
+}
+
 /** Keeps the list on the user's choices while the caller lives. */
 export function useOptions() {
   const order = () => {
@@ -100,10 +114,9 @@ export function useOptions() {
     return value === "manual" ? "manual" : value === "created_at" ? "created" : "updated";
   };
   effect(() => {
-    const at = route();
     const options: Options = {
       open: currentChat(),
-      openDraft: at.name === "draft" ? `new/${at.server}/${at.projectId}` : null,
+      openDraft: openDraft(),
       scope: scoped().map((project) => project.key),
       hiddenServers: viewed("hiddenServers"),
       workingOpen: viewed("workingOpen"),
@@ -118,7 +131,7 @@ export function useOptions() {
       collapsedProjects: viewed("collapsedProjects"),
       expandedProjects: [...expandedProjects()],
       workingShelf: setting("sidebarWorkingShelfEnabled"),
-      drafts: [],
+      drafts: unsentChats().map(draftOf),
     };
     untracked(() => sidebarData().setOptions(options));
   });

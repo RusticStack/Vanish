@@ -22,6 +22,7 @@ import { loadSettings, setSetting, setting, settingsLoaded } from "./settings";
 import { useShellCommands } from "./shell-commands";
 import { SidebarFrame } from "./SidebarFrame";
 import { Slot } from "./Slot";
+import { useAppearance } from "./appearance";
 import { useZoom } from "./zoom";
 
 // Below this width the right panel lies over the app instead of beside it.
@@ -85,6 +86,7 @@ export function Shell() {
   useShortcuts();
   useHeldKeys();
   useZoom();
+  useAppearance();
   useNotifications();
   useLinks();
   useReadMarks();

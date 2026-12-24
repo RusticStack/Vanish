@@ -22,6 +22,7 @@ test("an agent is installed and signed in on the first step", async () => {
   await app.press("role:button[Install Codex]");
   await app.waitFor("role:button[Sign in]");
   await app.press("role:button[Sign in]");
+  await app.waitFor("label:Address of the last page");
   await app.type("label:Address of the last page", "http://localhost:1455/callback?code=1");
   await app.submit("label:Address of the last page");
   await app.waitFor("role:button[Continue]");

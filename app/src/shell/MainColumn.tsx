@@ -3,7 +3,7 @@ import { Text, View, windowSize, type JSX } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { Chat } from "../features/chat";
 import { Composer } from "../features/composer";
-import { SettingsContent } from "../features/settings";
+import { SettingsActions, SettingsContent } from "../features/settings";
 import { TerminalDrawer } from "../features/terminal";
 import { ThreadPanel } from "../features/thread-panel";
 import { UsagePage } from "../features/usage";
@@ -82,6 +82,10 @@ function Title() {
 
 /** `rightmost`: no panel beside it, so this bar keeps clear of the window's buttons. */
 function TopBar(props: { rightmost: boolean }) {
+  const settingsPage = () => {
+    const at = route();
+    return at.name === "settings" ? at.page : null;
+  };
   const openThread = () => (currentChat() ? findThread(currentChat()!) : undefined);
   return (
     <View
@@ -97,6 +101,7 @@ function TopBar(props: { rightmost: boolean }) {
         </View>
       ) : null}
       <View class="flex-1" />
+      <If when={settingsPage()}>{(page) => <SettingsActions page={page()} />}</If>
       {currentChat() && !panel().open ? (
         <Button
           variant="ghost"

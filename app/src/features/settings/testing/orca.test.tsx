@@ -9,6 +9,7 @@ test("what Orca has is moved, each item says what became of it, and a second tim
   await app.press("Failed 1");
   await app.waitFor("Its transcript: the file ends in the middle of a line.");
   await app.press("role:button[Look again]");
+  await app.waitFor("role:button[Move over]");
   await app.press("role:button[Move over]");
   await app.waitFor("Nothing added");
 });
@@ -26,6 +27,7 @@ test("a chat that is open in Orca is only taken as a copy", async () => {
 
 test("a project that is left out leaves its chats out too", async () => {
   const app = await page("orca");
+  await app.waitFor("role:checkbox[Take the project orchard]");
   await app.press("role:checkbox[Take the project orchard]");
   await app.waitFor("5 projects, 7 chats, 5 accounts and 2 servers");
   await app.waitFor("0 of 3 chats");
@@ -33,6 +35,7 @@ test("a project that is left out leaves its chats out too", async () => {
 
 test("search finds a chat inside a closed project", async () => {
   const app = await page("orca");
+  await app.waitFor("label:Search projects and chats");
   await app.type("label:Search projects and chats", "importer");
   await app.waitFor("Flaky test in the importer");
   expect(app.shows("Login page keeps the old session")).toBe(false);

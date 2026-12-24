@@ -91,5 +91,5 @@ export interface PanelData {
 }
 
 // The invented data stands in until the binding is there.
-const data: PanelData = fixturePanel();
-export const panelData = () => data;
+let data: PanelData | null = null;
+export const panelData = () => (data ??= fixturePanel());
