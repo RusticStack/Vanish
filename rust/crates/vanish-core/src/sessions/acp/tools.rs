@@ -16,10 +16,15 @@ use vanish_contracts::{
 };
 
 use super::grep;
+use super::settings::OWN_SERVER;
 use crate::sessions::bridge::{ItemBase, turn_item};
 use crate::sessions::presentation::{
-    McpTool, mcp_presentation, mcp_result_output, search_label, viewed_image,
+    McpTool, mcp_presentation, mcp_result_output, search_label, t3_tools, viewed_image,
 };
+
+/// Our MCP tools that find and call the others.
+const SEARCH: &str = "tool_search";
+const PROXY: &str = "tool_call";
 
 /// Ids of the calls that stand for a compaction.
 pub(super) const COMPACTION: &str = "acp-compaction:";
@@ -156,7 +161,7 @@ fn heading(state: &ToolState) -> Option<String> {
 
 /// The timeline item of a call. `status` may differ from the reported one at the end of a turn.
 pub(super) fn item(mut base: ItemBase, state: &ToolState, cwd: &Path) -> OrchestrationV2TurnItem {
-    if let Some((server, tool, input)) = state.mcp() {
+    if let Some((server, tool, input)) = mcp_call(state) {
         return mcp(base, &server, &tool, input, state.output());
     }
     base.title = heading(state);
@@ -201,6 +206,45 @@ pub(super) fn item(mut base: ItemBase, state: &ToolState, cwd: &Path) -> Orchest
             })
         }
     }
+}
+
+/// The server, tool and arguments of an MCP call. A title has server and tool in one word, which
+/// only the names of our own tools take apart. A call through our `tool_call` is the call of the
+/// tool it names.
+fn mcp_call(state: &ToolState) -> Option<(String, String, Value)> {
+    let (server, tool, mut input) = state.mcp().or_else(|| {
+        let title = state.text_field("title")?.trim();
+        let name = title
+            .strip_prefix("Run ")
+            .or_else(|| title.strip_prefix("Running "))?;
+        let tool = name
+            .strip_suffix('?')
+            .unwrap_or(name)
+            .strip_prefix("mcp_")?
+            .strip_prefix(OWN_SERVER)?
+            .strip_prefix('_')?;
+        let ours = [PROXY, SEARCH].contains(&tool) || t3_tools().any(|known| known == tool);
+        let input = state.input().cloned().unwrap_or_else(|| json!({}));
+        ours.then(|| (OWN_SERVER.to_owned(), tool.to_owned(), input))
+    })?;
+    let target = input["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && ![PROXY, SEARCH].contains(name))
+        .filter(|_| server == OWN_SERVER && tool == PROXY)
+        .map(str::to_owned);
+    Some(match target {
+        Some(target) => {
+            let arguments = input["arguments"].take();
+            let arguments = if arguments.is_object() {
+                arguments
+            } else {
+                json!({})
+            };
+            (server, target, arguments)
+        }
+        None => (server, tool, input),
+    })
 }
 
 fn mcp(

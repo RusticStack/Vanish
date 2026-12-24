@@ -1,0 +1,6 @@
+{"prompt":true}
+{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"first fixture turn complete"}}}
+{"end":"end_turn"}
+{"prompt":true}
+{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"second fixture turn complete"}}}
+{"end":"end_turn"}
