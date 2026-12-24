@@ -165,6 +165,7 @@ pub fn own_folder(folder: contracts::TaskFolder) -> OwnFolder {
     OwnFolder {
         root: folder.root,
         project_root: folder.project_root,
+        project: folder.project_is_worktree,
         members: folder.repositories.into_iter().map(member).collect(),
     }
 }
