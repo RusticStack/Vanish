@@ -134,7 +134,8 @@ impl Catalog {
             sub_provider: entry.sub_provider.clone(),
             aliases: entry.aliases.clone(),
             badge: entry.badge(now),
-            is_default: (self.defaults.chat.as_deref() == Some(entry.slug.as_str())).then_some(true),
+            is_default: (self.defaults.chat.as_deref() == Some(entry.slug.as_str()))
+                .then_some(true),
             is_legacy: (entry.status == Status::Legacy).then_some(true),
             capabilities: self
                 .profile(entry)
@@ -151,9 +152,14 @@ impl Catalog {
                 .models
                 .iter()
                 .find(|entry| entry.slug == model.slug)
-                .or_else(|| self.models.iter().find(|entry| entry.slug == family(&model.slug)));
-            model.is_legacy =
-                entry.is_some_and(|entry| entry.status == Status::Legacy).then_some(true);
+                .or_else(|| {
+                    self.models
+                        .iter()
+                        .find(|entry| entry.slug == family(&model.slug))
+                });
+            model.is_legacy = entry
+                .is_some_and(|entry| entry.status == Status::Legacy)
+                .then_some(true);
         }
         let Some(wanted) = self.defaults.chat.as_deref() else {
             return;
@@ -168,9 +174,11 @@ impl Catalog {
         else {
             return;
         };
-        let Some(previous) = models.iter().enumerate().position(|(index, model)| {
-            index != target && model.is_default == Some(true)
-        }) else {
+        let Some(previous) = models
+            .iter()
+            .enumerate()
+            .position(|(index, model)| index != target && model.is_default == Some(true))
+        else {
             return;
         };
         models[previous].is_default = None;
@@ -210,7 +218,10 @@ pub(crate) fn codex_update_required(
     let Some(installed) = installed.filter(|text| version::is_version(text)) else {
         return Vec::new();
     };
-    let listed: HashSet<&str> = models.iter().map(|model| codex_family(&model.slug)).collect();
+    let listed: HashSet<&str> = models
+        .iter()
+        .map(|model| codex_family(&model.slug))
+        .collect();
     catalog("codex")
         .into_iter()
         .flat_map(|catalog| &catalog.models)
@@ -219,14 +230,14 @@ pub(crate) fn codex_update_required(
         })
         .filter_map(|entry| {
             let min_version = entry.adapter.codex.as_ref()?.min_version.clone()?;
-            version::compare(installed, &min_version)
-                .is_lt()
-                .then(|| ServerProviderUpdateRequiredModel {
+            version::compare(installed, &min_version).is_lt().then(|| {
+                ServerProviderUpdateRequiredModel {
                     slug: entry.slug.clone(),
                     name: entry.name.clone(),
                     badge: entry.badge(now),
                     min_version,
-                })
+                }
+            })
         })
         .collect()
 }
@@ -247,9 +258,11 @@ pub(crate) fn custom_models(settings: &[CustomModelSetting]) -> Vec<CustomModel>
         .filter_map(|setting| {
             let (slug, name, capabilities) = match setting {
                 CustomModelSetting::Text(slug) => (slug, None, None),
-                CustomModelSetting::CustomModelEntry(entry) => {
-                    (&entry.slug, entry.name.as_deref(), entry.capabilities.as_ref())
-                }
+                CustomModelSetting::CustomModelEntry(entry) => (
+                    &entry.slug,
+                    entry.name.as_deref(),
+                    entry.capabilities.as_ref(),
+                ),
             };
             let slug = slug.trim();
             if slug.is_empty() || !seen.insert(slug.to_owned()) {
@@ -304,8 +317,14 @@ mod tests {
             for entry in &catalog.models {
                 assert!(slugs.insert(&entry.slug), "{driver}: {} twice", entry.slug);
                 assert_eq!(entry.profile.is_some(), catalog.profile(entry).is_some());
-                for versions in [&entry.adapter.codex, &entry.adapter.claude_code].into_iter().flatten() {
-                    for text in [&versions.min_version, &versions.max_version_exclusive].into_iter().flatten() {
+                for versions in [&entry.adapter.codex, &entry.adapter.claude_code]
+                    .into_iter()
+                    .flatten()
+                {
+                    for text in [&versions.min_version, &versions.max_version_exclusive]
+                        .into_iter()
+                        .flatten()
+                    {
                         assert!(version::is_version(text), "{text}");
                     }
                 }
