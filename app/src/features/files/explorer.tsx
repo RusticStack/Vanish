@@ -87,6 +87,7 @@ export function FileExplorer(props: {
     const local = props.place.local;
     const mention = `@${folder ? `${path}/` : path}`;
     const key = draftKey({ chat: props.at.chat, server: props.at.server, projectId: props.at.projectId });
+    const editors = editorEntries(props.at.server, whole, folder ? undefined : {});
     return [
       !folder && { label: "Open in new tab", icon: "file-text", onSelect: () => props.onOpen(path, { preview: false, focus: true }) },
       !folder &&
@@ -99,7 +100,7 @@ export function FileExplorer(props: {
           },
         },
       local && { label: revealLabel(props.place.windows), icon: "folder-open", onSelect: () => void reveal(props.at.server, whole) },
-      editorEntries(props.at.server, whole).length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editorEntries(props.at.server, whole) },
+      editors.length > 0 && { label: "Open with", icon: "square-arrow-out-up-right", items: editors },
       !folder && { label: "Save a copy…", icon: "download", onSelect: () => void saveCopy(props.at.server, props.place.path ?? "", path) },
       { label: "Copy path", icon: "copy", onSelect: () => void copyText(whole, "path") },
       { label: "Copy mention", icon: "copy", onSelect: () => void copyText(mention, "mention") },

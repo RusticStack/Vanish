@@ -5,7 +5,7 @@ import { computed, signal, Text, untracked, View } from "nsh";
 import { attempt, setting, type ChatRef } from "../../shell/api";
 import { provideDraggedChat } from "../../shell/composer";
 import { cx } from "../../ui";
-import { act } from "./actions";
+import { act, carryOut } from "./actions";
 import { sidebarData, type DropTarget } from "./data";
 import { rowsWillMove } from "./motion";
 import { askMove } from "./move-dialog";
@@ -102,15 +102,6 @@ export function DropLine(props: { id: string }) {
   );
 }
 
-const failures: Record<DropTarget["verb"], string> = {
-  none: "Failed to reorder threads",
-  pin: "Failed to pin thread",
-  unpin: "Failed to unpin thread",
-  settle: "Failed to settle thread",
-  unsettle: "Failed to un-settle thread",
-  wake: "Failed to wake thread",
-};
-
 interface Way {
   /** Where a drop would land; null where it means nothing. */
   land(dragged: string, over: string, lower: boolean): { before: string | null; verb: DropTarget["verb"] } | null;
@@ -165,8 +156,9 @@ const threads: Way = {
   },
   drop: (at) => {
     carry(null);
-    rowsWillMove();
-    void attempt(failures[at.verb], sidebarData().drop(at.dragged, at.over, at.lower));
+    const row = untracked(() => sidebarData().row(at.dragged));
+    const chats = row.group?.members ?? (row.thread ? [{ server: row.thread.server, thread: row.thread.thread }] : []);
+    void carryOut(chats, at.verb === "none" ? null : at.verb, (step) => sidebarData().drop(at.dragged, at.over, at.lower, step), at.verb === "none" ? "Failed to reorder threads" : undefined);
   },
 };
 

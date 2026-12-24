@@ -3,6 +3,7 @@
 // fields are those of `composer_context.rs` in vanish-contracts.
 import { signal, Storage, untracked, type Signal } from "nsh";
 import { chatKey, type ChatRef } from "./client";
+import { draftCarries } from "./drafts";
 
 interface Base {
   id: string;
@@ -95,6 +96,7 @@ function change(key: string, next: (list: readonly DraftContext[]) => readonly D
   const after = next(before);
   if (after === before) return;
   list.set(after);
+  draftCarries(key, "contexts", after.length);
   void reads
     .get(key)!
     .then(() => {
@@ -106,6 +108,13 @@ function change(key: string, next: (list: readonly DraftContext[]) => readonly D
 
 /** What the draft carries, in the order it was added. Reactive. */
 export const draftContexts = (key: string) => entry(key)();
+
+/** The same, also for a draft that nothing has shown since the start. */
+export async function readContexts(key: string) {
+  const list = entry(key);
+  await reads.get(key);
+  return untracked(list);
+}
 
 let serial = 0;
 /** An id of the form the server takes. */

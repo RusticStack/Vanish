@@ -918,6 +918,10 @@ pub struct SidebarMenu {
     pub branch: Option<String>,
     /// The folder a single thread works in.
     pub path: Option<String>,
+    /// The worktree of a single thread; null for one in the project's own folder.
+    pub worktree: Option<String>,
+    /// The server settles a single thread by itself after a while.
+    pub auto_settles: bool,
     /// A single thread can move to another project.
     pub can_move: bool,
     /// The folder of a single chat without a project can become one.
@@ -952,6 +956,8 @@ impl From<side::Menu> for SidebarMenu {
                 .is_some_and(|single| single.can_become_project),
             branch: single.as_ref().and_then(|single| single.branch.clone()),
             path: single.as_ref().and_then(|single| single.path.clone()),
+            worktree: single.as_ref().and_then(|single| single.worktree.clone()),
+            auto_settles: single.as_ref().is_some_and(|single| single.auto_settles),
             title: single.map(|single| single.title).unwrap_or_default(),
         }
     }
@@ -1046,6 +1052,8 @@ pub enum SidebarVerb {
     Delete,
     Group,
     Ungroup,
+    AutoSettle,
+    NeverSettle,
 }
 
 /// What to do with threads, and what that needs.

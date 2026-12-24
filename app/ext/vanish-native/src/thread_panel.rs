@@ -5,13 +5,14 @@ use std::rc::Rc;
 use nsh_core::prelude::*;
 use vanish_client::composer::context_use;
 use vanish_client::contracts::{ProjectScriptIcon as Icon, ServerProvider};
-use vanish_client::panel::{editors, limits};
+use vanish_client::panel::{editors, limits, tasks};
 use vanish_client::settings::scripts;
+use vanish_client::sidebar::{LinkedPullRequest, pull_requests};
 use vanish_client::{Changes, ChatKey, Client, ServerKey};
 
 use crate::live::{self, Listening, LiveValue};
 use crate::sidebar::{driver, millis, now};
-use crate::threads::Provider;
+use crate::threads::{Checks, Provider, PullRequestState, PullRequestStatus};
 
 /// The picture of a script.
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
@@ -37,6 +38,8 @@ pub struct PanelScript {
     pub icon: PanelScriptIcon,
     /// Runs by itself after a worktree was made.
     pub on_worktree: bool,
+    /// The page to show once it runs; null for a script that opens none.
+    pub preview: Option<String>,
 }
 
 /// How fast a limit is used, measured by the time that has passed.
@@ -111,6 +114,65 @@ pub struct PanelContext {
     pub output: Option<f64>,
 }
 
+/// A pull request of the chat.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PanelPullRequest {
+    /// Its number in the repository.
+    pub number: u32,
+    /// Its page.
+    pub url: String,
+    /// Null until a server read it.
+    pub title: Option<String>,
+    /// How far it is.
+    pub state: PullRequestStatus,
+    /// Null while nobody read them, or when it has none.
+    pub checks: Option<Checks>,
+    /// The server tells the chat what happens to it.
+    pub watched: bool,
+    /// Its server, like `github.com`; null for one that only belongs to the chat's branch.
+    pub host: Option<String>,
+    /// `owner/name`; null for one that only belongs to the chat's branch.
+    pub repository: Option<String>,
+}
+
+impl From<LinkedPullRequest> for PanelPullRequest {
+    fn from(linked: LinkedPullRequest) -> Self {
+        let shown = PullRequestState::from(linked.pull_request);
+        let (host, repository) = linked.link.unzip();
+        Self {
+            number: shown.number,
+            url: shown.url,
+            title: linked.title,
+            state: shown.state,
+            checks: shown.checks,
+            watched: linked.watched,
+            host,
+            repository,
+        }
+    }
+}
+
+/// How far a task is.
+#[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
+pub enum PanelTaskProgress {
+    Pending,
+    Running,
+    Done,
+}
+
+/// A task of the agent's newest list.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct PanelTask {
+    /// Names it in the list.
+    pub id: String,
+    /// What to do.
+    pub text: String,
+    /// How far it is.
+    pub progress: PanelTaskProgress,
+    /// How long a finished one took, in milliseconds.
+    pub took: Option<f64>,
+}
+
 /// What the card shows.
 #[derive(Debug, Clone, Default, PartialEq, JsObject)]
 pub struct ThreadPanelState {
@@ -128,6 +190,10 @@ pub struct ThreadPanelState {
     pub limits: Option<PanelLimits>,
     /// Null before the first turn.
     pub context: Option<PanelContext>,
+    /// The one the chat is about comes first.
+    pub pull_requests: Vec<PanelPullRequest>,
+    /// Empty while the agent keeps no list.
+    pub tasks: Vec<PanelTask>,
 }
 
 fn panel_limits(account: &ServerProvider) -> Option<PanelLimits> {
@@ -197,6 +263,26 @@ fn panel_context(client: &Client, chat: &ChatKey) -> Option<PanelContext> {
     })
 }
 
+#[allow(clippy::cast_precision_loss)]
+fn panel_tasks(client: &Client, chat: &ChatKey) -> Vec<PanelTask> {
+    let snapshot = client.chat(chat);
+    let data = snapshot.as_ref().and_then(|chat| chat.data.as_ref());
+    let tasks = data.map(|data| tasks::tasks(data)).unwrap_or_default();
+    tasks
+        .into_iter()
+        .map(|task| PanelTask {
+            id: task.id,
+            text: task.text,
+            progress: match task.progress {
+                tasks::Progress::Pending => PanelTaskProgress::Pending,
+                tasks::Progress::Running => PanelTaskProgress::Running,
+                tasks::Progress::Done => PanelTaskProgress::Done,
+            },
+            took: task.took.map(|took| took as f64),
+        })
+        .collect()
+}
+
 /// What the card stands beside.
 enum Beside {
     Chat(ChatKey),
@@ -233,10 +319,9 @@ fn read(client: &Client, beside: &Beside) -> ThreadPanelState {
         _ => &[],
     };
     let account = config.and_then(|config| {
-        config
-            .providers
-            .iter()
-            .find(|account| thread.is_some_and(|thread| account.instance_id == thread.provider_instance_id))
+        config.providers.iter().find(|account| {
+            thread.is_some_and(|thread| account.instance_id == thread.provider_instance_id)
+        })
     });
     ThreadPanelState {
         this_machine: server.this_machine,
@@ -259,6 +344,10 @@ fn read(client: &Client, beside: &Beside) -> ThreadPanelState {
                     Icon::Debug => PanelScriptIcon::Debug,
                 },
                 on_worktree: script.run_on_worktree_create,
+                preview: script
+                    .preview_url
+                    .clone()
+                    .filter(|_| script.auto_open_preview == Some(true)),
             })
             .collect(),
         primary: scripts::primary(list).map(|script| script.id.clone()),
@@ -266,6 +355,13 @@ fn read(client: &Client, beside: &Beside) -> ThreadPanelState {
         context: match beside {
             Beside::Chat(chat) => panel_context(client, chat),
             Beside::New(..) => None,
+        },
+        pull_requests: thread
+            .map(|thread| pull_requests(thread).into_iter().map(Into::into).collect())
+            .unwrap_or_default(),
+        tasks: match beside {
+            Beside::Chat(chat) => panel_tasks(client, chat),
+            Beside::New(..) => Vec::new(),
         },
     }
 }

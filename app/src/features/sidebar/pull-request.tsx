@@ -20,7 +20,15 @@ const reason = (error: unknown) => (error instanceof Error ? error.message : Str
 // Typing asks GitHub once it rests.
 const REST = 450;
 
-function Form(props: { project: Project; onClose: () => void }) {
+interface Asked {
+  project: Project;
+  /** Typed in and looked up at once. */
+  reference?: string;
+  /** The new chat is on screen. */
+  onStarted?: (project: { server: string; projectId: string }) => void;
+}
+
+function Form(props: Asked & { onClose: () => void }) {
   const { server, id, title } = untracked(() => props.project);
   const typed = signal("");
   const found = signal<FoundPullRequest | null>(null);
@@ -52,6 +60,8 @@ function Form(props: { project: Project; onClose: () => void }) {
     if (reference !== null) timer = setTimeout(() => void look(reference), REST);
     else if (text.trim() !== "") problem.set("Use the address of a pull request, 123, or #123.");
   };
+  const given = untracked(() => props.reference);
+  if (given) type(given);
   const start = async (mode: "local" | "worktree") => {
     const reference = requests().reference(untracked(typed));
     if (!untracked(found) || !reference || untracked(making)) return;
@@ -69,6 +79,7 @@ function Form(props: { project: Project; onClose: () => void }) {
       }
       props.onClose();
       navigate({ name: "draft", server, projectId: id });
+      props.onStarted?.({ server, projectId: id });
     } catch (error) {
       problem.set(reason(error));
       making.set(null);
@@ -120,8 +131,16 @@ function projectHere(): Project | undefined {
   return at.name === "draft" ? findProject(at.server, at.projectId) : client().projects()[0];
 }
 
+const asked = signal<Asked | null>(null);
+
+/** Opens the dialog for a pull request known already: by address, number or `owner/name/12`. */
+export function askForPullRequest(project: { server: string; projectId: string }, reference: string, onStarted: NonNullable<Asked["onStarted"]>) {
+  const found = untracked(() => findProject(project.server, project.projectId));
+  if (found) asked.set({ project: found, reference, onStarted });
+  else toast({ type: "info", title: "Add a project first" });
+}
+
 export function PullRequestHost() {
-  const asked = signal<Project | null>(null);
   registerCommands([
     {
       id: "thread.fromPullRequest",
@@ -129,10 +148,10 @@ export function PullRequestHost() {
       icon: "git-pull-request",
       run: () => {
         const project = projectHere();
-        if (project) asked.set(project);
+        if (project) asked.set({ project });
         else toast({ type: "info", title: "Add a project first" });
       },
     },
   ]);
-  return <If when={asked()}>{(project) => <Form project={project()} onClose={() => asked.set(null)} />}</If>;
+  return <If when={asked()}>{(shown) => <Form project={shown().project} reference={shown().reference} onStarted={shown().onStarted} onClose={() => asked.set(null)} />}</If>;
 }

@@ -147,11 +147,11 @@ export const revealLabel = (windows: boolean) => (windows ? "Reveal in File Expl
 
 export const reveal = (server: string, path: string) => attempt("Unable to show the file", Editors.reveal(server, path));
 
-/** Opens a whole path, a file or a folder, in an editor of its machine. */
-export function openInEditor(server: string, path: string, editor: EditorChoice, place: FilePlace = {}) {
+/** Opens a whole path in an editor of its machine: a folder, or with `place` a file. */
+export function openInEditor(server: string, path: string, editor: EditorChoice, place?: FilePlace) {
   const open = async () => {
     // Another computer is reached through an address of the editor on this one.
-    const address = await Editors.open(server, path, editor.id, place.line ?? null, place.column ?? null);
+    const address = await Editors.open(server, path, editor.id, place !== undefined, place?.line ?? null, place?.column ?? null);
     if (address && !(await openUrl(address)).opened) throw new Error(`${editor.name} could not be started.`);
   };
   return attempt(`Could not open in ${editor.name}`, open());
@@ -172,8 +172,8 @@ export async function openFavorite(chat: ChatRef | null, path = "", place: FileP
   else await openInEditor(at.server, folder, editor);
 }
 
-/** "Open with": every editor, and which one is preferred. */
-export const editorEntries = (server: string, path: string, place: FilePlace = {}): MenuEntry[] =>
+/** "Open with": every editor, and which one is preferred. A path without a place is a folder. */
+export const editorEntries = (server: string, path: string, place?: FilePlace): MenuEntry[] =>
   editorsOf(server)
     .filter((editor) => editor.id !== FILE_MANAGER)
     .map((editor) => ({

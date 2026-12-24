@@ -18,8 +18,68 @@ test("settling the open thread moves on to the next one, and undo brings it back
   await app.waitFor("role:header[Fix the flaky upload test]");
   await app.keyboard.press("mod+shift+s");
   await app.waitFor("role:header[Add rate limits to the public routes]");
-  await app.press("undo");
-  await app.waitUntil(() => !app.shows("undo"));
+  await app.waitFor("Settled,");
+  await app.press("role:button[Undo]");
+  await app.waitUntil(() => !app.shows("role:button[Undo]"));
+  await app.waitFor("role:button[Fix the flaky upload test]");
+});
+
+test("the undo keys take a settle back also from the message field, until something is typed there", async () => {
+  const app = await start();
+  await app.press("role:button[Fix the flaky upload test]");
+  await app.waitFor("role:header[Fix the flaky upload test]");
+  await app.keyboard.press("mod+shift+s");
+  await app.waitFor("Settled,");
+  await app.type("label:Message", "");
+  await app.keyboard.press("mod+z");
+  await app.waitUntil(() => !app.shows("Settled,"));
+  await app.waitFor("role:button[Fix the flaky upload test]");
+  await app.press("role:button[Fix the flaky upload test]");
+  await app.keyboard.press("mod+shift+s");
+  await app.waitFor("Settled,");
+  await app.type("label:Message", "Next");
+  await app.keyboard.press("mod+z");
+  expect(app.shows("Settled,")).toBe(true);
+});
+
+test("the arrow keys go from row to row, and over a heading they fold and unfold", async () => {
+  const app = await start();
+  await app.waitFor("role:button[Settled]");
+  await app.keyboard.press("f6");
+  await app.keyboard.press("end");
+  await app.keyboard.press("right");
+  await app.waitFor("role:button[Ideas for the release notes]");
+  // Into the shelf, back to its heading, and closed again.
+  await app.keyboard.press("right");
+  await app.keyboard.press("left");
+  await app.keyboard.press("left");
+  await app.waitFor("role:button[Ideas for the release notes]", { state: "gone" });
+  await app.keyboard.press("home");
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:header[Fix the flaky upload test]");
+});
+
+test("a shortcut goes back to the chat before, and shows the last ones while Ctrl stays down", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("role:button[Fix the flaky upload test]");
+  await app.press("role:button[Write the setup guide]");
+  await app.waitFor("role:header[Write the setup guide]");
+  await app.keyboard.press("mod+k");
+  await app.type("label:Commands", ">previous thread again");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:header[Fix the flaky upload test]");
+});
+
+test("Ctrl+N asks for the project while there are several", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.keyboard.press("mod+n");
+  await app.waitFor("C:/work/paper-lantern");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("mod+shift+n");
+  await app.waitFor("role:header[New thread]");
 });
 
 test("search narrows the list to the threads whose title matches", async () => {
@@ -42,7 +102,7 @@ test("the settle button drawn over other rows settles them all", async () => {
   await app.waitFor("Settled 3,");
   await app.waitUntil(() => !app.shows("Input"));
   expect(app.shows("Failed")).toBe(true);
-  await app.press("undo");
+  await app.press("role:button[Undo]");
   await app.waitFor("Input");
 });
 
@@ -153,6 +213,32 @@ test("the project filter goes by keyboard: arrows, Enter, and the pin shortcut f
   await app.keyboard.press("up");
   await app.keyboard.press("enter");
   await app.waitFor("role:button[Refactor the event queue]");
+});
+
+test("the title of a chat opens its menu, and a double click renames it", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("label:Thread actions for Refactor the event queue");
+  await app.press("role:menuitem[Auto-settle behavior]");
+  await app.press("role:menuitemcheckbox[Never]");
+  await app.press("label:Thread actions for Refactor the event queue");
+  await app.press("role:menuitem[New thread on refactor/queue]");
+  await app.waitFor("role:header[New thread]");
+  await app.waitFor("Current worktree");
+  await app.press("role:button[Refactor the event queue]");
+  const title = "label:Thread actions for Refactor the event queue";
+  await Promise.all([app.press(title), app.press(title)]);
+  await app.type("label:Thread title", "Ring buffer");
+  await app.keyboard.press("enter");
+  await app.waitFor("role:header[Ring buffer]");
+});
+
+test("a fork leads back to the chat it came from", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("role:button[Deploy script for the staging server]");
+  await app.press("role:link[Forked from Refactor the event queue]");
+  await app.waitFor("role:header[Refactor the event queue]");
 });
 
 test("the notice about a short computer leads to its largest agent, and goes when it is dismissed", async () => {

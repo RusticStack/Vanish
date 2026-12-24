@@ -5,14 +5,14 @@ export { command, listedCommands, registerCommands, runCommand, type Command } f
 export { confirm, prompt } from "./dialogs";
 export { diffColors, DiffStat, shortCount } from "./DiffStat";
 export * from "./contexts";
-export { draft, moveDraft, setDraft, unsentChats, type UnsentChat } from "./drafts";
+export { draft, draftCarries, draftEdits, moveDraft, provideDraftFiles, readDraft, setDraft, takeDraftFiles, unsentChats, type UnsentChat } from "./drafts";
 export { PullRequestBadge } from "./PullRequestBadge";
 export { chatFolder, type ChatFolderState } from "./folder";
 export { copyReference } from "./copy";
 export { remembered } from "./stored";
 export { focusWithin, keyContext, provideKeyContext, type KeyContext } from "./keys/context";
 export { shortcutFor } from "./keys/engine";
-export { modHeld, shiftHeld } from "./keys/held";
+export { controlHeld, modHeld, shiftHeld } from "./keys/held";
 export { canGoBack, canGoForward, currentChat, goBack, goForward, hasSettingsPage, navigate, replace, route, settingsPages, type Route, type SettingsPage } from "./navigation";
 export { activateSurface, closeSurface, keepSurface, markUnsaved, openSurface, panel, panelKey, setPanelOpen, setTerminalOpen, syncSurfaces, type OpenSurfaceOptions, type Surface, type SurfaceKind } from "./panels";
 export { browserProfileName, browserProfiles, DEFAULT_PROFILE, firstBrowserProfile, INCOGNITO_PROFILE } from "./browser-profiles";

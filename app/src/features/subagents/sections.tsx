@@ -199,14 +199,13 @@ function Sections(props: { chat: ChatRef; lineage: boolean; sideChats: boolean }
   return (
     <>
       <If when={props.lineage && shown()}>
-        <Rule />
         <If when={headed()}><Heading family={family} /></If>
         <Rows server={server} rows={state().chats} family={family} label="Related threads" />
         <Rows server={server} rows={state().active} family={family} label="Agents" />
         <Previous server={server} rows={state().previous} family={family} />
       </If>
       <If when={props.sideChats && state().sideChats.length > 0}>
-        <Rule />
+        <If when={props.lineage && shown()}><Rule /></If>
         <View class="min-h-7 flex-row items-center pl-2">
           <Text class="text-xs font-medium text-muted-foreground" role="header">{state().runningSideChats > 0 ? `Side chats · ${state().runningSideChats} running` : "Side chats"}</Text>
         </View>

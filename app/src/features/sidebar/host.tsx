@@ -6,6 +6,7 @@ import { GroupDialog } from "./group-dialog";
 import { useThreadCommands } from "./keys";
 import { MoveDialog } from "./move-dialog";
 import { PullRequestHost } from "./pull-request";
+import { RecentThreads } from "./recent";
 import { SnoozeDialog } from "./snooze-dialog";
 
 export function ThreadsHost() {
@@ -19,6 +20,7 @@ export function ThreadsHost() {
       <GroupDialog />
       <MoveDialog />
       <SnoozeDialog />
+      <RecentThreads />
     </>
   );
 }

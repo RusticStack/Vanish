@@ -38,6 +38,7 @@ mod server;
 mod settings;
 mod sidebar;
 mod terminal;
+mod thread_origin;
 mod thread_panel;
 mod threads;
 mod usage;
@@ -74,6 +75,7 @@ fn native(registry: &mut Registry) {
         .module::<pull_request::PullRequestChats>()
         .class::<new_project::ProjectClones>()
         .module::<sidebar::Sidebar>()
+        .class::<thread_origin::ThreadOrigins>()
         .class::<thread_panel::ThreadPanelFeed>()
         .class::<dev_servers::DevServers>()
         .class::<machine_load::MachineLoad>()

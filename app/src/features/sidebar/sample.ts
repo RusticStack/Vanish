@@ -80,7 +80,7 @@ export function sampleSidebar(): SidebarData {
   const rows = () => (options()?.byProject ? lists.folders : lists.cards);
   const state: MenuState = {
     count: 1, pinned: 0, settled: 0, snoozed: 0, running: 0, canSnooze: true, canMarkUnread: 1, retitling: 0, grouped: 0,
-    groups: [{ id: "g", name: "Release 2.0" }], title: "Refactor the event queue", branch: "refactor/queue", path: "C:/work/harbor-api", canMove: true, canBecomeProject: false,
+    groups: [{ id: "g", name: "Release 2.0" }], title: "Refactor the event queue", branch: "refactor/queue", path: "C:/work/harbor-api", canMove: true, canBecomeProject: false, autoSettles: true,
   };
   const details: Details = {
     title: "Refactor the event queue", project: "harbor", projectTitle: "harbor-api", server: "This computer", thisMachine: true,

@@ -11,7 +11,9 @@ import { DropLine, dragging, rowDrag, sweepDrag, sweptBy } from "./drag";
 import { jumpHints } from "./keys";
 import { machines } from "./machines";
 import { snoozeEntries, threadEntries } from "./menus";
+import { placed, rowPressed } from "./places";
 import { ProjectBadge } from "./project-badge";
+import { RenameField } from "./rename-field";
 import { clearSelection, isSelected, renaming, selectionSize, selectTo, toggleSelected } from "./state";
 import { StatusMark, statusWords } from "./status";
 
@@ -39,13 +41,6 @@ function titleInk(row: ThreadRow) {
 }
 
 function Title(props: { id: string; row: ThreadRow }) {
-  let text = "";
-  const finish = (save: boolean) => {
-    if (untracked(renaming) !== props.id) return;
-    renaming.set(null);
-    const title = text.trim();
-    if (save && title && title !== props.row.title) void act([chatOf(props.row)], { verb: "rename", title });
-  };
   return (
     <If
       when={renaming() === props.id}
@@ -55,21 +50,7 @@ function Title(props: { id: string; row: ThreadRow }) {
         </Text>
       }
     >
-      <Input
-        class="min-w-0 flex-1"
-        size="compact"
-        accessibilityLabel="Thread title"
-        defaultValue={untracked(() => (text = props.row.title))}
-        autoFocus
-        ref={(input: InputRef) => {
-          input.focus();
-          input.setSelection(0, text.length);
-        }}
-        onChange={(value) => (text = value)}
-        onKeyDown={(key) => key === "Escape" && finish(false)}
-        onSubmit={() => finish(true)}
-        onBlur={() => finish(true)}
-      />
+      <RenameField chat={chatOf(props.row)} title={props.row.title} onDone={() => untracked(renaming) === props.id && renaming.set(null)} />
     </If>
   );
 }
@@ -273,6 +254,7 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
     if (modifiers.control) return toggleSelected(props.id);
     if (modifiers.shift) return selectTo(props.id);
     if (clicks === 2) return void renaming.set(props.id);
+    rowPressed(props.id);
     openThread(chat());
   };
   return (
@@ -308,6 +290,7 @@ export function ThreadLine(props: { id: string; row: ThreadRow; jump: number | n
                 else if (event.key === "Escape") clearSelection();
               }}
               {...rowDrag(() => props.id)}
+              {...placed(() => props.id)}
             >
               <If when={props.row.look === "member"}>
                 <View class={cx("absolute left-3 top-0 w-px bg-sidebar-border", props.row.lastInGroup ? "h-1/2" : "h-full")} />

@@ -1,35 +1,85 @@
 // The commands of the open thread and of moving between threads, for the shortcuts, the palette
 // and the title's menu.
 import { untracked } from "nsh";
-import { chatInFront, chatKey, type ChatRef, client, currentChat, findThread, modHeld, registerCommands, setSetting, setting } from "../../shell/api";
-import { act, lastUndo, newThread, openThread, undo } from "./actions";
-import { sidebarData, type Action, type Row } from "./data";
+import { chatInFront, type ChatRef, client, type Command, findThread, modHeld, registerCommands, setSetting, setting } from "../../shell/api";
+import { openProjectSettings } from "../../shell/project-settings";
+import { act, newThreadIn, openDraft, openThread } from "./actions";
+import { sidebarData, type Action, type MenuState, type Row } from "./data";
+import { becomeProject, copy, draftBeside } from "./menus";
+import { askMove } from "./move-dialog";
+import { switchRecent, useRecent } from "./recent";
 import { askSnooze } from "./snooze-dialog";
+import { lastUndo, undo, useUndoKeys } from "./undo";
 
 /** Rows show their number while Ctrl rests. */
 export const jumpHints = () => setting("sidebarOpen") && modHeld();
 
-const chatOf = (row: Row): ChatRef | null => (row.thread ? { server: row.thread.server, thread: row.thread.thread } : null);
+/** A thread or an unsent chat; the other rows lead nowhere. */
+function openRow(row: Row) {
+  if (row.thread) openThread({ server: row.thread.server, thread: row.thread.thread });
+  else if (row.draft) openDraft(row.draft.server, row.draft.projectId ?? null);
+}
 
-function rows(): { key: string; row: Row }[] {
+function rows(): Row[] {
   const data = sidebarData();
-  return untracked(() => data.keys().map((key) => ({ key, row: data.row(key) })));
+  return untracked(() => data.keys().map((key) => data.row(key)));
 }
 
 function jump(number: number) {
-  const chat = rows().map(({ row }) => (row.jump === number ? chatOf(row) : null)).find(Boolean);
-  if (chat) openThread(chat);
+  const found = rows().find((row) => row.jump === number);
+  if (found) openRow(found);
 }
 
 function step(by: 1 | -1) {
-  const chats = rows().flatMap(({ row }) => chatOf(row) ?? []);
-  if (chats.length === 0) return;
-  const open = untracked(currentChat);
-  const at = open ? chats.findIndex((chat) => chatKey(chat) === chatKey(open)) : -1;
-  openThread(chats[at < 0 ? (by === 1 ? 0 : chats.length - 1) : (at + by + chats.length) % chats.length]!);
+  const list = rows().filter((row) => row.thread || row.draft);
+  if (list.length === 0) return;
+  const at = list.findIndex((row) => row.thread?.open || row.draft?.open);
+  openRow(list[at < 0 ? (by === 1 ? 0 : list.length - 1) : (at + by + list.length) % list.length]!);
+}
+
+/** What a menu over the chat in front offers. Asked once for all commands that want to know it now. */
+let asked: { chat: ChatRef; state: MenuState | null } | null = null;
+function offered(): MenuState | null {
+  const chat = chatInFront();
+  if (!chat) return null;
+  if (asked?.chat !== chat) {
+    asked = { chat, state: untracked(() => sidebarData().menu([chat])) };
+    void Promise.resolve().then(() => (asked = null));
+  }
+  return asked.state;
+}
+
+/** Things to do with the chat in front that have no keys of their own; the palette lists them. */
+function menuCommands(): Command[] {
+  const chat = () => untracked(chatInFront)!;
+  const project = () => {
+    const open = chatInFront();
+    return open ? findThread(open)?.projectId : undefined;
+  };
+  return [
+    { id: "thread.ungroup", title: "Remove from group", icon: "ungroup", enabled: () => (offered()?.grouped ?? 0) > 0, run: () => void act([chat()], { verb: "ungroup" }) },
+    { id: "thread.move", title: "Move to project…", icon: "folder-input", enabled: () => offered()?.canMove === true && offered()!.running === 0, run: () => askMove(chat()) },
+    { id: "thread.becomeProject", title: "Turn into project", icon: "folder-plus", enabled: () => offered()?.canBecomeProject === true && offered()!.running === 0, run: () => void becomeProject(chat()) },
+    { id: "thread.wake", title: "Wake thread", icon: "alarm-clock-off", enabled: () => (offered()?.snoozed ?? 0) > 0, run: () => void act([chat()], { verb: "wake" }) },
+    {
+      id: "chat.newOnBranch",
+      get title() {
+        return `New thread on ${offered()?.branch ?? "this branch"}`;
+      },
+      icon: "square-pen",
+      enabled: () => offered()?.branch != null,
+      run: () => draftBeside(chat(), untracked(offered)!),
+    },
+    { id: "thread.copyBranch", title: "Copy branch name", icon: "copy", enabled: () => offered()?.branch != null, run: () => void copy(untracked(offered)!.branch!, "Branch") },
+    { id: "thread.copyPath", title: "Copy path", icon: "copy", enabled: () => offered()?.path != null, run: () => void copy(untracked(offered)!.path!, "Path") },
+    { id: "thread.copyId", title: "Copy thread ID", icon: "copy", enabled: () => chatInFront() !== null, run: () => void copy(chat().thread, "Thread ID") },
+    { id: "project.settings", title: "Project settings", icon: "settings", enabled: () => project() != null, run: () => openProjectSettings(chat().server, untracked(project)!) },
+  ];
 }
 
 export function useThreadCommands() {
+  useUndoKeys();
+  useRecent();
   const thread = () => {
     const chat = chatInFront();
     return chat ? findThread(chat) : undefined;
@@ -40,8 +90,10 @@ export function useThreadCommands() {
     ...Array.from({ length: 9 }, (_, index) => ({ id: `thread.jump.${index + 1}`, run: () => jump(index + 1) })),
     { id: "thread.next", title: "Next thread", run: () => step(1) },
     { id: "thread.previous", title: "Previous thread", run: () => step(-1) },
+    { id: "thread.recent.next", title: "Open the previous thread again", icon: "clock", run: () => switchRecent(1) },
+    { id: "thread.recent.previous", run: () => switchRecent(-1) },
     { id: "thread.undo", title: "Undo", enabled: () => lastUndo() !== null, run: () => void undo() },
-    { id: "chat.new", title: "New thread", icon: "square-pen", run: newThread },
+    { id: "chat.new", title: "New thread", icon: "square-pen", run: newThreadIn },
     {
       id: "thread.pin",
       get title() {
@@ -87,5 +139,6 @@ export function useThreadCommands() {
     { id: "thread.regenerateTitle", title: "Regenerate thread title", icon: "sparkles", enabled: inThread, run: does({ verb: "retitle" }) },
     { id: "thread.archive", title: "Archive thread", icon: "archive", enabled: () => inThread() && thread()!.status !== "running", run: does({ verb: "archive" }) },
     { id: "thread.delete", title: "Delete thread", icon: "trash-2", enabled: inThread, run: does({ verb: "delete" }) },
+    ...menuCommands(),
   ]);
 }

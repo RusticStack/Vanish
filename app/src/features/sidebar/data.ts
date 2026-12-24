@@ -51,19 +51,19 @@ export interface SidebarData {
   details(chat: SidebarChat): SidebarDetails | null;
   snoozePresets(server: string): SidebarSnooze[];
   /** Rejects with what the server said. The list shows the change before that. */
-  run(chats: SidebarChat[], action: SidebarAction): Promise<void>;
-  /** Takes back the last action that can be, exactly as it was before. */
-  undo(): Promise<void>;
+  run(chats: SidebarChat[], action: SidebarAction, step: number): Promise<void>;
+  /** Takes back what a step did to these, exactly as it was before. */
+  undo(step: number, chats: SidebarChat[]): Promise<void>;
   /** The chat to show once these left the list; null starts a new one. */
   next(parked: SidebarChat[]): SidebarChat | null;
   /** `lower`: the pointer is in the lower half of the row it is over. */
   dropTarget(dragged: string, over: string, lower: boolean): SidebarDrop | null;
-  drop(dragged: string, over: string, lower: boolean): Promise<void>;
+  drop(dragged: string, over: string, lower: boolean, step: number): Promise<void>;
   /** The order of the projects after such a drop, for `manualOrder`. */
   dropProject(dragged: string, over: string, lower: boolean): string[] | null;
   /** `key` is the key of the group's row. */
   canSnoozeGroup(key: string): boolean;
-  runGroup(key: string, verb: SidebarGroupVerb, until?: number): Promise<void>;
+  runGroup(key: string, verb: SidebarGroupVerb, until: number | null, step: number): Promise<void>;
   /** Without an icon the group has none. */
   editGroup(key: string, name: string, icon: SidebarMark | null): Promise<void>;
   /** Why what was typed is no icon, or null. */
