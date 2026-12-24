@@ -11,7 +11,8 @@ pub struct ChangedFile {
 /// How far a branch is from the one it will be merged into.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Against {
-    pub base: String,
+    /// None: there is no other branch. New files are counted here all the same.
+    pub base: Option<String>,
     pub insertions: u64,
     pub deletions: u64,
 }

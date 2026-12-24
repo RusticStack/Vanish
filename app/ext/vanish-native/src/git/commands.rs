@@ -5,7 +5,6 @@ use std::pin::pin;
 use std::rc::Rc;
 use std::task::Poll;
 
-use nsh_core::prelude::*;
 use serde_json::json;
 use tokio::sync::Notify;
 use vanish_client::contracts::{

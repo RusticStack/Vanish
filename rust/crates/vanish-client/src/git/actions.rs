@@ -209,7 +209,10 @@ pub fn changes(status: &Status) -> Lines {
     let uncommitted = local.insertions + local.deletions > 0;
     match &local.against {
         Some(against) if against.insertions + against.deletions > 0 || !uncommitted => Lines {
-            label: format!("vs {}", against.base),
+            label: against
+                .base
+                .as_ref()
+                .map_or_else(|| "Uncommitted".to_owned(), |base| format!("vs {base}")),
             insertions: against.insertions,
             deletions: against.deletions,
         },
@@ -384,16 +387,24 @@ mod tests {
         state.local.insertions = 4;
         assert_eq!(changes(&state).label, "Uncommitted");
         state.local.against = Some(Against {
-            base: "main".into(),
+            base: Some("main".into()),
             ..Against::default()
         });
         assert_eq!(changes(&state).label, "Uncommitted");
         state.local.against = Some(Against {
-            base: "main".into(),
+            base: Some("main".into()),
             insertions: 9,
             deletions: 1,
         });
         assert_eq!(changes(&state).label, "vs main");
+        assert_eq!(changes(&state).insertions, 9);
+        // A new repository compares with nothing, and its new files count.
+        state.local.against = Some(Against {
+            base: None,
+            insertions: 9,
+            deletions: 0,
+        });
+        assert_eq!(changes(&state).label, "Uncommitted");
         assert_eq!(changes(&state).insertions, 9);
     }
 

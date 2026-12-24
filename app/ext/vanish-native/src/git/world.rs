@@ -1,6 +1,5 @@
 //! The chats and projects Git works for, from the running client or invented.
 
-use nsh_core::prelude::*;
 use vanish_client::contracts::{OrchestrationV2ShellThreadStatus as Status, ThreadEnvMode};
 use vanish_client::git::repositories::Touched;
 use vanish_client::git::wire;
@@ -129,8 +128,13 @@ pub fn previous(
 
 /// The worktree nobody uses once this chat is gone.
 pub fn left(server: &ServerKey, thread: &str) -> Option<String> {
-    let project = project(server, &chat(server, thread)?.project)?;
-    if project.scratch {
+    let id = chat(server, thread)?.project;
+    // The server may be set to do it by itself, and it keeps those with changes.
+    let cleans_up = || {
+        let server = live::client()?.server(server)?;
+        Some(wire::cleans_up(&server.config.as_ref()?.settings, &id))
+    };
+    if project(server, &id)?.scratch || cleans_up() == Some(true) {
         return None;
     }
     let folders: Vec<String> = match live::client() {
