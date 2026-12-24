@@ -66,7 +66,7 @@ export function Elapsed(props: { row: FamilyRow; full?: boolean; class?: string 
 
 export const timed = (row: FamilyRow) => row.cached || row.started != null;
 
-const inks: Record<FamilyTone, string> = { busy: "text-info-foreground", failed: "text-destructive-foreground", done: "text-success-foreground", quiet: "text-muted-foreground" };
+export const inks: Record<FamilyTone, string> = { busy: "text-info-foreground", failed: "text-destructive-foreground", done: "text-success-foreground", quiet: "text-muted-foreground" };
 const marks: Record<FamilyTone, IconName> = { busy: "circle-dashed", failed: "circle-x", done: "check", quiet: "circle-dashed" };
 const tints = { busy: "info", failed: "destructive", done: "success", quiet: "muted" } as const;
 

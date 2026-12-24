@@ -24,3 +24,54 @@ test("the limits open to their windows", async () => {
   await app.press("role:button[Claude limits]");
   await app.waitFor("5h");
 });
+
+test("the agents and side chats of a chat show beside it, and one can be stopped", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("Lineage · 3 running");
+  // Stop shows under the pointer and is in the row's menu as well.
+  await app.rightClick("role:button[Read the queue's callers]");
+  await app.press("role:menuitem[Stop subagent]");
+  await app.waitFor("Lineage · 2 running");
+  await app.press("role:button[Collapse Compare three designs]");
+  await app.waitFor("role:button[Check]", { state: "gone" });
+  await app.press("role:button[Why a ring buffer?]");
+  await app.waitFor("role:tab[Why a ring buffer?]");
+  await app.waitFor("role:button[Delete side chat]");
+  await app.press("role:button[Add to chat]");
+  // In its tab, in its title line, and now in the message to the chat it belongs to.
+  await app.waitUntil(() => app.texts().filter((text) => text === "Why a ring buffer?").length === 3);
+});
+
+test("the tab Subagents lists the agents of agents and folds workflows", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("role:button[Open subagents in panel]");
+  await app.waitFor("role:button[Check the migration]");
+  await app.waitFor("4 working · 3 done · 1 failed · 8 subagents");
+  await app.press("role:button[Review the public API]");
+  await app.waitFor("role:button[Open parent]");
+  await app.press("role:button[Back to subagents]");
+  await app.press("role:button[Check]");
+  await app.waitFor("role:button[Ring buffer]", { state: "gone" });
+});
+
+test("beside a new chat the panel offers its folder, scripts and branch", async () => {
+  const app = await start();
+  await app.waitFor("role:header[New thread]");
+  await app.waitFor("role:button[Open in VS Code]");
+  await app.press("role:button[Run Dev server]");
+  await app.waitFor("role:button[Script actions]");
+  await app.press("role:button[Toggle thread panel]");
+  await app.waitFor("role:button[Script actions]", { state: "gone" });
+});
+
+test("the automations of a chat show beside it, and one can be paused", async () => {
+  const app = await start();
+  await app.press("role:button[Refactor the event queue]");
+  await app.waitFor("role:header[Automations]");
+  await app.press("role:switch[Pause Triage new issues]");
+  await app.waitFor("role:switch[Resume Triage new issues]");
+  await app.press("role:button[Edit Triage new issues]");
+  await app.waitFor("Edit scheduled task");
+});

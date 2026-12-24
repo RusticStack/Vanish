@@ -154,7 +154,7 @@ pub(crate) fn can_change_project(thread: &Thread) -> bool {
 pub(crate) fn joinable_groups<'a>(world: &World<'a>) -> Vec<&'a ThreadGroup> {
     let mut places: HashMap<&str, usize> = HashMap::new();
     let mut groups: Vec<(&ThreadGroup, bool)> = Vec::new();
-    for (_, thread) in world.listed() {
+    for (_, thread) in world.listed(|_| true) {
         let Some(group) = thread.group else { continue };
         let place = *places.entry(&group.id).or_insert_with(|| {
             groups.push((group, false));

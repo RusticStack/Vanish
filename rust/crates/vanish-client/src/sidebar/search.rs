@@ -109,7 +109,10 @@ pub fn search(
     let found = rank_messages(&world, &candidates, messages.found);
     let lead = (messages.query.trim() == typed.trim())
         .then(|| {
-            let open = options.open.as_ref().and_then(|open| world.row_of(open));
+            let open = options
+                .open
+                .as_ref()
+                .and_then(|open| world.row_of(open, &options.hidden_servers));
             found.iter().find(|(at, found)| {
                 let candidate = &candidates[*at];
                 found.quality.unwrap_or(1.0) >= MESSAGE_WORDS

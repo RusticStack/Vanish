@@ -748,7 +748,7 @@ export interface PullRequestChatsModule {
 
 /** The card beside one chat. */
 export class ThreadPanelFeed {
-  constructor(_server: string, _thread: string) {}
+  constructor(_server: string, _thread?: string | null, _project?: string | null) {}
   /** What it shows. */
   now(): ThreadPanelState { return { thisMachine: true, reachable: true, scripts: [] }; }
   /** Hears every later state. */
@@ -882,6 +882,17 @@ export interface AgentsSummary {
   incomplete: boolean;
 }
 
+/** A chat that belongs to another one, as the tab with it shows it. */
+export interface SideThread {
+  /** As the chat it belongs to would list it. */
+  row: FamilyRow;
+  /** The chat it belongs to. */
+  parent: string;
+  parentTitle?: string | null;
+  /** Somebody wrote in it. */
+  used: boolean;
+}
+
 /** A server that a terminal or the agent of the chat started. */
 export interface DevServer {
   /** The same for as long as it runs. */
@@ -917,6 +928,7 @@ export class FamilyFeed {
   stop(_key: string): Promise<void> { return no(); }
   mergeBack(): Promise<void> { return no(); }
   disconnect(): Promise<void> { return no(); }
+  static restart(_server: string, _thread: string): Promise<void> { return no(); }
   dispose() {}
 }
 
@@ -931,5 +943,14 @@ export class AgentsFeed {
   complete(): Promise<void> { return no(); }
   toggle(_key: string, _open: boolean) {}
   stop(_key: string): Promise<void> { return no(); }
+  dispose() {}
+}
+
+/** Follows what a chat is to the one it belongs to. */
+export class SideThreadFeed {
+  constructor(_server: string, _thread: string) {}
+  now(): SideThread | null { return null; }
+  onChange(_listener: (state: SideThread | null) => void): () => void { return () => {}; }
+  stop(): Promise<void> { return no(); }
   dispose() {}
 }

@@ -102,3 +102,12 @@ test("a thread starts on the branch of a pull request, in a worktree of its own"
   await app.waitUntil(() => !app.shows("label:Pull request"));
   expect(app.shows("role:group[Where the chat starts]")).toBe(true);
 });
+
+test("deleting a thread asks once more about a worktree nobody else uses", async () => {
+  const app = await start();
+  await app.rightClick("role:button[Refactor the event queue]");
+  await app.press("role:menuitem[Delete…]");
+  await app.press("role:alertdialog >> role:button[Delete]");
+  await app.press("role:alertdialog[Delete the worktree too?] >> role:button[Keep worktree]");
+  await app.waitFor("role:button[Refactor the event queue]", { state: "gone" });
+});

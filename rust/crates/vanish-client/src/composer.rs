@@ -52,7 +52,9 @@ pub use models::{
     can_switch_to, default_runtime_mode, default_selection, favorites, providers,
     wire as wire_selection,
 };
-pub(crate) use models::{REASONING_IDS, continues, last_begun, provider_label, workspace};
+pub(crate) use models::{
+    REASONING_IDS, continues, find_model, last_begun, provider, provider_label, workspace,
+};
 pub use notices::{Action, Detail, Notice, Tone, blocked, notices};
 pub use queue::{QueuedMessage, SendNow, queue, send_now};
 pub use records::{
@@ -75,6 +77,7 @@ pub use suggest::{
     suggest_threads,
 };
 pub use turn::{StopPress, Turn, TurnPhase, turn};
+pub(crate) use turn::{active_run, session};
 pub use upload::{Upload, remove_upload, upload};
 pub use visible_text::{TextMark, VisibleText, visible_text};
 pub use wire::Reply;
