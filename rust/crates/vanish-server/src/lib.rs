@@ -20,7 +20,6 @@ mod files_door;
 mod host;
 mod ids;
 mod intake;
-mod lifecycle;
 #[cfg(unix)]
 mod login;
 mod logs;

@@ -14,8 +14,8 @@ use vanish_contracts::{
     ReviewBranchCommitsInput, ReviewDiffFileContentsInput, ReviewDiffPreviewInput,
     SourceControlProviderError, SourceControlProviderKind, ThreadEnvMode, VcsCreateRefInput,
     VcsCreateWorktreeInput2, VcsInitError, VcsInitInput, VcsListRefsInput, VcsPullInput,
-    VcsRefreshStatusInput, VcsRemoveWorktreeInput, VcsStatusInput, VcsStatusSubscriptionInput,
-    VcsSwitchRefInput, methods as m,
+    VcsRefreshStatusInput, VcsRemoveWorktreeInput, VcsStatusSubscriptionInput, VcsSwitchRefInput,
+    methods as m,
 };
 use vanish_core::model::SettingsSource as _;
 use vanish_git::branches::{CreateRefInput, CreateRefResult, SwitchRefInput, SwitchRefResult};
@@ -188,32 +188,6 @@ pub(super) async fn status(
     while let Some(event) = events.next().await {
         out.send(&event).await?;
     }
-    Ok(())
-}
-
-pub(super) async fn branch(
-    server: Arc<Server>,
-    input: VcsStatusInput,
-    mut out: Out<m::SubscribeVcsBranch>,
-) -> Result<(), End<StatusError>> {
-    let mut events = server
-        .source
-        .broadcaster
-        .stream_branch_status(&input.cwd)
-        .await
-        .map_err(End::Failed)?;
-    while let Some(event) = events.next().await {
-        out.send(&event).await?;
-    }
-    Ok(())
-}
-
-pub(super) async fn refresh_branch(
-    server: Arc<Server>,
-    input: VcsStatusInput,
-) -> Result<(), StatusError> {
-    let source = &server.source;
-    source.broadcaster.refresh_branch_status(&input.cwd).await?;
     Ok(())
 }
 

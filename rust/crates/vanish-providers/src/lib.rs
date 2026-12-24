@@ -20,7 +20,6 @@ pub mod install;
 pub mod instances;
 pub mod maintenance;
 pub mod models;
-mod plan;
 mod process;
 #[cfg(test)]
 mod recorded;

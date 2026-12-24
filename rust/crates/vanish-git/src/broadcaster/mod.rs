@@ -21,9 +21,9 @@ use crate::status::{
 };
 
 use head_watch::HeadWatch;
-use subscribe::{BranchMailbox, Mailbox, Poller};
+use subscribe::{Mailbox, Poller};
 
-pub use subscribe::{BranchSubscription, StatusSubscription};
+pub use subscribe::StatusSubscription;
 
 const CACHE_CAPACITY: usize = 256;
 const BRANCH_CHANGES_CAPACITY: usize = 256;
@@ -70,7 +70,6 @@ struct State {
     clock: u64,
     subscribers: HashMap<PathBuf, Vec<Arc<Mailbox>>>,
     branches: HashMap<PathBuf, Branch>,
-    branch_subscribers: HashMap<PathBuf, Vec<Arc<BranchMailbox>>>,
     observation: u64,
     /// Subscribers and reads that show Changes totals.
     totals_demand: HashMap<PathBuf, usize>,
@@ -224,11 +223,6 @@ impl<H: StatusHost> Broadcaster<H> {
             .values()
             .flatten()
             .for_each(|mailbox| mailbox.close());
-        state
-            .branch_subscribers
-            .values()
-            .flatten()
-            .for_each(|mailbox| mailbox.close());
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -271,9 +265,6 @@ impl<H: StatusHost> Broadcaster<H> {
             is_repo,
             observation,
         };
-        for mailbox in state.branch_subscribers.get(cwd).into_iter().flatten() {
-            mailbox.push(branch.ref_name.clone(), branch.is_repo);
-        }
         let _ = self
             .inner
             .branch_changes

@@ -53,8 +53,7 @@ impl Accounts for ServerAccounts {
                 settings: settings.map_err(|error| error.to_string())?,
             })
         } else if let Some(codex) = account.codex() {
-            let launch = codex.ready(cwd).await;
-            Program::Codex(launch.map_err(|error| error.to_string())?)
+            Program::Codex(codex.launch(cwd))
         } else if let Some(agy) = account.antigravity() {
             let unusable = || "This Antigravity account cannot be started.".to_owned();
             Program::Antigravity(Antigravity {

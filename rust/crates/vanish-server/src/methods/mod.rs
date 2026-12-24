@@ -77,7 +77,6 @@ pub(crate) fn call(
         Method::ToolsList => one!(ToolsList, tools::list),
         Method::ServerGetConfig => one!(ServerGetConfig, config::get),
         Method::SubscribeServerConfig => many!(SubscribeServerConfig, config::subscribe),
-        Method::SubscribeServerLifecycle => many!(SubscribeServerLifecycle, config::lifecycle),
         Method::ServerGetSettings => one!(ServerGetSettings, config::settings),
         Method::ServerUpdateSettings => one!(ServerUpdateSettings, config::update_settings),
         Method::ServerUpsertKeybinding => one!(ServerUpsertKeybinding, config::upsert_keybinding),
@@ -104,8 +103,6 @@ pub(crate) fn call(
             own!(ServerReportClientActivity, git::report_activity)
         }
         Method::SubscribeVcsStatus => many!(SubscribeVcsStatus, git::status),
-        Method::SubscribeVcsBranch => many!(SubscribeVcsBranch, git::branch),
-        Method::VcsRefreshBranch => one!(VcsRefreshBranch, git::refresh_branch),
         Method::VcsRefreshStatus => one!(VcsRefreshStatus, git::refresh_status),
         Method::VcsPull => one!(VcsPull, git::pull),
         Method::VcsListRefs => one!(VcsListRefs, git::list_refs),
@@ -130,25 +127,17 @@ pub(crate) fn call(
             sink,
             move |input, out| terminals::attach(connection, input, out),
         )),
-        Method::TerminalObserve => many!(TerminalObserve, terminals::observe),
         Method::TerminalWrite => own!(TerminalWrite, terminals::write),
         Method::TerminalResize => own!(TerminalResize, terminals::resize),
         Method::TerminalClear => one!(TerminalClear, terminals::clear),
         Method::TerminalClose => one!(TerminalClose, terminals::close),
         Method::SubscribeTerminalMetadata => many!(SubscribeTerminalMetadata, terminals::metadata),
-        Method::SourceControlLookupRepository => {
-            one!(SourceControlLookupRepository, source_control::lookup)
-        }
-        Method::SourceControlCloneRepository => {
-            one!(SourceControlCloneRepository, source_control::clone)
-        }
         Method::SubscribeProjectClones => many!(SubscribeProjectClones, source_control::clones),
         Method::ProjectCloneCancel => one!(ProjectCloneCancel, source_control::cancel_clone),
         Method::ProjectCloneRetry => one!(ProjectCloneRetry, source_control::retry_clone),
         Method::ServerGetUsageSummary => one!(ServerGetUsageSummary, usage::summary),
         Method::ServerRefreshUsageRates => one!(ServerRefreshUsageRates, usage::refresh_rates),
         Method::WorkflowsSubscribe => many!(WorkflowsSubscribe, automation::runs),
-        Method::WorkflowsCounts => many!(WorkflowsCounts, automation::counts),
         Method::WorkflowsGet => one!(WorkflowsGet, automation::run),
         Method::WorkflowsAnswer => one!(WorkflowsAnswer, automation::answer),
         Method::WorkflowsResume => one!(WorkflowsResume, automation::resume),
@@ -197,9 +186,6 @@ pub(crate) fn call(
         }
         Method::ShellOpenInEditor => one!(ShellOpenInEditor, machine::open_in_editor),
         Method::ServerGetHostResources => one!(ServerGetHostResources, machine::resources),
-        Method::ServerGetProcessDiagnostics => {
-            one!(ServerGetProcessDiagnostics, machine::diagnostics)
-        }
         Method::ServerGetProcessResourceHistory => {
             one!(ServerGetProcessResourceHistory, machine::process_history)
         }
@@ -246,10 +232,6 @@ pub(crate) fn call(
         Method::GetNativeChildWork => one!(GetNativeChildWork, orchestration::native_child_work),
         Method::GetTurnDiff => one!(GetTurnDiff, orchestration::turn_diff),
         Method::GetFullThreadDiff => one!(GetFullThreadDiff, orchestration::thread_diff),
-        Method::GetWorkflowScript => one!(GetWorkflowScript, orchestration::workflow_script),
-        Method::GetWorktreeThreadIds => {
-            one!(GetWorktreeThreadIds, orchestration::worktree_threads)
-        }
         Method::SecretsAnswerRequest => one!(SecretsAnswerRequest, secrets::answer),
         Method::SecretsStorePasted => one!(SecretsStorePasted, secrets::store_pasted),
         Method::ServerRefreshProviders => one!(ServerRefreshProviders, providers::refresh),
@@ -267,14 +249,10 @@ pub(crate) fn call(
         Method::ProviderAuthComplete => one!(ProviderAuthComplete, providers::complete_sign_in),
         Method::ProviderAuthRespond => one!(ProviderAuthRespond, providers::respond_to_sign_in),
         Method::ProviderAuthCancel => one!(ProviderAuthCancel, providers::cancel_sign_in),
-        Method::ProviderAuthRemoveMethod => {
-            one!(ProviderAuthRemoveMethod, providers::remove_sign_in_method)
-        }
         Method::ProviderAuthLogout => one!(ProviderAuthLogout, providers::sign_out),
         Method::ProviderAuthSubscribe => many!(ProviderAuthSubscribe, providers::sign_in_states),
         Method::ProviderInstallStart => one!(ProviderInstallStart, providers::start_install),
         Method::ProviderInstallCancel => one!(ProviderInstallCancel, providers::cancel_install),
-        Method::ProviderInstallRemove => one!(ProviderInstallRemove, providers::remove_install),
         Method::ProviderInstallSubscribe => {
             many!(ProviderInstallSubscribe, providers::install_states)
         }

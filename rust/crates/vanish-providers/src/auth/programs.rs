@@ -16,12 +16,10 @@ use super::{Answer, Context};
 use crate::antigravity::AntigravityAccount;
 use crate::claude::ClaudeAccount;
 use crate::codex::CodexAccount;
-use crate::plan::Plan;
 use crate::registry::{Account, Kind};
 
 const CODEX_SIGN_OUT_LIMIT: Duration = Duration::from_secs(30);
 const CODEX_FAILED: &str = "Codex could not finish ChatGPT sign-in. Start again.";
-const OTHER_ACCOUNT: &str = "chatgpt-change-account";
 const MAX_LINK: usize = 16 * 1024;
 
 fn method(
@@ -32,8 +30,6 @@ fn method(
 ) -> ProviderAuthMethod {
     ProviderAuthMethod {
         id: id.to_owned(),
-        account_email: None,
-        can_remove: None,
         name: name.to_owned(),
         description: description.map(str::to_owned),
         r#type: kind,
@@ -60,15 +56,6 @@ pub(super) fn methods(kind: &Kind) -> Option<Vec<ProviderAuthMethod>> {
                 "sso",
                 "Single sign-on",
                 Some("Use your organization's SSO."),
-                Agent,
-            ),
-        ]),
-        Kind::Codex(codex) if codex.plan().is_some() => Some(vec![
-            method("chatgpt", "Sign in with ChatGPT", None, Agent),
-            method(
-                OTHER_ACCOUNT,
-                "Use a different ChatGPT account",
-                Some("Register a connection for another ChatGPT account."),
                 Agent,
             ),
         ]),
@@ -108,9 +95,6 @@ pub(super) async fn sign_out(account: &Account) -> Result<&'static str, String> 
                 .map_err(|error| error.to_string())
         }
         Kind::Codex(codex) => {
-            if let Some(plan) = codex.plan() {
-                return plan.sign_out().await;
-            }
             let work = async {
                 let (codex, _events) = open_codex(codex).await?;
                 codex.logout().await.map_err(|error| {
@@ -200,18 +184,6 @@ async fn open_codex(account: &CodexAccount) -> Result<(Codex, Events), String> {
         })
 }
 
-/// OpenAI's page returns to an address on this machine, so only a browser here can finish.
-async fn sign_in_plan(plan: &Plan, method: &str, context: &Context<'_>) -> Result<(), String> {
-    if !context.here {
-        return Err("Sign in with ChatGPT in Vanish on the computer that runs the server. From here, use a provider account that signs in to Codex itself.".to_owned());
-    }
-    let attempt = plan.begin(method == OTHER_ACCOUNT).await?;
-    context.ask(browser(attempt.url().to_owned()));
-    let result = plan.finish(attempt).await;
-    context.verifying();
-    result
-}
-
 fn browser(url: String) -> Interaction {
     Interaction::Browser(ProviderAuthInteractionBrowser {
         r#type: Default::default(),
@@ -228,9 +200,6 @@ async fn sign_in_codex(
     method: &str,
     context: &mut Context<'_>,
 ) -> Result<(), String> {
-    if let Some(plan) = account.plan() {
-        return sign_in_plan(plan, method, context).await;
-    }
     let (codex, mut events) = open_codex(account).await?;
     if method == "apiKey" {
         codex_api_key(&codex, &mut events, context).await?;

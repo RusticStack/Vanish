@@ -288,7 +288,6 @@ async fn retries_wait_their_delay_and_a_failure_pauses_until_resumed() {
     assert_eq!(home.log().len(), 2);
     assert!(paused.run.detail.unwrap().contains("code 7"));
     assert!(paused.run.resumes_at.is_some());
-    assert_eq!(workflows.counts().await.unwrap().needs_you, 1.0);
     std::fs::write(home.file("ready"), "").unwrap();
     home.clock.advance(Duration::from_secs(3600));
     workflows.run_due().await;

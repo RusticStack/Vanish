@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use indexmap::IndexMap;
 use vanish_contracts::{
-    ServerProvider, ServerProviderAuthStatus, ServerProviderAvailability,
-    ServerProviderUsageLimits, ServerProviderUsageLimitsUnavailableReason as Reason,
-    ServerProviderUsageWindow, UsageLimitWindowKind as Kind,
+    ServerProvider, ServerProviderAvailability, ServerProviderUsageLimits,
+    ServerProviderUsageLimitsUnavailableReason as Reason, ServerProviderUsageWindow,
+    UsageLimitWindowKind as Kind,
 };
 
 use super::report::{ServerRow, ServerTone, Standing};
@@ -47,8 +47,6 @@ pub struct LimitAccount {
     /// Resets the vendor has granted and that are not used yet.
     pub resets: u64,
     pub resets_expire_at: Option<i64>,
-    /// The vendor's own page with its usage: label and address.
-    pub page: Option<(String, String)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -185,8 +183,6 @@ fn account(
         .as_deref()
         .map(str::trim)
         .filter(|name| !name.is_empty());
-    let page = limits.external_usage.as_ref();
-    let page = page.filter(|_| provider.auth.status == ServerProviderAuthStatus::Authenticated);
     let resets = limits.reset_credits.as_ref();
     LimitAccount {
         key,
@@ -202,7 +198,6 @@ fn account(
         needs_access: limits.needs_usage_access.is_some(),
         resets: resets.map_or(0, |resets| resets.available_count),
         resets_expire_at: resets.and_then(|resets| millis(resets.next_expires_at.as_deref()?)),
-        page: page.map(|page| (page.label.clone(), page.url.clone())),
     }
 }
 
@@ -276,11 +271,9 @@ fn rank(account: &LimitAccount) -> u8 {
 
 /// An account without limits and without a word about it is no row.
 fn says_nothing(limits: &ServerProviderUsageLimits) -> bool {
-    let unavailable = limits.unavailable.as_ref();
-    limits.external_usage.is_none()
-        && unavailable.is_some_and(|unavailable| {
-            unavailable.reason == Reason::Unsupported && unavailable.message.is_none()
-        })
+    limits.unavailable.as_ref().is_some_and(|unavailable| {
+        unavailable.reason == Reason::Unsupported && unavailable.message.is_none()
+    })
 }
 
 /// The accounts of the picked servers, of all for none.

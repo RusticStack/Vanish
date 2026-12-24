@@ -232,7 +232,7 @@ fn a_saved_secret_is_never_shown_and_stays_until_it_is_replaced() {
 
 #[test]
 fn a_change_keeps_what_the_page_does_not_show() {
-    let config = json!({"setupMode": "existing", "homePath": "~/.codex", "customModels": ["own"], "enabled": false});
+    let config = json!({"homePath": "~/.codex", "customModels": ["own"], "enabled": false});
     let mut server = Server::new(json!({"providerInstances": {
         "codex_a": {"driver": "codex", "accentColor": "#ff0000", "usageAccess": "denied", "config": config},
     }}));
@@ -255,7 +255,7 @@ fn a_change_keeps_what_the_page_does_not_show() {
     assert_eq!(started["enabled"], true);
     assert_eq!(
         started["config"],
-        json!({"setupMode": "existing", "customModels": ["own"], "binaryPath": "codex2"})
+        json!({"customModels": ["own"], "binaryPath": "codex2"})
     );
 
     server.change(

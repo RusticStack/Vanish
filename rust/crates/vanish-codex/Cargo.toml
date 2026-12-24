@@ -8,20 +8,16 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-aws-lc-rs = "1"
-base64 = "0.23.1"
-jiff = { version = "1.1", features = ["serde"] }
+jiff = "1.1"
 regex-lite = "0.1"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
 thiserror = "2.0"
-tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "sync", "time"] }
-ureq = { version = "3.6", default-features = false, features = ["rustls"] }
+tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "sync", "time"] }
 vanish-terminal = { path = "../vanish-terminal" }
 
 [target.'cfg(windows)'.dependencies]
 junction = "2.1"
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
 
 [dev-dependencies]
 tempfile = "3.27"

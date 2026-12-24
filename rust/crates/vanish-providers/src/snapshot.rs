@@ -49,8 +49,6 @@ pub(crate) fn auth(status: Auth) -> ServerProviderAuth {
         r#type: None,
         label: None,
         email: None,
-        subscription_sharing: None,
-        profile_id: None,
         workspace_id: None,
         endpoint: None,
         endpoint_unknown: None,
@@ -91,7 +89,6 @@ pub(crate) fn blank(
             can_install: false,
             documentation_url: None,
         }),
-        runtime_paths: None,
         enabled: true,
         installed: false,
         version: None,
@@ -287,9 +284,7 @@ fn retains_models(previous: &ServerProvider, next: &ServerProvider) -> bool {
 /// A new check, completed with what the previous one knew.
 #[must_use]
 pub fn merge(previous: Option<&ServerProvider>, mut next: ServerProvider) -> ServerProvider {
-    let Some(previous) = previous
-        .filter(|previous| previous.auth.subscription_sharing == next.auth.subscription_sharing)
-    else {
+    let Some(previous) = previous else {
         return next;
     };
     let signed_out = next.auth.status == Auth::Unauthenticated;
@@ -387,7 +382,6 @@ pub fn hydrate(fallback: ServerProvider, cached: ServerProvider) -> ServerProvid
         || cached.driver != fallback.driver
         || !fallback.enabled
         || !cached.enabled
-        || cached.auth.subscription_sharing != fallback.auth.subscription_sharing
     {
         return fallback;
     }
@@ -399,13 +393,6 @@ pub fn hydrate(fallback: ServerProvider, cached: ServerProvider) -> ServerProvid
         .filter(|model| !model.is_custom && !models.iter().any(|known| known.slug == model.slug))
         .collect();
     models.extend(added);
-    if fallback.auth.subscription_sharing == Some(true) {
-        for model in &mut models {
-            if model.supports_audio_input == Some(true) {
-                model.supports_audio_input = Some(false);
-            }
-        }
-    }
     ServerProvider {
         models,
         installed: cached.installed,

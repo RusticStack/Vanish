@@ -93,27 +93,6 @@ fn field_groups(
                     }
                 }
             }
-            (section @ ("easDeviceHosts" | "simlockDeviceHosts"), Value::Array(hosts)) => {
-                // Separate prefixes: an Expo and a Simlock host may share an id.
-                let (prefix, field): (_, &[&str]) = if section == "easDeviceHosts" {
-                    ("device-host", &["accessToken"])
-                } else {
-                    ("simlock-device-host", &["agentToken"])
-                };
-                for host in hosts {
-                    let Some(host) = host.as_object_mut() else {
-                        continue;
-                    };
-                    let id = host
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned();
-                    visit(host, field, &|field, server| {
-                        format!("{prefix}-{}-{}{}", enc(&id), enc(field), suffix(server))
-                    });
-                }
-            }
             _ => {}
         }
     }
@@ -289,32 +268,16 @@ pub fn without_redirected(current: &Value, next: &Value) -> Value {
         }
         None => url.clone(),
     };
-    let rebind = |entry: &mut Value, previous: &Value, secret: &str, url: &str| {
-        let kept = entry[secret] == REDACTED;
-        if previous.is_object() && kept && destination(&previous[url]) != destination(&entry[url]) {
-            entry[secret] = "".into();
-        }
-    };
     let mut next = next.clone();
     let generators = next.get_mut("textGenerators");
     let generators = generators.and_then(Value::as_object_mut);
     for (id, generator) in generators.into_iter().flatten() {
-        rebind(
-            generator,
-            &current["textGenerators"][id],
-            "apiKey",
-            "baseUrl",
-        );
-    }
-    let hosts = next
-        .get_mut("simlockDeviceHosts")
-        .and_then(Value::as_array_mut);
-    for host in hosts.into_iter().flatten() {
-        let previous = current["simlockDeviceHosts"]
-            .as_array()
-            .and_then(|hosts| hosts.iter().find(|previous| previous["id"] == host["id"]));
-        if let Some(previous) = previous {
-            rebind(host, previous, "agentToken", "gatewayUrl");
+        let previous = &current["textGenerators"][id];
+        if previous.is_object()
+            && generator["apiKey"] == REDACTED
+            && destination(&previous["baseUrl"]) != destination(&generator["baseUrl"])
+        {
+            generator["apiKey"] = "".into();
         }
     }
     next

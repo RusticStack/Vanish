@@ -566,35 +566,6 @@ pub struct TerminalMetadataStreamEventRemove {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Read)]
 #[serde(rename_all = "camelCase")]
-pub struct TerminalObserveInput {
-    #[serde(deserialize_with = "de_string")]
-    pub thread_id: String,
-    #[serde(deserialize_with = "de_string_2")]
-    pub terminal_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub supports_snapshot_sequence_state: Option<bool>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64"
-    )]
-    pub max_history_bytes: Option<u64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_u64"
-    )]
-    pub after_sequence: Option<u64>,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "de_option_string"
-    )]
-    pub session_generation: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Read)]
-#[serde(rename_all = "camelCase")]
 pub struct TerminalOpenInput {
     #[serde(deserialize_with = "de_string")]
     pub thread_id: String,

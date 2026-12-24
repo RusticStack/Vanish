@@ -36,7 +36,7 @@ impl Drop for Connection {
 impl Service for Connection {
     fn pacing(&self, tag: &str) -> Pacing {
         match Method::from_name(tag) {
-            Some(Method::TerminalAttach | Method::TerminalObserve) => Pacing::Bytes,
+            Some(Method::TerminalAttach) => Pacing::Bytes,
             Some(Method::SubscribeServerConfig) => Pacing::Pipelined,
             _ => self.server.core.streams.pacing(tag),
         }

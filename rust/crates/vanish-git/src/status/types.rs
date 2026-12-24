@@ -215,14 +215,6 @@ pub enum StatusEvent {
     RemoteUpdated { remote: Option<RemoteStatus> },
 }
 
-/// `VcsBranchStatus`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BranchStatus {
-    pub ref_name: Option<String>,
-    pub is_repo: bool,
-}
-
 /// `VcsStatusSubscriptionInput`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
