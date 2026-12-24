@@ -5,6 +5,7 @@ export * from "./files";
 export * from "./native";
 export * from "./settings";
 export * from "./accounts";
+export * from "./sidebar";
 export * from "./terminal";
 export * from "./types";
 import type { DiagnosticsModule } from "./types";

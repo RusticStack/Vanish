@@ -2,11 +2,11 @@
 // and its way back after.
 import { signal, untracked } from "nsh";
 import { chatKey, client, confirm, currentChat, findThread, navigate, setting, type ChatRef } from "../../shell/api";
+import { openPalette } from "../../shell/Palette";
 import { toast } from "../../ui";
-import { sidebarData, type Action } from "./data";
+import { sidebarData, type Action, type Verb } from "./data";
+import { rowsWillMove } from "./motion";
 import { clearSelection, scoped } from "./state";
-
-type Verb = Action["do"];
 
 const failures: Partial<Record<Verb, string>> = {
   pin: "Failed to pin thread",
@@ -27,32 +27,23 @@ const failures: Partial<Record<Verb, string>> = {
 /** The threads leave the part of the list one works in. */
 const parks = new Set<Verb>(["settle", "snooze", "archive", "delete"]);
 
-export interface Undo {
-  words: string;
-  chats: readonly ChatRef[];
-  back: Action;
-}
-
-const undoable: Partial<Record<Verb, { word: string; back: Action }>> = {
-  settle: { word: "Settled", back: { do: "unsettle" } },
-  snooze: { word: "Snoozed", back: { do: "wake" } },
-  unpin: { word: "Unpinned", back: { do: "pin" } },
-  archive: { word: "Archived", back: { do: "unarchive" } },
-};
+/** What can be taken back, in the words of the notice. */
+const undoable: Partial<Record<Verb, string>> = { settle: "Settled", snooze: "Snoozed", unpin: "Unpinned", archive: "Archived" };
 
 const UNDO_FOR = 10_000;
-export const lastUndo = signal<Undo | null>(null);
+/** The words of the last action while it can be taken back. */
+export const lastUndo = signal<string | null>(null);
 let undoTimer: number | null = null;
 
-function offerUndo(undo: Undo | null) {
+function offerUndo(words: string | null) {
   if (undoTimer !== null) clearTimeout(undoTimer);
-  undoTimer = undo ? setTimeout(() => lastUndo.set(null), UNDO_FOR) : null;
-  lastUndo.set(undo);
+  undoTimer = words ? setTimeout(() => lastUndo.set(null), UNDO_FOR) : null;
+  lastUndo.set(words);
 }
 
-async function agreed(chats: readonly ChatRef[], verb: Verb): Promise<boolean> {
+async function agreed(chats: ChatRef[], verb: Verb): Promise<boolean> {
   const count = chats.length;
-  const named = () => `“${untracked(() => sidebarData().menu(chats).title)}”`;
+  const named = () => `“${untracked(() => sidebarData().menu(chats)?.title ?? "")}”`;
   if (verb === "delete" && (setting("confirmThreadDelete") || count > 1)) {
     return confirm({
       title: count > 1 ? `Delete ${count} threads?` : `Delete ${named()}?`,
@@ -70,38 +61,53 @@ async function agreed(chats: readonly ChatRef[], verb: Verb): Promise<boolean> {
   return true;
 }
 
-export async function act(chats: readonly ChatRef[], action: Action, quiet = false) {
-  if (chats.length === 0 || !(await agreed(chats, action.do))) return;
+const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export async function act(chats: ChatRef[], action: Action) {
+  if (chats.length === 0 || !(await agreed(chats, action.verb))) return;
   const open = untracked(currentChat);
-  const leaves = parks.has(action.do) && open !== null && chats.some((chat) => chatKey(chat) === chatKey(open));
+  const leaves = parks.has(action.verb) && open !== null && chats.some((chat) => chatKey(chat) === chatKey(open));
   const next = leaves ? untracked(() => sidebarData().next(chats)) : null;
+  rowsWillMove();
   const done = sidebarData().run(chats, action);
   clearSelection();
   if (leaves) {
     if (next) navigate({ name: "chat", chat: next });
     else newThread();
   }
-  const way = undoable[action.do];
-  if (way && !quiet) offerUndo({ words: chats.length > 1 ? `${way.word} ${chats.length}` : way.word, chats, back: way.back });
+  const past = undoable[action.verb];
+  if (past) offerUndo(chats.length > 1 ? `${past} ${chats.length}` : past);
   try {
     await done;
   } catch (error) {
-    if (way && !quiet) offerUndo(null);
-    toast({ type: "error", title: failures[action.do] ?? "The change was not saved", description: error instanceof Error ? error.message : String(error) });
+    if (past) offerUndo(null);
+    toast({ type: "error", title: failures[action.verb] ?? "The change was not saved", description: words(error) });
   }
 }
 
-export function undo() {
-  const last = untracked(lastUndo);
-  if (!last) return;
+export async function undo() {
+  if (untracked(lastUndo) === null) return;
   offerUndo(null);
-  void act(last.chats, last.back, true);
+  rowsWillMove();
+  try {
+    await sidebarData().undo();
+  } catch (error) {
+    toast({ type: "error", title: "Failed to undo", description: words(error) });
+  }
 }
 
 export function openThread(chat: ChatRef) {
   clearSelection();
   navigate({ name: "chat", chat });
   client().markRead(chat);
+}
+
+/** A new chat in the one project there is or that is shown; with several the palette asks. */
+export function newThreadIn() {
+  const projects = untracked(() => (scoped().length > 0 ? scoped() : sidebarData().projects()));
+  const only = projects.length === 1 ? projects[0]!.members[0] : undefined;
+  if (only) navigate({ name: "draft", server: only.server, projectId: only.id });
+  else openPalette("new-thread");
 }
 
 /** A new chat where the user is: the one project shown, else the open chat's, else the first. */

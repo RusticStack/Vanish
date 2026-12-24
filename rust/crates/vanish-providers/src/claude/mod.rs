@@ -307,6 +307,10 @@ impl ClaudeAccount {
         self.account.continuation_key()
     }
 
+    pub(crate) fn own_folder(&self) -> Option<PathBuf> {
+        self.account.config_dir.clone()
+    }
+
     /// The folder whose sign-in the account uses.
     #[must_use]
     pub fn sign_in_folder(&self) -> PathBuf {
