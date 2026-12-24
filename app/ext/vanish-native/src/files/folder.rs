@@ -69,7 +69,7 @@ struct Shared {
     status: RefCell<Option<(String, Hearing)>>,
     chat: RefCell<Option<Listening>>,
     lists: RefCell<Option<Listening>>,
-    listeners: Rc<Listeners>,
+    listeners: Listeners,
 }
 
 /// Follows where a chat works; without a chat, where a new one of the project would.
@@ -88,7 +88,7 @@ impl ChatFolder {
             status: RefCell::default(),
             chat: RefCell::default(),
             lists: RefCell::default(),
-            listeners: Rc::default(),
+            listeners: Listeners::default(),
         }))
     }
 
@@ -98,9 +98,9 @@ impl ChatFolder {
     }
 
     /// Hears that it changed.
-    pub fn on_change(&self, listener: Callback<()>) -> Stop {
+    pub fn on_change(&self, listener: Callback<()>) {
         self.0.follow();
-        self.0.listeners.add(listener)
+        self.0.listeners.add(listener);
     }
 }
 

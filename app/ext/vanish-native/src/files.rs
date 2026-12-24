@@ -15,9 +15,8 @@ use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
 use nsh_core::prelude::*;
 use vanish_client::ServerKey;
-use vanish_client::contracts::{AssetCreateUrlInput, AssetResource, methods};
+use vanish_client::contracts::AssetResource;
 
-use crate::ask::ask;
 use crate::live;
 
 pub fn register(registry: &mut Registry) {
@@ -40,21 +39,34 @@ fn small(count: usize) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wanted {
+    /// To show it from its address, which only pictures, sounds and the like have.
+    View,
+    Bytes,
+}
+
 /// The resource a file of a folder is, whether a chat works there or not.
-fn resource(folder: &str, path: &str) -> Result<AssetResource, String> {
-    let resource =
+fn resource(folder: &str, path: &str, wanted: Wanted) -> Result<AssetResource, String> {
+    let mut resource =
         serde_json::json!({ "_tag": "draft-workspace-file", "cwd": folder, "path": path });
+    if wanted == Wanted::Bytes {
+        resource["disposition"] = "attachment".into();
+    }
     serde_json::from_value(resource).map_err(|error| error.to_string())
 }
 
 /// Where a file of a folder can be loaded from, for a while.
-async fn address(server: &ServerKey, folder: &str, path: &str) -> Result<String, String> {
-    let resource = resource(folder, path)?;
+async fn address(
+    server: &ServerKey,
+    folder: &str,
+    path: &str,
+    wanted: Wanted,
+) -> Result<String, String> {
     if crate::Live::fixtures() {
-        let input = AssetCreateUrlInput { resource };
-        let answer = ask::<methods::AssetsCreateUrl>(server, &input).await?;
-        return Ok(answer.relative_url);
+        return invented::address(folder, path);
     }
+    let resource = resource(folder, path, wanted)?;
     let address = live::command(|client| client.asset_address(server.clone(), resource)).await?;
     Ok(address.url)
 }
@@ -71,7 +83,7 @@ async fn bytes_up_to(
     path: &str,
     most: u64,
 ) -> Result<Option<Vec<u8>>, String> {
-    let url = address(server, folder, path).await?;
+    let url = address(server, folder, path, Wanted::Bytes).await?;
     // Only the invented projects answer like this.
     if let Some((_, data)) = url
         .strip_prefix("data:")

@@ -20,7 +20,7 @@ const END: char = '\u{E002}';
 const HIDDEN: u32 = 0xE100;
 
 /// Context the user attached to a message.
-const CONTEXT: &str = "t3-context://v1/";
+const CONTEXT: &str = "vanish-context://v1/";
 
 /// Files a name alone stands for, though it has no ending.
 const NAMES: [&str; 6] = [
@@ -814,14 +814,14 @@ mod tests {
                 &["file|a.rs · one|one/a.rs", "file|a.rs · two|two/a.rs"],
             ),
             (
-                "Look at [Terminal 1](t3-context://v1/terminal/7) now",
-                &["terminal|Terminal 1|t3-context://v1/terminal/7"],
+                "Look at [Terminal 1](vanish-context://v1/terminal/7) now",
+                &["terminal|Terminal 1|vanish-context://v1/terminal/7"],
             ),
             (
-                r"See [Fix \*the\* C:&#92;parser](vanish-thread://v2/home/thread%3A1) or <t3-thread://v1/7>.",
+                r"See [Fix \*the\* C:&#92;parser](vanish-thread://v2/home/thread%3A1) or <vanish-thread://v1/7>.",
                 &[
                     r"chat|Fix *the* C:\parser|vanish-thread://v2/home/thread%3A1",
-                    "chat||t3-thread://v1/7",
+                    "chat||vanish-thread://v1/7",
                 ],
             ),
             ("See [x](vanish-thread://v3/a/b) and <b>.", &[]),
@@ -859,7 +859,7 @@ mod tests {
     fn a_line_keeps_the_words_of_its_links() {
         for (text, words) in [
             (
-                "Fix [it](a.md) and ![shot](t3-context://v1/image/1)",
+                "Fix [it](a.md) and ![shot](vanish-context://v1/image/1)",
                 "Fix it and shot",
             ),
             ("[ ] open [x\\_y](<a b.md>)", "[ ] open x_y"),

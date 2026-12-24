@@ -99,6 +99,10 @@ pub(super) struct Continuation {
     pub input: Arc<TurnInput>,
     /// Stop asked for the run to end instead.
     pub stopped: bool,
+    /// Gives up the next turn's preparation when Stop comes before it was sent.
+    pub cancel: Option<oneshot::Sender<()>>,
+    /// A Stop that timed out: interrupt the next turn as soon as it exists.
+    pub interrupt_next: bool,
     /// Calls that wait for the next turn; dropped with the continuation.
     pub waiters: Vec<oneshot::Sender<()>>,
 }
@@ -582,6 +586,8 @@ impl State {
             retry: retry.clone(),
             input: Arc::clone(&input),
             stopped: false,
+            cancel: None,
+            interrupt_next: false,
             waiters: Vec::new(),
         });
         let mut finish = Finish::new(TurnStatus::Failed, turn.failed_at.unwrap_or(now));
@@ -591,6 +597,35 @@ impl State {
     }
 
     /// The continuation could not start: the run ends with the failed turn.
+    /// Ends a retry that has no native turn yet.
+    pub(super) fn drop_continuation(&mut self, token: u64, cause: &str) {
+        let Some(continuation) = self
+            .sessions
+            .get_mut(&token)
+            .and_then(|session| session.turns.continuation.as_mut())
+        else {
+            return;
+        };
+        continuation.stopped = true;
+        if let Some(cancel) = continuation.cancel.take() {
+            // Nobody listens once the preparation ended by itself.
+            let _ = cancel.send(());
+        }
+        let (turn_id, retry) = (continuation.turn_id.clone(), continuation.retry.clone());
+        self.continuation_failed(token, &turn_id, &retry, cause);
+    }
+
+    /// Stop gave up waiting for a retry that was sent: its turn is interrupted once it exists.
+    pub(super) fn stop_next_turn(&mut self, token: u64) {
+        if let Some(continuation) = self
+            .sessions
+            .get_mut(&token)
+            .and_then(|session| session.turns.continuation.as_mut())
+        {
+            continuation.interrupt_next = true;
+        }
+    }
+
     pub(super) fn continuation_failed(
         &mut self,
         token: u64,

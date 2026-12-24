@@ -33,7 +33,7 @@ pub use bridge::Element;
 pub(crate) use bridge::{Argument, Handle};
 pub use error::PageError;
 pub(crate) use events::{Attached, Detached, ended};
-pub use events::{Dialog, Observer, PageEvent};
+pub use events::{Dialog, NewWindow, Observer, PageEvent};
 pub use files::Chooser;
 pub use keyboard::{Keyboard, Modifier};
 pub(crate) use model::MAIN;
@@ -196,6 +196,14 @@ impl Page {
             .observer
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(observer);
+    }
+
+    pub(crate) fn is_observed(&self) -> bool {
+        self.0
+            .observer
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
     }
 
     pub(crate) fn report(&self, event: PageEvent<'_>) {

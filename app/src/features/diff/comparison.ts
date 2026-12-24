@@ -1,12 +1,12 @@
 // A comparison kept in Rust, as signals.
-import { cleanup, computed, effect, signal, untracked, type Accessor } from "nsh";
+import { cleanup, computed, effect, untracked, type Accessor } from "nsh";
 import { focusedWindow } from "nsh/desktop";
 import { Comparison, type ComparisonInput, type ComparisonState } from "vanish-native";
+import { instanceState, type InstanceState } from "../../shell/instance";
 
-export interface Shown {
+export interface Shown extends InstanceState<ComparisonState> {
   key: string;
   rust: Comparison;
-  state: Accessor<ComparisonState>;
   /** How far it is scrolled. */
   offset: number;
 }
@@ -21,10 +21,8 @@ function take(key: string, input: ComparisonInput): Shown {
   if (shown) held.delete(key);
   else {
     const rust = new Comparison(input);
-    const state = signal(rust.state());
-    rust.onChange(() => state.set(rust.state()));
+    shown = { key, rust, ...instanceState(rust, () => rust.state()), offset: 0 };
     void rust.run();
-    shown = { key, rust, state, offset: 0 };
   }
   held.set(key, shown);
   return shown;
@@ -35,7 +33,7 @@ function rest(shown: Shown) {
   while (held.size > HELD) {
     const [key, oldest] = held.entries().next().value!;
     held.delete(key);
-    oldest.rust.dispose();
+    oldest.end();
   }
 }
 

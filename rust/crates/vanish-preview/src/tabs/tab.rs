@@ -98,6 +98,8 @@ pub(crate) struct State {
     /// Counts the file pickers the page opened.
     pub(super) choosers: u64,
     pub(crate) downloads: Vec<Saved>,
+    /// Downloads that go on.
+    pub(super) downloading: usize,
     pub(crate) console: VecDeque<PreviewAutomationConsoleEntry>,
     pub(crate) network: VecDeque<PreviewAutomationNetworkEntry>,
     pub(crate) actions: VecDeque<PreviewAutomationActionEvent>,
@@ -175,6 +177,7 @@ impl Tab {
                 chooser: None,
                 choosers: 0,
                 downloads: Vec::new(),
+                downloading: 0,
                 console: VecDeque::new(),
                 network: VecDeque::new(),
                 actions: VecDeque::new(),
@@ -200,6 +203,11 @@ impl Tab {
 
     pub(crate) fn is_visible(&self) -> bool {
         *self.watched.borrow() > 0
+    }
+
+    /// Whether a page of the user opened it.
+    pub(super) fn is_window(&self) -> bool {
+        self.opener.is_some() && self.control.agent_id().is_none()
     }
 
     /// The page's last failure, for as long as nothing else was opened.

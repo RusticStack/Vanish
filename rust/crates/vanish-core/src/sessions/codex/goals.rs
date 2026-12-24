@@ -325,7 +325,8 @@ impl State {
                 .and_then(|r| r.native_id.clone())
             && let Some(thread) = self.sessions.get(&token).map(|s| s.native_id.clone())
         {
-            self.sample_suggestion(token, &thread, &native_id, hold.input);
+            let tier = super::records::service_tier(&hold.input.model_selection);
+            self.sample_suggestion(token, &thread, &native_id, hold.input, tier);
         }
     }
 

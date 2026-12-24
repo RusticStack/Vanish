@@ -4,7 +4,8 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::process::Child;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, TryLockError};
+use std::time::{Duration, Instant};
 
 use nsh_core::prelude::*;
 use tokio::sync::Notify;
@@ -18,6 +19,8 @@ use crate::live::{self, LiveValue};
 pub const LOCAL: &str = "local";
 /// After so many starts in a row without a connection, only the user starts it again.
 const STARTS: u32 = 3;
+/// Held while a server is being started: it can be ended only once it is there.
+static STARTING: Mutex<()> = Mutex::new(());
 
 /// How the server on this computer stands.
 #[derive(Debug, Clone, Copy, Default, PartialEq, PropEnum)]
@@ -158,6 +161,7 @@ impl LocalServer {
             }
             let here = launch.clone();
             let ensured = spawn_blocking(move || {
+                let _starting = STARTING.lock();
                 // Linux keeps a child that ended until somebody asks how.
                 let _ = child.as_mut().map(Child::try_wait);
                 here.ensure()
@@ -192,6 +196,16 @@ impl LocalServer {
         };
         // Its connection is about to be lost, which is no reason to start it again.
         STARTS_LEFT.set(0);
-        spawn_blocking(move || launch.stop()).await.unwrap_or(false)
+        spawn_blocking(move || {
+            let given_up = Instant::now() + Duration::from_secs(10);
+            while matches!(STARTING.try_lock(), Err(TryLockError::WouldBlock))
+                && Instant::now() < given_up
+            {
+                std::thread::sleep(Duration::from_millis(40));
+            }
+            launch.stop()
+        })
+        .await
+        .unwrap_or(false)
     }
 }
