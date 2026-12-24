@@ -19,6 +19,18 @@ test("every state as cards", async () => {
   await app.screenshot(`${SHOTS}/menu.png`);
 }, SLOW);
 
+test("the notice about a short computer", async () => {
+  const app = await start({ height: 780 });
+  await app.press("role:button[2 machines need attention]");
+  await app.waitFor("Dismiss notice");
+  await app.wait(300);
+  await app.screenshot(`${SHOTS}/machine-warning.png`);
+  await app.keyboard.press("escape");
+  await app.hover("role:button[Fix the flaky upload test]");
+  await app.wait(1000);
+  await app.screenshot(`${SHOTS}/heavy-chat.png`);
+}, SLOW);
+
 test("projects as folders", async () => {
   const app = await start({ storage: settings({ boringSidebarEnabled: true, boringSidebarMultilineRows: true }) });
   await app.waitFor("role:button[Refactor the event queue]");
@@ -104,7 +116,8 @@ test("the picker of the new thread's project, and a time of one's own to snooze 
 }, SLOW);
 
 test("the app: list, search, and an open chat with its thread panel", async () => {
-  const app = await open("../../../App.tsx", { platform: "windows", width: 1280, height: 800, storage: settings() });
+  const everyPart = { "vanish.thread-panel": JSON.stringify({ switched: ["usage", "context", "machineLoad"] }) };
+  const app = await open("../../../App.tsx", { platform: "windows", width: 1280, height: 800, storage: { ...settings(), ...everyPart } });
   await app.waitFor("role:button[Refactor the event queue]");
   await app.screenshot(`${SHOTS}/list.png`);
   await app.press("role:button[Refactor the event queue]");

@@ -3,7 +3,7 @@
 import { View } from "nsh";
 import { titleBar } from "nsh/desktop";
 import { SettingsNav } from "../features/settings/Nav";
-import { Sidebar } from "../features/sidebar";
+import { MachineWarningButton, Sidebar } from "../features/sidebar";
 import { Button } from "../ui";
 import { Brand } from "./brand/Brand";
 import { runCommand } from "./commands";
@@ -44,6 +44,8 @@ function Footer() {
       >
         <Button variant="ghost" size="sm" icon="arrow-left" label="Back" onPress={leaveUtility} />
       </If>
+      <View class="flex-1" />
+      <MachineWarningButton />
     </View>
   );
 }
