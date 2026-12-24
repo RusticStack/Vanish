@@ -115,6 +115,13 @@ fn a_client_works_with_files_settings_and_stays_out_of_what_is_missing() {
         .unwrap();
     assert!(peer.call::<m::WorkflowsGetDefinition>(json!({})).is_ok());
 
+    // The tools of agents are there, for who has a chat's token.
+    let app = "x-vanish-app: agent\r\n";
+    assert_eq!(program.http("POST", "/mcp", "").0, 403);
+    assert_eq!(program.http("POST", "/mcp", app).0, 401);
+    let forged = format!("{app}Authorization: Bearer forged\r\n");
+    assert_eq!(program.http("POST", "/mcp", &forged).0, 401);
+
     // Only this PC may end the server, and only an app.
     assert_eq!(program.http("POST", "/api/shutdown", "").0, 403);
     let ended = program.end();

@@ -79,6 +79,8 @@ impl Tools {
         Some(McpSession {
             endpoint: offer.endpoint.clone(),
             authorization: Redacted::new(format!("Bearer {}", offer.mcp.tokens().issue(&origin))),
+            // The door asks this of everybody but signed files.
+            headers: vec![(vanish_http::APP_HEADER.to_owned(), "agent".to_owned())],
             servers,
             disabled_skills: own.disabled_skills,
             disabled_agent_servers: own.disabled_agent_servers,
