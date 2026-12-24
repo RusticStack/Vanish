@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{Value, json};
 use support::{
-    Recording, commit_all, git, init, normalized, remove, run, snapshot, try_run, write,
+    Recording, commit_all, git, init, normalized, remove, run, snapshot, step_name, try_run, write,
 };
 use tokio_util::sync::CancellationToken;
 use vanish_git::GitCommandError;
@@ -537,7 +537,7 @@ async fn status_reads_as_recorded() {
                     .await;
             }
             let answer = read(&status, op, &cwd, &options).await;
-            recorded.answer(&format!("{op} {options}"), &normalized(&root, &answer));
+            recorded.answer(&step_name(op, &options), &normalized(&root, &answer));
         }
         recorded.state("afterwards", snapshot(&root));
     }

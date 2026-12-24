@@ -8,6 +8,7 @@ mod macros;
 pub mod check;
 mod custom;
 pub mod de;
+mod device;
 mod digest;
 mod generated;
 mod hand;
@@ -25,6 +26,7 @@ mod wire;
 
 pub(crate) use vanish_contracts_derive::Read;
 
+pub use device::*;
 pub use digest::canonical_json_digest;
 pub use generated::*;
 pub use hand::*;

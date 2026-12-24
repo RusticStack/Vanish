@@ -11,7 +11,7 @@ use vanish_client::adding;
 use vanish_client::contracts::{
     self, Empty, ExecutionEnvironmentPlatformOs as Os, FilesystemBrowseEntry,
     FilesystemBrowseInput, ProjectClonePhase as Stands, ProjectCloneSnapshot,
-    ProjectCloneStage as Stage, ProjectMutation, methods,
+    ProjectCloneStage as Stage, ProjectCloneStartResult, ProjectMutation, methods,
 };
 use vanish_client::{Client, CommandError, FeedEvent, Phase, ServerKey, ServerSnapshot};
 
@@ -88,13 +88,13 @@ pub enum ProjectCloneState {
     Cancelled,
 }
 
-fn connected(server: &ServerKey) -> Result<(Arc<Client>, Arc<ServerSnapshot>), String> {
+pub(crate) fn connected(server: &ServerKey) -> Result<(Arc<Client>, Arc<ServerSnapshot>), String> {
     let client = live::client().ok_or("Not connected to a server.")?;
     let snapshot = client.server(server).ok_or("Not connected to a server.")?;
     Ok((client, snapshot))
 }
 
-fn runs_windows(server: &ServerSnapshot) -> bool {
+pub(crate) fn runs_windows(server: &ServerSnapshot) -> bool {
     server
         .config
         .as_ref()
@@ -144,6 +144,46 @@ where
     I: serde::de::DeserializeOwned,
 {
     contracts::json::from_str(&input.to_string()).map_err(|error| error.to_string())
+}
+
+/// The folder a clone goes to in `into`, or below it by host and owner if the server is set so.
+pub(crate) fn clone_folder(
+    server: &ServerSnapshot,
+    address: &str,
+    name: &str,
+    into: String,
+) -> String {
+    let config = server.config.as_ref();
+    let by_host = config.is_some_and(|config| config.settings.ghq_clone_layout);
+    let folders = by_host.then(|| adding::by_host(address)).flatten();
+    folders
+        .unwrap_or_else(|| vec![name.to_owned()])
+        .iter()
+        .fold(into, |folder, name| adding::inside(&folder, name))
+}
+
+/// Starts a clone; `below` is the folder of the project in the repository.
+pub(crate) async fn start_clone(
+    server: ServerKey,
+    title: &str,
+    address: &str,
+    folder: &str,
+    below: Option<String>,
+) -> Result<ProjectCloneStartResult, String> {
+    let started = contracts::DateTimeUtc::from_epoch_millis(crate::sidebar::now())
+        .map_err(|error| error.to_string())?;
+    let mut input = serde_json::json!({
+        "projectId": &*vanish_client::new_id(),
+        "title": title,
+        "createdAt": started.to_string(),
+        "remoteUrl": address,
+        "destinationPath": folder,
+    });
+    if let Some(below) = below {
+        input["subdirectory"] = below.into();
+    }
+    let input = text(input)?;
+    live::command(|client| client.call::<methods::ProjectCloneStart>(server, &input)).await
 }
 
 /// Adds projects to a server.
@@ -281,28 +321,9 @@ impl NewProjects {
         let (_, snapshot) = connected(&server)?;
         let repository = adding::repository(&repository)?;
         let into = adding::folder(&into, runs_windows(&snapshot))?;
-        let config = snapshot.config.as_ref();
-        let by_host = config.is_some_and(|config| config.settings.ghq_clone_layout);
-        let folders = by_host
-            .then(|| adding::by_host(&repository.address))
-            .flatten();
-        let folders = folders.unwrap_or_else(|| vec![repository.name.clone()]);
-        let destination = folders
-            .iter()
-            .fold(into, |folder, name| adding::inside(&folder, name));
-        let started = contracts::DateTimeUtc::from_epoch_millis(crate::sidebar::now())
-            .map_err(|error| error.to_string())?;
-        let input = text(serde_json::json!({
-            "projectId": &*vanish_client::new_id(),
-            "title": repository.name,
-            "createdAt": started.to_string(),
-            "remoteUrl": repository.address,
-            "destinationPath": destination,
-        }))?;
-        let started =
-            live::command(|client| client.call::<methods::ProjectCloneStart>(server, &input))
-                .await?;
-        Ok(started.project_id.to_string())
+        let folder = clone_folder(&snapshot, &repository.address, &repository.name, into);
+        let started = start_clone(server, &repository.name, &repository.address, &folder, None);
+        Ok(started.await?.project_id.to_string())
     }
 
     /// Makes a new project with a Git repository of its own.
