@@ -1,4 +1,4 @@
-//! The cases of `RepositoryIdentityResolver.test.ts`, with real repositories.
+//! Which repository a folder belongs to, with real repositories.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

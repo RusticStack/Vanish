@@ -1118,31 +1118,14 @@
      "append": "Be brief."
     },
     "eagerMcpServers": [
-     "t3-code"
+     "vanish"
     ]
    }
   },
   {
    "antigravity": {
     "eagerMcpServers": [
-     "t3-code"
-    ]
-   }
-  },
-  {
-   "antigravity": {
-    "systemPrompt": {
-     "append": "Be brief."
-    },
-    "eagerMcpServers": [
-     "t3-code"
-    ]
-   }
-  },
-  {
-   "antigravity": {
-    "eagerMcpServers": [
-     "t3-code"
+     "vanish"
     ]
    }
   },
@@ -1152,14 +1135,31 @@
      "append": "Be brief."
     },
     "eagerMcpServers": [
-     "t3-code"
+     "vanish"
     ]
    }
   },
   {
    "antigravity": {
     "eagerMcpServers": [
-     "t3-code"
+     "vanish"
+    ]
+   }
+  },
+  {
+   "antigravity": {
+    "systemPrompt": {
+     "append": "Be brief."
+    },
+    "eagerMcpServers": [
+     "vanish"
+    ]
+   }
+  },
+  {
+   "antigravity": {
+    "eagerMcpServers": [
+     "vanish"
     ]
    }
   },

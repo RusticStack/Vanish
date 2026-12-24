@@ -1,5 +1,4 @@
-//! `vanish.json`, project icons and the repositories inside a project folder, with the
-//! cases of `ProjectFaviconResolver.test.ts` and `WorkspaceFolders.test.ts`.
+//! `vanish.json`, project icons and the repositories inside a project folder.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

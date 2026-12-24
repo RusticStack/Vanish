@@ -1,8 +1,9 @@
 // Workflows as one workspace: a dense list to scan and filter, and the picked row beside it. A row
 // with an open question is decided right there; one without shows its run.
-import { computed, effect, keymap, signal, Text, untracked, View, windowSize, type InputRef, type ListRef } from "nsh";
+import { cleanup, computed, effect, keymap, signal, Text, untracked, View, windowSize, type InputRef, type ListRef } from "nsh";
+import { BackHandler } from "nsh/mobile";
 import { timeAgo } from "../../shell/api";
-import { Button, Icon } from "../../ui";
+import { Button, Icon, onPhone } from "../../ui";
 import type { RunList, WorkflowQuestion, WorkflowReference } from "./data";
 import { everything, ListPane, type Narrowed } from "./list";
 import { openReference, openWeb } from "./open";
@@ -170,6 +171,9 @@ export function Inbox(props: { server: string; list: RunList }) {
       else reading.set(false);
     });
 
+  effect(() => {
+    if (onPhone() && reading()) cleanup(BackHandler.on("press", () => (back(), true)));
+  });
   keymap.bind({ j: () => move(1), k: () => move(-1), down: () => move(1), up: () => move(-1) }, { repeat: true, when: "notEditing" });
   keymap.bind(
     {

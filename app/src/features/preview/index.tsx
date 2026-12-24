@@ -1,7 +1,8 @@
 // The browser: pages of a browser that runs on the server, in the right panel and floating over the chat.
 import { computed, untracked, View } from "nsh";
 import { provideKeyContext, registerCommands, activateSurface, openSurface, panel, panelKey, setPanelOpen, type ChatProps, type ChatRef, type PanelProps } from "../../shell/api";
-import { onPhone, Spinner } from "../../ui";
+import { newChat } from "../../shell/new-chat";
+import { Spinner } from "../../ui";
 import { Panel } from "./panel";
 import { Players } from "./player";
 import { reportProfiles } from "./profiles";
@@ -55,17 +56,14 @@ function Host(props: { home: Omit<Home, "chat">; chat: ChatRef | null }) {
   registerCommands([{ id: "preview.toggle", title: "Toggle browser", icon: "globe", run: toggle }]);
   const beside = () => panel().surfaces.flatMap((surface) => (surface.kind === "thread" && surface.chat ? [surface.chat] : []));
   return (
-    // A phone has no room for a second page beside the chat.
-    <If when={!onPhone()}>
-      <>
-        <If when={floating(session.home)}>
-          <Players session={session} float={floating(session.home)} />
-        </If>
-        <Each of={beside()} key={(chat) => `${chat.server}/${chat.thread}`}>
-          {(chat) => <Beside of={session.home.key} chat={chat()} project={session.home.project} />}
-        </Each>
-      </>
-    </If>
+    <>
+      <If when={floating(session.home)}>
+        <Players session={session} float={floating(session.home)} />
+      </If>
+      <Each of={beside()} key={(chat) => `${chat.server}/${chat.thread}`}>
+        {(chat) => <Beside of={session.home.key} chat={chat()} project={session.home.project} />}
+      </Each>
+    </>
   );
 }
 
@@ -75,7 +73,7 @@ export function BrowserHost(props: ChatProps) {
   const home = computed((): Omit<Home, "chat"> | null => {
     const key = panelKey();
     const { chat, server, projectId } = props;
-    return key === null ? null : { key, server, project: projectId, thread: chat?.thread ?? `new-${projectId ?? "chat"}` };
+    return key === null ? null : { key, server, project: projectId, thread: chat?.thread ?? newChat({ server, projectId }).thread };
   });
   return (
     <Each of={home() ? [home()!] : []} key={(home) => `${home.key}/${home.thread}/${home.project}`}>

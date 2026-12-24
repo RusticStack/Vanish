@@ -156,6 +156,10 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
   const adjust = (change: Parameters<Session["adjust"]>[1]) => props.session.adjust(props.tab.id, change);
   const record = () => props.page.view()?.record(!untracked(props.page.state).recording);
   const takesNote = () => ours() && opened();
+  const popOut = () => {
+    setPanelOpen(false);
+    float(props.session.home, props.tab.id);
+  };
   const takesPicture = () => props.page.state().canOperate && props.page.state().drawn && opened();
   // There is room for few buttons on a phone: the others are in the menu.
   const others = (): MenuEntry[] => {
@@ -170,8 +174,9 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
       },
       { label: "Close tab", icon: "x", onSelect: () => session.close(tab.id) },
       { label: "Forward", icon: "arrow-right", disabled: !ours() || !props.tab.forward, onSelect: () => props.page.view()?.go(1) },
-      { label: "Mark something for the agent", icon: "message-square-plus", disabled: !takesNote(), onSelect: props.actions.note },
+      { label: "Note about the page", icon: "message-square-plus", disabled: !takesNote(), onSelect: props.actions.note },
       { label: "Add a picture to the message", icon: "camera", disabled: !takesPicture(), onSelect: () => props.page.view()?.shoot() },
+      { label: "Float preview over chat", icon: "picture-in-picture-2", disabled: !opened(), onSelect: popOut },
       { label: "Open in system browser", icon: "external-link", disabled: !opened(), onSelect: () => void openOutside(props.tab.url) },
       "separator",
     ];
@@ -292,10 +297,7 @@ function Bar(props: { session: Session; tab: BrowserTab; page: Page; actions: Ac
             accessibilityLabel="Float preview over chat"
             hint="Float preview over chat"
             disabled={!opened()}
-            onPress={() => {
-              setPanelOpen(false);
-              float(props.session.home, props.tab.id);
-            }}
+            onPress={popOut}
           />
         </>
       </If>

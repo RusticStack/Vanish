@@ -20,7 +20,8 @@ it to the contract's methods, to HTTP and to the running server.
 - The signing key: 32 random bytes, kept in the secret store as `SIGNING_KEY`.
 - `Host`: a thread's folder, a project's icon setting and clone state, a tool's output.
 - The route: hand requests below `/api/assets/` and `/api/attachments/upload/` to `Assets::answer`.
-- `claim` before a message with pending uploads is sent, `release` when it is then refused, and
+- `claim` before a message with pending uploads is sent (the text of an Office document is written beside the
+  copy, with `vanish-office`), `release` when it is then refused, and
   `remove_attachments` when a thread is deleted.
 
 Bodies are streamed. Read whole: previews and pages up to 5 MiB, icons, tool images. Nothing runs

@@ -3,7 +3,7 @@
 import { cleanup, computed, signal, Text, untracked, View, type JSX } from "nsh";
 import { FileDialog } from "nsh/desktop";
 import { Browser, BrowserPageView, type BrowserDialog, type BrowserDownload, type BrowserMenu, type BrowserNote, type BrowserPageState, type BrowserPageViewRef, type BrowserPlace, type BrowserPointer, type BrowserShot, type BrowserTab } from "vanish-native";
-import { attempt, copyReference } from "../../shell/api";
+import { attempt, copyReference, saveAs } from "../../shell/api";
 import { Button, Card, CodeBlock, EmptyState, Icon, Input, Menu, toast, trackEditable, type MenuEntry } from "../../ui";
 import type { Home } from "./state";
 
@@ -270,10 +270,7 @@ function AgentCursor(props: { at: BrowserPointer | null; seen: boolean }) {
 }
 
 export function saveDownload(home: Home, tab: string, file: { id: string; name: string }) {
-  void (async () => {
-    const target = await FileDialog.saveFile({ fileName: file.name });
-    if (target) await attempt("Could not save the file", Browser.saveFile(home.server, home.thread, tab, file.id, target));
-  })();
+  void attempt("Could not save the file", saveAs(file.name, (target) => Browser.saveFile(home.server, home.thread, tab, file.id, target)));
 }
 
 export function Stage(props: {

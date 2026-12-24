@@ -79,18 +79,8 @@ function StartAnimation() {
   );
 }
 
-export function Shell() {
-  void loadSettings();
-  useShellCommands();
-  useShortcuts();
-  useHeldKeys();
-  useZoom();
-  useAppearance();
-  useNotifications();
-  useLinks();
-  useSession();
-  useQuit();
-
+/** Sidebar, main area and right panel. */
+export function Panes() {
   const narrow = () => windowSize().width < NARROW;
   const beside = () => panel().open && !narrow();
   const maximized = () => beside() && panel().maximized;
@@ -98,7 +88,7 @@ export function Shell() {
   // The panel gives way first, so that it never reaches past the window.
   const panelWidth = () => Math.max(MIN_PANEL, Math.min(setting("rightPanelWidth"), windowSize().width - sidebar() - MAIN_BESIDE_PANEL - HANDLES));
   return (
-    <View class="flex-1 bg-background text-foreground" onKeyDown={heldKeys.onKeyDown} onKeyUp={heldKeys.onKeyUp}>
+    <>
       <Split>
         <SplitPanel
           size={setting("sidebarWidth")}
@@ -133,6 +123,25 @@ export function Shell() {
           </Slot>
         </View>
       </Sheet>
+    </>
+  );
+}
+
+export function Shell() {
+  void loadSettings();
+  useShellCommands();
+  useShortcuts();
+  useHeldKeys();
+  useZoom();
+  useAppearance();
+  useNotifications();
+  useLinks();
+  useSession();
+  useQuit();
+
+  return (
+    <View class="flex-1 bg-background text-foreground" onKeyDown={heldKeys.onKeyDown} onKeyUp={heldKeys.onKeyUp}>
+      <Panes />
       <Palette />
       <GitHost />
       <ThreadsHost />
