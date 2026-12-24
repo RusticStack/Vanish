@@ -34,7 +34,7 @@ mod words;
 mod tests;
 
 pub use actions::{
-    GoalStep, act, answer_handoff, change_goal, find_files, handoff_options, mode_limits,
+    GoalStep, act, answer_handoff, change_goal, dismiss, find_files, handoff_options, mode_limits,
     set_favorite, skill_text,
 };
 pub use answers::AnswerBook;

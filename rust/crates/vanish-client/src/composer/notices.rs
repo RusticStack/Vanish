@@ -60,6 +60,10 @@ pub enum Action {
     CancelHandoff {
         handoff: String,
     },
+    /// Opens the chat where it went on. The screen does it.
+    OpenMoved,
+    /// Asks again where the chat should go on. The screen does it.
+    MoveAgain,
     /// Shows the accounts of the server. The screen does it.
     SetUp,
     /// Looks at the program of an account again.
@@ -77,6 +81,8 @@ impl Action {
             Self::AutoResume { .. } => "auto-resume",
             Self::Snooze { .. } => "snooze",
             Self::CancelHandoff { .. } => "cancel-handoff",
+            Self::OpenMoved => "open-moved",
+            Self::MoveAgain => "move-again",
             Self::SetUp => "set-up",
             Self::CheckAgain { .. } => "check-again",
         }
@@ -176,11 +182,14 @@ fn usage_limit(data: &ChatData, now: i64) -> Option<(Notice, Option<i64>)> {
     Some((notice, (!passed).then_some(at)))
 }
 
+/// How the id of a notice about a move begins. The id of the move follows.
+pub(super) const MOVE_NOTICE: &str = "handoff/";
+
 /// The chat moves to another machine, or has.
 fn handoff(data: &ChatData) -> Option<Notice> {
     let notice = |id: &str, tone, title, detail, actions, dismissible| {
         Some(Notice {
-            id: format!("handoff/{id}"),
+            id: format!("{MOVE_NOTICE}{id}"),
             tone,
             title,
             detail,
@@ -230,7 +239,7 @@ fn handoff(data: &ChatData) -> Option<Notice> {
             Tone::Info,
             format!("This chat continues on {}", departed.label),
             Detail::Text("This copy is read-only.".to_owned()),
-            Vec::new(),
+            vec![(Action::OpenMoved, "Open it there")],
             false,
         ),
         Handoff::Failed(failed) => notice(
@@ -238,7 +247,7 @@ fn handoff(data: &ChatData) -> Option<Notice> {
             Tone::Error,
             format!("Could not move to {}", failed.label),
             Detail::Text(failed.last_error.clone()),
-            Vec::new(),
+            vec![(Action::MoveAgain, "Try again")],
             true,
         ),
     }

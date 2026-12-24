@@ -55,6 +55,8 @@ pub struct Single {
     pub auto_settles: bool,
     /// It can move to another project once nothing runs.
     pub can_move: bool,
+    /// It can go on on another computer once nothing runs, and there is one.
+    pub can_move_away: bool,
     /// A chat without a project whose own folder can become one, once nothing runs.
     pub can_become_project: bool,
 }
@@ -119,6 +121,9 @@ fn single(servers: &[ServerSnapshot], thread: &Thread) -> Single {
         worktree: shell.worktree_path.clone(),
         auto_settles: thread.auto_settles(),
         can_move: can_change_project(thread),
+        can_move_away: servers.len() > 1
+            && shell.archived_at.is_none()
+            && can_change_project(thread),
         can_become_project: !thread.is_side_chat() && is_scratch && shell.worktree_path.is_some(),
     }
 }

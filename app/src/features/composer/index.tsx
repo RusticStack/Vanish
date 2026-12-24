@@ -30,6 +30,7 @@ import { scrollChat } from "../../shell/chat-scroll";
 import { chatLink, draggedChats, draggedFile } from "../../shell/composer";
 import { clearContexts, moveContexts } from "../../shell/contexts";
 import { pathOf } from "../../shell/file-uri";
+import { askPlace, openMoved } from "../../shell/moved";
 import { setNextModel } from "../../shell/next-model";
 import { openAccounts } from "../../shell/project-settings";
 import { provideDraftFiles } from "../../shell/unsent";
@@ -401,6 +402,8 @@ function ChatComposer(props: { composerKey: string; target: Target; embedded: bo
     else if (action === "reconnect") data.reconnect();
     else if (action === "disconnect") void attempt("Could not disconnect", data.disconnect()).then((done) => done && navigate({ name: "home" }));
     else if (action === "set-up") openAccounts(target.server);
+    else if (action === "move-again" && target.chat) askPlace(target.chat);
+    else if (action === "open-moved" && target.chat) void attempt("Could not open the thread", openMoved(target.chat));
     else void attempt("That did not work", data.act(notice.id, action));
   };
 

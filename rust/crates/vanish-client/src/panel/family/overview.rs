@@ -11,6 +11,7 @@ use vanish_contracts::{
 };
 
 use super::card::{Around, Asked};
+use super::elsewhere::{self, elsewhere};
 use super::progress::{Kept, is_active, is_settled, is_streaming, label, tone, touched};
 use super::stop::{own_chat, stop};
 use super::text::{agent_title, card_detail, compact, detail_preview, prompt_title};
@@ -275,8 +276,20 @@ pub fn agents(
         toggled,
     };
     let mut rows = Vec::new();
-    for root in &roots {
-        show.show(root, 0, &mut rows);
+    let (busy, resting): (Vec<_>, Vec<_>) = roots.iter().partition(|root| root.is_busy);
+    let (working, done): (Vec<_>, Vec<_>) = elsewhere(chat)
+        .into_iter()
+        .partition(|agent| is_active(agent.status));
+    for (here, there) in [(busy, working), (resting, done)] {
+        for root in here {
+            show.show(root, 0, &mut rows);
+        }
+        statuses.extend(there.iter().map(|agent| agent.status));
+        rows.extend(
+            there
+                .into_iter()
+                .filter_map(|agent| elsewhere::row(agent, &show.around)),
+        );
     }
     let agents = Agents {
         rows,

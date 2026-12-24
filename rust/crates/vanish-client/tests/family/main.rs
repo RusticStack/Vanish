@@ -102,6 +102,52 @@ fn an_agent_with_several_tasks_has_one_row() {
 }
 
 #[test]
+fn an_agent_on_another_computer_has_one_row_for_its_tasks() {
+    let server = Home::new()
+        .chat(
+            "worker",
+            subagent("me").merge(json!({ "status": "running" })),
+        )
+        .chat("reader", subagent("me"))
+        .server();
+    let there = |id: &str, chat: &str| {
+        let child = json!({ "environmentId": "env-laptop", "threadId": chat, "label": "Laptop" });
+        agent(id, chat).merge(json!({
+            "childThreadId": null,
+            "remoteChild": child,
+            "title": format!("Subagent: {id}"),
+        }))
+    };
+    let tasks = json!([
+        there("asked again", "tests").merge(json!({
+            "status": "running",
+            "startedAt": minutes(-5),
+            "completedAt": null,
+        })),
+        there("first task", "tests"),
+        there("read there", "docs").merge(json!({ "result": "All *fine*" })),
+    ]);
+    let chat = open("me", json!({}), json!({ "subagents": tasks }));
+
+    let related = related(&server, &chat);
+    let working = [("worker", "Running"), ("asked again", "Running")];
+    assert_eq!(words(&related.active), working);
+    let done = [("reader", "Done"), ("read there", "Done")];
+    assert_eq!(words(&related.previous), done);
+    assert_eq!((related.running, related.has_agents), (2, true));
+    let row = &related.previous[1];
+    let away = row.away.as_ref().unwrap();
+    let place = (away.environment.as_str(), away.label.as_str());
+    assert_eq!(place, ("env-laptop", "Laptop"));
+    assert_eq!(row.thread.as_deref(), Some("docs"));
+    assert_eq!(row.detail.as_deref(), Some("All fine"));
+
+    let agents = agents(&server, &chat);
+    assert_eq!(words(&agents.rows), [working, done].concat());
+    assert_eq!(agents.summary, "2 working · 2 done");
+}
+
+#[test]
 fn a_parked_agent_waits_without_a_time() {
     let unused = json!({
         "status": "idle",

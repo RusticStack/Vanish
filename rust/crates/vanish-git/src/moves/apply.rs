@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use tokio_util::sync::CancellationToken;
 
 use super::error::MoveError;
+use super::exact::write_exact;
 use super::no_hooks::{HookSwitches, hookless};
 use super::run::{Run, command};
 use super::submodules::{self, Plan};
@@ -51,6 +52,15 @@ pub(super) struct Target {
     pub(super) env: EnvChanges,
 }
 
+/// The commits of the bundle besides the snapshot.
+#[derive(Debug, Default)]
+struct Beside {
+    /// The staged version, when it is not the tip's.
+    staged: Option<String>,
+    /// The changed files byte for byte. A sender from before there were any has none.
+    exact: Option<String>,
+}
+
 impl Target {
     pub(super) async fn open(run: Run<'_>, repo_root: &Path) -> Result<Self, MoveError> {
         let root = run.top_level(repo_root).await?;
@@ -85,7 +95,7 @@ impl MoveGit {
         let target = Target::open(run, &input.repo_root).await?;
         let mut undo = Undo::new(self, &target);
         let applied = async {
-            let staged = fetch(run, &input, &target, &mut undo).await?;
+            let beside = fetch(run, &input, &target, &mut undo).await?;
             // Before any branch or folder is touched.
             let plan = submodules::plan(
                 run,
@@ -97,8 +107,7 @@ impl MoveGit {
             )
             .await?;
             let branch = self.claim(run, &input, &target, &mut undo, cancel).await?;
-            let index = staged.as_deref().unwrap_or(&input.tip);
-            fill(run, &input, &target, &plan, index).await?;
+            fill(run, &input, &target, &plan, &beside).await?;
             undo.delete_refs().await;
             if cancel.is_cancelled() {
                 return Err(MoveError::Cancelled);
@@ -147,26 +156,33 @@ impl MoveGit {
     }
 }
 
-/// Brings the bundle's commits here and checks them. Returns the commit of the staged version,
-/// if the bundle has one.
+/// Brings the bundle's commits here and checks them.
 async fn fetch(
     run: Run<'_>,
     input: &ApplyInput,
     target: &Target,
     undo: &mut Undo,
-) -> Result<Option<String>, MoveError> {
+) -> Result<Beside, MoveError> {
     let root = target.root.as_path();
     let refs = MoveRefs::new(&input.move_id);
     fetch_base(run, input, target).await?;
     let heads = command(root, ["bundle", "list-heads"])
         .arg(&input.bundle_path)
-        .arg(&refs.index)
+        .args([&refs.index, &refs.exact])
         .allow_failure();
-    let has_staged = !run.run(heads).await?.stdout.trim().is_empty();
+    let heads = run.run(heads).await?.stdout;
+    let has = |name: &str| {
+        let mut names = heads.lines().filter_map(|line| line.split_once(' '));
+        names.any(|(_, head)| head.trim_end() == name)
+    };
     // Before the fetch, which can leave some of them when it fails.
     undo.refs = Some(refs.clone());
     let mut wanted = vec![&refs.snapshot];
-    wanted.extend(has_staged.then_some(&refs.index));
+    wanted.extend(
+        [&refs.index, &refs.exact]
+            .into_iter()
+            .filter(|name| has(name)),
+    );
     wanted.extend((!input.extras.is_empty()).then_some(&refs.branches));
     let fetch = ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules"];
     let fetch = hookless(root, fetch)
@@ -189,17 +205,23 @@ async fn fetch(
             "The snapshot was not made on the commit it was sent with.",
         ));
     }
-    let mut staged = None;
-    if has_staged {
-        let lineage = lineage_of(run, root, &refs.index).await?;
-        let commit = lineage
+    let mut beside = Beside::default();
+    for (name, commit) in [
+        (&refs.index, &mut beside.staged),
+        (&refs.exact, &mut beside.exact),
+    ] {
+        if !has(name) {
+            continue;
+        }
+        let lineage = lineage_of(run, root, name).await?;
+        let found = lineage
             .strip_suffix(input.tip.as_str())
             .and_then(|rest| rest.strip_suffix(' '))
             .filter(|commit| !commit.contains(' '))
             .ok_or_else(|| {
                 unfit("The staged changes were not made on the commit they were sent with.")
             })?;
-        staged = Some(commit.to_owned());
+        *commit = Some(found.to_owned());
     }
     if !input.extras.is_empty() {
         let lineage = lineage_of(run, root, &refs.branches).await?;
@@ -216,7 +238,7 @@ async fn fetch(
             }
         }
     }
-    Ok(staged)
+    Ok(beside)
 }
 
 /// The commit a ref names, followed by its parents.
@@ -383,14 +405,14 @@ async fn add_worktree(
     Ok(())
 }
 
-/// Checks out the sent working tree and its submodules, then sets the index to `index`, so that
-/// changes show as staged or not as they did.
+/// Checks out the sent working tree and its submodules, then sets the index to the staged version,
+/// so that changes show as staged or not as they did.
 async fn fill(
     run: Run<'_>,
     input: &ApplyInput,
     target: &Target,
     plan: &Plan,
-    index: &str,
+    beside: &Beside,
 ) -> Result<(), MoveError> {
     let worktree = input.worktree_path.as_path();
     let hooks = target
@@ -423,12 +445,16 @@ async fn fill(
         ];
         run.run(hookless(worktree, checkout).envs(&env)).await?;
     }
+    if let Some(exact) = &beside.exact {
+        write_exact(run, worktree, exact, &env).await?;
+    }
     submodules::check_out(run, worktree, plan, &hooks).await?;
     let mut reset = hookless(worktree, [] as [&str; 0]);
     if !has_files {
         reset = reset.args(["-c", "core.sparseCheckout=false"]);
     }
     // By path, which leaves the branch alone: someone may have moved it since.
+    let index = beside.staged.as_deref().unwrap_or(&input.tip);
     let reset = reset.args(["reset", "--quiet", index, "--", "."]);
     run.run(reset.envs(&env)).await.map(drop)
 }

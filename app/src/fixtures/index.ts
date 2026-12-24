@@ -29,6 +29,7 @@ const thread = (id: string, projectId: string | null, title: string, rest: Parti
   unread: false,
   attention: null,
   pullRequest: null,
+  movedTo: null,
   ...rest,
 });
 
