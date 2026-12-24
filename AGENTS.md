@@ -48,7 +48,7 @@ cargo fmt -p vanish-git              # without -p it formats everybody's files
 ```sh
 cd app                               # nsh 0.11.0
 nsh check                            # types
-nsh test src/features/files/files.test.tsx     # a file: a folder is taken for an app
+node scripts/screens-test.mjs files.test.tsx   # screens with invented data, without cargo; no name runs all of them
 ```
 
 - Tests of the app with the real server: `app/scripts/server-test.sh` and `app/scripts/*-live.mjs`; each says at its top what it needs.
