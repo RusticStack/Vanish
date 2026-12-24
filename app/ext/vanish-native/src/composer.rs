@@ -157,7 +157,7 @@ impl Composer {
         request: String,
         command: Id,
         reply: logic::Reply<()>,
-    ) -> Spawned<Result<(), String>> {
+    ) -> live::Kept<Result<(), String>> {
         let shared = Rc::clone(&self.shared);
         keep_running(async move {
             let outcome = reply.await;
@@ -176,7 +176,7 @@ impl Composer {
         thread: &str,
         request: String,
         answer: logic::RequestAnswer,
-    ) -> Result<Option<Spawned<Result<(), String>>>, String> {
+    ) -> Result<Option<live::Kept<Result<(), String>>>, String> {
         let client = client()?;
         let Some(command) = self.begin(&request, Some(answer.value())) else {
             return Ok(None);

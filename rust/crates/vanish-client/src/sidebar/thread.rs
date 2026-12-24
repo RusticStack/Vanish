@@ -133,7 +133,7 @@ impl<'a> Thread<'a> {
         let parked = holds_completion && shell.status != Status::Failed;
         let activity = shell.activity_run_status.flatten();
         let has_runtime = shell.latest_run_id.is_some() || parked || activity.is_some();
-        let runtime = has_runtime.then(|| match activity {
+        let runtime = has_runtime.then_some(match activity {
             _ if parked => Status::Idle,
             Some(ActivityStatus::Preparing) => Status::Preparing,
             Some(ActivityStatus::Starting) => Status::Starting,
