@@ -11,7 +11,8 @@ type App = Awaited<ReturnType<typeof start>>;
 
 const message = "id:message";
 const stop = "role:button[Stop]";
-const logFile = "label:pasted-text.txt, 86 KB";
+const allow = "role:button[Allow once]";
+const logFile = "label:pasted-text.txt, 82 KB";
 const queued = (text: string) => `role:group[${text}]`;
 const top = (app: App, selector: string) => app.layout(selector)!.y;
 
@@ -57,9 +58,10 @@ real("a first message makes the chat and is answered; the choices stay with the 
 
 real("waiting messages are edited, moved, removed and sent in order", async () => {
   const app = await start();
-  await newChat(app, "Long stream");
+  // It runs until its question is answered.
+  await newChat(app, "Write approval");
   await send(app, "Take your time");
-  await app.waitFor(stop);
+  await app.waitFor(allow);
   for (const text of ["queued one", "queued two", "queued three"]) {
     await send(app, text);
     await app.waitFor(queued(text));
@@ -73,17 +75,12 @@ real("waiting messages are edited, moved, removed and sent in order", async () =
   await app.type(message, ", edited");
   await app.keyboard.press("enter");
   await app.waitFor(queued("queued one, edited"));
-  // What waits stays after a stop until the user goes on.
-  await app.press(stop);
-  await app.press("role:button[Resume]");
+  await app.press(allow);
   await app.waitUntil(() => !app.shows(queued("queued one, edited")));
   expect(app.shows(queued("queued three"))).toBe(true);
-  await app.waitFor(stop);
-  await app.press(stop);
-  await app.press("role:button[Resume]");
+  await app.waitFor(allow);
+  await app.press(allow);
   await app.waitUntil(() => !app.shows(queued("queued three")));
-  await app.waitFor(stop);
-  await app.press(stop);
 });
 
 real("Stop ends the turn, and a message steers a running one", async () => {
@@ -93,8 +90,12 @@ real("Stop ends the turn, and a message steers a running one", async () => {
   await app.waitFor(stop);
   await send(app, "Go left instead", "mod+enter");
   await app.waitUntil(() => app.value(message) === "" && !app.shows(queued("Go left instead")));
+  await send(app, "and later this");
+  await app.waitFor(queued("and later this"));
   await app.keyboard.press("escape");
-  await app.waitUntil(() => !app.shows(stop));
+  // What waits stays after a stop until the user goes on.
+  await app.waitFor("role:button[Resume]");
+  expect(app.shows(queued("and later this"))).toBe(true);
   expect(app.value(message)).toBe("");
 });
 
@@ -108,7 +109,7 @@ real("an approval is answered with one key, and what was typed stays", async () 
   await app.wait(1_600);
   await app.keyboard.press("alt+1");
   await app.waitFor("Created the requested probe file.");
-  await app.waitUntil(() => !app.shows("role:button[Allow once]") && !app.shows(stop));
+  await app.waitUntil(() => !app.shows(allow) && !app.shows(stop));
   expect(app.value(message)).toBe("and then");
 });
 
