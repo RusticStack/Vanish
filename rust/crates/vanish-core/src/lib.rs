@@ -28,6 +28,7 @@ pub mod sessions;
 pub mod settling;
 pub mod store;
 pub mod streams;
+pub mod supervise;
 #[cfg(feature = "testing")]
 pub mod testing;
 pub mod threads;

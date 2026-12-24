@@ -32,6 +32,7 @@ mod machine_load;
 mod machines;
 mod new_project;
 mod orca;
+mod other_apps;
 pub mod pictures;
 mod preview;
 mod projects;
@@ -71,6 +72,7 @@ fn native(registry: &mut Registry) {
         .module::<computers::Computers>()
         .module::<connections::Connections>()
         .module::<machines::Machines>()
+        .module::<other_apps::OtherApps>()
         .module::<projects::Projects>()
         .module::<editors::Editors>()
         .module::<new_project::NewProjects>()

@@ -1,9 +1,8 @@
-//! What a watch of a pull request tells the agent: the pure half of `pullRequestWatch.ts`.
+//! What a watch of a pull request tells the agent, as pure functions.
 //!
 //! The reactor in the core sweeps every watched and linked pull request with
 //! [`GitHub::pull_requests`](crate::GitHub::pull_requests), reads what [`plan_read`] asks for,
-//! calls [`evaluate`] and sends the text. GitHub never asks for a rebase, so that notice of the
-//! original has no counterpart here.
+//! calls [`evaluate`] and sends the text.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;

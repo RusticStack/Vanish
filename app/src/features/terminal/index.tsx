@@ -1,6 +1,6 @@
 // The terminals of a chat: in the drawer under it, and in the right panel.
 import { type PanelProps, closeSurface, setTerminalOpen } from "../../shell/api";
-import { onPhone } from "../../ui";
+import { onePage } from "../../ui";
 import { TerminalArea } from "./area";
 import { homeKey, homeOf, panelKeyOf } from "./state";
 
@@ -14,8 +14,8 @@ export function TerminalPanel(props: PanelProps) {
       {(home) => (
         <TerminalArea
           home={home()}
-          place={onPhone() ? homeKey(home()) : panelKeyOf(home(), props.surface.id)}
-          drawer={onPhone()}
+          place={onePage() ? homeKey(home()) : panelKeyOf(home(), props.surface.id)}
+          drawer={onePage()}
           page={props.surface.id}
           onEmpty={() => closeSurface(props.surface.id)}
         />

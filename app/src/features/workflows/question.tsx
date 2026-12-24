@@ -2,7 +2,7 @@
 import { computed, signal, Text, untracked, View, type InputRef, type JSX } from "nsh";
 import { Button as Press } from "nsh/base";
 import { timeAgo } from "../../shell/api";
-import { cx, focusKeys, focusRing, Icon, Input, Kbd, ScrollArea, Spinner } from "../../ui";
+import { cx, focusKeys, focusRing, Icon, Input, Kbd, onPhone, ScrollArea, Spinner } from "../../ui";
 import { workflows, type WorkflowQuestion, type WorkflowReference } from "./data";
 import { Markdown } from "./markdown";
 import { KeyButton, PageLink, ReferenceChip } from "./parts";
@@ -119,7 +119,7 @@ export function Decision(props: {
           when={props.question.open && props.answered === null}
           else={
             <View class="flex-row items-center gap-2">
-              <If when={props.answered} else={<Text class="text-sm text-muted-foreground">This question was closed somewhere else, so nothing here can answer it. Press J for the next one.</Text>}>
+              <If when={props.answered} else={<Text class="text-sm text-muted-foreground">This question was closed somewhere else, so nothing here can answer it.{onPhone() ? "" : " Press J for the next one."}</Text>}>
                 {(choice) => (
                   <>
                     <Icon name="check" tone="success" />
@@ -165,7 +165,7 @@ export function Decision(props: {
               value={reason()}
               disabled={pending() !== null}
               accessibilityLabel={`Reason for ${props.question.title}`}
-              placeholder="Reason (r). Goes with whichever answer you pick."
+              placeholder={onPhone() ? "Reason. Goes with whichever answer you pick." : "Reason (r). Goes with whichever answer you pick."}
               onChange={(text) => reasons.set(key, text || null)}
             />
           </View>
@@ -177,7 +177,9 @@ export function Decision(props: {
             <If when={pending() === null && !refusals.of(key) ? chosen() : null}>
               {(choice) => (
                 <>
-                  <Text class="text-xs text-foreground">{lacking() ? `${choice().value} needs a reason. Write it, then press` : `Answer ${choice().value}? Press`}</Text>
+                  <Text class="text-xs text-foreground">{onPhone()
+                      ? lacking() ? `${choice().value} needs a reason. Write it, then tap ${choice().value} again.` : `Tap ${choice().value} to answer.`
+                      : lacking() ? `${choice().value} needs a reason. Write it, then press` : `Answer ${choice().value}? Press`}</Text>
                   <Kbd keys={lacking() || typing() ? "mod+enter" : "enter"} />
                   <KeyButton label="Cancel" cap="Esc" onPress={() => props.onArm(null)} />
                 </>
@@ -185,7 +187,7 @@ export function Decision(props: {
             </If>
             <If when={pending() === null && !refusals.of(key) && !chosen()}>
               <Text class="text-xs text-muted-foreground">
-                {typing() ? "Click a choice, or press Esc and pick with a number." : "Pick with a number, then confirm with Enter, or click a choice."}
+                {onPhone() ? "Tap a choice to answer." : typing() ? "Click a choice, or press Esc and pick with a number." : "Pick with a number, then confirm with Enter, or click a choice."}
               </Text>
             </If>
           </View>

@@ -254,8 +254,8 @@ export function Tools(props: {
         </If>
         <View class="gap-1">
           <SectionHeader label="Accessibility" />
-          <Line label="Show the elements of the screen">
-            <Switch size="sm" accessibilityLabel="Show the elements of the screen" checked={props.elements.shown} disabled={props.elements.busy} onChange={(on) => props.onElements(on)} />
+          <Line label="Show elements">
+            <Switch size="sm" accessibilityLabel="Show elements" checked={props.elements.shown} disabled={props.elements.busy} onChange={(on) => props.onElements(on)} />
           </Line>
           <If when={props.elements.shown}>
             <View class="flex-row items-center gap-2 px-2">

@@ -1,7 +1,9 @@
 // Stands in for the programs codex, agy and claude:
 // vendors.mjs <log> <name> <arguments of the program>.
 // Writes how it was started and which conversation it opened to the log, and answers a prompt with
-// "<name> heard <prompt>". Claude answers nothing while <log>.hold exists.
+// "<name> heard <prompt>". Claude answers nothing while <log>.hold exists, and every prompt to agy
+// fails while <log>.broken does.
+import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { text } from "node:stream/consumers";
@@ -27,6 +29,7 @@ const say = (frame) => process.stdout.write(`${JSON.stringify(frame)}\n`);
 
 /** The server's own tools, as the thread was given them. */
 let tools;
+let turns = 0;
 
 async function use(name, args) {
   const response = await fetch(tools.url, {
@@ -69,8 +72,10 @@ function codex({ id, method, params }) {
   if (method === "turn/start") {
     const { threadId } = params;
     const text = `codex heard ${params.input.map((part) => part.text).join("")}`;
-    const turn = { id: "turn-1", items: [], status: "inProgress", error: null };
-    const item = { type: "agentMessage", id: "item-1", text, phase: "final_answer" };
+    // As Codex's, unique across restarts of the program.
+    const number = `${process.pid}-${++turns}`;
+    const turn = { id: `turn-${number}`, items: [], status: "inProgress", error: null };
+    const item = { type: "agentMessage", id: `item-${number}`, text, phase: "final_answer" };
     answer({ turn });
     const tell = (name, own) => say({ method: name, params: { threadId, ...own } });
     tell("turn/started", { turn: { ...turn, startedAt: now() } });
@@ -97,12 +102,20 @@ function agy({ id, method, params }) {
     });
   }
   if (method === "session/resume" || method === "session/fork" || method === "session/new") {
-    note({ method, session: params.sessionId ?? null, folder: params.cwd });
-    return answer(method === "session/resume" ? {} : { sessionId: `copy-of-${params.sessionId}` });
+    const session = params.sessionId ?? null;
+    const sessionId = {
+      "session/new": randomUUID(),
+      "session/fork": `copy-of-${session}`,
+      "session/resume": session,
+    }[method];
+    note({ method, session, folder: params.cwd, opened: sessionId });
+    return answer(method === "session/resume" ? {} : { sessionId });
   }
   if (method === "session/prompt") {
     const { sessionId, prompt } = params;
-    const text = `agy heard ${prompt.map((part) => part.text ?? "").join("")}`;
+    const text = existsSync(`${log}.broken`)
+      ? "Agent execution terminated due to error."
+      : `agy heard ${prompt.map((part) => part.text ?? "").join("")}`;
     const update = { sessionUpdate: "agent_message_chunk", content: { type: "text", text } };
     say({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } });
     return answer({ stopReason: "end_turn" });

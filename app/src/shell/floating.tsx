@@ -8,6 +8,7 @@ import type { ChatProps } from "./api";
 import { drag } from "./drag";
 import { BARS, placed, resized, type Edge, type Frame } from "./float";
 import { activateSurface, openSurface, panel, panelKey, setPanelOpen, type SurfaceKind } from "./panels";
+import { newChat } from "./new-chat";
 import { setting } from "./settings";
 
 /** Whose browser or devices: a chat's, or those of the new chat of a project. */
@@ -25,7 +26,7 @@ export function chatHomes(props: ChatProps): Accessor<readonly ChatHome[]> {
   return computed(() => {
     const key = panelKey();
     const { chat, server, projectId } = props;
-    return key === null ? [] : [{ key, chat, server, project: projectId, thread: chat?.thread ?? `new-${projectId ?? "chat"}` }];
+    return key === null ? [] : [{ key, chat, server, project: projectId, thread: chat?.thread ?? newChat({ server, projectId }).thread }];
   });
 }
 export const homeKey = (home: ChatHome) => `${home.key}/${home.thread}/${home.project}`;

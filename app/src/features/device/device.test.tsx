@@ -75,7 +75,7 @@ test("the tools show and change how the device is", async () => {
   await app.waitFor("com.example.harbor");
   await app.press("role:switch[Dark mode]");
   await app.waitFor("role:switch[Dark mode]");
-  await app.press("role:switch[Show the elements of the screen]");
+  await app.press("role:switch[Show elements]");
   await app.waitFor("role:button[TextView: Berth 1]");
   await app.press("role:button[TextView: Berth 1]");
   await app.waitFor("berth_1");
@@ -158,4 +158,24 @@ test("the settings say who may use devices and what the computer has", async () 
   await app.waitFor("/home/ada/Android/Sdk");
   await app.waitFor("2 emulators, 2 phones");
   await app.screenshot(`${SHOTS}/settings.png`);
+});
+
+test("a phone shows a device as a page of the chat", async () => {
+  const app = await open("../../shell/phone/chat-app.tsx", { platform: "windows", width: 412, height: 915, safeArea: { top: 32, bottom: 24, left: 0, right: 0 }, storage: { "vanish.settings": JSON.stringify({ introSeen: true }) } });
+  await app.press("role:button[Refactor the event queue]");
+  await app.press("role:button[Refactor the event queue. Actions]");
+  await app.press("role:menuitem[Devices]");
+  await app.press("role:button[Turn on devices]");
+  await app.waitFor("Emulators");
+  await app.screenshot(`${SHOTS}/phone-list.png`);
+  await app.press("role:button[Open Pixel 9]");
+  await app.waitFor("role:toolbar[Device controls]");
+  await app.waitFor("label:Screen of Pixel 9");
+  await app.screenshot(`${SHOTS}/phone-screen.png`);
+  await app.press("role:button[Device tools]");
+  await app.waitFor("com.example.harbor");
+  await app.screenshot(`${SHOTS}/phone-tools.png`);
+  await app.press("label:Go back");
+  await app.press("role:button[Devices]");
+  await app.waitFor("role:toolbar[Device controls]");
 });

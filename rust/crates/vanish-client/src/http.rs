@@ -24,6 +24,9 @@ pub(crate) enum HttpError {
     Address,
     #[error("the server answered {0}")]
     Status(u16),
+    /// Vanish answers and does not let this device in.
+    #[error("{message}")]
+    NotLetIn { code: String, message: String },
     #[error("the answer could not be read")]
     Body,
 }
@@ -110,6 +113,23 @@ where
     })
 }
 
+/// The words of a server that refuses, or only the status of something else that does.
+async fn why_not(answer: &mut Answer) -> HttpError {
+    #[derive(serde::Deserialize)]
+    struct Why {
+        code: String,
+        message: String,
+    }
+    let body = Limited::new(answer.body_mut(), 4096).collect().await;
+    match body
+        .ok()
+        .and_then(|body| serde_json::from_slice(&body.to_bytes()).ok())
+    {
+        Some(Why { code, message }) => HttpError::NotLetIn { code, message },
+        None => HttpError::Status(answer.status().as_u16()),
+    }
+}
+
 /// The whole answer, asked for with `headers` beside what every request carries.
 pub(crate) async fn get(
     server: &ServerTarget,
@@ -120,7 +140,10 @@ pub(crate) async fn get(
     for (name, value) in headers {
         request = request.header(name, value);
     }
-    let answer = ask(server, request, Empty::<Bytes>::new()).await?;
+    let mut answer = ask(server, request, Empty::<Bytes>::new()).await?;
+    if answer.status() == hyper::StatusCode::FORBIDDEN {
+        return Err(why_not(&mut answer).await);
+    }
     if !answer.status().is_success() {
         return Err(HttpError::Status(answer.status().as_u16()));
     }

@@ -279,6 +279,8 @@ pub(crate) fn call(
         Method::ServerGetQuitEffects => own!(ServerGetQuitEffects, quit::effects),
         Method::OrcaScan => one!(OrcaScan, orca::scan),
         Method::OrcaImport => many!(OrcaImport, orca::import),
+        Method::ProgramsScan => one!(ProgramsScan, orca::scan_programs),
+        Method::ProgramsImport => many!(ProgramsImport, orca::import_programs),
         Method::ToolsAgentMcpServers
         | Method::McpServerIcons
         | Method::McpGatewayServers
