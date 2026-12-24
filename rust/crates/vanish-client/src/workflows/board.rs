@@ -189,7 +189,11 @@ fn item(subject: Option<&WorkflowRunSubject>) -> Item {
         "issue" => return Item::Issue,
         _ => {}
     }
-    let mut parts = subject.url.as_deref().unwrap_or_default().split(['/', '?', '#']);
+    let mut parts = subject
+        .url
+        .as_deref()
+        .unwrap_or_default()
+        .split(['/', '?', '#']);
     while let Some(part) = parts.next() {
         let of = match part {
             "pull" | "pulls" => Item::PullRequest,
@@ -234,7 +238,10 @@ fn run_row(run: &WorkflowRun, tree: &Tree<'_>) -> Row {
         run_id: run.run_id.clone(),
         title: run.title.clone(),
         item: item(run.subject.as_ref()),
-        phase: step.map_or_else(|| word.to_owned(), |step| step.name.replace(['-', '_'], " ")),
+        phase: step.map_or_else(
+            || word.to_owned(),
+            |step| step.name.replace(['-', '_'], " "),
+        ),
         tone,
         since,
         alive_at: (tone == Tone::Working && !ended).then_some(updated.max(since)),
@@ -249,7 +256,10 @@ fn words(run: Option<&WorkflowRun>, title: &str) -> String {
     let mut words = title.to_lowercase();
     if let Some(run) = run {
         let tags = run.tags.iter().flatten().map(String::as_str);
-        for more in [run.title.as_str(), run.workflow.as_str()].into_iter().chain(tags) {
+        for more in [run.title.as_str(), run.workflow.as_str()]
+            .into_iter()
+            .chain(tags)
+        {
             words.push('\n');
             words.push_str(&more.to_lowercase());
         }
@@ -515,7 +525,11 @@ impl Board {
                 });
                 entries.sort_by(|a, b| {
                     let order = a.at.cmp(&b.at);
-                    let order = if filter.newest_first { order.reverse() } else { order };
+                    let order = if filter.newest_first {
+                        order.reverse()
+                    } else {
+                        order
+                    };
                     order.then_with(|| a.row.key.cmp(&b.row.key))
                 });
                 entries.into_iter().map(|entry| entry.row).collect()

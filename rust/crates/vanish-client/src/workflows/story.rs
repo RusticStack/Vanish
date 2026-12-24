@@ -12,8 +12,8 @@ use vanish_contracts::{
 
 use super::board::{Board, whole};
 use super::words::{
-    Agent, Fact, Question, Tone, agent_said, beginning, facts, first_line, is_web, millis, now, preview,
-    reference_label, state,
+    Agent, Fact, Question, Tone, agent_said, beginning, facts, first_line, is_web, millis, now,
+    preview, reference_label, state,
 };
 
 /// Steps shorter than this are bookkeeping between the parts of a run that take time.
@@ -402,14 +402,20 @@ fn stopped_at<'a, 'b>(run: &WorkflowRun, parts: &'b [Part<'a>]) -> Option<&'b Be
     let end = last.end.unwrap_or(last.start);
     let later = |step: &WorkflowStep, start: i64| step.name != last.step.name && start >= end;
     let went_on = parts.iter().any(|part| match part {
-        Part::Quick(steps) => steps.iter().any(|step| later(step, millis(&step.started_at))),
+        Part::Quick(steps) => steps
+            .iter()
+            .any(|step| later(step, millis(&step.started_at))),
         Part::Beats(beats) => beats.iter().any(|beat| later(beat.step, beat.start)),
     });
     (!went_on).then_some(last)
 }
 
 fn quick_line(steps: &[&WorkflowStep]) -> Line {
-    let names: Vec<&str> = steps.iter().take(2).map(|step| step.name.as_str()).collect();
+    let names: Vec<&str> = steps
+        .iter()
+        .take(2)
+        .map(|step| step.name.as_str())
+        .collect();
     let names = names.join(" · ");
     Line {
         key: quick_key(steps),
@@ -582,7 +588,9 @@ fn worth_reading(run: &WorkflowRun, parts: &[Part<'_>], asked: &[Question]) -> O
             .or_else(quick);
     }
     if run.status == Status::Paused {
-        return Some(stopped_at(run, parts).map_or_else(|| "pause".to_owned(), |beat| key(beat.step)));
+        return Some(
+            stopped_at(run, parts).map_or_else(|| "pause".to_owned(), |beat| key(beat.step)),
+        );
     }
     let running = beats(parts).rev().find(|beat| open(beat.step));
     running
@@ -675,7 +683,9 @@ impl Story {
                 .or_else(|| run.detail.clone()),
             at: updated,
             resumes_at: run.resumes_at.as_deref().map(millis),
-            kept: steps.iter().any(|step| step.status == StepStatus::Completed),
+            kept: steps
+                .iter()
+                .any(|step| step.status == StepStatus::Completed),
         });
         if pause.is_some() && stopped.is_none() {
             lines.push(Line {
@@ -755,7 +765,11 @@ impl Story {
             return Some(Card {
                 key: wanted.to_owned(),
                 kind: CardKind::End,
-                tone: if completed { LineTone::Done } else { LineTone::Ended },
+                tone: if completed {
+                    LineTone::Done
+                } else {
+                    LineTone::Ended
+                },
                 name: end_word(run.status).to_owned(),
                 started_at: ended_at,
                 ended_at: Some(ended_at),
@@ -845,7 +859,11 @@ impl Story {
             }
             StepKind::Queue => {
                 card.kind = CardKind::Wait;
-                card.words = Some(if under { queued(step) } else { "queued".to_owned() });
+                card.words = Some(if under {
+                    queued(step)
+                } else {
+                    "queued".to_owned()
+                });
             }
             StepKind::Wait => match beat.child {
                 Some(child) => {
@@ -872,9 +890,7 @@ impl Story {
     #[must_use]
     pub fn evidence(&self) -> Vec<Evidence> {
         let steps = self.told.iter().flat_map(|told| &told.detail.steps);
-        let done: Vec<&WorkflowStep> = steps
-            .filter(|step| step.kind != StepKind::Ask)
-            .collect();
+        let done: Vec<&WorkflowStep> = steps.filter(|step| step.kind != StepKind::Ask).collect();
         let from = done.len().saturating_sub(EVIDENCE);
         done.into_iter()
             .skip(from)
@@ -885,7 +901,9 @@ impl Story {
                     lines.join(", ")
                 };
                 let mut text = step.said.as_deref().map_or_else(result, preview);
-                if failed(step) && let Some(why) = &step.detail {
+                if failed(step)
+                    && let Some(why) = &step.detail
+                {
                     first_line(why).clone_into(&mut text);
                 }
                 if text.is_empty() {

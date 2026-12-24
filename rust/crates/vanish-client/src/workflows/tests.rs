@@ -96,30 +96,54 @@ fn all_runs_start_with_what_waits_and_hang_invoked_runs_under_their_root() {
     let ended = |seconds| json!({ "status": "completed", "endedAt": at(seconds), "updatedAt": at(seconds) });
     let board = board(
         &[
-            run("child", &json!({ "parentRunId": "root", "parentStep": "ask", "workflow": "review" })),
+            run(
+                "child",
+                &json!({ "parentRunId": "root", "parentStep": "ask", "workflow": "review" }),
+            ),
             run("late", &ended(90)),
             run("early", &ended(50)),
-            run("busy", &json!({ "status": "waiting", "detail": "agent write", "updatedAt": at(70) })),
-            run("root", &json!({ "status": "waiting", "detail": "run child", "updatedAt": at(10) })),
+            run(
+                "busy",
+                &json!({ "status": "waiting", "detail": "agent write", "updatedAt": at(70) }),
+            ),
+            run(
+                "root",
+                &json!({ "status": "waiting", "detail": "run child", "updatedAt": at(10) }),
+            ),
             run("skipped", &json!({ "status": "skipped", "endedAt": at(5) })),
         ],
         &[asked("child", "ship", 40, &json!({}))],
     );
     let rows = board.rows(&all());
-    assert_eq!(keys(&rows), ["run:root", "run:busy", "run:late", "run:early"]);
+    assert_eq!(
+        keys(&rows),
+        ["run:root", "run:busy", "run:late", "run:early"]
+    );
     let root = &rows[0];
     assert_eq!((root.phase.as_str(), root.tone), ("Ship", Tone::Input));
     assert_eq!(root.since, START + 40_000);
     assert!(root.question.is_some());
-    assert_eq!((rows[1].phase.as_str(), rows[1].tone), ("Working", Tone::Working));
+    assert_eq!(
+        (rows[1].phase.as_str(), rows[1].tone),
+        ("Working", Tone::Working)
+    );
 
-    let skipped = Filter { skipped: true, ..all() };
+    let skipped = Filter {
+        skipped: true,
+        ..all()
+    };
     assert_eq!(board.rows(&skipped).len(), 5);
     assert_eq!(board.facts().skipped, 1);
     // The workflow of an invoked run finds the work it is part of.
-    let reviews = Filter { workflow: Some("review".into()), ..all() };
+    let reviews = Filter {
+        workflow: Some("review".into()),
+        ..all()
+    };
     assert_eq!(keys(&board.rows(&reviews)), ["run:root"]);
-    let worded = Filter { text: "FIX late".into(), ..all() };
+    let worded = Filter {
+        text: "FIX late".into(),
+        ..all()
+    };
     assert_eq!(keys(&board.rows(&worded)), ["run:late"]);
 }
 
@@ -131,7 +155,10 @@ fn a_working_run_names_its_step_and_one_that_sleeps_does_not() {
     let board = board(
         &[
             run("a", &json!({ "progress": progress, "updatedAt": at(30) })),
-            run("b", &json!({ "progress": progress, "status": "waiting", "detail": "sleep nap" })),
+            run(
+                "b",
+                &json!({ "progress": progress, "status": "waiting", "detail": "sleep nap" }),
+            ),
         ],
         &[],
     );
@@ -139,7 +166,10 @@ fn a_working_run_names_its_step_and_one_that_sleeps_does_not() {
     assert_eq!((rows[0].phase.as_str(), rows[0].done), ("run the tests", 3));
     assert_eq!(rows[0].since, START + 20_000);
     assert_eq!(rows[0].alive_at, Some(START + 30_000));
-    assert_eq!((rows[1].phase.as_str(), rows[1].alive_at), ("Sleeping", None));
+    assert_eq!(
+        (rows[1].phase.as_str(), rows[1].alive_at),
+        ("Sleeping", None)
+    );
 }
 
 #[test]
@@ -148,8 +178,14 @@ fn what_needs_you_is_questions_and_paused_runs_and_keeps_what_was_answered() {
         &[
             run("a", &json!({})),
             run("b", &json!({})),
-            run("stuck", &json!({ "status": "paused", "detail": "no disk", "updatedAt": at(15) })),
-            run("again", &json!({ "status": "paused", "resumesAt": at(500) })),
+            run(
+                "stuck",
+                &json!({ "status": "paused", "detail": "no disk", "updatedAt": at(15) }),
+            ),
+            run(
+                "again",
+                &json!({ "status": "paused", "resumesAt": at(500) }),
+            ),
         ],
         &[
             asked("a", "ship", 10, &json!({})),
@@ -161,13 +197,22 @@ fn what_needs_you_is_questions_and_paused_runs_and_keeps_what_was_answered() {
     let b = r#"["b","name"]"#;
     assert_eq!(keys(&board.rows(&needs)), [a, "run:stuck", b]);
     let kinds = board.facts().kinds;
-    let kinds: Vec<_> = kinds.iter().map(|kind| (kind.label.as_str(), kind.count)).collect();
+    let kinds: Vec<_> = kinds
+        .iter()
+        .map(|kind| (kind.label.as_str(), kind.count))
+        .collect();
     assert_eq!(kinds, [("Ship", 1), ("Other", 1), ("Paused", 1)]);
-    let newest = Filter { newest_first: true, ..Filter::default() };
+    let newest = Filter {
+        newest_first: true,
+        ..Filter::default()
+    };
     assert_eq!(keys(&board.rows(&newest)), [b, "run:stuck", a]);
 
     board.answer(a, "yes");
-    apply(&mut board, change(&[], &[], &[json!({ "runId": "a", "name": "ship" })]));
+    apply(
+        &mut board,
+        change(&[], &[], &[json!({ "runId": "a", "name": "ship" })]),
+    );
     let rows = board.rows(&needs);
     assert_eq!(keys(&rows), [a, "run:stuck", b], "the rows do not move");
     assert_eq!(rows[0].answered.as_deref(), Some("yes"));
@@ -176,7 +221,10 @@ fn what_needs_you_is_questions_and_paused_runs_and_keeps_what_was_answered() {
     assert_eq!((facts.waiting, facts.answered), (2, 1));
 
     // Asked again under the same name, it is a question like any other.
-    apply(&mut board, change(&[], &[asked("a", "ship", 99, &json!({}))], &[]));
+    apply(
+        &mut board,
+        change(&[], &[asked("a", "ship", 99, &json!({}))], &[]),
+    );
     assert!(board.is_open(a));
     assert_eq!(keys(&board.rows(&needs)), ["run:stuck", b, a]);
 }
@@ -199,12 +247,30 @@ fn a_change_keeps_the_newest_run_first() {
 fn quick_steps_fold_and_steps_at_once_stand_together() {
     let board = Board::default();
     let steps = [
-        step("checkout", "step", 0, Some(0), &json!({ "result": { "branch": "main" } })),
+        step(
+            "checkout",
+            "step",
+            0,
+            Some(0),
+            &json!({ "result": { "branch": "main" } }),
+        ),
         step("read", "step", 0, Some(0), &json!({})),
         step("plan", "step", 0, Some(0), &json!({})),
-        step("write", "agent", 1, Some(60), &json!({ "said": "**Done.** Two files.", "threadId": "t1" })),
+        step(
+            "write",
+            "agent",
+            1,
+            Some(60),
+            &json!({ "said": "**Done.** Two files.", "threadId": "t1" }),
+        ),
         step("lint", "step", 61, Some(70), &json!({ "result": "clean" })),
-        step("test", "step", 62, Some(65), &json!({ "status": "failed", "detail": "exit 1\nmore" })),
+        step(
+            "test",
+            "step",
+            62,
+            Some(65),
+            &json!({ "status": "failed", "detail": "exit 1\nmore" }),
+        ),
         step("review", "agent", 71, None, &json!({ "threadId": "t2" })),
         step("nap", "sleep", 72, None, &json!({ "detail": at(600) })),
     ];
@@ -217,7 +283,12 @@ fn quick_steps_fold_and_steps_at_once_stand_together() {
     assert_eq!(
         told,
         [
-            (LineKind::Quick, "checkout · read and 1 more", false, LineTone::Done),
+            (
+                LineKind::Quick,
+                "checkout · read and 1 more",
+                false,
+                LineTone::Done
+            ),
             (LineKind::Step, "write", false, LineTone::Done),
             (LineKind::Fork, "2 in parallel", false, LineTone::Failed),
             (LineKind::Step, "lint", true, LineTone::Done),
@@ -227,7 +298,11 @@ fn quick_steps_fold_and_steps_at_once_stand_together() {
             (LineKind::Step, "nap", true, LineTone::Quiet),
         ]
     );
-    let notes: Vec<_> = story.lines().iter().map(|line| line.note.as_deref()).collect();
+    let notes: Vec<_> = story
+        .lines()
+        .iter()
+        .map(|line| line.note.as_deref())
+        .collect();
     assert_eq!(notes[1], Some("Done."));
     assert_eq!(notes[3], Some("clean"));
     assert_eq!(notes[4], Some("exit 1"));
@@ -240,16 +315,22 @@ fn quick_steps_fold_and_steps_at_once_stand_together() {
     let write = story.card("step:write").unwrap();
     assert_eq!(write.kind, CardKind::Agent);
     assert_eq!(write.agent.unwrap().thread, "t1");
-    assert_eq!(story.card("step:test").unwrap().problem.as_deref(), Some("exit 1\nmore"));
+    assert_eq!(
+        story.card("step:test").unwrap().problem.as_deref(),
+        Some("exit 1\nmore")
+    );
     assert!(story.card("step:gone").is_none());
 }
 
 #[test]
 fn an_invoked_run_is_told_by_the_wait_for_it() {
-    let child = run("c", &json!({
-        "parentRunId": "r", "parentStep": "review", "title": "Review it", "workflow": "review",
-        "status": "waiting", "detail": "agent look",
-    }));
+    let child = run(
+        "c",
+        &json!({
+            "parentRunId": "r", "parentStep": "review", "title": "Review it", "workflow": "review",
+            "status": "waiting", "detail": "agent look",
+        }),
+    );
     let steps = [
         step("review/start", "step", 0, Some(2), &json!({})),
         step("review", "wait", 2, None, &json!({})),
@@ -271,15 +352,39 @@ fn answers_say_who_and_a_question_taken_back_says_so() {
     let answered = json!({ "choice": "no", "reason": "too big", "answeredBy": "Vanish client" });
     let steps = [
         step("ship", "ask", 0, Some(30), &json!({ "result": answered })),
-        step("bot", "ask", 40, Some(50), &json!({ "result": { "choice": "yes", "answeredBy": "ci" } })),
-        step("late", "ask", 60, Some(70), &json!({ "detail": "withdrawn by plan: not needed" })),
+        step(
+            "bot",
+            "ask",
+            40,
+            Some(50),
+            &json!({ "result": { "choice": "yes", "answeredBy": "ci" } }),
+        ),
+        step(
+            "late",
+            "ask",
+            60,
+            Some(70),
+            &json!({ "detail": "withdrawn by plan: not needed" }),
+        ),
         step("open", "ask", 80, None, &json!({})),
     ];
     let of = run("r", &json!({}));
     let board = board(&[of.clone()], &[asked("r", "open", 80, &json!({}))]);
     let story = story(of, &steps, &[], &board);
-    let notes: Vec<_> = story.lines().iter().map(|line| line.note.as_deref()).collect();
-    assert_eq!(notes, [Some("You said no"), Some("ci said yes"), Some("withdrawn by plan: not needed"), None]);
+    let notes: Vec<_> = story
+        .lines()
+        .iter()
+        .map(|line| line.note.as_deref())
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            Some("You said no"),
+            Some("ci said yes"),
+            Some("withdrawn by plan: not needed"),
+            None
+        ]
+    );
     assert_eq!(story.lines()[3].verb.as_deref(), Some("Asks you"));
     assert_eq!(story.lines()[3].tone, LineTone::Input);
     let card = story.card("step:ship").unwrap().answer.unwrap();
@@ -288,7 +393,12 @@ fn answers_say_who_and_a_question_taken_back_says_so() {
     assert_eq!(story.head().word, "Needs you");
     // The step may arrive after the question.
     let early = Story::tell(
-        Arc::new(serde_json::from_value(json!({ "run": run("r", &json!({})), "steps": [], "references": [] })).unwrap()),
+        Arc::new(
+            serde_json::from_value(
+                json!({ "run": run("r", &json!({})), "steps": [], "references": [] }),
+            )
+            .unwrap(),
+        ),
         &board,
     );
     assert_eq!(early.lines()[0].kind, LineKind::Question);
@@ -298,13 +408,22 @@ fn answers_say_who_and_a_question_taken_back_says_so() {
 fn a_paused_run_names_the_step_it_stopped_at() {
     let steps = [
         step("build", "step", 0, Some(5), &json!({})),
-        step("deploy", "step", 6, Some(9), &json!({ "status": "failed", "attempts": 3, "detail": "refused" })),
+        step(
+            "deploy",
+            "step",
+            6,
+            Some(9),
+            &json!({ "status": "failed", "attempts": 3, "detail": "refused" }),
+        ),
     ];
     let paused = json!({ "status": "paused", "detail": "deploy failed", "pauses": 1 });
     let board = Board::default();
     let told = story(run("r", &paused), &steps, &[], &board);
     let pause = told.head().pause.clone().unwrap();
-    assert_eq!((pause.step.as_deref(), pause.attempts, pause.kept), (Some("deploy"), 3, true));
+    assert_eq!(
+        (pause.step.as_deref(), pause.attempts, pause.kept),
+        (Some("deploy"), 3, true)
+    );
     assert_eq!(pause.reason.as_deref(), Some("refused"));
     assert_eq!(told.head().shown.as_deref(), Some("step:deploy"));
     assert_eq!(told.lines().len(), 2);
@@ -317,8 +436,15 @@ fn a_paused_run_names_the_step_it_stopped_at() {
 #[test]
 fn an_ended_run_shows_its_result_or_the_last_thing_said() {
     let board = Board::default();
-    let steps = [step("write", "agent", 0, Some(60), &json!({ "said": "All good." }))];
-    let done = |result: Value| json!({ "status": "completed", "endedAt": at(60), "result": result });
+    let steps = [step(
+        "write",
+        "agent",
+        0,
+        Some(60),
+        &json!({ "said": "All good." }),
+    )];
+    let done =
+        |result: Value| json!({ "status": "completed", "endedAt": at(60), "result": result });
     let quiet = story(run("r", &done(Value::Null)), &steps, &[], &board);
     assert_eq!(quiet.head().shown.as_deref(), Some("step:write"));
     assert_eq!(quiet.lines().len(), 1, "that it finished is in the head");
@@ -342,7 +468,12 @@ fn a_question_keeps_what_it_can_read() {
         ],
         "data": { "body": "# Hello" },
     });
-    let of = asked("r", "merge-it", 0, &json!({ "request": request, "thread": { "threadId": "t", "environmentId": null } }));
+    let of = asked(
+        "r",
+        "merge-it",
+        0,
+        &json!({ "request": request, "thread": { "threadId": "t", "environmentId": null } }),
+    );
     let board = board(&[run("r", &json!({}))], &[of]);
     let question = board.questions("r").next().unwrap();
     assert_eq!(question.title, "merge-it");
@@ -351,9 +482,18 @@ fn a_question_keeps_what_it_can_read() {
     let choices: Vec<_> = question
         .choices
         .iter()
-        .map(|choice| (choice.value.as_str(), choice.description.as_deref(), choice.needs_reason))
+        .map(|choice| {
+            (
+                choice.value.as_str(),
+                choice.description.as_deref(),
+                choice.needs_reason,
+            )
+        })
         .collect();
-    assert_eq!(choices, [("merge", None, false), ("stop", Some("Closes it."), true)]);
+    assert_eq!(
+        choices,
+        [("merge", None, false), ("stop", Some("Closes it."), true)]
+    );
     assert_eq!(question.links.len(), 1);
     assert_eq!(question.agent.unwrap().thread, "t");
 }
@@ -361,9 +501,18 @@ fn a_question_keeps_what_it_can_read() {
 #[test]
 fn previews_drop_the_marks_of_markdown() {
     for (markdown, shown) in [
-        ("# Title\n\nThe **fix** is in `src/a_b.rs`. More.", "The fix is in src/a_b.rs."),
-        ("```\ncode\n```\n- See [the diff](https://x.y/z) now", "See the diff now"),
-        ("Runs *all* files in src/**/*.ts and __init__", "Runs all files in src/**/*.ts and init"),
+        (
+            "# Title\n\nThe **fix** is in `src/a_b.rs`. More.",
+            "The fix is in src/a_b.rs.",
+        ),
+        (
+            "```\ncode\n```\n- See [the diff](https://x.y/z) now",
+            "See the diff now",
+        ),
+        (
+            "Runs *all* files in src/**/*.ts and __init__",
+            "Runs all files in src/**/*.ts and init",
+        ),
         ("2 * 3 is 6", "2 * 3 is 6"),
         ("Version 1.2 is out! Yes", "Version 1.2 is out!"),
         ("", ""),
@@ -377,13 +526,20 @@ fn a_long_reply_starts_with_whole_paragraphs() {
     assert_eq!(beginning("Short.", 10), None);
     let text = "First.\n\n```\na\n\nb\n```\n\nLast one.";
     assert_eq!(beginning(text, 12).as_deref(), Some("First."));
-    assert_eq!(beginning(text, 24).as_deref(), Some("First.\n\n```\na\n\nb\n```"));
-    assert_eq!(beginning("one two three four", 12).as_deref(), Some("one two…"));
+    assert_eq!(
+        beginning(text, 24).as_deref(),
+        Some("First.\n\n```\na\n\nb\n```")
+    );
+    assert_eq!(
+        beginning("one two three four", 12).as_deref(),
+        Some("one two…")
+    );
 }
 
 #[test]
 fn an_agents_result_is_its_words_and_short_facts() {
-    let long = "It took a while, but every one of the failing tests passes now, and nothing else changed.";
+    let long =
+        "It took a while, but every one of the failing tests passes now, and nothing else changed.";
     let result = json!({
         "failingTests": 0, "pull_request": "#12", "ok": true, "summary": long,
         "files": ["a.rs", "b.rs"], "nested": { "a": 1 },
@@ -392,23 +548,43 @@ fn an_agents_result_is_its_words_and_short_facts() {
     assert_eq!(said.as_deref(), Some(long));
     let mut facts: Vec<_> = facts
         .iter()
-        .map(|fact| (fact.label.as_deref().unwrap_or_default(), fact.value.as_str()))
+        .map(|fact| {
+            (
+                fact.label.as_deref().unwrap_or_default(),
+                fact.value.as_str(),
+            )
+        })
         .collect();
     facts.sort_unstable();
     assert_eq!(
         facts,
-        [("failing tests", "0"), ("files", "a.rs, b.rs"), ("ok", "yes"), ("pull request", "#12")]
+        [
+            ("failing tests", "0"),
+            ("files", "a.rs, b.rs"),
+            ("ok", "yes"),
+            ("pull request", "#12")
+        ]
     );
 }
 
 #[test]
 fn references_are_called_what_people_call_them() {
     let label = |kind: &str, address: Value, title: &str, url: Option<&str>| {
-        let subject = json!({ "kind": kind, "key": "k", "address": address, "title": title, "url": url });
+        let subject =
+            json!({ "kind": kind, "key": "k", "address": address, "title": title, "url": url });
         reference_label(&serde_json::from_value(subject).unwrap())
     };
-    assert_eq!(label("pullRequest", json!({ "number": 412 }), "Fix", None), "#412");
+    assert_eq!(
+        label("pullRequest", json!({ "number": 412 }), "Fix", None),
+        "#412"
+    );
     assert_eq!(label("issue", json!({ "key": "12" }), "Bug", None), "#12");
-    assert_eq!(label("issue", json!({ "key": "ABC-1" }), "Bug", None), "ABC-1");
-    assert_eq!(label("link", json!({}), "", Some("https://ci.example.com/7?a")), "ci.example.com");
+    assert_eq!(
+        label("issue", json!({ "key": "ABC-1" }), "Bug", None),
+        "ABC-1"
+    );
+    assert_eq!(
+        label("link", json!({}), "", Some("https://ci.example.com/7?a")),
+        "ci.example.com"
+    );
 }

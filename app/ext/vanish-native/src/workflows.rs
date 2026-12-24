@@ -127,8 +127,7 @@ impl Hub {
             _ if facts.loaded => WorkflowListState::Shown,
             _ => WorkflowListState::Loading,
         };
-        let away = server
-            .is_none_or(|server| server.connection.phase != Phase::Connected);
+        let away = server.is_none_or(|server| server.connection.phase != Phase::Connected);
         WorkflowFacts::new(facts, state, away, self.error.borrow().clone())
     }
 }
@@ -405,7 +404,11 @@ impl WorkflowStory {
 
     /// Everything about a line, or about how the run ended (`end`).
     pub fn card(&self, key: String) -> Option<WorkflowCard> {
-        self.teller.story.borrow().card(&key).map(WorkflowCard::from)
+        self.teller
+            .story
+            .borrow()
+            .card(&key)
+            .map(WorkflowCard::from)
     }
 
     /// What the run did besides asking, a line for each step.

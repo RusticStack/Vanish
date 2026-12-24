@@ -109,7 +109,10 @@ fn spelled(key: &str) -> String {
 
 /// What an agent said, and the short facts of its result. Without closing words the longest
 /// piece of prose in the result stands in for them.
-pub(super) fn agent_said(result: Option<&Value>, said: Option<&str>) -> (Option<String>, Vec<Fact>) {
+pub(super) fn agent_said(
+    result: Option<&Value>,
+    said: Option<&str>,
+) -> (Option<String>, Vec<Fact>) {
     let kept = |text: &str| Some(text.trim().to_owned()).filter(|text| !text.is_empty());
     let said = said.and_then(kept);
     match result {
@@ -225,7 +228,8 @@ pub fn preview(markdown: &str) -> String {
         } else if code || !matches!(c, '[' | ']') {
             out.push(c);
         }
-        let ends = matches!(c, '.' | '!' | '?') && rest.trim_start_matches(['*', '_']).starts_with(' ');
+        let ends =
+            matches!(c, '.' | '!' | '?') && rest.trim_start_matches(['*', '_']).starts_with(' ');
         if !code && ends {
             break;
         }
@@ -335,7 +339,8 @@ pub(super) fn is_web(url: &str) -> bool {
     let rest = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"));
-    rest.is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/')) && !url.contains(char::is_whitespace)
+    rest.is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
+        && !url.contains(char::is_whitespace)
 }
 
 /// A run's state in a word. `waits` says whether it has a question open, `held` whether a run
@@ -382,9 +387,10 @@ pub(super) fn now(run: &WorkflowRun, asks: Option<&str>) -> String {
             _ if detail.is_empty() => "Waiting".to_owned(),
             _ => format!("Waiting for {detail}"),
         },
-        Status::Completed => facts(run.result.as_ref())
-            .first()
-            .map_or_else(|| "Finished".to_owned(), |fact| first_line(&fact.line()).to_owned()),
+        Status::Completed => facts(run.result.as_ref()).first().map_or_else(
+            || "Finished".to_owned(),
+            |fact| first_line(&fact.line()).to_owned(),
+        ),
         Status::Stopped | Status::Skipped | Status::Cancelled => or("Ended early"),
     }
 }
@@ -402,7 +408,11 @@ pub(super) fn reference_label(reference: &WorkflowRunSubject) -> String {
         "issue" => {
             if let Some(key) = member("key").and_then(Value::as_str) {
                 let number = !key.is_empty() && key.bytes().all(|b| b.is_ascii_digit());
-                return if number { format!("#{key}") } else { key.to_owned() };
+                return if number {
+                    format!("#{key}")
+                } else {
+                    key.to_owned()
+                };
             }
         }
         _ => {}
