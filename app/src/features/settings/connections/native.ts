@@ -3,6 +3,7 @@ import { computed, signal, untracked } from "nsh";
 import { Machines, type MachineDiagnosis, type Machine as NativeMachine } from "vanish-native";
 import { liveValue } from "../../../shell/live";
 import type { ConnectionsData, Diagnosis, Machine } from "./data";
+import { isMachineIcon } from "./machine-icon";
 
 const diagnosis = ({ headline, hops, steps, facts }: MachineDiagnosis): Diagnosis => ({ headline, hops, steps, facts });
 
@@ -15,6 +16,8 @@ function machine({ weight: _, ...value }: NativeMachine): Machine {
     diagnosis: value.diagnosis ? diagnosis(value.diagnosis) : null,
     version: value.version ?? null,
     hint: value.hint ?? null,
+    icon: isMachineIcon(value.icon) ? value.icon : null,
+    seenAs: isMachineIcon(value.seenAs) ? value.seenAs : null,
   };
 }
 
@@ -51,6 +54,7 @@ export function nativeConnections(): ConnectionsData {
     setEnabled: (id, enabled) => Machines.setEnabled(id, enabled),
     setPinned: (id, pinned) => Machines.setPinned(id, pinned),
     rename: (id, label) => Machines.rename(id, label),
+    setIcon: (id, icon) => Machines.setIcon(id, icon),
     retry: (id) => Machines.retry(id),
     update: (id) => Machines.update(id),
     stop: (id) => Machines.stop(id),

@@ -2,11 +2,12 @@
 // Tailscale, and servers over ssh.
 import { computed, signal, Text, View } from "nsh";
 import { confirm } from "../../shell/api";
-import { Button, EmptyState, Icon, Select, SettingsGroup, SettingsRow, Skeleton, Switch } from "../../ui";
+import { Button, EmptyState, Icon, Menu, Select, SettingsGroup, SettingsRow, Skeleton, Switch } from "../../ui";
 import { attempt, openWebPage, Page, useCopy } from "./accounts/parts";
 import { AddServer } from "./connections/add-server";
 import type { Machine } from "./connections/data";
-import { MachineRow, machineIcon } from "./connections/machine-row";
+import { iconEntry, machineIcon } from "./connections/machine-icon";
+import { MachineRow } from "./connections/machine-row";
 import { connectionsData } from "./connections/source";
 
 const shares = [
@@ -39,6 +40,7 @@ function ThisComputer(props: { machine: Machine }) {
     <SettingsGroup title="This computer">
       <SettingsRow title={props.machine.address} description={props.machine.enabled ? "Agents run here." : "Off. Agents run only on the computers below."}>
         <Switch checked={props.machine.enabled} accessibilityLabel="Run agents on this computer" onChange={(enabled) => void toggle(enabled)} />
+        <Menu align="end" trigger={<Button size="icon-xs" variant="ghost-muted" icon="ellipsis" accessibilityLabel="More for this computer" hint="More" />} items={[iconEntry(props.machine, data)]} />
       </SettingsRow>
       <SettingsRow title="Tailscale" description={words()}>
         <If when={tailscale().phase === "missing"}>

@@ -61,6 +61,25 @@ test("an older server is updated", async () => {
   await app.waitUntil(() => !app.shows("role:button[Update Vanish on build]"));
 });
 
+test("a computer is shown as what its owner chose", async () => {
+  const app = await page("connections");
+  await app.press("role:button[More for build]");
+  await app.press("role:menuitem[Icon]");
+  await app.waitFor("detected");
+  await app.press("role:menuitemcheckbox[Workstation]");
+  const closed = () => app.waitUntil(() => !app.shows("role:menuitem[Icon]"));
+  await closed();
+  await app.press("role:button[More for build]");
+  await app.press("role:menuitem[Icon]");
+  const ticked = (name: string) => app.accessibility("role:menuitemcheckbox[" + name + "]")?.checked;
+  expect([ticked("Workstation"), ticked("Cloud VM")]).toEqual(["true", "false"]);
+  await app.press("role:menuitemcheckbox[Cloud VM]");
+  await closed();
+  await app.press("role:button[More for gpu-box]");
+  await app.press("role:menuitem[Icon]");
+  await app.waitFor("Connect to this computer to change its icon.");
+});
+
 test("removing a server asks first and says what stays", async () => {
   const app = await page("connections");
   await app.press("role:button[More for build]");

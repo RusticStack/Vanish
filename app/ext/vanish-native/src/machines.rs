@@ -10,7 +10,12 @@ use std::time::UNIX_EPOCH;
 
 use nsh_core::prelude::*;
 use tokio::sync::Notify;
-use vanish_client::{Client, ConnectionStatus, Phase, ServerKey, ServerTarget};
+use vanish_client::contracts::{
+    ClientServerSettingsPatch, EnvironmentMachineKind, ServerUpdateSettingsInput, methods,
+};
+use vanish_client::{
+    Client, ConnectionStatus, Phase, ServerChanges, ServerConfig, ServerKey, ServerTarget,
+};
 use vanish_machines as machines;
 use vanish_machines::{HopResult, SshTarget, TailscalePhase, Way};
 
@@ -91,6 +96,11 @@ pub struct Machine {
     pub hint: Option<String>,
     /// 100 preferred, 50 normal, 25 less often, 0 only by hand.
     pub weight: u32,
+    /// What the owner chose to see it as: `server`, `cloud`, `linux`, `desktop`, `laptop`,
+    /// `mac-mini` or `mac-studio`.
+    pub icon: Option<String>,
+    /// The same, as its server sees the computer. None while it cannot say.
+    pub seen_as: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, PropEnum)]
@@ -165,7 +175,10 @@ thread_local! {
     /// Why there are none, as text for the user.
     static FAILED: RefCell<Option<String>> = const { RefCell::new(None) };
     static SHOWN: LiveValue<MachineList> = LiveValue::new(
-        |changes| changes.server_list || changes.servers.values().any(|server| server.connection),
+        |changes| {
+            let touched = |server: &ServerChanges| server.connection || server.config;
+            changes.server_list || changes.servers.values().any(touched)
+        },
         read,
     );
 }
@@ -416,6 +429,10 @@ fn read(client: &Client) -> MachineList {
     let rows = list.machines.iter().map(|machine| {
         let key = ServerKey::new(&machine.id);
         let standing = standing(&machine.way, client.connection(&key).as_ref());
+        let config = client.server(&key).and_then(|server| server.config.clone());
+        let icon = |of: fn(&ServerConfig) -> Option<EnvironmentMachineKind>| {
+            Some(of(config.as_ref()?)?.to_string())
+        };
         let current = env!("CARGO_PKG_VERSION");
         Machine {
             id: machine.id.clone(),
@@ -446,6 +463,8 @@ fn read(client: &Client) -> MachineList {
                 && machine.way == Way::Off)
                 .then(|| "Vanish does not run there. Start it on that computer.".to_owned()),
             weight: u32::from(machine.weight),
+            icon: icon(|config| config.settings.environment_icon),
+            seen_as: icon(|config| config.environment.platform.machine),
         }
     });
     let local = client.server(&ServerKey::new(LOCAL));
@@ -591,6 +610,26 @@ impl Machines {
     /// An empty label brings back the computer's own name.
     pub async fn rename(id: String, label: String) -> Result<(), String> {
         ask(|all| all.rename(id, label)).await
+    }
+
+    /// Shows it as another kind of computer, on all the owner's devices. None: as it sees itself.
+    pub async fn set_icon(id: String, icon: Option<String>) -> Result<(), String> {
+        let icon: Option<EnvironmentMachineKind> = icon
+            .map(|icon| icon.parse())
+            .transpose()
+            .map_err(|_| "This icon is not known.".to_owned())?;
+        let input = ServerUpdateSettingsInput {
+            patch: ClientServerSettingsPatch {
+                environment_icon: Some(icon),
+                ..ClientServerSettingsPatch::default()
+            },
+            provider_instance_mutation: None,
+            sparse_result: None,
+            settings_defaults_digest: None,
+        };
+        let key = ServerKey::new(id);
+        live::command(|client| client.call::<methods::ServerUpdateSettings>(key, &input)).await?;
+        Ok(())
     }
 
     /// How much of the new work it gets, 0 to 100.

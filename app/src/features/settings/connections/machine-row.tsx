@@ -2,13 +2,12 @@
 import { cleanup, computed, signal, Text, View } from "nsh";
 import { Button as Press } from "nsh/base";
 import { prompt } from "../../../shell/api";
-import { Button, Checkbox, cx, Dialog, focusRing, Icon, Menu, Spinner, Switch, type IconName } from "../../../ui";
+import { Button, Checkbox, cx, Dialog, focusRing, Icon, Menu, Spinner, Switch } from "../../../ui";
 import { attempt, useCopy } from "../accounts/parts";
 import { versionLabel } from "../accounts/words";
 import type { Diagnosis, Machine } from "./data";
+import { iconEntry, machineIcon } from "./machine-icon";
 import { connectionsData } from "./source";
-
-export const machineIcon = (machine: Machine): IconName => (machine.kind === "ssh" ? "server" : machine.os === "android" ? "smartphone" : machine.kind === "local" ? "monitor" : "laptop");
 
 /** The connection in a word or two. */
 export function phaseLabel(machine: Machine) {
@@ -192,6 +191,7 @@ export function MachineRow(props: { machine: Machine }) {
           trigger={<Button size="icon-xs" variant="ghost-muted" icon="ellipsis" accessibilityLabel={`More for ${at().label}`} hint="More" />}
           items={[
             { label: at().pinned ? "Unpin" : "Pin", icon: at().pinned ? "pin-off" : "pin", onSelect: () => void attempt("Could not change the order", () => data.setPinned(at().id, !at().pinned)) },
+            iconEntry(at(), data),
             { label: "Rename…", icon: "pencil", onSelect: () => void rename() },
             at().enabled && at().phase !== "connected" && { label: "Try now", icon: "refresh-cw", onSelect: () => void attempt("Could not connect", () => data.retry(at().id)) },
             ssh() && "separator",
