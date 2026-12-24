@@ -29,6 +29,7 @@ use vanish_db::rusqlite::Connection;
 
 use crate::model::{DomainEvent, Error, EventExt as _, StoredEvent};
 pub use snapshot::RepositoryIdentities;
+pub use text::without_webhook_token;
 pub use timeline::{TimelinePage, TimelineQuery};
 
 use crate::store::{one, reads};
