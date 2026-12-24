@@ -1,5 +1,5 @@
 // Where the Workflows page has its data from: Rust, or invented data in tests and pictures.
-import type { Accessor } from "nsh";
+import { cleanup, type Accessor } from "nsh";
 import {
   Live, WorkflowList, Workflows, WorkflowStory,
   type WorkflowCard, type WorkflowEvidence, type WorkflowFacts, type WorkflowFileChange, type WorkflowFiles, type WorkflowFilter,
@@ -43,6 +43,7 @@ export interface WorkflowsData {
 const live: WorkflowsData = {
   list(server) {
     const source = new WorkflowList(server);
+    cleanup(() => source.dispose());
     return {
       rows: liveList(source),
       facts: liveValue({ now: () => source.facts(), onChange: (listener: (facts: WorkflowFacts) => void) => source.onFacts(listener) }),
@@ -54,6 +55,7 @@ const live: WorkflowsData = {
   },
   story(server, run) {
     const source = new WorkflowStory(server, run);
+    cleanup(() => source.dispose());
     return {
       state: liveValue({ now: () => source.now(), onChange: (listener: (state: WorkflowRunState) => void) => source.onState(listener) }),
       lines: liveList(source),

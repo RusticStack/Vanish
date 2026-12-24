@@ -57,6 +57,9 @@ fn outcome(
     ))
 }
 
+/// Looks into a chat: none while it is not known, else what came of it.
+type Look<'a> = &'a dyn Fn(&ChatData) -> Option<Result<Vec<String>, CommandError>>;
+
 /// Goes back to `checkpoint`, before the turns after `turn`. Gives the repositories whose files
 /// the server could not bring back.
 pub(crate) async fn rewind(
@@ -65,7 +68,7 @@ pub(crate) async fn rewind(
     turn: u64,
     command: ThreadCommand,
 ) -> Result<Vec<String>, CommandError> {
-    let read = |look: &dyn Fn(&ChatData) -> Option<Result<Vec<String>, CommandError>>| {
+    let read = |look: Look<'_>| {
         core.with(|state| {
             let server = state.servers.get(&chat.server)?;
             look(server.chats.get(&chat.thread)?.data.as_deref()?)

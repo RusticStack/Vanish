@@ -170,7 +170,7 @@ impl<T: JsValue + Clone + 'static> Listeners<T> {
 
     fn post(&self, value: &T) {
         for (_, listener) in self.all.borrow().iter() {
-            listener.post(value.clone());
+            live::tell(listener, value.clone());
         }
     }
 }

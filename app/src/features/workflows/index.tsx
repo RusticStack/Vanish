@@ -73,12 +73,13 @@ function Everywhere() {
       <Each of={client().connections()} key={(connection) => connection.server}>
         {(connection) => {
           const { server: on } = untracked(connection);
+          const runs = workflows.list(on);
           return (
             <View class="gap-2" role="group" accessibilityLabel={connection().label}>
               <Text class="text-sm font-semibold text-foreground" role="header">
                 {connection().label}
               </Text>
-              <Files server={on} list={workflows.list(on)} grouped />
+              <Files server={on} list={runs} grouped />
             </View>
           );
         }}
