@@ -4,6 +4,7 @@
 //! a token.
 
 pub mod api;
+pub mod branches;
 pub mod checkout;
 mod checks;
 pub mod clone;
