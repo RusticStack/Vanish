@@ -61,6 +61,8 @@ struct Timeline {
     prompts: Vec<(String, bool)>,
     /// Turns the program began itself while a sent prompt was still unanswered.
     other_turns: usize,
+    /// Processes that said they had started.
+    starts: usize,
 }
 
 impl Timeline {
@@ -80,6 +82,7 @@ impl Timeline {
         match event {
             Event::PromptState { uuid, read, .. } => self.prompts.push((uuid, read)),
             Event::OtherTurn => self.other_turns += 1,
+            Event::Started => self.starts += 1,
             Event::BackgroundTask(task) => self.background.push(format!(
                 "{} {} {}",
                 task.task_type,
@@ -715,5 +718,7 @@ async fn the_end_of_another_turn_is_announced() {
         let problems = play(&claude, &transcript, &mut timeline).await;
         assert_eq!(problems, Vec::<String>::new(), "{name}");
         assert_eq!(timeline.other_turns, others, "{name}");
+        // Once for the process, though every turn opens with an init message.
+        assert_eq!(timeline.starts, 1, "{name}");
     }
 }

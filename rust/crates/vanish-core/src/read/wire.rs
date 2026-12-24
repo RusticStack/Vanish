@@ -185,6 +185,14 @@ pub(crate) fn event(event: DomainEvent) -> DomainEvent {
             update.payload = turn_item(update.payload);
             DomainEvent::TurnItemUpdated(update)
         }
+        DomainEvent::ContextHandoffUpdated(mut update) => {
+            update.payload = context_handoff(update.payload);
+            DomainEvent::ContextHandoffUpdated(update)
+        }
+        DomainEvent::CheckpointCaptured(mut update) => {
+            update.payload = checkpoint(update.payload);
+            DomainEvent::CheckpointCaptured(update)
+        }
         other => other,
     }
 }

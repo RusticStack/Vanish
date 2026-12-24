@@ -1,0 +1,22 @@
+[package]
+name = "vanish-setup"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+getrandom = "0.4"
+thiserror = "2.0.24"
+tokio = { version = "1.55.0", features = ["macros", "rt", "sync", "time"] }
+tokio-util = "0.7"
+tracing = "0.1.45"
+unicode-segmentation = "1.14.0"
+vanish-contracts = { path = "../vanish-contracts" }
+vanish-terminal = { path = "../vanish-terminal" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "test-util"] }

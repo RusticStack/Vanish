@@ -64,8 +64,8 @@ function LoadBalancing(props: { machines: readonly Machine[] }) {
   const value = () => data.loadBalancing();
   return (
     <SettingsGroup title="New chats">
-      <SettingsRow title="Choose the computer by itself" description="A new chat of a project that is on several computers starts on the one with the most free processor and memory.">
-        <Switch checked={value().enabled} accessibilityLabel="Choose the computer by itself" onChange={(enabled) => void attempt("Could not save the setting", () => data.setLoadBalancing({ enabled }))} />
+      <SettingsRow title="Choose the computer automatically" description="A new chat of a project that is on several computers starts on the one with the most free processor and memory.">
+        <Switch checked={value().enabled} accessibilityLabel="Choose the computer automatically" onChange={(enabled) => void attempt("Could not save the setting", () => data.setLoadBalancing({ enabled }))} />
       </SettingsRow>
       <If when={value().enabled}>
         <Each of={props.machines} key={(machine) => machine.id}>
@@ -120,7 +120,7 @@ export function ConnectionsPage() {
           <If when={data.tailscale().phase === "on"}>
             <SettingsGroup title="Your other computers" description="Found in your Tailscale network. No sign-in needed.">
               <If when={of("tailscale").length === 0}>
-                <SettingsRow title="No other computer found" description="Start Vanish on another computer that uses the same Tailscale account. It shows here by itself." />
+                <SettingsRow title="No other computer found" description="Start Vanish on another computer that uses the same Tailscale account. It then shows here." />
               </If>
               <Each of={of("tailscale")} key={(machine) => machine.id}>
                 {(machine) => <MachineRow machine={machine()} />}
