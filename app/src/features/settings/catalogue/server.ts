@@ -62,11 +62,10 @@ export const threads = page("threads", [
       {
         id: "new-threads",
         title: "Workspace",
-        description: "Choose where new threads work: in the project's own folder, or in a new worktree beside it.",
+        description: "Choose where new threads work: in the project's own folder, or in a new worktree beside it. A repository's project file can decide it.",
         terms: "default mode draft local",
         kind: "choice",
         choices: [
-          { value: null, label: "Project file, or local", description: "What the repository says; else its own folder" },
           { value: "local", label: "Local", description: "The project's own folder" },
           { value: "worktree", label: "New worktree" },
         ],
@@ -240,11 +239,10 @@ export const worktrees = page("worktrees", [
       {
         id: "worktree-submodules",
         title: "Submodules",
-        description: "Choose which git submodules a new worktree gets.",
+        description: "Choose which git submodules a new worktree gets. A repository's project file can decide it.",
         terms: "init recursive top-level none",
         kind: "choice",
         choices: [
-          { value: null, label: "Project file, or all", description: "What the repository says; else all of them" },
           { value: "recursive", label: "All, nested ones too" },
           { value: "top-level", label: "Top level only" },
           { value: "none", label: "None" },
