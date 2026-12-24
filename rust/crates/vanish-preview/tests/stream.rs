@@ -164,6 +164,50 @@ async fn a_still_page_sends_nothing_and_a_change_is_sent_at_once() {
     running.preview.close().await;
 }
 
+/// The browser draws neither page while the second waits for its process, and refuses pictures.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs VANISH_TEST_BROWSER"]
+async fn a_viewer_who_comes_between_two_pages_sees_the_second() {
+    let site = Site::new(|asked| match asked.path.as_str() {
+        "/second" => {
+            Reply::html("<title>Second</title><h1>Second</h1>").after(Duration::from_millis(500))
+        }
+        _ => Reply::html("<title>First</title><h1>First</h1>"),
+    })
+    .await;
+    let running = preview();
+    let opened = running
+        .call("session-1", "preview_open", json!({ "url": site.url("/") }))
+        .await
+        .unwrap();
+    let opener = opened["tabId"].as_str().unwrap();
+    let mut watcher = Viewer::new(&running.preview, opener).await;
+    let evaluate = async |expression: String| {
+        let input = json!({ "tabId": opener, "expression": expression });
+        running.call("session-1", "preview_evaluate", input).await
+    };
+    let open = format!("self.child = open('{}'); 1", site.other("/first"));
+    evaluate(open).await.unwrap();
+    let window = watcher
+        .until(|said| match said {
+            FromServer::Popup { tab_id } => Some(tab_id.clone()),
+            _ => None,
+        })
+        .await;
+    becomes(&running, &window, "First").await;
+    // The second page belongs into the opener's process, which has no time for it.
+    let leave = format!(
+        "child.location = '{}'; setTimeout(() => {{ const end = Date.now() + 4000; while (Date.now() < end); }}, 100); 1",
+        site.url("/second")
+    );
+    evaluate(leave).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let mut viewer = Viewer::new(&running.preview, &window).await;
+    viewer.picture().await;
+    becomes(&running, &window, "Second").await;
+    running.preview.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs VANISH_TEST_BROWSER"]
 async fn a_viewer_that_draws_slowly_gets_few_pictures() {

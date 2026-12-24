@@ -1,7 +1,7 @@
 import { expect, open, test, type App } from "nsh/test";
 
 const size = { width: 412, height: 915, safeArea: { top: 32, bottom: 24, left: 0, right: 0 } };
-const start = (settings = {}) => open("./chat-app.tsx", { platform: "windows", ...size, host: {}, storage: { "vanish.settings": JSON.stringify({ introSeen: true, ...settings }) } });
+const start = (settings = {}, more = {}) => open("./chat-app.tsx", { ...more, platform: "windows", ...size, host: {}, storage: { "vanish.settings": JSON.stringify({ introSeen: true, ...settings }) } });
 const message = "id:message";
 
 async function openChat(app: App, title: string) {
@@ -10,7 +10,7 @@ async function openChat(app: App, title: string) {
   await app.waitFor(message);
 }
 const sent = (app: App) =>
-  (JSON.parse(app.storage()["fixture.composer.sent"] ?? "[]") as { command: string; value: { text: string } }[]).filter((entry) => entry.command === "send").map((entry) => entry.value.text);
+  (JSON.parse(app.storage()["fixture.composer.sent"] ?? "[]") as { command: string; value: { id: string; text: string } }[]).filter((entry) => entry.command === "send").map((entry) => entry.value);
 
 test("a message written while the computer is away goes out once it is back", async () => {
   const app = await start();
@@ -24,12 +24,27 @@ test("a message written while the computer is away goes out once it is back", as
   expect(sent(app).length).toBe(0);
   await app.host.send("composer", { thread: "queue", set: { connected: true } });
   await app.waitUntil(() => sent(app).length === 1);
-  expect(sent(app)[0]).toBe("from the train");
+  expect(sent(app)[0]!.text).toBe("from the train");
   await app.waitFor("Message sent");
   await app.press("Open");
   await app.waitFor("role:header[Refactor the event queue]");
   expect(app.value(message)).toBe("");
   expect(app.shows("Sent once your computer is back")).toBe(false);
+});
+
+test("a message whose answer got lost is sent again as the same one", async () => {
+  const app = await start();
+  await openChat(app, "Refactor the event queue");
+  await app.host.send("composer", { thread: "queue", fail: "The connection dropped before this finished.", away: true });
+  await app.type(message, "into the tunnel");
+  await app.press("Send");
+  await app.waitFor("Sent once your computer is back");
+  expect(app.shows("Message not sent")).toBe(false);
+  await app.host.send("composer", { thread: "queue", set: { connected: true } });
+  await app.waitUntil(() => sent(app).length === 2);
+  await app.waitUntil(() => !app.shows("Sent once your computer is back"));
+  expect(sent(app)[1]).toEqual(sent(app)[0]);
+  expect(app.value(message)).toBe("");
 });
 
 test("typing on takes a waiting message back", async () => {
@@ -106,6 +121,30 @@ test("a notification opens its chat on the list, and back leads through what was
   await app.waitFor("role:header[Terminal]");
   await app.back();
   await app.waitFor("role:header[Refactor the event queue]");
+  await app.back();
+  await app.waitFor("role:header[Vanish]");
+});
+
+test("a chat nobody looks at for long is let go, and is back with the app", async () => {
+  const app = await start({}, { clock: {} });
+  await openChat(app, "Refactor the event queue");
+  await app.waitFor("id:chat-rows");
+  await app.type(message, "half a thought");
+  await app.setLifecycle("background");
+  await app.clock!.fastForward(4 * 60_000);
+  expect(app.shows("id:chat-rows")).toBe(true);
+  await app.clock!.fastForward(2 * 60_000);
+  expect(app.shows("id:chat-rows")).toBe(false);
+  await app.setLifecycle("active");
+  await app.waitFor("id:chat-rows");
+  expect(app.value(message)).toBe("half a thought");
+});
+
+test("the menu of the app's icon starts a new chat", async () => {
+  const app = await start();
+  await openChat(app, "Write the setup guide");
+  await app.openWithUrl("vanish://new");
+  await app.waitFor("What should we build in");
   await app.back();
   await app.waitFor("role:header[Vanish]");
 });

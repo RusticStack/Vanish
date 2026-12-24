@@ -6,7 +6,7 @@ import { Live } from "vanish-native";
 const LONG = { timeout: 30_000 };
 const SITE = "localhost:47632";
 /** Only the real program draws: with --target windows --headless. */
-const picture = (app: App, name: string) => app.screenshot(`.nsh/test/${name}.png`).catch(() => undefined);
+const picture = (app: App, name: string) => app.screenshot(`.nsh/test/${name}.png`).catch((error) => console.log(`no picture ${name}: ${error}`));
 // Without a target only Linux hears keys in a view of its own; under one it is the program's own system.
 let platform: "linux" | "windows" = "linux";
 const real = (() => {

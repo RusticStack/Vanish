@@ -39,6 +39,13 @@ pub(crate) enum ShellEdit {
     },
 }
 
+impl ShellEdit {
+    /// Whether the list may show it before the server answers.
+    pub fn changes(&self, row: &ThreadShell, now: DateTimeUtc) -> bool {
+        edited(self, row, now, false).is_some()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct PendingUpdate {
     pub token: u64,
@@ -50,13 +57,13 @@ pub(crate) struct PendingUpdate {
 }
 
 impl PendingUpdate {
-    pub fn new(token: u64, thread: Id, edit: ShellEdit) -> Self {
+    pub const fn new(token: u64, thread: Id, edit: ShellEdit, at: DateTimeUtc) -> Self {
         Self {
             token,
             thread,
             edit,
             sequence: None,
-            at: crate::time::now(),
+            at,
         }
     }
 

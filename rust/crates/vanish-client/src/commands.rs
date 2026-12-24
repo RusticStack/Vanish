@@ -13,6 +13,7 @@ use vanish_rpc::{CallError, Json};
 
 use crate::core::{Core, Session};
 use crate::errors::CommandError;
+use crate::later;
 use crate::optimistic::ShellEdit;
 use crate::pull_requests::PullRequestPlace;
 use crate::shell_sync::session_after;
@@ -30,6 +31,8 @@ const MAX_RESENDS: u32 = 2;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Receipt {
     pub sequence: u64,
+    /// The server was away and never heard of what this takes back: nothing is left to put back.
+    pub cancelled: bool,
 }
 
 /// A command on one thread.
@@ -449,12 +452,13 @@ pub(crate) async fn request<M: Rpc>(
     }
 }
 
-fn receipt(answer: &Json) -> Result<Receipt, CommandError> {
+pub(crate) fn receipt(answer: &Json) -> Result<Receipt, CommandError> {
     vanish_contracts::json::from_str::<vanish_contracts::OrchestrationV2DispatchCommandResult>(
         answer.get(),
     )
     .map(|result| Receipt {
         sequence: result.sequence,
+        cancelled: false,
     })
     .map_err(|error| CommandError::Unreadable(error.to_string()))
 }
@@ -464,7 +468,7 @@ pub(crate) fn new_command_id() -> Result<String, CommandError> {
 }
 
 /// The lock that keeps one thread's commands in order.
-fn lane(core: &Core, chat: &ChatKey) -> Option<Rc<tokio::sync::Mutex<()>>> {
+pub(crate) fn lane(core: &Core, chat: &ChatKey) -> Option<Rc<tokio::sync::Mutex<()>>> {
     core.with(|state| {
         let server = state.servers.get_mut(&chat.server)?;
         server
@@ -533,17 +537,22 @@ pub(crate) async fn thread_command_as(
     let result = async {
         let lane = lane(&core, &chat).ok_or(CommandError::Stopped)?;
         let _turn = lane.lock().await;
-        let session = current_session(&core, &chat.server)?;
-        let wire = command.wire(&chat.thread, id);
-        let answer = request::<methods::DispatchCommand>(
-            &core,
-            &chat.server,
-            session,
-            &wire,
-            command.resends(),
-        )
-        .await?;
-        receipt(&answer)
+        let taken_back = later::take_back(&core, &chat, &command);
+        let sent = async {
+            let session = current_session(&core, &chat.server)?;
+            let wire = command.wire(&chat.thread, id);
+            let answer = request::<methods::DispatchCommand>(
+                &core,
+                &chat.server,
+                session,
+                &wire,
+                command.resends(),
+            )
+            .await?;
+            receipt(&answer)
+        }
+        .await;
+        later::outcome(&core, &chat, &command, id, taken_back, sent)
     }
     .await;
     if let Some(token) = shown {
@@ -821,7 +830,8 @@ async fn deliver(
         .ok_or(CommandError::Stopped)?;
     let attachments =
         stored_attachments(core, chat, &session, message_id, &message.attachments).await?;
-    let command_id = new_command_id()?;
+    // The server takes a command once: a message that is sent again after a lost answer is one message.
+    let command_id = format!("message:{message_id}");
     let source = core.settings.creation_source;
     match &message.new_chat {
         Some(new_chat) => {
